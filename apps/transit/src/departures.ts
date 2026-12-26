@@ -425,10 +425,13 @@ function withoutParts(rows: StopTime[]): { rows: StopTime[]; whole: Set<StopTime
   };
 }
 
+/** Words that the stations of many cities have. */
+const COMMON = /^(hbf|(haupt)?bahnhof|tief|bad|centraal|central|flughafen|gare)$/;
+
 /** A place's own words: "S+U Berlin Hauptbahnhof" and "Berlin Hbf (tief)" are both "berlin"; "Hauptbahnhof" has none. */
 function words(name = ""): string[] {
   const plain = name.toLowerCase().replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
-  return (plain.match(/\p{L}{4,}/gu) ?? []).filter((w) => !/^(haupt)?bahnhof$|^tief$/.test(w));
+  return (plain.match(/\p{L}{3,}/gu) ?? []).filter((w) => !COMMON.test(w));
 }
 
 const sameWord = (a?: string, b?: string) => words(a).some((w) => words(b).includes(w));

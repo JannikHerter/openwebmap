@@ -376,6 +376,9 @@ describe("station departures", () => {
       kuty: ["Kuty(Gr)", 48.66, 17.048],
       decin: ["Decin hl.n.", 50.774, 14.201],
       dresden: ["Dresden Hbf", 51.04, 13.732],
+      lindau: ["Lindau, Reutin Bahnhof", 47.552, 9.702],
+      margrethen: ["St. Margrethen SG", 47.453, 9.638],
+      reutin: [47.552, 9.703],
       koeln: [50.943, 6.959],
       hannover: [52.377, 9.741],
       wuerzburg: [49.802, 9.936],
@@ -384,7 +387,7 @@ describe("station departures", () => {
     } as const;
     type End = Exclude<
       keyof typeof places,
-      "koeln" | "hannover" | "wuerzburg" | "linz" | "breclav"
+      "koeln" | "hannover" | "wuerzburg" | "linz" | "breclav" | "reutin"
     >;
     type Here = Exclude<keyof typeof places, End>;
     let n = 0;
@@ -466,6 +469,25 @@ describe("station departures", () => {
     // "Decin" is no other place than "Decin hl.n.": the train ends there, the other file's goes on
     const ends = { ...kiel, headsign: "Decin" };
     expect(await board(ends, part, short)).toMatchObject([{ tripId: short.tripId }]);
+
+    // (Ulm has three letters, and Amsterdam's "Centraal" is Arnhem's too)
+    const ulm = { ...kiel, headsign: "Ulm Hbf" };
+    expect(await board(ulm, part, short)).toMatchObject([{ headsign: "Ulm Hbf" }]);
+    const centraal = {
+      ...kiel,
+      headsign: "Amsterdam Centraal",
+      tripTo: { ...kiel.tripTo, name: "Arnhem Centraal" },
+    };
+    expect(await board(centraal, part, short)).toMatchObject([{ headsign: "Amsterdam Centraal" }]);
+    // "Koebenhavn H" is København H: the other file's name of it is the better one
+    const danish = { ...short, headsign: "København H" };
+    expect(await board({ ...kiel, headsign: "Koebenhavn H" }, part, danish)).toMatchObject([
+      { tripId: kiel.tripId, headsign: "København H" },
+    ]);
+    // a line's number with a letter, and a border station a little beside the way: Lindau – St. Margrethen (– Zürich)
+    const ec = train("EC", "98", "lindau", "reutin", "zurich");
+    expect(await board(ec, train("88", "98", "lindau", "reutin", "margrethen"))).toEqual([ec]);
+    expect(await board(ec, train("12N", "98", "lindau", "reutin", "margrethen"))).toEqual([ec]);
 
     // the platform that only the copy has
     const track = { ...part, place: { ...part.place, scheduledTrack: "3" } };
