@@ -119,13 +119,14 @@ addTexts(${parsed(english.later)});`;
       if (!/\.tsx?$/.test(file) || file.includes("node_modules") || files.has(file)) return;
       if (!(file.startsWith(SRC) || file.startsWith(SHARED))) return;
       const words = code.match(/\w+/g) ?? [];
-      if (!code.includes("lib/i18n.ts") && !words.some((word) => laterKeys.has(word))) return;
+      if (!code.includes('/i18n.ts"') && !words.some((word) => laterKeys.has(word))) return;
       // (on the first line: the line numbers stay)
       return { code: `import ${JSON.stringify(LATER)};${code}`, map: null };
     },
     /** firstFiles reads the imports with a pattern: checked against what the bundler found. */
     buildEnd(error) {
       if (error) return;
+      if (!this.getModuleInfo(LATER)) this.error("no module loads the texts of the later views");
       const seen = new Set<string>();
       const visit = (id: string) => {
         if (seen.has(id)) return;

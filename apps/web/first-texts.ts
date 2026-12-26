@@ -8,6 +8,8 @@ const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^;"']*?\sfrom\s+)?[
 
 /** A key put together from parts: nobody could tell which text it asks for. */
 const BUILT_KEY = /\b(?:t|tn|tSpeech)\(\s*`[^`]*\$\{/;
+/** The start of a string put together anywhere else: `mode_${m}`, "mode_" + m. */
+const BUILT_START = /`(\w{3,})\$\{|["'](\w{3,})["']\s*\+/g;
 
 /** The source files that load at the start: the entries and all they import, except `import()`. */
 export async function firstFiles(
@@ -49,5 +51,15 @@ export function splitEnglish(
   const isFirst = (key: string) => words.has(key) || words.has(key.replace(/_[a-z]+$/, ""));
   const part = (first: boolean) =>
     Object.fromEntries(Object.entries(en).filter(([key]) => isFirst(key) === first));
-  return { first: part(true), later: part(false) };
+  const later = part(false);
+  for (const [file, code] of files)
+    for (const [, template, plain] of code.matchAll(BUILT_START)) {
+      const start = template ?? plain ?? "";
+      const key = Object.keys(later).find((k) => k.startsWith(start));
+      if (key)
+        throw new Error(
+          `${file}: "${start}…" may be the key of a text that loads later (${key}): write keys out`,
+        );
+    }
+  return { first: part(true), later };
 }

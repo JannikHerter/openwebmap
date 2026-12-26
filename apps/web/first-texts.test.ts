@@ -37,8 +37,19 @@ test("English is split by the keys the first load mentions, plural forms togethe
   });
 });
 
-test("a key put together in the first load fails the build", () => {
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the code of a file
-  const files = new Map([["/src/App.tsx", "t(`mode_${mode}`)"]]);
+/* biome-ignore-start lint/suspicious/noTemplateCurlyInString: the code of a file */
+test.each([
+  "t(`mode_${m}`)",
+  't(on ? `mode_${m}` : "x")',
+  "const key: MessageKey = `mode_${m}`; t(key)",
+  't(("mode_" + m) as MessageKey)',
+])("a key put together in the first load fails the build: %s", (code) => {
+  const files = new Map([["/src/App.tsx", code]]);
   expect(() => splitEnglish({ mode_a: "A" }, files)).toThrow("/src/App.tsx");
 });
+
+test("other strings put together in the first load are fine", () => {
+  const files = new Map([["/src/App.tsx", "const id = `route-${n}`; const css = `zoom${n}`"]]);
+  expect(splitEnglish({ mode_a: "A" }, files).later).toEqual({ mode_a: "A" });
+});
+/* biome-ignore-end lint/suspicious/noTemplateCurlyInString: the code of a file */
