@@ -1047,9 +1047,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     await run(["download"]); // b: 404, d: no zip
     const bad = await run(["new", before]);
     expect(bad.code).toBe(1);
-    expect(bad.out).toMatch(
-      /^d is new or has a new address, and is not in the import: file: .*zip/m,
-    );
+    expect(bad.out).toMatch(/^d is new or has a new address, and didn't load: file: .*zip/m);
     expect(bad.out).toContain("1 of 2 new feeds loaded");
     expect(bad.out).not.toMatch(/^[bce] /m);
     files["/d.zip"] = files["/a.zip"];
@@ -1063,9 +1061,84 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const moved = await run(["new", before]);
     expect(moved.code).toBe(1);
     expect(moved.out).toMatch(/^b is new or has a new address/m);
+    // also when the file of the old address is still there
+    writeFileSync(zipPath("b"), files["/a.zip"].body);
+    const held = await run(["new", before]);
+    expect(held.code).toBe(1);
+    expect(held.out).toMatch(/^b is new or has a new address, and didn't load: download: /m);
     // nothing to compare with
     writeFileSync(before, "");
     expect((await run(["new", before])).code).not.toBe(0);
+  });
+
+  it("asks in a trial only for what the daily import doesn't have, and says so", async () => {
+    const before = join(root, "before.txt");
+    const unchanged = [{ id: "a" }, { id: "b" }, { id: "late" }];
+    list(...unchanged, { id: "moved" });
+    writeFileSync(before, (await run(["shell"])).out);
+    // no files of a daily import: it stops, instead of loading everything
+    const none = await run(["trial", before]);
+    expect(none.code).toBe(1);
+    expect(none.out).toContain("the files of the last daily import aren't here");
+    for (const id of ["a", "b", "moved"])
+      files[`/${id}.zip`] = { body: gtfs(30), date: "2026-12-20" };
+    await run(["download"]);
+    // what the daily import had to say about b isn't this branch's fault
+    const st = state();
+    st.a.checked = "2026-12-22T06:00:00+00:00";
+    st.b = { ...st.b, checked: "2026-12-21T06:00:00+00:00", error: "import: an old one" };
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    files["/late.zip"] = files["/new.zip"] = files["/a.zip"];
+    list(...unchanged, { id: "moved", url: `${host}/gone.zip` }, { id: "new" });
+    const at = (id: string) => `/transit/build/feeds/${id}`;
+    imports(...["a", "b", "late", "moved", "new"].map(at));
+    asked = [];
+    const trial = await run(["trial", before]);
+    expect(trial.code, trial.out).toBe(0);
+    expect(trial.out).toContain("2 feeds from the last daily import, 3 to load");
+    expect([...new Set(asked.map((r) => r.path))].sort()).toEqual([
+      "/gone.zip",
+      "/late.zip",
+      "/new.zip",
+    ]);
+    const seen = await run(["new", before]);
+    expect(seen.code).toBe(1);
+    expect(seen.out).toMatch(/^moved is new or has a new address, and didn't load: /m);
+    expect(seen.out).toContain(
+      "Asked the publisher in this trial: late, moved, new. The other 2 feeds are files of the " +
+        "daily import, last confirmed on 2026-12-22, but b (2026-12-21).",
+    );
+    expect(seen.out).not.toMatch(/^[ab] /m);
+
+    // nothing new: no publisher is asked. Our own check runs over the stored files all the same
+    list(...unchanged);
+    const calendar = "service_id,monday,start_date,end_date\nd\n";
+    writeFileSync(zipPath("b"), gtfs(30, "", "", { "calendar.txt": calendar }));
+    asked = [];
+    const check = await run(["trial", before]);
+    expect(check.code, check.out).toBe(0);
+    expect(asked).toEqual([]);
+    imports(...["a", "b", "late"].map(at));
+    const bad = await run(["new", before]);
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain("Asked the publisher in this trial: none.");
+    expect(bad.out).toMatch(
+      /^b loaded, but .*the stored file doesn't pass our check any more: unreadable: KeyError/m,
+    );
+    expect(bad.out).not.toMatch(/^(a|late) /m);
+
+    // a stored file that this branch can't unpack: nobody was asked for it
+    await run(["broken", "a", "could not be unpacked"]);
+    const out = await run(["new", before]);
+    expect(out.out).toContain("Asked the publisher in this trial: none. The other 3 feeds");
+    expect(out.out).toMatch(/^a loaded, but .*could not be unpacked$/m);
+
+    // main has another address than the stored file came from
+    const moved = state();
+    moved.late.listed = "https://old/late.zip";
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(moved));
+    await run(["trial", before]);
+    expect([...new Set(asked.map((r) => r.path))]).toContain("/late.zip");
   });
 
   it("fails a pull request's import when a feed's file loaded but couldn't be taken", async () => {
@@ -1171,6 +1244,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
   let assets: Asset[] = [];
   let releases: { id: number; name: string; draft: boolean }[] = [];
   let uploads: string[] = [];
+  let requests: string[] = [];
   let failUpload = "";
   let github: Server;
   let api = "";
@@ -1191,6 +1265,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
             .end(typeof body === "string" || body instanceof Buffer ? body : JSON.stringify(body));
         if (req.headers.authorization !== "Bearer secret") return answer(401);
         const path = `${req.method} ${url.pathname.replace("/repos/o/r/releases", "")}`;
+        requests.push(path);
         const one = path.match(/^(GET|DELETE) \/assets\/(\d+)$/);
         if (path === "GET ") return answer(200, releases);
         if (path === "POST ") {
@@ -1230,7 +1305,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     github.closeAllConnections();
     await new Promise((r) => github.close(r));
   });
-  const store = (command: string) =>
+  const store = (command: string, env = {}) =>
     run(
       [command],
       {
@@ -1239,6 +1314,7 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
         GITHUB_REPOSITORY: "o/r",
         GH_TOKEN: "secret",
         TRANSIT_STORE_RETRIES: "0",
+        ...env,
       },
       "transit-store.py",
     );
@@ -1282,6 +1358,19 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     expect(statSync(zipPath("big")).mtimeMs).toBe(Date.parse("2026-12-01"));
     expect(statSync(zipPath("small-1")).mtimeMs).toBe(Date.parse("2026-12-02"));
     expect(state()).toEqual({ big: { etag: '"1"' } });
+
+    // a trial reads it and can't change it, whatever it has
+    const names = assets.map((a) => a.name);
+    write("small-1", Buffer.from("trial"), "2026-12-04");
+    requests = [];
+    const trial = await store("save", { TRANSIT_TRIAL: "1" });
+    expect(trial.code).not.toBe(0);
+    expect(trial.out).toContain("a trial import only reads the store");
+    expect((await store("restore", { TRANSIT_TRIAL: "1" })).code).toBe(0);
+    expect(readFileSync(zipPath("small-1"), "utf8")).toBe("one");
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.filter((r) => !r.startsWith("GET"))).toEqual([]);
+    expect(assets.map((a) => a.name)).toEqual(names);
 
     // only small-1's archive and the index are new; the old ones go
     uploads = [];

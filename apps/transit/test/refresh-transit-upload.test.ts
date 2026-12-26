@@ -1,6 +1,6 @@
 // scripts/data/refresh-transit.sh in upload mode (TRANSIT_REFRESH=upload): an upload from the
 // GitHub Actions import, swapped in by a stub swap-staged.sh in a temporary checkout.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -149,16 +149,55 @@ describe("refresh-transit.sh upload", { timeout: 60_000 }, () => {
     );
   });
 
-  it("rejects an upload that names a sharing system this checkout doesn't list", async () => {
-    const [first] = readFileSync(join(SCRIPTS, "sharing-feeds.jsonl"), "utf8").split("\n");
-    const { id, url } = JSON.parse(first as string);
-    await upload({ "gbfs-feeds.json": JSON.stringify([{ id, url: `${url}?elsewhere` }]) });
+  // The import runs main's list, the box has the list of its last deploy.
+  const LIST = readFileSync(join(SCRIPTS, "sharing-feeds.jsonl"), "utf8");
+  const [first] = LIST.split("\n") as [string];
+  const recredited = LIST.replace(first, first.replace('"credit": "', '"credit": "New '));
+  const off = LIST.replace(first, first.replace("{", '{"off": "gone", '));
+  const without = LIST.slice(first.length + 1);
+  const SHARING = ["gbfs-feeds.json", "gbfs-header-feeds.json"];
+  /** What the feed lists are on a checkout with this list; it stays there. */
+  const checkout = (list: string) => {
+    const at = (name: string) => join(root, "scripts/data", name);
+    writeFileSync(at("sharing-feeds.jsonl"), list);
+    return ["json", "json-header"].map((command) =>
+      execFileSync("python3", ["-I", at("sharing-feeds.py"), command], { encoding: "utf8" }),
+    ) as [string, string];
+  };
+  const live = () => SHARING.map((name) => readFileSync(join(T(), "live", name), "utf8"));
+
+  it.each([
+    ["a changed credit, deployed first", recredited, LIST],
+    ["a changed credit, imported first", LIST, recredited],
+    ["a system that is off, deployed first", off, LIST],
+    ["a new system, imported first", without, LIST],
+  ])("takes an import with %s, and shares what the box lists", async (_, box, main) => {
+    const [plain, header] = checkout(main);
+    const own = checkout(box);
+    expect(own[0]).not.toBe(plain);
+    await upload({ "gbfs-feeds.json": plain, "gbfs-header-feeds.json": header });
     const r = await refresh();
-    expect(r.code, r.out).toBe(1);
-    expect(r.out).toContain("is not a feed this box lists");
-    expect(swapped()).toBe(false);
-    await upload({ "gbfs-feeds.json": JSON.stringify([{ id, url, country: "de" }]) });
+    expect(r.code, r.out).toBe(0);
+    expect(live()).toEqual(own);
+  });
+
+  it("takes no address, header or credit of a sharing system from an upload", async () => {
+    const own = checkout(LIST);
+    const [feed] = JSON.parse(own[0]);
+    const evil = JSON.stringify([
+      { ...feed, url: "https://elsewhere.example/gbfs.json" },
+      { ...feed, id: "other", header: "Authorization" },
+      { ...feed, id: "unnamed", credit: { name: "Nobody", licence: "CC0" } },
+    ]);
+    await upload({ "gbfs-feeds.json": evil, "gbfs-header-feeds.json": evil });
+    const r = await refresh();
+    expect(r.code, r.out).toBe(0);
+    expect(live()).toEqual(own);
+    // one from before the systems with a header
+    rmSync(join(T(), "upload"), { recursive: true, force: true });
+    await upload({ ".import-done": new Date(Date.now() + 60_000).toISOString() });
     expect((await refresh()).code).toBe(0);
+    expect(live()).toEqual(own);
   });
 
   it.each([

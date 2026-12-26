@@ -1440,8 +1440,8 @@ Before that the box can load the few timetables whose publishers don't answer Gi
    has 10 GB for the whole repository, and the Android jobs' Gradle caches pushed the feeds
    out on 2026-12-11. A draft is visible only to people who can write to the repository, so
    the feeds aren't republished: **don't publish it**. If it is deleted, the next run downloads
-   every feed again. Pull requests don't use it (a fork's token can't see drafts) and download
-   every feed. Which files are accepted, what happens to a feed that breaks the import and
+   every feed again. A trial of a pull request or a branch only reads it
+   ([below](#updating-data)). Which files are accepted, what happens to a feed that breaks the import and
    when a run fails: [data-sources/transit.md#feeds](data-sources/transit.md#feeds).
 2. `import-transit.sh build` with the [GTFS ticketing fix](data-sources/transit.md#import).
    Before downloading feeds, the runner restores the MOTIS image from the Actions cache
@@ -1486,18 +1486,21 @@ run exits with an error); yesterday's data stays live in each case. An upload wh
 them, like an import on the box: the other countries are fresh, and the monitor alerts all the
 same. The import's report on single feeds is in the box's log too, and so in the monitor's. A pull request that changes
 the import scripts runs the import too, without the upload,
-once it has the `ready-to-merge` label. A run from the Actions tab
-(`workflow_dispatch` on main) uploads as well.
+once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
+from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
+ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. It only reads the store: `transit-store.py`
+stops at any request that would change it. Its summary names the feeds it loaded: it says nothing about whether the other
+publishers answer, nor whether a feed newly marked `rt_trips: false` really names no trips (the daily import looks). Apart from the feeds it asks for
+the Swiss occupancy forecast, once. The trial of a fork's pull request can't read the store and stops. A run from the Actions tab
+(`workflow_dispatch`) on main uploads as well.
 
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
 deployed. The box checks only where it would connect to: a new timetable alone goes live, but
-new realtime feeds are refused until the box's checkout lists them: deploy first. **A change of
-the shared vehicles' list (`sharing-feeds.jsonl`): merge and deploy between two imports.** An upload
-is refused when it says something about a system that the box's list doesn't: a new system before
-the deploy, one that was removed or set to `off` after it, and a changed credit, licence or `docks` both
-ways, as long as only one side has it. A refused upload changes nothing, the box keeps the old
-timetables. A change that needs a newer service image (like the
+new realtime feeds are refused until the box's checkout lists them: deploy first. A refused upload
+changes nothing, the box keeps the old timetables. The shared vehicles' feed lists the box writes from
+its own `sharing-feeds.jsonl`, whatever the upload says: a change of that list needs a deploy, in
+any order, and goes live with the next import after it. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
@@ -1559,8 +1562,9 @@ remains:
   container as uid 1000 with the data mounted read-only: an exploit would run there, reach
   the internet and the other services on the compose network, but not the host's files.
 - It can't choose where the box connects to: an upload whose MOTIS config names anything but
-  the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
-  config is plain `key: value` lines, so an address can't hide in YAML syntax).
+  the realtime relay, or whose list of realtime feeds names one the box doesn't list, is refused
+  (that config is plain `key: value` lines, so an address can't hide in YAML syntax). The
+  shared vehicles' addresses, headers and credits are never taken from an upload.
 - Each accepted upload restarts `motis` and `transit` (a few seconds without transit plans),
   so the key holder also decides how often that happens.
 - It can fill the disk (rsync has no quota): the monitor's disk check fails from 85 %.

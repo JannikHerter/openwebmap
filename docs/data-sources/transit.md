@@ -114,6 +114,7 @@ files came to Germany at once. A pull request's import fails when a feed that is
 load. It doesn't look into the file: one that has no trips in the imported days counts as loaded. It also fails when
 any feed's file loaded but couldn't be read or unpacked, or broke the import: the import itself goes on with a warning (from the
 zip as it is, or without the feed), and a change of our scripts can do that to feeds that worked before.
+It loads only the new feeds, the others are the daily import's stored files ([hosting.md](../hosting.md#updating-data)).
 
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
@@ -167,7 +168,7 @@ matter: a metro counts few trips), every one with 3,000 trips or more on its bus
 notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
 next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
 that starts on the day after. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
-In a pull request's import only the `required` feeds are watched.
+In a trial import (a pull request's, a branch's) only the `required` feeds are watched.
 It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
@@ -1306,8 +1307,8 @@ remaining battery ranges or prices.
   system: id, country, address, licence and where it was read, whom to name with which page.
   A system with `off` is known and left out, for the reason given there. `sharing-feeds.py` reads
   it for the served countries (`REGION_COUNTRIES`), `import-transit.sh` writes the result to
-  `data/transit/live/gbfs-feeds.json`, and an import built elsewhere is refused when it says
-  anything about a system that this checkout's list doesn't, a changed credit too (`refresh-transit.sh`). The systems that need a header are in
+  `data/transit/live/gbfs-feeds.json`, and a box that gets its imports from elsewhere writes
+  it from its own checkout's list (`refresh-transit.sh`). The systems that need a header are in
   `gbfs-header-feeds.json` next to it: a transit service from before the headers, also after a
   rollback, reads only the first file and would ask these publishers without.
 - Feeds are untrusted: the files a feed lists (and redirects) must be https on the feed's own
