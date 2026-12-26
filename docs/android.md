@@ -1426,7 +1426,7 @@ install it from the track's opt-in link on the phone.
   next turn, when a region starts downloading, for its progress, and when a trip by public
   transport is [followed](#following-a-trip). All work without. Also when
   the end of a parking time is set, for its reminder, which can't come without.
-- Exact alarms (Android 12+): only for that reminder. Android 14+ grants them in its settings, where
+- Exact alarms (Android 12+): for that reminder, and on Android 12 and 13 for a followed trip. Android 14+ grants them in its settings, where
   the parked car's card leads.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
@@ -1470,7 +1470,7 @@ an alarm that may be some minutes late does (`setAndAllowWhileIdle`).
 
 The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener) wakes it
 for the next question and the next step, and it stays awake until the answer is there, at most 30 s.
-Android 12 and 13 want a permission for such an alarm (`SCHEDULE_EXACT_ALARM`, declared for them only),
+Android 12 and 13 want a permission for such an alarm (`SCHEDULE_EXACT_ALARM`; later ones don't for an alarm of a running app),
 and end the app that sets one without it. Who takes that permission away keeps the phone awake
 during the trip instead. A phone that has lain still for a while, on the table of a train,
 holds back the alarms too (Doze). While it does, the service keeps it awake: Android honours the wake
