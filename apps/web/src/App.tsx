@@ -27,14 +27,15 @@ import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedLayer } from "./place/SavedLayer.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-import { placeOnly } from "./place/saved.ts";
-import { useSaved } from "./place/savedStore.ts";
+import { placeOnly, withResolved } from "./place/saved.ts";
+import { changeSaved, readSaved, useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import {
@@ -73,6 +74,7 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
+const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
@@ -83,6 +85,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -187,8 +190,9 @@ function UrlSync() {
       state.place !== undefined &&
       lastPlace.current !== undefined &&
       distanceM(lastPlace.current, state.place.lngLat) < 60;
+    const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !replacesCopy;
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
@@ -541,6 +545,23 @@ function PlaceView({ place }: { place: Place }) {
     return () => controller.abort();
   }, [place, dispatch]);
 
+  // Imported from another app's file, which has no more than a name and a position: the place of
+  // the index that it is, with its opening hours, takes the bookmark over.
+  useEffect(() => {
+    if (!place.id.startsWith("pin:") || place.isPin || place.osm) return;
+    if (!readSaved().some((p) => p.id === place.id)) return;
+    const controller = new AbortController();
+    void import("./importer/locate.ts")
+      .then(({ indexed }) => indexed(place, controller.signal))
+      .then((found) => {
+        if (!found || controller.signal.aborted) return;
+        changeSaved((saved) => withResolved(saved, place.id, found));
+        dispatch({ type: "showPlace", place: found, resolves: place.id });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [place, dispatch]);
+
   return <PlaceCard place={place} lookupFailed={lookupFailed} />;
 }
 
@@ -625,6 +646,8 @@ function Panel({
   const body =
     view === "place" && pendingLabel ? (
       <LabelCard label={pendingLabel} />
+    ) : view === "place" && place?.id === PARKED_ID ? (
+      <ParkedCard place={place} />
     ) : view === "place" && place ? (
       <PlaceView place={place} />
     ) : view === "reach" ? (
@@ -671,6 +694,16 @@ function Panel({
 function StyleLegends() {
   const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
+}
+
+/** The parked car on the map: its code and style are loaded when there is one. */
+function ParkedOnMap() {
+  const [spot] = useParked();
+  return spot ? (
+    <ErrorBoundary>
+      <ParkedMarker />
+    </ErrorBoundary>
+  ) : null;
 }
 
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
@@ -740,6 +773,7 @@ export function App() {
           <PlaceOutline />
           <SavedLayer />
           <SharedListMarkers />
+          <ParkedOnMap />
           <Markers />
           <QuietPois />
           <MapInteractions />

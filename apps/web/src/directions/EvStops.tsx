@@ -2,7 +2,7 @@ import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
 import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDecimal, formatDuration, formatPercent } from "../lib/format.ts";
+import { formatCount, formatDecimal, formatDuration, formatPercent } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -10,42 +10,91 @@ import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
+import { temp } from "../weather/Forecast.tsx";
 import {
+  type Battery,
   batteryOf,
   ChargersUnavailableError,
   type ChargingStop,
   chargePlan,
+  needsCharging,
   planChargingStops,
-  rangeCovers,
 } from "./ev.ts";
-import { type CarFuel, energyEstimate } from "./fuel.ts";
+import { ASSUMED_C, climbM, type Span } from "./evUse.ts";
+import { energyEstimate } from "./fuel.ts";
+import type { TripUse } from "./useTripUse.ts";
 import { EV_RESERVE_PCT, EV_START_PCT, type Route, type RouteOptions } from "./valhalla.ts";
 
-/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19.1 kWh" for the selected car route. */
+/** "20–30", or one number when both look the same. */
+function between([low, high]: Span, format: (n: number) => string): string {
+  const [a, b] = [format(low), format(high)];
+  return a === b ? a : `${a}–${b}`;
+}
+
+/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 17–23 kWh" for the selected car route. */
 export function EnergyLine({
   route,
-  electric,
-  fuel,
+  options,
+  trip,
 }: {
   route: Route;
-  electric: boolean;
-  fuel: CarFuel;
+  options: RouteOptions;
+  /** An electric car's. */
+  trip?: TripUse;
 }) {
-  const e = energyEstimate(route.maneuvers, electric, fuel);
+  const fuel = options.vehicle === "car" ? options.carFuel : "petrol";
   const label =
     fuel === "diesel" ? "energyDiesel" : fuel === "hybrid" ? "energyHybrid" : "energyPetrol";
-  if (e.amount <= 0) return null;
+  let text: string;
+  if (trip) {
+    const { kwh, fullM } = batteryOf(options);
+    const inAll = (values: number[]) => ((values.at(-1) ?? 0) / fullM) * kwh;
+    const most = inAll(trip.use.high);
+    if (most <= 0) return null;
+    // a tenth only counts on a short trip
+    const n = between([inAll(trip.use.low), most], (v) =>
+      formatDecimal(most < 10 ? v : Math.round(v)),
+    );
+    text = t("energyKwh", { n });
+  } else {
+    const e = energyEstimate(route.maneuvers, false, fuel);
+    if (e.amount <= 0) return null;
+    text = t(label, { n: formatDecimal(e.amount), co2: Math.round(e.co2Kg ?? 0) });
+  }
   return (
     <p className="fact">
       <Icon name="eco" size={16} />
-      <span>
-        {electric
-          ? t("energyKwh", { n: formatDecimal(e.amount) })
-          : t(label, {
-              n: formatDecimal(e.amount),
-              co2: Math.round(e.co2Kg ?? 0),
-            })}
-      </span>
+      <span>{text}</span>
+    </p>
+  );
+}
+
+const PUBLISHERS = {
+  dwd: "Deutscher Wetterdienst (CC BY 4.0)",
+  metno: "MET Norway (CC BY 4.0)",
+};
+
+/** What the estimate knows about the trip, and what it takes for granted. */
+function TripBasis({ trip: { heights, warmth, forecasts } }: { trip: TripUse }) {
+  const degrees = warmth.map((w) => w.tempC);
+  const range: Span = [Math.min(...degrees), Math.max(...degrees)];
+  const climb = heights.length
+    ? t("evClimb", { up: formatCount(Math.round(climbM(heights) / 10) * 10) })
+    : t("evClimbUnknown");
+  const weather = degrees.length
+    ? t("evTemp", { temp: between(range, temp) })
+    : t("evTempAssumed", { temp: temp(ASSUMED_C) });
+  return (
+    <p className="muted small">
+      {t("evBasis", { climb, temp: weather })}
+      {forecasts.length ? (
+        <>
+          {" "}
+          <LicensedText
+            text={t("evForecast", { sources: forecasts.map((s) => PUBLISHERS[s]).join(" · ") })}
+          />
+        </>
+      ) : null}
     </p>
   );
 }
@@ -152,28 +201,49 @@ export function ChargeFields({ options }: { options: RouteOptions }) {
   );
 }
 
-/** The charge at the destination, and whether it drops below the reserve on the way there. */
-function arrival({ stops, arrive }: ReturnType<typeof chargePlan>, reservePct: number): string {
-  const low = [...stops, { arrive }].some((s) => Math.round(s.arrive * 20) * 5 < reservePct);
-  return `${t("evArrive", { charge: charge(arrive) })}${low ? ` ${t("evBelowReserve")}` : ""}`;
+/** A share of the battery in steps of five: the estimate is no better than that. */
+const fives = (share: number) => Math.round(share * 20) * 5;
+const charge = (share: number) => formatPercent(fives(share));
+/** "10–20%", with the sign where the language has it. */
+const charges = (shares: Span) =>
+  charge(shares[1]).replace(
+    formatCount(fives(shares[1])),
+    between(shares, (share) => formatCount(fives(share))),
+  );
+/** "20–35 min", "1 h 5 min – 1 h 20 min" */
+function durations([low, high]: Span): string {
+  const most = formatDuration(high * 60);
+  if (low === high) return most;
+  return high < 60 ? `${low}–${most}` : `${formatDuration(low * 60)} – ${most}`;
 }
 
-/** A share of the battery in steps of five: the estimate is no better than that. */
-const charge = (share: number) => formatPercent(Math.round(share * 20) * 5);
+/** The charge at the destination, and whether it can drop below the reserve on the way there. */
+function arrival({ stops, arrive }: ReturnType<typeof chargePlan>, reservePct: number): string {
+  const low = [...stops, { arrive }].some((s) => fives(s.arrive[0]) < reservePct);
+  return `${t("evArrive", { charge: charges(arrive) })}${low ? ` ${t("evBelowReserve")}` : ""}`;
+}
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them. */
-export function EvStops({ route, options }: { route: Route; options: RouteOptions }) {
+export function EvStops({
+  route,
+  options,
+  trip,
+}: {
+  route: Route;
+  options: RouteOptions;
+  trip: TripUse;
+}) {
   const { formatDistance } = useDistances();
   const { waypoints } = useAppState();
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
-  const { evRangeKm, evStartPct, evReservePct } = options;
-  const battery = useMemo(
-    () => batteryOf({ evRangeKm, evStartPct, evReservePct }),
-    [evRangeKm, evStartPct, evReservePct],
-  );
-  const needed = !rangeCovers(route.lengthM, battery);
+  const { evStartPct, evReservePct } = options;
+  // another option doesn't change where the car can charge
+  const batteryKey = JSON.stringify(batteryOf(options));
+  const battery = useMemo(() => JSON.parse(batteryKey) as Battery, [batteryKey]);
+  const { use, ready } = trip;
+  const needed = needsCharging(use, battery);
   useStopsLayer(stops);
   // A leg ends at each waypoint. Use that visit even if the route passes the same
   // station twice. The planner and the estimate need the same distances.
@@ -195,9 +265,10 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
   useEffect(() => {
     setStops(undefined);
     setUnavailable(false);
-    if (!needed) return;
+    // (one plan with all that is known, not a first one that moves when the weather arrives)
+    if (!needed || !ready) return;
     const controller = new AbortController();
-    planChargingStops(route.shape, battery, controller.signal, JSON.parse(chargedAt))
+    planChargingStops(route.shape, use, battery, controller.signal, JSON.parse(chargedAt))
       .then((s) => setStops(s ?? null))
       .catch((err: unknown) => {
         if ((err as Error).name === "AbortError") return;
@@ -205,15 +276,18 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
         setStops(null);
       });
     return () => controller.abort();
-  }, [route.shape, battery, needed, chargedAt]);
+  }, [route.shape, use, ready, battery, needed, chargedAt]);
 
   const covered = (
-    <p className="muted ev-note">
-      {t("evNoStop")} {arrival(chargePlan([], route.lengthM, battery), evReservePct)}
-    </p>
+    <>
+      <p className="muted ev-note">
+        {t("evNoStop")} {arrival(chargePlan([], use, battery), evReservePct)}
+      </p>
+      <TripBasis trip={trip} />
+    </>
   );
-  if (!needed) return covered;
-  if (stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
+  if (ready && !needed) return covered;
+  if (!ready || stops === undefined) return <p className="muted ev-note">{t("evPlanning")}</p>;
   if (stops === null)
     return (
       <p className="status error ev-note">{t(unavailable ? "evUnavailable" : "evNoCharger")}</p>
@@ -238,12 +312,15 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
   if (!plan.length) return covered;
   const charging = chargePlan(
     plan.map(({ place, alongM }) => ({ alongM, powerKw: place.charger?.powerKw })),
-    route.lengthM,
+    use,
     battery,
   );
-  const charges = charging.stops;
-  const minutes = charges.map((c) => c.minutes);
-  const totalMin = minutes.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const minutes = charging.stops.map((c) => c.minutes);
+  const totalMin = minutes.reduce<Span>(
+    (sum, m = [0, 0]) => [sum[0] + m[0], sum[1] + m[1]],
+    [0, 0],
+  );
+  const driveMin = Math.round(route.timeS / 60);
   const sources = plan.flatMap(({ place }) => (place.charger ? [place.charger.source] : []));
   const add = () => {
     dispatch({
@@ -259,37 +336,35 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
       </h3>
       {!stops.length ? <p className="muted ev-note">{t("evCovered")}</p> : null}
       <ol>
-        {plan.map(({ place, alongM, suggestion }, i) => (
-          <li
-            key={`${place.id}:${alongM}`}
-            value={suggestion}
-            style={stops.length && !suggestion ? { listStyle: "none" } : undefined}
-          >
-            <strong>{place.name}</strong>
-            <span className="muted">
-              {stops.length && !suggestion ? <> · {t("evAdded")}</> : null}
-              {place.charger ? (
-                <>
-                  {" "}
-                  · <bdi>{place.charger.powerKw} kW</bdi>
-                </>
-              ) : null}
-              {" · "}
-              {t("evAfter", { distance: formatDistance(alongM) })}
-              {minutes[i] !== undefined ? <> · {t("evChargeMin", { n: minutes[i] })}</> : null}
-              {charges[i] ? (
-                <>
-                  {" "}
-                  ·{" "}
-                  {t("evFromTo", {
-                    from: charge(charges[i].arrive),
-                    to: charge(charges[i].leave),
-                  })}
-                </>
-              ) : null}
-            </span>
-          </li>
-        ))}
+        {plan.map(({ place, alongM, suggestion }, i) => {
+          const at = charging.stops[i];
+          return (
+            <li
+              key={`${place.id}:${alongM}`}
+              value={suggestion}
+              style={stops.length && !suggestion ? { listStyle: "none" } : undefined}
+            >
+              <strong>{place.name}</strong>
+              <span className="muted">
+                {stops.length && !suggestion ? <> · {t("evAdded")}</> : null}
+                {place.charger ? (
+                  <>
+                    {" "}
+                    · <bdi>{place.charger.powerKw} kW</bdi>
+                  </>
+                ) : null}
+                {" · "}
+                {t("evAfter", { distance: formatDistance(alongM) })}
+                {at?.minutes ? (
+                  <> · {t("evChargeMin", { n: between(at.minutes, formatCount) })}</>
+                ) : null}
+                {at ? (
+                  <> · {t("evFromTo", { from: charges(at.arrive), to: charge(at.leave) })}</>
+                ) : null}
+              </span>
+            </li>
+          );
+        })}
       </ol>
       {sources.length ? (
         <p className="muted small">
@@ -301,8 +376,8 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
           ? t("evTimeUnknown")
           : t("evTotal", {
               drive: formatDuration(route.timeS),
-              charge: formatDuration(totalMin * 60),
-              total: formatDuration(route.timeS + totalMin * 60),
+              charge: durations(totalMin),
+              total: durations([driveMin + totalMin[0], driveMin + totalMin[1]]),
             })}{" "}
         {arrival(charging, evReservePct)}
       </p>
@@ -318,6 +393,7 @@ export function EvStops({ route, options }: { route: Route; options: RouteOption
           reserve: formatPercent(evReservePct),
         })}
       </p>
+      <TripBasis trip={trip} />
     </section>
   );
 }

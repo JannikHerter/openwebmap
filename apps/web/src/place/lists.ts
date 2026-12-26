@@ -72,20 +72,33 @@ export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places:
  * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
  * Undefined for an empty name.
  */
-export function listNamed(names: string[], typed: string): string | undefined {
-  const name = cleanName(typed);
-  if (!name) return undefined;
-  if (names.includes(name)) return name;
-  const { emoji, text } = splitEmoji(name);
-  const same = names.find((n) => {
-    const other = splitEmoji(n);
-    return (
-      text !== "" &&
-      other.text.toLowerCase() === text.toLowerCase() &&
-      (!emoji || !other.emoji || emoji === other.emoji)
-    );
-  });
-  return same ?? name;
+export const listNamed = (names: string[], typed: string): string | undefined =>
+  listFinder(names)(typed);
+
+/** `listNamed` for the names of a whole file: each new one is known to the next. */
+export function listFinder(names: string[]): (typed: string) => string | undefined {
+  const known = new Set<string>();
+  const byText = new Map<string, Array<{ emoji?: string; name: string }>>();
+  const add = (name: string) => {
+    if (known.has(name)) return;
+    known.add(name);
+    const { emoji, text } = splitEmoji(name);
+    const key = text.toLowerCase();
+    const same = byText.get(key);
+    if (same) same.push({ emoji, name });
+    else byText.set(key, [{ emoji, name }]);
+  };
+  names.forEach(add);
+  return (typed) => {
+    const name = cleanName(typed);
+    if (!name || known.has(name)) return name || undefined;
+    const { emoji, text } = splitEmoji(name);
+    const same = text
+      ? byText.get(text.toLowerCase())?.find((n) => !emoji || !n.emoji || emoji === n.emoji)
+      : undefined;
+    if (!same) add(name);
+    return same?.name ?? name;
+  };
 }
 
 /** Puts a saved place on a list, or takes it off. */
