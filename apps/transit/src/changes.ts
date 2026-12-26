@@ -66,8 +66,8 @@ const MEASURED: Record<string, Record<string, Record<string, number[]>>> = risk.
 
 /**
  * How likely a ride arrives so late that the next one is missed, with `slackMin` to spare.
- * Measured in Switzerland and for trains in Germany (`country`: where one changes, ISO code
- * in lower case), guessed elsewhere. docs/data-sources/transit.md, "Missed changes".
+ * Measured in Switzerland and for trains in Germany (`country`: whose delays the arriving one has,
+ * ISO code in lower case), guessed elsewhere. docs/data-sources/transit.md, "Missed changes".
  */
 export function lateChance(
   mode: string,
@@ -116,12 +116,25 @@ const FAST = /^(IRE?|RE|RRX|MEX|FEX|PE)(?![A-Z])/;
 const modeOf = (l: MotisLeg) =>
   l.mode === "REGIONAL_RAIL" && FAST.test(l.displayName ?? "") ? "REGIONAL_FAST_RAIL" : l.mode;
 
-/** By where the stop is: MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland. */
-function chanceOf({ arriving, onward, slackMin }: Change): number {
-  const { lat, lon } = arriving.to;
-  const country = countryAt([lon, lat]);
-  return lateChance(modeOf(arriving), slackMin, { country, onto: modeOf(onward) });
+/** Behind a border a train is as late as where it comes from for that long (Basel, ../replay). */
+const BEHIND_BORDER_MIN = 60;
+
+/**
+ * Whose delays the arriving vehicle has: of the country in which it was an hour before, as far as
+ * we know its way, if they were measured there. Else where one changes. By where the stops are:
+ * MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland.
+ */
+function delaysOf(arriving: MotisLeg): string | undefined {
+  const { from, to, intermediateStops = [], endTime } = arriving;
+  const by = ms(endTime) - BEHIND_BORDER_MIN * MIN;
+  const before = intermediateStops.findLast((s) => s.departure && ms(s.departure) <= by) ?? from;
+  const country = countryAt([before.lon, before.lat]);
+  const kind = KIND[modeOf(arriving)] ?? "";
+  return MEASURED[country ?? ""]?.[kind] ? country : countryAt([to.lon, to.lat]);
 }
+
+const chanceOf = ({ arriving, onward, slackMin }: Change): number =>
+  lateChance(modeOf(arriving), slackMin, { country: delaysOf(arriving), onto: modeOf(onward) });
 const runs = (it: MotisItinerary) => !it.legs.some((l) => l.cancelled === true);
 const isRide = (l: MotisLeg) => !!l.tripId;
 

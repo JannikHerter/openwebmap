@@ -340,10 +340,38 @@ fn a_cancellation_is_only_where_it_is_said() {
     for i in 0..4 {
         day += &format!("T\t{}\tSBB\tZug\tS\tS1\t\t\n{}{}", 10 + i, stop(5, 700 + 60 * i as i32, "c"), stop(6, 710 + 60 * i as i32, "c"));
     }
-    let w = World::from_text(&day);
+    let w = World::from_text(&day, false);
     let went = |t: usize| (w.trips[t].first..w.trips[t].first + 3).map(|c| w.went(c)).collect::<Vec<_>>();
     assert_eq!((went(0), w.trips[0].told), (vec![false, false, true], 590 * 60));
     assert_eq!((went(1), w.trips[1].told, w.trips[1].sure), (vec![true, true, false], 750 * 60, 690 * 60));
     assert!((2..6).all(|t| w.known(w.trips[t].first)) && !w.known(0) && !w.known(4));
     assert_eq!(w.cancelled, [7, 4]);
+    // the same when nobody knows it in the morning
+    let w = World::from_text(&day, true);
+    assert_eq!((w.cancelled, w.trips[2].told), ([7, 0], 690 * 60));
+}
+
+/// A first delay that is only reported at the third stop counts from the first one on, and is marked there.
+#[test]
+fn what_nobody_reported_is_marked() {
+    let day = "T\t1\tSBB\tZug\tRE\tRE1\t\t\n8500001\t-\t-\t-\t600\t-\t-\t\n8500002\t620\t-\t-\t621\t-\t-\t\n8500003\t640\t1200\tR\t641\t1200\tR\t\n8500004\t660\t0\tN\t-\t-\t-\t\n";
+    let w = World::from_text(day, false);
+    assert_eq!(w.calls[0].real_dep, 620 * 60);
+    assert_eq!([(0, 2), (1, 2), (2, 2), (2, 3)].map(|ride| w.is_unseen(ride)), [true, true, false, true]);
+}
+
+/// Who waits up to 20 minutes for a vehicle counts from its departure, not from when one has to be there for it.
+#[test]
+fn patience_begins_when_it_should_leave() {
+    let (at, minute) = (30_000, 60);
+    let searches = |late: i32| {
+        let call = |stop: u32, t: i32, by: i32| Call { stop, arr: t, dep: t, real_arr: t + by, real_dep: t + by };
+        let w = World::from_trips(2, &[(1, vec![call(0, at, late), call(1, at + 1800, late)])], 4 * minute);
+        let mut s = Scan::new(&w);
+        let there = ride::paper(&mut s, 0, at - 600, 1, &Model::guessed(), 0, 1200).arrival;
+        assert_eq!(there, at + 1800 + late);
+        s.scans
+    };
+    assert_eq!((searches(0), searches(18 * minute)), (1, 1));
+    assert!(searches(25 * minute) > 1);
 }
