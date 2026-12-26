@@ -73,7 +73,8 @@ TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt
 #
 # - The relation is the complete admin_level=2 one, for Valhalla's admins.sqlite (e.g. NL
 #   2323309, not the European part 47796). XK is OSM's (and Overture's) code for Kosovo.
-# - Extracts and dumps are below /europe/ of their servers, which spell some names differently.
+# - Extracts and dumps are below /europe/ of their servers, which spell some names differently. One
+#   from another folder has it in front: asia/armenia.
 #   One can serve several countries (Italy's has San Marino and the Vatican, Spain's Gibraltar):
 #   it is on each one's row and imported once. Ireland's extract has Northern Ireland too.
 # - The box is the land in Europe, rounded out to 0.1°. It leaves out what neither the extract nor a
@@ -81,14 +82,15 @@ TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt
 #   Mayen, and also the Azores, Madeira and Rockall (their roads are in the graph, but the box
 #   would be half ocean).
 # - Not here: Kaliningrad (Photon has it only in the 1.5 GB dump of all of Russia, and its border
-#   relation is Russia's). Belarus, Türkiye and Georgia are on both servers' Europe pages.
-#   Armenia and Azerbaijan aren't.
+#   relation is Russia's). Azerbaijan. Belarus, Türkiye and Georgia are on both servers' Europe
+#   pages, Armenia is on their Asia pages.
 #
-# Checked on 2026-12-23 against Overpass, Geofabrik's index and the dumps themselves.
+# Checked on 2026-12-23 (Armenia 2026-12-25) against Overpass, Geofabrik's index and the dumps themselves.
 # scripts/data/test/regions.test.ts checks the table.
 EUROPE_TABLE="
 ad 9407    andorra                      andorra                   1.4,42.4,1.8,42.7
 al 53292   albania                      albania                   19.2,39.6,21.1,42.7
+am 364066  asia/armenia                 asia/armenia              43.4,38.8,46.7,41.4
 at 16239   austria                      austria                   9.5,46.3,17.2,49.1
 ba 2528142 bosnia-herzegovina           bosnia-herzegovina        15.7,42.5,19.7,45.3
 be 52411   belgium                      belgium                   2.5,49.4,6.5,51.6
@@ -154,6 +156,7 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
   function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
   function min(a, b) { return a < b ? a : b }
   function max(a, b) { return a > b ? a : b }
+  function path(name) { return name ~ "/" ? name : "europe/" name }
   NF == 5 { table[$1] = $0; every = every " " $1 }
   END {
     n = split(served == "all" ? every : served, codes, /[ \t\n]+/)
@@ -166,7 +169,7 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
       }
       seen[codes[i]]; split(table[codes[i]], c, " "); split(c[5], box, ",")
       iso = iso " " c[1]; relations = relations " " c[2]
-      extracts = once(extracts, "europe/" c[3]); dumps = once(dumps, "europe/" c[4])
+      extracts = once(extracts, path(c[3])); dumps = once(dumps, path(c[4]))
       w = min(w, box[1] + 0); s = min(s, box[2] + 0); e = max(e, box[3] + 0); north = max(north, box[4] + 0)
       if (index(" " around " ", " " c[1] " ")) {
         # (half a degree more: no edge right at the border)
@@ -196,6 +199,12 @@ if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   unset code
 fi
 
+# <code>: the Geofabrik extract of a served country, nothing for another one
+country_extract() {
+  [[ " ${COUNTRY_CODES[*]} " == *" $1 "* ]] || return 0
+  awk -v a="$1" 'NF == 5 && $1 == a { print ($3 ~ "/" ? "" : "europe/") $3 }' <<<"$EUROPE_TABLE"
+}
+
 # Pairs of countries ("cy-tr") whose ferries no route takes: the routing graph is built without the
 # ferry lines from one to the other (closed-ferries.ts). It does nothing until both are served.
 # cy-tr: all ferries from Türkiye to Cyprus go to ports in its north. Cyprus' government counts
@@ -212,16 +221,10 @@ for pair in $CLOSED_FERRIES; do
   [[ " ${COUNTRY_CODES[*]} " == *" ${pair%-*} "* && " ${COUNTRY_CODES[*]} " == *" ${pair#*-} "* ]] || continue
   CLOSED_FERRY_PAIRS+=("$pair")
   # shellcheck disable=SC2034 # download.sh
-  mapfile -t -O "${#CLOSED_FERRY_EXTRACTS[@]}" CLOSED_FERRY_EXTRACTS < <(
-    awk -v a="${pair%-*}" -v b="${pair#*-}" 'NF == 5 && ($1 == a || $1 == b) { print "europe/" $3 }' <<<"$EUROPE_TABLE")
+  CLOSED_FERRY_EXTRACTS+=("$(country_extract "${pair%-*}")" "$(country_extract "${pair#*-}")")
 done
 unset pair
 
-# <code>: the Geofabrik extract of a served country, nothing for another one
-country_extract() {
-  [[ " ${COUNTRY_CODES[*]} " == *" $1 "* ]] || return 0
-  awk -v a="$1" 'NF == 5 && $1 == a { print "europe/" $3 }' <<<"$EUROPE_TABLE"
-}
 # Lines that no route may cross: the routing graph is built without the roads and ferries over them
 # (closed-lines.ts, docs/hosting.md#closed-areas-and-borders). Search and map have everything.
 # OSM doesn't say reliably whether one can cross there, so each entry is a decision that somebody
@@ -231,17 +234,18 @@ country_extract() {
 # CLOSED_AREAS, "ge:2": Georgia has two areas that OSM calls a partially recognized state, Abkhazia and
 # South Ossetia. The owner decided on 2026-12-25 that no route goes in, out or through.
 # CLOSED_BORDERS, "am-az:3": no road from Armenia to Azerbaijan, nor into its three enclaves in
-# Armenia. "am-az:3:trunk": but roads of this class and above run through the enclaves.
+# Armenia. "am-az:3:trunk:1": but roads of this class and above run through the enclaves, which one
+# of them has: the M2, Armenia's main road to the south (the owner's decision of 2026-12-25).
 # To open one: take it out, then a new graph.
 CLOSED_AREAS="${CLOSED_AREAS-ge:2}"
-CLOSED_BORDERS="${CLOSED_BORDERS-}"
+CLOSED_BORDERS="${CLOSED_BORDERS-am-az:3:trunk:1 am-tr:0}"
 CLOSED_LINES=()
 for line in $CLOSED_AREAS $CLOSED_BORDERS; do
   form='^[a-z]{2}:[1-9][0-9]*$' name=CLOSED_AREAS
-  [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+)?$' name=CLOSED_BORDERS
+  [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+:[0-9]+)?$' name=CLOSED_BORDERS
   code=${line:0:2}
   if [[ ! $line =~ $form || $(awk -v a="$code" 'NF == 5 && $1 == a' <<<"$EUROPE_TABLE" | wc -l) != 1 ]]; then
-    echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" for a border)" >&2
+    echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" or \"am-az:3:trunk:1\" for a border)" >&2
     false
   fi
   # shellcheck disable=SC2034 # download.sh

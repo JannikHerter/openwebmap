@@ -2,9 +2,10 @@ package org.openwebmap.app.core.geo
 
 /*
  * Areas that no route may enter, leave or cross, a port of packages/shared/src/closed-areas.ts.
- * The routing graph has no road over their outlines (ClosedOutlines.kt, from OSM), so the router
- * finds no way there. The app asks here first, to say why and because the roads inside are still
- * connected with each other.
+ * The routing graph has no road over their outlines (ClosedOutlines.kt, from OSM), but for a large
+ * one that may lead through an enclave: only stops are refused. The app asks here first, to say why,
+ * and because the router has an answer all the same: between two places inside, or for a small
+ * enclave to the closest road outside.
  */
 
 private class ClosedArea(val country: String, val outline: List<LngLat>) {

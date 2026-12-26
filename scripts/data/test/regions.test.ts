@@ -76,8 +76,11 @@ describe("regions.sh", () => {
     expect(closed("")).toBe("|cy-tr");
     expect(closed("cy tr ge")).toBe("ge:2|cy-tr ge:2");
     expect(closed("cy tr ge", { CLOSED_AREAS: "" })).toBe("|cy-tr");
-    const borders = "tr-ge:0 ge-ru:0:trunk";
-    expect(closed("ge", { CLOSED_BORDERS: borders })).toBe("ge:2 ge-ru:0:trunk|ge:2 ge-ru:0:trunk");
+    expect(closed("ge am")).toBe("ge:2 am-az:3:trunk:1 am-tr:0|ge:2 am-az:3:trunk:1 am-tr:0");
+    const borders = "tr-ge:0 ge-ru:0:trunk:0";
+    expect(closed("ge", { CLOSED_BORDERS: borders })).toBe(
+      "ge:2 ge-ru:0:trunk:0|ge:2 ge-ru:0:trunk:0",
+    );
     for (const CLOSED_AREAS of ["ge", "ge:0", "ge-ru:0", "xx:1", "GE:2"])
       expect(closed("ge", { CLOSED_AREAS })).toContain(`CLOSED_AREAS can't be "${CLOSED_AREAS}"`);
     for (const CLOSED_BORDERS of ["ge-ru", "ge:1", "xx-ge:0"])
@@ -101,7 +104,7 @@ describe("regions.sh", () => {
       (l) => l?.split(" ") ?? [],
     );
     for (const list of lists) expect(new Set(list).size).toBe(list.length);
-    expect(lists.map((l) => l.length)).toEqual([52, 52, 48, 41]);
+    expect(lists.map((l) => l.length)).toEqual([53, 53, 49, 42]);
     expect(all.box).toBe("-24.6,34.5,46.8,71.2");
   });
 
@@ -177,6 +180,8 @@ describe("regions.sh", () => {
 
   it("has plausible rows", () => {
     expect(table.map((c) => c.code)).toEqual(table.map((c) => c.code).toSorted());
+    // (Geofabrik's ids have no folder: offline-areas.ts looks for them in its index)
+    for (const { extract } of table) expect(extract).toMatch(/^[a-z-]+$/);
     for (const { code, box } of table) {
       const [w, s, e, n] = box;
       expect([code, w < e && s < n && holds([-25, 34, 47, 72], box)]).toEqual([code, true]);

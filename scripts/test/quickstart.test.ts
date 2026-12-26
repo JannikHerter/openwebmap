@@ -64,7 +64,7 @@ beforeEach(() => {
     write(join(root, "scripts", name), `${note(name)}cd "${root}/data" || exit 1\n${body}`);
   data(
     "data/download.sh",
-    `[[ $OWM_COUNTRIES == lu ]] || exit 9
+    `[[ $OWM_COUNTRIES == @(lu|am) ]] || exit 9
 case $1 in
   pmtiles) mkdir -p bin; printf '#!/bin/bash\\necho "for an archive size of 100 MB"\\n' >bin/pmtiles; chmod +x bin/pmtiles ;;
   basemap-build) echo 20261225.pmtiles ;;
@@ -166,6 +166,13 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(quickstart(FORCE).text).toMatch(/built here[\s\S]*disk for .*programs.* [89]\.0 GB/);
     expect(calls()).toMatch(/docker compose .* build geocoder\n/);
     expect(calls()).not.toContain("docker pull");
+  });
+
+  it("knows how much a country takes whose files aren't in the servers' europe/ folder", () => {
+    alone();
+    write(join(tmp, "registry"), "");
+    const { text } = quickstart(["am", "--yes", "--force", "--dry-run"]);
+    expect(text).toMatch(/heights for the router\s+0\.2 GB/);
   });
 
   it("pulls CI's images when Docker can fetch the OCI manifest but can't inspect it", () => {

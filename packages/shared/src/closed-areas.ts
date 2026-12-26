@@ -4,10 +4,11 @@ import type { Position } from "./index.ts";
 import { decodePolyline } from "./polyline.ts";
 
 /**
- * Areas that no route may enter, leave or cross (CLOSED_AREAS in scripts/data/regions.sh). The
- * routing graph has no road over their outlines, so the router finds no way there. The apps ask
- * here first, to say why and because the roads inside are still connected with each other. The
- * Android port is in core/geo/ClosedAreas.kt.
+ * Areas that no route may enter, leave or cross (CLOSED_AREAS and the enclaves of CLOSED_BORDERS
+ * in scripts/data/regions.sh). The routing graph has no road over their outlines, but for a large
+ * one that may lead through an enclave: only stops are refused. The apps ask here first, to say why,
+ * and because the router has an answer all the same: between two places inside, or for a small
+ * enclave to the closest road outside. The Android port is in core/geo/ClosedAreas.kt.
  */
 let outlines: Position[][] | undefined;
 

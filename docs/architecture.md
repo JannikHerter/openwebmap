@@ -940,14 +940,15 @@ might return the following JSON.
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
-**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
 (`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
-instead of a request to the router.
+instead of a request to the router. Armenia's main road M2 runs on through one enclave, so routes lead through there, and
+while navigating the driver's own position may be inside: only the stops ahead are checked (`underway`).
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
-(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
-countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by
+(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 53
+countries and territories in 71 kB of text (`borders.ts`, from OpenStreetMap by
 `scripts/data/country-borders.ts`), territorial waters included. More than 500 m from a border it
 agreed with OpenStreetMap's exact lines at all 5,020 test points, between 300 and 500 m at all but
 one of 2,487. Outside these countries it answers nothing. The web app loads the borders only when
