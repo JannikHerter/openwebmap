@@ -4,12 +4,15 @@ The experiments behind [ADR 0027](../decisions/0027-open-platform.md). The law i
 
 ## Short answer
 
-**Yes, with one condition: our data has to know the site's country.** Of 50 real projects 43 work with only the script's address
-changed (we wanted 30). The other 7 run too, but ask our search or routing about Sydney, New York, Tokyo or the
-Philippines, and we only know 13 countries there. On 20 projects nobody had looked at, 12 worked at the first try: that is the
-number to expect for a site we have never seen. After correcting what they showed, 16 do.
+**Often, but not always, and only where our data knows the site's country.** Of 20 real projects nobody had looked at, 12 worked at the
+first try with only the script's address changed. That is the number to expect for a site we have never seen: about 6 of 10. Three more
+ran too, but asked about places outside our 13 countries.
 
-The traffic of 1,000 small sites fits into what our one server has left. 100,000 would need about four more, € 70 a month.
+After we corrected what the projects showed, 43 of the 50 main ones work and 16 of those 20 (the rest mostly lack our data). Those numbers say
+that the mistakes can be found and corrected, not how the next site will do: they were counted on the same projects we corrected with.
+
+The map's traffic of 1,000 small sites fits into what our one server has left. 100,000 would need about four more, € 70 a month, and nearly
+three times the points a day that the platform gives out.
 
 ## Do real sites' projects run?
 
@@ -21,9 +24,9 @@ objects there, every step works, and the picture looks as the code says.
 
 | | works | only our data is missing | partly or not |
 |---|---|---|---|
-| main set, 50, after we corrected the layer with them | **43** | 7 | 0 |
-| kept aside, 20, first try | **12** | 3 | 5 |
-| kept aside, after correcting what they showed | 16 | 3 | 1 |
+| **20 projects we didn't know, first try** | **12** | 3 | 5 |
+| the same, after correcting what they showed | 16 | 3 | 1 |
+| main set, 50, after we corrected the layer with them | 43 | 7 | 0 |
 
 "Only our data is missing" was tested, not guessed: in copies of these 10 projects we put a place in Germany where theirs was, and changed
 nothing else. All 10 then worked. One of them (48) didn't at first and showed a mistake of ours that "no data for Tokyo" would have hidden.
@@ -87,16 +90,17 @@ _(Estimate)_ With 1,000 first views a month per site (a small shop or club), of 
 | as an average | 3 Mbit/s | 310 Mbit/s |
 | of what openwebmap.org's server may send (100 Mbit/s over a day, about 32 TB) | 3 % | 3 times all of it |
 | searches and routes a day | 10,000 and 700 | 1,000,000 and 67,000 |
+| points for them (a search 1, a short route 5), of the 500,000 a day for all sites | 13,000: 3 % | 1.3 million at least: **2.7 times all of it** |
 | processor for them, average | nothing to notice | 0.3 to 0.8 cores, a few at the busiest time |
 | servers besides today's one | 0 | 3 for the map's files, 1 for the questions |
 | cost a month besides today's | € 0 | about € 70 (4 servers like today's at € 16.66) |
 
 - The processor times: a search 10 to 40 ms, a route 0.2 to 0.4 s on our server (measured on faster machines in
   [2026-12-europe-one-box.md](2026-12-europe-one-box.md), which gives a factor of 2 to 4).
+- **The points are for about 37,000 such sites.** For more, the total has to rise together with the servers.
 - **One big site overnight** is the real risk, not many small ones. A million first views a day is 1 TB, all our server may send. That is
-  why a site has 20,000 first views a day (20 GB) and all together 500,000 (500 GB, about half of the server's day).
-- **What it can't stop:** a site that takes our tiles without our script. Its views aren't counted. Seen in the server's traffic, stopped with a
-  rule in the gateway for its address, or by a CDN in front.
+  why all other sites together get 500 GB a day, about half of the server's day, and 128 downloads at a time. Both count what a browser asks
+  for, with or without our script. A site's own share (20 GB) is only an estimate, because a program can write any name into `Origin`.
 
 **Several hosts.** The map's files are the same on every host and change once a month, so any number of hosts, run by anybody, can serve them. Two
 things are missing for that: a list of hosts the script can choose from (with a second try when one is down), and checksums, so that a stranger's host can't change the map.

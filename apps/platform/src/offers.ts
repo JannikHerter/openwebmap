@@ -6,9 +6,10 @@ import type { Credit } from "@openwebmap/shared/transit-attribution";
  * include handing it to others (docs/research/2026-12-open-platform-law.md, section 4).
  *
  * Not offered at all, for that reason: Swiss charging stations, MeteoAlarm's warnings, closures
- * of the Autobahn GmbH, aerial images.
+ * of the Autobahn GmbH, aerial images. And public transport: a plan makes up to six searches of its
+ * own at the router, and hundreds of publishers would have to be credited.
  */
-export const OFFERS = ["search", "route", "transit"] as const;
+export const OFFERS = ["search", "route"] as const;
 export type Offer = (typeof OFFERS)[number];
 
 const OSM: Credit = {
@@ -17,11 +18,12 @@ const OSM: Credit = {
   url: "https://www.openstreetmap.org/copyright",
 };
 
-/** All address registers and place sources with their licences: too many to name in each answer. */
-const CREDITS_PAGE = "https://openwebmap.org/legal-notice.html";
-
-/** Who has to be named next to an answer. A site that shows the answer has to show these. */
-export const CREDITS: Record<Offer, Credit[]> = {
+/**
+ * Who has to be named next to an answer. A site that shows the answer has to show these.
+ * `site`: this server's address, which has the page with all address registers and place sources: too
+ * many to name in each answer.
+ */
+export const credits = (site: string): Record<Offer, Credit[]> => ({
   search: [
     OSM,
     {
@@ -32,18 +34,16 @@ export const CREDITS: Record<Offer, Credit[]> = {
     {
       name: "Foursquare",
       licence: "Apache-2.0",
-      url: "https://openwebmap.org/foursquare-places-notice.txt",
+      url: `${site}/foursquare-places-notice.txt`,
     },
     {
       name: "Address registers and other sources",
       licence: "CC BY 4.0 and others",
-      url: CREDITS_PAGE,
+      url: `${site}/legal-notice.html`,
     },
   ],
   route: [OSM],
-  // (and the timetables' publishers, which the transit service names in `credits`)
-  transit: [OSM],
-};
+});
 
 export function parseOffers(text: string | undefined): Set<Offer> {
   const asked = (text ?? "").split(/[,\s]+/).filter(Boolean);

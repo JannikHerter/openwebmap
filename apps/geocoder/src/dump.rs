@@ -296,9 +296,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for ExtraValue<'a> {
     }
 }
 
-/// Localized names: "default", a language code, or one of Photon's extra name kinds
-/// ("alt", "int", "loc", "old", "reg", "housename").
-pub type Names = BTreeMap<String, String>;
+pub use owm_search::model::Names;
 
 #[derive(Debug, Default, Clone)]
 pub struct Place {
@@ -418,6 +416,34 @@ fn make_names<'a>(src: &Texts, languages: impl Iterator<Item = &'a String>) -> N
     set("reg", &["_place_reg_name", "reg_name"]);
     set("housename", &["addr:housename"]);
     names
+}
+
+/// Adds a place's `short_name` ("KaDeWe") and `official_name` ("Freistaat Bayern") as names of
+/// their own kind, `short` and `official`: it is found by them, but never shown with them
+/// (`search::localized`). Photon's dumps have these tags in `extra`, not beside the names. Each
+/// is a `;` list of all values, also in the given languages, without what is another name of the
+/// place already (or an airport's code, which has rules of its own).
+fn add_short_and_official(names: &mut Names, src: Option<&Texts>, extra: &Extra, languages: &[&String]) {
+    // (nothing to show it by)
+    if names.is_empty() {
+        return;
+    }
+    for (field, tag) in [("short", "short_name"), ("official", "official_name")] {
+        let text = |key: &str| extra.text(key).or_else(|| src?.get(key));
+        let translated = languages.iter().filter_map(|l| text(&format!("{tag}:{l}")));
+        let mut values = text(tag).into_iter().chain(translated).flat_map(|v| v.split(';')).peekable();
+        // (most places have neither)
+        if values.peek().is_none() {
+            continue;
+        }
+        let mut seen: HashSet<String> =
+            names.values().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
+        seen.insert(String::new());
+        let new: Vec<&str> = values.map(str::trim).filter(|v| seen.insert(text::norm_phrase(v))).collect();
+        if !new.is_empty() {
+            names.insert(field.into(), new.join(";"));
+        }
+    }
 }
 
 /// Adds the Latin spelling of a name in Greek, Cyrillic or Georgian letters, as `latn`: a name
@@ -736,6 +762,8 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
+        let languages: Vec<&String> = cfg.languages.iter().chain(own).collect();
+        add_short_and_official(&mut p.names, d.name.as_ref(), &extra, &languages);
         for (k, v) in extra.0 {
             if cfg.extra_tags.contains(&*k) {
                 let s = match v {
@@ -760,6 +788,32 @@ mod tests {
             place_languages: vec!["pl".into(), "tr".into()],
             extra_tags: ["wikidata", "opening_hours"].iter().map(|s| s.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn short_and_official_names() {
+        let names = |name: &str, key: &str, extra: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":1,"osm_key":"{key}","osm_value":"aerodrome","name":{{{name}}},"country_code":"it","centroid":[1,1],"extra":{{{extra}}}}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!() };
+            (p.names.get("short").cloned(), p.names.get("official").cloned())
+        };
+        let some = |s: &str| Some(s.to_string());
+        // Photon's dumps have them beside the other tags
+        let kdw = r#""name":"Kaufhaus des Westens""#;
+        assert_eq!(names(kdw, "shop", r#""short_name":"KaDeWe""#), (some("KaDeWe"), None));
+        // … beside the names they count as well
+        let both = r#""name":"Bayern","short_name":"BY","official_name":"Freistaat Bayern""#;
+        assert_eq!(names(both, "place", ""), (some("BY"), some("Freistaat Bayern")));
+        // lists and languages (the index's, the country's others), each name once and none the place has
+        let extra = r#""short_name":"A; b;","short_name:fr":"B","short_name:sl":"C","short_name:hsb":"D","official_name":"kaufhaus des westens""#;
+        assert_eq!(names(kdw, "shop", extra), (some("A;b;C"), None));
+        // no names to be shown by: no name
+        assert_eq!(names("", "shop", r#""short_name":"KaDeWe""#), (None, None));
+        // an airport's code stays only that
+        let codes = r#""iata":"FCO","short_name":"FCO""#;
+        assert_eq!(names(r#""name":"Fiumicino""#, "aeroway", codes), (None, None));
     }
 
     #[test]

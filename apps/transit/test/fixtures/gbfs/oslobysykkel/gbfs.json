@@ -1,0 +1,31 @@
+{
+  "last_updated": 1798186965,
+  "ttl": 15,
+  "version": "2.3",
+  "data": {
+    "nb": {
+      "feeds": [
+        {
+          "name": "system_information",
+          "url": "https://gbfs.urbansharing.com/oslobysykkel.no/system_information.json"
+        },
+        {
+          "name": "vehicle_types",
+          "url": "https://gbfs.urbansharing.com/oslobysykkel.no/vehicle_types.json"
+        },
+        {
+          "name": "system_pricing_plans",
+          "url": "https://gbfs.urbansharing.com/oslobysykkel.no/system_pricing_plans.json"
+        },
+        {
+          "name": "station_information",
+          "url": "https://gbfs.urbansharing.com/oslobysykkel.no/station_information.json"
+        },
+        {
+          "name": "station_status",
+          "url": "https://gbfs.urbansharing.com/oslobysykkel.no/station_status.json"
+        }
+      ]
+    }
+  }
+}

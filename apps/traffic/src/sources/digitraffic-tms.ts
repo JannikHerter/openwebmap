@@ -1,12 +1,11 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { describeError } from "@openwebmap/shared/errors";
 import type { Matcher } from "../matcher.ts";
-import { lineLengthM } from "../polyline.ts";
+import { lineAround } from "../road-point.ts";
 import type { LocatedEdge, MatchedEdge } from "../valhalla.ts";
 import { MIN_FLOW_PER_H } from "./cita-flow.ts";
 import {
   addSlowEdge,
-  cutLine,
   type Detector,
   type Heading,
   linkDetectors,
@@ -180,15 +179,6 @@ export function stationEdge(
   });
 }
 
-/** The road's line around the point, in driving direction, at most `REACH_M` each way. */
-function lineAround(edge: LocatedEdge): Position[] {
-  const way = decodePolyline(edge.polyline ?? "", 6);
-  const line = edge.forward ? way : way.toReversed();
-  const total = lineLengthM(line);
-  const at = total * edge.percentAlong;
-  return cutLine(line, Math.max(0, at - REACH_M), Math.min(total, at + REACH_M));
-}
-
 type SlowableEdge = Pick<
   MatchedEdge,
   "id" | "lengthM" | "speedKph" | "speedLimitKph" | "roadClass"
@@ -261,7 +251,7 @@ export async function tmsSnapshot(
       const edge = stationEdge(d, await matcher.locate(d.position, SNAP_M));
       if (!edge?.speedKph || !edge.lengthM) return;
       const { speedKph, lengthM } = edge;
-      add(d, d.id, [{ ...edge, speedKph, lengthM }], lineAround(edge));
+      add(d, d.id, [{ ...edge, speedKph, lengthM }], lineAround(edge, REACH_M));
     } catch {
       snapshot.matchErrors++;
     }
@@ -292,7 +282,7 @@ export function createDigitrafficTmsSource(): TrafficSource {
         } catch (err) {
           // yesterday's stations are still there: try again with the next poll
           if (!stations) throw err;
-          ctx.log(`digitraffic-tms: keeping the known stations: ${(err as Error).message}`);
+          ctx.log(`digitraffic-tms: keeping the known stations: ${describeError(err)}`);
         }
       }
       const directions = stationDirections(

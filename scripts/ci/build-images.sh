@@ -26,7 +26,7 @@ PUSH="${3:-}"
 [[ -z $PUSH || $PUSH == --push ]] || { echo "unknown option: $PUSH" >&2; exit 1; }
 
 IMAGES=( # service, Dockerfile, build context, what else is checked with it
-  "geocoder infra/geocoder/Dockerfile apps/geocoder"
+  "geocoder infra/geocoder/Dockerfile ."
   "traffic infra/traffic/Dockerfile ."
   "places infra/places/Dockerfile ."
   "transit infra/transit/Dockerfile ."

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FuelMaxPrices, FuelResponse, FuelSource, FuelStation } from "@openwebmap/shared";
+import type { Feed } from "@openwebmap/shared/feeds";
+import { feedOf } from "../feeds.ts";
 import { FUEL_FEEDS, type FuelFeed } from "./feeds.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "./mtsk.ts";
 import {
@@ -38,8 +40,10 @@ export class FuelStore {
   /** The open feeds of the countries we serve, and when each is asked next. */
   private readonly packed = new Map<string, PackedStations>();
   private readonly due = new Map<string, number>();
+  private readonly caps = { be: feedOf("fuel-be"), lu: feedOf("fuel-lu") };
+  private readonly openStatus: ReadonlyMap<string, Feed>;
   private readonly served: () => readonly string[];
-  private readonly feeds: readonly FuelFeed[];
+  private readonly openFeeds: readonly FuelFeed[];
 
   constructor(
     userAgent: string,
@@ -50,7 +54,8 @@ export class FuelStore {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.served = served;
-    this.feeds = feeds;
+    this.openFeeds = feeds;
+    this.openStatus = new Map(feeds.map((f) => [f.id, feedOf(`fuel-${f.id}`)]));
   }
 
   private async get(url: string, accept: string, timeoutMs = 30_000): Promise<Response> {
@@ -69,6 +74,7 @@ export class FuelStore {
     if (!parseStatbel(json, localDay())) throw new Error("statbel: no pump prices");
     this.statbel = json;
     this.parsedFor = "";
+    this.caps.be.ok(1);
   }
 
   /** Each table on its own: one failing keeps its last answer, the others update. */
@@ -84,6 +90,7 @@ export class FuelStore {
     });
     this.parsedFor = "";
     if (failed.length) throw new Error(failed.join("; "));
+    this.caps.lu.ok(1);
   }
 
   /**
@@ -92,13 +99,14 @@ export class FuelStore {
    * its last prices.
    */
   async refreshFeeds(log: (msg: string) => void, now = Date.now()): Promise<void> {
-    for (const feed of this.feeds) {
+    for (const feed of this.openFeeds) {
       if (!this.served().includes(feed.country)) {
         this.packed.delete(feed.id);
         this.due.delete(feed.id);
         continue;
       }
       if (now < (this.due.get(feed.id) ?? 0)) continue;
+      const status = this.openStatus.get(feed.id);
       try {
         const files: Buffer[] = [];
         for (const url of feed.urls)
@@ -109,12 +117,22 @@ export class FuelStore {
           throw new Error(`only ${packed.count} stations with prices`);
         this.packed.set(feed.id, packed);
         this.due.set(feed.id, now + feed.everyMs);
+        status?.ok(packed.count, { dataAt: packed.newest() });
         log(`fuel ${feed.id}: ${packed.count} stations, ${Math.round(packed.bytes / 1024)} kB`);
       } catch (err) {
         this.due.set(feed.id, now + RETRY_MS);
+        status?.fail(err);
         log(`fuel ${feed.id} failed: ${String(err)}`);
       }
     }
+  }
+
+  feeds(): Feed[] {
+    // all of them before the first is asked too: one missing here counts as switched off
+    const open = this.openFeeds
+      .filter((f) => this.served().includes(f.country))
+      .flatMap((f) => this.openStatus.get(f.id) ?? []);
+    return [this.caps.be, this.caps.lu, ...open];
   }
 
   /** The caps that apply today. */
@@ -160,7 +178,7 @@ export class FuelStore {
     );
     if (!credits) return { stations, max: this.maxPrices() };
     const sources: Record<string, FuelSource> = {};
-    for (const feed of this.feeds) {
+    for (const feed of this.openFeeds) {
       const found = this.packed.get(feed.id)?.inBbox(w, s, e, n);
       if (!found?.length) continue;
       stations.push(...found);
@@ -183,8 +201,8 @@ export class FuelStore {
           });
       return go;
     };
-    const be = run("statbel", "be", () => this.refreshBelgium());
-    const lu = run("statec", "lu", () => this.refreshLuxembourg());
+    const be = run("statbel", "be", () => this.caps.be.watch(() => this.refreshBelgium()));
+    const lu = run("statec", "lu", () => this.caps.lu.watch(() => this.refreshLuxembourg()));
     void be();
     void lu();
     setInterval(be, OFFICIAL_EVERY_MS).unref();

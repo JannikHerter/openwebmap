@@ -272,12 +272,16 @@ export function renameArea(id: string, label: string): boolean {
   const area = areas.find((a) => a.id === id);
   if (!area) return false;
   const original = area.originalName ?? area.name;
-  area.name = label.trim() || original;
-  if (area.name === original) delete area.originalName;
-  else area.originalName = original;
-  writeStored(AREAS_KEY, areas);
+  const { originalName: _original, ...renamed } = area;
+  renamed.name = label.trim() || original;
   // Storage may be full or disabled. Leave the editor open if the name didn't stick.
-  return readAreas().some((a) => a.id === id && a.name === area.name);
+  return writeStored(
+    AREAS_KEY,
+    areas.map((a) => {
+      if (a !== area) return a;
+      return renamed.name === original ? renamed : { ...renamed, originalName: original };
+    }),
+  );
 }
 
 export async function deleteArea(id: string): Promise<void> {

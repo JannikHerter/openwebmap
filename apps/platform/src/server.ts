@@ -1,7 +1,17 @@
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { clientKey } from "@openwebmap/shared/limits";
 import { REGION_BOX, REGION_CODES } from "@openwebmap/shared/region";
+import type { Credit } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
 import {
   BadRequest,
@@ -10,34 +20,42 @@ import {
   reverse,
   route,
   search,
-  transit,
   type Upstreams,
 } from "./ask.ts";
-import { type Budget, COST, type Refusal } from "./budget.ts";
+import type { Budget, Refusal } from "./budget.ts";
 import { Lanes } from "./lanes.ts";
-import { CREDITS, type Offer } from "./offers.ts";
+import { credits, type Offer } from "./offers.ts";
 
 export interface AppDeps {
   upstreams: Upstreams;
   offers: Set<Offer>;
+  /** Points of work at our services. */
   budget: Budget;
-  /**
-   * How many maps a site may start in a day: one for each time a browser fetches the engine, so
-   * once per visitor and site until its cache forgets it. Those first views are what costs
-   * traffic (docs/research/2026-12-open-platform.md).
-   */
-  maps?: Budget;
+  /** Megabytes of the map's files and the layer, which are what costs traffic. */
+  traffic: Budget;
+  /** The service that knows what a question costs (`geocoder limits`, ADR 0030). */
+  limits: string;
+  /** This server's address, for the credits. */
+  site: string;
+  /** Sites that get nothing, with their subdomains. */
+  blocked?: readonly string[];
   /** Whether other sites' routes use the live traffic. */
   live: boolean;
   /** The folder with the built layer (packages/compat); none: it isn't served. */
   compatDir?: string;
+  /** The folder where its earlier versions stay, so that a page that has their script finds the rest. */
+  keptDir?: string;
   /** How many questions of all sites together may run at our services at once. */
   lanes?: Record<Offer, Lanes>;
   fetch?: typeof fetch;
 }
 
-/** The big file of the layer, which a page fetches once it shows a map. */
-const ENGINE = /^engine-[\w-]+\.js$/;
+/** Files of the layer with a hash in their name. */
+const HASHED = /^[a-z]+-[\w-]+\.js$/;
+/** The largest piece of the map's archives in one request: a tile has at most about one megabyte. */
+const MAX_PIECE = 4_000_000;
+/** What a small file of the map (letters, icons) counts, in megabytes. */
+const SMALL_FILE = 0.1;
 const TIMEOUT_MS = 20_000;
 const MAX_ANSWER = 5_000_000;
 
@@ -48,18 +66,21 @@ const CORS = {
   "cross-origin-resource-policy": "cross-origin",
 };
 
-const SAY: Record<Refusal | "maps", string> = {
+const SAY: Record<Refusal | "traffic" | "blocked", string> = {
   visitor: "Too many requests from this visitor. Try again in a moment.",
   site: "This site has used its free amount for today.",
   all: "The free amount for all sites is used up for today.",
-  maps: "This site has used its free amount of maps for today.",
+  traffic: "This site has used its free amount of map data for today.",
   blocked: "This site can't use this server. The operator's contact is in the imprint.",
 };
 
 /** A host name's 253 characters, `https://` and a port. */
 const MAX_ORIGIN = 253 + 8 + 6;
 
-/** The site that asks: browsers set it for every request of another site, and scripts can't change it. */
+/**
+ * The site that asks. Browsers set it for every request of another site, and scripts can't change it. A
+ * program can, so nothing here may give more to whoever has the right name.
+ */
 export function siteOf(origin: string | undefined): string {
   // (no host name is longer: made-up ones of many kilobytes would fill the memory)
   if (!origin || origin === "null" || origin.length > MAX_ORIGIN) return "(no site)";
@@ -95,20 +116,68 @@ function refusal(text: string): { code: string; message: string } {
   };
 }
 
+/**
+ * Two at a time, whatever comes. At the geocoder, which has a worker for every core, the others are
+ * free for our own apps. At the router these two are among the places for searches nobody waits for
+ * (VALHALLA_BACKGROUND_SEARCHES), which leave two of its threads free.
+ */
 export function defaultLanes(): Record<Offer, Lanes> {
-  return { search: new Lanes(16, 64), route: new Lanes(2, 16), transit: new Lanes(1, 4) };
+  return { search: new Lanes(2, 64), route: new Lanes(2, 16) };
 }
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   const ask = deps.fetch ?? fetch;
   const lanes = deps.lanes ?? defaultLanes();
+  const CREDITS = credits(deps.site);
   const remoteOf = (c: Context) =>
     (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
       ?.remoteAddress;
 
   const fail = (status: number, code: string, message: string, headers = {}) =>
     Response.json({ error: { code, message } }, { status, headers: { ...CORS, ...headers } });
+
+  const blocked = (site: string) =>
+    deps.blocked?.some((name) => site === name || site.endsWith(`.${name}`)) ?? false;
+  const refuse = (refused: keyof typeof SAY, retryAfter: number, headers = {}) =>
+    fail(
+      refused === "blocked" ? 403 : 429,
+      refused === "traffic" ? "site" : refused,
+      SAY[refused],
+      { "cache-control": "no-store", "retry-after": String(retryAfter), ...headers },
+    );
+  const busy = () =>
+    fail(503, "busy", "The server is busy. Try again in a moment.", { "retry-after": "5" });
+
+  /** Counts megabytes for the map's files; why there are none left. */
+  function traffic(c: Context, megabytes: number): Parameters<typeof refuse> | undefined {
+    const site = siteOf(c.req.header("origin"));
+    if (blocked(site)) return ["blocked", 86_400];
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    const { refused, retryAfter } = deps.traffic.take(site, client, megabytes);
+    return refused && [refused === "site" ? "traffic" : refused, retryAfter];
+  }
+
+  /**
+   * What a question costs, from the service that also counts our own apps' visitors, so that one
+   * address has one amount for both. Without its answer there is none: our apps go on without
+   * limits then, other sites wait.
+   */
+  async function price({ price, body }: Question, client: string, signal: AbortSignal) {
+    const response = await ask(`${deps.limits}${price}`, {
+      signal,
+      headers: {
+        "x-client-ip": client,
+        "x-owm-lane": "background",
+        ...(body ? { "x-question": Buffer.from(body).toString("base64") } : {}),
+      },
+    });
+    await response.body?.cancel();
+    if (response.status === 429)
+      return { retryAfter: Number(response.headers.get("retry-after")) || 60 };
+    const points = Number(response.headers.get("x-points"));
+    return response.ok && points > 0 ? { points } : undefined;
+  }
 
   async function answer(c: Context, make: (params: URLSearchParams) => Question) {
     let question: Question;
@@ -121,62 +190,54 @@ export function createApp(deps: AppDeps): Hono {
     const { offer } = question;
     if (!deps.offers.has(offer))
       return fail(404, "not_offered", `This server doesn't offer "${offer}" to other sites.`);
-    const verdict = deps.budget.take(
-      siteOf(c.req.header("origin")),
-      clientKey(c.req.header("x-client-ip"), remoteOf(c)),
-      COST[offer] * question.weight,
+    const site = siteOf(c.req.header("origin"));
+    if (blocked(site)) return refuse("blocked", 86_400);
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    // (the wait for a place counts, too)
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(TIMEOUT_MS)]);
+    const cost = await price(question, c.req.header("x-client-ip") ?? "", signal).catch(
+      () => undefined,
     );
+    if (!cost) return busy();
+    if (cost.points === undefined) return refuse("visitor", cost.retryAfter);
+    const verdict = deps.budget.take(site, client, cost.points);
     const limits = {
       "ratelimit-limit": String(verdict.limit),
       "ratelimit-remaining": String(verdict.left),
     };
-    if (verdict.refused)
-      return fail(
-        verdict.refused === "blocked" ? 403 : 429,
-        verdict.refused,
-        SAY[verdict.refused],
-        {
-          ...limits,
-          "retry-after": String(verdict.retryAfter),
-        },
-      );
+    if (verdict.refused) return refuse(verdict.refused, verdict.retryAfter, limits);
 
     // no time for it: it costs nothing
-    const busy = () => {
+    const noTime = () => {
       verdict.giveBack?.();
-      return fail(503, "busy", "The server is busy. Try again in a moment.", {
-        "retry-after": "5",
-      });
+      return busy();
     };
-    // (the wait for a place counts, too)
-    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(TIMEOUT_MS)]);
     const leave = await lanes[offer].enter(signal);
     // who hangs up while waiting has paid: or opening and dropping questions would hold the
     // queue for nothing
-    if (!leave) return c.req.raw.signal.aborted ? c.body(null, 499 as 400) : busy();
+    if (!leave) return c.req.raw.signal.aborted ? c.body(null, 499 as 400) : noTime();
     try {
-      const client = c.req.header("x-client-ip");
-      const response = await ask(question.url, {
+      const { url, body } = question;
+      const response = await ask(url, {
         signal,
-        // the transit service has limits per visitor of its own
-        ...(offer === "transit" && client ? { headers: { "x-client-ip": client } } : {}),
+        ...(body ? { method: "POST", body, headers: { "content-type": "application/json" } } : {}),
       });
       const text = await response.text();
       if (text.length > MAX_ANSWER) return fail(502, "too_large", "The answer is too large.");
-      if (response.status === 429 || response.status === 503) return busy();
+      if (response.status === 429 || response.status === 503) return noTime();
       if (response.status >= 500) return fail(502, "unavailable", "Not available right now.");
       if (!response.ok) {
         const { code, message } = refusal(text);
         return fail(400, code, message, limits);
       }
-      return new Response(credited(text, offer), {
+      return new Response(credited(text, CREDITS[offer]), {
         headers: {
           ...CORS,
           ...limits,
           "content-type": "application/json",
           // the same question by the same visitor soon after: from their browser. Never from a
-          // cache on the way, which would learn what people look for
-          "cache-control": "private, max-age=300",
+          // cache on the way, which would learn what people look for. Not a route: it leaves now, or in this minute's traffic
+          "cache-control": offer === "search" ? "private, max-age=300" : "no-store",
         },
       });
     } catch (error) {
@@ -189,26 +250,24 @@ export function createApp(deps: AppDeps): Hono {
   }
 
   const { upstreams, live } = deps;
-  app.get("/v1/search", (c) => answer(c, (p) => search(p, upstreams)));
-  app.get("/v1/reverse", (c) => answer(c, (p) => reverse(p, upstreams)));
+  app.get("/v0/search", (c) => answer(c, (p) => search(p, upstreams)));
+  app.get("/v0/reverse", (c) => answer(c, (p) => reverse(p, upstreams)));
   const actions: Array<[string, RouteAction]> = [
-    ["/v1/route", "route"],
-    ["/v1/route/optimized", "optimized_route"],
-    ["/v1/matrix", "sources_to_targets"],
-    ["/v1/isochrone", "isochrone"],
+    ["/v0/route", "route"],
+    ["/v0/route/optimized", "optimized_route"],
+    ["/v0/matrix", "sources_to_targets"],
+    ["/v0/isochrone", "isochrone"],
   ];
   for (const [path, action] of actions)
     app.get(path, (c) => answer(c, (p) => route(action, p, upstreams, live)));
-  app.get("/v1/transit/plan", (c) => answer(c, (p) => transit(p, upstreams)));
 
   /** What this server offers, for a site's program to read. */
-  app.get("/v1/status", () =>
+  app.get("/v0/status", () =>
     Response.json(
       {
-        version: 1,
+        version: 0,
         offers: [...deps.offers].map((offer) => ({
           offer,
-          points: COST[offer],
           attribution: CREDITS[offer],
           busy: lanes[offer].busy,
         })),
@@ -218,24 +277,31 @@ export function createApp(deps: AppDeps): Hono {
       { headers: { ...CORS, "cache-control": "public, max-age=60" } },
     ),
   );
+  // The gateway asks this before it sends a file of the map. Not reachable from outside.
+  app.get("/gate", (c) => {
+    const range = c.req.header("x-range");
+    let megabytes = SMALL_FILE;
+    if (range) {
+      const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(range) ?? [];
+      const bytes = Number(last) - Number(first) + 1;
+      if (!(bytes > 0 && bytes <= MAX_PIECE))
+        return fail(400, "too_large", `Ask for at most ${MAX_PIECE} bytes at a time.`);
+      megabytes = bytes / 1e6;
+    }
+    const refused = traffic(c, megabytes);
+    return refused ? refuse(...refused) : c.body(null, 204);
+  });
   // The layer for sites that come from the Google Maps JavaScript API. Its files' names carry a
   // hash, but for the script a site names: an hour, so that a correction reaches every site
-  const layer = deps.compatDir ? layerFiles(deps.compatDir) : undefined;
-  app.get("/compat/v1/:file", (c) => {
+  const layer = deps.compatDir ? layerFiles(deps.compatDir, deps.keptDir) : undefined;
+  app.get("/compat/v0/:file", (c) => {
     const name = c.req.param("file");
-    const file = layer?.get(name);
+    const file = layer?.(name);
     if (!file) return fail(404, "not_found", "There is nothing here.");
-    if (deps.maps && ENGINE.test(name)) {
-      const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
-      const { refused, retryAfter } = deps.maps.take(siteOf(c.req.header("origin")), client, 1);
-      if (refused)
-        return fail(
-          refused === "blocked" ? 403 : 429,
-          refused,
-          SAY[refused === "site" ? "maps" : refused],
-          { "retry-after": String(retryAfter), "cache-control": "no-store" },
-        );
-    }
+    const refused = traffic(c, (file.br ?? file.raw).length / 1e6);
+    // The script itself also goes to a site that has used its amount: without it the page's own code
+    // stops, with it only the map stays away. Not to an address that asks without end
+    if (refused && (name !== "maps.js" || refused[0] === "visitor")) return refuse(...refused);
     const brotli = /\bbr\b/.test(c.req.header("accept-encoding") ?? "") ? file.br : undefined;
     return new Response(brotli ?? file.raw, {
       headers: {
@@ -255,9 +321,9 @@ export function createApp(deps: AppDeps): Hono {
     () =>
       new Response(null, { status: 204, headers: { ...CORS, "access-control-max-age": "86400" } }),
   );
-  // not reachable from outside: the gateway only passes /v1 on
+  // not reachable from outside: the gateway only passes /v0 and /compat on
   app.get("/health", (c) =>
-    c.json({ ok: true, today: deps.budget.report(), maps: deps.maps?.report() }),
+    c.json({ ok: true, today: deps.budget.report(), megabytes: deps.traffic.report() }),
   );
   let told = 0;
   app.onError((error) => {
@@ -273,25 +339,46 @@ export function createApp(deps: AppDeps): Hono {
 }
 
 type Bytes = Uint8Array<ArrayBuffer>;
-/** The scripts of the build, read once: a megabyte or two. */
-function layerFiles(dir: string): Map<string, { raw: Bytes; br?: Bytes }> {
-  const read = (name: string) => new Uint8Array(readFileSync(join(dir, name)));
+const KEEP_MS = 30 * 86_400_000;
+/**
+ * The scripts of the build, read once: a megabyte or two. A browser may still have the script of the
+ * version before, which names files this build doesn't have. So `kept` collects them all, and one stays
+ * for 30 days after the last start that had it.
+ */
+function layerFiles(dir: string, kept?: string) {
+  const read = (from: string, name: string): { raw: Bytes; br?: Bytes } => {
+    const bytes = (file: string) => new Uint8Array(readFileSync(join(from, file)));
+    return {
+      raw: bytes(name),
+      ...(existsSync(join(from, `${name}.br`)) ? { br: bytes(`${name}.br`) } : {}),
+    };
+  };
   const names = readdirSync(dir);
-  return new Map(
-    names
-      .filter((name) => name.endsWith(".js"))
-      .map((name) => [
-        name,
-        { raw: read(name), ...(names.includes(`${name}.br`) ? { br: read(`${name}.br`) } : {}) },
-      ]),
+  const now = new Map(
+    names.filter((name) => name.endsWith(".js")).map((name) => [name, read(dir, name)]),
   );
+  if (kept) {
+    for (const name of names.filter((n) => HASHED.test(n.replace(/\.br$/, "")))) {
+      const copy = join(kept, name);
+      if (existsSync(copy)) utimesSync(copy, new Date(), new Date());
+      else {
+        writeFileSync(`${copy}.new`, readFileSync(join(dir, name)));
+        renameSync(`${copy}.new`, copy);
+      }
+    }
+    for (const name of readdirSync(kept))
+      if (Date.now() - statSync(join(kept, name)).mtimeMs > KEEP_MS) rmSync(join(kept, name));
+  }
+  return (name: string) =>
+    now.get(name) ??
+    (kept && HASHED.test(name) && existsSync(join(kept, name)) ? read(kept, name) : undefined);
 }
 
 /** Puts the credits into the answer's object, without reading all of it. */
-export function credited(json: string, offer: Offer): string {
+export function credited(json: string, credits: Credit[]): string {
   const start = json.search(/\S/);
   if (start < 0 || json[start] !== "{") return json;
   const rest = json.slice(start + 1);
   const comma = /^\s*\}/.test(rest) ? "" : ",";
-  return `{"attribution":${JSON.stringify(CREDITS[offer])}${comma}${rest}`;
+  return `{"attribution":${JSON.stringify(credits)}${comma}${rest}`;
 }
