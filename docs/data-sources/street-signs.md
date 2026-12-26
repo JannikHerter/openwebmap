@@ -49,7 +49,7 @@ answers 429.
    readers drive, and that goes on after it. The limit is looked up at five points 3 to 45 m after the sign, because a sign
    speaks for the road after it and the map's limit may start a little later.
 4. **What is left out**: signs in fewer than 3 photos; under 0.42 m (car parks, roadworks); limits
-   below 20 km/h (yards); beyond the road's end or up to 25 m before it, and at junctions where the next
+   below 20 km/h (yards); beyond the road's end or up to 14 m before it, and at junctions where the next
    road has another name; at a fork or beside a parallel road, a service road or a track, when the
    other one has the sign's limit; signs the cameras saw while they drove on another road; limits
    right below a roadworks sign.

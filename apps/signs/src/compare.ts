@@ -159,9 +159,9 @@ export function judge<S extends StandingSign>(
     line.push(on.at);
   }
   // a sign right before a junction, where its road ends, speaks for whatever comes after
-  // (a point beyond that end still finds the road, by its end)
-  const goesOnTo = (on: Road) => on.pastEndM <= MAX_PAST_END_M && goesOn(road, on);
-  if (!publicRoads.slice(NAMED - 1).some((r) => r.some(goesOnTo))) {
+  // (one that ends a little further on is found by its end and stays: leaving those out too cost
+  // 3 right ones of 241 judged by eye, and no wrong one)
+  if (!publicRoads.slice(NAMED - 1).some((r) => r.some((on) => goesOn(road, on)))) {
     return { outcome: "its road ends there" };
   }
   return {

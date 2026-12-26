@@ -139,10 +139,10 @@ describe("judge", () => {
     expect(judge(sign(), limit, [[road()], [road()], [road()], [], []], []).outcome).toBe(
       "its road ends there",
     );
-    // it ends 16 m on: the point 30 m on still finds its end, 14 m back
+    // one that ends 16 m on is still a finding: the point 30 m on finds its end
     const ended = road({ pastEndM: 14 });
     expect(judge(sign(), limit, [[road()], [road()], [road()], [ended], []], []).outcome).toBe(
-      "its road ends there",
+      "finding",
     );
     // round a bend
     const bend = [[road()], [road()], [road()], [], [], [road()]];
