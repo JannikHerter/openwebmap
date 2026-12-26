@@ -399,12 +399,13 @@ def resolve(url):
 
 
 def rows(z, name):
-    """A table's rows as dicts (a row is a line, as MOTIS reads it)."""
+    """A table's rows as dicts (a row is a line, as MOTIS reads it; no empty lines)."""
     with z.open(name) as raw:
         lines = io.TextIOWrapper(io.BufferedReader(raw, 1 << 20), encoding="utf-8-sig", errors="replace")
         head = [h.strip() for h in next(csv.reader([next(lines, "")]), [])]
         for line in lines:
-            yield dict(zip(head, next(csv.reader([line]), [])))
+            if values := next(csv.reader([line]), []):
+                yield dict(zip(head, values))
 
 
 def gtfs_date(s):
