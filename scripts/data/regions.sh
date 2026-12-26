@@ -55,6 +55,7 @@ rs
 se
 sk
 sm
+tr
 va
 xk
 "
@@ -65,7 +66,7 @@ xk
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl"
+TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy hu ee gr"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -199,7 +200,7 @@ fi
 # ferry lines from one to the other (closed-ferries.ts). It does nothing until both are served.
 # cy-tr: all ferries from Türkiye to Cyprus go to ports in its north. Cyprus' government counts
 # entering there as illegal, and without this Athens – Limassol went that way too
-# (docs/rollout-europe.md#türkiye-prepared). To open them: CLOSED_FERRIES="", then a new graph.
+# (docs/rollout-europe.md#türkiye). To open them: CLOSED_FERRIES="", then a new graph.
 CLOSED_FERRIES="${CLOSED_FERRIES-cy-tr}"
 CLOSED_FERRY_PAIRS=() CLOSED_FERRY_EXTRACTS=()
 for pair in $CLOSED_FERRIES; do
@@ -215,6 +216,41 @@ for pair in $CLOSED_FERRIES; do
     awk -v a="${pair%-*}" -v b="${pair#*-}" 'NF == 5 && ($1 == a || $1 == b) { print "europe/" $3 }' <<<"$EUROPE_TABLE")
 done
 unset pair
+
+# <code>: the Geofabrik extract of a served country, nothing for another one
+country_extract() {
+  [[ " ${COUNTRY_CODES[*]} " == *" $1 "* ]] || return 0
+  awk -v a="$1" 'NF == 5 && $1 == a { print "europe/" $3 }' <<<"$EUROPE_TABLE"
+}
+# Lines that no route may cross: the routing graph is built without the roads and ferries over them
+# (closed-lines.ts, docs/hosting.md#closed-areas-and-borders). Search and map have everything.
+# OSM doesn't say reliably whether one can cross there, so each entry is a decision that somebody
+# has to look at again before every data update. The number is what OSM had at the last look: with
+# any other the build stops. An entry does nothing until its (first) country is served.
+#
+# CLOSED_AREAS, "ge:2": Georgia has two areas that OSM calls a partially recognized state, Abkhazia and
+# South Ossetia. The owner decided on 2026-12-25 that no route goes in, out or through.
+# CLOSED_BORDERS, "am-az:3": no road from Armenia to Azerbaijan, nor into its three enclaves in
+# Armenia. "am-az:3:trunk": but roads of this class and above run through the enclaves.
+# To open one: take it out, then a new graph.
+CLOSED_AREAS="${CLOSED_AREAS-ge:2}"
+CLOSED_BORDERS="${CLOSED_BORDERS-}"
+CLOSED_LINES=()
+for line in $CLOSED_AREAS $CLOSED_BORDERS; do
+  form='^[a-z]{2}:[1-9][0-9]*$' name=CLOSED_AREAS
+  [[ " $CLOSED_AREAS " == *" $line "* ]] || form='^[a-z]{2}-[a-z]{2}:[0-9]+(:[a-z]+)?$' name=CLOSED_BORDERS
+  code=${line:0:2}
+  if [[ ! $line =~ $form || $(awk -v a="$code" 'NF == 5 && $1 == a' <<<"$EUROPE_TABLE" | wc -l) != 1 ]]; then
+    echo "regions.sh: $name can't be \"$line\" (as in \"ge:2\" for an area, \"am-az:3\" for a border)" >&2
+    false
+  fi
+  # shellcheck disable=SC2034 # download.sh
+  [[ " ${COUNTRY_CODES[*]} " != *" $code "* ]] || CLOSED_LINES+=("$line")
+done
+unset line form name code
+# What the graph's OSM data was made without: a graph is only built from data with today's settings.
+CLOSED_STAMP="${CLOSED_FERRY_PAIRS[*]}${CLOSED_LINES[*]:+ ${CLOSED_LINES[*]}}"
+CLOSED_STAMP="${CLOSED_STAMP# }"
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
@@ -262,27 +298,39 @@ region_json() {
   printf '{"format":1,"version":"%s","countries":[%s],"bounds":[%s],"roadLimitM":%d}\n' \
     "$1" "${list%,}" "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"
 }
+# extract_size <pmtiles extract arguments…>: how large that extract gets, "9.4 GB" (SI units), by
+# a dry run, which reads only the archive's directories. Needs DATA (data/bin/pmtiles).
+extract_size() {
+  local out size
+  out="$("$DATA/bin/pmtiles" extract "$@" --dry-run 2>&1)" || { echo "$out" >&2; return 1; }
+  # "… for an archive size of 9.4 GB"
+  size="$(tr '\r' '\n' <<<"$out" | sed -n 's/.*for an archive size of \([0-9.]*\) \([kMGT]\{0,1\}B\).*/\1 \2/p' | tail -n 1)"
+  [[ -n $size ]] || { echo "pmtiles extract --dry-run printed no archive size:" >&2; echo "$out" >&2; return 1; }
+  echo "$size"
+}
+# si_bytes "9.4 GB": 9400000000
+si_bytes() {
+  awk -v n="${1% *}" -v u="${1#* }" 'BEGIN {
+    m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] }'
+}
 # extract_fits <dir> <pmtiles extract arguments…>: only with EXTRACT_RESERVE_GB set
-# (remote-build.sh's tiles phase on the serve host): a dry run of the extract (it reads only
-# the archive's directories) says its size, which must fit into <dir>'s free disk with
-# EXTRACT_RESERVE_GB left over (+5 %: the size is rounded and leaves out the archive's
+# (remote-build.sh's tiles phase on the serve host): the extract must fit into <dir>'s free disk
+# with EXTRACT_RESERVE_GB left over (+5 %: the size is rounded and leaves out the archive's
 # header and directories). EXTRACT_COPY_PERCENT: a rewritten copy that lies next to the extract
-# for a while, in percent of it. EXTRACT_HAVE: a file that is a part of it already. Needs DATA
+# for a while, in percent of it. EXTRACT_HAVE: a file that is a part of it already.
+# EXTRACT_FREED: bytes that will be deleted before it starts. Needs DATA
 # (data/bin/pmtiles).
 extract_fits() {
   [[ -n ${EXTRACT_RESERVE_GB:-} ]] || return 0
-  local dir=$1 out size bytes avail
+  local dir=$1 size bytes avail
   shift
-  out="$("$DATA/bin/pmtiles" extract "$@" --dry-run 2>&1)" || { echo "$out" >&2; return 1; }
-  # "… for an archive size of 9.4 GB" (SI units)
-  size="$(tr '\r' '\n' <<<"$out" | sed -n 's/.*for an archive size of \([0-9.]*\) \([kMGT]\{0,1\}B\).*/\1 \2/p' | tail -n 1)"
-  [[ -n $size ]] || { echo "pmtiles extract --dry-run printed no archive size:" >&2; echo "$out" >&2; return 1; }
-  bytes="$(awk -v n="${size% *}" -v u="${size#* }" 'BEGIN {
-    m["B"] = 1; m["kB"] = 1e3; m["MB"] = 1e6; m["GB"] = 1e9; m["TB"] = 1e12; printf "%.0f", n * m[u] * 1.05 }')"
+  size="$(extract_size "$@")" || return 1
+  # (+5 %, see above)
+  bytes=$(($(si_bytes "$size") * 105 / 100))
   bytes=$((bytes * (100 + ${EXTRACT_COPY_PERCENT:-0}) / 100))
-  avail="$(df -B1 --output=avail "$dir" | tail -n 1)"
+  avail=$(($(df -B1 --output=avail "$dir" | tail -n 1) + ${EXTRACT_FREED:-0}))
   [[ ! -f ${EXTRACT_HAVE:-} ]] || bytes=$((bytes - $(stat -c %s "$EXTRACT_HAVE")))
-  echo "==> disk: the extract is $size${EXTRACT_COPY_PERCENT:+ (+$EXTRACT_COPY_PERCENT % while it is rewritten)}, $((avail / 1024 ** 3)) GB free in $dir (keeping $EXTRACT_RESERVE_GB GB)"
+  echo "==> disk: the extract is $size${EXTRACT_COPY_PERCENT:+ (+$EXTRACT_COPY_PERCENT % while it is rewritten)}, $((avail / 1024 ** 3)) GB free in $dir${EXTRACT_FREED:+ after the deletion} (keeping $EXTRACT_RESERVE_GB GB)"
   if ((bytes + EXTRACT_RESERVE_GB * 1024 ** 3 > avail)); then
     echo "not enough disk for it: delete e.g. data/valhalla-old or an old *.failed, or lower EXTRACT_RESERVE_GB (DISK_MARGIN_GB)" >&2
     return 1

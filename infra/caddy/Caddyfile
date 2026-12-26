@@ -30,6 +30,90 @@
 	unhealthy_request_count 100
 }
 
+# Limits per client for routing, search and the map's tiles (ADR 0030). Before such a request goes
+# on, the gateway asks the limits container (apps/geocoder/src/limits.rs) whether the client may:
+# it says how much the request costs and counts, and its 429 goes to the client as it is. So do 400
+# and 431, for a header that it can't read: such a request must not be free. Any other answer lets
+# the request pass, and so does none: with the container stopped or stuck the map works without
+# limits (the second upstream, below, always says yes).
+#
+# It learns the client's address, what the price depends on and whether somebody waits for the
+# answer (X-Owm-Lane, below), nothing else: no other header,
+# and not what somebody searches for.
+#   args: what is asked, and the header with what the price depends on
+(limit) {
+	reverse_proxy {$LIMITS_UPSTREAM:limits:2324} 127.0.0.1:8004 {
+		method GET
+		rewrite {args[0]}?
+		header_up -*
+		header_up X-Client-IP {client_ip}
+		header_up {args[1]} {args[2]}
+		header_up X-Owm-Lane {header.X-Owm-Lane}
+		lb_policy first
+		lb_try_duration 1s
+		lb_try_interval 10ms
+		fail_duration 5s
+		transport http {
+			dial_timeout 300ms
+			response_header_timeout 500ms
+			# (as for the geocoder below: its server closes idle connections after 15 s)
+			keepalive 10s
+			keepalive_idle_conns 256
+			keepalive_idle_conns_per_host 128
+		}
+		@refused status 400 429 431
+		handle_response @refused {
+			copy_response
+		}
+		handle_response {
+			# (Caddy goes on with the request only if something is done here)
+			vars allowed true
+		}
+	}
+}
+http://:8004 {
+	bind 127.0.0.1
+	respond 200
+}
+# a question to the router: its price is in the question (how far, how many places)
+&(limit-question) {
+	# (one block: a named route has a single handler)
+	route {
+		request_body {
+			max_size 64KiB
+		}
+		import limit /route/{path.file} X-Question {http.request.body_base64}
+	}
+}
+# … or, along a line that is known already, in the length of the line. Only as long as the question
+# leaves Valhalla's settings for it alone (trace_options, which our traffic service needs and the
+# apps don't use): with a breakage_distance of its own a short line is a search over a whole
+# country. So it is refused, and so is a \u with which the name could be spelled another way (an
+# encoded line has \\u, a backslash and a u).
+&(limit-line) {
+	route {
+		request_body {
+			max_size 512KiB
+		}
+		@settings vars_regexp {http.request.body} `trace_options|(^|[^\\])(\\\\)*\\u`
+		respond @settings 400
+		import limit /route/{path.file} X-Size {header.Content-Length}
+	}
+}
+&(limit-search) {
+	import limit /search X-Size 0
+}
+&(limit-along) {
+	import limit /along X-Size 0
+}
+&(limit-archive) {
+	# (with an If-Range that doesn't fit the answer is all of it)
+	import limit /archive X-Range "{header.Range} {header.If-Range}"
+}
+&(limit-file) {
+	import limit /file X-Size 0
+}
+
 # The places for all searches nobody is waiting for (@farSearch and @backgroundSearch below).
 # Only the gateway itself can reach this.
 http://:8003 {
@@ -80,13 +164,22 @@ http://:8080 {$OWM_SITE} {
 		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"
 		-Server
 	}
+	# HSTS: a browser that was here once asks for this host over HTTPS only, for the time given
+	# (seconds). So nobody in between, a hostile Wi-Fi say, can catch the plain request before the
+	# redirect. Only over TLS, never on :8080: a proxy in front that ends TLS sends its own.
+	# A week for now, then a year: docs/hosting.md#hsts
+	@tls protocol https
+	header @tls Strict-Transport-Security "max-age=604800"
 	# The browser enforces what the app promises: no third-party requests at all, and no
 	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
 	# (path_regexp, not path: `path` ignores case, but the files on disk don't, so /EMBED
 	# would get the embed's header on the app that try_files falls back to)
 	@framingDenied not path_regexp ^/embed(\.html)?$
 	header @framingDenied {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		# The page's own inline scripts (the start map, apps/web/src/first) by their hashes, which
+		# the web build writes next to it. Without that file they don't run and the app starts
+		# without the start map.
+		Content-Security-Policy "default-src 'self'; script-src 'self' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options DENY
 	}
 	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may
@@ -94,6 +187,56 @@ http://:8080 {$OWM_SITE} {
 	# unframeable), so there is nothing to trick a visitor into. Same rules otherwise.
 	@framingAllowed path_regexp ^/embed(\.html)?$
 	header @framingAllowed Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors *; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+	# The limits per client. Here and not in the handlers below: `invoke` comes before all of them.
+	@question {
+		path /api/route/route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
+		method POST
+	}
+	invoke @question limit-question
+	# (Valhalla reads other formats too, which nobody here could price)
+	@routing {
+		path /api/route/*
+		method POST
+	}
+	request_header @routing Content-Type application/json
+	@line {
+		path /api/route/trace_attributes /api/route/trace_route
+		method POST
+	}
+	invoke @line limit-line
+	@searches {
+		path /api/search/*
+		not path /api/search/along
+	}
+	invoke @searches limit-search
+	# (all places along a whole route: more work than other searches)
+	@along path /api/search/along
+	invoke @along limit-along
+	# A slice of an archive (@slice below) names its bytes in the address. They become its Range here,
+	# before the limits look at that: without one it would cost as much as the whole archive.
+	@sliced {
+		path *.pmtiles
+		query b=*
+		expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+	}
+	request_header @sliced Range "bytes={query.s}"
+	# a browser may ask for the rest of a cancelled download: it gets all of it again
+	request_header @sliced -If-Range
+	# (whole regions are under /tiles/offline, next to their lists)
+	@archives {
+		path_regexp (?i)^/tiles/(offline/.*|[^/]*\.pmtiles)$
+		not path *.json
+	}
+	invoke @archives limit-archive
+	@files {
+		path /tiles/*
+		not {
+			path_regexp (?i)^/tiles/(offline/.*|[^/]*\.pmtiles)$
+			not path *.json
+		}
+	}
+	invoke @files limit-file
 
 	# Routing (Valhalla). Only the endpoints the app needs are exposed — not e.g. /centroid
 	# (a 3-city car centroid takes minutes and GBs of RAM) or /expansion. Costs are bounded by
@@ -118,8 +261,17 @@ http://:8080 {$OWM_SITE} {
 	# Over 100 km (background-far) a search can take 5 times as long as those up to there. A few
 	# of them would keep all places until the others' 45 s are over, so they get one place fewer
 	# (VALHALLA_FAR_SEARCHES): first one of theirs here, then one of everybody's below.
+	#
+	# Only as the apps ask, in the body of a POST: Valhalla also reads questions from the address
+	# (`?json=`), and then ignores the body, which the limits above look at.
+	@questions {
+		path /api/route/*
+		not path /api/route/status
+	}
+	rewrite @questions {path}?
 	@farSearch {
 		path /api/route/route
+		method POST
 		header X-Owm-Lane background-far
 	}
 	handle @farSearch {
@@ -135,6 +287,7 @@ http://:8080 {$OWM_SITE} {
 	}
 	@backgroundSearch {
 		path /api/route/route
+		method POST
 		header X-Owm-Lane background
 	}
 	handle @backgroundSearch {
@@ -143,7 +296,17 @@ http://:8080 {$OWM_SITE} {
 			import waitingBackground
 		}
 	}
-	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
+	@status path /api/route/status
+	handle @status {
+		uri strip_prefix /api/route
+		reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
+			header_down -Access-Control-Allow-Origin
+		}
+	}
+	@route {
+		path /api/route/route /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
+		method POST
+	}
 	handle @route {
 		uri strip_prefix /api/route
 		reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
@@ -156,9 +319,10 @@ http://:8080 {$OWM_SITE} {
 
 	# Geocoding (apps/geocoder, Photon API): search and reverse only (not e.g. debug output),
 	# and the places inside a venue ("At this place" on the place card; Photon has no /inside:
-	# while it stands in, the card just leaves the section out), and our nearest stores of a
-	# chain (/brand; Photon answers it with a 404)
-	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand
+	# while it stands in, the card just leaves the section out), our nearest stores of a chain
+	# (/brand; Photon answers it with a 404) and the places along a route (/along; on a 404 the
+	# apps search around points of the route)
+	@search path /api/search/api /api/search/reverse /api/search/inside /api/search/brand /api/search/along
 	handle @search {
 		uri strip_prefix /api/search
 		# no raw index data for anyone
@@ -229,8 +393,9 @@ http://:8080 {$OWM_SITE} {
 	# Park-and-ride and hiking car parks near a point, where a Tour to a goal can start, and
 	# hikes by public transport (the transit service, OSM data; per-client limits there).
 	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that. And the
-	# page naming the timetables' publishers, and how the live feeds are doing
-	@transitService path /api/transit/v1/credits /api/transit/v1/sources /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route
+	# page naming the timetables' publishers, how the live feeds are doing, and the timetable files
+	# our server fetches for the import (apps/transit/src/timetables.ts)
+	@transitService path /api/transit/v1/credits /api/transit/v1/sources /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route /api/transit/v1/timetables/*
 	handle @transitService {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
@@ -273,18 +438,55 @@ http://:8080 {$OWM_SITE} {
 		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
 		# build can add countries. A server with older tiles has none: not an error, the apps
 		# then use the region they were built with
-		@region path /region.json
+		@region path /region.json /sky.json
 		header @region Cache-Control "no-cache"
+		# … and the kinds of sky for sun and shade on the streets: without them the web app
+		# doesn't offer that layer
 		@noRegion {
-			path /region.json
+			path /region.json /sky.json
 			not file
 		}
 		respond @noRegion 204
 		@tiles {
-			not path /region.json /offline/regions.json
+			not path /region.json /sky.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"
+		# A byte range of an archive as a file of its own: /tiles/basemap.pmtiles?s=<first>-<last>&b=<build>
+		# (sliceUrl in the web app). Browsers cache that like any other file, but not a 206: Firefox
+		# not at all, and Chrome's cache on Windows fails with them (docs/architecture.md#tile-cache).
+		# `b` is the archive's ETag: other bytes get another URL, so the browser may keep them for as
+		# long as a build lives. A CDN keeps to the day: a slice of another build (asked for in the
+		# middle of a swap) would stay there for everyone.
+		@slice {
+			path *.pmtiles
+			# again: Caddy runs `handle` before the `respond` for @hidden
+			not path */.*
+			query b=*
+			file
+			expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+		}
+		handle @slice {
+			# (its Range is set above, before the limits)
+			header {
+				Cache-Control "public, max-age=2592000, s-maxage=86400"
+				# (or Go guesses gzip from the tile's first bytes)
+				Content-Type application/octet-stream
+				>Accept-Ranges none
+				# Firefox takes the size of the whole archive from Content-Range, and keeps no file that
+				# big. So the slice names its bytes here, and the reader checks them.
+				-Content-Range
+				X-Owm-Slice {query.s}
+			}
+			intercept {
+				@partial status 206
+				replace_status @partial 200
+			}
+			file_server
+		}
+		# every answer says that this gateway has slices: the web app looks at the archive's header
+		@archive path *.pmtiles
+		header @archive X-Owm-Slices 1
 		# a junction cell that isn't there (yet): the apps load the full file instead, and should
 		# notice soon after a data build adds the cells, not a day later
 		@missingCell {
@@ -354,6 +556,15 @@ http://:8080 {$OWM_SITE} {
 		header Content-Type application/json
 		header Cache-Control "public, max-age=3600"
 		respond `[\{"relation":["delegate_permission/common.handle_all_urls"],"target":\{"namespace":"android_app","package_name":"{$OWM_ANDROID_PACKAGE:org.openwebmap.app}","sha256_cert_fingerprints":["{$OWM_ANDROID_CERT_SHA256}"]\}\}]` 200
+	}
+
+	# security.txt, which the web build writes (apps/web/security-txt.ts). What isn't there is a
+	# 404, never the page: programs ask here and would take a 200 for a yes
+	handle /.well-known/* {
+		root * /srv/web
+		@exists file
+		header @exists Cache-Control "public, max-age=3600"
+		file_server
 	}
 
 	# The map style's sprite (apps/web/public/map-sprites/<version>, ADR 0015): part of the web

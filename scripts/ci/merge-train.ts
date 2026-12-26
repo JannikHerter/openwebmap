@@ -4,7 +4,7 @@
 // there and does the next step, so an event that is missed or comes twice does no harm:
 //
 // - A train is on its way (a branch `train/<number>`): when its tests have passed, main moves
-//   to exactly the commit they tested. When one has failed, the train is split in two, and each
+//   to exactly the commit they tested, merge by merge. When one has failed, the train is split in two, and each
 //   half goes alone next. A pull request that fails alone loses the label.
 // - Otherwise the pull requests with the label are merged into a new branch `train/<number>`, on top
 //   of main, and the tests are started on it.
@@ -28,12 +28,52 @@ export interface Car {
   sha: string;
   /** the group it goes with after a train that failed, "" for a new one */
   group: string;
+  /** what its commit status `merge train` says */
+  note?: string;
 }
 
 /** Who goes next: the first half that is left of a failed train, alone, or else the new ones. */
 export function nextCars(waiting: Car[]): Car[] {
   const groups = [...new Set(waiting.map((car) => car.group).filter(Boolean))].sort();
   return waiting.filter((car) => car.group === (groups[0] ?? "")).slice(0, MAX_CARS);
+}
+
+/**
+ * The cars with those first whose commits others contain. Merging one merges every pull request whose
+ * commits it contains, so one goes only behind those: `left` can't go, as one of them isn't here.
+ */
+export function inOrder(
+  cars: Car[],
+  contains: (car: Car) => number[],
+): { ready: Car[]; left: Map<Car, number> } {
+  const ready: Car[] = [];
+  const left = new Map(cars.map((car) => [car, contains(car)]));
+  const missing = (car: Car) =>
+    left.get(car)?.find((number) => !ready.some((other) => other.number === number));
+  for (;;) {
+    const next = [...left.keys()].find((car) => missing(car) === undefined);
+    if (!next) break;
+    // a half of a failed train goes alone: one that builds on another half goes after it, as a new one
+    const below = ready.filter((car) => left.get(next)?.includes(car.number));
+    ready.push(below.every((car) => car.group === next.group) ? next : { ...next, group: "" });
+    left.delete(next);
+  }
+  return { ready, left: new Map([...left.keys()].map((car) => [car, missing(car) ?? 0])) };
+}
+
+/** What GitHub said when `gh` or `git push` failed: its message, without Git's hints around it. */
+export function refusal(error: unknown): string {
+  const text = String((error as { stderr?: unknown }).stderr || (error as Error).message);
+  // (GitHub's reason can be some lines below the first)
+  const gh = /^gh: (.*)/ms.exec(text)?.[1]?.replace(/\s+/g, " ").trim();
+  const lines = text.split("\n").map((line) => line.trim());
+  const said =
+    gh ||
+    lines
+      .filter((line) => /^remote: (error: |- )/.test(line))
+      .map((line) => line.replace(/^remote: (error: |- )/, ""))
+      .join(" ");
+  return said || lines.find((line) => line.startsWith("! [")) || lines[0] || "no reason given";
 }
 
 /** The groups of a failed train's cars: two halves; undefined for one that has failed alone twice. */
@@ -110,12 +150,9 @@ export function lastRun(runs: Run[], workflow: string, branch?: string): Run | u
 
 // ---- GitHub and Git ----
 
+// (without `stdio`, Node prints what a command says on stderr and also gives it to the error)
 const run = (command: string, args: string[]) =>
-  execFileSync(command, args, {
-    encoding: "utf8",
-    maxBuffer: 1 << 28,
-    stdio: ["ignore", "pipe", "inherit"],
-  }).trim();
+  execFileSync(command, args, { encoding: "utf8", maxBuffer: 1 << 28, input: "" }).trim();
 const git = (...args: string[]) => run("git", args);
 const succeeds = (action: () => unknown): boolean => {
   try {
@@ -157,9 +194,23 @@ function setStatus(
   );
 }
 
+/** It keeps the label and goes when what it waits for is there. */
+function waits(car: Car, why: string): void {
+  if (car.note !== why.slice(0, 140)) setStatus(car, "pending", why);
+  say(`#${car.number} ${why}`);
+}
+
 function takeOff(car: Car, why: string, url = runUrl): void {
   setStatus(car, "failure", why, url);
-  api(`issues/${car.number}/labels/${LABEL}`, "-X", "DELETE");
+  try {
+    api(`issues/${car.number}/labels/${LABEL}`, "-X", "DELETE");
+  } catch (error) {
+    // (a missing pull request or permission is a 404 too: "Not Found")
+    if (refusal(error) !== "Label does not exist (HTTP 404)") throw error;
+    // somebody took it off since this step listed the pull requests, and needs no comment on how to go on
+    say(`#${car.number} has lost its label meanwhile: ${why}`);
+    return;
+  }
   const body = `Off the merge train: ${why} (${url}). Set the label \`${LABEL}\` again when that is solved.`;
   api(`issues/${car.number}/comments`, "-f", `body=${body}`);
   say(`#${car.number} is off the train: ${why}`);
@@ -184,29 +235,33 @@ function testsFor(files: string[]): string[] {
 const changedFiles = (from: string, to: string) =>
   git("diff", "--name-only", "--no-renames", from, to).split("\n").filter(Boolean);
 
-function waitingCars(): Car[] {
-  const pulls = JSON.parse(
+interface Pull {
+  number: number;
+  title: string;
+  baseRefName: string;
+  headRefName: string;
+  headRefOid: string;
+  isDraft: boolean;
+  isCrossRepository: boolean;
+  labels: { name: string }[];
+}
+
+const openPulls = () =>
+  JSON.parse(
     run("gh", [
       "pr",
       "list",
       "--repo",
       repo,
-      "--base",
-      "main",
       "--limit",
-      "300",
+      "500",
       "--json",
-      "number,title,headRefName,headRefOid,isDraft,isCrossRepository,labels",
+      "number,title,baseRefName,headRefName,headRefOid,isDraft,isCrossRepository,labels",
     ]),
-  ) as {
-    number: number;
-    title: string;
-    headRefName: string;
-    headRefOid: string;
-    isDraft: boolean;
-    isCrossRepository: boolean;
-    labels: { name: string }[];
-  }[];
+  ) as Pull[];
+
+/** The pull requests with the label, whatever their base. */
+function labelled(pulls: Pull[]): (Car & { base: string })[] {
   return (
     pulls
       // (not `--label`: that asks GitHub's search, which knows a new label only later)
@@ -221,9 +276,11 @@ function waitingCars(): Car[] {
         return {
           number: pull.number,
           title: pull.title,
+          base: pull.baseRefName,
           branch: pull.headRefName,
           sha: pull.headRefOid,
           group: /\(group ([\w-]+)\)/.exec(note)?.[1] ?? "",
+          note,
         };
       })
   );
@@ -231,9 +288,20 @@ function waitingCars(): Car[] {
 
 /** Merges the pull requests that can go into a new train and starts its tests. */
 function depart(main: string): void {
-  const ready = waitingCars().filter((car) => {
+  const pulls = openPulls();
+  const passed = labelled(pulls).filter((car) => {
     // it has just arrived, and GitHub hasn't marked it as merged yet
     if (succeeds(() => git("merge-base", "--is-ancestor", car.sha, main))) return false;
+    if (car.base !== "main") {
+      const below = pulls.find((pull) => !pull.isCrossRepository && pull.headRefName === car.base);
+      waits(
+        car,
+        below
+          ? `waits for #${below.number}, the pull request below it in its stack`
+          : `waits for the base main: its base is ${car.base}`,
+      );
+      return false;
+    }
     const files = changedFiles(git("merge-base", main, car.sha), car.sha);
     // GitHub refuses a push with the workflow's token that changes a workflow
     if (files.some((file) => file.startsWith(".github/workflows/"))) {
@@ -249,8 +317,7 @@ function depart(main: string): void {
       if (last?.conclusion === "success") continue;
       if (last?.conclusion === "failure")
         takeOff(car, `${workflow} failed on its newest commit`, last.html_url);
-      else if (last || workflow === "ci.yml")
-        setStatus(car, "pending", `waits for its own run of ${workflow}`);
+      else if (last || workflow === "ci.yml") waits(car, `waits for its own run of ${workflow}`);
       else
         takeOff(
           car,
@@ -260,10 +327,27 @@ function depart(main: string): void {
     }
     return true;
   });
+  const contained = new Map(
+    passed.map((car) => {
+      const commits = new Set(git("rev-list", `${main}..${car.sha}`).split("\n"));
+      const others = pulls.filter((pull) => pull.headRefOid !== car.sha);
+      const inside = others.filter((pull) => commits.has(pull.headRefOid));
+      return [car.number, inside.map((pull) => pull.number)];
+    }),
+  );
+  const contains = (car: Car) => contained.get(car.number) ?? [];
+  const { ready, left } = inOrder(passed, contains);
+  for (const [car, below] of left)
+    waits(car, `waits for #${below}: it contains the commits of that open pull request`);
 
   let head = main;
   const cars: Car[] = [];
   for (const car of nextCars(ready)) {
+    const below = contains(car).find((number) => !cars.some((other) => other.number === number));
+    if (below) {
+      waits(car, `waits for #${below}: it contains the commits of that open pull request`);
+      continue;
+    }
     let tree: string;
     try {
       tree = git("merge-tree", "--write-tree", head, car.sha).split("\n")[0] ?? "";
@@ -323,7 +407,11 @@ const startTest = (workflow: string, ref: string, base = "") =>
 
 /** The merges of a train, oldest first, from its commits. */
 function carsOf(head: string, base: string): Car[] {
-  const waiting = new Map(waitingCars().map((car) => [car.number, car]));
+  const waiting = new Map(
+    labelled(openPulls())
+      .filter((car) => car.base === "main")
+      .map((car) => [car.number, car]),
+  );
   return git("log", "--first-parent", "--reverse", "--format=%P%x09%s", `${base}..${head}`)
     .split("\n")
     .map((line) => {
@@ -411,36 +499,140 @@ function follow(name: string, head: string, main: string): boolean {
   return true;
 }
 
+/**
+ * Moves main to the tested commit, one merge at a time, and says how many of them it took. Not in one push: GitHub
+ * doesn't count checks of a `workflow_dispatch` run for main's rules, so to them the tested commit has none.
+ * But it lets a merge of main with a pull request that has passed its own checks through without any
+ * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks).
+ */
+function pushMerges(merges: string[], main: string): number {
+  // somebody has merged by hand
+  if (!succeeds(() => git("merge-base", "--is-ancestor", main, merges.at(-1) ?? main))) return 0;
+  let at = main;
+  for (const [index, merge] of merges.entries()) {
+    const push = () => git("push", "origin", `${merge}:refs/heads/main`);
+    if (!succeeds(push)) {
+      // or does so right now
+      if (!git("ls-remote", "origin", "refs/heads/main").startsWith(at)) return index;
+      // right after another merge GitHub may still be busy with main
+      run("sleep", ["5"]);
+      try {
+        push();
+      } catch (error) {
+        say(`::warning::GitHub refused a tested merge: ${refusal(error)}`);
+        return index;
+      }
+    }
+    at = merge;
+  }
+  return merges.length;
+}
+
+/** Merges a pull request on GitHub, by main's rules. Why it couldn't, or undefined when it is merged. */
+function mergeOnGitHub(car: Car): string | undefined {
+  const [owner = "", name = ""] = repo.split("/");
+  const query = `query($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+      state baseRefName stackEntry { position }
+      stack { entries(first: 100) { nodes { position pullRequest { number state } } } }
+    } }
+  }`;
+  try {
+    const { data } = JSON.parse(
+      run("gh", [
+        "api",
+        "graphql",
+        "-f",
+        `query=${query}`,
+        "-f",
+        `owner=${owner}`,
+        "-f",
+        `name=${name}`,
+        "-F",
+        `number=${car.number}`,
+      ]),
+    ) as {
+      data: {
+        repository: {
+          pullRequest: {
+            state: string;
+            baseRefName: string;
+            stackEntry: { position: number } | null;
+            stack: {
+              entries: {
+                nodes: { position: number; pullRequest: { number: number; state: string } }[];
+              };
+            } | null;
+          };
+        };
+      };
+    };
+    const { state, baseRefName, stack, stackEntry } = data.repository.pullRequest;
+    if (state === "MERGED") return undefined;
+    if (baseRefName !== "main") return `its base is ${baseRefName}, not main`;
+    const how = ["-X", "PUT", "-f", "merge_method=merge", "-f", `sha=${car.sha}`];
+    if (!stack) {
+      api(`pulls/${car.number}/merge`, ...how);
+      return undefined;
+    }
+    // GitHub merges what is open below it in the stack along with it
+    const below = stack.entries.nodes.find(
+      (entry) =>
+        entry.position < (stackEntry?.position ?? Number.POSITIVE_INFINITY) &&
+        entry.pullRequest.number !== car.number &&
+        entry.pullRequest.state === "OPEN",
+    );
+    if (below)
+      return `#${below.pullRequest.number} below it in its stack is still open and would be merged with it`;
+    interface Merge {
+      status: "pending" | "merged" | "enqueued" | "failed";
+      details: { message?: string; uuid?: string };
+    }
+    const path = `pulls/${car.number}/merge-async`;
+    let merge = api<Merge>(path, ...how, "-f", "merge_action=direct_merge");
+    const { uuid } = merge.details;
+    for (let look = 0; merge.status === "pending" && look < 30; look++) {
+      run("sleep", ["2"]);
+      merge = api<Merge>(`${path}/${uuid}`);
+    }
+    if (merge.status === "merged") return undefined;
+    return `GitHub didn't merge it: "${merge.details.message ?? merge.status}"`;
+  } catch (error) {
+    return `GitHub didn't merge it: "${refusal(error)}"`;
+  }
+}
+
 function arrive(name: string, head: string, main: string, cars: Car[], tests: string[]): void {
   // Main becomes the very commit that was tested. If somebody merged by hand in the meantime, the
   // pull requests are merged one by one: each has passed the required checks itself.
-  const exact = succeeds(() => git("push", "origin", `${head}:refs/heads/main`));
-  if (!exact && git("ls-remote", "origin", "refs/heads/main").startsWith(main))
-    say("::warning::GitHub refused the tested commit though main hasn't moved. Why is in the log.");
-  const merge = (car: Car) =>
-    api(
-      `pulls/${car.number}/merge`,
-      "-X",
-      "PUT",
-      "-f",
-      "merge_method=merge",
-      "-f",
-      `sha=${car.sha}`,
+  const merges = git("rev-list", "--first-parent", "--reverse", `${main}..${head}`).split("\n");
+  const pushed = pushMerges(merges, main);
+  const exact = pushed === merges.length;
+  const refused = new Map<Car, string>();
+  for (const car of cars.slice(pushed)) {
+    const without = [...refused.keys()].find((other) =>
+      succeeds(() => git("merge-base", "--is-ancestor", other.sha, car.sha)),
     );
-  const merged = cars.filter((car) => {
-    if (exact || succeeds(() => merge(car))) return true;
+    if (without) {
+      refused.set(car, `it contains the commits of #${without.number}, which wasn't merged`);
+      continue;
+    }
+    if (!mergeOnGitHub(car)) continue;
     // right after another merge GitHub may still be busy with main
     run("sleep", ["5"]);
-    return succeeds(() => merge(car));
-  });
+    const why = mergeOnGitHub(car);
+    if (why) refused.set(car, why);
+  }
   // A push with the workflow's token starts no workflow: main's images, caches and numbers, and
   // the UI tests if this isn't what the train has tested.
   for (const test of exact ? ["ci.yml"] : tests) startTest(test, "main");
-  for (const car of cars)
-    if (merged.includes(car)) setStatus(car, "success", `merged with ${name}`);
-    else takeOff(car, "GitHub couldn't merge it: does it conflict with main?");
-  const list = merged.map((car) => `#${car.number}`).join(", ");
-  say(`${name} has arrived: ${list}${exact ? "" : " (one by one)"}`);
+  for (const car of cars) {
+    const why = refused.get(car);
+    if (why) takeOff(car, why);
+    else setStatus(car, "success", `merged with ${name}`);
+  }
+  const list = cars.filter((car) => !refused.has(car)).map((car) => `#${car.number}`);
+  say(`${name} has arrived: ${list.join(", ")}${exact ? "" : " (one by one)"}`);
 }
 
 if (import.meta.main) {

@@ -7,6 +7,7 @@
 #   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
+#   scripts/data/download.sh tiles-check    whether "tiles" has what it needs, room included; downloads nothing
 #   scripts/data/download.sh basemap-build  print which Protomaps build "tiles" would take
 #   scripts/data/download.sh pmtiles   only install the PMTiles command
 #   scripts/data/download.sh terrain   only the terrain (Mapterhorn extract, download-terrain.sh)
@@ -77,8 +78,8 @@ fresh() {
 region_current() {
   local dir=$1 out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" f
   [[ ${FORCE:-0} != 1 && -s $out && -f $stamp && $(<"$stamp") == "${OSM_INPUTS[*]}" ]] || return 1
-  # (the ferries it was made without: closed_ferries)
-  [[ $(cat "$DATA/valhalla/region.closed-ferries" 2>/dev/null) == "${CLOSED_FERRY_PAIRS[*]}" ]] || return 1
+  # (the ferries and roads it was made without: closed_ferries, closed_lines)
+  [[ $(cat "$DATA/valhalla/region.closed-ferries" 2>/dev/null) == "$CLOSED_STAMP" ]] || return 1
   for f in "${OSM_INPUTS[@]}"; do [[ $dir/$f -nt $out ]] && return 1; done
   return 0
 }
@@ -266,13 +267,12 @@ check_snapshots() {
   fi
 }
 
-# The ferries between two countries that no route may take (CLOSED_FERRIES in regions.sh): the two
-# countries' extracts are copied to <out> without them. A line in pieces may have one in each
-# extract, so all are read before any is decided on. No other extract is: a line from one to the
-# other touches no third country.
+# closed_ferries <extracts> <out>: the ferries between two countries that no route may take
+# (CLOSED_FERRIES in regions.sh), to <out>/ids, and the extracts that have them to <out>/names.
+# A line in pieces may have one in each extract, so all are read before any is decided on. No other
+# extract is: a line from one to the other touches no third country.
 closed_ferries() {
   local dir=$1 out=$2 name names ids
-  mkdir -p "$out"
   mapfile -t names < <(printf '%s-latest.osm.pbf\n' "${CLOSED_FERRY_EXTRACTS[@]##*/}" | sort -u)
   for name in "${names[@]}"; do
     osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- sh -ec '
@@ -281,14 +281,50 @@ closed_ferries() {
         -x print_record_separator=false -o /out/ferries.geojsonl --overwrite' sh "$name"
     cat "$out/ferries.geojsonl" >>"$out/all.geojsonl"
   done
-  node "$ROOT/scripts/data/closed-ferries.ts" "${CLOSED_FERRY_PAIRS[@]}" <"$out/all.geojsonl" >"$out/ids"
-  mapfile -t ids <"$out/ids"
+  node "$ROOT/scripts/data/closed-ferries.ts" "${CLOSED_FERRY_PAIRS[@]}" <"$out/all.geojsonl" >"$out/ferry-ids"
+  mapfile -t ids <"$out/ferry-ids"
   # (the pair is listed because there are some: none means that the reading went wrong)
   ((${#ids[@]} > 0)) || { echo "no ferries of ${CLOSED_FERRY_PAIRS[*]} (CLOSED_FERRIES)" >&2; return 1; }
   echo "==> without ${#ids[@]} ferries (${CLOSED_FERRY_PAIRS[*]}): ${ids[*]}"
-  for name in "${names[@]}"; do
-    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- osmium removeid "/osm/$name" "${ids[@]}" -o "/out/$name" --overwrite
+  cat "$out/ferry-ids" >>"$out/ids"
+  printf '%s\n' "${names[@]}" >>"$out/names"
+}
+
+# closed_lines <extracts> <out>: the same for the roads and ferries over a line that no route may
+# cross (CLOSED_AREAS and CLOSED_BORDERS), each found in the extract of its (first) country
+closed_lines() {
+  local dir=$1 out=$2 line name code
+  local -A of=()
+  for line in "${CLOSED_LINES[@]}"; do of[${line:0:2}]+="$line "; done
+  for code in "${!of[@]}"; do
+    name=$(country_extract "$code")
+    name=${name##*/}-latest.osm.pbf
+    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- sh -ec '
+      osmium tags-filter -t "/osm/$1" w/highway w/route w/ferry w/man_made=pier w/public_transport \
+        w/railway=platform r/ISO3166-1 r/status=partially_recognized_state -o /out/lines.osm.pbf --overwrite
+      osmium cat /out/lines.osm.pbf -f opl,add_metadata=false -o /out/lines.opl --overwrite' sh "$name"
+    echo "==> closed: ${of[$code]}"
+    # shellcheck disable=SC2086 # the entries of one country
+    node "$ROOT/scripts/data/closed-lines.ts" ${of[$code]} <"$out/lines.opl" >"$out/lines"
+    rm "$out/lines.osm.pbf" "$out/lines.opl"
+    sed -n 's/^way /w/p' "$out/lines" >>"$out/ids"
+    # (the neighbours' extracts have the roads across the border too)
+    for code in $(sed -n 's/^country //p' "$out/lines"); do
+      name=$(country_extract "$code")
+      [[ -z $name ]] || echo "${name##*/}-latest.osm.pbf" >>"$out/names"
+    done
   done
+}
+
+# Copies the extracts that have something closed to <out>, without it.
+without_closed() {
+  local dir=$1 out=$2 name
+  mkdir -p "$out"
+  ((${#CLOSED_FERRY_PAIRS[@]} == 0)) || closed_ferries "$dir" "$out"
+  ((${#CLOSED_LINES[@]} == 0)) || closed_lines "$dir" "$out"
+  while read -r name; do
+    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- osmium removeid "/osm/$name" -i /out/ids -o "/out/$name" --overwrite </dev/null
+  done < <(sort -u "$out/names")
 }
 
 # Valhalla should be built from a single extract (separate extracts break routing across
@@ -306,8 +342,8 @@ merge_osm() {
   if region_current "$dir"; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
   rm -f "$out.part"
-  if ((${#CLOSED_FERRY_PAIRS[@]})); then
-    closed_ferries "$dir" "$ferries"
+  if [[ -n $CLOSED_STAMP ]]; then
+    without_closed "$dir" "$ferries"
     for f in "${!OSM_INPUTS[@]}"; do
       [[ ! -s $ferries/${OSM_INPUTS[f]} ]] || inputs[f]="/out/${ferries##*/}/${OSM_INPUTS[f]}"
     done
@@ -329,7 +365,7 @@ merge_osm() {
   # Replace, don't overwrite in place: a running graph build may hold a hard link to it.
   # A cut between the two renames must force a re-merge, never accept the old stamp.
   rm -rf "$stamp" "$ferries" "$DATA/valhalla/region.closed-ferries"
-  ((${#CLOSED_FERRY_PAIRS[@]} == 0)) || echo "${CLOSED_FERRY_PAIRS[*]}" >"$DATA/valhalla/region.closed-ferries"
+  [[ -z $CLOSED_STAMP ]] || echo "$CLOSED_STAMP" >"$DATA/valhalla/region.closed-ferries"
   if [[ $out.part -ef $out ]]; then rm "$out.part"; else mv "$out.part" "$out"; fi
   mv "$stamp.part" "$stamp"
 }
@@ -456,7 +492,8 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR" "${BASEMAP_BUIL
   echo "$build"
 }
 
-download_tiles() {
+# What download_tiles needs, asked before it (and before something is deleted for it): $build, $area
+prepare_tiles() {
   ensure_pmtiles
   # the newest build of the tile schema our map style is written for (ADR 0015,
   # docs/map-style.md): a new major version can rename layers or kinds, so it is not taken
@@ -466,7 +503,25 @@ download_tiles() {
   mkdir -p "$TILES_OUT"
   # what is needed after the download: fail now rather than then
   COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/build-shields.sh" --check
-  [[ ${SLIM_BASEMAP:-1} == 0 ]] || coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
+  if [[ ${SLIM_BASEMAP:-1} != 0 ]]; then
+    coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
+    if ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
+      echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
+      exit 1
+    fi
+  fi
+}
+
+# "tiles-check": would "tiles" work, and fit?
+check_tiles() {
+  prepare_tiles
+  # (as slim_basemap: an outline's extract lies next to its smaller copy for a while)
+  if [[ -n $TILES_REGION && ${SLIM_BASEMAP:-1} != 0 ]]; then local EXTRACT_COPY_PERCENT=90; fi
+  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
+}
+
+download_tiles() {
+  prepare_tiles
   local tmp="$TILES_OUT/basemap.pmtiles.tmp" slim="$TILES_OUT/basemap.slim.pmtiles"
   if [[ ${SLIM_BASEMAP:-1} == 0 ]]; then
     extract_basemap
@@ -496,10 +551,6 @@ download_tiles() {
 # they come in: the whole extract never lies on the disk. Cut short, the next run goes on from
 # there, with the same build as long as Protomaps has it (<slim>.from).
 slim_basemap() {
-  if ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
-    echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
-    exit 1
-  fi
   local old
   old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
   if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
@@ -587,6 +638,7 @@ case "$what" in
   lez) download_lez ;;
   layers) download_layers "${@:2}" ;;
   layers-merge) merge_layers ;;
+  tiles-check) check_tiles; exit ;;
   basemap-build) basemap_build; exit ;;
   terrain) "$ROOT/scripts/data/download-terrain.sh" ;;
   all) download_assets; download_osm; download_photon; download_tiles; download_lez; "$ROOT/scripts/data/download-terrain.sh" ;;

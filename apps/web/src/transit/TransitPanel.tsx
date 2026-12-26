@@ -30,6 +30,8 @@ import { reveal } from "../ui/layout.ts";
 import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
+import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
+import { type Failure, failureOf, isOtherTime } from "./live.ts";
 import {
   directRentals,
   optionsQuery,
@@ -40,8 +42,9 @@ import {
   type TransitStop,
   type VehicleKind,
 } from "./motis.ts";
+import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
-import { transitCredits } from "./sources.ts";
+import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -197,7 +200,7 @@ export function TransitDateTime() {
 }
 
 /** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
-function roundedNow(): number {
+export function roundedNow(): number {
   const step = 5 * 60_000;
   return Math.ceil(Date.now() / step) * step;
 }
@@ -208,12 +211,15 @@ function RtTime({
   timeZone,
   delayMin,
   realTime,
+  was = ms,
 }: {
   ms: number;
   /** The stop's. */
   timeZone: string;
   delayMin?: number | undefined;
   realTime: boolean;
+  /** As the search found it: another time now is marked. */
+  was?: number | undefined;
 }) {
   const late = delayMin !== undefined && delayMin >= 2;
   const cls = realTime ? (late ? "rt-time late" : "rt-time on-time") : "rt-time";
@@ -225,7 +231,7 @@ function RtTime({
           <s className="scheduled">{formatTime(ms - delayMin * 60_000, timeZone)}</s>{" "}
         </>
       ) : null}
-      {formatTime(ms, timeZone)}
+      {isOtherTime(ms, was) ? <mark>{formatTime(ms, timeZone)}</mark> : formatTime(ms, timeZone)}
       {late ? <span className="delay"> +{delayMin}</span> : null}
     </span>
   );
@@ -360,6 +366,17 @@ function laterMin(itinerary: TransitItinerary, leg: TransitLeg): number {
 
 /** The change that costs most when it fails, if that is likely enough to say so in the list. */
 function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
+  const failure = failureOf(itinerary);
+  // (that a ride is cancelled is said below the chips)
+  if (failure && failure.why !== "cancelled")
+    return (
+      <span className="leg-alert">
+        <Icon name="warning" size={14} />
+        <span>
+          <FailureText failure={failure} />
+        </span>
+      </span>
+    );
   const rides = itinerary.legs.filter((l) => l.kind === "transit");
   const risky = rides.filter((l) => l.ifMissed?.risky);
   const [worst] = risky.sort((a, b) => laterMin(itinerary, b) - laterMin(itinerary, a));
@@ -380,13 +397,25 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
 }
 
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
-function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: TransitLeg }) {
+function IfMissed({
+  itinerary,
+  leg,
+  failure,
+}: {
+  itinerary: TransitItinerary;
+  leg: TransitLeg;
+  /** This ride can't be taken any more. */
+  failure: Failure | undefined;
+}) {
   const zoneAt = useZoneAt();
   const { options } = useAppState();
   const countryAt = useCountryAt(true);
   if (!leg.ifMissed) return null;
   const line = leg.line ?? leg.headsign ?? leg.to.name;
-  const { trip, risky, stranded } = leg.ifMissed;
+  const { trip, stranded } = leg.ifMissed;
+  const risky = leg.ifMissed.risky || failure !== undefined;
+  // the way on can't be reached any more either
+  if (failure && trip && !failure.wayOn) return null;
   // (what a ticket allows then is said once a trip)
   const first = itinerary.legs.find((l) => l.ifMissed?.stranded) === leg;
   const hints = (
@@ -414,7 +443,7 @@ function IfMissed({ itinerary, leg }: { itinerary: TransitItinerary; leg: Transi
     <li className="leg walk-leg if-missed">
       <Icon name={risky ? "warning" : "clock"} size={18} />
       <div>
-        <details className="leg-stops">
+        <details className="leg-stops" open={failure !== undefined}>
           <summary className={risky ? "leg-alert" : undefined}>
             {later >= 1
               ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
@@ -479,6 +508,13 @@ function ItineraryOption({
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
+      {/* (a ride's own are with it: here only what may keep one from boarding or getting off) */}
+      <NoticeLine
+        notices={itinerary.legs.flatMap((l) => [
+          ...(l.from.notices ?? []),
+          ...(l.to.notices ?? []),
+        ])}
+      />
       {ride ? (
         <span className="itinerary-meta muted">
           {rentalLabel(ride)}
@@ -673,9 +709,12 @@ function StopRow({
   color,
   vehicle,
   timeZone,
+  found,
 }: {
   timeZone: string;
   stop: TransitStop;
+  /** Time and platform as the search found them. */
+  found: { ms: number; track: string | undefined };
   ms: number;
   delayMin?: number | undefined;
   realTime: boolean;
@@ -685,7 +724,13 @@ function StopRow({
   return (
     <div className="leg-stop">
       <span className="leg-stop-time">
-        <RtTime ms={ms} timeZone={timeZone} realTime={realTime} delayMin={delayMin} />
+        <RtTime
+          ms={ms}
+          timeZone={timeZone}
+          realTime={realTime}
+          delayMin={delayMin}
+          was={found.ms}
+        />
       </span>
       <span className="leg-stop-dot" style={color ? { borderColor: color } : undefined} />
       <span className="leg-stop-name">
@@ -694,7 +739,11 @@ function StopRow({
         {stop.track ? <span className="visually-hidden">, </span> : null}
         {stop.track ? (
           <span className={`track${stop.trackChanged ? " changed" : ""}`}>
-            {trackLabel(stop.track, vehicle)}
+            {stop.track === found.track ? (
+              trackLabel(stop.track, vehicle)
+            ) : (
+              <mark>{trackLabel(stop.track, vehicle)}</mark>
+            )}
           </span>
         ) : null}
         {stop.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
@@ -703,13 +752,15 @@ function StopRow({
   );
 }
 
-function TransitLegView({ leg }: { leg: TransitLeg }) {
+/** `found`: the leg as the search found it. */
+function TransitLegView({ leg, found }: { leg: TransitLeg; found: TransitLeg }) {
   const n = leg.intermediateStops.length;
   const zoneAt = useZoneAt();
   return (
     <li className="leg transit-leg" style={{ ["--line" as string]: leg.color }}>
       <StopRow
         stop={leg.from}
+        found={{ ms: found.start, track: found.from.track }}
         timeZone={zoneAt(leg.from.lngLat)}
         ms={leg.start}
         delayMin={leg.departureDelayMin}
@@ -718,6 +769,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
         vehicle={leg.vehicle}
       />
       <div className="leg-body">
+        <Notices notices={leg.from.notices?.filter((x) => !x.general)} at={leg.from.lngLat} />
         <div className="leg-line">
           <LineChip leg={leg} />
           {leg.headsign ? <span className="headsign">{leg.headsign}</span> : null}
@@ -727,11 +779,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
           <div className="small">{t(leg.secondClassDepartureForecast)}</div>
         ) : null}
         {leg.stayOn ? <div className="hint">{t("stayOnBoard")}</div> : null}
-        {leg.alerts.map((a) => (
-          <p key={a} className="leg-alert">
-            <Icon name="warning" size={14} /> {a}
-          </p>
-        ))}
+        <Notices notices={leg.notices.filter((x) => !x.general)} at={leg.from.lngLat} />
         <details className="leg-stops">
           <summary>
             {n === 0 ? t("noIntermediateStops") : tn("stops", n)}
@@ -754,6 +802,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
       </div>
       <StopRow
         stop={leg.to}
+        found={{ ms: found.end, track: found.to.track }}
         timeZone={zoneAt(leg.to.lngLat)}
         ms={leg.end}
         delayMin={leg.arrivalDelayMin}
@@ -761,6 +810,9 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
         color={leg.color}
         vehicle={leg.vehicle}
       />
+      <div className="stop-notices">
+        <Notices notices={leg.to.notices?.filter((x) => !x.general)} at={leg.to.lngLat} />
+      </div>
     </li>
   );
 }
@@ -895,8 +947,12 @@ export function TransitOptions() {
   );
 }
 
-function WalkLegView({ leg }: { leg: TransitLeg }) {
+/** `last`: a trip to an airport ends at one of its terminals, which the service names. */
+function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
   const { formatDistance } = useDistances();
+  // (MOTIS' names of a trip's ends are "START" and "END")
+  const terminal =
+    last && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : undefined;
   return (
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
@@ -910,6 +966,11 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
             {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
           </span>
         ) : null}
+        {terminal ? (
+          <span className="station-exit">
+            <bdi>{terminal}</bdi>
+          </span>
+        ) : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
         {leg.stepsUnchecked ? <span className="leg-alert">{t("walkStepsUnchecked")}</span> : null}
       </span>
@@ -917,8 +978,16 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
-export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary }) {
+/** `found`: the connection as the search found it, to mark what is different now. */
+function ItineraryDetails({
+  itinerary,
+  found,
+}: {
+  itinerary: TransitItinerary;
+  found: TransitItinerary;
+}) {
   const zoneAt = useZoneAt();
+  const failure = failureOf(itinerary);
   return (
     <>
       <LocalTimesNote
@@ -934,31 +1003,50 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
       <ol className="legs">
         {itinerary.legs.map((leg, i) => {
           const prev = itinerary.legs[i - 1];
+          const was = found.legs[i] ?? leg;
+          const fails = failure?.index === i ? failure : undefined;
           // waiting/changing time between two vehicles (no walk leg in between)
           const transfer =
-            prev && prev.kind === "transit" && leg.kind === "transit" && !leg.stayOn
+            prev && prev.kind === "transit" && leg.kind === "transit" && !leg.stayOn && !fails
               ? minutesBetween(prev.end, leg.start)
               : undefined;
           return (
-            <Fragment key={`${leg.start}-${leg.kind}-${leg.line ?? ""}`}>
+            // (as it was found: a delay must not close what the user opened)
+            <Fragment key={`${was.start}-${leg.kind}-${leg.line ?? ""}`}>
+              {fails?.why === "missed" ? (
+                <li className="leg walk-leg">
+                  <Icon name="warning" size={18} />
+                  <span className="leg-alert">{t("tripNoTimeToChange")}</span>
+                </li>
+              ) : null}
               {transfer !== undefined ? (
                 <li className="leg walk-leg">
                   <Icon name="clock" size={18} />
                   <span>{t("transferMin", { min: transfer })}</span>
                 </li>
               ) : null}
-              <IfMissed itinerary={itinerary} leg={leg} />
+              <IfMissed itinerary={itinerary} leg={leg} failure={fails} />
               {leg.kind === "transit" ? (
-                <TransitLegView leg={leg} />
+                <TransitLegView leg={leg} found={was} />
               ) : leg.kind === "rental" ? (
                 <RentalLegView leg={leg} />
               ) : (
-                <WalkLegView leg={leg} />
+                <WalkLegView leg={leg} last={i === itinerary.legs.length - 1} />
               )}
             </Fragment>
           );
         })}
       </ol>
+      {itinerary.legs[0] ? (
+        <GeneralNotices
+          notices={itinerary.legs.flatMap((l) => [
+            ...l.notices,
+            ...(l.from.notices ?? []),
+            ...(l.to.notices ?? []),
+          ])}
+          at={itinerary.legs[0].from.lngLat}
+        />
+      ) : null}
     </>
   );
 }
@@ -992,10 +1080,10 @@ const MOTIS = {
 
 /** Whose timetables and shared vehicles these are, as the server says (CC BY requires it). */
 export function TransitAttribution({
-  sharing = false,
+  sharing = [],
   timetable = true,
 }: {
-  sharing?: boolean;
+  sharing?: Credit[];
   timetable?: boolean;
 }) {
   const credits = transitCredits();
@@ -1022,10 +1110,10 @@ export function TransitAttribution({
           ) : null}
         </>
       ) : null}
-      {sharing ? (
+      {sharing.length ? (
         <>
           {timetable ? <br /> : null}
-          {t("sharingData")} <Credits credits={credits.sharing} />
+          {t("sharingData")} <Credits credits={sharing} />
         </>
       ) : null}
     </p>
@@ -1146,10 +1234,15 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const zoneAt = useZoneAt();
   const { busy, load, cursors: pages } = usePaging();
   const cursors = rentals ? undefined : pages;
-  const selected = itineraries[selectedRoute];
+  const found = itineraries[selectedRoute];
+  const { known, retry } = useLiveTrips(found, transitRequestedAt);
+  const live = found && (known.get(found) ?? asFound(found, transitRequestedAt));
+  const selected = live?.trip;
   const countryAt = useCountryAt(true);
+  // (in the order of the search: a delay doesn't move them)
+  const rows = rentals ? [...itineraries.entries()] : transitOrder(state);
   const groups = departureGroups(
-    rentals ? [...itineraries.entries()] : transitOrder(state),
+    rows.map(([i, it]) => [i, known.get(it)?.trip ?? it]),
     selectedRoute,
     transitTime.arriveBy ? transitTime.time : undefined,
     countryAt,
@@ -1219,7 +1312,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           ) : null}
         </>
       ) : null}
-      {selected ? (
+      {selected && found ? (
         <div className="route-details">
           <div className="route-summary">
             <div>
@@ -1237,15 +1330,13 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
             </p>
           ) : null}
-          <ItineraryDetails key={selected.id} itinerary={selected} />
+          {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
+          <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
         </div>
       ) : null}
       {actions}
       {itineraries.length ? (
-        <TransitAttribution
-          timetable={!rentals}
-          sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}
-        />
+        <TransitAttribution timetable={!rentals} sharing={sharingCredits(itineraries)} />
       ) : null}
     </div>
   );
