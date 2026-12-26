@@ -139,11 +139,9 @@ describe("Geofence", () => {
   });
 
   it("reads no outline for riding through where no zone forbids that", () => {
-    const g = new Geofence({
-      zones: [counted(zone([circle], [rule({ rideEndAllowed: false })]))],
-      globalRules: [],
-    });
-    const ride = () => {
+    const noParking = counted(zone([circle], [rule({ rideEndAllowed: false })]));
+    const elsewhere = zone([square(11, 59, 11.01, 59.01)], [rule({ rideThroughAllowed: false })]);
+    const ride = (g: Geofence) => {
       reads = 0;
       // (along the outline)
       for (let i = 0; i < 1000; i++) {
@@ -152,8 +150,38 @@ describe("Geofence", () => {
       }
       return reads;
     };
-    ride();
-    expect(ride()).toBe(0);
+    expect(ride(new Geofence({ zones: [noParking], globalRules: [] }))).toBe(0);
+    // (another zone does: the cells have to be made first)
+    const g = new Geofence({ zones: [noParking, elsewhere], globalRules: [] });
+    ride(g);
+    expect(ride(g)).toBe(0);
+    expect(g.rideThroughAllowed(59.005, 11.005, "bike")).toBe(false);
+  });
+
+  it("doesn't keep a cell beyond the budget, nor drop the others for it", () => {
+    // 60 combs of nearly 2,000 lines each, one on the other: some 240,000 numbers
+    const comb = Array.from({ length: 1990 }, (_, i) => [
+      0.0005 + (i / 2000) * 0.001,
+      i % 2 ? 0.0015 : 0.001,
+    ]);
+    const ring = [...comb, [0.0015, 0.0005], [0.0005, 0.0005], comb[0] as number[]];
+    const dense = zone([ring], [rule({ vehicleTypeIds: ["car"], rideEndAllowed: false })]);
+    const far = counted(zone([square(1, 1, 1.0005, 1.0005)], [rule({ rideEndAllowed: false })]));
+    const g = new Geofence({
+      zones: [...Array.from({ length: 60 }, () => dense), far],
+      globalRules: [],
+    });
+    const farCell = () => {
+      reads = 0;
+      expect(g.at(1.001, 1.001, "bike", false).rideEndAllowed).toBe(true);
+      return reads;
+    };
+    expect(farCell()).toBeGreaterThan(0);
+    const before = g.smallCellEntries;
+    expect(g.at(0.0008, 0.001, "car", false).rideEndAllowed).toBe(false);
+    // (only the small cell: a reference to each)
+    expect(g.smallCellEntries).toBe(before + 60);
+    expect(farCell()).toBe(0);
   });
 
   it("keeps to its budget with an outline of 100,000 corners in one small cell", () => {

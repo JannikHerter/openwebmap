@@ -179,6 +179,8 @@ export class Geofence {
   readonly zoneCount: number;
   private readonly cells = new Map<number, number[]>();
   private readonly large: number[] = [];
+  /** The zones that some vehicle may not ride through; often none. */
+  private readonly noRide: Set<GeofencingZone>;
   /** The smaller cells, made when a point in them is asked for. */
   private readonly middle = new Map<number, CellZone[]>();
   private readonly small = new Map<number, CellZone[]>();
@@ -202,6 +204,7 @@ export class Geofence {
       else this.zones.push(z);
     }
     this.globalRules = [...global, ...(g?.globalRules ?? [])];
+    this.noRide = new Set(this.zones.filter((z) => z.rules.some((r) => !r.rideThroughAllowed)));
     let entries = 0;
     this.zones.forEach((z, i) => {
       const [x0, y0, x1, y1] = z.geometry.bbox;
@@ -252,9 +255,10 @@ export class Geofence {
   rideThroughAllowed(lat: number, lon: number, vehicleTypeId: string): boolean {
     if (
       this.defaults(vehicleTypeId, false).rideThroughAllowed &&
-      Math.abs(lat) <= 90 &&
-      Math.abs(lon) <= 180 &&
-      !this.zonesNear(lat, lon).some(({ zone }) => zone.rules.some((r) => !r.rideThroughAllowed))
+      (!this.noRide.size ||
+        (Math.abs(lat) <= 90 &&
+          Math.abs(lon) <= 180 &&
+          !this.zonesNear(lat, lon).some(({ zone }) => this.noRide.has(zone))))
     )
       return true;
     return this.at(lat, lon, vehicleTypeId, false).rideThroughAllowed;
