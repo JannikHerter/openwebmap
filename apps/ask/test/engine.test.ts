@@ -155,15 +155,17 @@ describe("what is asked for", () => {
         ...(time ? { time } : {}),
       }).open?.verdict;
     const club = "We-Sa 17:00-24:00; Su 09:00-14:00";
-    expect(open(club, "breakfast", { day: "sa" })).toBe("no");
+    expect(open(club, "breakfast", { day: "sa" })).toBe("unknown");
+    expect(open(club, "breakfast", { day: "mo" })).toBe("no");
     expect(open(club, "breakfast", { day: "su" })).toBe("yes");
     expect(open(club, "breakfast", { day: "weekend" })).toBe("yes");
     expect(open(club, "wifi", { day: "sa" })).toBe("yes");
     expect(open("Mo-Su 10:00-18:00", "breakfast", { day: "sa" })).toBe("yes");
     expect(open("24/7", "breakfast", { day: "sa" })).toBe("yes");
-    // (it is three in the afternoon: this morning is over)
-    expect(open("Mo-Su 09:00-18:00", "breakfast", { day: "today" })).toBe("no");
-    expect(open("Mo-Su 09:00-18:00", "wifi", { day: "today" })).toBe("yes");
+    // (it is three in the afternoon, and a Tuesday)
+    expect(open("Mo-Su 09:00-18:00", "breakfast", { day: "today" })).toBe("yes");
+    expect(open("Mo-Su 17:00-22:00", "breakfast", { day: "today" })).toBe("unknown");
+    expect(open("Mo-Su 09:00-14:00", "breakfast", { day: "today" })).toBe("no");
   });
 
   it("takes no steak of vegetables for a steak", () => {

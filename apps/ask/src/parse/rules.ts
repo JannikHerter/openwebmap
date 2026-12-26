@@ -2703,6 +2703,9 @@ const IN_A_PINCH = new RegExp(
 );
 /** (behind a price it belongs to the price) */
 const IN_TOTAL = /(?<!\p{L})(?:in total|in totaal|au total)(?!\p{L})(?<!\d.*)(?!.*\d)/iu;
+/** "wir haben den Hund bei uns", "we hebben een hond bij ons": that is where the dog is. */
+const WITH_US =
+  /(?<!\p{L})(?<!(?:f[üu]r|voor)\s+(?:\p{L}+\s+)?)(?:hund(?:e[ns]?)?|hond(?:en)?|rollst[uü]hl(?:en?|s)?|rolstoel(?:en)?|kind(?:ern?|eren)?)(?<us>\s+(?:bei\s+(?:uns|mir)|bij\s+(?:ons|mij|me)))(?=\s*(?:$|[,.;!?]|(?:haben?|hebben|heb)(?!\p{L})))/iu;
 /** The question as it is read, and how to say what is left of it in the person's words. */
 function reworded(asked: string, first: boolean) {
   const back: Array<[string, string]> = [];
@@ -2715,6 +2718,9 @@ function reworded(asked: string, first: boolean) {
   };
   const phrase = /(?<!\S)as\s+well\s+as(?=\s+\S)/iu.exec(asked)?.[0];
   while (phrase && text.includes(phrase)) put(phrase, "and");
+  const beside = WITH_US.exec(text);
+  if (beside?.groups?.us)
+    put(beside.groups.us, "", beside.index + beside[0].length - beside.groups.us.length);
   const meal = DINER.exec(text);
   if (meal?.[1] && DUTCH_OR_FRENCH_TIME.test(text)) put(meal[1], "dîner", meal.index);
   // ("und wo kann man danach was trinken?")
@@ -2911,6 +2917,16 @@ function withCompany(asked: string, read: RulesResult): RulesResult {
   return together && read.query ? { ...read, query: { ...read.query, together } } : read;
 }
 function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
+  // ("any places near us for dinner?", "gibt es bei uns in der Nähe was zum Abendessen?")
+  if (
+    previous?.stops.length &&
+    NEAR_US.test(question) &&
+    (ASKS_IF.test(question) || ANY_OF.test(question))
+  ) {
+    const { left, query } = readRules(question, undefined, lexicon);
+    if (query?.where.kind === "me" && !left.length && isAnyMeal(onMap({ left, query })))
+      return { left, query: elsewhere(previous, query, question) };
+  }
   // ("do these places have breakfast?")
   const they = previous?.stops.length ? asThey(question, previous) : undefined;
   if (they && previous) {
@@ -3196,7 +3212,7 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
   const sells = stop.find.some((f) => FOODISH.has(f) || f === "amenity=ice_cream");
   // (a wheelchair has to get into a cinema, too, but no dog wants a car park)
   const isPlace = !stop.find.some((f) => VEHICLES.test(f));
-  const isDog = sells || stop.find.every(isOuting);
+  const isDog = sells || stop.find.every((f) => f.startsWith("tourism="));
   const along = last.traits.filter(
     (t) =>
       ALONG.has(t.id) &&
@@ -3214,7 +3230,7 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
     return { ...any, where, stops: [{ ...stop, traits, ...(time ? { time } : {}) }] };
   }
   const early = stop.traits.some((t) => MORNING.has(t.id));
-  const was = early && last.time ? { day: last.time.day } : last.time;
+  const was = early ? morningOf(last.time) : last.time;
   const time = stop.time ? sameDay(last, stop.time, question) : was;
   const price = stop.price ?? (early || last.dish || !isMeal(last.find) ? undefined : last.price);
   // ("Vegan breakfast", "somewhere for dinner", but not "somewhere for a steak")
@@ -3230,6 +3246,11 @@ function elsewhere(previous: AskQuery, any: AskQuery, question: string): AskQuer
   };
   return { ...any, where, stops: [next] };
 }
+/** The day for a breakfast: after "tonight" nobody says which. */
+const morningOf = (was: AskTime | undefined): AskTime | undefined =>
+  !was || (was.day === "today" && was.at && was.at !== "now" && was.at >= "17:00")
+    ? undefined
+    : { day: was.day };
 /** "Restaurant tonight at 8", "somewhere for a drink": tonight, but after lunch at one any time. */
 function sameEvening(find: string[], { kitchen: _, ...was }: AskTime): AskTime {
   const at = was.at ?? was.until;
@@ -3258,6 +3279,8 @@ const isNearIt = (previous: AskQuery, { where }: AskQuery, question: string) =>
   previous.where.kind !== "map" &&
   NEARBY_SAID.test(question) &&
   !OF_ME.test(question);
+const NEAR_US =
+  /(?<!\p{L})(?:(?:bei|in) (?:uns|mir) in der n[äa]he|in (?:unserer|meiner) n[äa]he|in der n[äa]he von (?:uns|mir)|hier in der n[äa]he|(?:near|close to|around) (?:us|me|here)|(?:bij (?:ons|mij)|hier) in de buurt|(?:pr[èe]s|autour) (?:de (?:chez )?(?:nous|moi)|d['’]ici))(?!\p{L})/iu;
 const OF_ME =
   /(?<!\p{L})(?:mir|mich|meine[rm]?|me|mij|mijn|moi|hier|here|ici|(?:bei|um) uns|unsere[rm]?|(?:near|around|by|to) us|(?:bij|om) ons|onze|(?:de|chez) nous)(?!\p{L})/iu;
 const VEHICLES = /^amenity=(parking|fuel|charging_station|bicycle_|car_|motorcycle_)/;
@@ -3367,7 +3390,7 @@ function forMeal(last: AskStop, { traits: asked, time }: AskStop): AskStop {
   const dines = !dish && !isBar;
   // ("Brunch um 11": that is no hour for lunch, nor is tonight one for breakfast)
   const early = asked.some((t) => MORNING.has(t.id));
-  const timed = early || other || isBar ? was && { day: was.day } : was;
+  const timed = early ? morningOf(was) : other || isBar ? was && { day: was.day } : was;
   return {
     ...more,
     find: dines ? last.find : W.EATING,

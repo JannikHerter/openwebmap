@@ -203,7 +203,7 @@ const OPEN_END = /^Specified as open end/;
 const ONLY_BY =
   /notdienst|notfall|emergenc|on duty|de garde|urgence|spoed|wachtdienst|termin|vereinbarung|absprache|anmeldung|appointment|request|reservation|rendez|\brdv\b|afspraak/i;
 
-/** `morning`: for breakfast "on Saturday" it isn't enough to open in the evening. */
+/** `morning`: who opens in the evening has no breakfast "on Saturday", as far as we know. */
 export function openThen(
   value: string,
   time: AskTime,
@@ -304,7 +304,11 @@ function openIn(
   const oh = parse(value, place.lon, place.lat, holidays);
   if (!oh) return { verdict: "unknown" };
   let best: OpenThen = { verdict: "no" };
-  for (const span of spansOf(time, now, after)) {
+  const spans = spansOf(time, now, after);
+  const noonOf = (day: Date) => at(day, MORNING_ENDS);
+  // (at four on Saturday "brunch at the weekend" is on Sunday)
+  const toCome = morning ? spans.filter((s) => s.from < noonOf(s.from)) : [];
+  for (const span of toCome.length ? toCome : spans) {
     // the day the span is in, for its hours and for what runs past midnight
     const day = plusDays(span.from, span.from.getHours() < DAY_ENDS_H ? -1 : 0);
     let intervals: Array<{ from: Date; to: Date; vague: boolean; openEnd: boolean }>;
@@ -322,8 +326,6 @@ function openIn(
       parsed.set(keyOf(value, place.lon, place.lat, holidays), undefined);
       return { verdict: "unknown" };
     }
-    // (at four on Saturday "brunch at the weekend" is on Sunday)
-    const end = morning && !span.all ? at(day, MORNING_ENDS) : span.to;
     const next = plusDays(day, 1);
     const lasts = (i: (typeof intervals)[number]) => i.to.getTime() - i.from.getTime();
     const hours =
@@ -351,12 +353,15 @@ function openIn(
     for (const i of intervals) {
       const hit = span.all
         ? i.from <= span.from && (span.to > span.from ? i.to >= span.to : i.to > span.from)
-        : span.from < end && i.from < end && i.to > span.from;
+        : i.from < span.to && i.to > span.from;
       if (!hit) continue;
       const sure = span.all ? reaches(i, span.to) : reaches(i, later(i.from, span.from));
       if (sure) verdict = "yes";
       else if (verdict === "no") verdict = "unknown";
     }
+    const isEarly = (i: (typeof intervals)[number]) =>
+      i.from < noonOf(day) && i.to > at(day, `0${DAY_ENDS_H}:00`);
+    if (morning && !span.all && verdict === "yes" && !intervals.some(isEarly)) verdict = "unknown";
     const found = { verdict, ...(hours ? { hours } : {}) };
     if (verdict === "yes") return found;
     if (verdict === "unknown" || !best.hours) best = found;

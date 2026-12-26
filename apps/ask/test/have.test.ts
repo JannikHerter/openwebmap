@@ -1676,7 +1676,7 @@ it("carries no price, dish or meal on to another one", () => {
   for (const [first, then, wish] of [
     ["breakfast in Ulm on Sunday", "what's open for dinner?", { time: { at: "19:00" } }],
     ["Pizza in Ulm unter 12 Euro", "was gibt es zum Frühstück?", { traits: [{ id: "breakfast" }] }],
-    ["bar in Ulm tonight", "what's open for breakfast?", { time: { day: "today" } }],
+    ["bar in Ulm tonight", "what's open for breakfast?", { traits: [{ id: "breakfast" }] }],
   ] as const) {
     const { query, left } = after(first, then);
     expect(left, then).toEqual([]);
@@ -1725,7 +1725,7 @@ it("carries on what the guests need", () => {
   // (nobody has breakfast at the hour of dinner)
   const [early] =
     after("Restaurant in Ulm tonight at 8", "what's open for breakfast?").query?.stops ?? [];
-  expect(early?.time).toEqual({ day: "today" });
+  expect(early?.time).toBeUndefined();
 });
 const TERRACE = ["breakfast", "outdoorSeating"];
 
@@ -1739,12 +1739,26 @@ it("reads that near us is near me", () => {
   expect(
     after("Museum in Ulm am Sonntag", "show us somewhere nearby for lunch").query?.where,
   ).toMatchObject({ text: "Ulm" });
-  for (const then of ["wo gibt es bei uns in der Nähe Pizza?", "café dicht bij ons"])
-    expect(after("Restaurant in Ulm", then).query?.where, then).toEqual({ kind: "me" });
+  const pizza = after("Restaurant in Ulm", "wo gibt es bei uns in der Nähe Pizza?");
+  expect(pizza.query?.where).toEqual({ kind: "me" });
+  expect(ask("Hundewiese bei mir").query?.where).toEqual({ kind: "me" });
+  // (that is where the dog is, and no place to look at)
+  for (const then of [
+    "wir haben einen Hund bei uns",
+    "ich habe den Hund bei mir, geht das?",
+    "we hebben een hond bij ons",
+  ])
+    expect(after("Restaurant in Ulm", then), then).toMatchObject({
+      left: [],
+      query: { where: { text: "Ulm" }, stops: [{ traits: [{ id: "dogs" }] }] },
+    });
+  expect(after("Restaurant in Ulm", "iets dicht bij ons hotel").left).not.toEqual([]);
   // (who is asking and for which day is still so)
   for (const then of [
     "somewhere near us for dinner",
     "somewhere near me for dinner",
+    "any places near us for dinner?",
+    "gibt es bei uns in der Nähe was zum Abendessen?",
     "what's open for dinner near us?",
     "irgendwo bei uns in der Nähe zum Abendessen",
     "ergens bij ons in de buurt voor het avondeten",
