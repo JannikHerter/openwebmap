@@ -1,17 +1,17 @@
-"""All turns of both runners together. all.py <folder with serve-threads-0/1>"""
+"""All turns of both runners together. all.py <folder with serve-threads-0/1> [<variant>, new [<set>]]"""
 import json,re,sys,glob,os,math,random
-sys.argv[1:]=[sys.argv[1]]
+NEW=sys.argv[2] if len(sys.argv)>2 else 'new'; SET=sys.argv[3] if len(sys.argv)>3 else "threads"
 G=[("typing","typing"),("trips all","plan "),("trips city","plan in"),("trips 30-300","plan 30"),("trips 300-900","plan 300"),("departures","dep"),
 ("car<30 now","car < 30 km$"),("car<30 no time*","car < 30 km, no"),("car 30-150 now","car 30-150 km$"),("car 150-500 now","car 150-500 km$"),("car<500 now","car .*0 km$(?<!1000 km)"),("car<500 no time*",".*no time"),
 ("car 500-1000*","car 500-1000"),("car>1000","car over"),("always*","always"),("bike","bike"),("walk","walk"),("lanes/limits","(lanes|speed)"),("match","traffic"),("tile","map")]
 def at(m,p):
     m=sorted(m); return m[max(1,math.ceil(len(m)*p/100))-1] if m else float('nan')
-T={'main':[],'new':[]}
+T={'main':[],NEW:[]}
 for r in (0,1):
     fs={int(os.path.basename(f).split('-')[0]):f for f in glob.glob(f"{sys.argv[1]}/serve-threads-{r}/[0-9]-*")}
     for v in T:
         for n in sorted(fs):
-            if fs[n].endswith(v): T[v].append((r,n,[json.loads(x) for x in open(fs[n]+'/threads.raw') if x.strip()]))
+            if fs[n].endswith('-'+v): T[v].append((r,n,[json.loads(x) for x in open(f"{fs[n]}/{SET}.raw") if x.strip()]))
 phases=list(dict.fromkeys(a['phase'] for a in T['main'][0][2]))
 rnd=random.Random(1)
 for ph in phases:
