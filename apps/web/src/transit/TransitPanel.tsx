@@ -393,7 +393,7 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
                           : t("walk")
                 }
               >
-                <Icon name={streetIcon(l)} size={14} />
+                <Icon name={isChange(l) ? "clock" : streetIcon(l)} size={14} />
                 <span>{Math.round(l.durationS / 60)}</span>
               </span>
             )}
