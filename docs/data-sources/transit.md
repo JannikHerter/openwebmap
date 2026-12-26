@@ -2192,6 +2192,37 @@ or Monday morning:
 | Rheinbach-Todenfeld → Bonn Hbf | 64 min (13 min walk, bus, S 23) | 44 min (22 min to a P+R, S 23) |
 | Köln Neumarkt → Düsseldorf Hbf | 39–50 min | the same: no drive saves time |
 
+## Airports
+
+Search knows one point of each airport: the middle of its area, mostly on the airfield. From there no
+stop is in reach, or only one at a staff gate, so a trip to "Flughafen Stuttgart" found nothing. Whoever
+picks an airport wants its terminal: the transit service plans from and to one of its terminals
+instead (`apps/transit/src/airports.ts`), for every app that asks.
+
+- **Which point is an airport's:** the apps send coordinates only. The service computes the point
+  search has from the airport's outline (PostGIS' `ST_PointOnSurface`, as Nominatim does): the same to
+  the centimetre for all 156 airports compared on 2026-12-26. Only a place within 30 m of it counts. A pin elsewhere in the airport
+  stays where it is.
+- **Outlines** of airports and terminals come from OSM, with those of "At this place"
+  (`data/geocoder/venues.geojsonl`, `scripts/data/build-venues.sh`). They are read at start and when
+  the file changes. 879 airports have a terminal, in the outline or up to 500 m beside it. Without the
+  file, or without a terminal, the plan goes to the airport's point as before.
+- **Which terminal:** the largest first (at most four, none smaller than a quarter of it). Those tried last: piers
+  and the like by name, those without a stop within 300 m (a terminal no longer in use), and those whose own stops
+  are only reached by a long detour (behind security). If no trip is found, the next one is tried, at last the airport's
+  own point.
+- **Which side of it:** the one from which its stops are the shortest walk. From the middle of the
+  building the walk often begins behind security: 22 min to Helsinki's station instead of 4. The
+  side is looked up once per airport (~0.2 s, up to 16 walking trees) and kept until the service restarts, as an import makes it.
+- The walk is a real one, to the terminal's wall. The walk's end has the terminal's name instead of
+  MOTIS' `END`: the apps show it, so people see which terminal a trip goes to.
+
+Of the 78 airports with the largest terminals 18 had a stop within 15 min of their point, now 61 have one
+(2026-12-26); 14 of the others have no stop near a terminal in our timetables. Other large areas were
+checked too: trade fairs, zoos, theme parks, universities and a race track get trips from their middle. In a large park or
+harbour (Tempelhofer Feld, Bois de Vincennes) the middle is a place of its own, and the apps' second question, with walks of
+up to 45 min, is the honest answer.
+
 ## Designed Tours
 
 "Hike up here" on a summit's, hut's or viewpoint's card designs a Tour to it (GLOSSARY.md;

@@ -1,5 +1,6 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
+import type { Airports, Door } from "./airports.ts";
 import { TtlCache } from "./cache.ts";
 import { type SearchOn, suggest, type WaysAhead, waysAhead } from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
@@ -66,6 +67,8 @@ export interface PlanDeps {
   forOldApps?: (feedId: string) => boolean;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
   carParks?: CarParks;
+  /** Airports' terminals (airports.ts); none: a plan to an airport goes to the middle of it. */
+  airports?: Airports;
   /**
    * MOTIS' street_routing_max_prepost_transit_seconds / _max_direct_seconds. To and from the
    * stops only for vehicles: walks may take LONG_WALK_S.
@@ -555,6 +558,44 @@ async function cachedRental(
   }
 }
 
+/**
+ * Where to plan to (or from) when that end of the trip is an airport's own point: its terminals
+ * with a stop in reach, the main one first (none: no stop near any). Undefined: no airport.
+ */
+function terminalDoors(
+  deps: PlanDeps,
+  place: string | null,
+  signal?: AbortSignal,
+): Promise<Door[]> | undefined {
+  const p = parsePlace(place);
+  const doors = p && deps.airports?.doorsAt(deps, p);
+  if (!doors) return undefined;
+  return (signal ? raceAbort(doors, signal) : doors).catch((e) => {
+    if (signal?.aborted) throw e;
+    console.error(
+      `${new Date().toISOString()} terminals failed, planning to the airport's middle:`,
+      e instanceof Error ? e.message : e,
+    );
+    return [];
+  });
+}
+
+/** The terminals' names at the ends of the trips: MOTIS calls both ends START and END. */
+function nameTerminals(plan: MotisPlan, from?: Door, to?: Door): MotisPlan {
+  if (!from?.name && !to?.name) return plan;
+  const named = (it: MotisItinerary): MotisItinerary => {
+    const legs = [...it.legs];
+    const first = legs[0];
+    if (from?.name && first?.from.name === "START")
+      legs[0] = { ...first, from: { ...first.from, name: from.name } };
+    const last = legs.at(-1);
+    if (to?.name && last?.to.name === "END")
+      legs[legs.length - 1] = { ...last, to: { ...last.to, name: to.name } };
+    return { ...it, legs };
+  };
+  return { ...plan, direct: plan.direct.map(named), itineraries: plan.itineraries.map(named) };
+}
+
 /** Parameters MOTIS must not see: we do the street routing. */
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
@@ -576,6 +617,28 @@ const STREET_PARAMS = [
 ];
 
 export async function plan(
+  deps: PlanDeps,
+  params: URLSearchParams,
+  signal?: AbortSignal,
+): Promise<MotisPlan> {
+  const starts = terminalDoors(deps, params.get("fromPlace"), signal);
+  const goals = terminalDoors(deps, params.get("toPlace"), signal);
+  // (most plans: at once, with nothing to wait for)
+  if (!starts && !goals) return planBetween(deps, params, signal);
+  const [from = [], to = []] = await Promise.all([starts, goals]);
+  // the main terminal is the largest, which isn't always one that public transport serves then
+  for (let i = 0; i < Math.max(from.length, to.length); i++) {
+    const [a, b] = [from[Math.min(i, from.length - 1)], to[Math.min(i, to.length - 1)]];
+    const query = new URLSearchParams(params);
+    if (a) query.set("fromPlace", `${a.lat},${a.lon}`);
+    if (b) query.set("toPlace", `${b.lat},${b.lon}`);
+    const res = await planBetween(deps, query, signal);
+    if (res.itineraries.length || res.direct.length) return nameTerminals(res, a, b);
+  }
+  return planBetween(deps, params, signal);
+}
+
+async function planBetween(
   deps: PlanDeps,
   params: URLSearchParams,
   signal?: AbortSignal,
