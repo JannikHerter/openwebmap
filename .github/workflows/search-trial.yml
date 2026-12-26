@@ -1,0 +1,57 @@
+name: Caucasus search trial
+on:
+  push: { branches: [t3/caucasus-search-trial] }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { minutes: 50 }
+  search:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    env: { CARGO_PROFILE_RELEASE_LTO: "off" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, ref: d52f43a2e8e3813dc14cc85b4780824b7209af19, path: main }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Programs and dumps
+        run: |
+          sudo apt-get install -yqq zstd icu-devtools > /dev/null; mkdir -p dump out bin
+          get() { curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o "$2" "$1"; }
+          (for c in europe/georgia asia/armenia europe/turkey europe/greece europe/bulgaria europe/cyprus; do
+            get https://download1.graphhopper.com/public/$c/photon-dump-${c##*/}-1.0-latest.jsonl.zst dump/${c##*/}.jsonl.zst || exit 1; done) & a=$!
+          rustup update stable --no-self-update > /dev/null 2>&1
+          (cd engine && GEOCODER_WRITE_VECTORS=1 cargo test -p owm-search 2>&1 | tail -25; cp crates/owm-search/testdata/*-vectors.json ../out/)
+          for d in . main; do cargo build --release --locked --manifest-path $d/apps/geocoder/Cargo.toml 2>&1 | tail -1
+            cp $d/apps/geocoder/target/release/geocoder bin/geocoder-$([[ $d == . ]] && echo new || echo main); done
+          wait $a; ls -la dump bin
+      - name: Indexes
+        run: |
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)' scripts/data/import-geocoder.sh)"
+          build() { zstd -dc ${3} | bin/geocoder-$1 build --out $PWD/index-$2 --tmp $PWD/tmp-$2 --mem-mb 3000 --threads 4 \
+            --languages $LANGUAGES --place-languages $PLACE_LANGUAGES --extra-tags "$EXTRA_TAGS" 2>&1 | tail -2; }
+          build main main "$(echo dump/*)"; build new new "$(echo dump/*)"
+          build new ge dump/georgia.jsonl.zst; build new geam "dump/georgia.jsonl.zst dump/armenia.jsonl.zst"
+          du -sm index-*
+      - name: Questions
+        run: |
+          node apps/geocoder/eval/gen-europe.ts --dumps dump --files georgia,armenia,turkey,greece,bulgaria,cyprus --n 60 --jobs 3 --out out/queries.jsonl
+          p=2400; E=""
+          for i in main new; do p=$((p+1)); bin/geocoder-$i serve --index index-$i --listen 127.0.0.1:$p > out/serve-$i.txt 2>&1 &
+            E+=" --engine $i=http://127.0.0.1:$p"; done
+          for p in 2401 2402; do curl -sf --retry 60 --retry-delay 2 --retry-connrefused -o /dev/null "http://127.0.0.1:$p/api?q=Tbilisi"; done
+          node apps/geocoder/eval/run.ts --queries out/queries.jsonl $E --by-country --by-variant --out out/report.json | tee out/score.txt
+          bin/geocoder-new serve --index index-geam --listen 127.0.0.1:2403 > /dev/null 2>&1 & s=$!
+          curl -sf --retry 60 --retry-delay 2 --retry-connrefused -o /dev/null "http://127.0.0.1:2403/api?q=Tbilisi"
+          grep -E 'Rss' /proc/$s/smaps_rollup
+          grep -E '"country":"(ge|am)"' out/queries.jsonl > out/geam.jsonl
+          node apps/geocoder/eval/run.ts --queries out/geam.jsonl --engine geam=http://127.0.0.1:2403 | tail -30
+          echo "Georgia and Armenia alone, memory after all their questions:"; grep -E 'Rss|Anon|File|Private' /proc/$s/smaps_rollup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: search, path: out, retention-days: 14 }
