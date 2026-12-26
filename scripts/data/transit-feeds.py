@@ -30,7 +30,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   this file has their trips too. Once this one is missing, hasn't begun,
                   ends within REPLACES_DAYS or loses most of its trips within days, the
                   other feed's are back
-    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
+    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator. If it has
+                  several with that number: "LINE LONG NAME@operator"
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS

@@ -37,7 +37,7 @@ import {
   searchPlaces,
 } from "./photon.ts";
 import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
-import { usePlaceKinds } from "./placeKinds.ts";
+import { awaitPlaceKinds, usePlaceKinds } from "./placeKinds.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 import { withoutNumber } from "./streetNumber.ts";
 
@@ -372,6 +372,9 @@ export function PlaceInput({
         setStatus("loading");
         try {
           const [{ places: found, brand, stores: chainStores }, there] = await request.answer;
+          // The kind of place comes before the results: they wait for its table, or the list
+          // would jump. With the table this effect runs again, for what is typed then.
+          if (wantsIntent && !kinds && (await awaitPlaceKinds())) return;
           // a later search's results are on screen already
           if (request.controller.signal.aborted || id < shown.current) return;
           shown.current = id;
@@ -395,13 +398,16 @@ export function PlaceInput({
           picked.current = false;
           if (id === sent.current) setStatus("idle");
           // Enter was pressed while these were on their way: it meant the first option, the
-          // nearby list around the place it names when that was found ("pizza in Köln"), else
-          // the chain's "All locations" row when there is one, else the first place
+          // nearby list if it asks for one (known only now when the table of kinds was late), also
+          // around the place it names when that was found ("pizza in Köln"), else the chain's
+          // "All locations" row when there is one, else the first place
           if (enterPending.current && id === sent.current && query === textRef.current.trim()) {
             enterPending.current = false;
             const row = brand && !town ? brandRow(brand, query) : undefined;
             const first = row ?? places[0];
-            if (place) void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
+            const nearby = wantsIntent && parsed.intent && !parsed.intent.location;
+            if (place || nearby)
+              void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
             else if (first) void chooseRef.current(first);
           }
         } catch (err) {

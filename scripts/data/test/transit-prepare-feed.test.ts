@@ -477,6 +477,22 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
   });
 
+  it("leaves out one of several lines with the same number by its long name", () => {
+    // (TEC has six lines 14, and one of them goes to Aachen)
+    const zip = feed({
+      ...FILES,
+      "agency.txt":
+        "agency_id,agency_name,agency_url,agency_timezone\nT,TEC,https://t,Europe/Brussels\n",
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,T,14,Eupen - Aachen,3\nr2,T,14,Mons - Saint-Ghislain,3\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\n",
+    });
+    const log = run(zip, "--drop-line", "14 Eupen - Aachen@TEC", "--drop-line", "14 Arlon@TEC");
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr2,now,t2\n");
+    expect(log).toContain("no line is 14 Arlon@TEC any more");
+  });
+
   it("imports only the named operators of a collection", () => {
     const zip = feed({
       ...FILES,
