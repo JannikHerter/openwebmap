@@ -161,7 +161,11 @@ class MainActivity : ComponentActivity() {
 
     /** The navigation notification needs asking for on Android 13+; navigation works without. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) (application as OwmApp).container.navigation.onNotificationsAllowed()
+        if (granted) {
+            (application as OwmApp).container.navigation.onNotificationsAllowed()
+            // (it began while they were not, and what it said then was not seen)
+            if (vm.following.value != null) TripService.start(this)
+        }
         answered()
     }
 

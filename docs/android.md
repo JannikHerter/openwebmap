@@ -1451,8 +1451,9 @@ Android 12 and 13 want a permission for such an alarm (`SCHEDULE_EXACT_ALARM`, d
 and end the app that sets one without it. Who takes that permission away keeps the phone awake
 during the trip instead. A phone that has lain still for a while, on the table of a train,
 holds back the alarms too (Doze). While it does, the service keeps it awake: Android honours the wake
-lock of a service in the foreground. With notifications off nothing wakes the phone, and the page says
-so. `TripServiceDeviceTest` shows it on Android 17's emulator; the one
+lock of a service in the foreground. With notifications off the phone sleeps and
+looks only now and then, and the page says so. Once they are allowed, it says what nobody has heard yet.
+`TripServiceDeviceTest` shows it on Android 17's emulator; the one
 of Android 11 has no motion sensor, and without one its sleep holds no alarm back. The service is of type `specialUse`: none of Android's own types
 fits, and `dataSync` ends after 6 hours. Google Play asks for the type to be declared, with the
 reason in the manifest.

@@ -323,8 +323,8 @@ data class TripMoment(
         return other ?: own.takeIf { !stuck }
     }
 
-    /** What is worth a sound at `now`, the most pressing first. */
-    fun news(now: Long): List<TripNews> = buildList {
+    /** What is worth a sound at `now`, the most pressing first. `said`: what they were told already. */
+    fun news(now: Long, said: Set<TripNews> = emptySet()): List<TripNews> = buildList {
         offNext?.off?.let { if (it.end - now in 1..GET_OFF_SOON_MS) add(TripNews(News.GET_OFF, it.to.name)) }
         // (who says themselves that they missed it needs no alarm)
         if (lost != null) {
@@ -332,9 +332,13 @@ data class TripMoment(
         } else if (way != null) {
             add(TripNews(News.BETTER_WAY, way.legs.firstNotNullOfOrNull { it.ride }?.tripId.orEmpty()))
         }
-        // (nobody should go to the platform of a train that doesn't take them)
-        val from = (step as? TripStep.Board)?.takeIf { !stuck }?.ride?.on?.from
-        if (from?.trackChanged == true) add(TripNews(News.PLATFORM, "${from.name} ${from.track}"))
+        // (nobody should go to the platform of a train that doesn't take them, or only to where nothing goes on)
+        val next = (step as? TripStep.Board)?.ride?.takeIf { !stuck && (lost == null || way == null || ridesOf(way).firstOrNull()?.on?.ride?.tripId == it.on.ride?.tripId) }
+        val from = next?.on?.from
+        // (also back to the timetable's, for who was sent to another one)
+        if (from?.track != null && (from.trackChanged || said.any { it.what == News.PLATFORM && it.about.startsWith("${from.name} ") })) {
+            add(TripNews(News.PLATFORM, "${from.name} ${from.track}"))
+        }
     }
 }
 
