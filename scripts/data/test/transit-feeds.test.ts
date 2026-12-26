@@ -115,23 +115,34 @@ describe("transit-feeds.jsonl", () => {
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
       ..."de nl lu ch al-tirana at-oebb bg-sofia cy-famagusta cy-intercity cy-larnaca".split(" "),
       ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
-      ..."es-fgc es-madrid-bus es-madrid-interurban es-madrid-rail es-malaga es-mallorca".split(
+      ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
+      ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
+      ..."es-euskadi-errenteria es-euskadi-euskotren es-euskadi-euskotren-bus".split(" "),
+      ..."es-euskadi-funicular es-euskadi-goierrialdea es-euskadi-guipuzkoana".split(" "),
+      ..."es-euskadi-hernaniko es-euskadi-irunbus es-euskadi-la-union".split(" "),
+      ..."es-euskadi-lasarte-muittu es-euskadi-onati es-euskadi-pesa-lurraldebus".split(" "),
+      ..."es-euskadi-tbh-lurraldebus es-euskadi-tolosaldea es-euskadi-tuvisa".split(" "),
+      ..."es-euskadi-udalbus-eibar es-euskadi-urbano-de-tolosa".split(" "),
+      ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-madrid-bus".split(" "),
+      ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
+      ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
+      ..."gr-thessaloniki hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(
         " ",
       ),
-      ..."es-metro-bilbao es-renfe es-renfe-cercanias es-valencia".split(" "),
-      ..."eu-blablacar-bus eu-flixbus".split(" "),
-      ..."fi hr-zagreb hu-bkk hu-mor ie ie-ferries is it-calabria it-genova it-lecce it-milano it-roma".split(
+      ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
+      ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
+      ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
+      ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi no pl-gdansk pl-gdynia".split(
         " ",
       ),
-      ..."it-toscana-tft it-trento lt lv-vivi no".split(" "),
-      ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz".split(" "),
-      ..."pl-szczecin pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban".split(" "),
-      ..."rs-nis se si-nap sk-bratislava".split(" "),
+      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin".split(" "),
+      ..."pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban rs-nis se".split(" "),
+      ..."si-nap sk-bratislava".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 291",
-      "prepare 349",
+      "merged 325",
+      "prepare 386",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -472,7 +483,13 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
       { id: "c", url: `saved:${host}/api/datasets/set#7` },
       { id: "d", url: `udata:${host}#set` },
+      { id: "e", url: `page:${host}/open#name=e&(?:amp;)?version=([0-9]+)#${host}/e?v={}` },
     );
+    files["/open"] = {
+      body: Buffer.from(
+        ["7&version=3", "e&amp;version=2", "e&version=1"].map((v) => `name=${v} `).join(""),
+      ),
+    };
     const copy = (resource_id: number, day: string) => ({
       resource_id,
       payload: { download_datetime: day, permanent_url: `${host}/${resource_id}.${day}.zip` },
@@ -490,16 +507,24 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { url: `${host}/old.zip`, format: "GTFS", last_modified: "2026-11-02" },
       { url: `${host}/doc.pdf`, format: "PDF", last_modified: "2026-12-20" },
     ];
+    // the portal's own zip of them all, and a file without an address
+    const all = {
+      url: `${host}/all.zip`,
+      format: "ZIP",
+      last_modified: "2026-12-03",
+      downloadall_metadata_modified: "2026-12-02",
+    };
+    const gone = { url: "", format: "ZIP", last_modified: "2026-12-04" };
     files["/api/3/action/package_show?id=set"] = {
-      body: Buffer.from(JSON.stringify({ result: { resources } })),
+      body: Buffer.from(JSON.stringify({ result: { resources: [...resources, all, gone] } })),
     };
     files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)
     files["/2026/11/"] = {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
-    files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("4 up to date, 0 failed");
+    files["/new.zip"] = files["/2026/11/b_3.zip"] = files["/e?v=2"] = { body: gtfs(3) };
+    expect((await run(["download"])).out).toContain("5 up to date, 0 failed");
   });
 });
 
