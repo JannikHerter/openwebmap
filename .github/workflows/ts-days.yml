@@ -37,7 +37,7 @@ jobs:
           S
           chmod +x run.sh
           ./run.sh new "cmake -G Ninja -S . -B build --preset=linux-amd64-release" >cmake.log 2>&1 || { tail -30 cmake.log; exit 1; }
-          mkdir -p out; ./run.sh new 'cd deps/nigiri && git add -A -N && for x in test/rt/gtfsrt_day_test.cc test/rt/gtfsrt_start_date_test.cc src/rt/gtfsrt_update.cc; do clang-format-21 $x >/b/$(basename $x); done; ls -d /w/.home/.*; env | grep -i cache' || true
+          mkdir -p out; ./run.sh new 'cd deps/nigiri && git add -A -N && for x in test/rt/gtfsrt_day_test.cc test/rt/gtfsrt_start_date_test.cc test/rt/merged_copy_update_test.cc src/rt/gtfsrt_update.cc; do clang-format-21 $x >/b/$(basename $x); done; ls -d /w/.home/.*; env | grep -i cache' || true
       - name: The data, meanwhile
         if: "!contains(github.event.head_commit.message, 'only the tools')"
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -51,7 +51,7 @@ jobs:
           ls -d new/.home/.*; du -sh new/.home/.buildcache || true
           [[ $(cat trial/days.run) == *tests* ]] || exit 0
           for i in 0 1 2 3; do ./run.sh new "cd deps/nigiri && GTEST_TOTAL_SHARDS=4 GTEST_SHARD_INDEX=$i ../../build/deps/nigiri/nigiri-test" >test-$i.log 2>&1 || touch bad & done; wait
-          grep -ahE '^\[  (FAILED|PASSED)|tests ran|Failure' -A8 test-?.log | head -300; grep -ah 'gtfsrt_day\|start_date' test-?.log | grep OK; [[ ! -e bad ]]
+          grep -ahE '^\[  (FAILED|PASSED)|tests ran|Failure' -A8 test-?.log | head -300; grep -ah 'gtfsrt_day\|start_date\|merged_copy' test-?.log | grep OK; [[ ! -e bad ]]
       - name: Tools, new and without the patch
         if: "!cancelled()"
         run: |
