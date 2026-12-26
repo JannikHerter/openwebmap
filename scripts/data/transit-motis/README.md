@@ -328,9 +328,10 @@ timetables of 29 countries without and with Belgium, three CPUs and 2.5 GB per s
 | all 600 from four clients | 61.3 s | **47.0 s** | 67.6 s | **51.4 s** |
 | heap after the 600 | 472 MiB | 423 MiB | 471 MiB | 493 MiB |
 
-- **Same answers:** all are identical: these, the 440 hard cases from above (16 % less CPU) and 280 earlier or later pages
-  (5 % less).
-- **Dearer:** 13 of the 2,010 with Belgium cost over 10 % and 50 ms more, at worst 0.2 s.
+- **Same answers:** all are identical: these, the 440 hard cases from above (16 % less CPU), 280 earlier or later pages (5 %
+  less) and 330 trips with recorded live data of 240 feeds (26 % less). Give both servers the live data from files
+  (`canned_rt`): over the network they don't get the same feeds in time, and then their answers differ.
+- **Dearer:** 14 of the 2,340 with Belgium cost over 10 % and 50 ms more, at worst 0.3 s.
 - **A country still costs what it did, in percent:** Belgium adds 9 to 10 % to these searches, before and now. The search just does
   less of everything.
 
