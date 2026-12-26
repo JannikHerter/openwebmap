@@ -2134,6 +2134,7 @@ it("ends a landmark's name in front of an hour", () => {
     ...["cafe near the station before 7", "cafe near the station until 10"],
     ...["bar near the station after midnight", "bar near the station after work"],
     ...["restaurant near the station before the show", "bar near the station after the game"],
+    ...["restaurant near the station after breakfast", "pub near the station before Sunday"],
   ]) {
     const { query, left } = parseRules(question, undefined, lexicon);
     expect(query?.where, question).toMatchObject({ text: "station" });

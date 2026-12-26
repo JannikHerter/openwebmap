@@ -647,7 +647,7 @@ function endsAtHour(parts: Piece[]): boolean {
   );
 }
 const HOUR_SAID =
-  /^(midnight|noon|midday|work|school|lunch|dinner|dark|sunset|church|kirche|concert|konzert|match|game|show|movie|film|cinema|kino|theat(?:er|re)|spiel|spectacle|mitternacht|mittag|middernacht|minuit|midi|werk|feierabend)$/;
+  /^(midnight|noon|midday|work|school|breakfast|brunch|fr[üu]hst[üu]ck|ontbijt|lunch|dinner|(?:mon|tues|wednes|thurs|fri|satur|sun)day|dark|sunset|church|kirche|concert|konzert|match|game|show|movie|film|cinema|kino|theat(?:er|re)|spiel|spectacle|mitternacht|mittag|middernacht|minuit|midi|werk|feierabend)$/;
 const BEFORE_AFTER = /^(before|after|until|till|avant|apres|jusqu|voor|na|tot|vor|nach|bis)$/;
 /** "in Essen", "à Nice": a capital makes these words a name where one is expected. */
 const isTown = (q: Piece | undefined, next?: Piece) =>
@@ -2919,7 +2919,17 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   const there = previous?.stops.length && !can ? withThere(question) : undefined;
   const parks = !!there && isParking(read, previous);
   if (previous?.stops.length && !can && ASKS_IF.test(question)) {
-    if (parks || isAnyMeal(read, previous)) {
+    const generic = parks || isAnyMeal(read, previous);
+    // ("is there a good place for breakfast?", "irgendwo": any place, but in the same town)
+    if (ANY_PLACE.test(question) && !OF_THIS.test(question)) {
+      const any = generic ? read : readRules(question, undefined, lexicon);
+      const fed = any.query?.stops[0]?.traits.every((t) => EATEN.has(t.id));
+      if (any.query && (generic || (fed && !any.left.length && isAnyMeal(any))))
+        return previous.where.kind === "place"
+          ? { ...any, query: { ...any.query, where: previous.where } }
+          : any;
+    }
+    if (generic) {
       const its = staysWith(previous, read, true);
       if (its) return its;
       const said = there ? parseOne(there, previous, lexicon) : undefined;
@@ -3002,6 +3012,12 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   const better = kind ? readRules(kind, previous, lexicon) : undefined;
   return better?.query && !better.left.length ? better : read;
 }
+/** "irgendwo", "a good place for breakfast", "un endroit pour manger" */
+const ANY_PLACE =
+  /(?<!\p{L})(?:irgendwo\p{L}*|irgendein\p{L}*|(?:was|etwas),?\s+wo|orte?|lokale?|l[äa]den|some ?where|any ?where|(?<!park(?:ing)? )(?:places?|spots?)|ergens|(?<!parkeer)plek(?:ken|je|jes)?|plaats(?:en)?|gelegenheid|quelque part|endroits?|lieux?|adresses?)(?!\p{L})/iu;
+/** "Is this a good place for breakfast?" */
+const OF_THIS =
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:(?:is|are|ist|sind|zijn)\s+(?:it|this|that|they|these|those|das|es|die|dies\p{L}*|het|dit|dat|deze)|(?:est-ce que\s+)?c['’]est)(?!\p{L})/iu;
 /** Questions for a yes or a no, which name no other place. */
 const ASKS_IF =
   /^\s*(?:(?:und|and|en|et)\s+)?(?:kann|k[öo]nnen?|k[öo]nnten?|darf|gibt|gibt['’]s|hat|haben|ist|sind|can|could|may|is|are|has|have|do|does|kun|kan|kunnen|mag|zijn|heeft|hebben|on\s+peut|peut-on|puis-je|je\s+peux|est-ce|il\s+y\s+a|y\s+a-t-il)(?!\p{L})/iu;
@@ -3012,9 +3028,9 @@ const isParking = (read: RulesResult, previous?: AskQuery) =>
   previous?.stops.at(-1)?.find.join() !== "amenity=parking";
 const isLodging = (find: string) => /^tourism=(hotel|hostel|guest_house)$/.test(find);
 /** Any place to eat, on the map in view, where the search before was for one, or a hotel. */
-function isAnyMeal(read: RulesResult, previous: AskQuery): boolean {
+function isAnyMeal(read: RulesResult, previous?: AskQuery): boolean {
   const [one, ...others] = read.query?.stops ?? [];
-  const last = previous.stops.at(-1)?.find ?? [];
+  const last = previous?.stops.at(-1)?.find ?? W.EATING;
   const { cuisine, dish, find = [] } = one ?? {};
   return (
     !others.length &&
@@ -3022,7 +3038,7 @@ function isAnyMeal(read: RulesResult, previous: AskQuery): boolean {
     !(cuisine || dish) &&
     read.query?.where.kind === "map" &&
     last.some((f) => W.EATING.includes(f) || isLodging(f) || /=(bakery|ice_cream)$/.test(f)) &&
-    !keepsAll(previous, read.query)
+    !(previous && keepsAll(previous, read.query))
   );
 }
 /** "ist das Museum …?", "is the museum …?", "le musée est …?" */

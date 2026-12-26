@@ -1403,3 +1403,31 @@ it('stays with the places shown without a "da", too', () => {
   const other = after("Italiener in Ulm", "kann man in Neu-Ulm vegan essen?").query;
   expect(other?.where).toMatchObject({ text: "Neu-Ulm" });
 });
+
+it("looks for any place when one asks for somewhere", () => {
+  for (const [first, then, trait] of [
+    ["Hotel in Ulm", "is there a good place for breakfast?", "breakfast"],
+    ["Restaurant in Ulm heute Abend", "are there any breakfast places?", "breakfast"],
+    ["Restaurant in Ulm heute Abend", "kann man irgendwo frühstücken?", "breakfast"],
+    ["Italiener in Ulm", "is there somewhere to have breakfast?", "breakfast"],
+    ["Italiener in Ulm", "kun je ergens ontbijten?", "breakfast"],
+    ["Hotel in Ulm", "is there anywhere vegan?", "vegan"],
+  ] as const) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where, then).toMatchObject({ text: "Ulm" });
+    expect(query?.stops, then).toMatchObject([{ traits: [{ id: trait }] }]);
+    expect(query?.stops[0]?.find, then).toHaveLength(7);
+    expect(query?.stops[0]?.time ?? query?.stops[0]?.cuisine, then).toBeUndefined();
+  }
+  for (const then of ["can I park somewhere?", "kann ich irgendwo parken?"])
+    expect(after("Hotel in Ulm", then).query, then).toMatchObject({
+      where: { text: "Ulm" },
+      stops: [{ find: ["amenity=parking"] }],
+    });
+  // (these are about the places shown)
+  for (const then of ["is this a good place for breakfast?", "is there breakfast?"])
+    expect(after("Hotel in Ulm", then).query?.stops, then).toMatchObject([
+      { find: ["tourism=hotel"], traits: [{ id: "breakfast" }] },
+    ]);
+});

@@ -548,6 +548,10 @@ describe("answers come from stored facts only", () => {
       ["Marmelade vegan", false],
       ["Hafermilch vegan", false],
       ["Latte vegan", false],
+      ["Oat Milk vegan", false],
+      ["Large Oat Latte vegan", false],
+      ["Pfefferminztee vegan", false],
+      ["Vegan Oat Cappuccino", false],
       ["Vegane Frühstücksplatte", true],
       ["Große Käseplatte vegan", true],
       ["Toast Marmelade vegan", true],
@@ -559,10 +563,10 @@ describe("answers come from stored facts only", () => {
     }
     // (the tag says yes, the website no)
     const no = trait("vegan", false, "keine veganen Gerichte");
-    add("s9", [breakfast, no], [dish("Porridge", 7, { ...vegan, course: "breakfast" })], {
+    add("sx", [breakfast, no], [dish("Porridge", 7, { ...vegan, course: "breakfast" })], {
       "diet:vegan": "yes",
     });
-    expect(fits("veganes Frühstück")).not.toContain("s9");
+    expect(fits("veganes Frühstück")).not.toContain("sx");
     // (of gluten-free food a website's word is no proof)
     add("n7", [breakfast], [dish("Porridge glutenfrei", 7, { course: "breakfast" })]);
     expect(fits("glutenfreies Frühstück")).toEqual([]);

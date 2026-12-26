@@ -552,10 +552,10 @@ const ON_THE_SIDE =
   /beilage|(?<!\p{L})(portion|extra|dazu|side|zusatz|supplement|topping|dip|so(ß|ss)e|sauce|dressing)(?!\p{L})|aufstrich|spread/iu;
 /** "Vegane Butter", "Hafermilch vegan", "Latte vegan" */
 const SPREADS =
-  /(butter|margarine|marmelade|konfit[üu]re|honig|milch|milk|melk|kaffee|saft|(?<!\p{L})(jam|honey|lait|latte|coffee|koffie|caf[ée]|cappuccino|\p{L}{0,8}tee|tea|thee|th[ée]|juice|sap|jus))$/iu;
+  /(butter|margarine|marmelade|konfit[üu]re|honig|milch|milk|melk|kaffee|saft|tee|(?<!p)latte|cappuccino|espresso|smoothie|kakao|(?<!\p{L})(jam|honey|lait|coffee|koffie|caf[ée]|tea|thee|th[ée]|chai|matcha|juice|sap|jus))$/iu;
 /** "Toast Marmelade vegan" */
 const BREADS =
-  /br[öo]t|toast|croissant|semmel|brezel|bagel|waffel|waffle|porridge|m[üu]sli|pancake|bread|(?<!\p{L})(bun|brood|pain|tartine|oats?)/iu;
+  /br[öo]t|toast|croissant|semmel|brezel|bagel|waffel|waffle|porridge|m[üu]sli|pancake|bread|fr[üu]hst[üu]ck|breakfast|bowl|(?<!\p{L})(bun|brood|pain|tartine|ontbijt)/iu;
 /** (what comes "with" it doesn't count: "Frühstücksteller vegan mit Aufstrichen") */
 const isOnTheSide = (name: string) => {
   const [dish = ""] = name.split(/\s(?:mit|with|met|avec|inkl|incl)(?!\p{L})/iu);
@@ -564,7 +564,7 @@ const isOnTheSide = (name: string) => {
     .filter((w) => w && !/^(vegan|v[ée]g[ée]t|veggie)/iu.test(w));
   return (
     ON_THE_SIDE.test(dish) ||
-    (words.length < 3 && !BREADS.test(dish) && SPREADS.test(words.at(-1) ?? ""))
+    (words.length < 4 && !BREADS.test(dish) && SPREADS.test(words.at(-1) ?? ""))
   );
 };
 const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
