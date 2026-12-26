@@ -172,23 +172,24 @@ about 18 s more per light, and the router adds next to nothing for one. With lea
 (47 stretches), with the averages 14 %. The driving speeds are probably good: they can come in once the router knows the lights.
 
 `apps/truth` compared two graphs of the Netherlands from the same map data, with and without learned speeds. Only stretches wholly inside
-provinces nothing was learned from, limits above 50. "Miss" is the median distance from the measured time:
+provinces nothing was learned from, limits above 50. "Miss" is the median distance from the measured time, "change" the range (95 %) in
+which the difference lies, below 0 is better:
 
-| Dutch roads | Stretches | Miss before, 24 December 2026 | After | Before, 25 December | After |
+| Dutch roads | Stretches | Miss, 24 December 2026 | Change, points | Miss, 25 December | Change, points |
 |---|---:|---:|---:|---:|---:|
-| Cars' positions, all | 3,590 | 10.9 % | 8.7 % | 12.3 % | 9.8 % |
-| Loops in the road, all | 535 | 5.0 % | 4.6 % | 5.4 % | 5.0 % |
-| Primary roads, limit 80 | 1,044 | 10.9 % | 5.4 % | 10.2 % | 4.6 % |
-| Secondary roads, limit 80 | 179 | 8.7 % | 6.3 % | 9.3 % | 6.5 % |
-| Trunk roads, limit 100 | 310 | 5.6 % | 3.8 % | 5.4 % | 6.1 % |
-| Motorways, limit 100 | 1,443 | 11.4 % | 11.0 % | 13.3 % | 13.0 % |
-| Ramps of motorways, limit 100 | 90 | 7.5 % | 4.3 % | 10.1 % | 4.2 % |
+| Cars' positions, all | 4,120 | 10.6 → 8.5 % | −3.0 to −1.5 | 12.3 → 9.3 % | −4.1 to −2.2 |
+| Primary roads, limit 80 | 1,280 | 10.3 → 5.3 % | −7.1 to −3.2 | 10.2 → 4.6 % | −7.7 to −3.8 |
+| Secondary roads, limit 80 | 306 | 9.6 → 6.2 % | −6.0 to −0.7 | 9.8 → 5.9 % | −6.4 to −2.1 |
+| Ramps of motorways, limit 100 | 94 | 8.5 → 4.0 % | −8.2 to −2.6 | 9.8 → 4.7 % | −8.1 to −4.1 |
+| Motorways, limit 100 | 1,443 | 11.1 → 10.9 % | −0.4 to −0.1 | 13.4 → 13.1 % | −0.5 to −0.1 |
+| Trunk roads, limit 100 | 347 | 5.3 → 3.8 % | −3.9 to −0.4 | 5.1 → 6.2 % | −3.8 to +2.1 |
+| Ramps of primary roads, limit 100 | 23 | 8.7 → 14.4 % | −4.1 to +11.7 | 8.8 → 10.5 % | −7.5 to +8.5 |
+| Loops in the road, all | 535 | 5.1 → 4.7 % | −1.0 to +0.1 | 5.5 → 5.1 % | −1.0 to +0.1 |
 
-(The stretches are the first day's; a few less on the second.) Not beyond chance: loops and trunk roads on the second day, secondary roads
-on the first. Both days are holidays: nothing here says how good it is on a working day. On motorways cars drive faster than the
-limit and we don't plan that. No class or limit got worse beyond chance. Weak spots: ramps of primary roads with a limit of 100 (22 stretches)
-went from 2 to 12 % too fast, and roads above 50 with traffic lights have no cameras to compare with: against cars' positions they are
-4 to 8 % too fast on the first day, in truth probably more.
+(The stretches are the first day's.) So single-carriageway roads and motorway ramps get clearly better, motorways hardly: cars drive faster than the
+limit there and we don't plan that. **Not shown:** a gain against loops in the road, and on trunk roads. Ramps of primary roads look worse, with too few
+stretches to be sure. It is the same roads twice, and both days are holidays: nothing here says how good it is on a working day. Roads
+above 50 with traffic lights have no cameras to compare with: we are nearer to the cars' positions there too, but those miss a part of the wait.
 
 Edge by edge, 276,390 of 11.4 million edges (without shortcuts) have another speed: none with a limit up to 50, none above its limit, and no truck is faster.
 135 of 882 car trips take another way, 8 of 300 bike trips (with as many kilometres on main roads without a bike lane as before) and 6 of 263 truck trips.
