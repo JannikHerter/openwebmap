@@ -50,7 +50,7 @@ export function groupAlong(places: AlongPlace[], spanM: number, stopsM: number[]
 }
 
 /** Seconds from the start of the route to a point of it. */
-function timeTo({ maneuvers }: Line, cum: number[], alongM: number): number {
+export function timeTo({ maneuvers }: Line, cum: number[], alongM: number): number {
   let time = 0;
   for (const m of maneuvers) {
     const [from, to] = [cum[m.beginShapeIndex] ?? 0, cum[m.endShapeIndex] ?? 0];

@@ -58,7 +58,7 @@ internal fun groupAlong(places: List<AlongPlace>, spanM: Double, stopsM: List<Do
 }
 
 /** Seconds from the start of the route to a point of it. */
-private fun timeTo(route: Route, cum: DoubleArray, alongM: Double): Double {
+internal fun timeTo(route: Route, cum: DoubleArray, alongM: Double): Double {
     var time = 0.0
     for (m in route.maneuvers) {
         val from = cum.getOrElse(m.beginShapeIndex) { 0.0 }

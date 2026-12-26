@@ -1261,6 +1261,13 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         energy?.saving?.let { saving ->
             EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
+        if (enabled && !ui.offline && ui.routeServer == prefs.serverUrl && ui.activeTrack == null) {
+            ui.route?.takeIf { it.mode == TravelMode.CAR }?.let { route ->
+                ui.to?.let { to ->
+                    DestinationParking(vm, route, to, ui.linkOptions ?: options, prefs.serverUrl, times.stayedS(), ui.tripTime?.takeIf { ui.arriveBy })
+                }
+            }
+        }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
         ui.route?.takeIf { it.mode == TravelMode.CAR && !ui.offline }?.let { route ->
             RouteZones(vm.routeZones.collectAsStateWithLifecycle().value, route, locale)

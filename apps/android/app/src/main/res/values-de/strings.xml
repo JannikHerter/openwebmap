@@ -793,6 +793,17 @@
     <string name="venueCount">Sensorzählung %1$s</string>
     <string name="venueUsual">Übliche Anzahl pro Stunde</string>
     <string name="venueSensorNote">Sensoren können Personen mehrfach zählen, auch außerhalb der Öffnungszeiten.</string>
+    <string name="parkNear">Am Ziel parken</string>
+    <string name="parkTotal">≈ %1$s · %2$s Fahrt + %3$s Fußweg</string>
+    <string name="parkDrive">Hierhin fahren</string>
+    <string name="parkPaid">Kostenpflichtig</string>
+    <string name="parkFeeUnknown">Gebühr unbekannt</string>
+    <string name="parkHoursUnknown">Öffnungszeiten unbekannt</string>
+    <string name="parkNone">Kein passender öffentlicher Parkplatz in 20 Minuten Fußweg gefunden.</string>
+    <string name="parkCheck">Zufahrt, Höhe und Parkdauer vor Ort prüfen. Plätze können inzwischen belegt sein.</string>
+    <string name="parkOnward">Dann %1$s zu Fuß bis %2$s</string>
+    <string name="parkDirect">Direkt zum Ziel</string>
+    <string name="parkingUsualAt">%1$s: meist %2$s belegt</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>

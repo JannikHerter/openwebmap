@@ -2142,6 +2142,7 @@ export async function travelTimes(
     }),
     signal: withTimeout(signal),
   });
+  checkShare(res);
   if (!res.ok) throw new Error(`travel times: HTTP ${res.status}`);
   const data = (await res.json()) as {
     sources_to_targets: Array<Array<{ time?: number | null }>>;

@@ -29,6 +29,7 @@ import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
+import { DestinationParking } from "../parking/DestinationParking.tsx";
 import { countryName, type Place } from "../search/photon.ts";
 import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
 import {
@@ -1415,6 +1416,13 @@ export function DirectionsPanel() {
               alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
+            {mode === "auto" && !following && routeStatus === "ready" ? (
+              <DestinationParking
+                key={routeRequestKey(state) + selectedRoute}
+                route={route}
+                stayS={stayS}
+              />
+            ) : null}
             {sunAlong.credit ? <SunNote credit={sunAlong.credit} /> : null}
             <div className="route-facts">
               <TrafficSummary route={route} detour={!!detour} />

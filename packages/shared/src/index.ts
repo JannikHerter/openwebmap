@@ -610,6 +610,8 @@ export interface ParkingSite {
   source: "mobidata-bw" | "rdw" | "gent";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
+  /** The highest vehicle that fits, in metres, as the operator says. Missing: not known. */
+  maxHeightM?: number;
 }
 
 export interface ParkingResponse {

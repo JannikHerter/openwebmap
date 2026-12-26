@@ -218,5 +218,5 @@ fun withLabel(saved: List<SavedPlace>, place: Place, label: PlaceLabel): List<Sa
 /** A place looked at or navigated to goes first in the recent ones (each once). */
 fun withRecent(recent: List<Place>, place: Place): List<Place> {
     if (place.isMyLocation) return recent
-    return (listOf(place) + recent.filterNot { it.id == place.id }).take(MAX_RECENT)
+    return (listOf(place.copy(onward = null)) + recent.filterNot { it.id == place.id }).take(MAX_RECENT)
 }

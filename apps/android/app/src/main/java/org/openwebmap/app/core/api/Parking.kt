@@ -33,6 +33,8 @@ data class ParkingSite(
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
+    /** The highest vehicle that fits, in metres, as the operator says. */
+    val maxHeightM: Double? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }

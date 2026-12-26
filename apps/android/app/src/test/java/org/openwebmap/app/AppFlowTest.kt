@@ -1437,6 +1437,35 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun planParkingThenWalkFromTheSavedCarToTheOriginalGoal() {
+        launch()
+        val model = vm()
+        val goal = Place("goal", "Museum", LngLat(6.9621, 50.935))
+        scenario!!.onActivity { model.directionsTo(goal) }
+        waitForTag("parkNear")
+        tap("parkNear")
+        waitForTag("parkDrive-0")
+        compose.onNodeWithText(app.getString(R.string.parkingFree, "12"), substring = true).assertExists()
+        saveScreen("destination-parking")
+        tap("parkDrive-0")
+        waitForTag("parkDirect")
+        assertEquals(goal, model.ui.value.to?.onward?.destination)
+        tap("startButton")
+        waitForTag("navFooter")
+        assertNull(app.container.places.places.value.recent.first().onward)
+        val end = app.container.navigation.state.value!!.route.shape.last()
+        runBlocking { (app.container.location as FakeLocation).moveTo(end) }
+        waitForTag("parkWalk")
+        tap("parkWalk")
+        waitForTag("directionsPanel")
+        assertEquals(TravelMode.WALK, model.prefs.value.mode)
+        assertEquals(goal, model.ui.value.to)
+        assertEquals(end, model.ui.value.from?.lngLat)
+        assertTrue(model.ui.value.from?.isMyLocation == true)
+        assertEquals(end, model.prefs.value.parked?.lngLat)
+    }
+
+    @Test
     fun directionsThenASimulatedDriveToArrival() {
         app.container.settings.update { it.copy(simulate = true) }
         launch()

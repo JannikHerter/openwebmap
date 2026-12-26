@@ -2230,6 +2230,7 @@ class Router(
                 put("costing_options", costingOptions(mode, options, live))
             }.toString(),
         )
+        res.checkShare()
         if (!res.ok) throw ApiException("travel times: HTTP ${res.status}")
         val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("travel times: no matrix")
         return data.sources_to_targets.map { row -> row.map { it.time } }
