@@ -1,4 +1,4 @@
-"""threads-report.py <out folder>: main's Valhalla against #997's from the turns' raw answers (out/<n>-<variant>). Markdown."""
+"""threads-report.py <out folder> [<variant>]: main's Valhalla against #997's from the turns' raw answers (out/<n>-<variant>). Markdown."""
 import glob, json, math, os, re, sys
 
 GROUPS = [
@@ -20,26 +20,27 @@ def num(x):
     return "" if x != x else f"{x:.1f}" if x < 10 else f"{x:,.0f}"
 
 
+NEW = sys.argv[2] if len(sys.argv) > 2 else "new"
 turns = {}
 for folder in sorted(glob.glob(f"{sys.argv[1]}/[0-9]*-*")):
     n, variant = os.path.basename(folder).split("-")
-    if os.path.exists(f"{folder}/threads.raw"):
+    if variant in ("main", NEW) and os.path.exists(f"{folder}/threads.raw"):
         turns.setdefault(variant, {})[int(n)] = folder
 raw = {f: [json.loads(x) for x in open(f"{f}/threads.raw") if x.strip()] for v in turns.values() for f in v.values()}
 phases = list(dict.fromkeys(a["phase"] for f in raw.values() for a in f))
-print("`*` starts the second thread. Milliseconds, main → #997, pooled; in brackets the 95 % of each turn. `each`: the same request in both, the middle of #997 ÷ main.")
+print(f"`*` starts the second thread. Milliseconds, main → #997 ({NEW}), pooled; in brackets the 95 % of each turn. `each`: the same request in both, the middle of #997 ÷ main.")
 for phase in phases:
     print(f"\n### {phase}\n\n| | number | middle | 95 % | 99 % | slowest | 95 % per turn, main | … #997 | each |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for title, pattern in GROUPS:
         got = {}
         for variant, folders in turns.items():
             got[variant] = [{(a["name"], a["at"]): a["ms"] for a in raw[f] if a["phase"] == phase and re.match(pattern, a["kind"])} for f in folders.values()]
-        a, b = ([x for t in got.get(v, []) for x in t.values()] for v in ("main", "new"))
+        a, b = ([x for t in got.get(v, []) for x in t.values()] for v in ("main", NEW))
         if not a or not b:
             continue
-        pairs = [new[k] / old[k] for old, new in zip(got["main"], got["new"]) for k in old if k in new and old[k] > 0]
+        pairs = [new[k] / old[k] for old, new in zip(got["main"], got[NEW]) for k in old if k in new and old[k] > 0]
         cells = [f"{num(at(a, p))} → {num(at(b, p))}" for p in (50, 95, 99, 100)]
-        each = [" / ".join(num(at(list(t.values()), 95)) for t in got[v]) for v in ("main", "new")]
+        each = [" / ".join(num(at(list(t.values()), 95)) for t in got[v]) for v in ("main", NEW)]
         print(f"| {title} | {len(a)} / {len(b)} | " + " | ".join(cells + each) + f" | {f'{at(pairs, 50):.2f}' if pairs else ''} |")
     print()
     for variant, folders in turns.items():

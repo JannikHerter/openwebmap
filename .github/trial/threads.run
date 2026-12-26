@@ -1,12 +1,12 @@
 # What serve-threads.yml measures; a push with a change here starts it
 OWM_VERSION=863524e40a8919ffb89360f6a81bd938acbce76f
-NEW=846ee5d6f523934b8fabe547238cd1d09ff5d94c
+NEW=591a42517721db62861e06a2621300f08cd39d73
 GENERATION=data-europe49-20261225
 TIMETABLE=trial-transit-countries/set-four.tar.zst
 MOTIS=51778831022/motis-image
 REQUESTS=51816349577/serve-timetables
-# a runner each
-ORDERS='main,new,new,main new,main,main,new'
+# a runner each: main, the pull request with 2 second searches at once and with 1
+ORDERS='main,two,one,one,two,main one,main,two,two,main,one'
 # <label>|<times the usual load>|<times as many trips on top>|<seconds>|<long car routes at all times>
 # (10 times the usual load is more than 4 cores can do: Valhalla's queue grew to 10 seconds with both, run 51865592038)
 PHASES='normal|1|20|240|0;very busy|4|5|240|0;normal, 1 long car route at all times|1|20|180|1;normal, 3 long car routes at all times|1|20|240|3'

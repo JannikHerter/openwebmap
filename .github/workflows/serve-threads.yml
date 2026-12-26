@@ -14,7 +14,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: "${{ contains(github.event.head_commit.message, '[smoke]') && 55 || 110 }}" }
+    with: { jobs: 2, minutes: "${{ contains(github.event.head_commit.message, '[smoke]') && 55 || 140 }}" }
   image:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -46,7 +46,7 @@ jobs:
     strategy: { fail-fast: false, matrix: { runner: [0, 1] } }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.runner] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 190
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -106,7 +106,9 @@ jobs:
             .github/trial/turn.sh "$n" "$variant" || failed=1
             echo "::endgroup::"
           done
-          python3 -I .github/trial/threads-report.py out | tee out/threads.md
+          for variant in $(tr ', ' '\n\n' <<<"$ORDERS" | sort -u | grep -vx -e main -e ''); do
+            echo "## $variant"; python3 -I .github/trial/threads-report.py out "$variant"
+          done | tee out/threads.md
           cat out/threads.md >>"$GITHUB_STEP_SUMMARY"
           exit $failed
       - if: always()
