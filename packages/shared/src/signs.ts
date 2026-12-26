@@ -9,15 +9,16 @@ const SAME_SPOT_M = 15;
 const SAME_WAY_DEG = 45;
 
 /**
- * The id of the question about a sign: its entry in a register, or for one placed from photos its
- * limit, where it stands and the way its readers drive. Then the road (`#way`): lists can disagree
+ * The id of the question about a sign: its limit, and its entry in a register or, placed
+ * from photos, where it stands and the way its readers drive. Then the road (`#way`): lists can disagree
  * about it, and an answer is about one road.
  */
 export function signId(
   { way, sign, lngLat: [lng, lat], heading }: Omit<SignPlace, "id">,
   register?: string,
 ): string {
-  return `${register ?? `${sign}@${lat.toFixed(5)},${lng.toFixed(5)}/${heading}`}#${way}`;
+  const which = register ? `/${register}` : `@${lat.toFixed(5)},${lng.toFixed(5)}/${heading}`;
+  return `${sign}${which}#${way}`;
 }
 
 const entry = (id: string) => id.replace(/#\d+$/, "");
@@ -53,7 +54,7 @@ export function signFinder<S extends SignPlace>(signs: readonly S[]) {
   };
 }
 
-/** What one person said, by the id of the sign in this list. The last word counts. */
+/** What one person said, by the id of the sign in this list. The last word counts, one about the very sign first. */
 export function answersTo(
   signs: readonly SignPlace[],
   answers: readonly SignAnswered[],
@@ -62,7 +63,9 @@ export function answersTo(
   const said = new Map<string, SignAnswered>();
   for (const answer of answers) {
     const sign = find(answer);
-    if (sign) said.set(sign.id, answer);
+    if (sign && (answer.id === sign.id || said.get(sign.id)?.id !== sign.id)) {
+      said.set(sign.id, answer);
+    }
   }
   return said;
 }

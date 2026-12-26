@@ -75,5 +75,7 @@ describe("answersTo", () => {
     const older = said(sign({ lngLat: north(5) }), "right");
     expect(drawn([two, one], [older])).toEqual([]);
     expect(drawn([one], [older])).toEqual([[one.id, "right"]]);
+    // only one of them is left: what was said about the other doesn't replace its own answer
+    expect(drawn([one], [said(one, "wrong"), said(two, "right")])).toEqual([[one.id, "wrong"]]);
   });
 });

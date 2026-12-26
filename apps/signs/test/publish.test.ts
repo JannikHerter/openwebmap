@@ -82,7 +82,7 @@ describe("signCheck", () => {
 
   it("keeps a register's own id, and has no photo for its sign", () => {
     expect(signCheck(fromRegister())).toEqual({
-      id: "x#2",
+      id: "30/x#2",
       way: 2,
       map: null,
       sign: 30,
@@ -176,6 +176,8 @@ describe("publish", () => {
     const pairs = [
       [fromPhotos(), fromPhotos({ way: 7 })],
       [fromRegister({ name: "Ringlaan" }), fromRegister({ name: "Ringlaan", way: 7 })],
+      // an older copy of the register, with another limit
+      [fromRegister({ way: 7 }), fromRegister({ way: 7, sign: 50 })],
     ] as const;
     for (const [asked, other] of pairs) {
       const { way } = asked.properties;
