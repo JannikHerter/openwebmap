@@ -67,6 +67,8 @@ import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.Inside
 import org.openwebmap.app.core.api.InsideKind
+import org.openwebmap.app.core.api.ParkingApproach
+import org.openwebmap.app.core.api.parkWalk
 import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RowMedia
@@ -4884,6 +4886,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 show { if (it.load == Load.LOADING) it.copy(load = Load.ERROR, tooManyRequests = e.tooManyRequests) else it }
             }
         }
+    }
+
+    suspend fun findParking(trip: ParkingApproach, to: Place, options: RouteOptions, server: String) =
+        c.computeForServer(server) { parkWalk(c.geocoder, c.parking, c.router, trip, to.lngLat, options) }
+
+    /** Replace only the last waypoint. An arrival deadline includes the walk. */
+    fun planParking(to: Place, walkS: Double, drive: NavState?) {
+        if (drive != null) {
+            val current = nav.value ?: return
+            if (current.route !== drive.route || !(current.arrived || current.canSearchStops)) return
+            val start = current.fix?.lngLat ?: return
+            c.navigation.stop(park = false)
+            home()
+            c.settings.update { it.copy(mode = TravelMode.CAR, transit = false) }
+            openDirections(Place("my-location", c.strings.myLocation, start, isMyLocation = true), to)
+            _ui.update { it.copy(linkOptions = current.options, tripOnly = true) }
+        } else {
+            _ui.update {
+                it.copy(to = to, tripTime = if (it.arriveBy) it.tripTime?.minus((walkS * 1000).toLong()) else it.tripTime)
+            }
+        }
+        loadRoutes()
+    }
+
+    fun walkFromParking() {
+        val drive = nav.value?.takeIf { it.arrived } ?: return
+        val goal = drive.destination?.onward?.destination ?: return
+        val from = parkedNow() ?: return
+        c.navigation.stop(park = false)
+        home()
+        c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
+        openDirections(from, goal)
+        loadRoutes()
     }
 
     /** Adds a place found along the route as a stop, where it comes along the route (web: `insertIndex`). */

@@ -31,6 +31,8 @@ export interface Place {
   charger?: { source: ChargeLocation["source"]; powerKw: number };
   /** As a stop of the trip: how long to stay there, and its times. */
   visit?: Visit;
+  /** Only on the final waypoint of a drive to parking. */
+  onward?: { destination: Place; walkS: number };
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];

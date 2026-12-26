@@ -5,6 +5,8 @@ import kotlinx.serialization.Transient
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
+data class Onward(val destination: Place, val walkS: Double)
+
 /** A place shown in the UI (search result, POI, dropped pin, ...). Same fields as the web app's. */
 @Serializable
 data class Place(
@@ -44,6 +46,8 @@ data class Place(
     @Transient val plannedChargingMinutes: Int = 0,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
     @Transient val visit: Visit? = null,
+    /** Only on the final waypoint of a drive to parking. */
+    @Transient val onward: Onward? = null,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }

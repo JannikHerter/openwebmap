@@ -793,6 +793,17 @@
     <string name="venueCount">Comptage %1$s</string>
     <string name="venueUsual">Fréquentation habituelle par heure</string>
     <string name="venueSensorNote">Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.</string>
+    <string name="parkNear">Se garer près de la destination</string>
+    <string name="parkTotal">≈ %1$s · %2$s en voiture + %3$s à pied</string>
+    <string name="parkDrive">Y aller en voiture</string>
+    <string name="parkPaid">Payant</string>
+    <string name="parkFeeUnknown">Tarif inconnu</string>
+    <string name="parkHoursUnknown">Horaires inconnus</string>
+    <string name="parkNone">Aucun parking public adapté trouvé à moins de 20 min à pied.</string>
+    <string name="parkCheck">Vérifiez sur place l’accès, la hauteur et la durée autorisée. Les places peuvent se remplir.</string>
+    <string name="parkOnward">Puis %1$s à pied jusqu’à %2$s</string>
+    <string name="parkDirect">Y aller directement</string>
+    <string name="parkingUsualAt">%1$s : d\'habitude %2$s occupé</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>

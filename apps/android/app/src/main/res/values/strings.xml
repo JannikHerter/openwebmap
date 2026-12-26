@@ -808,6 +808,17 @@
     <string name="venueCount">Sensor count %1$s</string>
     <string name="venueUsual">Usual count by hour</string>
     <string name="venueSensorNote">Sensors can count people more than once, even outside opening hours.</string>
+    <string name="parkNear">Park near destination</string>
+    <string name="parkTotal">≈ %1$s · %2$s drive + %3$s walk</string>
+    <string name="parkDrive">Drive here</string>
+    <string name="parkPaid">Paid parking</string>
+    <string name="parkFeeUnknown">Fee unknown</string>
+    <string name="parkHoursUnknown">Hours unknown</string>
+    <string name="parkNone">No suitable public car park found within a 20-minute walk.</string>
+    <string name="parkCheck">Check signs for access, height and time limits. Spaces can fill up.</string>
+    <string name="parkOnward">Then walk %1$s to %2$s</string>
+    <string name="parkDirect">Drive directly</string>
+    <string name="parkingUsualAt">%1$s: usually %2$s full</string>
     <string name="parkingLive">Free spaces now</string>
     <string name="parkingFreeOneOf">1 of %1$s spaces free</string>
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>

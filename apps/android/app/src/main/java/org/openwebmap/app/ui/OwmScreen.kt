@@ -920,7 +920,15 @@ private fun BoxScope.TripOverlay(
         state = currentNav,
         following = ui.navCamera == NavCamera.FOLLOW,
         voiceUnavailable = voiceUnavailable,
-        layersAndCredits = layersAndCredits,
+        layersAndCredits = {
+            if (!ui.offline && (currentNav.arrived || (currentNav.canSearchStops && currentNav.stopsAhead == 0 &&
+                    (currentNav.progress?.remainingM ?: Double.MAX_VALUE) <= 1500))) {
+                currentNav.destination?.let { to ->
+                    DestinationParking(vm, currentNav.route, to, currentNav.options, server, drive = currentNav)
+                }
+            }
+            layersAndCredits()
+        },
         layout = layout,
         strings = vm.strings,
         onToggleCamera = vm::toggleNavCamera,

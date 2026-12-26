@@ -191,9 +191,9 @@ class NavigationController(
         }
     }
 
-    fun stop() {
+    fun stop(park: Boolean = true) {
         // ended near the destination by car: that's where it's parked
-        session.state.value?.let { parkedOnEnd(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
+        if (park) session.state.value?.let { parkedOnEnd(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
         locationJob?.cancel()
         locationJob = null
         session.stop()

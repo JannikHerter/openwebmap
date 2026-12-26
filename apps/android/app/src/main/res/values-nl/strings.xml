@@ -793,6 +793,17 @@
     <string name="venueCount">Sensortelling %1$s</string>
     <string name="venueUsual">Gebruikelijk aantal per uur</string>
     <string name="venueSensorNote">Sensoren kunnen mensen meermaals tellen, ook buiten de openingstijden.</string>
+    <string name="parkNear">Parkeren bij bestemming</string>
+    <string name="parkTotal">≈ %1$s · %2$s rijden + %3$s lopen</string>
+    <string name="parkDrive">Hierheen rijden</string>
+    <string name="parkPaid">Betaald parkeren</string>
+    <string name="parkFeeUnknown">Tarief onbekend</string>
+    <string name="parkHoursUnknown">Openingstijden onbekend</string>
+    <string name="parkNone">Geen geschikte openbare parkeerplaats gevonden binnen 20 minuten lopen.</string>
+    <string name="parkCheck">Controleer de borden voor toegang, hoogte en parkeerduur. Plekken kunnen vol raken.</string>
+    <string name="parkOnward">Daarna %1$s lopen naar %2$s</string>
+    <string name="parkDirect">Rechtstreeks rijden</string>
+    <string name="parkingUsualAt">%1$s: meestal %2$s bezet</string>
     <string name="parkingLive">Vrije plekken nu</string>
     <string name="parkingFreeOneOf">1 van %1$s plekken vrij</string>
     <string name="parkingFreeOf">%1$s van %2$s plekken vrij</string>

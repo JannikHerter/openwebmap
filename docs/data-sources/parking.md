@@ -34,3 +34,60 @@ not learnt from, so a chart never shows when people looked. The file takes ~5 KB
 (~6 MB for 1,100) and ~20 MB of heap; saving it blocks the service for ~0.3 s every 15
 minutes and on shutdown (`docker stop` → SIGTERM → save → exit). Background and
 alternatives: [research/2026-12-popular-times.md](../research/2026-12-popular-times.md).
+
+## Parking at the end of a drive
+
+“Park near destination” asks only on a tap. It is also available on arrival and when
+stopped in the last 1.5 km, after the last intermediate stop. Driving off closes the
+search. The list compares the estimated drive plus walk. Picking a site opens ordinary car
+directions, keeping earlier stops and bringing an arrival deadline forward by the walk.
+At the car park “Walk” opens directions from the usual parked-car pin to the original
+destination. The connection between the two belongs to this trip in the app. A link to
+the car route only describes the drive.
+
+- The search index supplies up to 50 named OSM car parks within 1 km. The transit list
+  only knows hikers’ and park-and-ride sites. An occupancy feed alone cannot show that
+  visitors may park there. Require explicit public access and leave out restricted access,
+  finite stay limits (we don't know how long the visit is), known clearances below 2 m,
+  unrecognised height limits and sites reported closed or full. Show known heights.
+  The car profile has no height setting. Drivers still need to check the signs. An
+  older index lacks some tags including height and maximum stay until the next import.
+- One parking box supplies operator reports. Two Valhalla matrices compare up to eight
+  candidates, one from the car to each site and one from each site to the destination.
+  When planning, keep the chosen drive up to the last 5 km or the last stop, whichever
+  comes later. This includes the time spent at stops and bounds the work even for a
+  drive across Europe. The actual route to the selected site can differ.
+- Leave out missing routes, walks over 20 minutes, sites whose stated hours we cannot
+  evaluate and sites closed at arrival or closing before a walk there and back.
+  Missing hours, fees and free counts are unknown. For up to four results, ask for a
+  weekly chart only where a site matched. Use the local weekday and hour at the end
+  of the drive. The usual percentage occupied and the free count now are distinct.
+  Neither reserves a place.
+
+### Local sample, 26 December 2026
+
+The web app's `parkWalk` against the shared DE/BE/NL/LU stack (index of 23 December,
+before the additional tags). Each origin was 0.03° west of the point shown, leaving on
+Tuesday 29 December at 12:00 local time. CPU is the increase in the Valhalla container's
+`cpu.stat` usage during both matrices together, rounded to milliseconds. Other users
+of the shared stack can add work. Requests include search, parking and history, but
+exclude the original route and the directions after picking a site.
+
+| Destination (latitude, longitude) | Offers | With live counts | Requests | Matrix pairs | Router CPU (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ghent (51.054, 3.722) | 4 | 3 | 7 | 16 | 84 |
+| Utrecht (52.09, 5.12) | 4 | 1 | 5 | 14 | 92 |
+| Karlsruhe (49.009, 8.403) | 4 | 3 | 7 | 16 | 69 |
+| Bonn (50.735, 7.102) | 4 | 0 | 4 | 16 | 68 |
+| Eupen (50.63, 6.03) | 4 | 0 | 4 | 16 | 33 |
+| Valkenburg (50.864, 5.83) | 4 | 0 | 4 | 16 | 37 |
+| Monschau (50.55, 6.24) | 1 | 0 | 4 | 8 | 24 |
+| Bastogne (50, 5.715) | 3 | 0 | 4 | 6 | 25 |
+| Cochem (50.146, 7.166) | 4 | 0 | 4 | 10 | 27 |
+| Durbuy (50.352, 5.457) | 2 | 0 | 4 | 4 | 8 |
+| Thorn (51.161, 5.841) | 1 | 0 | 4 | 2 | 13 |
+| Wassenberg (51.10, 6.156) | 2 | 0 | 4 | 4 | 15 |
+
+All 12 centres had a routable answer, 7 of 37 offers had a live count, none had a
+usual value for the arrival hour. This measures the search on these feeds and this
+index. It cannot verify the entrances, actual access or spaces on the ground.

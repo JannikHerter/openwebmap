@@ -161,6 +161,7 @@ class FakeHttp(private val context: Context) : Http {
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
                 fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
+                    .replace("\"brand\": \"TotalEnergies\"", "\"access\":\"yes\",\"brand\":\"TotalEnergies\"")
             // A full restaurant answer hides a takeaway that opens late on Saturdays.
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:food_court") } -> {
                 fun food(id: Int, kind: String, name: String, hours: String) =

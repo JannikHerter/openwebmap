@@ -32,6 +32,7 @@ import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE, OVERLAY_SOURCE } from "../map/style.ts";
+import { DestinationParking } from "../parking/DestinationParking.tsx";
 import { ArrivalRating } from "../place/ArrivalRating.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -1593,6 +1594,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ) : (
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
+        {arrived && route && fix ? (
+          <DestinationParking route={route} here={fix.lngLat} arrived />
+        ) : null}
         {motorised &&
         route &&
         !arrived &&
@@ -1604,17 +1608,22 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         fix?.speedMps !== undefined &&
         fix.speedMps >= 0 &&
         fix.speedMps <= 0.5 ? (
-          <DriveSearch
-            key={route.id}
-            shape={route.shape}
-            stops={stops}
-            progress={progress}
-            getReached={() => (reached.current.shape === route.shape ? reached.current.n : 0)}
-            onAdd={(via, candidate) => {
-              rerouted.current = true;
-              dispatch({ type: "takeRoute", waypoints: via, route: candidate });
-            }}
-          />
+          <>
+            {progress.remainingM <= 1500 && behind >= stops.length && fix ? (
+              <DestinationParking route={route} here={fix.lngLat} />
+            ) : null}
+            <DriveSearch
+              key={route.id}
+              shape={route.shape}
+              stops={stops}
+              progress={progress}
+              getReached={() => (reached.current.shape === route.shape ? reached.current.n : 0)}
+              onAdd={(via, candidate) => {
+                rerouted.current = true;
+                dispatch({ type: "takeRoute", waypoints: via, route: candidate });
+              }}
+            />
+          </>
         ) : null}
         {!following ? (
           <button
