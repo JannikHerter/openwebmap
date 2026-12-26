@@ -80,6 +80,10 @@ test.describe(() => {
     await page.route("**/api/places/v1/air/stations", (route) =>
       route.fulfill({ json: { stations } }),
     );
+    // No area card: a live weather warning can make it cover the first dot.
+    await page.route("**/api/search/reverse?*", (route) =>
+      route.fulfill({ json: { features: [] } }),
+    );
     await page.goto("/#map=15/52.373/4.893");
     await layerThere(page, "owm-imagery");
     expect(await pixelsOf(page, /^owm-imagery$/)).toBeGreaterThan(100_000);
