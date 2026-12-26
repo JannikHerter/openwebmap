@@ -47,14 +47,15 @@ every feed makes every trip search slower
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
 our use are on. ODbL feeds are on only from France's national access point, whose conditions narrow
 the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)), and CC BY-SA timetables
-because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
+because the credits page then puts our own rights under it too. Paris' is on under the Licence Mobilités
+([what it asks](transit-timetable.md#what-the-licence-mobilités-asks)). Off are ODbL feeds from elsewhere, feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
 Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb). Belgium's `be-tec`
 timetable covers Wallonia only and remains off. The apps currently show Belgium as having
 no domestic timetables.
 
-**France**: 376 feeds are on (Monaco's one is off), and 33 more once [a question about their
+**France**: 377 feeds are on (Monaco's one is off), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
 2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
@@ -189,7 +190,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | open to read, but its documentation asks for a key (see "Not included") |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
+| `fr-…` (377 feeds) | SNCF and 376 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 248 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
@@ -504,10 +505,10 @@ downloaded daily, and the import's report calls for a look when most of its trip
 **France is covered in part**, and the apps say so under every result there (`GAPS`, as for Czechia).
 
 - **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
+  local transport of Paris and its region ([below](#paris-and-its-region)); the
   city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
   others; most regional coaches; some ferries.
-- **Missing:** the local transport of **Paris** and its region (metro, RER, Transilien, trams, buses:
-  the licence's "compatible use" clause, the owner decides), of **Lyon** (the open file is a changed copy from a third party, the
+- **Missing:** the local transport of **Lyon** (the open file is a changed copy from a third party, the
   operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
   times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
@@ -601,6 +602,24 @@ No errors, never out of memory.
   MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
+
+#### Paris and its region
+
+`fr-idfm` is Île-de-France Mobilités' file of all networks: metro, RER, Transilien, trams, buses, the
+funicular of Montmartre and the cable car C1.
+
+- **No delays, no notices.** The live times are only at IDFM's own platform PRIM, with an account and a key. So the times shown are the planned ones.
+- **TER** are in SNCF's file too, with delays: IDFM's copies are left out (`drop_agencies`). Of 330 on 29 December 2026 SNCF's file has 328 at the
+  same times and the other two up to 4 minutes apart.
+- **Doubles:** none between the two files at 15 stations checked.
+- **Directions:** RER and Transilien have a mission code there ("UZAR"). MOTIS shows the last stop
+  ([what we change](transit-timetable.md#what-we-change)).
+- **Times to change** come from the file (193,577 pairs of stops), and none is made shorter
+  ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)).
+- **Size** (GitHub's runner, 2026-12-26, all 474 files): the timetable's file grows from 2.95 to 3.11 GB (5 %), the import's peak heap from 3,820 to 3,990 MiB.
+- **Speed** (720 questions, live data, MOTIS with 2,560 MB, three runs): searches with the same answer take 8 to 13 % longer. It depends
+  on the distance, because the search really goes through Paris' network: 1.6 times the processor time within 200 km of Paris, 1.08 times up to 400 km,
+  1.01 times beyond 1,300 km.
 
 ### Seven small countries
 

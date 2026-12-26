@@ -42,6 +42,8 @@ Before the import, per file
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
    by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   So is a train's direction of one word in capitals that no station of its line has in its name ("UZAR", the mission code of an RER; "CIVIS",
+   a kind of train near Madrid). Buses keep theirs: theirs are often places without a stop of that name.
    One that names places stays as it is ("7h05 NIORT - LA ROCHELLE"). One that is only blanks counts as none, also
    where a stop has one of its own: Rome's metro then shows the direction of the train.
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
@@ -167,6 +169,25 @@ Until then these have no timetable, by departures at stops on their busiest day 
 Only four give any transfer *times*: Toulouse, Belfort, Rochefort and Concarneau. The other 29 only list
 pairs of stops, without a time. The list is fixed: a file that gets a `transfers.txt` later isn't noticed.
 
+## What the Licence Mobilités asks
+
+The timetable of Paris' region (`fr-idfm`) is under the [Licence Mobilités](https://cloud.fabmob.io/s/CJCEzKosfqqNBEx) (version of
+February 2021, read on 2026-12-26). The owner accepted its terms on 2026-12-26. This is our reading of them, not legal advice.
+
+| Article | It asks | What we do |
+|---|---|---|
+| 4.1 | Whoever publishes the file may ask who uses it | We load it from the national access point, which asks for nothing |
+| 5.2 | No use "incompatible avec la stratégie de mobilité" of the authority: safety, less road traffic, more public transport, walking and cycling, less emissions. It names a use it objects to and gives at least three working days | We show public transport, walks and bikes next to the car. If such a letter comes: `off` in the list, and the next import is without it |
+| 5.4 | A notice with every use, both names linked | The credits page has the licence's own sentence ("Contient des informations de …", `mobilites` in [`credits.ts`](../../apps/transit/src/credits.ts)) |
+| 5.5, 5.6 d | Share alike, but only information of the same nature, detail, time and area, published at the access point | As for the [ODbL](#what-the-odbl-asks): we change no planned time and no stop's name, and add no line to the network. What we change is below |
+| 5.6 d | Tell the publisher about errors | None known so far. Whoever finds one tells them |
+| 5.7 | No misleading use, up-to-date and complete data, no operator favoured | A new file every day, its date on the credits page. All operators' trips are searched alike. Delays are missing, and the apps show planned times as planned |
+| 5.8 | Give the changed database or the method of changing it | This page and the scripts it links are the method |
+
+What we change in it: the regional trains (TER) are left out, because SNCF's file has them. The RER and Transilien get the class
+of suburban trains, and their mission codes ("UZAR") are left out as directions. No time to change that the file gives gets shorter
+([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)), but some get longer (6 above).
+
 ## What CC BY-SA asks
 
 Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
@@ -247,6 +268,5 @@ network has to leave the collection's `only_agencies`.
   `pt-metro-mondego-metrobus`, `pt-metrobus-porto`, `ro-brasov`, the bus shapes of
   `pl-warsaw-mkuran`): the whole merged timetable would have to be under the ODbL, and other
   publishers' licences don't allow that.
-- **Paris**: the Licence Mobilités (see its `off`).
 - **CC BY-SA 4.0**: `es-autobus-urbano-de` and `si-kranjska-gora`, and three Romanian feeds that others
   list as CC BY-SA, are off for other reasons (their `off`).
