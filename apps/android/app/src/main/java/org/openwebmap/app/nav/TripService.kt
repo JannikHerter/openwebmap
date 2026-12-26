@@ -195,7 +195,7 @@ class TripService : LifecycleService() {
             .setShowWhen(counting)
             .setUsesChronometer(counting)
             .setChronometerCountDown(counting)
-            .apply { if (counting) setWhen(notice.at ?: 0) }
+            .apply { if (counting) setWhen(notice.at) }
     }
 
     private fun ongoing(notice: TripNotice): Notification {

@@ -72,7 +72,7 @@ internal fun FollowingPanel(vm: AppViewModel) {
         val answer = trip.answer
         if (!moment.stuck) NextStep(moment, shown, now)
         if (moment.lost != null || moment.way != null) OtherWay(vm, moment, shown, answered = answer?.plan != null)
-        if (!moment.stuck) There(shown, answer?.ownChances)
+        if (!moment.stuck) There(shown, answer?.ownChances, Modifier.padding(horizontal = 16.dp))
         FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val step = moment.step
             if (trip.said != null) {
@@ -194,7 +194,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, trip: TransitItinerar
             )
             if (way != null) {
                 TripRides(way, now = trip.end)
-                There(way, way.chances, Modifier)
+                There(way, way.chances)
                 Button(onClick = { vm.takeWay(way) }, Modifier.testTag("followTakeWay")) { Text(stringResource(R.string.followTakeWay)) }
             } else if (answered) {
                 Text(stringResource(R.string.followNone), Modifier.padding(top = 6.dp))
@@ -205,7 +205,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, trip: TransitItinerar
 
 /** "There at 13:20 · 95% sure by 13:50" */
 @Composable
-private fun There(trip: TransitItinerary, chances: Chances?, modifier: Modifier = Modifier.padding(horizontal = 16.dp)) {
+private fun There(trip: TransitItinerary, chances: Chances?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val zone = zoneAt(trip.legs.last().to.lngLat)
     Text(
