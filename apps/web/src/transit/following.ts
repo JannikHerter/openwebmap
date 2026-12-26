@@ -76,16 +76,45 @@ export function followedRides({ legs }: TransitItinerary): FollowedRide[] | unde
   return rides.length ? rides : undefined;
 }
 
+/** Which departure of the timetable it is, whatever has changed since. */
+const departureOf = ({ ride }: TransitLeg) => (ride ? `${ride.tripId} ${ride.departure}` : "");
+
 /**
  * Live data can be missing for a while, and then the timetable's platform is only what was planned:
- * who was sent to another one (by the answer `before`) stays there until live data says otherwise.
+ * who was sent to another one (by the trip as `shown`, or another way) stays there, on each way
+ * with that train, until something else is said.
  */
-export const holdPlatforms = (live: TransitLeg[], before: TransitLeg[] | undefined) =>
-  live.map((leg, i): TransitLeg => {
-    const old = before?.[i]?.from;
-    if (leg.realTime || !old?.trackChanged || !old.track) return leg;
-    return { ...leg, from: { ...leg.from, track: old.track, trackChanged: true } };
-  });
+export function holdPlatforms<
+  T extends {
+    rides?: TransitLeg[] | undefined;
+    plan?: { itineraries: TransitItinerary[] } | undefined;
+  },
+>(answer: T, shown: TransitItinerary, ways: TransitItinerary[] = []): T {
+  const now = shown.legs.filter((leg) => leg.kind === "transit");
+  const moved = new Map<string, string>();
+  for (const leg of [...ways.flatMap((way) => way.legs), ...now]) {
+    if (leg.from.trackChanged && leg.from.track) moved.set(departureOf(leg), leg.from.track);
+  }
+  const held = (leg: TransitLeg, departure = departureOf(leg)): TransitLeg => {
+    const track = departure && moved.get(departure);
+    if (!track || leg.realTime || leg.from.trackChanged) return leg;
+    return { ...leg, from: { ...leg.from, track, trackChanged: true } };
+  };
+  const { rides, plan } = answer;
+  return {
+    ...answer,
+    ...(rides && { rides: rides.map((leg, i) => held(leg, now[i] && departureOf(now[i]))) }),
+    ...(plan && {
+      plan: {
+        ...plan,
+        itineraries: plan.itineraries.map((it) => ({
+          ...it,
+          legs: it.legs.map((leg) => held(leg)),
+        })),
+      },
+    }),
+  };
+}
 
 /** The trip with the times of now: `live` has its rides, without their way on the map. */
 export function withLive(trip: TransitItinerary, live: TransitLeg[]): TransitItinerary {

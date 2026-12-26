@@ -136,9 +136,11 @@ function useAnswer({ trip, query }: FollowedTrip, said: Said | undefined) {
               waysOf(before).some((it) => before.known?.get(it.id)?.recommended),
           },
         });
-        const got = await fetchFollowed(question, signal);
-        const rides = got.rides && holdPlatforms(got.rides, before?.rides);
-        const found = { ...got, ...(rides ? { rides } : {}) };
+        const found = holdPlatforms(
+          await fetchFollowed(question, signal),
+          before?.rides ? withLive(trip, before.rides) : trip,
+          before?.plan?.itineraries,
+        );
         if (signal.aborted) return;
         setFailed(false);
         const live = ridesOf(found.rides ? withLive(trip, found.rides) : trip);
