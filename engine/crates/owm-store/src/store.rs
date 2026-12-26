@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
+use crate::sort::sort;
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -193,7 +194,7 @@ impl Store {
         let now = self.running.borrow().first().copied().unwrap_or(u64::MAX);
         let mut old: Vec<(u64, (PackId, u64))> =
             kept.iter().filter(|(_, k)| k.used < now).map(|(id, k)| (k.used, *id)).collect();
-        old.sort_unstable();
+        sort(&mut old);
         // a bit more than needed, so that this doesn't run for every block
         let goal = self.budget - self.budget / 8;
         for (_, id) in old {

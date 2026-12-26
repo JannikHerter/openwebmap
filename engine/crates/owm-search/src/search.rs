@@ -997,10 +997,10 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         }
         if let Some(best) = best {
             for h in hits.iter_mut().filter(|h| h.score >= best) {
-                if let Target::Doc(id) = h.target {
-                    if e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0) {
-                        h.score = best - 0.001;
-                    }
+                if let Target::Doc(id) = h.target
+                    && e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0)
+                {
+                    h.score = best - 0.001;
                 }
             }
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
@@ -1535,7 +1535,8 @@ fn score(
     // less from 8 letters on, nothing from 12: that is hardly the start of another name
     let short_name = 1.0 - ramp(qlen as f64, 8.0, 4.0);
     // on a wide map all in view is near
-    let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
+    // (no `clamp`: its panic's text, with the limits in it, takes 7 kB of the module)
+    let far_spot_km = bias.map_or(w.far_km, |b| b.radius.max(w.far_spot_km).min(w.far_km));
     // what a little-known place loses for being far away while the word may go on, unless the
     // query names its city ("aok hof")
     let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
@@ -2101,7 +2102,7 @@ fn street_first(hits: &mut [Hit], before: &town::Before) {
             continue;
         }
         if let Some(d) = &mut h.debug {
-            d.push_str(&format!("; {note}: {:+.3}", h.score - was));
+            d.push_str(&format!("; {note}: {}", thousandths(h.score - was)));
         }
     }
     sort_by(hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));

@@ -16,20 +16,26 @@ fn put(m: &mut Map<String, Value>, k: &str, v: Option<&String>) {
     }
 }
 
+fn texts(list: Vec<&str>) -> Value {
+    Value::Array(list.into_iter().map(Value::from).collect())
+}
+
 /// An address's street in the other languages (not its former names): the apps put the house whose
 /// address was typed first, and people type the name on the sign.
 fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) {
     let Some(names) = street else { return };
     let shown = localized(names, lang, false).map(|s| s.as_str());
-    let others: std::collections::BTreeSet<&str> = names
+    let mut others: Vec<&str> = names
         .iter()
         .filter(|(k, _)| *k != "old")
         .flat_map(|(_, n)| n.split(';'))
         .map(str::trim)
         .filter(|n| !n.is_empty() && Some(*n) != shown)
         .collect();
+    crate::sort::sort(&mut others);
+    others.dedup();
     if !others.is_empty() {
-        m.insert("street_names".into(), json!(others));
+        m.insert("street_names".into(), texts(others));
     }
 }
 
@@ -39,7 +45,7 @@ fn other_names(m: &mut Map<String, Value>, names: &Names) {
     let list: Vec<&str> =
         ["short", "official"].iter().filter_map(|k| names.get(*k)).flat_map(|n| n.split(';')).collect();
     if !list.is_empty() {
-        m.insert("other_names".into(), json!(list));
+        m.insert("other_names".into(), texts(list));
     }
 }
 
