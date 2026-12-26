@@ -1428,6 +1428,10 @@ monitor's grace (until 07:00 UTC) is what catches a day without an upload, for i
 once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`: HTTP 401). On a runner (2026-12-09, nothing cached): downloads 51 s, import
 1.5 min with an 8.2 GB peak (zipped feeds, page cache included), 84 GB of disk free (more than the 14 GB GitHub promises); the whole run ~3.5 min.
 
+Before that the box can load the few timetables whose publishers don't answer GitHub's runners, and pass them on to the import
+([data-sources/transit.md](data-sources/transit.md#feeds)). That is optional and off: `scripts/data/install-transit-timer.sh fetch` switches it on
+(daily at 04:40 UTC, `journalctl --user -u owm-transit-fetch`), `systemctl --user start owm-transit-fetch` runs it at once.
+
 1. It restores the last good file of every feed from the **draft release** `transit-feeds`
    (`transit-store.py`), with the publishers' file times and ETags, so `download-transit.sh`
    asks only for newer files: DELFI's 636 MB come again only when DELFI publishes a new file,
@@ -1488,12 +1492,10 @@ once it has the `ready-to-merge` label. A run from the Actions tab
 **The import runs main's scripts, the box checks with its own checkout.** A merged change to
 the feeds or to `import-transit.sh` goes live the next morning, whether or not it has been
 deployed. The box checks only where it would connect to: a new timetable alone goes live, but
-new realtime feeds are refused until the box's checkout lists them: deploy first. **A change of
-the shared vehicles' list (`sharing-feeds.jsonl`): merge and deploy between two imports.** An upload
-is refused when it says something about a system that the box's list doesn't: a new system before
-the deploy, one that was removed or set to `off` after it, and a changed credit, licence or `docks` both
-ways, as long as only one side has it. A refused upload changes nothing, the box keeps the old
-timetables. A change that needs a newer service image (like the
+new realtime feeds are refused until the box's checkout lists them: deploy first. A refused upload
+changes nothing, the box keeps the old timetables. The shared vehicles' feed lists the box writes from
+its own `sharing-feeds.jsonl`, whatever the upload says: a change of that list needs a deploy, in
+any order, and goes live with the next import after it. A change that needs a newer service image (like the
 [realtime relay](#updating-data) did) must be deployed before it is merged. The workflow's
 `MOTIS_IMAGE` and `build-transit-motis.sh`'s image are the same version: change both.
 A hand run of `refresh-transit.sh` on the box takes the mode from `infra/.env`; in upload mode
@@ -1555,8 +1557,9 @@ remains:
   container as uid 1000 with the data mounted read-only: an exploit would run there, reach
   the internet and the other services on the compose network, but not the host's files.
 - It can't choose where the box connects to: an upload whose MOTIS config names anything but
-  the realtime relay, or whose feed lists name a feed the box doesn't list, is refused (that
-  config is plain `key: value` lines, so an address can't hide in YAML syntax).
+  the realtime relay, or whose list of realtime feeds names one the box doesn't list, is refused
+  (that config is plain `key: value` lines, so an address can't hide in YAML syntax). The
+  shared vehicles' addresses, headers and credits are never taken from an upload.
 - Each accepted upload restarts `motis` and `transit` (a few seconds without transit plans),
   so the key holder also decides how often that happens.
 - It can fill the disk (rsync has no quota): the monitor's disk check fails from 85 %.
