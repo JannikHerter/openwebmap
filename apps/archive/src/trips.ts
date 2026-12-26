@@ -98,10 +98,8 @@ function same(a: TripUpdate, b: TripUpdate): boolean {
  */
 export function mergeTrip(old: TripUpdate, next: TripUpdate, seenAt: number): TripUpdate {
   const first = next.stops[0];
-  if (first === undefined) {
-    if (next.rel === old.rel) return old;
+  if (first === undefined)
     return { ...old, rel: next.rel, ahead: aheadOf(old, old.stops.length, seenAt) };
-  }
   // where the new version starts in the old one; a loop has a stop twice: take the place that
   // leaves about as many stops as there are now
   let at = -1;

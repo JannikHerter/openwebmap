@@ -209,6 +209,16 @@ describe("TripsRecorder", () => {
     expect((await lines()).at(-1)).toMatchObject({ seen: S0 + 3 * 60, ahead: [[0, 0]] });
   });
 
+  it("remembers what was a forecast when the feed names no stops for a while", async () => {
+    const { recorder, round, lines } = await setup();
+    const B = (min: number): FakeStop => ({ id: "B", arr: at(min, 0) });
+    await round(0, { trip: "1", rel: 3, stops: [{ id: "A", arr: at(5, 0) }, B(20)] });
+    await round(7, { trip: "1", rel: 3, stops: [] });
+    await round(9, { trip: "1", stops: [B(21)] });
+    await recorder.stop(T0 + 10 * MIN);
+    expect((await lines()).at(-1)).toMatchObject({ seen: S0 + 9 * 60, ahead: [[0, 300]] });
+  });
+
   it("leaves out an older copy, and notices when only the doubt is new", async () => {
     const { recorder, round, lines } = await setup();
     const say = (min: number, said: number, uncertainty: number) =>
