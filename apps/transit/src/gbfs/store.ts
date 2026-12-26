@@ -659,7 +659,7 @@ export class GbfsView {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
     if (!sys || !type) return false;
-    return sys.geofence.rideThroughAllowed(lat, lon, type.id);
+    return sys.geofence.at(lat, lon, type.id, false).rideThroughAllowed;
   }
 }
 
