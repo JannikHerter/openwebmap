@@ -1418,16 +1418,89 @@ it("looks for any place when one asks for somewhere", () => {
     expect(query?.where, then).toMatchObject({ text: "Ulm" });
     expect(query?.stops, then).toMatchObject([{ traits: [{ id: trait }] }]);
     expect(query?.stops[0]?.find, then).toHaveLength(7);
-    expect(query?.stops[0]?.time ?? query?.stops[0]?.cuisine, then).toBeUndefined();
+    expect(query?.stops[0]?.time?.at ?? query?.stops[0]?.cuisine, then).toBeUndefined();
   }
   for (const then of ["can I park somewhere?", "kann ich irgendwo parken?"])
     expect(after("Hotel in Ulm", then).query, then).toMatchObject({
       where: { text: "Ulm" },
       stops: [{ find: ["amenity=parking"] }],
     });
+  for (const then of [
+    "any good places to eat?",
+    "gibt es irgendwo Pizza?",
+    "is there a cafe somewhere?",
+  ])
+    expect(after("Hotel in Ulm", then).query?.where, then).toMatchObject({ text: "Ulm" });
   // (these are about the places shown)
   for (const then of ["is this a good place for breakfast?", "is there breakfast?"])
     expect(after("Hotel in Ulm", then).query?.stops, then).toMatchObject([
       { find: ["tourism=hotel"], traits: [{ id: "breakfast" }] },
     ]);
+});
+
+it("keeps where, when and who comes along when one asks for somewhere", () => {
+  for (const [first, then, where, stop] of [
+    ["Hotel near me", "is there somewhere to have breakfast?", { kind: "me" }, {}],
+    [
+      "Restaurant auf dem Weg nach Stuttgart",
+      "kann man irgendwo vegan essen?",
+      { kind: "route" },
+      {},
+    ],
+    [
+      "dinner in Ulm tonight",
+      "are there any vegan places?",
+      { text: "Ulm" },
+      { time: { at: "19:00" } },
+    ],
+    [
+      "Restaurant unter 15 Euro in Ulm",
+      "kann man irgendwo vegan essen?",
+      {},
+      { price: { max: 15 } },
+    ],
+    ["Restaurant in Ulm am Sonntag", "kann man irgendwo frühstücken?", {}, { time: { day: "su" } }],
+    [
+      "Restaurant mit Hund in Ulm",
+      "is there somewhere for breakfast?",
+      { text: "Ulm" },
+      { traits: [{ id: "dogs" }, { id: "breakfast" }] },
+    ],
+  ] as const) {
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query?.where, first).toMatchObject(where);
+    expect(query?.stops, first).toMatchObject([stop]);
+    expect(query?.stops[0]?.find, first).toHaveLength(7);
+  }
+});
+
+it('reads "these places" as "they"', () => {
+  for (const [first, then, trait] of [
+    ["Hotel in Ulm", "do these places have breakfast?", "breakfast"],
+    ["Hotel in Ulm", "does this place have breakfast?", "breakfast"],
+    ["Hotel in Ulm", "can we have breakfast at this place?", "breakfast"],
+    ["Hotel in Ulm", "can I park at these places?", "parking"],
+    ["Hotel in Ulm", "do these hotels have parking?", "parking"],
+    ["Hotel in Ulm", "haben diese Hotels Frühstück?", "breakfast"],
+    ["Hotel in Ulm", "heeft de plek ontbijt?", "breakfast"],
+    ["Hotel in Ulm", "est-ce que ces hôtels ont un parking ?", "parking"],
+    ["Italiener in Ulm", "do any of these places have breakfast?", "breakfast"],
+    ["Italiener in Ulm", "sind die Restaurants vegan?", "vegan"],
+    ["Restaurant in Ulm heute Abend", "is the place vegan?", "vegan"],
+    ["Restaurant in Ulm heute Abend", "are they vegan?", "vegan"],
+    ["Hotel in Ulm", "zijn ze rustig?", "quiet"],
+    ["Hotel in Ulm", "c'est calme ?", "quiet"],
+    ["Hotel in Ulm", "ils sont calmes ?", "quiet"],
+  ] as const) {
+    const was = ask(first).query;
+    const { query, left } = after(first, then);
+    expect(left, then).toEqual([]);
+    expect(query, then).toEqual({ ...was, stops: [{ ...was?.stops[0], traits: [{ id: trait }] }] });
+  }
+  for (const then of ["do these places have a pool?", "are these places nice?"])
+    expect(after("Hotel in Ulm", then), then).toEqual({
+      left: [then],
+      query: { ...ask("Hotel in Ulm").query, notUnderstood: [then] },
+    });
 });

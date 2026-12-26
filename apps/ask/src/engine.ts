@@ -550,22 +550,24 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
 /** "Beilagensalat vegan", "Portion veganer Aufstrich": no meal of its own. */
 const ON_THE_SIDE =
   /beilage|(?<!\p{L})(portion|extra|dazu|side|zusatz|supplement|topping|dip|so(ß|ss)e|sauce|dressing)(?!\p{L})|aufstrich|spread/iu;
-/** "Vegane Butter", "Hafermilch vegan", "Latte vegan" */
+/** "Vegane Butter", "Hafermilch vegan" */
 const SPREADS =
-  /(butter|margarine|marmelade|konfit[üu]re|honig|milch|milk|melk|kaffee|saft|tee|(?<!p)latte|cappuccino|espresso|smoothie|kakao|(?<!\p{L})(jam|honey|lait|coffee|koffie|caf[ée]|tea|thee|th[ée]|chai|matcha|juice|sap|jus))$/iu;
-/** "Toast Marmelade vegan" */
-const BREADS =
-  /br[öo]t|toast|croissant|semmel|brezel|bagel|waffel|waffle|porridge|m[üu]sli|pancake|bread|fr[üu]hst[üu]ck|breakfast|bowl|(?<!\p{L})(bun|brood|pain|tartine|ontbijt)/iu;
+  /(butter|margarine|marmelade|konfit[üu]re|honig|milch|milk|melk|(?<!\p{L})(jam|honey|lait))$/iu;
+/** "Latte Macchiato vegan", "Orangensaft frisch gepresst" */
+const DRINKS =
+  /(kaffee|(?<!p)latte|saft|tee|limonade|smoothie|shake|kakao|drink|(?<!\p{L})(latte macchiato|flat white|cappuccino|espresso|coffee|koffie|caf[ée]|tea|thee|th[ée]|chai|matcha|juice|sap|jus|lemonade|cocoa|(hei(ß|ss)e|hot|warme|white|wei(ß|ss)e) (schokolade|chocolate|chocolademelk)|chocolat chaud))(?!\p{L})/iu;
+/** "Toast Marmelade vegan", "Granola Joghurt Honig" */
+const PLATES =
+  /br[öo]t|toast|croissant|semmel|brezel|bagel|waffel|waffle|porridge|m[üu]sli|granola|pancake|bread|fr[üu]hst[üu]ck(?!s?(tee|kaffee|drink))|breakfast(?! (tea|coffee))|bowl|pudding|jog?h?urt|yog?h?urt|quark|omelett?|rührei|(?<!\p{L})(bun|brood|pain|tartine|ontbijt|eggs?)/iu;
 /** (what comes "with" it doesn't count: "Frühstücksteller vegan mit Aufstrichen") */
 const isOnTheSide = (name: string) => {
   const [dish = ""] = name.split(/\s(?:mit|with|met|avec|inkl|incl)(?!\p{L})/iu);
+  if (ON_THE_SIDE.test(dish)) return true;
+  if (PLATES.test(dish)) return false;
   const words = dish
     .split(/[^\p{L}]+/u)
     .filter((w) => w && !/^(vegan|v[ée]g[ée]t|veggie)/iu.test(w));
-  return (
-    ON_THE_SIDE.test(dish) ||
-    (words.length < 4 && !BREADS.test(dish) && SPREADS.test(words.at(-1) ?? ""))
-  );
+  return DRINKS.test(dish) || (words.length < 3 && SPREADS.test(words.at(-1) ?? ""));
 };
 const DIETS_SAID = "(?:vegan|v[ée]g[ée]talien|vegetari|v[ée]g[ée]tarien|veggie|gluten)\\p{L}*";
 /** No comma and no "and" in front of the diet, but between two adjectives: "frische, vegane". */

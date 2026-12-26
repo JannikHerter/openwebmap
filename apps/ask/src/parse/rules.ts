@@ -2879,6 +2879,15 @@ function withCompany(asked: string, read: RulesResult): RulesResult {
   return together && read.query ? { ...read, query: { ...read.query, together } } : read;
 }
 function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): RulesResult {
+  // ("do these places have breakfast?")
+  const they = previous?.stops.length ? asThey(question, previous) : undefined;
+  if (they && previous) {
+    const said = parseOne(they.said, previous, lexicon);
+    // ("are these places nice?": nothing new was understood)
+    const isNew = JSON.stringify(said.query?.stops) !== JSON.stringify(previous.stops);
+    if (!said.left.length && isNew && keepsAll(previous, said.query)) return said;
+    if (they.sure) return handedBack(question, previous);
+  }
   // "which ones have a car park?" is about the places shown: "with a car park?"
   const having = previous?.stops.length ? asWith(question) : undefined;
   if (having && previous) {
@@ -2920,14 +2929,15 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   const parks = !!there && isParking(read, previous);
   if (previous?.stops.length && !can && ASKS_IF.test(question)) {
     const generic = parks || isAnyMeal(read, previous);
-    // ("is there a good place for breakfast?", "irgendwo": any place, but in the same town)
-    if (ANY_PLACE.test(question) && !OF_THIS.test(question)) {
+    if (ANY_PLACE.test(question)) {
       const any = generic ? read : readRules(question, undefined, lexicon);
       const fed = any.query?.stops[0]?.traits.every((t) => EATEN.has(t.id));
       if (any.query && (generic || (fed && !any.left.length && isAnyMeal(any))))
-        return previous.where.kind === "place"
-          ? { ...any, query: { ...any.query, where: previous.where } }
-          : any;
+        return { ...any, query: elsewhere(previous, any.query) };
+      // ("gibt es irgendwo Pizza?")
+      const { query } = read;
+      if (query?.where.kind === "map" && query.stops.length === 1)
+        return { ...read, query: { ...query, where: previous.where } };
     }
     if (generic) {
       const its = staysWith(previous, read, true);
@@ -3012,15 +3022,91 @@ function parseOne(question: string, previous?: AskQuery, lexicon?: Lexicon): Rul
   const better = kind ? readRules(kind, previous, lexicon) : undefined;
   return better?.query && !better.left.length ? better : read;
 }
-/** "irgendwo", "a good place for breakfast", "un endroit pour manger" */
-const ANY_PLACE =
-  /(?<!\p{L})(?:irgendwo\p{L}*|irgendein\p{L}*|(?:was|etwas),?\s+wo|orte?|lokale?|l[äa]den|some ?where|any ?where|(?<!park(?:ing)? )(?:places?|spots?)|ergens|(?<!parkeer)plek(?:ken|je|jes)?|plaats(?:en)?|gelegenheid|quelque part|endroits?|lieux?|adresses?)(?!\p{L})/iu;
-/** "Is this a good place for breakfast?" */
-const OF_THIS =
-  /^\s*(?:(?:und|and|en|et)\s+)?(?:(?:is|are|ist|sind|zijn)\s+(?:it|this|that|they|these|those|das|es|die|dies\p{L}*|het|dit|dat|deze)|(?:est-ce que\s+)?c['’]est)(?!\p{L})/iu;
+/** "irgendwo", "is there a good place for breakfast?", "y a-t-il un endroit pour manger ?" */
+const PLACES =
+  "places?|spots?|orte?|lokale?|l[äa]den|plek(?:ken|je|jes)?|plaats(?:en)?|endroits?|lieux?";
+const ANY_PLACE = new RegExp(
+  `(?<!\\p{L})(?:irgendwo\\p{L}*|(?:was|etwas),?\\s+wo|some ?where|any ?where|ergens|quelque part)(?!\\p{L})|^\\s*(?:(?:und|and|en|et)\\s+)?(?:gibt(?:\\s+es|['’]?s)|any|(?:is|are)\\s+there|(?:is|zijn)\\s+er|(?:est-ce\\s+qu['’]\\s*)?il\\s+y\\s+a|y\\s+a-t-il)\\s+(?:(?!(?:the|these|this|those|that|of|dies\\p{L}*|den|dem|deze|dit|dat|ces?|cet|park(?:ing)?|at|in|on|near)(?!\\p{L}))[\\p{L}-]+\\s+){0,4}(?:${PLACES})(?!\\p{L})`,
+  "iu",
+);
+/**
+ * The search for any place behind another one: just as near, or on the same way. What the people
+ * bring along and when they go is still so, breakfast is on the same day.
+ */
+function elsewhere(previous: AskQuery, any: AskQuery): AskQuery {
+  const where = any.where.kind === "map" ? previous.where : any.where;
+  const [stop, last] = [any.stops[0], previous.stops.at(-1)];
+  if (!stop || !last || stop.find.join() !== W.EATING.join())
+    return { ...any, where, notUnderstood: any.notUnderstood };
+  const early = stop.traits.some((t) => MORNING.has(t.id));
+  const was = early && last.time ? { day: last.time.day } : last.time;
+  const time = stop.time ?? was;
+  const price = stop.price ?? (early || last.dish || !isMeal(last.find) ? undefined : last.price);
+  const kept = last.traits.filter(
+    (t) => ALONG.has(t.id) && !stop.traits.some((n) => n.id === t.id),
+  );
+  const next = {
+    ...stop,
+    ...(time ? { time } : {}),
+    ...(price ? { price } : {}),
+    traits: [...kept, ...stop.traits],
+  };
+  return { ...any, where, stops: [next] };
+}
+const ALONG = new Set<TraitId>(["dogs", "wheelchair", "wheelchairToilet"]);
+/** "these places", "this hotel", "diese Läden": they, it. "At these places": there. */
+const THE_PLACES = (
+  [
+    [/(?:at|in)\s+(?:any\s+of\s+)?(?:these|those|this|that|the)\s+(\p{L}+)/u, "there"],
+    [/(?:(?:one|any|some)\s+of\s+)?(?:these|those)\s+(\p{L}+)/u, "they"],
+    [/(?:this|that|the(?:\s+first)?)\s+(\p{L}+)/u, "it"],
+    [/(?:bei|in)\s+(?:diese[mnr]?|den|dem)\s+(\p{L}+)/u, "da"],
+    [/(?:diese[rs]?|die|das|der)\s+(\p{L}+)/u, "die"],
+    [/(?:in|op|bij)\s+(?:deze|dit|die|dat|de|het)\s+(\p{L}+)/u, "daar"],
+    [/(?:deze|dit|die|dat|de|het)\s+(\p{L}+)/u, "ze"],
+    [/(?:dans|[àa])\s+(?:ces?|cet|cette|l['’]|les?)\s*(\p{L}+)/u, "là-bas"],
+    [/(?:ces?|cet|cette|l['’]|les?)\s*(\p{L}+)/u, "ils"],
+  ] as const
+).map(([re, as]) => [new RegExp(`(?<!\\p{L})${re.source}(?!\\p{L})`, "giu"), as] as const);
+const A_PLACE = new RegExp(`^(?:${PLACES})$`, "iu");
+/** "are they quiet?" is read as "is it quiet?" */
+const PLURAL: Array<[RegExp, string]> = [
+  [/^(\s*(?:and\s+)?)are (?:they|these|those)(?=\s+\p{L})/iu, "$1is it"],
+  [/^(\s*(?:en\s+)?)zijn (?:ze|zij|die|deze)(?=\s+\p{L})/iu, "$1is het"],
+  [
+    /^(\s*(?:et\s+)?)(?:est-ce\s+qu['’]\s*)?(?:ils|elles)\s+sont(?=\s+\p{L})|^(\s*(?:et\s+)?)(?:est-ce\s+que\s+)?c['’]est(?=\s+\p{L})/iu,
+    "$1$2est-il",
+  ],
+  [/(?<!\p{L})que ils(?!\p{L})/iu, "qu'ils"],
+];
+/** "do these places have breakfast?" as "do they have breakfast?" */
+function asThey(question: string, previous: AskQuery): { said: string; sure: boolean } | undefined {
+  if (question.length > 200) return undefined;
+  const single = (text: string) => PLURAL.reduce((t, [re, as]) => t.replace(re, as), text);
+  const find = previous.stops.at(-1)?.find ?? [];
+  if (ASKS_IF.test(question) || /^\s*(?:et\s+)?ce[st]?(?:te)?\s/iu.test(question))
+    for (const [re, as] of THE_PLACES)
+      for (const m of question.matchAll(re)) {
+        const noun = m[1] ?? "";
+        const sure = A_PLACE.test(noun);
+        const named = (sure ? undefined : has(pieces(tokensOf(noun))[0], "kind"))?.find ?? [];
+        // ("Italiener": the restaurants are these, the café isn't)
+        const theirs =
+          !!named.length &&
+          (named.join() === find.join() ||
+            (named.every(isRestaurant) && find.includes(named[0] ?? "")));
+        if (sure || theirs)
+          return {
+            said: single(question.slice(0, m.index) + as + question.slice(m.index + m[0].length)),
+            sure,
+          };
+      }
+  const said = single(question);
+  return said === question ? undefined : { said, sure: false };
+}
 /** Questions for a yes or a no, which name no other place. */
 const ASKS_IF =
-  /^\s*(?:(?:und|and|en|et)\s+)?(?:kann|k[öo]nnen?|k[öo]nnten?|darf|gibt|gibt['’]s|hat|haben|ist|sind|can|could|may|is|are|has|have|do|does|kun|kan|kunnen|mag|zijn|heeft|hebben|on\s+peut|peut-on|puis-je|je\s+peux|est-ce|il\s+y\s+a|y\s+a-t-il)(?!\p{L})/iu;
+  /^\s*(?:(?:und|and|en|et)\s+)?(?:kann|k[öo]nnen?|k[öo]nnten?|darf|gibt|gibt['’]s|hat|haben|ist|sind|can|could|may|is|are|has|have|do|does|kun|kan|kunnen|mag|zijn|heeft|hebben|any|on\s+peut|peut-on|puis-je|je\s+peux|est-ce|il\s+y\s+a|y\s+a-t-il)(?!\p{L})/iu;
 const isParking = (read: RulesResult, previous?: AskQuery) =>
   read.query?.where.kind === "map" &&
   read.query.stops.length === 1 &&
