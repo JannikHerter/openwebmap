@@ -1,13 +1,14 @@
 //! What is stored for which tiles.
 
 use crate::build;
-use crate::glo::{self, Glo, Square};
+use crate::glo::{self, Glo};
 use crate::published::{Published, ZOOM, quarters, shape_of};
 use openwebmap_tiles::convert::Result;
-use owm_heights::SMALL;
+use openwebmap_tiles::terrain;
 use owm_heights::place::{self, Places, Shape};
 use owm_heights::reader::Source;
 use owm_heights::tile::SIZE;
+use owm_heights::{METRE, SMALL};
 use owm_store::cell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
@@ -60,6 +61,9 @@ impl National {
         (0..=ZOOM).find_map(|up| self.0.get(&(ZOOM - up, x >> up, y >> up)).copied())
     }
 }
+
+/// So many samples a published height can be away from the ones it is drawn from.
+const NEAR: i32 = 4;
 
 /// What is stored for a tile of zoom 11 with land.
 #[derive(Clone, Debug)]
@@ -162,10 +166,11 @@ impl Plan {
     /// An error if files of GLO-30 are missing, or if there is land in square degrees that GLO-30 doesn't have: it
     /// would become the sea.
     pub fn need_samples(&self, published: &Published, glo: &Glo) -> Result<()> {
-        let (mut without, mut needed) = (Vec::new(), BTreeSet::new());
+        let (mut at_gaps, mut needed) = (Vec::new(), BTreeSet::new());
         for cell in &self.0 {
             let Some(shape) = cell.samples else { continue };
             let places = Places::new(cell.x, cell.y);
+            // (the samples of all quarters of the shape are read, also where pixels are drawn over them)
             for (column, row) in quarters().filter(|&(a, b)| shape.has(a, b)) {
                 let quarter = Shape { x: column * SIZE, y: row * SIZE, width: SIZE, height: SIZE };
                 let mut around = BTreeSet::new();
@@ -177,17 +182,21 @@ impl Plan {
                     let corners = rows.iter().flat_map(|r| columns.iter().map(move |c| (*r, *c)));
                     around.extend(corners.map(|(r, c)| glo::square(r, c, p.per_degree)));
                 }
-                let (x, y) = (2 * cell.x + column as u32, 2 * cell.y + row as u32);
-                let there: Vec<Square> = around.iter().copied().filter(|s| glo.has(*s)).collect();
-                if there.len() < around.len()
-                    && land_outside(&places, quarter, &published.heights(ZOOM, x, y)?, &there)
-                {
-                    without.push(format!("{ZOOM}/{x}/{y} exact"));
+                if cell.source(column, row) == Source::Samples && !around.iter().all(|s| glo.has(*s)) {
+                    at_gaps.push((cell, column, row));
                 }
                 needed.extend(around);
             }
         }
         glo.need(&needed)?;
+        let mut without = Vec::new();
+        for (cell, column, row) in at_gaps {
+            let (x, y) = (2 * cell.x + column as u32, 2 * cell.y + row as u32);
+            let quarter = Shape { x: column * SIZE, y: row * SIZE, width: SIZE, height: SIZE };
+            if land_in_gap(&Places::new(cell.x, cell.y), quarter, &published.heights(ZOOM, x, y)?, glo)? {
+                without.push(format!("{ZOOM}/{x}/{y} exact"));
+            }
+        }
         if without.is_empty() {
             return Ok(());
         }
@@ -201,23 +210,41 @@ impl Plan {
     }
 }
 
-/// Whether a published tile has land outside these square degrees.
-fn land_outside(places: &Places, quarter: Shape, heights: &[i32], there: &[Square]) -> bool {
-    // the published heights are drawn from samples too: at the edge of a square they reach a little over it
-    const NEAR: i32 = 4;
-    heights.as_chunks::<SIZE>().0.iter().enumerate().any(|(k, line)| {
-        let row = (places.row(quarter.y + k) >> place::FRACTION) as i32;
-        let per_degree = place::columns(row);
-        line.iter().enumerate().any(|(i, h)| {
-            let column = || (places.column(quarter.x + i, per_degree) >> place::FRACTION) as i32;
-            let near = |c: i32| {
-                [row - NEAR, row + NEAR].iter().any(|r| {
-                    [c - NEAR, c + NEAR].iter().any(|c| there.contains(&glo::square(*r, *c, per_degree)))
-                })
-            };
-            *h != 0 && !near(column())
-        })
-    })
+/// Whether a published tile has land in square degrees that GLO-30 doesn't have. The published heights are drawn from
+/// samples too, so at the edge of a square they reach a little over it: that is no land if a sample near by is as high.
+/// (So a strip of land along the edge, narrower than [`NEAR`] and lower than what is beside it, isn't noticed.)
+fn land_in_gap(places: &Places, quarter: Shape, heights: &[i32], glo: &Glo) -> Result<bool> {
+    let lines = heights.as_chunks::<SIZE>().0;
+    for p in places.parts(quarter) {
+        let mut found = Vec::new();
+        for k in p.pixels.clone() {
+            let row = (places.row(k) >> place::FRACTION) as i32;
+            for (i, h) in lines[k - quarter.y].iter().enumerate().filter(|x| *x.1 != 0) {
+                let column = (places.column(quarter.x + i, p.per_degree) >> place::FRACTION) as i32;
+                if !glo.has(glo::square(row, column, p.per_degree)) {
+                    found.push((row, column, h.abs()));
+                }
+            }
+        }
+        if found.is_empty() {
+            continue;
+        }
+        let around = |from: i32, count: usize| from - NEAR..from + count as i32 + NEAR;
+        let samples =
+            &glo.window(p.per_degree, around(p.first_column, p.width), around(p.first_row, p.height))?;
+        let explained = |&(row, column, h): &(i32, i32, i32)| {
+            let around = (row - NEAR..=row + NEAR)
+                .flat_map(|r| (column - NEAR..=column + NEAR).map(move |c| samples.at(r, c).abs()));
+            let near = around.max().unwrap_or(0);
+            // (published in half metres)
+            near > 0
+                && i64::from(h) * i64::from(METRE) <= i64::from(near + METRE / 2) * i64::from(terrain::METRE)
+        };
+        if !found.iter().all(explained) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Where a tile of zoom 12 lies among the samples.
