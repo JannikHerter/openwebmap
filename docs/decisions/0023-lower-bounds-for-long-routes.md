@@ -61,17 +61,17 @@ Options looked at:
   less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
   route was 0.43 % dearer than the best. Trucks gained most: of 174 trips of 300–1,100 km 26 were dearer with the bounds than without, now 5.
   Of 801 car trips 3 are, by about 1 % at most.
-- **Valhalla's limit for small roads stays as it is.** A search may change up to larger roads 400 and 100 times (`max_up_transitions`), then it
-  leaves the smaller ones. That misses the best route now and then, with and without bounds. On the graph of 48 countries, car trips of 300–1,100 km:
+- **The limit for the smallest roads is 400 instead of Valhalla's 100** (`valhalla-limits.sh`). A search may change up to larger roads only so many times
+  (`max_up_transitions`, for medium and small roads), then it leaves the smaller ones. That misses the best route now and then, with and without bounds. On the graph of 48 countries, car trips of 300–1,100 km:
 
   | Limits | Dearer than the cheapest found | By over 1 % | Worst | Computing time for one route |
   | --- | --- | --- | --- | --- |
   | 400 / 100, no bounds | 185 of 398 | 85 | 7.4 % | |
-  | **400 / 100** | 71 | 22 | 7.4 % | 107 ms |
-  | 400 / 400 | 25 | 8 | 7.4 % | 127 ms |
+  | 400 / 100 (Valhalla's) | 71 | 22 | 7.4 % | 107 ms |
+  | **400 / 400** | 25 | 8 | 7.4 % | 127 ms |
   | 4,000 / 1,000 | 1 | 0 | 0.05 % | 173 ms |
 
-  The last column is for 200–1,400 km; over 1,500 km it is 204 ms today and 461 ms with the highest limits. Raising them is a decision of its own.
+  The last column is for 200–1,400 km; over 1,500 km it is 204, 238 and 461 ms. The highest limits cost too much on a server that searches and trips share.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking

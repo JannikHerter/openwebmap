@@ -60,6 +60,12 @@ c["thor"]["lower_bounds"] = {
     "directory": "/custom_files/lower-bounds",
     "required_beyond": {"auto": 1_500_000, "truck": 1_500_000, "motorcycle": 1_500_000, "bicycle": 300_000},
 }
+# How often a search from both ends may change from small roads (level 2) to larger ones before it
+# leaves the small ones. With Valhalla's 100 it missed the best way on 71 of 398 car trips of
+# 300-1,100 km, with 400 on 25, for 19 % more CPU time per route (ADR 0023). The second value is the most
+# Valhalla accepts.
+c["thor"]["bidirectional_astar"]["hierarchy_limits"]["max_up_transitions"]["2"] = 400
+sl["hierarchy_limits"]["bidirectional_astar"]["max_allowed_up_transitions"]["2"] = 400
 # Free the per-thread search memory (edge labels, reserved for up to millions of labels per
 # algorithm) after each request instead of keeping it: a long-running Valhalla otherwise
 # holds 1-2.7 GB of anonymous memory that it never uses again, which squeezes out the tile
