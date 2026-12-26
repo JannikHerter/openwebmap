@@ -529,7 +529,9 @@ test("how sure the arrival is comes after the connections and leaves the chosen 
   await waitFor(() => expect(row(0).textContent).toMatch(/95% sure by \d/));
   expect(app.asked(CHANCES).map((url) => url.searchParams.get("id"))).toEqual(["a-plan"]);
   expect(row(0).textContent).not.toContain("a guess");
-  expect(row(1).textContent).toMatch(/95% sure by .* · a guess/);
+  // (no percentage where the delays aren't measured)
+  expect(row(1).textContent).toMatch(/Probably there by \d.* \(a guess\)/);
+  expect(row(1).textContent).not.toContain("%");
   expect(row(2).textContent).toContain("50% sure by");
   expect(row(1).textContent).toContain("Recommended");
   expect(row(2).textContent).not.toContain("Recommended");
@@ -555,6 +557,36 @@ test("to be there by a time: how sure each connection is, and to look at earlier
   expect(app.row(0).getAttribute("aria-pressed")).toBe("true");
   expect(app.row(2).querySelector(".leg-alert")?.textContent).toContain("40% sure");
   expect(text(app, ".transit-results")).toContain("Look at earlier ones");
+});
+
+test("how sure each of several departures is that share a card", async () => {
+  const sure = (i: number) => {
+    const likely = intercity.itineraries[i]?.endTime ?? "";
+    return { likely, sure: new Date(Date.parse(likely) + 300_000).toISOString() };
+  };
+  const trips = [
+    { chances: sure(0) },
+    { chances: sure(1), recommended: true },
+    { chances: { ...sure(2), guessed: true } },
+  ];
+  const app = await openApp(
+    "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit",
+    {
+      stored: { "route-options": { chances: true } },
+      routes: {
+        ...driveRoutes,
+        [PLAN]: { ...intercity, chancesId: "a-plan" },
+        [CHANCES]: { trips },
+      },
+    },
+  );
+  await waitFor(() => expect(text(app, ".itinerary-option")).toContain("95% sure"));
+  await click(app.$(".route-list .journey-departures"));
+  expect(app.$$(".journey-choices button").map((el) => el.textContent)).toEqual([
+    expect.stringContaining("95% sure by"),
+    expect.stringMatching(/Recommended.*95% sure by/),
+    expect.stringContaining("(a guess)"),
+  ]);
 });
 
 test("a service that can't say how sure an arrival is leaves the connections as they were", async () => {

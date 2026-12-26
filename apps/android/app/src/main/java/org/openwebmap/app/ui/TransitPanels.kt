@@ -395,6 +395,10 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
                                 Text(platformText(leg.vehicle, it, leg.from.trackChanged), color = if (leg.from.trackChanged) MaterialTheme.colorScheme.error else Color.Unspecified)
                             }
                             Text(stringResource(R.string.journeyTimes, clockSpan(context, trip)), style = MaterialTheme.typography.bodySmall)
+                            if (trip.recommended) {
+                                Text(stringResource(R.string.recommendedConnection), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Arrival(trip)
                         }
                     }
                     HorizontalDivider()
@@ -570,19 +574,21 @@ private fun Arrival(itinerary: TransitItinerary) {
     val sure = chances?.sure
     val text = when {
         chances == null -> stringResource(R.string.chancesAsked)
+        // (a percentage only from delays that were measured)
+        chances.guessed && inTime != null -> stringResource(if (inTime >= SURE) R.string.chancesGuessInTime else R.string.chancesGuessLate)
+        chances.guessed -> sure?.let { stringResource(R.string.chancesGuess, itinerary.atArrival(it)) } ?: stringResource(R.string.chancesGuessOpen)
         // (nothing is ever 100 % sure)
         inTime != null -> stringResource(R.string.chancesInTime, (inTime * 100).roundToInt().coerceAtMost(99).toString())
         sure != null -> stringResource(R.string.chancesSure, itinerary.atArrival(sure))
         else -> stringResource(R.string.chancesUnsure, itinerary.atArrival(chances.likely))
     }
-    val guess = stringResource(R.string.chancesGuess).takeIf { chances?.guessed == true }
     val color = when {
         chances == null -> MaterialTheme.colorScheme.onSurfaceVariant
         inTime != null && inTime < SURE -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.onSurface
     }
     Text(
-        listOfNotNull(text, guess).joinToString(" · "),
+        text,
         Modifier.padding(top = 6.dp).testTag("arrivalChances"),
         style = MaterialTheme.typography.bodyMedium,
         color = color,
@@ -594,9 +600,13 @@ private fun Arrival(itinerary: TransitItinerary) {
 private fun ArrivalNote(itinerary: TransitItinerary) {
     val chances = itinerary.chances ?: return
     val likely = itinerary.atArrival(chances.likely)
-    val note = chances.sure?.let { stringResource(R.string.chancesNote, likely, itinerary.atArrival(it)) } ?: stringResource(R.string.chancesUnsure, likely)
+    val note = when {
+        chances.guessed -> stringResource(R.string.chancesGuessNote)
+        chances.sure != null -> stringResource(R.string.chancesNote, likely, itinerary.atArrival(chances.sure))
+        else -> stringResource(R.string.chancesUnsure, likely)
+    }
     Text(
-        listOfNotNull(note, stringResource(R.string.chancesGuessNote).takeIf { chances.guessed }).joinToString(" "),
+        note,
         Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).testTag("arrivalNote"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
