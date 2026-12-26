@@ -42,6 +42,13 @@ pub struct Row {
     pub places: Vec<(usize, Vec<String>)>,
 }
 
+impl Row {
+    /// Everything it says, to sort by.
+    pub fn content(&self) -> impl Ord + '_ {
+        (&self.number, &self.postcode, &self.parts, &self.country, (self.at.x, self.at.y))
+    }
+}
+
 /// What the map says an object is. Not what the dump makes of it: that is an answer too. Places, borders, land and water are
 /// `Other` and not asked about, nor is a line of `addr:interpolation`.
 pub fn sort(tags: &Tags) -> Sort {

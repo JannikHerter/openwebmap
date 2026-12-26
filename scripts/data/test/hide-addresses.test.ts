@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { hide } from "../../../engine/tools/address-lab/hide.ts";
+import { hide, plain } from "../../../engine/tools/address-lab/hide.ts";
 
 const SPELLED = [
   "addr:street=Schützenstraße",
@@ -19,6 +20,20 @@ test("a hidden street is hidden however its houses spell it, in any order of tag
   );
   for (const hidden of streets) expect(new Set(hidden).size).toBe(1);
   expect(streets.filter((hidden) => hidden[0]).length).toBeGreaterThan(2);
+});
+
+test("letters are the same as for the rules", () => {
+  // what the rules take for the same letter, from their own table
+  const names = new URL("../../../engine/crates/owm-address/src/names.rs", import.meta.url);
+  const table = readFileSync(names, "utf8").matchAll(/^ +((?:'.'(?: \| )?)+) => "(\w+)",$/gmu);
+  const same = [...table].flatMap(([, letters = "", as = ""]) =>
+    [...letters.matchAll(/'(.)'/gu)].map(([, letter = ""]) => [letter, as]),
+  );
+  expect(same.length).toBeGreaterThan(70);
+  for (const [letter, as] of same)
+    expect(`${letter} ${plain(`addr:street=11${letter}ng`)}`).toBe(`${letter} 11${as}ng`);
+  // a sign of its own after the letter is left out, there too
+  expect(plain("addr:street=Ru\u0308ng")).toBe("rung");
 });
 
 test("only the address goes, not the number and the name", () => {

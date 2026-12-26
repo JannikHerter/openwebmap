@@ -10,6 +10,8 @@
 // each piece gets what lies around it as well, farther than any rule looks (`Thing::reach`), all large borders, the
 // register farther than the judge looks, and the names of all places in the register. osmium takes what has a point in a box,
 // so a road without a point for 14 km or a village 80 km wide could be missing: score.txt says how far that is from what there is.
+// A piece has the objects that the dump has in it, and the rules ask from the map's middle of them: that far apart they may be 0.7 km
+// (HOUSES without the 6.5 km that a road needs), and score.txt has that too.
 import { execFileSync } from "node:child_process";
 import { createReadStream, createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";

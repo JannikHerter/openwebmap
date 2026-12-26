@@ -103,31 +103,36 @@ pub fn inside(rings: &[Vec<Spot>], p: Spot) -> bool {
 pub fn covers(area: &[Vec<Spot>], what: &[Vec<Spot>], near: f64) -> bool {
     let near = near * near;
     let has = |p: Spot| inside(area, p) || lines_distance2(p, area) <= near;
-    // between two crossings of the outline an edge is all inside or all outside
-    let within = |w: &[Spot]| {
-        let d = |a: u32, b: u32| f64::from(a) - f64::from(b);
-        let (x, y) = (d(w[1].x, w[0].x), d(w[1].y, w[0].y));
-        let mut cuts = vec![0.0, 1.0];
-        for e in area.iter().flat_map(|r| r.windows(2)) {
-            let (ex, ey) = (d(e[1].x, e[0].x), d(e[1].y, e[0].y));
-            let across = x * ey - y * ex;
-            if across != 0.0 {
-                let (sx, sy) = (d(e[0].x, w[0].x), d(e[0].y, w[0].y));
-                cuts.push(((sx * ey - sy * ex) / across).clamp(0.0, 1.0));
-            }
-        }
-        cuts.sort_by(f64::total_cmp);
-        let at = |a: u32, by: f64, t: f64| (f64::from(a) + by * t) as u32;
-        cuts.windows(2).all(|c| {
-            let t = c[0].midpoint(c[1]);
-            has(Spot { x: at(w[0].x, x, t), y: at(w[0].y, y, t) })
-        })
-    };
     let closed = |ring: &Vec<Spot>| ring.len() > 3 && ring.first() == ring.last();
     // a yard in the middle of it
-    let holds = |p: Spot| what.iter().all(closed) && inside(what, p) && lines_distance2(p, what) > near;
-    what.iter().all(|line| line.iter().all(|p| has(*p)) && line.windows(2).all(within))
-        && !area.iter().flatten().any(|p| holds(*p))
+    let holds = |p: Spot| inside(what, p) && lines_distance2(p, what) > near;
+    let every = |lines: &[Vec<Spot>], others: &[Vec<Spot>], fine: &dyn Fn(Spot) -> bool| {
+        lines.iter().all(|line| {
+            line.iter().all(|p| fine(*p)) && line.windows(2).all(|w| middles(w, others).all(fine))
+        })
+    };
+    every(what, area, &has) && !(what.iter().all(closed) && !every(area, what, &|p| !holds(p)))
+}
+
+/// An edge cut where it crosses these lines, and of each part the middle: between two crossings of an outline an edge is all
+/// inside or all outside.
+fn middles(edge: &[Spot], lines: &[Vec<Spot>]) -> impl Iterator<Item = Spot> {
+    let d = |a: u32, b: u32| f64::from(a) - f64::from(b);
+    let from = edge[0];
+    let (x, y) = (d(edge[1].x, from.x), d(edge[1].y, from.y));
+    let mut cuts = vec![0.0, 1.0];
+    for e in lines.iter().flat_map(|r| r.windows(2)) {
+        let (ex, ey) = (d(e[1].x, e[0].x), d(e[1].y, e[0].y));
+        let across = x * ey - y * ex;
+        if across != 0.0 {
+            let (sx, sy) = (d(e[0].x, from.x), d(e[0].y, from.y));
+            cuts.push(((sx * ey - sy * ex) / across).clamp(0.0, 1.0));
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    let parts: Vec<f64> = cuts.windows(2).map(|c| c[0].midpoint(c[1])).collect();
+    let at = |a: u32, by: f64, t: f64| (f64::from(a) + by * t) as u32;
+    parts.into_iter().map(move |t| Spot { x: at(from.x, x, t), y: at(from.y, y, t) })
 }
 
 /// The edges of an outline, sorted into strips from west to east: whether a point is inside depends only on those in its
@@ -336,6 +341,15 @@ mod tests {
                 &[square(0, 0, 90), ring(&corners)],
                 ring(&[(29, 10), (80, 10), (80, 80), (29, 80)])
             ));
+        }
+        // nor does it matter whether a wall of the yard has a point more: a shop around it, just beside its corners
+        let shop = ring(&[(29, 29), (61, 29), (61, 140), (29, 140)]);
+        let house = ring(&[(0, 0), (90, 0), (90, 150), (0, 150)]);
+        for corners in [
+            &[(30, 30), (60, 30), (60, 60), (30, 60)][..],
+            &[(30, 30), (60, 30), (60, 60), (45, 60), (30, 60)],
+        ] {
+            assert!(!fits(&[house.clone(), ring(corners)], shop.clone()));
         }
         // a line that ends outside
         assert!(!covers(&l, &[vec![Spot { x: 20, y: 20 }, Spot { x: 20, y: 95 }]], 2.0));

@@ -30,6 +30,22 @@ pub struct Truth {
     pub post_short: Vec<String>,
 }
 
+impl Truth {
+    /// Everything it says, to sort by.
+    fn content(&self) -> impl Ord + '_ {
+        let post = (&self.post, &self.post_short);
+        (
+            &self.numbers,
+            &self.street,
+            &self.place,
+            &self.municipality,
+            &self.postcode,
+            post,
+            (self.at.x, self.at.y),
+        )
+    }
+}
+
 pub struct Register {
     list: Vec<Truth>,
     grid: Grid,
@@ -60,6 +76,15 @@ impl Score {
 }
 
 pub type Verdict = [Option<Result<(), bool>>; 8];
+
+/// Of two answers to the same question the better one, field by field.
+pub fn best(a: Verdict, b: Verdict) -> Verdict {
+    std::array::from_fn(|f| match (a[f], b[f]) {
+        (Some(Ok(())), _) | (_, Some(Ok(()))) => Some(Ok(())),
+        (Some(Err(false)), _) | (_, Some(Err(false))) => Some(Err(false)),
+        (a, b) => a.or(b),
+    })
+}
 
 /// A name reduced to what two spellings of it share, for judging only: the rules have their own, stricter, comparison.
 pub fn plain(name: &str) -> Rc<str> {
@@ -192,8 +217,7 @@ impl Register {
             .filter(|(d, _)| *d <= reach * reach)
             .collect();
         // (the order of the register's lines says nothing)
-        let text = |t: &Truth| (t.numbers.clone(), t.street.clone(), t.place.clone(), t.postcode.clone());
-        near.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| text(a.1).cmp(&text(b.1))));
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.content().cmp(&b.1.content())));
         near
     }
 
@@ -221,8 +245,9 @@ impl Register {
                 let Some(first) = same.first() else { return Vec::new() };
                 // two streets' number 5 at about the same distance: nobody knows which it is
                 let near = 4.0 * first.0.max(units(at, 1.0).powi(2));
-                let sure = same.iter().all(|(d, t)| *d > near || t.street == first.1.street);
-                if sure { vec![first.1] } else { Vec::new() }
+                let likely: Vec<&Truth> = same.iter().filter(|(d, _)| *d <= near).map(|(_, t)| *t).collect();
+                // (of one street, they speak together: where they say different things, nothing is judged)
+                if likely.iter().all(|t| t.street == likely[0].street) { likely } else { Vec::new() }
             }
             Sort::Poi => self.around(at, 20.0).into_iter().map(|(_, t)| t).collect(),
             Sort::Street => {
@@ -387,6 +412,31 @@ mod tests {
         }
         lines.sort();
         assert_eq!(five(&[lines[0], lines[2]]), ["Ring"]);
+    }
+
+    #[test]
+    fn addresses_at_one_spot_judge_only_what_they_agree_about() {
+        let lines =
+            ["15.0\t46.0\t7\tRing\tDorf\tWest\t12345\tWest", "15.0\t46.0\t7\tRing\tDorf\tEast\t12345\tEast"];
+        let judge = |lines: [&str; 2]| {
+            let register = Register::read(lines.join("\n").as_bytes()).unwrap();
+            shows_in(&register, "West", "Dorf")
+        };
+        let verdict = judge(lines);
+        assert_eq!(verdict, judge([lines[1], lines[0]]));
+        // the postcode and the village, but not the municipality and the post's town
+        assert_eq!([1, 2, 3, 7].map(|f| verdict[f].is_some()), [true, false, true, false]);
+    }
+
+    #[test]
+    fn the_better_of_two_answers() {
+        let all = |v| [v; 8];
+        let (right, wrong, missing) = (Some(Ok(())), Some(Err(false)), Some(Err(true)));
+        for (a, b, of) in
+            [(right, wrong, right), (wrong, missing, wrong), (missing, right, right), (None, None, None)]
+        {
+            assert_eq!([best(all(a), all(b)), best(all(b), all(a))], [all(of); 2]);
+        }
     }
 
     #[test]

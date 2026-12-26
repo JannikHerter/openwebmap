@@ -25,16 +25,17 @@ const LETTERS: [RegExp, string][] = [
   [/ü/g, "ue"],
   [/ß/g, "ss"],
   [/ł/g, "l"],
+  [/ı/g, "i"],
+  [/ħ/g, "h"],
   [/[đð]/g, "d"],
   [/þ/g, "th"],
 ];
 
 /** The name of a street as OPL writes it (" " is %20%, "é" itself), reduced to letters and digits. */
-function plain(tag: string): string {
+export function plain(tag: string): string {
   const text = tag
     .slice(tag.indexOf("=") + 1)
     .replaceAll(/%([0-9a-f]+)%/g, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
-    .normalize("NFC")
     .toLowerCase();
   return LETTERS.reduce((name, [from, to]) => name.replaceAll(from, to), text)
     .normalize("NFKD")

@@ -292,6 +292,9 @@ the same day.
   name come from the map too, never from one of the two answers. Places, borders, land and water aren't asked about. What the register can't judge,
   because no address of it can be meant, or two streets' alike, is counted and printed: around Cottbus 1.3 % of the houses, 17 % of the roads and
   65 % of the POIs. What the dump leaves out isn't asked about either.
+- **Rows about one object**: the dump often has several, in Vysočina for 17,582 of 76,028 objects: a Czech house has one with its street and one with
+  its village. The dump is right if one of them is. (Until 26 December 2026 the last one counted.)
+- **Addresses at one spot**: those of one street and number that are about equally near speak together. What they don't agree about isn't judged.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
   answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"), and "Aaby" is "Åby". The same for both sides.
 - **Town shown**: is the town on the card one that people there use: the register's place, its municipality or the post's town? Whoever always says the
@@ -306,11 +309,13 @@ the same day.
   looking for rules. Whole countries are held back too: Flanders, the Netherlands, Denmark, Switzerland, Liechtenstein, Slovenia, Berlin,
   Sachsen, Baden-Württemberg, Alsace and Auvergne. Only their sums are looked at. The first time was
   [blind](#countries-nobody-had-looked-at). The rules changed after it, so later numbers aren't.
-- Denmark's register names the post's town and no municipality: there both measures are the same.
 
 A whole country is judged in pieces (`country.ts`). Each has the names of all places in the register, the register's addresses 700 m around it, houses
-and roads 7 km around, settlements and borders 40 km around, and all borders of level 7 and larger. So the size of the pieces doesn't matter. (osmium takes what has a point in a box. A road
-without a point for 14 km, or a village 80 km wide, could be missing in a piece; `score.txt` says how far apart they are, and in Tirol it is 7 km at most.)
+and roads 7 km around, settlements and borders 40 km around, and all borders of level 7 and larger. So the size of the pieces shouldn't matter. No margin can
+guarantee that: osmium takes what has a point in a box, so a road without a point for 14 km, or a village 80 km wide, could be missing in a piece, and
+so could a road's neighbours if the dump had the road 0.7 km from where the map has it. `score.txt` says how close the largest ones come: in five
+regions 7 km (Tirol), 40 km (Cottbus) and 0.3 km. That finds what is in some piece, not a road that no piece has. The proof is
+to cut the same region into other sizes:
 
 (Luxembourg and Brandenburg in three sizes: being measured)
 

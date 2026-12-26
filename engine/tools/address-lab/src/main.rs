@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use address_lab::judge::{ASKED, Register, Score, Table, Truth, count, held_back, same_place};
+use address_lab::judge::{ASKED, Register, Score, Table, Truth, best, count, held_back, same_place};
 use address_lab::osm;
 use address_lab::row::{self, CITY, FIELDS, Row, STREET, Sort};
 use owm_address::answer::{Rules, numbers};
@@ -546,6 +546,8 @@ struct Case {
     register: Register,
     /// What the dump says about the objects the register knows something about.
     rows: BTreeMap<Id, Row>,
+    /// Its further rows about the same object: a house in Czechia has one with its street and one with its village.
+    more: BTreeMap<Id, Vec<Row>>,
     /// How many objects of the dump there are of each sort, and how many of them the register can't judge. Of [`Sort::Other`],
     /// which aren't asked about: how many aren't on the map.
     alone: BTreeMap<Sort, [u64; 2]>,
@@ -564,17 +566,26 @@ fn load(register: &str, places: Option<&str>, store: &str, dump: &str) -> io::Re
     let mut register = Register::read(open(register)?)?;
     places.map(|p| register.add_places(open(p)?)).transpose()?;
     step("the register");
-    let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
+    let mut read: BTreeMap<Id, Vec<Row>> = BTreeMap::new();
     // (those far from any address are only counted)
     let mut far: BTreeSet<Id> = BTreeSet::new();
     row::read_dump(open(dump)?, |row, _| {
         let Some(id) = id(&row.id) else { return };
         if register.is_near(row.at) {
-            rows.insert(id, row);
+            read.entry(id).or_default().push(row);
         } else {
             far.insert(id);
         }
     })?;
+    far.retain(|id| !read.contains_key(id));
+    let (mut rows, mut more) = (BTreeMap::new(), BTreeMap::new());
+    for (id, all) in read {
+        let (first, others) = one_place(all);
+        rows.insert(id, first);
+        if !others.is_empty() {
+            more.insert(id, others);
+        }
+    }
     step("the dump");
     // what an object is decides what it is asked about, so that has to be the map's word, not the dump's: there a shop in a
     // building has the building's number
@@ -608,10 +619,25 @@ fn load(register: &str, places: Option<&str>, store: &str, dump: &str) -> io::Re
         (*all, *left) = (*all + 1, *left + u64::from(!judged && *sort != Sort::Other));
         judged
     });
+    more.retain(|id, others| {
+        let Some(row) = rows.get(id) else { return false };
+        others.iter_mut().for_each(|r| r.sort = row.sort);
+        true
+    });
     step("which rows to judge");
     let evidence = Evidence::new(&things, &groups);
     step("the evidence");
-    Ok(Case { register, rows, alone, things, evidence })
+    Ok(Case { register, rows, more, alone, things, evidence })
+}
+
+/// The dump's rows about one object, which can be in any order: all at the same place, and none twice.
+fn one_place(mut rows: Vec<Row>) -> (Row, Vec<Row>) {
+    let at = rows.iter().map(|r| (r.at.x, r.at.y)).min().unwrap_or_default();
+    rows.iter_mut().for_each(|r| r.at = Spot { x: at.0, y: at.1 });
+    rows.sort_by(|a, b| a.content().cmp(&b.content()));
+    rows.dedup_by(|a, b| a.content() == b.content());
+    let others = rows.split_off(1);
+    (rows.remove(0), others)
 }
 
 fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
@@ -683,14 +709,17 @@ fn compare(
 ) -> io::Result<()> {
     let start = Instant::now();
     let option = |name: &str| set.iter().find_map(|r| r.strip_prefix(name));
-    let Case { register, rows, alone, things, evidence } = load(register, option("places="), store, dump)?;
+    let Case { register, rows, more, alone, things, evidence } =
+        load(register, option("places="), store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     let mut rules = Rules::default();
     for rule in set.iter().filter(|r| !r.starts_with("counts=") && !r.starts_with("places=")) {
         change(&mut rules, rule)?;
     }
     let mut misses = BufWriter::new(File::create(misses)?);
-    let mut result = Tables { alone, widest: widest(&things), ..Tables::default() };
+    let [road, area] = widest(&things);
+    let widest = [road, area, elsewhere(&rows, &by_id)];
+    let mut result = Tables { alone, widest, ..Tables::default() };
     let Tables { tables, whys, .. } = &mut result;
     let list: Vec<(&Id, &Row)> = rows.iter().collect();
     // (an answer is bigger than what is asked about)
@@ -700,7 +729,12 @@ fn compare(
             let answer = evidence.ask(&rules, thing, country).unwrap_or_default();
             let ours = row::ours(theirs, thing, &answer, &by_id);
             let witnesses = speak(&register, theirs, thing);
-            (answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours)
+            // (whatever it is found by, it is found: the dump is right if one of its rows is)
+            let others = more.get(*id).into_iter().flatten();
+            let theirs = others.fold(register.judge(theirs, &witnesses), |verdict, row| {
+                best(verdict, register.judge(row, &witnesses))
+            });
+            (answer, theirs, register.judge(&ours, &witnesses), ours)
         })
     });
     for ((id, theirs), (answer, a, b, ours)) in list.iter().zip(judged) {
@@ -772,8 +806,17 @@ struct Tables {
     /// As in [`Case`].
     alone: BTreeMap<Sort, [u64; 2]>,
     /// Kilometres: the longest piece of a road between two points, and the widest border or settlement that a piece of a country only
-    /// gets if one of its points is near (`country.ts`).
-    widest: [f64; 2],
+    /// gets if one of its points is near (`country.ts`), and the farthest from the dump's place for an object to the map's.
+    widest: [f64; 3],
+}
+
+/// See [`Tables::widest`]: a piece has the objects that the dump has in it, and our rules ask from the map's middle.
+fn elsewhere(rows: &BTreeMap<Id, Row>, by_id: &HashMap<Id, &Thing>) -> f64 {
+    let km = rows.iter().filter_map(|(id, row)| {
+        let middle = centre(by_id[id])?;
+        Some(distance2(row.at, middle).sqrt() * metres_per_unit(middle) / 1000.0)
+    });
+    km.fold(0.0, f64::max)
 }
 
 /// See [`Tables::widest`].
@@ -812,7 +855,7 @@ impl Tables {
             line(5, *sort, 0, "", &Score { right: all - left, wrong: 0, missing: *left })
         })?;
         let metres = self.widest.map(|km| (km * 1000.0) as u64);
-        line(6, Sort::Other, 0, "", &Score { right: metres[0], wrong: metres[1], missing: 0 })?;
+        line(6, Sort::Other, 0, "", &Score { right: metres[0], wrong: metres[1], missing: metres[2] })?;
         out.flush()
     }
 
@@ -824,8 +867,7 @@ impl Tables {
             let (table, field) = (n(0) as usize, n(2) as usize);
             let sort = [Sort::House, Sort::Poi, Sort::Street, Sort::Other][n(1) as usize % 4];
             if table == 6 {
-                let [road, area] = self.widest;
-                self.widest = [road.max(n(4) as f64 / 1000.0), area.max(n(5) as f64 / 1000.0)];
+                self.widest = std::array::from_fn(|i| self.widest[i].max(n(4 + i) as f64 / 1000.0));
                 continue;
             }
             if table == 5 {
@@ -867,7 +909,10 @@ impl Tables {
         }
         let [all, gone] = self.alone.get(&Sort::Other).copied().unwrap_or_default();
         println!("  not asked about: {} places, land and water, {gone} not in the extract", all - gone);
-        let [road, area] = self.widest;
+        let [road, area, middle] = self.widest;
+        println!(
+            "  the dump's place for an object is at most {middle:.1} km from the map's middle of it (has to be under 0.7)"
+        );
         println!(
             "  a road has a point every {road:.1} km (has to be under 14), a border below the counties or a settlement is {area:.1} km wide (under 80)"
         );
@@ -921,4 +966,30 @@ fn id(text: &str) -> Option<Id> {
         b'R' => Id::Relation(number),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_about_one_object_are_the_same_in_any_order() {
+        let row = |x: u32, postcode: &str| Row {
+            id: "N42".into(),
+            sort: Sort::House,
+            at: Spot { x, y: 5 },
+            country: "cz".into(),
+            number: Some("7".into()),
+            postcode: Some(postcode.into()),
+            parts: Default::default(),
+            places: Vec::new(),
+        };
+        let mut rows = [row(3, "12346"), row(3, "12345"), row(9, "12345")];
+        for _ in 0..3 {
+            rows.rotate_left(1);
+            let (first, others) = one_place(rows.to_vec());
+            let all: Vec<_> = [first].into_iter().chain(others).map(|r| (r.at.x, r.postcode)).collect();
+            assert_eq!(all, [(3, Some("12345".to_string())), (3, Some("12346".to_string()))]);
+        }
+    }
 }
