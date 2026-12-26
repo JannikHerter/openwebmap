@@ -784,6 +784,10 @@
     <string name="chargingReported">gemeldet %1$s</string>
     <string name="chargingSource">Quelle</string>
     <string name="chargingAdHoc">Ohne Vertrag</string>
+    <string name="chargingCard">Kartenzahlung am Ladepunkt</string>
+    <string name="chargingCardMaybe">Kartenzahlung möglich, eventuell nur online</string>
+    <string name="operatorHours">Zeiten laut Betreiber</string>
+    <string name="maxHeight">Max. Höhe %1$s</string>
     <string name="chargingPerSession">%1$s pro Ladevorgang</string>
     <string name="chargingChecked">abgerufen %1$s</string>
     <string name="venueBusyness">Auslastung</string>
@@ -1088,6 +1092,7 @@
     <string name="features">Merkmale</string>
     <string name="accessPrivate">Privat. Zutritt nur mit Erlaubnis.</string>
     <string name="accessNoPublic">Kein öffentlicher Zutritt.</string>
+    <string name="accessCustomers">Nur für Kunden oder Besucher.</string>
     <string name="accessibility">Barrierefreiheit</string>
     <string name="wheelchairYes">Rollstuhlgerecht</string>
     <string name="wheelchairLimited">Eingeschränkt rollstuhlgerecht</string>

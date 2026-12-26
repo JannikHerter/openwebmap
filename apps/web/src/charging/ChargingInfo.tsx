@@ -7,6 +7,7 @@ import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { fetchCharging, formatChargePrice, locationFor } from "./charging.ts";
+import { OperatorHours } from "./OperatorHours.tsx";
 
 const PLUGS: Record<PlugType, MessageKey> = {
   type2: "plugType2",
@@ -74,6 +75,10 @@ export function ChargingInfo({ place }: { place: Place }) {
   const prices = [
     ...new Set(loc.connectors.flatMap((c) => (c.price ? [formatChargePrice(c.price)] : []))),
   ];
+  // OpenStreetMap's are checked on the spot: the operator's count where it has none (the feeds'
+  // "24/7" doesn't get here, OSM's is often a guess)
+  const { access, opening_hours: known } = place.tags ?? {};
+  const hours = !known || known === "24/7" ? loc.hours : undefined;
   const perPlug = prices.length > 1 || (prices.length > 0 && loc.connectors.some((c) => !c.price));
   return (
     <section className="charging-info" aria-label={live ? t("chargingLive") : t("chargingPoints")}>
@@ -117,6 +122,13 @@ export function ChargingInfo({ place }: { place: Place }) {
           {perPlug ? "" : `: ${prices[0]}`}
         </p>
       ) : null}
+      {loc.card ? (
+        <p className="charging-price">
+          {t(loc.card === "reader" ? "chargingCard" : "chargingCardMaybe")}
+        </p>
+      ) : null}
+      {loc.customers && !access ? <p className="charging-price">{t("accessCustomers")}</p> : null}
+      {hours ? <OperatorHours value={hours} place={place} /> : null}
       <p className="muted small">
         <LicensedText
           text={[

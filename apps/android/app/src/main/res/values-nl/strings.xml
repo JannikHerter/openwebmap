@@ -784,6 +784,10 @@
     <string name="chargingReported">gemeld %1$s</string>
     <string name="chargingSource">Bron</string>
     <string name="chargingAdHoc">Zonder abonnement</string>
+    <string name="chargingCard">Betalen met bankpas bij de laadpaal</string>
+    <string name="chargingCardMaybe">Betalen met kaart kan, misschien alleen online</string>
+    <string name="operatorHours">Tijden volgens de exploitant</string>
+    <string name="maxHeight">Max. hoogte %1$s</string>
     <string name="chargingPerSession">%1$s per laadsessie</string>
     <string name="chargingChecked">opgehaald %1$s</string>
     <string name="venueBusyness">Drukte</string>
@@ -1088,6 +1092,7 @@
     <string name="features">Kenmerken</string>
     <string name="accessPrivate">Alleen toegang met toestemming.</string>
     <string name="accessNoPublic">Geen toegang voor publiek.</string>
+    <string name="accessCustomers">Alleen voor klanten of bezoekers.</string>
     <string name="accessibility">Toegankelijkheid</string>
     <string name="wheelchairYes">Rolstoeltoegankelijk</string>
     <string name="wheelchairLimited">Beperkt rolstoeltoegankelijk</string>

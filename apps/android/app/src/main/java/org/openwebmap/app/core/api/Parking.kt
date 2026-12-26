@@ -5,8 +5,10 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.zoneAt
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.floor
 
 /*
  * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
@@ -33,6 +35,8 @@ data class ParkingSite(
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
+    /** The highest vehicle that fits, in metres, as the operator says. */
+    val maxHeightM: Double? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -46,6 +50,39 @@ val PARKING_SOURCES = mapOf(
     "rdw" to "RDW (CC0)",
     "gent" to "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
 )
+
+private val METRES = Regex("""(\d+(?:[.,]\d+)?)\s*m?""")
+private val FEET = Regex("""(\d+)'(?:\s*(\d+)")?""")
+
+/**
+ * OSM's `maxheight` in metres: "2.1", "2,10 m" or "6'6"" (then rounded down). Null for words
+ * ("default", "below_default") and what no car park has (web: parking.ts `osmHeight`).
+ */
+fun osmHeight(value: String?): Double? {
+    val text = value?.trim() ?: return null
+    val height = METRES.matchEntire(text)?.let { it.groupValues[1].replace(',', '.').toDouble() }
+        ?: FEET.matchEntire(text)?.let { it.groupValues[1].toDouble() * 0.3048 + (it.groupValues[2].toDoubleOrNull() ?: 0.0) * 0.0254 }
+        ?: return null
+    return if (height in 1.5..6.0) floor(height * 100 + 1e-6) / 100 else null
+}
+
+/** How high a vehicle may be, and who says so. */
+data class MaxHeight(val metres: Double, val by: String)
+
+/**
+ * The lower of the operator's number and OpenStreetMap's (web: parking.ts `maxHeight`). The
+ * operator's only when the names agree: the nearest site may be the garage next door, and its
+ * height can be too high for this one.
+ */
+fun maxHeight(name: String?, tag: String?, site: ParkingSite?): MaxHeight? {
+    val osm = osmHeight(tag)
+    val own = site?.maxHeightM
+    if (own != null && (osm == null || own <= osm) && sharesName(name, site.name)) {
+        // the licence is in the source line below
+        return MaxHeight(own, site.publisher ?: (PARKING_SOURCES[site.source] ?: site.source).substringBefore(" ("))
+    }
+    return osm?.let { MaxHeight(it, "OpenStreetMap") }
+}
 
 /** Answers of the last minute are reused (counts change every few minutes). */
 private const val REUSE_MS = 60_000L
@@ -127,6 +164,27 @@ fun sameCarPark(a: String?, b: String?): Boolean {
         .lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     val x = bare(a)
     return x.length >= 3 && x == bare(b)
+}
+
+/** What car parks are called everywhere: no sign that two names mean the same one. */
+private val COMMON_WORDS =
+    Regex("(parkeer|park|tief|stads)?garage|parkhaus|parkplatz|parking|terrein|station|bahnhof|centrum|zentrum|city")
+private val IN_BRACKETS = Regex("\\(.*?\\)")
+private val MARKS = Regex("\\p{M}")
+private val NO_LETTERS = Regex("[^\\p{L}]+")
+
+/** "Rokingarage" and "Parkeergarage Rokin": the same P-number, or a word that few car parks have (web: `sharesName`). */
+fun sharesName(a: String?, b: String?): Boolean {
+    if (sameCarPark(a, b)) return true
+    if (pNumber(a) != null && pNumber(b) != null) return false
+    fun words(s: String?): List<String> {
+        // "(Amsterdam)"
+        val bare = (s ?: "").replace(IN_BRACKETS, " ").lowercase().replace("ß", "ss")
+        return Normalizer.normalize(bare, Normalizer.Form.NFD).replace(MARKS, "")
+            .replace(COMMON_WORDS, " ").split(NO_LETTERS).filter { it.length > 3 }
+    }
+    val known = words(b)
+    return words(a).any { it in known }
 }
 
 /** An OSM car park (or any place) to give a feed site to. */

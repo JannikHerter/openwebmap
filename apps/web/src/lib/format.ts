@@ -8,6 +8,13 @@ export function formatDecimal(n: number): string {
   return numberFmt.format(n);
 }
 
+const metresFmt = new Intl.NumberFormat(locale, { minimumFractionDigits: 2 });
+
+/** 2.1 → "2.10 m" / "2,10 m", as on the sign: a car park's height. */
+export function formatMetres(m: number): string {
+  return `${metresFmt.format(m)} m`;
+}
+
 const percentFmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
 
 /** 20 → "20%" / "20 %" depending on the language. */

@@ -131,4 +131,13 @@ class ChargingTest {
         assertEquals("EnBW (CC BY 4.0)", loc.publisher)
         assertEquals(0.79, loc.connectors.single().price?.kWh ?: 0.0, 1e-9)
     }
+
+    @Test
+    fun readsPaymentAccessAndHoursAndDoesWithoutThem() {
+        val json = """{"locations":[{"id":"ndw:1","lngLat":[5.03,51.66],"source":"ndw","connectors":[],
+            "card":"yes","customers":true,"hours":"Mo-Sa 07:00-21:00"},{"id":"ndw:2","lngLat":[5.03,51.66],"source":"ndw","connectors":[]}],"fetched":{}}"""
+        val (lidl, silent) = lenientJson.decodeFromString<ChargingResponse>(json).locations
+        assertEquals(Triple("yes", true, "Mo-Sa 07:00-21:00"), Triple(lidl.card, lidl.customers, lidl.hours))
+        assertEquals(Triple(null, false, null), Triple(silent.card, silent.customers, silent.hours))
+    }
 }

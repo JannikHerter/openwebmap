@@ -799,6 +799,10 @@
     <string name="chargingReported">reported %1$s</string>
     <string name="chargingSource">Source</string>
     <string name="chargingAdHoc">Without a contract</string>
+    <string name="chargingCard">Bank cards accepted at the charger</string>
+    <string name="chargingCardMaybe">Card payment possible, maybe only online</string>
+    <string name="operatorHours">Hours given by the operator</string>
+    <string name="maxHeight">Max. height %1$s</string>
     <string name="chargingPerSession">%1$s per session</string>
     <string name="chargingChecked">checked %1$s</string>
     <string name="venueBusyness">How busy it is</string>
@@ -1104,6 +1108,7 @@
     <string name="features">Features</string>
     <string name="accessPrivate">Private access. Permission required.</string>
     <string name="accessNoPublic">No public access.</string>
+    <string name="accessCustomers">For customers or visitors only.</string>
     <string name="accessibility">Accessibility</string>
     <string name="wheelchairYes">Wheelchair accessible</string>
     <string name="wheelchairLimited">Limited wheelchair access</string>

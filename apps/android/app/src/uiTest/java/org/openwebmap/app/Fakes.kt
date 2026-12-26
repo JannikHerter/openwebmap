@@ -92,6 +92,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var fuelPrices: String? = null
 
+    /** What `/v1/charging` answers; null: no answer. */
+    @Volatile
+    var chargers: String? = null
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -279,7 +283,8 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/air/stations" -> fixture("air-stations.json")
             // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)
             path == "/api/places/v1/parking" ->
-                """{"sites":[{"id":"rdw:1","name":"Total","lngLat":[6.96215,50.93139],"capacity":300,"free":12,"source":"rdw","updated":"2026-12-01T10:00:00Z"}]}"""
+                """{"sites":[{"id":"rdw:1","name":"Total","lngLat":[6.96215,50.93139],"capacity":300,"free":12,"source":"rdw","maxHeightM":2.1,"updated":"2026-12-01T10:00:00Z"}]}"""
+            path == "/api/places/v1/charging" && chargers != null -> chargers!!
             // how full it usually is: 40 % at every hour
             path == "/api/places/v1/parking/typical" ->
                 """{"id":"rdw:1","week":${List(7) { List(24) { 40 } }},"since":"2026-11-20"}"""

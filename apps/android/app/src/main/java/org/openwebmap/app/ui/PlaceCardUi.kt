@@ -172,6 +172,7 @@ fun PlaceKind(place: Place, language: String, hasReservationLink: Boolean) {
         val message = when (access) {
             VisitorAccess.PRIVATE -> R.string.accessPrivate
             VisitorAccess.NO_PUBLIC_ACCESS -> R.string.accessNoPublic
+            VisitorAccess.CUSTOMERS -> R.string.accessCustomers
         }
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button) { openPage(context, osmUrl(place)) }

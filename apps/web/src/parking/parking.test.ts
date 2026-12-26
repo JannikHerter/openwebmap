@@ -1,12 +1,15 @@
-import type { ParkingTypical } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
+import type { ParkingSite, ParkingTypical } from "@openwebmap/shared";
+import { describe, expect, it, test } from "vitest";
 import {
   assignSites,
   freeLabel,
   hourRange,
+  maxHeight,
   nowVsUsual,
+  osmHeight,
   percentTaken,
   sameCarPark,
+  sharesName,
 } from "./parking.ts";
 
 const site = (id: string, lngLat: [number, number], free?: number) => ({
@@ -104,4 +107,59 @@ describe("usual occupancy", () => {
     expect(hourRange(typical)).toEqual([7, 22]);
     expect(hourRange({ ...typical, week: week.map((d) => d.map(() => null)) })).toBeUndefined();
   });
+});
+
+test("a height in OpenStreetMap counts in metres or feet, words and mistakes don't", () => {
+  for (const [value, m] of [
+    ["2.1", 2.1],
+    ["2", 2],
+    ["2,05 m", 2.05],
+    ["1.9m", 1.9],
+    ["6'6\"", 1.98],
+    ["7'", 2.13],
+    ["default", undefined],
+    ["below_default", undefined],
+    ["none", undefined],
+    ["1.9;2.6", undefined],
+    ["210", undefined],
+    ["0", undefined],
+    ["", undefined],
+    [undefined, undefined],
+  ] as const)
+    expect(osmHeight(value), value).toBe(m);
+});
+
+test("the lower height counts, with its source", () => {
+  const site: ParkingSite = {
+    id: "rdw:1",
+    name: "Garage Forum (Groningen)",
+    lngLat: [5, 52],
+    source: "rdw",
+    maxHeightM: 2,
+  };
+  expect(maxHeight("Forum", "2.1", site)).toEqual({ m: 2, by: "RDW" });
+  expect(maxHeight("Forum", "1.9", site)).toEqual({ m: 1.9, by: "OpenStreetMap" });
+  expect(maxHeight("Forum", "none", { ...site, publisher: "Stadt X" })).toEqual({
+    m: 2,
+    by: "Stadt X",
+  });
+  expect(maxHeight(undefined, "2.1", undefined)).toEqual({ m: 2.1, by: "OpenStreetMap" });
+  // the garage next door
+  expect(maxHeight("Provincie", undefined, site)).toBeUndefined();
+  expect(maxHeight("Provincie", "2.1", site)).toEqual({ m: 2.1, by: "OpenStreetMap" });
+});
+
+test("a height needs a word that few car parks have, or the same P-number", () => {
+  for (const [a, b, same] of [
+    ["Parkeergarage Rokin", "GAR061RKN Rokingarage", true],
+    ["Tiefgarage Schlossstraße", "Schloßstraße", true],
+    ["Bülow Carré", "Bülow Carre", true],
+    ["Hoog Catharijne P6", "Garage P6 Rijnkade (Utrecht)", true],
+    ["Hoog Catharijne P1", "Garage Hoog Catharijne P2 (Utrecht)", false],
+    ["Q-Park Enschede", "Parkeergarage Mooienhof", false],
+    ["K&R Station Breda", "P+R Station (Breda)", false],
+    ["City Parkhaus", "City-Garage", false],
+    [undefined, "Garage Forum", false],
+  ] as const)
+    expect(sharesName(a, b), a).toBe(same);
 });

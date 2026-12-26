@@ -583,6 +583,18 @@ export interface ChargeLocation {
     | "yme";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
+  /**
+   * Bank cards pay: "reader" at the charger, "yes" where the operator doesn't say how (it can be
+   * a website or an app). Missing: not known, never "no".
+   */
+  card?: "reader" | "yes";
+  /** The operator says it is for customers or visitors only. */
+  customers?: true;
+  /**
+   * The operator's opening hours as an OSM `opening_hours` value, only when they are limited.
+   * Missing: not known, or always open according to the operator (which is often wrong).
+   */
+  hours?: string;
 }
 
 export interface ChargingResponse {
@@ -610,6 +622,8 @@ export interface ParkingSite {
   source: "mobidata-bw" | "rdw" | "gent";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
+  /** The highest vehicle that fits, in metres, as the operator says. Missing: not known. */
+  maxHeightM?: number;
 }
 
 export interface ParkingResponse {

@@ -109,10 +109,28 @@ export class ChargingStore {
   /** Last good download per feed is kept here, so a restart (or a slow feed) isn't empty. */
   private readonly cacheDir: string | undefined;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, cacheDir?: string) {
+  /** What another file says about the Dutch sites (ndw-details.ts). */
+  private readonly ndwDetails: { addTo(loc: FeedLocation): void } | undefined;
+
+  constructor(
+    userAgent: string,
+    fetchImpl: typeof fetch = fetch,
+    cacheDir?: string,
+    ndwDetails?: { addTo(loc: FeedLocation): void },
+  ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.cacheDir = cacheDir;
+    this.ndwDetails = ndwDetails;
+  }
+
+  /** Adds a big file's locations, as they are read. */
+  private addTo(locations: PackedLocations, { source }: Feed): OnLocation {
+    const details = source === "ndw" ? this.ndwDetails : undefined;
+    return (loc) => {
+      details?.addTo(loc);
+      locations.add(loc);
+    };
   }
 
   feeds(): FeedState[] {
@@ -145,7 +163,7 @@ export class ChargingStore {
     try {
       const locations = new PackedLocations();
       if ("parser" in feed) {
-        const parser = feed.parser((loc) => locations.add(loc));
+        const parser = feed.parser(this.addTo(locations, feed));
         // a gzipped file is unpacked in one go here: zlib reads pieces only asynchronously. The
         // output buffer is one piece with room to spare (only the part used takes memory):
         // zlib's usual 16 kB pieces add up to the file a second time
@@ -415,7 +433,7 @@ export class ChargingStore {
     // the cache is a convenience: a read-only or full disk must not cost the fresh data
     if ("parser" in feed) {
       // parsed as it arrives and written to the cache next to it; kept only if it parses
-      const parser = feed.parser((loc) => locations.add(loc));
+      const parser = feed.parser(this.addTo(locations, feed));
       const part = file ? CachePart.open(file) : undefined;
       try {
         const body = res.body ?? [];

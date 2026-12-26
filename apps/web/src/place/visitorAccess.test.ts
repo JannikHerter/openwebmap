@@ -33,3 +33,27 @@ test("only explicit restrictions without conditions or pedestrian exceptions", (
     ).toBeUndefined();
   }
 });
+
+test("who may park or charge: the cars' access, customers included", () => {
+  const park = { ...castle, category: "amenity=parking" };
+  const access = (value: string, more = {}) =>
+    visitorAccess({ ...park, tags: { access: value, ...more } });
+  expect(access("private")).toBe("accessPrivate");
+  expect(access("permit")).toBe("accessPrivate");
+  expect(access("no")).toBe("accessNoPublic");
+  expect(access("customers")).toBe("accessCustomers");
+  expect(access("yes")).toBeUndefined();
+  // people may walk through; cars may use a place closed to others
+  expect(access("private", { foot: "yes" })).toBe("accessPrivate");
+  expect(access("no", { motorcar: "yes" })).toBeUndefined();
+  expect(access("customers", { "access:conditional": "yes @ (18:00-06:00)" })).toBeUndefined();
+  expect(
+    visitorAccess({
+      ...castle,
+      category: "amenity=charging_station",
+      tags: { access: "customers" },
+    }),
+  ).toBe("accessCustomers");
+  // a sight for customers is one with an entrance fee or a café
+  expect(visitorAccess({ ...castle, tags: { access: "customers" } })).toBeUndefined();
+});
