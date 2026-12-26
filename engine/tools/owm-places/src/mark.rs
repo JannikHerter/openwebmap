@@ -91,9 +91,16 @@ impl Mark {
             let why = format!("{} is still there: take these changes and remove it first", out.display());
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, why));
         }
-        if let Some(n) = self.kept()?.filter(|n| self.dir.join(format!("{CHANGES}{n}")).exists()) {
-            self.hand_out(n, out)?;
-            return Ok(true);
+        // (one of our own names would be written and removed again)
+        let folder = out.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        if fs::canonicalize(folder)?.starts_with(fs::canonicalize(&self.dir)?) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the changes can't go into the mark itself"));
+        }
+        if let Some(n) = self.kept()? {
+            if self.dir.join(format!("{CHANGES}{n}")).try_exists()? {
+                self.hand_out(n, out)?;
+                return Ok(true);
+            }
         }
         let last = self.last()?;
         // the store can go on meanwhile: what is compared is what the next mark has

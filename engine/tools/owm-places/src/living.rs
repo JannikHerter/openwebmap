@@ -1808,7 +1808,8 @@ mod tests {
     #[test]
     fn a_mark_remembers_the_store_until_the_next_one_is_there() {
         let settings = Settings { home: "lu" };
-        let [at, other, dir] = ["marked", "not-a-mark", "mark-of"].map(|n| folder(n.into()));
+        let [at, other, dir, results] = ["marked", "not-a-mark", "mark-of", "handed-out"].map(|n| folder(n.into()));
+        std::fs::create_dir(&results).unwrap();
         let state = country("Land");
         let mut store = built(&state, &at, &settings);
         // what is no mark stays as it is: a folder of somebody else, the store itself
@@ -1849,8 +1850,9 @@ mod tests {
         // the program's `since`: a file that nobody has taken yet stays, and so does the mark
         drop(store);
         let set = |one| change(&mut Store::open(&at).unwrap(), vec![vec![Change::Set(one)]], &settings);
-        let (out, read) = (dir.join("out"), |file: &std::path::Path| std::fs::read_to_string(file).unwrap());
+        let (out, read) = (results.join("out"), |file: &std::path::Path| std::fs::read_to_string(file).unwrap());
         set(named("Paese"));
+        assert!(mark.since(&at, &dir.join(format!("changes-{}", 1 + last_number(&dir)))).is_err());
         mark.since(&at, &out).unwrap();
         let taken = read(&out);
         assert!(taken.contains("Paese"));
@@ -1859,13 +1861,13 @@ mod tests {
             assert_eq!(mark.since(&at, &out).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(read(&out), taken);
         }
-        std::fs::rename(&out, dir.join("taken")).unwrap();
+        std::fs::rename(&out, results.join("taken")).unwrap();
         mark.since(&at, &out).unwrap();
         assert!(read(&out).contains("Maa"));
-        std::fs::rename(&out, dir.join("taken")).unwrap();
+        std::fs::rename(&out, results.join("taken")).unwrap();
         mark.since(&at, &out).unwrap();
         assert_eq!(read(&out), "");
-        std::fs::rename(&out, dir.join("taken")).unwrap();
+        std::fs::rename(&out, results.join("taken")).unwrap();
 
         // stopped before the mark went on: nobody has seen the changes, and they are made again
         set(named("Stato"));
@@ -1875,7 +1877,7 @@ mod tests {
         assert!(read(&out).contains("Stato"));
         // stopped after it, before or after the reader's file was there, and then the name goes back to what it was
         for seen in [false, true] {
-            std::fs::rename(&out, dir.join("taken")).unwrap();
+            std::fs::rename(&out, results.join("taken")).unwrap();
             let (was, new) = if seen { ("Maa", "Riik") } else { ("Stato", "Maa") };
             set(named(new));
             mark.since(&at, &out).unwrap();
@@ -1885,10 +1887,10 @@ mod tests {
             set(named(was));
             assert!(mark.since(&at, &out).unwrap(), "those of the run before");
             assert_eq!(read(&out), decided);
-            std::fs::rename(&out, dir.join("taken")).unwrap();
+            std::fs::rename(&out, results.join("taken")).unwrap();
             assert!(!mark.since(&at, &out).unwrap());
             assert!(read(&out).contains(was), "the reader hears that it went back");
-            std::fs::rename(&out, dir.join("taken")).unwrap();
+            std::fs::rename(&out, results.join("taken")).unwrap();
             set(named("Maa"));
             mark.since(&at, &out).unwrap();
         }
@@ -1904,7 +1906,7 @@ mod tests {
                 .enumerate()
         {
             set(one);
-            let out = dir.join(format!("out-{n}"));
+            let out = results.join(format!("out-{n}"));
             mark.since(&at, &out).unwrap();
             let line: Value = serde_json::from_str(&read(&out)).unwrap();
             let found: Vec<_> = line["records"].as_array().unwrap().iter().map(|r| &r["name"]["name"]).collect();
@@ -1917,7 +1919,7 @@ mod tests {
         store.kv.commit().unwrap();
         assert!(mark.now(&mut store).is_err() && since(&mark.last().unwrap(), &store).is_err());
         assert!(mark.last().unwrap().kv.records == Some(VERSION));
-        let _ = [at, other, dir].map(std::fs::remove_dir_all);
+        let _ = [at, other, dir, results].map(std::fs::remove_dir_all);
     }
 
     #[test]
