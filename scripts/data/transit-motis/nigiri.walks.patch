@@ -292,7 +292,7 @@ index 2dbf0bb..53831ab 100644
    build_lb_graph<direction::kForward>(tt, kDefaultProfile);
    build_lb_graph<direction::kBackward>(tt, kDefaultProfile);
 +  add_walks(tt);
-+  tt.locations_.preprocessing_footpaths_in_.clear();  // (given_time)
++  apply_given_times(tt);
    build_location_tree(tt);
    assign_stops_to_flex_areas(tt);
    assign_importance(tt);

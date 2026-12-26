@@ -15,15 +15,17 @@ with open(out, "w") as o, open(qout, "w") as q:
         try: rd = files(p); f = rd("transfers.txt")
         except Exception as e: print(fid, path, e); continue
         if not f: continue
-        g, seen, n = {}, set(), C.Counter()
+        g, own, seen, n = {}, {}, set(), C.Counter()
         for r in csv.DictReader(f):
             k = (r.get("transfer_type") or "0").strip()
             if k in ("3", "4", "5"): continue
             a, b = r.get("from_stop_id"), r.get("to_stop_id")
-            if a == b or (a, b) in seen: continue
+            if a != b and (a, b) in seen: continue
             if any(r.get(c) for c in ("from_trip_id", "to_trip_id", "from_route_id", "to_route_id")): n["named"] += 1; continue
             seen.add((a, b)); x = (r.get("min_transfer_time") or "").strip()
-            if x and float(x) > 0: g[a, b] = int(float(x))
+            if x and float(x) > 0: (own if a == b else g)[a, b] = min(int(float(x)), own.get((a, b), 1 << 30))
+        for (a, b), x in own.items(): o.write(f"{s}\t{fid}\t{a}\t{b}\t{x}\n")   # a change at one stop
+        if own: print(fid, len(own), "times for a change at one stop")
         if not g: continue
         for (a, b), x in g.items(): o.write(f"{s}\t{fid}\t{a}\t{b}\t{x}\n")
         rows += len(g); st = {r["stop_id"]: (float(r["stop_lat"]), float(r["stop_lon"])) for r in csv.DictReader(rd("stops.txt")) if r.get("stop_lat") and r.get("stop_lon")}

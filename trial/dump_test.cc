@@ -11,6 +11,7 @@
 using namespace nigiri;
 namespace {
 int len(timetable const& tt, unsigned p, location_idx_t a, location_idx_t b) {
+  if (a == b) return static_cast<int>(tt.locations_.transfer_time_[a].count());   // the change at one place
   if (tt.locations_.footpaths_out_[p].size() <= to_idx(a)) return -1;
   for (auto const fp : tt.locations_.footpaths_out_[p][a]) if (fp.target() == b) return static_cast<int>(fp.duration().count());
   return -1;
