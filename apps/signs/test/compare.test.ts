@@ -58,6 +58,15 @@ describe("speedSign", () => {
 });
 
 describe("judge", () => {
+  it("keeps the road from the sign on, for the arrow on the map", () => {
+    const ahead = [49.6032, 49.6033, 49.6034, 49.6035, 49.6036].map((lat) => [
+      road({ at: [6.1448, lat] }),
+    ]);
+    const { finding } = judge(sign(), limit, ahead, []);
+    // the stretch it was matched on, not all of the road ahead
+    expect(finding?.line.map(([, lat]) => lat)).toEqual([49.6032, 49.6033, 49.6034, 49.6035]);
+  });
+
   it("reports a road whose limit differs", () => {
     const verdict = judge(sign(), limit, along(), [[road()]]);
     expect(verdict).toMatchObject({

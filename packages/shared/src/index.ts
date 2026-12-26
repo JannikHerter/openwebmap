@@ -526,6 +526,8 @@ export interface StreetViewpointsResponse {
 
 /** A road whose limit on the map differs from the sign beside it. */
 export interface SignCheck {
+  /** The sign's: a register's own, or made of place and direction (`photoSignId`). */
+  id: string;
   /** OSM way. */
   way: number;
   name?: string;
@@ -537,31 +539,51 @@ export interface SignCheck {
   lngLat: [number, number];
   /** Where the traffic it speaks to drives, in degrees clockwise from north. */
   heading: number;
+  /** The road the question is about, from the sign on: a polyline of precision 5. */
+  road: string;
   /** The day it was last seen or, from a register, put up. */
   last: string;
+  /** The day somebody last edited the road in OSM, if that was after `last`. */
+  edited?: string;
   /** How many photos show it; from a register: undefined. */
   photos?: number;
-  /** The nearest photo, and the sign in it in pixels of the full photo (left, top, right, bottom). */
+  /** The photo to look at, and the sign in it in pixels of the full photo (left, top, right, bottom). */
   photo?: StreetPictureRef & {
     box: [number, number, number, number];
     size: [number, number];
+    taken: string;
   };
-  /** A person looked at it: the sign is right. */
+  /** Two people looked at it and nobody disagreed: the sign is right. */
   confirmed?: true;
 }
 
 export interface SignChecks {
   /** The day the list was made. */
   made: string;
+  /** What the list may be used under, and who has to be named with it. */
+  license: string;
+  sources: string[];
+  photographers: string[];
   signs: SignCheck[];
 }
 
 /** What a person said about a sign. "right": its limit holds there, for every car at all times. */
 export type SignAnswer = "right" | "wrong" | "unclear";
 
-/** Answers are kept by road and limit, so they outlive a new list. */
-export function signId({ way, sign }: Pick<SignCheck, "way" | "sign">): string {
-  return `${way} ${sign}`;
+/** An answer, with what it was about: a later list may have another sign on that road (`sameSign`). */
+export interface SignAnswered
+  extends Pick<SignCheck, "id" | "way" | "name" | "sign" | "lngLat" | "heading"> {
+  answer: SignAnswer;
+  /** What the person went by: the sign in its photo, or because they know the place. */
+  by: "photo" | "place";
+  on: string;
+}
+
+/** One person's answers, as the web app keeps and saves them. */
+export interface SignAnswers {
+  /** A random id: two files of one person are not two opinions. */
+  person: string;
+  answers: SignAnswered[];
 }
 
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------

@@ -62,6 +62,7 @@ export function feature(f: Finding, edited?: string) {
       map: f.mapKph ?? null,
       sign: f.signKph,
       zone: f.zone,
+      road: f.line,
       code: sign.code,
       facing: sign.facing,
       photos: sign.photos,

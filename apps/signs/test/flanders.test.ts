@@ -96,7 +96,14 @@ describe("registerSigns", () => {
       [side()],
     );
     const list = newestPerRoad(
-      signs.map((sign) => ({ wayId: 1, names: [], zone: false, signKph: sign.limit.kph, sign })),
+      signs.map((sign) => ({
+        wayId: 1,
+        names: [],
+        zone: false,
+        line: [],
+        signKph: sign.limit.kph,
+        sign,
+      })),
     );
     expect(list.map((f) => f.signKph)).toEqual([30]);
   });

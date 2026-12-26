@@ -1,6 +1,12 @@
 // @vitest-environment page
-import type { SignCheck, SignChecks, StreetPicture } from "@openwebmap/shared";
-import { expect, test } from "vitest";
+import type {
+  SignAnswer,
+  SignAnswers,
+  SignCheck,
+  SignChecks,
+  StreetPicture,
+} from "@openwebmap/shared";
+import { expect, test, vi } from "vitest";
 import {
   type App,
   act,
@@ -30,28 +36,40 @@ const picture: StreetPicture = {
   sourceUrl: "https://example.org/pic",
 };
 const near: SignCheck = {
+  id: "30@50.70000,6.10000/20",
   way: 1,
   name: "Hauptstraße",
   map: 50,
   sign: 30,
   lngLat: [6.1, 50.7],
   heading: 20,
+  road: "_jmtH_lfd@SS",
   last: "2026-08-26",
   photos: 12,
-  photo: { ...PHOTO, box: [1000, 500, 1040, 540], size: [4000, 3000] },
+  photo: { ...PHOTO, box: [1000, 500, 1040, 540], size: [4000, 3000], taken: "2026-07-05" },
 };
 const next: SignCheck = {
+  id: "register-2",
   way: 2,
   name: "Kerkstraat",
   map: null,
   sign: 70,
   lngLat: [6.2, 50.7],
   heading: 180,
+  road: "_jmtH_lfd@SS",
   last: "2026-03-01",
+  edited: "2026-04-02",
 };
-const checked: SignCheck = { ...next, way: 3, name: "Schulweg", confirmed: true };
+const checked: SignCheck = { ...next, id: "register-3", way: 3, name: "Schulweg", confirmed: true };
+const list = (signs: SignCheck[]): SignChecks => ({
+  made: "2026-12-24",
+  license: "ODbL 1.0",
+  sources: ["Test source (CC BY 4.0)"],
+  photographers: [],
+  signs,
+});
 const routes = (signs = [near, next, checked]): Routes => ({
-  [LIST]: { made: "2026-12-24", signs } satisfies SignChecks,
+  [LIST]: list(signs),
   [`/api/places/v1/street/${PHOTO.collection}/${PHOTO.id}`]: { picture },
 });
 const HERE = "/#map=14/50.7/6.1";
@@ -65,10 +83,28 @@ const drawn = ({ map }: App) =>
   map
     .data("owm-signs")
     .map(
-      (f: { properties: { id: string; right: boolean } }) =>
-        `${f.properties.id}${f.properties.right ? " checked" : ""}`,
+      (f: { properties: { limit: string; state: string } }) =>
+        `${f.properties.limit} ${f.properties.state}`,
     );
-const answers = () => JSON.parse(localStorage.getItem("owm:sign-answers") ?? "{}");
+/** What a person said before, as the app keeps it. */
+const said = ({ id, way, name, sign, lngLat, heading }: SignCheck, answer: SignAnswer) => ({
+  person: "me",
+  answers: [
+    { ...{ id, way, name, sign, lngLat, heading, answer }, by: "photo" as const, on: "2026-12-26" },
+  ],
+});
+const stored = (): SignAnswers | undefined =>
+  JSON.parse(localStorage.getItem("owm:sign-opinions") ?? "null") ?? undefined;
+const answers = () => stored()?.answers.map((a) => `${a.name}: ${a.answer} (${a.by})`);
+/** The photo of the open question arrives. */
+const seePhoto = async () => {
+  const photo = await screen.findByRole("img", { name: "The sign in the street photo" });
+  await act(async () => {
+    for (const img of photo.querySelectorAll("img")) img.dispatchEvent(new Event("load"));
+  });
+  return photo;
+};
+const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
 const card = () => screen.getByRole("region", { name: "Speed limits to check" });
 
 test("the layer is offered only where the server has the list", async () => {
@@ -82,7 +118,7 @@ test("the layer is offered only where the server has the list", async () => {
   const app = await openApp(HERE, { routes: routes() });
   await click(button("Map layers"));
   await click(await screen.findByRole("button", { name: "Speed limits to check" }));
-  await waitFor(() => expect(drawn(app)).toEqual(["1 30", "2 70", "3 70 checked"]));
+  await waitFor(() => expect(drawn(app)).toEqual(["30 open", "70 open", "70 confirmed"]));
 });
 
 test("one question after the other, from the nearest; the answers stay here", async () => {
@@ -92,27 +128,88 @@ test("one question after the other, from the nearest; the answers stay here", as
   expect(card().textContent).toContain("Hauptstraße");
   expect(card().textContent).toContain("In 12 photos, last on Aug 26, 2026");
   expect(card().textContent).toContain("for traffic heading north");
-  await waitFor(() => expect(card().textContent).toContain("© Test Author · CC BY-SA 4.0"));
-  expect(screen.getByRole("img", { name: "The sign in the street photo" }).innerHTML).toContain(
-    "/photo.jpg",
-  );
+  // the photo's own date, not that of the newest one
+  expect((await seePhoto()).innerHTML).toContain("/photo.jpg");
+  expect(card().textContent).toContain("© Test Author · CC BY-SA 4.0");
+  expect(card().textContent).toContain("Jul 5, 2026");
+  // the road it is about, as an arrow
+  expect(app.map.data("owm-sign-road")).toHaveLength(1);
   const before = app.requests.length;
   await click(button("Yes"));
-  expect(answers()).toEqual({ "1 30": "right" });
-  await waitFor(() => expect(drawn(app)).toContain("1 30 checked"));
+  expect(answers()).toEqual(["Hauptstraße: right (photo)"]);
+  // one person's yes: no more a question for them, but not "confirmed"
+  await waitFor(() => expect(drawn(app)).toEqual(["30 said", "70 open", "70 confirmed"]));
   // a register's sign has no photo of its own
   expect(card().textContent).toContain("Kerkstraat");
   expect(card().textContent).toContain("none entered");
   expect(card().textContent).toContain("official sign register");
+  expect(card().textContent).toContain("Edited in OpenStreetMap on Apr 2, 2026");
+  await click(screen.getByRole("checkbox", { name: /I know this place/ }));
   await click(button("No"));
   expect(card().textContent).toContain("No speed limits left to check.");
-  expect(drawn(app)).toEqual(["1 30 checked", "3 70 checked"]);
+  expect(drawn(app)).toEqual(["30 said", "70 confirmed"]);
+  expect(app.map.data("owm-sign-road")).toEqual([]);
   // nothing was sent anywhere
   expect(app.requests.slice(before).filter((r) => r.method !== "GET")).toEqual([]);
 
   await click(button("Undo"));
   expect(card().textContent).toContain("Kerkstraat");
-  expect(answers()).toEqual({ "1 30": "right" });
+  expect(answers()).toEqual(["Hauptstraße: right (photo)"]);
+});
+
+test("Yes and No wait for the photo, or for somebody who knows the place", async () => {
+  await open([near, next]);
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await screen.findByRole("img", { name: "The sign in the street photo" });
+  expect([disabled("Yes"), disabled("No"), disabled("Can’t tell")]).toEqual([true, true, false]);
+  await seePhoto();
+  expect([disabled("Yes"), disabled("No")]).toEqual([false, false]);
+  expect(screen.queryByRole("checkbox", { name: /I know this place/ })).toBeNull();
+  await click(button("Yes"));
+  // no photo here: only what the person knows. The next question asks again
+  expect(card().textContent).toContain("Kerkstraat");
+  expect(disabled("Yes")).toBe(true);
+  await click(screen.getByRole("checkbox", { name: /I know this place/ }));
+  await click(button("Yes"));
+  expect(answers()).toEqual(["Hauptstraße: right (photo)", "Kerkstraat: right (place)"]);
+});
+
+test("answers stay with their sign when a later list has another one on the road", async () => {
+  const across: SignCheck = { ...near, id: "30@50.70000,6.10010/200", heading: 200 };
+  const again: SignCheck = { ...near, id: "30@50.70003,6.10000/22", lngLat: [6.1, 50.70003] };
+  const app = await open([across, again], { "sign-opinions": said(near, "right") });
+  await waitFor(() => expect(drawn(app)).toEqual(["30 open", "30 said"]));
+});
+
+test("answers the browser has no room for aren't lost: a warning, and all of them in the file", async () => {
+  await open([near, next, { ...next, id: "register-4", way: 4 }], {
+    "sign-opinions": said(near, "right"),
+  });
+  const files = catchDownloads();
+  const setItem = localStorage.setItem.bind(localStorage);
+  const full = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+    if (key === "owm:sign-opinions") throw new DOMException("full", "QuotaExceededError");
+    setItem(key, value);
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  for (const n of [2, 3]) {
+    await click(screen.getByRole("checkbox", { name: /I know this place/ }));
+    await click(button("Yes"));
+    expect(screen.getByRole("alert").textContent).toContain("no room for your answers");
+    expect(button(`Save answers (${n})`)).not.toBeNull();
+  }
+  // putting the layer away and back doesn't lose them either
+  await click(button("Map layers"));
+  const layer = () =>
+    within(screen.getByRole("dialog", { name: "Map layers" })).getByRole("button", {
+      name: "Speed limits to check",
+    });
+  await click(layer());
+  await click(layer());
+  await click(await screen.findByRole("button", { name: "Save answers (3)" }));
+  expect(JSON.parse((await files[0]?.blob.text()) ?? "").answers).toHaveLength(3);
+  expect(answers()).toHaveLength(1);
+  full.mockRestore();
 });
 
 test("a dot on a measured road opens the sign, not the road's popup", async () => {
@@ -165,18 +262,18 @@ test("the start card goes away, the dots stay", async () => {
 });
 
 test("a tap opens a sign; skipping and undoing keep an answer given before", async () => {
-  const app = await open(undefined, { "sign-answers": { "1 30": "right" } });
-  await waitFor(() => expect(drawn(app)).toContain("1 30 checked"));
+  const app = await open(undefined, { "sign-opinions": said(near, "right") });
+  await waitFor(() => expect(drawn(app)).toContain("30 said"));
   const [feature] = app.map.data("owm-signs");
   await act(async () => {
     app.map.features = [{ ...feature, layer: { id: "owm-signs-hit" } }];
     app.map.pointer("click", near.lngLat);
   });
-  await waitFor(() => expect(card().textContent).toContain("Already checked"));
+  await waitFor(() => expect(card().textContent).toContain("You said yes."));
   await click(button("Skip"));
   await click(button("Undo"));
   expect(card().textContent).toContain("Hauptstraße");
-  expect(answers()).toEqual({ "1 30": "right" });
+  expect(answers()).toEqual(["Hauptstraße: right (photo)"]);
 });
 
 test("a photo that doesn't load says so, and is asked for again", async () => {
@@ -197,19 +294,18 @@ test("a photo that doesn't load says so, and is asked for again", async () => {
 });
 
 test("the answers can be saved as a file", async () => {
-  await open(undefined, { "sign-answers": { "1 30": "right" } });
+  await open(undefined, { "sign-opinions": said(near, "right") });
   const files = catchDownloads();
   await click(await screen.findByRole("button", { name: "Save answers (1)" }));
   expect(files.map((f) => f.name)).toEqual(["sign-answers.json"]);
-  expect(JSON.parse((await files[0]?.blob.text()) ?? "")).toEqual({ "1 30": "right" });
+  expect(JSON.parse((await files[0]?.blob.text()) ?? "")).toEqual(said(near, "right"));
 });
 
 test("a list that can't be loaded says so, and is asked for again", async () => {
   let up = false;
   await openApp(HERE, {
     routes: {
-      [LIST]: () =>
-        up ? { made: "2026-12-24", signs: [near] } : new Response("", { status: 503 }),
+      [LIST]: () => (up ? list([near]) : new Response("", { status: 503 })),
     },
     stored: { "map-layers": { speedSigns: true } },
   });
@@ -217,4 +313,8 @@ test("a list that can't be loaded says so, and is asked for again", async () => 
   up = true;
   await click(button("Try again"));
   await screen.findByRole("button", { name: "Start" });
+  // the list's licence, and whom it is from
+  expect(card().textContent).toContain("Test source (CC BY 4.0)");
+  expect(within(card()).getByRole("link", { name: "The list" }).getAttribute("href")).toBe(LIST);
+  expect(within(card()).getByRole("link", { name: /ODbL/ })).not.toBeNull();
 });

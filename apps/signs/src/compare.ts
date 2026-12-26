@@ -22,6 +22,8 @@ export interface Finding<S extends StandingSign = PlacedSign> {
   mapKph?: number | "unlimited";
   signKph: number;
   zone: boolean;
+  /** The road from beside the sign on. */
+  line: Position[];
   sign: S;
 }
 
@@ -149,11 +151,13 @@ export function judge<S extends StandingSign>(
     return { outcome: "seen from another road" };
   }
   let road = roads[0] as Road;
+  const line = [road.at];
   for (const next of publicRoads.slice(1, NAMED)) {
     if (!next.length) continue;
     const on = next.find((r) => goesOn(road, r));
     if (!on) return { outcome: "unclear at a junction" };
     road = on;
+    line.push(on.at);
   }
   // a sign right before a junction, where its road ends, speaks for whatever comes after
   if (!publicRoads.slice(NAMED - 1).some((r) => r.some((on) => goesOn(road, on)))) {
@@ -167,6 +171,7 @@ export function judge<S extends StandingSign>(
       ...(road.limitKph ? { mapKph: road.limitKph } : {}),
       signKph: limit.kph,
       zone: limit.zone,
+      line,
       sign,
     },
   };

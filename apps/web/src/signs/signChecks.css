@@ -104,6 +104,18 @@
   margin-top: 8px;
 }
 
+.sign-knows {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-block: 8px;
+}
+
+.sign-photo time {
+  display: block;
+  font-size: 1.15em;
+}
+
 .sign-credit {
   font-size: 0.85em;
 }

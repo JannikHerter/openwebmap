@@ -13,6 +13,7 @@ describe("licenseParts", () => {
   });
 
   it("knows the fuel prices' licences", () => {
+    expect(licenseUrl("etalab-2.0")).toBe(licenseUrl("Licence Ouverte 2.0"));
     expect(licenseUrl("Licence Ouverte 2.0")).toBe(
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
     );

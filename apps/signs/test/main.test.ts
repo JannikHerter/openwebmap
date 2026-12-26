@@ -9,6 +9,7 @@ const finding = (over: Partial<Finding> = {}, photos = 3): Finding => ({
   signKph: 30,
   mapKph: 50,
   zone: false,
+  line: [[6.144_86, 49.603_25]],
   sign: {
     code: "FR:B14[30]",
     lngLat: [6.144_861_7, 49.603_254_9],

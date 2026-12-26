@@ -1,16 +1,16 @@
-import {
-  type SignAnswer,
-  type SignCheck,
-  type StreetPicture,
-  type StreetPictureResponse,
-  signId,
+import type {
+  SignAnswer,
+  SignAnswered,
+  SignCheck,
+  SignChecks as SignList,
+  StreetPicture,
+  StreetPictureResponse,
 } from "@openwebmap/shared";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { download } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { useAppState } from "../state.tsx";
@@ -19,14 +19,17 @@ import { compassPoint } from "../street/walk.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
+import { SIGNS_URL } from "./available.ts";
 import {
-  ANSWERS_KEY,
-  type Answers,
   loadSignChecks,
   nearestOpen,
+  roadArrow,
+  type SignState,
+  saidAbout,
   signCrop,
   signFeatures,
   signState,
+  useAnswers,
 } from "./signs.ts";
 import "./signChecks.css";
 
@@ -35,6 +38,8 @@ const SOURCE = "owm-signs";
 const LAYERS = ["owm-signs-open", "owm-signs-right", "owm-signs-limit", "owm-signs-hit"] as const;
 /** Dots that open something too and are smaller than the finger's target here: they win. */
 const OTHER_DOTS = ["owm-events-icon", "owm-nearby-dots", "owm-along-dots", "owm-air-stations"];
+/** The road the open question is about. */
+const ROAD = "owm-sign-road";
 const NUMBER_ZOOM = 12;
 const SIGN_ZOOM = 17;
 
@@ -42,8 +47,8 @@ const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW"
 
 /**
  * "Speed limits to check": the roads where a sign and the map disagree, one question each. The
- * answers stay on this device; a person can save them and pass them on. Signs somebody has
- * confirmed are drawn as what they are.
+ * answers stay on this device; a person can save them and pass them on. Signs that two people
+ * have confirmed are drawn as what they are.
  */
 export function SignChecks() {
   const map = useMap();
@@ -53,13 +58,15 @@ export function SignChecks() {
   atHome.current = view === "home";
   const selecting = useRef(false);
   selecting.current = Boolean(measure) || picking !== undefined || view === "addPlace";
-  const [signs, setSigns] = useState<SignCheck[]>();
+  const [list, setList] = useState<SignList>();
+  const signs = list?.signs;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [answers, setAnswers] = useStored<Answers>(ANSWERS_KEY, {});
+  const { mine, lost, answer: keep } = useAnswers();
+  const said = useMemo(() => saidAbout(signs ?? [], mine.answers), [signs, mine]);
   const [current, setCurrent] = useState<SignCheck>();
   /** Answered or skipped since the layer was opened, newest last, with the answer before: for "Undo". */
-  const [done, setDone] = useState<Array<{ sign: SignCheck; before?: SignAnswer }>>([]);
+  const [done, setDone] = useState<Array<{ sign: SignCheck; before?: SignAnswered }>>([]);
   const [photos, setPhotos] = useState(false);
   /** The start card, put away: the dots stay. */
   const [away, setAway] = useState(false);
@@ -68,16 +75,13 @@ export function SignChecks() {
   useEffect(() => {
     const controller = new AbortController();
     setFailed(false);
-    loadSignChecks(controller.signal).then(setSigns, () => {
+    loadSignChecks(controller.signal).then(setList, () => {
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
   }, [attempt]);
 
-  const features = useMemo(
-    () => signFeatures(signs ?? [], answers, current),
-    [signs, answers, current],
-  );
+  const features = useMemo(() => signFeatures(signs ?? [], said, current), [signs, said, current]);
   const latest = useRef(features);
   latest.current = features;
 
@@ -88,17 +92,25 @@ export function SignChecks() {
       map.addSource(SOURCE, {
         type: "geojson",
         data: latest.current,
-        attribution: `${t("signsAttribution")} <a href="https://panoramax.fr" target="_blank" rel="noopener">Panoramax</a>, Vlaamse overheid`,
+        attribution: `${t("signsAttribution")} <a href="https://panoramax.fr" target="_blank" rel="noopener">Panoramax</a>, Vlaamse overheid (<a href="${SIGNS_URL}" target="_blank">ODbL</a>)`,
       });
-      const right = ["get", "right"] as const;
+      const confirmed: ["==", ["get", string], string] = ["==", ["get", "state"], "confirmed"];
+      map.addSource(ROAD, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: ROAD,
+        type: "line",
+        source: ROAD,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#7c3aed", "line-width": 5, "line-opacity": 0.8 },
+      });
       map.addLayer({
         id: LAYERS[0],
         type: "circle",
         source: SOURCE,
-        filter: ["!", [...right]],
+        filter: ["!", confirmed],
         paint: {
           // not a colour of the live traffic
-          "circle-color": "#7c3aed",
+          "circle-color": ["case", ["==", ["get", "state"], "said"], "#6b7280", "#7c3aed"],
           "circle-radius": [
             "interpolate",
             ["linear"],
@@ -116,7 +128,7 @@ export function SignChecks() {
         id: LAYERS[1],
         type: "circle",
         source: SOURCE,
-        filter: [...right],
+        filter: confirmed,
         paint: {
           "circle-color": "#ffffff",
           "circle-radius": ["step", ["zoom"], 2.5, NUMBER_ZOOM, 11],
@@ -129,7 +141,7 @@ export function SignChecks() {
         type: "symbol",
         source: SOURCE,
         minzoom: NUMBER_ZOOM,
-        filter: [...right],
+        filter: confirmed,
         layout: {
           "text-field": ["get", "limit"],
           "text-font": ["Noto Sans Medium"],
@@ -152,8 +164,8 @@ export function SignChecks() {
     map.on("style.load", add);
     return () => {
       map.off("style.load", add);
-      for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
-      if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+      for (const id of [...LAYERS, ROAD]) if (map.getLayer(id)) map.removeLayer(id);
+      for (const id of [SOURCE, ROAD]) if (map.getSource(id)) map.removeSource(id);
     };
   }, [map]);
 
@@ -162,8 +174,20 @@ export function SignChecks() {
   }, [map, features]);
 
   useEffect(() => {
+    if (!map) return;
+    const none = { type: "FeatureCollection" as const, features: [] };
+    const draw = () => updateOverlay(map, ROAD, [ROAD], current ? roadArrow(current) : none);
+    draw();
+    // (a new style: the source is an empty one again)
+    map.on("style.load", draw);
+    return () => {
+      map.off("style.load", draw);
+    };
+  }, [map, current]);
+
+  useEffect(() => {
     if (!map || !signs) return;
-    const byId = new Map(signs.map((s) => [signId(s), s]));
+    const byId = new Map(signs.map((s) => [s.id, s]));
     const onClick = (e: MapLayerMouseEvent) => {
       if (selecting.current) return;
       const others = OTHER_DOTS.filter((id) => map.getLayer(id));
@@ -180,42 +204,44 @@ export function SignChecks() {
     };
   }, [map, signs, setSheet]);
 
-  const goOn = (from: SignCheck, given: Answers) => {
-    const seen = [...done, { sign: from, before: answers[signId(from)] }];
+  /** The nearest question that is left; `value`: what was just said about `from`. */
+  const goOn = (from: SignCheck, value?: SignAnswered) => {
+    const seen = [...done, { sign: from, before: said.get(from.id) }];
     setDone(seen);
     setPhotos(false);
-    setCurrent(
-      nearestOpen(signs ?? [], given, from.lngLat, new Set(seen.map((d) => signId(d.sign)))),
-    );
+    const now = value ? new Map([...said, [from.id, value]]) : said;
+    setCurrent(nearestOpen(signs ?? [], now, from.lngLat, new Set(seen.map((d) => d.sign.id))));
   };
-  const answer = (sign: SignCheck, value: SignAnswer) => {
-    const given = { ...answers, [signId(sign)]: value };
-    setAnswers((prev) => ({ ...prev, [signId(sign)]: value }));
+  const answer = (sign: SignCheck, value: SignAnswer, by: SignAnswered["by"]) => {
+    const { id, way, name, sign: kph, lngLat, heading } = sign;
+    const on = new Date().toISOString().slice(0, 10);
+    const given = { id, way, name, sign: kph, lngLat, heading, answer: value, by, on };
+    keep(sign, given);
     goOn(sign, given);
   };
   const undo = () => {
     const last = done.at(-1);
     if (!last) return;
-    const id = signId(last.sign);
-    setAnswers(({ [id]: _, ...rest }) => (last.before ? { ...rest, [id]: last.before } : rest));
+    keep(last.sign, last.before);
     setDone(done.slice(0, -1));
     setPhotos(false);
     setCurrent(last.sign);
   };
 
   if (measure) return null;
-  const given = Object.keys(answers).length;
+  const given = mine.answers.length;
   const save = given ? (
     <button
       type="button"
       className="link-button"
       onClick={() =>
-        download("sign-answers.json", JSON.stringify(answers, null, 1), "application/json")
+        download("sign-answers.json", JSON.stringify(mine, null, 1), "application/json")
       }
     >
       {t("signsSave", { n: given })}
     </button>
   ) : null;
+  const warning = lost ? <p role="alert">{t("signsNotStored")}</p> : null;
   const undoButton = done.length ? (
     <button type="button" className="link-button" onClick={undo}>
       {t("undo")}
@@ -225,15 +251,16 @@ export function SignChecks() {
   if (current)
     return (
       <SignCard
-        key={signId(current)}
+        key={current.id}
         sign={current}
-        confirmed={signState(current, answers) === "right"}
+        state={signState(current, said.get(current.id)?.answer)}
         photosOpen={photos}
         onPhotos={setPhotos}
-        onAnswer={(value) => answer(current, value)}
+        warning={warning}
+        onAnswer={(value, by) => answer(current, value, by)}
         onClose={() => setCurrent(undefined)}
       >
-        <button type="button" className="link-button" onClick={() => goOn(current, answers)}>
+        <button type="button" className="link-button" onClick={() => goOn(current)}>
           {t("signSkip")}
         </button>
         {undoButton}
@@ -242,7 +269,7 @@ export function SignChecks() {
     );
 
   if (away || view !== "home") return null;
-  const open = signs?.filter((s) => signState(s, answers) === "open").length ?? 0;
+  const open = signs?.filter((s) => signState(s, said.get(s.id)?.answer) === "open").length ?? 0;
   return (
     <section className="sign-card sign-start" aria-label={t("layerSpeedSigns")}>
       <header>
@@ -259,7 +286,7 @@ export function SignChecks() {
       <p role="status">
         {failed
           ? t("signsFailed")
-          : !signs
+          : !list
             ? t("loading")
             : open
               ? tn("signsIntro", open)
@@ -279,7 +306,7 @@ export function SignChecks() {
               const { lng, lat } = map.getCenter();
               // signs skipped before come back
               setDone([]);
-              setCurrent(nearestOpen(signs ?? [], answers, [lng, lat]));
+              setCurrent(nearestOpen(signs ?? [], said, [lng, lat]));
             }}
           >
             {t("signsStart")}
@@ -288,7 +315,20 @@ export function SignChecks() {
         {undoButton}
         {save}
       </div>
-      {signs ? <p className="muted sign-credit">{t("signsPrivate")}</p> : null}
+      {warning}
+      {list ? (
+        <div className="muted sign-credit">
+          <p>{t("signsPrivate")}</p>
+          <p>
+            <LicensedText text={list.sources.join(" · ")} />
+            {" · "}
+            <a href={SIGNS_URL} target="_blank" rel="noopener noreferrer">
+              {t("signsList")}
+            </a>{" "}
+            (<LicensedText text={list.license} />)
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -301,23 +341,30 @@ function limitOnMap(map: SignCheck["map"]) {
 
 function SignCard({
   sign,
-  confirmed,
+  state,
   photosOpen,
+  warning,
   onPhotos,
   onAnswer,
   onClose,
   children,
 }: {
   sign: SignCheck;
-  confirmed: boolean;
+  state: SignState;
   photosOpen: boolean;
+  warning: React.ReactNode;
   onPhotos: (open: boolean) => void;
-  onAnswer: (answer: SignAnswer) => void;
+  onAnswer: (answer: SignAnswer, by: SignAnswered["by"]) => void;
   onClose: () => void;
   children: React.ReactNode;
 }) {
   const map = useMap();
   const card = useRef<HTMLElement>(null);
+  /** Yes and No need something to go by: the photo on the screen, or a person who knows. */
+  const [photoSeen, setPhotoSeen] = useState(false);
+  const [knows, setKnows] = useState(false);
+  const by = photoSeen ? "photo" : "place";
+  const blind = !photoSeen && !knows;
 
   // to the sign, in the part of the map that the card and the panel leave
   useEffect(() => {
@@ -354,11 +401,7 @@ function SignCard({
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const last = new Date(`${sign.last}T12:00:00`).toLocaleDateString(locale, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const last = dayText(sign.last);
   const title = sign.name ?? t("layerSpeedSigns");
   return (
     <>
@@ -370,7 +413,7 @@ function SignCard({
           </button>
         </header>
         <div className="sign-facts">
-          <SignPhoto sign={sign} />
+          <SignPhoto sign={sign} onSeen={setPhotoSeen} />
           <div>
             <dl className="sign-limits">
               <div>
@@ -391,26 +434,58 @@ function SignCard({
               {" · "}
               {t("signHeading", { dir: t(COMPASS[compassPoint(sign.heading)] ?? "dirN") })}
             </p>
+            {sign.edited ? (
+              <p className="muted">{t("signEdited", { date: dayText(sign.edited) })}</p>
+            ) : null}
             <button type="button" className="link-button" onClick={() => onPhotos(true)}>
               <Icon name="camera" size={16} /> {t("streetPhotos")}
             </button>
           </div>
         </div>
         <p className="sign-question">
-          <strong>{t(confirmed ? "signConfirmed" : "signQuestion")}</strong>{" "}
+          <strong>
+            {t(
+              state === "confirmed"
+                ? "signConfirmed"
+                : state === "said"
+                  ? "signSaid"
+                  : "signQuestion",
+            )}
+          </strong>{" "}
           <span className="muted">{t("signLook")}</span>
         </p>
+        {photoSeen ? null : (
+          <label className="sign-knows">
+            <input
+              type="checkbox"
+              checked={knows}
+              onChange={(e) => setKnows(e.currentTarget.checked)}
+            />
+            {t("signKnows")}
+          </label>
+        )}
         <div className="sign-answers">
-          <button type="button" className="action primary" onClick={() => onAnswer("right")}>
+          <button
+            type="button"
+            className="action primary"
+            disabled={blind}
+            onClick={() => onAnswer("right", by)}
+          >
             {t("signYes")}
           </button>
-          <button type="button" className="action" onClick={() => onAnswer("wrong")}>
+          <button
+            type="button"
+            className="action"
+            disabled={blind}
+            onClick={() => onAnswer("wrong", by)}
+          >
             {t("signNo")}
           </button>
-          <button type="button" className="action" onClick={() => onAnswer("unclear")}>
+          <button type="button" className="action" onClick={() => onAnswer("unclear", by)}>
             {t("signUnclear")}
           </button>
         </div>
+        {warning}
         <div className="sign-more">{children}</div>
       </section>
       {photosOpen ? (
@@ -425,8 +500,22 @@ function SignCard({
   );
 }
 
-/** The sign, cut out of its nearest photo. Signs from a register have none. */
-function SignPhoto({ sign: { photo } }: { sign: SignCheck }) {
+const dayText = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+/** The sign, cut out of a photo. Signs from a register have none. `onSeen`: whether it is on the screen. */
+function SignPhoto({
+  sign: { photo },
+  onSeen,
+}: {
+  sign: SignCheck;
+  onSeen: (seen: boolean) => void;
+}) {
+  const loaded = useRef(new Set<string>());
   const [picture, setPicture] = useState<StreetPicture | null>();
   const [attempt, setAttempt] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks again
@@ -434,6 +523,8 @@ function SignPhoto({ sign: { photo } }: { sign: SignCheck }) {
     if (!photo) return;
     const controller = new AbortController();
     setPicture(undefined);
+    loaded.current.clear();
+    onSeen(false);
     fetch(`/api/places/v1/street/${photo.collection}/${photo.id}`, {
       signal: withTimeout(controller.signal),
     })
@@ -445,20 +536,28 @@ function SignPhoto({ sign: { photo } }: { sign: SignCheck }) {
         if (!controller.signal.aborted) setPicture(null);
       });
     return () => controller.abort();
-  }, [photo, attempt]);
+  }, [photo, attempt, onSeen]);
   if (!photo) return null;
+  const parts = picture ? signCrop(photo, picture) : [];
   const credit = picture ? [picture.author, picture.license].filter(Boolean).join(" · ") : "";
   return (
     <figure className="sign-photo">
       {picture ? (
         <div role="img" aria-label={t("signPhoto")}>
-          {signCrop(photo, picture).map((part) => (
+          {parts.map((part) => (
             <img
               key={`${part.src} ${part.left}`}
               src={part.src}
               alt=""
               draggable={false}
-              onError={() => setPicture(null)}
+              onLoad={() => {
+                loaded.current.add(`${part.src} ${part.left}`);
+                if (loaded.current.size === parts.length) onSeen(true);
+              }}
+              onError={() => {
+                setPicture(null);
+                onSeen(false);
+              }}
               style={{
                 left: `${part.left * 100}%`,
                 top: `${part.top * 100}%`,
@@ -488,6 +587,7 @@ function SignPhoto({ sign: { photo } }: { sign: SignCheck }) {
       )}
       {picture ? (
         <figcaption>
+          <time dateTime={photo.taken}>{dayText(photo.taken)}</time>{" "}
           <LicensedText
             text={`${credit ? `© ${credit} · ` : ""}${picture.source}`}
             href={picture.sourceUrl}
