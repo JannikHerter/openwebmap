@@ -619,6 +619,31 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect([entry("b"), file("b")]).toEqual(good);
   });
 
+  it("takes a file back when its licence turns out to allow only processed data", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    await run(["serve"]);
+    expect(served()).toHaveLength(1);
+    list({ id: "a", ...prepared });
+    expect((await run(["serve"])).code).toBe(1);
+    expect(served()).toEqual([]);
+    expect(readdirSync(folder())).toEqual(["files.json"]);
+  });
+
+  it("keeps the files of the older list when it can't write the new one", async () => {
+    files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
+    list({ id: "a", ...whole });
+    await run(["serve"]);
+    const before = file("a");
+    files["/a.zip"] = { body: gtfs(31), date: "2026-12-21" };
+    mkdirSync(join(folder(), "files.json.part")); // (no list can be written there)
+    expect((await run(["serve"])).code).toBe(1);
+    expect(file("a")).toEqual(before);
+    rmSync(join(folder(), "files.json.part"), { recursive: true });
+    expect((await run(["serve"])).code).toBe(0);
+    expect(file("a")).toEqual(files["/a.zip"].body);
+  });
+
   it("prepares a file again once the script for that is another one", async () => {
     files["/b.zip"] = { body: gtfs(30, undefined, undefined, signs), date: "2026-12-20" };
     list({ id: "b", ...prepared });
@@ -665,6 +690,11 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(asked.map((r) => r.path).sort()).toEqual(["/a.zip", "/b.zip", "/served/a.zip"]);
     expect(out).toContain("a: new,");
     expect(readFileSync(join(feedDir(), "a.gtfs.zip"))).toEqual(files["/a.zip"].body);
+    // but not when our server gave a file that is no good
+    asked.length = 0;
+    files["/served/a.zip"] = { body: gtfs(3), date: "2026-12-23" };
+    await run(["download"], { TRANSIT_SERVED_FROM: `${host}/served` });
+    expect(asked.map((r) => r.path).sort()).toEqual(["/b.zip", "/served/a.zip"]);
     // (the server itself always asks the publisher)
     asked.length = 0;
     await run(["serve"], { TRANSIT_SERVED_FROM: `${host}/served` });

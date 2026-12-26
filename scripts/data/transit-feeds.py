@@ -167,6 +167,10 @@ class Bad(Exception):
     """Why a feed has no new file today."""
 
 
+class Away(Bad):
+    """The server gave no file (not: the file was no good)."""
+
+
 def today():
     return dt.date.fromisoformat(os.environ["OWM_TODAY"]) if os.environ.get("OWM_TODAY") else dt.datetime.now(dt.timezone.utc).date()
 
@@ -516,7 +520,7 @@ def fetch(feed, old, seconds, checks):
     for i, address in enumerate(tries):
         try:
             return fetch_from(address, feed, old, end - time.monotonic(), checks)
-        except Bad as e:
+        except Away as e:
             if i + 1 == len(tries) or end - time.monotonic() < 5:
                 raise
             print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
@@ -544,7 +548,7 @@ def fetch_from(address, feed, old, seconds, checks):
     try:
         r = subprocess.run([*args, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if r.returncode:
-            raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+            raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
         with open(head, encoding="latin-1") as f:
             # (the last answer's headers: those before it are redirects')
             headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
@@ -556,7 +560,7 @@ def fetch_from(address, feed, old, seconds, checks):
         good = {k: v for k, v in old.items() if k != "error"}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
-                raise Bad(f"download: HTTP {r.stdout.decode()} without a file")
+                raise Away(f"download: HTTP {r.stdout.decode()} without a file")
             return {**good, "checked": now}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now}
@@ -687,10 +691,12 @@ def serve():
     # (those that only need a copy first: preparing the others takes longer)
     feeds = sorted((f for f in listed() if f.get("fetch")), key=lambda f: PASSED_ON[f["licence"]] != "whole")
     failed = download_feeds(feeds)
-    marked = {f["id"] for f in feeds}
+    marked = {f["id"]: PASSED_ON[f["licence"]] for f in feeds}
     try:
         with open(os.path.join(public, "files.json"), encoding="utf-8") as f:
-            entries = {e["id"]: e for e in json.load(f) if e["id"] in marked and "sha256" in e}
+            # (only what was made the way the licence is read today)
+            entries = {e["id"]: e for e in json.load(f)
+                       if e["id"] in marked and "sha256" in e and e.get("how") == marked[e["id"]]}
     except (FileNotFoundError, ValueError, TypeError, KeyError):
         entries = {}
 
@@ -728,7 +734,7 @@ def serve():
                 os.replace(part, os.path.join(public, file_of({"id": fid, **about})))
             name, text = LICENCES[f["licence"]]
             entries[fid] = {
-                "id": fid, "made": made, **about,
+                "id": fid, "how": how, "made": made, **about,
                 "publisher": f["credit"], "source": f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
                 "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
                 "fileOf": st["date"], "confirmed": st["checked"],
@@ -739,6 +745,7 @@ def serve():
             print(f"    {fid}: FAILED: {e}", flush=True)
             failed.append(fid)
     # what is on the list, and the publishers' files of the marked feeds. Nothing else stays
+    write_list()  # (if that isn't possible, the files of the older list must stay: it ends here)
     keep = {"files.json", *map(file_of, entries.values())}
     for name in os.listdir(public):
         if name not in keep and os.path.isfile(os.path.join(public, name)):
