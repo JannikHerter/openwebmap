@@ -12,8 +12,8 @@ import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync }
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import type { AskQuery } from "@openwebmap/shared/ask";
+import { jobsOf, type PageReading, together } from "../scripts/page-reading.ts";
 import type { Doc, Site } from "../src/crawl/site.ts";
-import { jobsOf, type PageReading, together } from "../src/extract/model.ts";
 import { Budget } from "../src/model/budget.ts";
 import { Caller, Claude, messagesFor } from "../src/model/claude.ts";
 import type { Spent } from "../src/model/reader.ts";

@@ -12,7 +12,6 @@ import { geoJsonSeq, lines as textLines } from "../../../scripts/data/lines.ts";
 import type { Site } from "../src/crawl/site.ts";
 import { townsIn, wordsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions, type Spread } from "../src/extract/mentions.ts";
-import { type PageReading, verified } from "../src/extract/model.ts";
 import { byRules, type Read, type ReadPage, readSite, withinMs } from "../src/extract/site.ts";
 import type { Place } from "../src/facts.ts";
 import {
@@ -26,6 +25,7 @@ import {
 } from "../src/places.ts";
 import { Store } from "../src/store.ts";
 import { TRAFFIC, Traffic } from "../src/traffic-noise.ts";
+import { type PageReading, verified } from "./page-reading.ts";
 
 const FOOD =
   /^(amenity=(restaurant|fast_food|cafe|bar|pub|biergarten|food_court|ice_cream)|shop=(bakery|pastry|confectionery|butcher))$/;

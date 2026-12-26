@@ -278,10 +278,11 @@ export interface AskCheck {
    * `kitchen`: a snack bar sells food while it is open. `always`: a playground without hours is
    * there day and night. `free`: a playground without a word about a fee costs nothing.
    * `noBrand`: OSM and Overture name chains, and none here.
+   * `openEnd`: "17:00+" says when it opens, not when it closes, and it isn't long after that.
    * `noTraffic`: a park or a hotel with no big road or railway near it on the map. Shown as
    * "probably", with this reason.
    */
-  likely?: "kitchen" | "always" | "free" | "noBrand" | "noTraffic";
+  likely?: "kitchen" | "always" | "free" | "noBrand" | "noTraffic" | "openEnd";
   evidence?: AskEvidence;
   /** Opening hours that day ("17:00–23:00"), a dish and its price, the place or the traffic close by. */
   detail?: {
@@ -315,6 +316,8 @@ export interface AskPlace {
 export interface AskStopAnswer {
   /** Every wish is a yes. Best first. */
   fits: AskPlace[];
+  /** The same, but further away than `radiusM`: only if nothing in it fits everything. */
+  further?: AskPlace[];
   /** What comes closest: at least one wish is unknown or a no. */
   closest: AskPlace[];
   /** Places of the kind that were looked at. */

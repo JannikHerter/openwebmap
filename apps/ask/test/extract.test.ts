@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type PageReading, verified } from "../scripts/page-reading.ts";
 import type { Doc } from "../src/crawl/site.ts";
 import { quoteOf } from "../src/engine.ts";
 import { extractHours, UNCLEAR } from "../src/extract/hours.ts";
@@ -6,7 +7,6 @@ import { extractJsonLd } from "../src/extract/jsonld.ts";
 import { postcodes, signs, speaksOf, townsIn, trust, wordsIn } from "../src/extract/match.ts";
 import { dishWords, everyday, mentions } from "../src/extract/mentions.ts";
 import { extractMenu, isMeal, mains, outdated } from "../src/extract/menu.ts";
-import { type PageReading, verified } from "../src/extract/model.ts";
 import { readSite, withinMs } from "../src/extract/site.ts";
 import { extractTraits } from "../src/extract/traits.ts";
 import { type Dish, namesPerson, type Place, QUOTE_MAX, quote } from "../src/facts.ts";

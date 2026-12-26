@@ -4009,10 +4009,16 @@ function readSpoken(
   const [first] = stops as [AskStop, ...AskStop[]];
   if (clock.at || clock.until) {
     const { at, ...rest } = first.time ?? { day: "today" as const };
+    // ("open now until six" is open all the way. "Open until six" says nothing about now.)
+    const now = at === "now" && !!clock.until && !!groups[0]?.some((p) => has(p, "now"));
     // "Sonntag früh um 8": the clock says it better
     first.time = {
       ...rest,
-      ...(clock.at ? { at: clock.at } : at && at !== "now" && !clock.until ? { at } : {}),
+      ...(clock.at
+        ? { at: clock.at }
+        : at && (now || (at !== "now" && !clock.until))
+          ? { at }
+          : {}),
       ...(clock.optional && !groups[0]?.some(saysDay) ? { optional: true } : {}),
       ...(clock.until ? { until: clock.until } : {}),
     };

@@ -114,7 +114,7 @@ const lookAt = ({ around, radiusM, route, reach }: AskedAt): AskLook => ({
 /** What the next question may compare with: the first place of the last stop, "something closer". */
 function bestOf(answer: AskAnswer | undefined): Omit<AskedBefore, "at"> | undefined {
   const last = answer?.stops.at(-1);
-  const place = last?.fits[0] ?? last?.closest[0];
+  const place = last?.fits[0] ?? last?.further?.[0] ?? last?.closest[0];
   if (!place) return undefined;
   const { wish, detail } = place.checks.find((c) => c.wish.type === "price") ?? {};
   return {
@@ -809,8 +809,8 @@ function usePins(
   useEffect(() => {
     if (!map) return;
     const pins = new Map<string, { place: AskPlace; fits: boolean }>();
-    for (const { fits, closest } of answer?.stops ?? []) {
-      for (const place of fits) pins.set(place.id, { place, fits: true });
+    for (const { fits, further = [], closest } of answer?.stops ?? []) {
+      for (const place of [...fits, ...further]) pins.set(place.id, { place, fits: true });
       for (const place of closest)
         if (!pins.has(place.id)) pins.set(place.id, { place, fits: false });
     }
@@ -890,8 +890,8 @@ function Answers({
   const { where } = query;
   const several = answer.stops.length > 1;
   const trip = several || where.kind === "route" || where.kind === "reach";
-  const chosen = answer.stops.map(({ fits, closest }, i) => {
-    const all = [...fits, ...closest];
+  const chosen = answer.stops.map(({ fits, further = [], closest }, i) => {
+    const all = [...fits, ...further, ...closest];
     return all.find((p) => p.id === taken?.[i]) ?? all[0];
   });
   const ownDays = query.stops.some((_, i) => (ownDay(query, i) ?? at?.day) !== at?.day);
@@ -908,7 +908,7 @@ function Answers({
   };
   return (
     <>
-      {answer.stops.map(({ fits, closest, looked }, i) => {
+      {answer.stops.map(({ fits, further, closest, looked }, i) => {
         const rows = (places: AskPlace[], missed: boolean) => (
           <ul className="place-list">
             {places.map((place) => (
@@ -962,6 +962,12 @@ function Answers({
               ) : (
                 <p>{t(closest.length ? "askNoneFits" : "askNothing")}</p>
               )}
+              {further?.length ? (
+                <>
+                  <Group className="ask-group">{t("askFurther")}</Group>
+                  {rows(further, false)}
+                </>
+              ) : null}
               {closest.length ? (
                 <>
                   <Group className="ask-group">{t("askClosest")}</Group>

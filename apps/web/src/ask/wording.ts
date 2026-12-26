@@ -129,6 +129,8 @@ export const timeLabel = (time: AskTime, kitchen = time.kitchen === true): strin
 
 function whenLabel(time: AskTime, kitchen: boolean): string {
   if (time.at === "now" && !time.until) return t(kitchen ? "askKitchenNow" : "openNow");
+  if (time.at === "now" && time.until)
+    return `${t(kitchen ? "askKitchenNow" : "openNow")} – ${clock(time.until)}`;
   const day = dayLabel(time.day);
   const at = time.at && time.at !== "now" ? clock(time.at) : undefined;
   const when =
@@ -338,6 +340,7 @@ const LIKELY = {
   free: "askLikelyFree",
   noBrand: "askLikelyNoBrand",
   noTraffic: "askLikelyNoTraffic",
+  openEnd: "askLikelyOpenEnd",
 } as const;
 
 /** Why something is likely that nobody says. */
@@ -366,6 +369,9 @@ export function checkDetails(
   distance: FormatDistance,
   currency?: AskCurrency,
 ): string[] {
+  // (a "no" of the map is only that: nobody has drawn one there)
+  if (check.wish.type === "nearby" && check.verdict === "no" && !check.detail?.place)
+    return [t("askNoneOnMap")];
   // without a source they would read like an answer
   if (verdictOf(check) === "unknown" || !check.detail) return [];
   const { hours, dish, price, currency: paidIn, place, traffic } = check.detail;

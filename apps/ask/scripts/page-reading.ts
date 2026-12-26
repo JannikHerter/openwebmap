@@ -1,9 +1,9 @@
 import type { TraitId } from "@openwebmap/shared/ask";
 import OpeningHours from "opening_hours";
-import type { Doc } from "../crawl/site.ts";
-import { type Course, type Dish, type Fact, quote } from "../facts.ts";
-import type { Job } from "../model/claude.ts";
-import { outdated, VEGAN, VEGETARIAN } from "./menu.ts";
+import type { Doc } from "../src/crawl/site.ts";
+import { outdated, VEGAN, VEGETARIAN } from "../src/extract/menu.ts";
+import { type Course, type Dish, type Fact, quote } from "../src/facts.ts";
+import type { Job } from "../src/model/claude.ts";
 
 /**
  * A page read by a language model instead of our rules. It only points at things: a dish's name,

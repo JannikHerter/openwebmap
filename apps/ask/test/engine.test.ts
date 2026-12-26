@@ -1417,6 +1417,126 @@ describe("answers come from stored facts only", () => {
     expect(ask({ find }, { unsure: true }).fits).toEqual([]);
   });
 
+  it("says apart what fits further away than asked", () => {
+    const find = ["leisure=playground"];
+    const query: AskQuery = {
+      stops: [{ find, traits: [], nearby: [] }],
+      where: { kind: "map" },
+      notUnderstood: [],
+    };
+    const within = (radiusM: number, more: Partial<AskAnswerRequest> = {}) => {
+      const [one] = engine.answer({ query, around: [10, 48.4], radiusM, ...more }, clock).stops;
+      return [one?.fits, one?.further].map((l) => l?.map((p) => p.name));
+    };
+    expect(within(600)).toEqual([["Spielplatz"], undefined]);
+    expect(within(200)).toEqual([[], ["Spielplatz"]]);
+    expect(within(100)).toEqual([[], undefined]);
+    // "something closer" is nothing further
+    expect(within(200, { nearerThanM: 200 })).toEqual([[], undefined]);
+  });
+
+  it("keeps to the kind of place that was named, whatever the dish", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const curry = [dish("Curry", 9)];
+    db.add({ id: "n1", lon: 10, lat: 48.4, tags: { name: "Bar", amenity: "bar" } }, [], curry);
+    db.add({ id: "n2", lon: 10, lat: 48.4, tags: { name: "R", amenity: "restaurant" } }, [], curry);
+    const fits = (question: string) => {
+      const { query } = parseRules(question);
+      if (!query) throw new Error(question);
+      const { stops } = new Engine(db).answer({ query, around: [10, 48.4] }, clock);
+      return stops[0]?.fits.map((p) => p.id).sort();
+    };
+    expect(fits("Restaurant mit Curry unter 10 Euro")).toEqual(["n2"]);
+    expect(fits("Wo gibt es Curry unter 10 Euro?")).toEqual(["n1", "n2"]);
+    db.close();
+  });
+
+  it("asks for a halal dish, not for a dish and something halal", () => {
+    const traits = [{ id: "halal" as const }];
+    const halal = (tag: string, stop: Partial<AskStop>) =>
+      check({ amenity: "restaurant", "diet:halal": tag }, [dish("Burger", 9)], stop).trait?.verdict;
+    expect(halal("yes", { traits, dish: ["Burger"] })).toBe("unknown");
+    expect(halal("only", { traits, dish: ["Burger"] })).toBe("yes");
+    expect(halal("yes", { traits })).toBe("yes");
+  });
+
+  it("is open from now until then, not only then", () => {
+    const time = parseRules("Restaurant jetzt geöffnet bis 18 Uhr").query?.stops[0]?.time;
+    expect(time).toEqual({ day: "today", at: "now", until: "18:00" });
+    const open = (hours: string) =>
+      check({ amenity: "restaurant", opening_hours: hours }, [], time ? { time } : {}).open
+        ?.verdict;
+    // (it is three)
+    expect(open("Mo-Su 10:00-18:00")).toBe("yes");
+    expect(open("Mo-Su 16:00-22:00")).toBe("no");
+    expect(open("Mo-Su 10:00-17:00")).toBe("no");
+  });
+
+  it("is only probably open when nobody says when it closes", () => {
+    const open = (hours: string, at: string) =>
+      check({ amenity: "restaurant", opening_hours: hours }, [], { time: { day: "today", at } })
+        .open;
+    expect(open("Mo-Su 17:00+", "18:00")).toMatchObject({ verdict: "yes", likely: "openEnd" });
+    expect(open("Mo-Su 17:00+", "17:00")?.likely).toBeUndefined();
+    expect(open("Mo-Su 17:00+", "22:00")?.verdict).toBe("unknown");
+    expect(open("Mo-Su 17:00-22:00", "18:00")?.likely).toBeUndefined();
+  });
+
+  it("shows the cheapest that fits when the cheapest is asked for", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    const at = (id: string, prices: number[]) =>
+      db.add(
+        { id, lon: 10, lat: 48.4, tags: { name: id, amenity: "restaurant" } },
+        [],
+        prices.map((p) => dish("Pizza", p)),
+      );
+    at("n1", [6, 14]);
+    at("n2", [8, 9]);
+    const stop: AskStop = {
+      ...{ find: ["amenity=restaurant"], traits: [], nearby: [] },
+      ...{ dish: ["Pizza"], price: { max: 15, of: "main" } },
+    };
+    const priced = (more: Partial<AskQuery>) => {
+      const query: AskQuery = {
+        ...{ stops: [stop], where: { kind: "map" }, notUnderstood: [] },
+        ...more,
+      };
+      const [one] = new Engine(db).answer({ query, around: [10, 48.4] }, clock).stops;
+      return one?.fits.map((p) => [
+        p.id,
+        p.checks.find((c) => c.wish.type === "price")?.detail?.price,
+      ]);
+    };
+    expect(priced({ sort: "price" })).toEqual([
+      ["n1", 6],
+      ["n2", 8],
+    ]);
+    expect(priced({})).toContainEqual(["n1", 14]);
+    db.close();
+  });
+
+  it("knows nothing of what lies behind the edge of its area", () => {
+    const db = new Store(":memory:", true);
+    db.setMeta("area", "[9.9,48.3,10.1,48.5]");
+    for (const lat of [48.4, 48.499])
+      db.add({ id: `n${lat}`, lon: 10, lat, tags: { amenity: "restaurant" } }, [], []);
+    const near = { find: ["leisure=playground"], traits: [], withinM: 300 };
+    const verdict = (lat: number) => {
+      const query: AskQuery = {
+        stops: [{ find: ["amenity=restaurant"], traits: [], nearby: [near] }],
+        where: { kind: "map" },
+        notUnderstood: [],
+      };
+      const [one] = new Engine(db).answer({ query, around: [10, lat], radiusM: 200 }, clock).stops;
+      return one?.closest[0]?.checks[0]?.verdict;
+    };
+    expect(verdict(48.4)).toBe("no");
+    expect(verdict(48.499)).toBe("unknown");
+    db.close();
+  });
+
   it("looks in what one gets to in time: an area with a hole, or walks from stops", () => {
     const find = ["leisure=playground"];
     const north = (m: number) => 48.4 + m / 111_000;

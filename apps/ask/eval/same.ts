@@ -1,4 +1,4 @@
-import type { AskQuery, AskStop } from "@openwebmap/shared/ask";
+import type { AskQuery, AskStop, AskTime } from "@openwebmap/shared/ask";
 import { fold } from "../src/extract/match.ts";
 
 /** Whether two queries ask for the same: what differs only in wording or in extra kinds counts as equal. */
@@ -57,6 +57,16 @@ function sameNot(a: AskStop["not"] = {}, b: AskStop["not"] = {}): boolean {
   );
 }
 
+/** "Near" and "next to" are no number: 200 to 300 m, as the README says. */
+const isNear = (m: number) => m >= 200 && m <= 300;
+
+const sameTime = (a?: AskTime, b?: AskTime) =>
+  a?.day === b?.day &&
+  a?.at === b?.at &&
+  a?.until === b?.until &&
+  !!a?.kitchen === !!b?.kitchen &&
+  !!a?.optional === !!b?.optional;
+
 const food = (s: AskStop) => [...(s.cuisine ?? []), ...(s.dish ?? [])];
 
 function sameStop(a: AskStop, b: AskStop): boolean {
@@ -69,19 +79,24 @@ function sameStop(a: AskStop, b: AskStop): boolean {
     (a.name ? fold(a.name) : "") === (b.name ? fold(b.name) : "") &&
     a.price?.max === b.price?.max &&
     a.price?.of === b.price?.of &&
+    // (without one it is the money of the place)
+    (!b.price?.currency || a.price?.currency === b.price.currency) &&
     !!a.price?.optional === !!b.price?.optional &&
     sameNot(a.not, b.not) &&
     !a.where === !b.where &&
     (!a.where || !b.where || sameWhere(a.where, b.where)) &&
-    a.time?.day === b.time?.day &&
-    a.time?.at === b.time?.at &&
-    a.time?.until === b.time?.until &&
-    !!a.time?.kitchen === !!b.time?.kitchen &&
-    !!a.time?.optional === !!b.time?.optional &&
+    sameTime(a.time, b.time) &&
     a.nearby.length === b.nearby.length &&
     b.nearby.every((n, i) => {
       const m = a.nearby[i];
-      return !!m && n.find.some((f) => m.find.includes(f)) && required(m) === required(n);
+      return (
+        !!m &&
+        n.find.some((f) => m.find.includes(f)) &&
+        required(m) === required(n) &&
+        (m.withinM === n.withinM || (isNear(m.withinM) && isNear(n.withinM))) &&
+        sameTime(m.time, n.time) &&
+        !!m.optional === !!n.optional
+      );
     })
   );
 }

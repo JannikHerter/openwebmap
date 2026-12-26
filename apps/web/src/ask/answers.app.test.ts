@@ -129,6 +129,25 @@ test("nothing fits: that comes first", async () => {
   expect(screen.queryByText("Fits")).toBeNull();
 });
 
+test("what fits further away stands apart, and an empty map is said to be that", async () => {
+  const nearby = { find: ["leisure=playground"], traits: [], withinM: 300 };
+  const late: AskCheck = {
+    wish: { type: "open", time: { day: "today", at: "now", until: "18:00" } },
+    verdict: "yes",
+    likely: "openEnd",
+    detail: { hours: "11:00+" },
+  };
+  const further = [found("n2", "Fern", [late])];
+  const closest = [found("n3", "Adler", [{ wish: { type: "nearby", nearby }, verdict: "no" }])];
+  const app = await ask(QUESTION, service(byRules(asks()), answers({ further, closest })));
+  const [open] = checksOf(await result("Fern"));
+  expect(open).toMatch(/^Open now – 6:00 PM: probably/);
+  expect(open).toContain("not when it closes");
+  expect(checksOf(await result("Adler"))[0]).toContain("none on the map");
+  const headings = app.$$(".ask-stop h3").map((h) => h.textContent);
+  expect(headings).toEqual(["Fits, but is further away", "Comes closest"]);
+});
+
 test("a website's words stay text, and only web pages are linked", async () => {
   const evil = check("quiet", "yes", {
     evidence: {

@@ -165,6 +165,8 @@ export interface OpenThen {
   verdict: "yes" | "no" | "unknown";
   /** That day's hours: "11:00–14:00, 17:00–22:00". */
   hours?: string;
+  /** The yes rests on hours that don't say when it closes. */
+  openEnd?: true;
 }
 
 const DAY_MS = 86_400_000;
@@ -351,20 +353,28 @@ function openIn(
     const reaches = (i: (typeof intervals)[number], end: Date) =>
       !i.vague || (i.openEnd && end <= plusMinutes(i.from, OPEN_END_MIN));
     let verdict: OpenThen["verdict"] = "no";
+    let known = false;
     for (const i of intervals) {
       const hit = span.all
         ? i.from <= span.from && (span.to > span.from ? i.to >= span.to : i.to > span.from)
         : i.from < span.to && i.to > span.from;
       if (!hit) continue;
       const sure = span.all ? reaches(i, span.to) : reaches(i, later(i.from, span.from));
-      if (sure) verdict = "yes";
-      else if (verdict === "no") verdict = "unknown";
+      if (sure) {
+        verdict = "yes";
+        known ||= !i.openEnd || (span.all ? span.to : later(i.from, span.from)) <= i.from;
+      } else if (verdict === "no") verdict = "unknown";
     }
     const isEarly = (i: (typeof intervals)[number]) =>
       i.from < noonOf(day) && i.to > at(day, `0${DAY_ENDS_H}:00`);
     if (morning === "open" && !span.all && verdict === "yes" && !intervals.some(isEarly))
       verdict = "no";
-    const found = { verdict, ...(hours ? { hours } : {}) };
+    const openEnd = verdict === "yes" && !known;
+    const found = {
+      verdict,
+      ...(hours ? { hours } : {}),
+      ...(openEnd ? { openEnd: true as const } : {}),
+    };
     if (verdict === "yes") return found;
     if (verdict === "unknown" || !best.hours) best = found;
   }

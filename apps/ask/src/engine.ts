@@ -39,6 +39,8 @@ export interface Clock {
   holidays: (lon: number, lat: number) => Holidays;
   /** The stop before, on the same day: this one comes later. */
   after?: After;
+  /** Sorted by price: the proof is the cheapest that fits, and not the dearest. */
+  cheapest?: boolean;
 }
 
 type Verdict = AskCheck["verdict"];
@@ -84,6 +86,7 @@ export function fromTag(place: Place, tag: string): AskEvidence {
 function weigh(site: Says | undefined, tags: Says | undefined): Says {
   if (!site || (site.verdict === "unknown" && tags && tags.verdict !== "unknown"))
     return tags ?? { verdict: "unknown" };
+  if (tags?.verdict === site.verdict && site.likely && !tags.likely) return tags;
   if (!tags || tags.verdict === "unknown" || tags.verdict === site.verdict) return site;
   return { ...site, verdict: "unknown" };
 }
@@ -162,6 +165,7 @@ function checkOpen(
     return {
       verdict: then.verdict,
       evidence,
+      ...(then.openEnd ? { likely: "openEnd" as const } : {}),
       ...(then.hours ? { detail: { hours: then.hours } } : {}),
     };
   };
@@ -486,6 +490,7 @@ const DIET = {
   vegan: /^(v[ée]gan|v[ée]g[ée]talien)/i,
   vegetarian: /^(vegan|vegetar|veggie)/i,
   glutenFree: /^gluten(fre|vrij)/i,
+  halal: /^[hḥ]alal/i,
 };
 const GLUTEN_FREE = /(?<!\p{L})(gluten[- ]?free|sans[- ]gluten|gluten[- ]?frei|gluten[- ]?vrij)/giu;
 /** "Veganes Frühstück", "vegetarian lunch menu": its lines on the menu, and what it is called. */
@@ -517,7 +522,7 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
   const { dish, traits } = stop;
   const { wish } = check;
   if (wish.type !== "trait" || check.verdict === "no" || wish.not) return check;
-  if (wish.id !== "vegan" && wish.id !== "vegetarian" && wish.id !== "glutenFree") return check;
+  if (!(wish.id in DIET)) return check;
   const cake = traits.some((t) => t.id === "cake" && !t.not && !t.optional);
   // ("veganes Frühstück" is no vegan burger beside a breakfast)
   const meals =
@@ -544,14 +549,14 @@ function inOne(check: AskCheck, place: Known, stop: AskStop, clock: Clock): AskC
       : cake
         ? isCake(text)
         : meals.some(([, , called]) => called.test(text));
-  const diet = wish.id;
+  const diet = wish.id as keyof typeof DIET;
   const other = elsewhen(place, stop, clock);
   // (it has to be called that: a soup with a salad on the side is no vegan salad)
   const called = place.dishes.filter(
     (d) =>
       fresh(d.seen, clock.now) &&
       !other(d) &&
-      (diet === "glutenFree" ? isGlutenFree(d.quote) : d[diet]) &&
+      (diet === "glutenFree" ? isGlutenFree(d.quote) : diet !== "halal" && d[diet]) &&
       (meals.length
         ? meals.some(([, served]) => served(d)) && !isOnTheSide(d.name)
         : isIt(dish?.some((w) => SIDES.test(w)) ? headOf(d.name) : d.name) && isIt(d.quote)),
@@ -797,8 +802,9 @@ function checkPrice(place: Known, price: AskPrice, stop: AskStop, clock: Clock):
       ? "yes"
       : "unknown";
   // the example: the dearest that still fits is what people mean, not the side salad
+  const dearest = !!cheap.length && !clock.cheapest;
   const example = [...(cheap.length ? cheap : list)].sort((a, b) =>
-    cheap.length ? b.price - a.price : a.price - b.price,
+    dearest ? b.price - a.price : a.price - b.price,
   )[0] as Dish;
   return { verdict, evidence: fromSite(example), detail: priced(example) };
 }
@@ -944,17 +950,6 @@ const box = (lon: number, lat: number, m: number): Box => {
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 };
 
-const EATING = ["restaurant", "fast_food", "cafe", "bar", "pub", "biergarten", "food_court"].map(
-  (v) => `amenity=${v}`,
-);
-/** A bar can serve it too: with a dish or a coffee's price the kind of place matters less. */
-function kindsFor(stop: AskStop): string[] {
-  return (stop.dish?.length || stop.price?.of === "coffee") &&
-    stop.find.some((f) => EATING.includes(f))
-    ? [...new Set([...stop.find, ...EATING])]
-    : stop.find;
-}
-
 /** A place has it too if it is right beside it: the beer garden's playground is an object of its own. */
 const BESIDE: Partial<Record<TraitId, { indoors: AskNearby; outdoors: AskNearby }>> = {
   playArea: {
@@ -964,6 +959,8 @@ const BESIDE: Partial<Record<TraitId, { indoors: AskNearby; outdoors: AskNearby 
   },
 };
 
+/** So many times the way is worth a look if nothing fits nearer. */
+const FURTHER = 3;
 /**
  * All the work one request can ask for, however many stops and places to look at it has: distances
  * between neighbours, and places read. Everybody waits for it (one thread), about two seconds.
@@ -1137,7 +1134,11 @@ export class Engine {
       if (best && (best.cost < n.cost || (best.cost === n.cost && best.m <= m))) continue;
       best = { ...n, p, m, lon, lat };
     }
-    if (!best) return { verdict: around.about ? "unknown" : "no" };
+    // (behind the edge of what we have there may be one)
+    const [w, s, east, n] = this.store.area;
+    const [west, south, right, north] = box(place.lon, place.lat, wish.withinM);
+    const atEdge = west < w || south < s || right > east || north > n;
+    if (!best) return { verdict: around.about || atEdge ? "unknown" : "no" };
     const { says, p, m, lon, lat } = best;
     return {
       ...says,
@@ -1291,7 +1292,8 @@ export class Engine {
     const stops = asked.map((stop, i): AskStopAnswer => {
       const at = request.looks?.[i] ?? request;
       const after = stopBefore(query.stops, i);
-      const clock: Clock = { now, holidays, ...(after ? { after } : {}) };
+      const cheapest = query.sort === "price";
+      const clock: Clock = { now, holidays, cheapest, ...(after ? { after } : {}) };
       // (compared is the last stop, with the place that was there before)
       const last = i === asked.length - 1;
       const than = last ? { nearer: request.nearerThanM, before } : {};
@@ -1313,20 +1315,34 @@ export class Engine {
       if (along) return this.stop(stop, request, clock, look, along, share, than);
       const [lon, lat] = at.around;
       const seen = at.radiusM;
-      const rings = (seen ? [seen, seen * 3] : [2000, 5000, 15_000]).filter(
+      const look1 = (radius: number) =>
+        this.stop(stop, request, clock, look, circle(lon, lat, radius), share, than);
+      if (seen) {
+        // "at most so far" is no wish that may be stretched: what lies behind it is said apart
+        const here = look1(seen);
+        const all = here.fits.some((p) => p.checks.every((c) => c.verdict === "yes"));
+        if (all || (nearer !== undefined && nearer <= seen)) return here;
+        const wider = look1(seen * FURTHER);
+        const further = wider.fits
+          .filter((p) => p.distanceM > seen)
+          // (beside one that fits only a better one is worth the way)
+          .filter((p) => !here.fits.length || p.checks.every((c) => c.verdict === "yes"));
+        const closest = here.fits.length || here.closest.length ? here.closest : wider.closest;
+        return { ...here, closest, ...(further.length ? { further: further.slice(0, 10) } : {}) };
+      }
+      const rings = [2000, 5000, 15_000].filter(
         (_, n, all) => nearer === undefined || n === 0 || (all[n - 1] as number) < nearer,
       );
       let answer: AskStopAnswer = { fits: [], closest: [], looked: 0 };
       let further = false;
       for (const [n, radius] of rings.entries()) {
-        const wider = this.stop(stop, request, clock, look, circle(lon, lat, radius), share, than);
+        const wider = look1(radius);
         // (the work is used up: what the wider look had no time for, the closer one knows)
         if (wider.fits.length < answer.fits.length || wider.looked < answer.looked) break;
         answer = wider;
         const { fits } = answer;
-        // one good answer in the view is an answer; without a view a choice is better, but
-        // not one from the next town
-        const enough = fits.length >= (seen || n > 0 ? 1 : 3);
+        // a choice is better than one good answer, but not one from the next town
+        const enough = fits.length >= (n > 0 ? 1 : 3);
         // "if possible" is worth one look further
         const wished = fits.some((p) => p.checks.every((c) => c.verdict === "yes"));
         if (enough && (wished || further)) break;
@@ -1352,7 +1368,7 @@ export class Engine {
     { nearer = Infinity, before = [] }: { nearer?: number | undefined; before?: Place[] },
   ): AskStopAnswer {
     const limit = Math.min(50, request.limit ?? 20);
-    const kinds = kindsFor(stop);
+    const kinds = stop.find;
     // ("dm" isn't in "Grundmann")
     const whole = (n: string) => ` ${words(n).trim()} `;
     const name = stop.name === undefined ? undefined : whole(stop.name);
