@@ -72,11 +72,16 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
    ([Walks between stops](transit.md#walks-between-stops)).
 6. **Transfer times are computed anew**, from these walks and the files' own transfers:
    - Every time between two stops is raised to both stops' own change time. That is the smallest one
-     the file gives, or 2 min.
-   - In a group of more than two linked stops the shortest chain counts, up to 15 min. So a
-     publisher's 10 min from A to B become 4 when A–C–B takes 4, and a longer transfer is gone.
-   - A transfer given in one direction counts in both. "Transfer not possible" (type 3) isn't read, so
-     a walk can link such stops.
+     the file gives, or 2 min. Seconds are rounded up to whole minutes.
+   - In a group of more than two linked stops the shortest chain counts, up to 15 min. But never less than
+     the time a file gives for that change
+     ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)): 10 min from A to B stay 10,
+     even when A–C–B takes 4. So a time can only get longer than the publisher's: by rounding up, by the 2 min, or by the
+     walk below. A row for one trip or one line only doesn't count as that minimum.
+   - A change of more than 15 min isn't offered, however it is given.
+   - A transfer given in one direction links both, but its time is the minimum only in that direction. If the file
+     doesn't give the way back, that one can be shorter over other stops. "Transfer not possible" (type 3)
+     isn't read, so a walk can link such stops.
    - No transfer is shorter than the walk in a straight line (`adjust_footpaths`).
 7. **Bikes on board**: where a file says nothing, regional trains, S-Bahn, metro, trams and ferries take
    them ([transit.md](transit.md#bikes)).

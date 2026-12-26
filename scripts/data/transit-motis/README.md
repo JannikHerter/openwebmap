@@ -24,6 +24,30 @@ to the default profile. MOTIS can compute routed transfers itself (`osr_footpath
 with its own street graph, which we don't have (ADR 0012).
 `scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
 
+## A publisher's time to change
+
+`nigiri-transfers.patch` is ours, for the import only. A file can say how long the change from one stop to
+another takes (`transfers.txt`). nigiri takes that as one way among others: when a chain over other stops, linked by the
+file or by nigiri itself because they are close, is shorter, that one counts. And it drops the seconds. In the file of
+Paris' region 42,678 of 193,577 changes became shorter by a minute or more that way.
+
+With the patch, the time that a file gives for A to B is the least that this change takes, whichever way it is found
+(`given_time()` in `build_footpaths.cc`), and it is rounded up. This holds in both sets of walks: the default one, which is the
+only one in a wheelchair, and that of `nigiri.walks.patch`, which asks `given_time()` too.
+
+- Only rows for everybody count, with a time above 0. Those that name a trip or a line are read as before, but are no
+  minimum: MOTIS doesn't know for whom they are.
+- Only the direction that the file gives. The way back has its own row or none.
+- Between stops of two files there is no given time.
+- A change of more than 15 minutes (`max_footpath_length`) isn't there at all, as before. "Not possible"
+  (type 3) isn't read, as before.
+
+The timetable's format stays as it is, so the server needs no new image for it. MOTIS doesn't notice that the
+importer has changed: an import into a folder with an older `tt.bin` keeps that when no file, setting or walk has changed.
+The daily import on GitHub starts empty. Elsewhere the new times come with the next changed file.
+The patch has tests (`loader.build_footpaths_not_shorter_than_given`); the image build doesn't run them, but
+`scripts/ci/smoke-transit-walks.py` checks the given time on a tiny feed.
+
 ## The same train in two feeds
 
 `nigiri-merge.patch` changes which copy stays when two feeds have the same train
