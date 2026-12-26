@@ -1557,6 +1557,16 @@ fn score(
         }
     }
     missing.check()?;
+    // a shop, a doctor or an office around the map is called what was typed ("hno" in the next
+    // towns); a street or a hamlet isn't enough to put off "Hnojnice"
+    let called_near = !fuzzy
+        && docs.iter().any(|(_, fl, d)| {
+            fl.rank == 3
+                && d.flags & model::F_HIDDEN == 0
+                && e.kv(d).0 != "highway"
+                && !geographic(e.kv(d).0)
+                && place(d, model::dec_coord(d.lon), model::dec_coord(d.lat)).0 <= w.called_km
+        });
     let pre: Vec<(f64, u32, Found, Doc)> = docs
         .into_iter()
         .map(|(id, fl, d)| {
@@ -1859,7 +1869,10 @@ fn score(
         // also when it has the city in its own name ("IHK Ulm")
         let there = city_named(e, &missing, &info, q, "", &mut part_cache)?
             || !towns_around(e, &missing, &info, q, "", &mut part_cache)?.is_empty();
-        let far = far_typed(away.0, geographic(k), there, rr, imp);
+        // then a village or a sight whose name only begins so is as far away as a shop would be
+        let begins = matches!(m.last(), Some(Match::NamePrefix));
+        let geo = geographic(k) && !(called_near && begins);
+        let far = far_typed(away.0, geo, there, rr, imp);
         let city = if city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)? {
             Some(Named::Town)
         } else {

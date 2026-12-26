@@ -120,7 +120,10 @@ image_commit() {
   local commit out
   for commit in $(git rev-list --first-parent -n 40 HEAD); do
     same_services "$commit" || return 0
-    if out="$(docker manifest inspect "$IMAGES/tiles:$commit" 2>&1 >/dev/null)"; then
+    # When Docker asks for a manifest list, it can print the single OCI image manifest
+    # it got as an error. The tag exists. Leave the pull until after the disk check and confirmation.
+    if out="$(docker manifest inspect "$IMAGES/tiles:$commit" 2>&1 >/dev/null)" ||
+      [[ $out == "unsupported manifest format: "*"application/vnd.oci.image.manifest.v1+json"* ]]; then
       echo "$commit"
       return
     fi

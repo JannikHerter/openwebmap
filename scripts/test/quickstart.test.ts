@@ -168,10 +168,36 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(calls()).not.toContain("docker pull");
   });
 
+  it("pulls CI's images when Docker can fetch the OCI manifest but can't inspect it", () => {
+    alone();
+    write(
+      join(tmp, "registry-error"),
+      "unsupported manifest format: &{{{2 application/vnd.oci.image.manifest.v1+json} ...\n",
+    );
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim();
+    const tiles = `ghcr.io/jannikherter/openwebmap/tiles:${commit}`;
+    const dry = quickstart([...FORCE, "--dry-run"]);
+    expect(dry.code, dry.text).toBe(0);
+    expect(dry.text).toMatch(/disk for .*programs.* [34]\.0 GB/);
+    expect(calls()).not.toContain("docker pull");
+
+    const { code, text } = quickstart(FORCE);
+    expect(code, text).toBe(0);
+    expect(calls()).toContain(`docker manifest inspect ${tiles}`);
+    expect(calls()).toContain(`docker pull -q ${tiles}`);
+    expect(calls()).not.toContain(" build geocoder");
+  });
+
   it("doesn't compile them because the registry is down", () => {
     alone();
     write(join(tmp, "registry-error"), "503 Service Unavailable\n");
-    expect(quickstart(FORCE).text).toContain("can't ask for CI's images: 503 Service Unavailable");
+    const { code, text } = quickstart(FORCE);
+    expect(code).toBe(1);
+    expect(text).toContain("can't ask for CI's images: 503 Service Unavailable");
+    expect(calls()).not.toContain("docker pull");
     expect(calls()).not.toContain("build geocoder");
   });
 

@@ -1,5 +1,5 @@
 {
-  "about": "Hand-written: an answer of /v1/warnings/map and what the map shows of it. Read by the web's warningsMap.test.ts and Android's WarningsMapTest. Areas: 0 is 8-12 E, 48-52 N with a hole at 9-10 E, 49-50 N; 1 is 11-13 E, 50-51 N. The gap is 4-6 E, 49-51 N.",
+  "about": "Hand-written: an answer of /v1/warnings/map and what the map shows of it. Read by the web's warningsMap.test.ts and Android's WarningsMapTest. Areas: 0 is 8-12 E, 48-52 N with a hole at 9-10 E, 49-50 N; 1 is 11-13 E, 50-51 N. The gaps are 4-6 E, 49-51 N and, where only the coast is missing, 15-17 E, 53-55 N.",
   "now": "2026-12-25T12:00:00Z",
   "answer": {
     "shapes": [
@@ -40,6 +40,11 @@
         "country": "be",
         "why": "areas",
         "shape": [["ou~A_yF?_|B_|B??~{B~{B?"]]
+      },
+      {
+        "country": "pl",
+        "why": "coast",
+        "shape": [["oofBoh\\?_|B_|B??~{B~{B?"]]
       }
     ],
     "checked": {
@@ -123,6 +128,22 @@
       "span": "now",
       "state": null,
       "gaps": ["be"]
+    },
+    {
+      "name": "in a country where only warnings for the coast are missing",
+      "bounds": [15.4, 53.4, 15.8, 53.8],
+      "span": "now",
+      "state": null,
+      "gaps": [],
+      "coast": ["pl"]
+    },
+    {
+      "name": "that one and a country without areas",
+      "bounds": [5, 50.8, 16, 53.5],
+      "span": "tonight",
+      "state": null,
+      "gaps": ["be"],
+      "coast": ["pl"]
     }
   ],
   "taps": [
@@ -149,6 +170,12 @@
       "span": "now",
       "warnings": [],
       "gap": "be"
+    },
+    {
+      "at": [16, 54],
+      "span": "now",
+      "warnings": [],
+      "gap": "pl"
     }
   ]
 }
