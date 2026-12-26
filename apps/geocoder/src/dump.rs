@@ -309,6 +309,8 @@ pub struct Place {
     pub importance: f64,
     pub names: Names,
     pub housenumber: Option<String>,
+    /// a house that OSM has only as a number on a line: `osm` is the line, and all its houses have it
+    pub on_line: bool,
     /// street, locality, district, city, county, state (index = PARTS)
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
@@ -470,11 +472,22 @@ fn line_type(line: &str) -> &str {
     }
 }
 
+/// The records of a line of the dump are one object's. A building with three numbers has them all in one place; if they
+/// are apart, it is a line of house numbers (`addr:interpolation`).
+fn on_line(records: &[PlaceJson]) -> bool {
+    records.iter().all(|r| r.housenumber.is_some()) && records.iter().any(|r| r.centroid != records[0].centroid)
+}
+
 pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Error> {
     match line_type(line) {
         "Place" => {
             let l: PlaceLine = serde_json::from_str(line)?;
-            Ok(l.content.0.into_iter().map(|d| Item::Place(Box::new(convert(d, cfg)))).collect())
+            let on_line = on_line(&l.content.0);
+            Ok(l.content
+                .0
+                .into_iter()
+                .map(|d| Item::Place(Box::new(Place { on_line, ..convert(d, cfg) })))
+                .collect())
         }
         "CountryInfo" => {
             let l: CountryLine = serde_json::from_str(line)?;

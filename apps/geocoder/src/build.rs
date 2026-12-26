@@ -282,7 +282,7 @@ fn put_house(out: &mut Vec<u8>, hn: &str, p: &Place, place: Option<u64>, addr: u
     wire::put_str(out, hn);
     wire::put_point(out, p.lon, p.lat);
     wire::put_opt_str(out, p.postcode.as_deref());
-    let osm = store::enc_osm(&p.osm);
+    let osm = if p.on_line { store::HN_ON_LINE } else { store::enc_osm(&p.osm) };
     wire::put_varint(out, osm << 2 | osm >> 62);
     wire::put_varint(out, place.map_or(0, |p| p + 1));
     wire::put_varint(out, addr as u64);
