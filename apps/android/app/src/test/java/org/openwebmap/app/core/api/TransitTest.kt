@@ -480,6 +480,7 @@ class TransitTest {
         assertEquals("", params["postTransitModes"])
         assertEquals("RENTAL", params["directModes"])
         assertEquals("3600", params["maxDirectTime"])
+        assertEquals("1", params["credits"])
         assertEquals(listOf("B", "A"), rides.map { it.legs[1].rentalSystem })
         assertEquals(2, rides.distinctBy { it.id }.size)
         assertEquals(listOf(253.0, 1193.0, 216.0), rides.last().legs.map { it.durationS })
@@ -496,8 +497,10 @@ class TransitTest {
         assertEquals("WALK,RENTAL", shared["postTransitModes"])
         assertEquals("WALK,RENTAL", shared["directModes"])
         assertEquals("1200", shared["maxDirectTime"])
+        assertEquals("1", shared["credits"])
         val plain = planQuery(TransitQuery(from, to), "en").toMap()
         assertNull(plain["preTransitModes"])
+        assertNull(plain["credits"])
         assertEquals("WALK", plain["directModes"])
         val wheelchair = planQuery(TransitQuery(from, to, sharing = true, wheelchair = true), "en").toMap()
         assertNull(wheelchair["preTransitModes"])
@@ -633,6 +636,27 @@ class TransitTest {
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[]}""") }
         api.planOnce(TransitQuery(at, at))
         assertEquals(TRANSIT_CREDITS, api.credits.value)
+    }
+
+    @Test
+    fun `shared vehicles are credited to the publishers of those shown`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(2.3732, 48.8443)
+        fun ride(id: String, credit: String) = """{"legs":[{"mode":"WALK"},{"mode":"RENTAL","rental":{"providerId":"$id","formFactor":"BICYCLE"$credit}}]}"""
+        val nextbike = ""","credit":{"name":"nextbike","licence":"CC0","url":"https://www.nextbike.de"}"""
+        val paris = ""","credit":{"name":"Ville de Paris","licence":"ODbL 1.0"}"""
+        http.on("/api/transit/v6/plan") { ok("""{"direct":[${ride("a", nextbike)},${ride("b", paris)},${ride("c", nextbike)}]}""") }
+        val rides = api.directRentals(at, at).itineraries
+        val credits = api.credits.value
+        assertEquals("nextbike (CC0) · Ville de Paris (ODbL 1.0)", credits.sharingOf(rides).line())
+        assertEquals(listOf(Credit("Ville de Paris", "ODbL 1.0")), credits.sharingOf(rides.subList(1, 2)))
+        assertEquals(emptyList<Credit>(), credits.sharingOf(emptyList()))
+        // a server that doesn't say it on the leg: those of the whole answer
+        for (none in listOf("", ""","credit":7""", ""","credit":{"name":" "}""")) {
+            http.on("/api/transit/v6/plan") { ok("""{"direct":[${ride("a", nextbike)},${ride("b", none)}]}""") }
+            assertEquals(credits.sharing, credits.sharingOf(api.directRentals(at, at).itineraries))
+        }
     }
 
     @Test

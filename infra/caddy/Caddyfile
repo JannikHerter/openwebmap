@@ -409,8 +409,9 @@ http://:8080 {$OWM_SITE} {
 	# Park-and-ride and hiking car parks near a point, where a Tour to a goal can start, and
 	# hikes by public transport (the transit service, OSM data; per-client limits there).
 	# MOTIS' one-to-all, which hikes ask, stays inside: its limits are set for that. And the
-	# page naming the timetables' publishers, and how the live feeds are doing
-	@transitService path /api/transit/v1/credits /api/transit/v1/sources /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route
+	# page naming the timetables' publishers, how the live feeds are doing, and the timetable files
+	# our server fetches for the import (apps/transit/src/timetables.ts)
+	@transitService path /api/transit/v1/credits /api/transit/v1/sources /api/transit/v1/carparks /api/transit/v1/tour-starts /api/transit/v1/hikes /api/transit/v1/hikes/route /api/transit/v1/timetables/*
 	handle @transitService {
 		uri replace /api/transit/ /api/ 1
 		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
