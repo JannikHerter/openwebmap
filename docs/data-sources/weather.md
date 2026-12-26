@@ -232,13 +232,13 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
   | `why` | When |
   |---|---|
   | `none` | We read no service for it: small states and neighbours of the region without a feed |
-  | `areas` | It has warnings now whose area we don't have, or may not pass on (below) |
+  | `areas` | It has warnings now whose area we don't have, or may not pass on (below), or a warning file couldn't be read |
   | `coast` | The only warnings without an area are for the sea or the coast. On land the map is complete, so the country is not hatched; the legend and a tap say that these warnings are not drawn. Only for clients that ask with `&coast=1`: the Android app up to 0.10.0 gets `areas` |
   | `old` | Its service hasn't answered for 10 min (MeteoAlarm), 20 min (DWD, GeoSphere) or 35 min (KNMI, MeteoLux) |
 
   An area is the sea or the coast only if its code is one of MeteoAlarm's 8xx **and** the service's own words
   say so (`isCoast` in `osm-areas.ts`: "Western coastal zone", "Costa - Menorca", "Gulf of Riga East",
-  "Selkämeren eteläosa"). The code alone isn't enough: EUMETNET publishes no definition we could find, and
+  "Selkämeren eteläosa"), all of the name and in every language of the warning. The code alone isn't enough: EUMETNET publishes no definition we could find, and
   Croatia, Montenegro, Ireland, Belgium and Portugal give such codes names that may be land ("Kvarner",
   "Adriatic coast region"). Those stay `areas`: where it is unclear, the hatching stays (decided on 2026-12-26).
 

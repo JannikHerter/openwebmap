@@ -78,24 +78,35 @@ export const AREA_RULES: Record<string, AreaRule> = {
  * "Adriatic coast region", Croatia's Kvarner). So the service's own words have to say it too,
  * in its language or in English. A country whose names don't isn't here: unknown stays unknown.
  */
-const COAST: { codes: RegExp; words: RegExp; list?: boolean }[] = [
+const COAST: { codes: RegExp; name: RegExp; list?: boolean }[] = [
   // "Costa - Menorca": its coastal zones, next to land zones with other codes
-  { codes: /^EMMA_ID:ES8\d\d$/, words: /^Costa - / },
-  // "Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa": of the … sea, of the … gulf
-  { codes: /^EMMA_ID:FI8\d\d$/, words: /mer[ei]|lahden|\b(Sea|Gulf|Bay)\b/i, list: true },
-  // "Rīgas jūras līča …", "Gulf of Riga East", "Central Baltic East"
-  { codes: /^EMMA_ID:LV8\d\d$/, words: /jūra|līc|\b(Sea|Gulf|Baltic)\b/i },
+  { codes: /^EMMA_ID:ES8\d\d$/, name: /^Costa - / },
+  // "Ahvenanmeri, Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa": a sea, a part of a sea
+  // or gulf, the strait between two (not "Merijärvi", which is a town)
+  {
+    codes: /^EMMA_ID:FI8\d\d$/,
+    name: /^(Merenkurkku|[\p{L}-]+meri|[\p{L}-]+(meren|lahden) \p{L}+osa)$/iu,
+    list: true,
+  },
+  // "Southern Gulf of Riga", "Gulf of Riga East", "Central Baltic East"
+  {
+    codes: /^EMMA_ID:LV8\d\d$/,
+    name: /^((North|South|East|West)ern |Central )?(Gulf of \p{L}+|Baltic( Sea)?)( (North|South|East|West))?$/iu,
+  },
   // "Strefa brzegowa - część zachodnia", "Western coastal zone": of the Baltic
-  { codes: /^EMMA_ID:PL8\d\d$/, words: /strefa brzegowa|\bcoastal zone\b/i },
+  {
+    codes: /^EMMA_ID:PL8\d\d$/,
+    name: /^(strefa brzegowa( - część \p{L}+)?|(\p{L}+ern )?coastal zone)$/iu,
+  },
 ];
 
-/** Whether an area is surely the sea or the coast: all its codes and all its names say so. */
+/** Whether an area is surely the sea or the coast: all its codes and all of its name say so. */
 export const isCoast = (ids: readonly string[], areaDesc: string): boolean =>
   ids.length > 0 &&
   COAST.some(
-    ({ codes, words, list }) =>
+    ({ codes, name, list }) =>
       ids.every((id) => codes.test(id)) &&
-      (list ? areaDesc.split(",") : [areaDesc]).every((name) => words.test(name.trim())),
+      (list ? areaDesc.split(",") : [areaDesc]).every((part) => name.test(part.trim())),
   );
 
 /** How a name is compared: without accents, case, hyphens and optional words. */

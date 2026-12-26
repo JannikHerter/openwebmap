@@ -366,9 +366,10 @@ export function parseCap(
     if (known) {
       known.infos.push({ info, lang });
       // (a name can be known in one language and not in the other)
+      const coast = Math.min(area.coast, known.area.coast);
       if (area.unplaced < known.area.unplaced) known.area = area;
-      else if (area.unplaced === known.area.unplaced)
-        known.area.coast = Math.max(area.coast, known.area.coast);
+      // (the coast only if it is that in every language)
+      known.area.coast = coast;
     } else groups.set(key, { severity, group, onset, expires, area, infos: [{ info, lang }] });
   }
 
@@ -429,10 +430,13 @@ interface Country extends Member {
   feed: Feed;
   /** By file URL: every file is read once while the feed names it. */
   alerts: Map<string, Alert>;
-  /** Warnings and areas the feed names that couldn't be placed (only a code). */
-  unplaced: number;
+  /**
+   * When the warnings and areas end (ms) that the feed names and that couldn't be placed (only a
+   * code) or read.
+   */
+  unplaced: number[];
   /** Those for the sea or the coast, which aren't in `unplaced`. */
-  coast: number;
+  coast: number[];
   /** When its feed and all of its files were last read (ms). */
   checked?: number;
   nextAt: number;
@@ -495,8 +499,8 @@ export class MeteoAlarm {
           ...m,
           feed: meteoalarmFeed(codeOf(m.slug), m.slug, m.service),
           alerts: new Map(),
-          unplaced: 0,
-          coast: 0,
+          unplaced: [],
+          coast: [],
           nextAt: 0,
           failures: 0,
           busy: false,
@@ -520,6 +524,7 @@ export class MeteoAlarm {
   /** For the map: how each country's feed is, and whether it has warnings we can't draw. */
   mapFeeds(now: number): MapFeed[] {
     const bySlug = new Map(this.countries.map((c) => [c.slug, c]));
+    const some = (ends: number[]) => ends.some((end) => end >= now);
     return this.codesOfCountries.flatMap((code): MapFeed[] => {
       const country = bySlug.get(METEOALARM_MEMBERS[code]?.slug ?? "");
       if (!country) return [];
@@ -531,8 +536,8 @@ export class MeteoAlarm {
           source: "meteoalarm",
           country: code,
           checked: country.checked,
-          missing: coded || country.unplaced > 0,
-          coast: country.coast > 0,
+          missing: coded || some(country.unplaced),
+          coast: some(country.coast),
         },
       ];
     });
@@ -572,14 +577,13 @@ export class MeteoAlarm {
     const listed = entries
       .sort((a, b) => Number(b.urgent) - Number(a.urgent))
       .slice(0, MAX_FILES_PER_COUNTRY);
-    let unplaced = 0;
-    let coast = 0;
+    const unplaced: number[] = entries.slice(MAX_FILES_PER_COUNTRY).map((e) => e.expires);
+    const coast: number[] = [];
     const missing = listed.filter((e) => {
       if (e.expires < now || country.alerts.has(e.url)) return false;
       const { osm, eumetnet } = this.outlines;
       if (e.polygon || osm?.knows(e.codes) || e.codes.some((c) => eumetnet?.has(c))) return true;
-      if (e.coast) coast++;
-      else unplaced++;
+      (e.coast ? coast : unplaced).push(e.expires);
       return false;
     });
     const read = async ({ url }: FeedEntry) => {
@@ -598,7 +602,10 @@ export class MeteoAlarm {
     await Promise.all(
       Array.from({ length: REQUESTS_PER_COUNTRY }, async () => {
         for (const entry of queue)
-          await read(entry).catch((err: unknown) => errors.push(`${entry.url}: ${String(err)}`));
+          await read(entry).catch((err: unknown) => {
+            errors.push(`${entry.url}: ${String(err)}`);
+            unplaced.push(entry.expires);
+          });
       }),
     );
 
@@ -612,9 +619,9 @@ export class MeteoAlarm {
       const over = replaced.has(alert.identifier);
       alert.warnings = alert.warnings.filter((w) => !over && (!w.expires || w.expires >= now));
       alert.unplaced = alert.unplaced.filter((ends) => !over && ends >= now);
-      unplaced += alert.unplaced.length;
+      unplaced.push(...alert.unplaced);
       alert.coast = alert.coast.filter((ends) => !over && ends >= now);
-      coast += alert.coast.length;
+      coast.push(...alert.coast);
     }
     country.unplaced = unplaced;
     country.coast = coast;
@@ -660,7 +667,9 @@ export class MeteoAlarm {
   /** "69 warnings from 2 feeds, without an outline: belgium 4, for the sea or coast: spain 8" */
   summary(now = Date.now()): string {
     const list = (title: string, of: "unplaced" | "coast") => {
-      const some = this.countries.filter((c) => c[of]).map((c) => `${c.slug} ${c[of]}`);
+      const some = this.countries
+        .filter((c) => c[of].length)
+        .map((c) => `${c.slug} ${c[of].length}`);
       return some.length ? `, ${title}: ${some.join(", ")}` : "";
     };
     return `${[...this.warnings(now)].length} warnings from ${this.countries.length} feeds${list(

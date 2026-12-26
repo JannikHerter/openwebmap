@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import type { FeedsResponse } from "@openwebmap/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AirQualityStore } from "../src/air/uba.ts";
@@ -219,7 +220,12 @@ describe("the warnings' status", () => {
       writeFileSync(copy, readFileSync(copy).subarray(0, 50));
       const cut = start();
       cut.loadKnmi();
-      for (const store of [late, cut]) expect(seen(store)).toEqual({ ids: [], gap: "old" });
+      // (nor does one without a list of warnings, which would look like a day without any)
+      const empty = { file: "a.json", checked: NOW + HOUR, answer: {} };
+      writeFileSync(copy, gzipSync(JSON.stringify(empty)));
+      const bare = start();
+      bare.loadKnmi();
+      for (const store of [late, cut, bare]) expect(seen(store)).toEqual({ ids: [], gap: "old" });
     } finally {
       rmSync(dir, { recursive: true });
     }

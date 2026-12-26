@@ -137,7 +137,14 @@ interface KnmiWarning {
 }
 
 interface KnmiAnswer {
-  warnings?: KnmiWarning[];
+  warnings: KnmiWarning[];
+}
+
+/** Anything else than a list of warnings is a mistake, not a day without warnings. */
+function knmiAnswer(json: unknown): KnmiAnswer {
+  const answer = json as KnmiAnswer | null;
+  if (!Array.isArray(answer?.warnings)) throw new Error("KNMI warnings: no list");
+  return answer;
 }
 
 /**
@@ -193,7 +200,7 @@ export function mergeChains(
 /** Warnings in force (code yellow and up), one area per part. "Potentially dangerous" is left out. */
 export function parseKnmi(json: KnmiAnswer): Area[] {
   const out: Area[] = [];
-  for (const w of json.warnings ?? []) {
+  for (const w of json.warnings) {
     if (w.operational_status !== "Actual" || w.warning_type !== "warning") continue;
     if (w.status === "expired" || w.status === "cancelled") continue;
     const nl = w.texts?.nl;
@@ -538,7 +545,7 @@ export class WarningStore {
       signal: AbortSignal.timeout(30_000),
     });
     if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
-    const answer = (await file.json()) as KnmiAnswer;
+    const answer = knmiAnswer(await file.json());
     this.knmi = parseKnmi(answer);
     this.knmiFile = newest.filename;
     this.knmiAnswer = answer;
@@ -566,11 +573,17 @@ export class WarningStore {
   loadKnmi(now = Date.now()): void {
     if (!this.knmiCopy || !existsSync(this.knmiCopy)) return;
     try {
-      const { file, checked, answer } = JSON.parse(
-        gunzipSync(readFileSync(this.knmiCopy)).toString("utf8"),
-      ) as { file: string; checked: number; answer: KnmiAnswer };
+      const copy = JSON.parse(gunzipSync(readFileSync(this.knmiCopy)).toString("utf8")) as {
+        file: unknown;
+        checked: unknown;
+        answer: unknown;
+      };
+      const { file, checked } = copy;
+      const answer = knmiAnswer(copy.answer);
+      if (typeof file !== "string" || typeof checked !== "number")
+        throw new Error("no file or time");
       // (a clock that was ahead: its age isn't known)
-      if (!(checked <= now)) throw new Error("no time, or one ahead of ours");
+      if (!(checked <= now)) throw new Error("a time ahead of ours");
       this.knmi = parseKnmi(answer);
       this.knmiFile = file;
       this.knmiAnswer = answer;
