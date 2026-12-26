@@ -1777,6 +1777,7 @@ fn the_nearest_in_the_country() {
         [
             dumped("sk", 100 + i, "place=village", 0.49, &format!("Hnojné {i}"), (20.0 + east, 48.7)),
             dumped("de", 200 + i, "amenity=doctors", 0.1, "HNO", (12.0 + east, 52.5)),
+            dumped("cz", 400 + i, "place=village", 0.45, &format!("Hnojnice {i}"), (13.0 + east, 50.4)),
         ]
     }));
     // a named city's own, and one 50 km away whose street only begins so

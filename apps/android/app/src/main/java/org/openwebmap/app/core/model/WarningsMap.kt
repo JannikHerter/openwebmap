@@ -77,7 +77,10 @@ class DrawnWarning(val warning: MapWarning, val area: WarningArea, val from: Lon
     fun holdsIn(span: WarningSpan) = from < span.to && to > span.from
 }
 
-class DrawnGap(val gap: WarningGap, val area: WarningArea)
+class DrawnGap(val gap: WarningGap, val area: WarningArea) {
+    /** On land its map is complete: it isn't hatched. */
+    val isCoast get() = gap.why == "coast"
+}
 
 class WarningsData(val warnings: List<DrawnWarning>, val gaps: List<DrawnGap>, val checked: Map<String, String>)
 
@@ -112,11 +115,14 @@ fun warningSpansAt(nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): List<War
     )
 }
 
-/** `gaps`: the countries in the view whose warnings aren't all there, by code. */
-data class WarningsLook(val state: LayerState?, val gaps: List<String>)
+/**
+ * `gaps`: the countries in the view whose warnings aren't all there, by code. `coast`: those where
+ * only some for the coast or the sea are missing.
+ */
+data class WarningsLook(val state: LayerState?, val gaps: List<String>, val coast: List<String> = emptyList())
 
 /**
- * What a view shows at a time. With one of the `gaps` in view, "nothing here" would be a claim we
+ * What a view shows at a time. With one of the gaps in view, "nothing here" would be a claim we
  * can't make, nor where the `center` is not in a country we know.
  */
 fun WarningsData.lookAt(
@@ -128,11 +134,12 @@ fun WarningsData.lookAt(
     val missing = gaps.filter { it.area.inView(view) }
     val state = when {
         warnings.any { it.holdsIn(span) && it.area.inView(view) } -> null
-        missing.any { it.area.contains(center) } -> LayerState.NotHere
+        missing.any { !it.isCoast && it.area.contains(center) } -> LayerState.NotHere
         missing.isNotEmpty() -> null
         else -> if (known(center)) LayerState.Empty else LayerState.NotHere
     }
-    return WarningsLook(state, missing.map { it.gap.country })
+    val (coast, others) = missing.partition { it.isCoast }
+    return WarningsLook(state, others.map { it.gap.country }, coast.map { it.gap.country })
 }
 
 /** MeteoAlarm's terms: at most ten minutes from its feeds to the user. */

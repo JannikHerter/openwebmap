@@ -66,7 +66,7 @@ xk
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy"
+TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy hu ee gr"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -298,11 +298,18 @@ region_json() {
   printf '{"format":1,"version":"%s","countries":[%s],"bounds":[%s],"roadLimitM":%d}\n' \
     "$1" "${list%,}" "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"
 }
+# pmtiles_extract <arguments…>: `pmtiles extract` in less memory. Go lets the heap double before it
+# cleans up, so the 49 countries' box took more than 2 GB, only to say how large it gets, and was
+# killed under region-update.sh's MemoryMax=2G (docs/rollout-europe.md). With these it peaks at
+# 1.7 GB. They are no hard limit: a larger box takes more, and longer. Needs DATA (data/bin/pmtiles).
+pmtiles_extract() {
+  GOMEMLIMIT="${GOMEMLIMIT:-1500MiB}" GOGC="${GOGC:-50}" "$DATA/bin/pmtiles" extract "$@"
+}
 # extract_size <pmtiles extract arguments…>: how large that extract gets, "9.4 GB" (SI units), by
 # a dry run, which reads only the archive's directories. Needs DATA (data/bin/pmtiles).
 extract_size() {
   local out size
-  out="$("$DATA/bin/pmtiles" extract "$@" --dry-run 2>&1)" || { echo "$out" >&2; return 1; }
+  out="$(pmtiles_extract "$@" --dry-run 2>&1)" || { echo "$out" >&2; return 1; }
   # "… for an archive size of 9.4 GB"
   size="$(tr '\r' '\n' <<<"$out" | sed -n 's/.*for an archive size of \([0-9.]*\) \([kMGT]\{0,1\}B\).*/\1 \2/p' | tail -n 1)"
   [[ -n $size ]] || { echo "pmtiles extract --dry-run printed no archive size:" >&2; echo "$out" >&2; return 1; }
