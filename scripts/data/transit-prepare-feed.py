@@ -445,7 +445,7 @@ def trips_in(z, other, keep, lo, hi, metres=None):
     a city's stations: the suburban file has those rides.) Where people can stay on from one trip to the
     next (block_id), that trip also needs every ride between this one and the others of its block. With
     `metres` the other file is another publisher's: only trains, and its stops at most that far away
-    instead of those with the same id."""
+    instead of those with the same id. A trip of frequencies.txt stands for many: it stays, and has none."""
 
     def times(r):
         return {trim(r[c]).zfill(8)[:5] for c in ("arrival_time", "departure_time") if trim(r.get(c, ""))}
@@ -457,9 +457,12 @@ def trips_in(z, other, keep, lo, hi, metres=None):
     if metres is not None:
         near, trains, keep = stops_near(z, other, metres), trains_of(other), keep & trains_of(z)
     names = {i.filename for i in other.infolist()}
+    often, their_often = ({r.get("trip_id") for r in read_rows(f, "frequencies.txt")}
+                          if "frequencies.txt" in f.namelist() else set() for f in (z, other))
+    keep = keep - often
     theirs, running = service_days(other, names, lo, hi), {}
     for r in read_rows(other, "trips.txt"):
-        if r.get("trip_id") and theirs.get(r.get("service_id")) and (near is None or r["trip_id"] in trains):
+        if r.get("trip_id") and r["trip_id"] not in their_often and theirs.get(r.get("service_id")) and (near is None or r["trip_id"] in trains):
             running[r["trip_id"]] = theirs[r["service_id"]]
     # (at the last stop of the one trip the other one may wait: the arrival counts as well)
     at = {}  # (stop, minute) → {trip: (boarding, leaving, its arrival and departure)}
@@ -507,6 +510,8 @@ def trips_in(z, other, keep, lo, hi, metres=None):
         stops.sort(key=lambda c: c[0])
     found = set()
     for trip, us in same.items():
+        if often.intersection(rest[trip]):
+            continue
         # nobody leaves at the first stop or boards at the last
         need = [(stop, minutes, (ours[0] and i < len(calls[trip]) - 1, ours[1] and i > 0))
                 for i, (_, stop, minutes, ours) in enumerate(calls[trip])]
