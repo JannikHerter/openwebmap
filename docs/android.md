@@ -352,9 +352,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`reservation:website`, `website:reservation`, `website:booking`) show the destination host and
   open it only on a tap. The tags come from the search index (`EXTRA_TAGS`), offline regions get
   them with their next build, and few places have one ([coverage](research/2026-12-menus.md)). The app shows reservation policy, never live availability.
-  Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
-  `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
+  Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") belong to the day they begin
+  on, also when the next day has a rule of its own, as in the web app
+  ([why](data-sources/opening-hours.md)). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
   date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
   (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its

@@ -3,6 +3,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { locale } from "../lib/i18n.ts";
 import { germanStateCode, loadCountryAt } from "../lib/region.ts";
 import { loadZones } from "../lib/zone.ts";
+import { type Interval, openNights } from "./nights.ts";
 import { nextChange, openAt, simpleSchedule, type WeekSchedule } from "./simpleHours.ts";
 
 /** Where a place is, for its public and school holidays: country, and the state if known. */
@@ -165,12 +166,49 @@ async function parseHours(
     oh.getStateString(now, true);
     return oh;
   };
-  if (!/\b(?:PH|SH)\b/.test(value)) return parse(value);
+  let oh: ReturnType<typeof parse>;
   try {
-    return parse(value);
-  } catch {
-    return parse(withoutHolidays(value));
+    oh = parse(value);
+  } catch (error) {
+    if (!/\b(?:PH|SH)\b/.test(value)) throw error;
+    oh = parse(withoutHolidays(value));
   }
+  let nights: Interval[] | undefined;
+  try {
+    nights = openNights(oh, parse, midnight(now), HORIZON_DAYS + 1);
+  } catch {
+    // the library's own answers, then
+  }
+  return { oh, nights };
+}
+
+type Hours = Awaited<ReturnType<typeof parseHours>>;
+
+const HORIZON_DAYS = 8;
+
+const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate());
+
+/** Open or not, and until when, in the coming eight days. */
+function stateAt({ oh, nights }: Hours, now: Date): OpenState & { comment?: string } {
+  const horizon = new Date(now.getTime() + HORIZON_DAYS * 86_400_000);
+  const theirs = oh.getStateString(now, true);
+  let state: OpenState["state"] = theirs;
+  let next = nights ? undefined : oh.getNextChange(now, horizon);
+  let comment = oh.getComment(now);
+  if (nights) {
+    const current = nights.find(([from, to]) => from <= now && now < to);
+    state = !current ? "closed" : current[2] ? "unknown" : "open";
+    next = current ? current[1] : nights.find(([from]) => from > now)?.[0];
+    // another remark ("Christmas Day", until midnight) is no change
+    if (current)
+      for (const [from, to, unknown] of nights)
+        if (+from === Number(next) && unknown === current[2]) next = to;
+    if (next && next >= horizon) next = undefined;
+    if (current) comment = current[3];
+    // (a night that wasn't has nothing to say)
+    else if (theirs !== "closed") comment = undefined;
+  }
+  return { state, ...(next ? { nextChange: next } : {}), ...(comment ? { comment } : {}) };
 }
 
 /**
@@ -187,29 +225,23 @@ export async function evaluateOpeningHours(
   if (simple) return simpleInfo(simple, placeNow(Date.now(), zoneAt(lngLat)));
   const OpeningHours = await loadParser();
   const now = placeNow(Date.now(), zoneAt(lngLat));
-  const oh = await parseHours(OpeningHours, value, now, lngLat, region).catch(() => undefined);
-  if (!oh) return undefined;
-  const stateString = oh.getStateString(now, true);
-  const info: OpeningInfo = {
-    state: stateString === "open" ? "open" : stateString === "closed" ? "closed" : "unknown",
-    week: [],
-  };
-  const next = oh.getNextChange(now, new Date(now.getTime() + 8 * 86_400_000));
-  if (next) info.nextChange = next;
-  const comment = oh.getComment(now);
-  if (comment) info.comment = comment;
+  const hours = await parseHours(OpeningHours, value, now, lngLat, region).catch(() => undefined);
+  if (!hours) return undefined;
+  const info: OpeningInfo = { ...stateAt(hours, now), week: [] };
 
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
+  const start = midnight(now);
   for (let d = 0; d < 7; d++) {
     // calendar days, not 24 h steps: the week the clocks change has a 23 h and a 25 h day
     const from = new Date(start);
     from.setDate(start.getDate() + d);
     const to = new Date(from);
     to.setDate(from.getDate() + 1);
-    const intervals = oh.getOpenIntervals(from, to);
+    const intervals =
+      hours.nights?.filter(([a, b]) => a < to && b > from) ?? hours.oh.getOpenIntervals(from, to);
     const ranges = intervals
-      .map(([a, b, unknown]) => {
+      .map(([begins, ends, unknown]) => {
+        const a = begins < from ? from : begins;
+        const b = ends > to ? to : ends;
         const end = b.getTime() >= to.getTime() - 60_000 ? "24:00" : timeFmt.format(b);
         return `${timeFmt.format(a)}–${end}${unknown ? "?" : ""}`;
       })
@@ -264,16 +296,10 @@ export async function evaluateOpenStates(
   if (!OpeningHours) return out;
   for (const item of rest) {
     const now = nowAt(item.lngLat);
-    const horizon = new Date(now.getTime() + 8 * 86_400_000);
     try {
-      const oh = await parseHours(OpeningHours, item.value, now, item.lngLat, item.region);
-      const s = oh.getStateString(now, true);
-      const state: OpenState = {
-        state: s === "open" ? "open" : s === "closed" ? "closed" : "unknown",
-      };
-      const next = oh.getNextChange(now, horizon);
-      if (next) state.nextChange = next;
-      out.set(item.id, state);
+      const hours = await parseHours(OpeningHours, item.value, now, item.lngLat, item.region);
+      const { state, nextChange } = stateAt(hours, now);
+      out.set(item.id, { state, ...(nextChange ? { nextChange } : {}) });
     } catch {
       // unparseable opening_hours: leave out
     }
