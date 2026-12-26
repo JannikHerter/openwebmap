@@ -1,0 +1,42 @@
+import { readStored, useStored } from "../lib/storage.ts";
+import type { AppState } from "../state.tsx";
+
+/** The trip by public transport somebody is on, as this device keeps it: phones forget pages. */
+
+type Followed = NonNullable<AppState["following"]>;
+
+const KEY = "following";
+/** In this tab its page is open: a reload opens it again. */
+const OPEN = "owm:following-open";
+
+/** So long after it should have ended a trip is not offered any more. */
+export const OVER_MS = 3 * 3_600_000;
+
+const running = (followed: Followed | null) =>
+  followed && followed.trip.end + OVER_MS > Date.now() ? followed : undefined;
+
+/** The trip, unless it is long over, and what keeps another one (or none). */
+export function useFollowedTrip() {
+  const [followed, keep] = useStored<Followed | null>(KEY, null);
+  return [running(followed), keep] as const;
+}
+
+export function rememberOpen(open: boolean): void {
+  try {
+    if (open) sessionStorage.setItem(OPEN, "1");
+    else sessionStorage.removeItem(OPEN);
+  } catch {
+    // storage blocked: a reload shows the connections
+  }
+}
+
+/** The app as it opens, with the followed trip if this tab showed it. */
+export function withFollowed(state: AppState): AppState {
+  try {
+    if (state.view !== "directions" || !sessionStorage.getItem(OPEN)) return state;
+  } catch {
+    return state;
+  }
+  const following = running(readStored<Followed | null>(KEY, null));
+  return following ? { ...state, following } : state;
+}

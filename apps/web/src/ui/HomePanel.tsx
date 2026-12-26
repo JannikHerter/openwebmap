@@ -17,7 +17,7 @@ import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { ResumeTrip } from "../transit/FollowTrip.tsx";
+import { ResumeTrip } from "../transit/ResumeTrip.tsx";
 import { AddressText } from "./AddressText.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";

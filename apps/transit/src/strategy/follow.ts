@@ -111,6 +111,7 @@ export async function follow(
   else if (at.ride > 0) params.set("preTransitModes", "WALK");
   const following = {
     ...(own ? { rest: restOf(rides, walks, at.ride, end) } : {}),
+    ...(broken ? { broken: true } : {}),
     ...(here ? { aboard: here } : {}),
     ...(Number.isNaN(deadline) ? {} : { deadline }),
   };

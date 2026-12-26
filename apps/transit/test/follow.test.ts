@@ -130,6 +130,16 @@ describe("following a trip", () => {
     expect((await on(40, [one(), cancelled])).broken).toEqual({ ride: 1, why: "cancelled" });
   });
 
+  it("a time is live when that stop's is, not the train's first one", async () => {
+    const late = one(5);
+    const stops = [late.from, ...(late.intermediateStops ?? []), late.to];
+    for (const stop of stops) stop.departureTimestampReason = stop.arrivalTimestampReason = "NO_RT_DATA"; // biome-ignore format: a row
+    const live = async () => (await on(40, [late, two()])).rides?.map((r) => r.realTime);
+    expect(await live()).toEqual([false, two().realTime]);
+    (stops.find((s) => s.name === "C") as MotisPlace).arrivalTimestampReason = "PROPAGATED";
+    expect(await live()).toEqual([true, two().realTime]);
+  });
+
   it("plans from the stops the train still gets to", async () => {
     const start = { name: "START", lat: 0, lon: 0 };
     const three = vehicle("3", [["Z", 95], ["D", 110]]); // biome-ignore format: a row
@@ -196,9 +206,9 @@ describe("following a trip", () => {
   });
 
   it("suggests another way only when it is clearly better", async () => {
-    const top = async (own: number | undefined, other: number, deadline?: number) => {
+    const top = async (own: number | undefined, other: number, deadline?: number, late = 0) => {
       const o = deadline === undefined ? {} : { query: { arriveBy: "true", time: at(deadline) } };
-      const { of } = await on(40, [vehicle("1", [["A", 0], ["C", 60], ["D", 85]]), two()], o); // biome-ignore format: a row
+      const { of } = await on(40, [vehicle("1", [["A", 0], ["C", 60], ["D", 85]], late), two()], o); // biome-ignore format: a row
       const trips = await askForChances(of as ChancesOf, T0, async () =>
         [own, other].map((min) => ({
           arrivals: min === undefined ? [] : [{ time: at(min), chance: 1 }],
@@ -215,6 +225,9 @@ describe("following a trip", () => {
     // to be there by a time: as long as it is sure enough
     expect(await top(105, 85, 110)).toBe(0);
     expect(await top(115, 85, 110)).toBe(1);
+    // the change to their next train won't work: another way, though that train may be late as well
+    expect(await top(105, 108, undefined, 30)).toBe(1);
+    expect(await top(105, 108, 110, 30)).toBe(1);
   });
 
   it("takes only whole trips", () => {
