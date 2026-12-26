@@ -1452,7 +1452,8 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    2026-12 it kept it as rsync's basis, which took 2.2 GB there and still sent 0.86 GB a day
    (OpenOV renumbers its trips every night). A feed that failed is in the import with its older
    file, so one publisher's outage doesn't hold the other countries back. When somebody should
-   look (a watched feed too old or running out, many failures at once), the import names the feeds in
+   look (a watched feed too old or running out, many failures at once, realtime that names trips of a feed
+   marked as if it named none), the import names the feeds in
    `.stale-feeds`, and the run fails after the upload.
 4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
    [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two
