@@ -30,7 +30,7 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         base: "map",
         dark: isDark(),
         terrain: false,
-        terrain3d: false,
+        tilted: false,
         lite: true,
       });
       const archives = new Map([

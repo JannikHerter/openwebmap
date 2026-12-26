@@ -74,8 +74,8 @@ export interface StyleOptions {
   base: BaseLayer;
   /** Hillshade (and 3D terrain while tilted). */
   terrain: boolean;
-  /** Terrain elevation while the map is tilted. */
-  terrain3d: boolean;
+  /** Show buildings in 3D and raise the terrain if selected. */
+  tilted: boolean;
   /** Clear the sightline to the next turn while driving. */
   driving3d?: boolean;
   /** Tile URL of the contour lines (maplibre-contour protocol); undefined = no contours. */
@@ -324,7 +324,11 @@ export const IMAGERY_SOURCES =
 const imageryAttribution = (): string =>
   `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
-function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
+// Sun from just north of west. buildingLayer shifts its ground shadows the opposite way.
+const SUN_AZIMUTH = 285;
+
+function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpecification {
+  const satellite = base === "satellite";
   return {
     id: BUILDINGS_3D_LAYER,
     type: "fill-extrusion",
@@ -332,7 +336,7 @@ function buildings3d(dark: boolean, satellite: boolean, driving: boolean): Layer
     "source-layer": "buildings",
     minzoom: 14,
     filter: ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
-    layout: { visibility: "none" },
+    layout: { visibility: tilted ? "visible" : "none" },
     paint: {
       // over aerial photos light and translucent, so the roofs' surroundings stay visible
       "fill-extrusion-color": satellite
@@ -357,23 +361,71 @@ function buildings3d(dark: boolean, satellite: boolean, driving: boolean): Layer
         ["coalesce", ["get", "height"], 8],
       ],
       "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
-      "fill-extrusion-opacity": driving ? 0.7 : satellite ? 0.75 : 0.9,
+      // At exactly 1 MapLibre can write depth and colour in a single pass. Keep the
+      // translucent style for the native export (built flat), aerial photos and driving.
+      "fill-extrusion-opacity": driving3d ? 0.7 : satellite ? 0.75 : tilted ? 1 : 0.9,
+      ...(tilted && { "fill-extrusion-opacity-transition": { duration: 0 } }),
     },
   };
 }
 
-function hillshade(dark: boolean, satellite: boolean): LayerSpecification {
+/** Tint the land below the water, roads and labels with the same elevations the hillshade uses. */
+function relief(dark: boolean): LayerSpecification {
+  return {
+    id: "owm-relief",
+    type: "color-relief",
+    source: DEM_SOURCE,
+    paint: {
+      "color-relief-color": [
+        "interpolate",
+        ["linear"],
+        ["elevation"],
+        150,
+        "rgba(151,192,109,0)",
+        700,
+        "rgba(113,169,94,.19)",
+        1400,
+        "rgba(93,143,96,.38)",
+        1900,
+        "rgba(193,175,144,.42)",
+        2400,
+        "rgba(161,167,174,.56)",
+        3000,
+        "rgba(231,239,250,.8)",
+      ],
+      "color-relief-opacity": dark ? 0.21 : 1,
+    },
+  };
+}
+
+function hillshade(dark: boolean, satellite: boolean, detailed3d: boolean): LayerSpecification {
   return {
     id: HILLSHADE_LAYER,
     type: "hillshade",
     source: DEM_SOURCE,
-    paint: {
-      "hillshade-method": "multidirectional",
-      "hillshade-exaggeration": satellite ? 0.35 : dark ? 0.45 : 0.5,
-      "hillshade-shadow-color": dark || satellite ? "rgba(0, 0, 0, 0.55)" : "rgba(64, 52, 32, 0.5)",
-      "hillshade-highlight-color": dark ? "rgba(255, 255, 255, 0.07)" : "rgba(255, 255, 255, 0.35)",
-      "hillshade-accent-color": dark ? "rgba(0, 0, 0, 0.35)" : "rgba(64, 52, 32, 0.3)",
-    },
+    // Basic shading at 30° leaves level ground untinted. At night the standard method
+    // brings out the ridges without losing the detail on the shaded side.
+    paint: detailed3d
+      ? {
+          "hillshade-method": dark ? "standard" : "basic",
+          "hillshade-illumination-anchor": "map",
+          "hillshade-illumination-direction": SUN_AZIMUTH,
+          "hillshade-illumination-altitude": 30,
+          "hillshade-exaggeration": dark ? 0.55 : 0.23,
+          "hillshade-shadow-color": dark ? "rgba(16,21,34,.45)" : "rgba(39,70,111,.58)",
+          "hillshade-highlight-color": dark ? "rgba(149,200,255,.52)" : "rgba(255,244,218,.72)",
+          "hillshade-accent-color": "rgba(16,28,47,.3)",
+        }
+      : {
+          "hillshade-method": "multidirectional",
+          "hillshade-exaggeration": satellite ? 0.35 : dark ? 0.45 : 0.5,
+          "hillshade-shadow-color":
+            dark || satellite ? "rgba(0, 0, 0, 0.55)" : "rgba(64, 52, 32, 0.5)",
+          "hillshade-highlight-color": dark
+            ? "rgba(255, 255, 255, 0.07)"
+            : "rgba(255, 255, 255, 0.35)",
+          "hillshade-accent-color": dark ? "rgba(0, 0, 0, 0.35)" : "rgba(64, 52, 32, 0.3)",
+        },
   };
 }
 
@@ -572,9 +624,11 @@ export const OVERLAY_ATTRIBUTION =
   '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>';
 
 export function buildStyle(options: StyleOptions): StyleSpecification {
-  const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor, transit } =
+  const { dark, base, terrain, tilted, contoursUrl, lite, hiking, cycling, indoor, transit } =
     options;
   const satellite = base === "satellite";
+  const terrain3d = tilted && terrain;
+  const detailed3d = tilted && !lite && !satellite && !options.driving3d;
   const origin = options.origin ?? window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best; satellite
   // takes them from the imagery's zoom on, below it is the normal map (untilImagery)
@@ -591,6 +645,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   const shields = shieldTileLayers(SHIELD_TILES_SOURCE);
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
+    detailed3d,
     source: BASEMAP_SOURCE,
     palette: dark ? DARK : WARM_LIGHT,
     dark,
@@ -664,7 +719,9 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   });
   if (terrain) sources[DEM_SOURCE] = dem();
   if (terrain3d) sources[TERRAIN_SOURCE] = dem();
-  if (terrain) ground.push(hillshade(flavorDark, satellite));
+  if (terrain && detailed3d)
+    baseLayers = insertAfter(baseLayers, "landuse_parking", [relief(dark)]);
+  if (terrain) ground.push(hillshade(flavorDark, satellite, detailed3d));
   if (contoursUrl) {
     sources[CONTOUR_SOURCE] = {
       type: "vector",
@@ -721,24 +778,27 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   };
   const style: StyleSpecification = {
     version: 8,
-    light: { anchor: "map", position: [1.5, 235, 38], intensity: 0.36 },
+    light: { anchor: "map", position: [1.5, detailed3d ? SUN_AZIMUTH : 235, 38], intensity: 0.36 },
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     // our own sprite (POI icons, shields), built by scripts/build-sprites.ts into public/
     sprite: `${origin}/map-sprites/${SPRITE_VERSION}/${dark ? "dark" : "light"}`,
     sources,
-    // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
+    // Keep buildings above roads, under overlays and labels. They halve the frame rate
+    // on software renderers, so the lite map skips them.
     layers: beforeLabels(
-      lite
-        ? insertAfter(baseLayers, LAST_GROUND_LAYER, ground)
-        : withBuildings3d(
-            insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
-            flavorDark && !satellite,
-            satellite,
-            !!options.driving3d,
-          ),
-      overlays,
+      insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
+      lite ? overlays : [buildings3d(options), ...overlays],
     ).concat(aboveLabels),
   };
+  if (terrain && detailed3d)
+    style.sky = {
+      "sky-color": dark ? "#0a1a33" : "#81b5e8",
+      "horizon-color": dark ? "#34465e" : "#deedfa",
+      "fog-color": dark ? "#19385a" : "#9cc1e6",
+      "sky-horizon-blend": 0.9,
+      "fog-ground-blend": 0.04,
+      "horizon-fog-blend": 0.8,
+    };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
   return style;
 }
@@ -878,19 +938,6 @@ function beforeLabels(list: LayerSpecification[], extra: LayerSpecification[]) {
   return out;
 }
 
-/** Extruded buildings above roads and below all labels (and below our overlays). */
-function withBuildings3d(
-  base: LayerSpecification[],
-  dark: boolean,
-  satellite: boolean,
-  driving: boolean,
-): LayerSpecification[] {
-  const labels = base.findIndex((l) => l.id === LABELS_START_LAYER);
-  const out = [...base];
-  out.splice(labels >= 0 ? labels : out.length, 0, buildings3d(dark, satellite, driving));
-  return out;
-}
-
 /**
  * When the style is rebuilt (light/dark, map/satellite, terrain), keep our own overlay
  * sources and layers (traffic, routes, …). Overlay layers carry
@@ -923,16 +970,8 @@ export function carryOverOverlays(
   const base = [...next.layers];
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
-  // Pitch and globe settings are applied on the live map. Resetting them here and
-  // immediately setting them back makes MapLibre lay out all the visible tiles twice.
-  const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
-  if (buildings?.type === "fill-extrusion" && buildings.layout?.visibility === "visible") {
-    const index = base.findIndex((l) => l.id === BUILDINGS_3D_LAYER);
-    const layer = base[index];
-    if (layer?.type === "fill-extrusion")
-      base[index] = { ...layer, layout: { ...layer.layout, visibility: "visible" } };
-  }
   return {
+    // The globe setting is applied on the live map. Avoid laying out the tiles twice.
     ...(previous.projection ? { projection: previous.projection } : {}),
     ...next,
     sources,

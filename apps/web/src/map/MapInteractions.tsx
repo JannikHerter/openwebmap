@@ -448,7 +448,8 @@ export function MapInteractions() {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
         tapWarnings(lngLat, true);
-        await showPin(lngLat, buildingAt(map, e.point));
+        const building = buildingAt(map, e.point, lngLat);
+        await showPin(building?.lngLat ?? lngLat, building?.outline);
         return;
       }
       if (poi) {

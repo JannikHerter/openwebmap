@@ -222,7 +222,7 @@ function webRules(): Rule[] {
                       globe,
                       driving3d,
                       terrain: overlays,
-                      terrain3d: overlays,
+                      tilted: overlays,
                       transit: overlays,
                       hiking: overlays,
                       cycling: overlays,

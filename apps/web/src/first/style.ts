@@ -38,7 +38,7 @@ export function firstStyle(dark: boolean): FirstLayer[] {
     dark,
     base: "map",
     terrain: false,
-    terrain3d: false,
+    tilted: false,
     lite: false,
     hiking: false,
     cycling: false,

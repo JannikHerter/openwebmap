@@ -21,7 +21,7 @@ beforeAll(() => {
   vi.stubGlobal("window", { location: { origin: "https://owm.test" } });
 });
 
-const base: StyleOptions = { dark: false, base: "map", terrain: false, terrain3d: false };
+const base: StyleOptions = { dark: false, base: "map", terrain: false, tilted: false };
 const ids = (s: StyleSpecification) => s.layers.map((l) => l.id);
 const index = (s: StyleSpecification, id: string) => ids(s).indexOf(id);
 
@@ -143,9 +143,13 @@ describe("buildStyle", () => {
     expect(attribution).toContain('href="/legal-notice#terrain"');
     expect(index(flat, HILLSHADE_LAYER)).toBeLessThan(index(flat, "roads_major"));
     expect(flat.terrain).toBeUndefined();
-    const tilted = buildStyle({ ...base, terrain: true, terrain3d: true });
+    const tilted = buildStyle({ ...base, terrain: true, tilted: true });
     expect(tilted.terrain).toEqual({ source: TERRAIN_SOURCE, exaggeration: 1.3 });
     expect(tilted.sources[TERRAIN_SOURCE]).toBeDefined();
+    const relief = tilted.layers.find((l) => l.type === "color-relief");
+    expect(relief?.source).toBe(DEM_SOURCE);
+    expect(index(tilted, relief?.id ?? "")).toBeLessThan(index(tilted, "water"));
+    expect(flat.layers.some((l) => l.type === "color-relief")).toBe(false);
   });
 
   it("public transport: its own tiles, a dimmed map under the lines, labels on top", () => {
@@ -198,19 +202,18 @@ describe("transit badge", () => {
 });
 
 describe("carryOverOverlays", () => {
-  it("keeps the active projection and building visibility while adding terrain", () => {
+  it("keeps the active projection and takes building visibility from the next style", () => {
     const globe = { ...base, globe: true, terrain: true };
-    const previous = buildStyle(globe);
+    const previous = buildStyle({ ...globe, terrain: false, tilted: true });
     previous.projection = { type: "globe" };
     const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
     if (buildings?.type !== "fill-extrusion") throw new Error("Missing buildings");
-    buildings.layout = { visibility: "visible" };
+    expect(buildings.layout?.visibility).toBe("visible");
 
-    const tilted = carryOverOverlays(previous, buildStyle({ ...globe, terrain3d: true }));
-    expect(tilted.projection).toEqual(previous.projection);
-    expect(tilted.terrain?.source).toBe(TERRAIN_SOURCE);
-    expect(tilted.layers.find((l) => l.id === BUILDINGS_3D_LAYER)).toEqual(buildings);
-    const lite = carryOverOverlays(tilted, buildStyle({ ...globe, lite: true }));
+    const flat = carryOverOverlays(previous, buildStyle(globe));
+    expect(flat.projection).toEqual(previous.projection);
+    expect(flat.layers.find((l) => l.id === BUILDINGS_3D_LAYER)?.layout?.visibility).toBe("none");
+    const lite = carryOverOverlays(previous, buildStyle({ ...globe, lite: true }));
     expect(ids(lite)).not.toContain(BUILDINGS_3D_LAYER);
   });
 
@@ -249,7 +252,7 @@ describe("carryOverOverlays", () => {
 });
 
 describe("lite style for software WebGL", () => {
-  const options = { dark: false, base: "map", terrain: false, terrain3d: false } as const;
+  const options = { dark: false, base: "map", terrain: false, tilted: false } as const;
 
   it("turns off polygon antialiasing and leaves the normal style alone", () => {
     const fills = (lite: boolean) =>

@@ -642,7 +642,7 @@ export const EXTRA_POI_LAYER = "pois_extra";
 export const POI_LAYERS = [POI_LAYER, EXTRA_POI_LAYER];
 
 /**
- * A POI layer: the basemap's (`pois`), or with `extraSource` the extra one (EXTRA_POI_LAYER,
+ * A POI layer: the basemap's (`pois`), or the extra one (EXTRA_POI_LAYER,
  * only its kinds: EXTRA_POI_KINDS).
  */
 export function poiLayer(
@@ -650,8 +650,10 @@ export function poiLayer(
   palette: Palette,
   dark: boolean,
   name: ExpressionSpecification,
-  extra = false,
+  mode: "flat" | "tilted" | "extra",
 ): LayerSpecification {
+  const extra = mode === "extra";
+  const label: ExpressionSpecification = ["coalesce", name, ""];
   const kinds = extra ? EXTRA_POI_KINDS : BASEMAP_POI_KINDS;
   return {
     id: extra ? EXTRA_POI_LAYER : POI_LAYER,
@@ -665,12 +667,28 @@ export function poiLayer(
       "symbol-sort-key": poiSortKey(kinds),
       "icon-image": poiIcon(kinds),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
-      "icon-padding": 1,
-      "text-field": ["coalesce", name, ""],
+      // Leave space between the signs over the skyline. Only the basemap is laid out
+      // again for buildings. Changing "extra" would reprocess the overlay tiles too.
+      "icon-padding": mode === "tilted" ? 12 : 1,
+      // Keep local shops and cafés tappable, but only lay out their names up close.
+      "text-field":
+        mode === "tilted"
+          ? [
+              "step",
+              ["zoom"],
+              ["case", ["in", KIND, ["literal", kindsUpTo(2)]], label, ""],
+              17,
+              label,
+            ]
+          : label,
       "text-font": ["Noto Sans Medium"],
       "text-size": ["interpolate", ["linear"], ["zoom"], 15, 10.5, 19, 13],
       "text-max-width": 8,
-      "text-variable-anchor": ["left", "right", "top", "bottom"],
+      // One position above the icon saves shaping and placing three versions of each
+      // name while panning the much deeper view. A crowded spot keeps just the icon.
+      ...(mode === "tilted"
+        ? { "text-anchor": "bottom" as const, "text-padding": 5 }
+        : { "text-variable-anchor": ["left", "right", "top", "bottom"] as const }),
       // labels without an icon sit on the point itself
       "text-radial-offset": matchKind(kinds, (_, poi) => (poi.icon ? undefined : 0), 1.05),
       "text-justify": "auto",
