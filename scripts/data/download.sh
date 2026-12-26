@@ -293,7 +293,7 @@ closed_ferries() {
 # closed_lines <extracts> <out>: the same for the roads and ferries over a line that no route may
 # cross (CLOSED_AREAS and CLOSED_BORDERS), each found in the extract of its (first) country
 closed_lines() {
-  local dir=$1 out=$2 line name code
+  local dir=$1 out=$2 line name code neighbour
   local -A of=()
   for line in "${CLOSED_LINES[@]}"; do of[${line:0:2}]+="$line "; done
   for code in "${!of[@]}"; do
@@ -309,8 +309,8 @@ closed_lines() {
     rm "$out/lines.osm.pbf" "$out/lines.opl"
     sed -n 's/^way /w/p' "$out/lines" >>"$out/ids"
     # (the neighbours' extracts have the roads across the border too)
-    for code in $(sed -n 's/^country //p' "$out/lines"); do
-      name=$(country_extract "$code")
+    for neighbour in $(sed -n 's/^country //p' "$out/lines"); do
+      name=$(country_extract "$neighbour")
       [[ -z $name ]] || echo "${name##*/}-latest.osm.pbf" >>"$out/names"
     done
   done
