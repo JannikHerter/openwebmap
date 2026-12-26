@@ -102,7 +102,7 @@ export function styleMetrics(): Metrics {
     dark: false,
     base: "map",
     terrain: false,
-    terrain3d: false,
+    tilted: false,
     origin: "https://owm.test",
     // not the machine's language
     lang: "en",

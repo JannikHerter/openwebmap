@@ -37,7 +37,6 @@ import { movedInitialView, startInitialTiles, stopInitialTiles } from "./startup
 import {
   BASEMAP_PATH,
   BASEMAP_SOURCE,
-  BUILDINGS_3D_LAYER,
   buildStyle,
   CONTOUR_SOURCE,
   carryOverOverlays,
@@ -55,13 +54,6 @@ const cameraBounds = () => (isMobile() ? phoneCameraBounds() : desktopCameraBoun
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
 export const TILT_3D = 10;
-
-function syncBuildings3d(map: MapLibreMap) {
-  if (!map.getLayer(BUILDINGS_3D_LAYER)) return;
-  const want = map.getPitch() > TILT_3D ? "visible" : "none";
-  if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== want)
-    map.setLayoutProperty(BUILDINGS_3D_LAYER, "visibility", want);
-}
 
 const MapContext = createContext<MapLibreMap | null>(null);
 
@@ -95,7 +87,7 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
     dark: isDark(),
     base: layers.base,
     terrain: layers.terrain,
-    terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
+    tilted: INITIAL_VIEW.pitch > TILT_3D,
     lite: isLite(readMapDetail(), canvas),
     hiking: layers.hiking,
     cycling: layers.cycling,
@@ -172,7 +164,7 @@ function MapStyle({
       base: layers.base,
       ...(driving3d && { driving3d }),
       terrain: layers.terrain,
-      terrain3d: layers.terrain && tilted,
+      tilted,
       lite,
       contoursUrl: layers.contours ? contoursUrl : undefined,
       hiking: layers.hiking,
@@ -578,12 +570,10 @@ export function MapView({
       else instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
     const onPitch = () => {
-      syncBuildings3d(instance);
       const haze = Math.max(0, Math.min(1, (instance.getPitch() - 57) / 10));
       instance.getContainer().style.setProperty("--haze", String(haze));
     };
     instance.on("pitch", onPitch);
-    // First load and switching from lite to full detail create the layer hidden.
     instance.on("styledata", onPitch);
     trackBuildingParts(instance, trackLabelOcclusion(instance));
     // debugging/e2e aid in development only

@@ -11,7 +11,10 @@ test("3D view tilts the map and shows the extruded buildings, flat again hides t
   expect(button("3D view").getAttribute("aria-pressed")).toBe("true");
   expect(map.getPitch()).toBeGreaterThan(50);
   expect(buildings()).toBe("visible");
+  expect(map.getPaintProperty(BUILDINGS_3D_LAYER, "fill-extrusion-opacity")).toBe(1);
+  expect(map.getPaintProperty("buildings", "fill-translate")).toBeDefined();
   await click(button("3D view"));
   expect(map.getPitch()).toBe(0);
+  expect(map.getPaintProperty("buildings", "fill-translate")).toBeUndefined();
   expect(buildings()).toBe("none");
 });

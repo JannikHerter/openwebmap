@@ -1,4 +1,4 @@
-import type * as MapLibre from "maplibre-gl";
+import type * as MapLibre from "./maplibre-gl.ts";
 // Vite bundles MapLibre's worker and the traffic decoder into one file. MapLibre's own URL
 // detection breaks with bundling.
 import workerUrl from "./maplibre-gl-worker.ts?worker&url";
@@ -24,7 +24,7 @@ export function mapWorkerCount(cores: number | undefined): number {
 let loading: Promise<typeof MapLibre> | undefined;
 
 export function loadGl(): Promise<typeof MapLibre> {
-  loading ??= import("maplibre-gl").then(
+  loading ??= import("./maplibre-gl.ts").then(
     (m) => {
       m.setWorkerUrl(workerUrl);
       m.setWorkerCount(mapWorkerCount(navigator.hardwareConcurrency));

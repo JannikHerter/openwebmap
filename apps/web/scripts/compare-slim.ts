@@ -135,7 +135,7 @@ function styles() {
                 read(
                   buildStyle({
                     ...{ dark, base, lite, driving3d, shields, lang, origin: ORIGIN, globe: more },
-                    ...{ terrain: more, terrain3d: more, transit: more, hiking: more },
+                    ...{ terrain: more, tilted: more, transit: more, hiking: more },
                     ...{ cycling: more, indoor: more },
                   }).layers,
                   "web",

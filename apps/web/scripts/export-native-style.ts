@@ -139,7 +139,7 @@ const base: StyleOptions = {
   dark: false,
   base: "map",
   terrain: false,
-  terrain3d: false,
+  tilted: false,
   origin: ORIGIN,
   lang: LANG,
 };
