@@ -159,21 +159,28 @@ class FollowingTest {
         assertEquals(stop, later("18:22", 0, Said(1, aboard = false)))
         // the one before is behind them
         assertEquals(stop, later("17:55", 0))
-        // the first ride takes two minutes, and leaves one minute late or three
-        assertEquals(listOf(null, "Köln Messe/Deutz Bf"), listOf(1L, 3L).map { later("17:52", 0, first = it) })
+        // the first one hasn't come yet
+        assertEquals("Köln Messe/Deutz Bf", later("17:52", 0, first = 1))
     }
 
     @Test
     fun `who was sent to another platform stays there while the live data is gone`() {
-        fun answer(track: String, changed: Boolean, realTime: Boolean) =
-            FollowAnswer(live(0, 0).map { it.copy(from = it.from.copy(track = track, trackChanged = changed), realTime = realTime) }, null, own = true, at = 0)
-        val gap = answer("7", changed = false, realTime = false)
-        val moved = answer("99", changed = true, realTime = true)
-        fun tracks(answer: FollowAnswer) = answer.rides!!.map { it.from.track to it.from.trackChanged }.distinct()
-        // however long
-        assertEquals(listOf("99" to true), tracks(gap.holding(gap.holding(moved))))
-        assertEquals(listOf("7" to false), tracks(gap.holding(null)))
-        assertEquals(listOf("7" to false), tracks(answer("7", changed = false, realTime = true).holding(gap.holding(moved))))
+        fun at(track: String, changed: Boolean = false, realTime: Boolean = false): (TransitLeg) -> TransitLeg =
+            { leg -> if (leg.kind == LegKind.TRANSIT) leg.copy(from = leg.from.copy(track = track, trackChanged = changed), realTime = realTime) else leg }
+        fun way(platform: (TransitLeg) -> TransitLeg) = trip.copy(legs = trip.legs.map(platform))
+        fun answer(platform: (TransitLeg) -> TransitLeg) = FollowAnswer(live(0, 0).map(platform), TransitPlan(listOf(way(platform))), own = true, at = 0)
+        fun tracks(answer: FollowAnswer) = (answer.rides!! + answer.plan!!.itineraries[0].legs).filter { it.kind == LegKind.TRANSIT }.map { it.from.track to it.from.trackChanged }.distinct()
+        fun FollowedTrip.then(platform: (TransitLeg) -> TransitLeg) = copy(answer = answer(platform).holding(this))
+        fun FollowedTrip.tracks() = tracks(answer!!)
+        val moved = FollowedTrip(trip, "", "").then(at("99", changed = true, realTime = true))
+        // however long, and on the other ways too
+        assertEquals(listOf("99" to true), moved.then(at("7")).then(at("7")).tracks())
+        // also when that was known before they followed it
+        assertEquals(listOf("99" to true), FollowedTrip(way(at("99", changed = true)), "", "").then(at("7")).tracks())
+        assertEquals(listOf("7" to false), FollowedTrip(trip, "", "").then(at("7")).tracks())
+        // but not when it is moved once more, or back
+        assertEquals(listOf("5" to true), moved.then(at("5", changed = true)).tracks())
+        assertEquals(listOf("7" to false), moved.then(at("7")).then(at("7", realTime = true)).then(at("7")).tracks())
     }
 
     @Test
@@ -182,7 +189,7 @@ class FollowingTest {
         val skips = withLive(trip, live(0, 0).let { listOf(it[0], it[1].copy(to = it[1].to.copy(cancelled = true))) })
         val sooner = trip.legs.last { it.kind == LegKind.TRANSIT }.let { it.copy(end = at("18:10"), to = it.to.copy(name = "Leverkusen")) }
         val way = trip.copy(id = "way", legs = listOf(sooner, trip.legs.last()))
-        val followed = FollowedTrip(skips, "", "", null, FollowAnswer(null, TransitPlan(listOf(way)), own = false, at = 0, aboard = true))
+        val followed = FollowedTrip(skips, "", "", null, FollowAnswer(null, TransitPlan(listOf(way)), own = false, at = at("18:06"), aboard = true))
         fun news(time: String) = followed.at(at(time)).news(at(time)).map { "${it.what} ${it.about}" }
         assertEquals(listOf("LOST 1 SKIPS"), news("18:06"))
         assertEquals(listOf("GET_OFF ${sooner.ride?.tripId} Leverkusen", "LOST 1 SKIPS"), news("18:07"))
@@ -245,14 +252,16 @@ class FollowingTest {
 
     @Test
     fun `says with a sound what they have to do now`() {
-        fun news(time: String, vararg late: Long, said: Said? = null): String {
+        fun news(time: String, vararg late: Long, said: Said? = null, asked: Long = 0): String {
             val ways = TransitPlan(listOf(trip))
-            val followed = FollowedTrip(trip, "", "", said, FollowAnswer(live(*late), ways, own = true, at = 0))
+            val followed = FollowedTrip(trip, "", "", said, FollowAnswer(live(*late), ways, own = true, at = at(time) - asked))
             return followed.at(at(time)).news(at(time)).joinToString { "${it.what}" }
         }
         assertEquals("", news("17:45", 0, 0))
         assertEquals("LOST", news("17:45", 3, 0))
         assertEquals("GET_OFF", news("17:52", 0, 0))
+        // (it may be late: an answer from before it left doesn't know)
+        assertEquals("", news("17:52", 0, 0, asked = 1_000))
         assertEquals("", news("18:20", 0, 0))
         assertEquals("GET_OFF", news("18:21", 0, 0))
         // they know that they missed it
