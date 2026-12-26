@@ -78,6 +78,10 @@ jobs:
               if (b1 and not a1) or (b5 and not a5):
                   print(f"LOST {c} | {q} | wanted {want} | {new}: {ta} | {than}: {tb}")
           P
+          # how many numbers have an addition with letters, and how many of these the search's folding changes ("13-ae")
+          for f in new/data/photon/*netherlands*; do
+            { case $f in *.zst) zstd -dc "$f";; *.gz) gzip -dc "$f";; *) cat "$f";; esac; } | grep -oE '"housenumber":"[^"]*-[A-Za-z]{2,4}[0-9]*"' | tee >(grep -ciE '(ae|oe|ue)' > out/folded.txt) | wc -l > out/additions.txt || true
+          done; sleep 1; echo "additions: $(cat out/additions.txt), with ae, oe or ue: $(cat out/folded.txt)" | tee -a out/versions.txt
           cd new; eval=apps/geocoder/eval
           for seed in 42 20261226 7; do
             node $eval/gen-europe.ts --dumps data/photon --files netherlands,austria --n 600 --seed $seed --out ../out/europe-$seed.jsonl | tail -1
