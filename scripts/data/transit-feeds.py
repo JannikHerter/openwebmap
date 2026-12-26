@@ -377,7 +377,7 @@ def get(url):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|days|ckan|udata|saved):", "", url)).netloc
 
 
 def addresses(feed):
@@ -969,7 +969,7 @@ def from_there(feed, st):
     if "listed" in st:
         return st["listed"] == feed["url"]
     # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
-    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|ckan|udata|saved):", feed["url"])
+    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|days|ckan|udata|saved):", feed["url"])
     return bool(resolved) or st.get("source") in (None, feed["url"])
 
 
