@@ -23,6 +23,7 @@ import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
+import type { VehicleKind } from "../transit/motis.ts";
 import {
   type ExcludedSpot,
   exclusionSpots,
@@ -78,6 +79,9 @@ export interface RouteOptions {
    * long-distance coaches (tickets such as the Deutschlandticket).
    */
   regionalOnly: boolean;
+  /** Extra minutes on top of each connection's usual time to change. */
+  extraChangeMin: number;
+  excludedModes: VehicleKind[];
   /**
    * Public transport: take your own bike along, only on trips that carry bikes (where a feed
    * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
@@ -167,6 +171,8 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   avoidPlanned: false,
   sharing: false,
   regionalOnly: false,
+  extraChangeMin: 0,
+  excludedModes: [],
   bikeOnBoard: false,
   parkRide: false,
   evRangeKm: 0,

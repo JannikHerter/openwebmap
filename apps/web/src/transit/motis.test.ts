@@ -348,6 +348,44 @@ describe("helpers", () => {
     expect(regional.searchParams.get("pageCursor")).toBe("abc");
   });
 
+  it("adds time on every change and excludes whole vehicle families, even with regional only", () => {
+    const trip = {
+      from: [6.9, 50.9] as [number, number],
+      to: [6.8, 51.2] as [number, number],
+      arriveBy: true,
+    };
+    expect(planUrl(trip)).not.toContain("additionalTransferTime");
+    for (const regionalOnly of [false, true]) {
+      const url = new URL(
+        planUrl({
+          ...trip,
+          regionalOnly,
+          cursor: "long:abc",
+          extraChangeMin: 10,
+          excludedModes: ["bus", "subway", "cable"],
+        }),
+        "http://x",
+      );
+      expect(url.searchParams.get("additionalTransferTime")).toBe("10");
+      const modes = url.searchParams.get("transitModes")?.split(",");
+      expect(modes).toEqual(expect.arrayContaining(["TRAM", "FERRY", "REGIONAL_RAIL"]));
+      expect(modes?.includes("HIGHSPEED_RAIL")).toBe(!regionalOnly);
+      for (const m of [
+        "BUS",
+        "COACH",
+        "ODM",
+        "FLEX",
+        "RIDE_SHARING",
+        "SUBWAY",
+        "METRO",
+        "FUNICULAR",
+        "AERIAL_LIFT",
+        "CABLE_CAR",
+      ])
+        expect(modes).not.toContain(m);
+    }
+  });
+
   it("asks only for trips that carry bikes with a bike along, and then no shared ones", () => {
     const trip = {
       from: [6.9583, 50.943] as [number, number],

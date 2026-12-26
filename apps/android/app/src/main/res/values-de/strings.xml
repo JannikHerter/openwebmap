@@ -981,6 +981,11 @@
     <string name="layerTerrain">Gelände</string>
     <string name="layerTransit">Öffentlicher Verkehr</string>
     <string name="transitModes">Verkehrsmittel</string>
+    <string name="extraChangeTime">Mehr Zeit je Umstieg</string>
+    <string name="neverBy">Diese Verkehrsmittel nie nutzen</string>
+    <string name="excludeMode">%1$s ausschließen</string>
+    <string name="allowMode">%1$s zulassen</string>
+    <string name="noTransitWithExclusions">Mit diesen Ausschlüssen wurde keine Verbindung gefunden. Versuche es mit einem weiteren Verkehrsmittel.</string>
     <string name="transitModesNote">Verbindungen mit mindestens einem ausgewählten Verkehrsmittel zuerst anzeigen.</string>
     <string name="transitModesUnavailable">Keine der gefundenen Verbindungen nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
     <string name="ptRail">Zug</string>

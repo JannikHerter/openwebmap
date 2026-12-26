@@ -65,7 +65,10 @@ export function trackLabel(track: string, vehicle: VehicleKind | undefined): str
 type When = "now" | "depart" | "arrive";
 
 export function TransitModes() {
-  const { preferredModes } = useAppState();
+  const {
+    preferredModes,
+    options: { excludedModes },
+  } = useAppState();
   const dispatch = useDispatch();
   return (
     <>
@@ -79,6 +82,7 @@ export function TransitModes() {
               key={mode}
               className={active ? "chip-button active" : "chip-button"}
               aria-pressed={active}
+              disabled={excludedModes.includes(mode)}
               onClick={() => {
                 const modes = active
                   ? preferredModes.filter((m) => m !== mode)
@@ -93,7 +97,61 @@ export function TransitModes() {
           );
         })}
       </div>
+      <p>{t("neverBy")}</p>
+      <ModeExclusions />
     </>
+  );
+}
+
+const EXCLUSIONS = [
+  ...MODES,
+  ["ferry", "ptFerry"],
+  ["cable", "ptCable"],
+  ["plane", "ptPlane"],
+] as const;
+
+/** With no connection, offer to undo each exclusion without changing the others. */
+function ModeExclusions({ undo = false }: { undo?: boolean }) {
+  const {
+    preferredModes,
+    options: { excludedModes },
+  } = useAppState();
+  const dispatch = useDispatch();
+  return (
+    <div className="transit-modes">
+      {EXCLUSIONS.map(([mode, label]) => {
+        const active = excludedModes.includes(mode);
+        if (undo && !active) return null;
+        const name = t(undo ? "allowMode" : "excludeMode", { mode: t(label) });
+        return (
+          <button
+            type="button"
+            key={mode}
+            className={active && !undo ? "chip-button active" : "chip-button"}
+            aria-label={name}
+            aria-pressed={undo ? undefined : active}
+            onClick={() => {
+              if (!active && preferredModes.includes(mode)) {
+                const modes = preferredModes.filter((m) => m !== mode);
+                writeStored(MODE_KEY, modes);
+                dispatch({ type: "setPreferredModes", modes });
+              }
+              dispatch({
+                type: "setOptions",
+                options: {
+                  excludedModes: active
+                    ? excludedModes.filter((m) => m !== mode)
+                    : [...excludedModes, mode],
+                },
+              });
+            }}
+          >
+            <Icon name={VEHICLE_ICON[mode]} size={16} />
+            {undo ? name : t(label)}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -884,6 +942,21 @@ export function TransitOptions() {
         {t("fewerTransfers")}
       </label>
       <label className="check-row">
+        {t("extraChangeTime")}
+        <select
+          value={options.extraChangeMin}
+          onChange={(e) =>
+            dispatch({ type: "setOptions", options: { extraChangeMin: Number(e.target.value) } })
+          }
+        >
+          {[0, 5, 10].map((n) => (
+            <option key={n} value={n}>
+              {t("minutesShort", { n })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="check-row">
         <input
           type="checkbox"
           checked={options.wheelchair}
@@ -1268,6 +1341,15 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
     <div className="transit-results">
+      {!rentals &&
+      state.options.excludedModes.length > 0 &&
+      (state.routeStatus === "no-route" ||
+        (state.routeStatus === "ready" && !itineraries.some(firstTransit))) ? (
+        <>
+          <p>{t("noTransitWithExclusions")}</p>
+          <ModeExclusions undo />
+        </>
+      ) : null}
       {itineraries.length ? (
         <>
           {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}

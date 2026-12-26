@@ -755,6 +755,13 @@ fun rentalKind(formFactor: String?): RentalKind = when {
 class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null, val busy: Boolean = false) :
     Exception(message, cause)
 
+/** Plans, pages, previews and Outings all ask with the same restrictions. */
+@Serializable
+data class TransitFilters(
+    val extraChangeMin: Int = 0,
+    val excludedModes: Set<VehicleKind> = emptySet(),
+)
+
 data class TransitQuery(
     val from: LngLat,
     val to: LngLat,
@@ -779,6 +786,7 @@ data class TransitQuery(
     val parkRide: Boolean = false,
     /** What each missed change costs, and which connection to suggest (more work for the server). */
     val missedChanges: Boolean = false,
+    val filters: TransitFilters = TransitFilters(),
 )
 
 /**
@@ -857,6 +865,13 @@ private fun latLon(p: LngLat) = String.format(Locale.ROOT, "%.6f,%.6f", p.lat, p
 @Serializable
 internal data class CarParkResponse(val id: String, val name: String = "", val lat: Double, val lon: Double, val hiking: Boolean = false)
 
+private fun allowedModes(q: TransitQuery): String? {
+    val excluded = q.filters.excludedModes
+    if (excluded.isEmpty()) return if (q.regionalOnly) REGIONAL_MODES.joinToString(",") else null
+    val modes = if (q.regionalOnly) REGIONAL_MODES else MODES_OF.values.flatMap { it.split(",") }
+    return modes.filterNot { vehicleKind(it) in excluded }.joinToString(",")
+}
+
 internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
     // shared bikes and scooters are no option in a wheelchair
     // (nor with a bike of one's own)
@@ -890,7 +905,8 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         // we name the publisher on each rental leg (without this only those old apps name come)
         if (q.sharing) add("credits" to "1")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
-        if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
+        if (q.filters.extraChangeMin > 0) add("additionalTransferTime" to q.filters.extraChangeMin.toString())
+        allowedModes(q)?.let { add("transitModes" to it) }
         if (q.bike) add("requireBikeTransport" to "true")
         if (q.missedChanges) add("missedChanges" to "true")
     }
@@ -952,8 +968,11 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
-    suspend fun planOnce(q: TransitQuery): TransitPlan =
-        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+    suspend fun planOnce(q: TransitQuery): TransitPlan {
+        // Never send an empty allow-list that could mean "all".
+        if (q.filters.excludedModes.isNotEmpty() && allowedModes(q) == "") return TransitPlan(emptyList())
+        return parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+    }
 
     /**
      * Leave now, by shared bike or scooter. Empty access modes skip timetable routing while

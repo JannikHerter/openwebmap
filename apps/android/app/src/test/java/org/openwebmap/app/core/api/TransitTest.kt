@@ -346,6 +346,21 @@ class TransitTest {
     }
 
     @Test
+    fun `extra time and excluded modes apply together even on a regional page`() {
+        val trip = TransitQuery(LngLat(6.9, 50.9), LngLat(6.8, 51.2), arriveBy = true)
+        assertNull(planQuery(trip, "en").toMap()["additionalTransferTime"])
+        val filters = TransitFilters(10, setOf(VehicleKind.BUS, VehicleKind.SUBWAY, VehicleKind.CABLE))
+        for (regional in listOf(false, true)) {
+            val q = planQuery(trip.copy(filters = filters, regionalOnly = regional, cursor = "long:abc"), "en").toMap()
+            assertEquals("10", q["additionalTransferTime"])
+            val modes = q.getValue("transitModes").split(",")
+            assertTrue(modes.containsAll(listOf("TRAM", "FERRY", "REGIONAL_RAIL")))
+            assertEquals(!regional, "HIGHSPEED_RAIL" in modes)
+            for (m in listOf("BUS", "COACH", "ODM", "FLEX", "RIDE_SHARING", "SUBWAY", "METRO", "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR")) assertFalse(m, m in modes)
+        }
+    }
+
+    @Test
     fun `keeps the long walks of a retried plan when paging`() {
         val from = LngLat(13.4, 52.47)
         val to = LngLat(13.32, 52.45)

@@ -121,6 +121,7 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EnergySaving
 import org.openwebmap.app.core.api.StopTime
+import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.ASSUMED_C
 import org.openwebmap.app.core.api.Battery
@@ -259,7 +260,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             )
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
             if (prefs.transit) {
-                val count = prefs.preferredModes.size
+                val count = prefs.preferredModes.size + prefs.routeOptions.transitFilters.excludedModes.size
                 DisclosureChip(
                     label = stringResource(R.string.transitModes),
                     open = card == DirectionsCard.MODES,
@@ -296,11 +297,19 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             }
         }
         DirectionsCardBox(card == DirectionsCard.OPTIONS) { OptionsCard(vm, prefs) }
-        DirectionsCardBox(card == DirectionsCard.MODES && prefs.transit) { TransitModes(vm, prefs.preferredModes) }
+        DirectionsCardBox(card == DirectionsCard.MODES && prefs.transit) { TransitModes(vm, prefs) }
         DirectionsCardBox(card == DirectionsCard.TOOLS && !prefs.transit) { TripTools(vm, ui, prefs) }
         // its place is always there, so the panel keeps its height when the line comes and goes
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp)) {
             if (reloading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("routesReloading"))
+        }
+        if (prefs.transit && prefs.routeOptions.transitFilters.excludedModes.isNotEmpty() &&
+            (ui.routeLoad == RouteLoad.NO_ROUTE || (ui.routeLoad == RouteLoad.READY && ui.transit?.itineraries?.none { trip -> trip.legs.any { it.kind == LegKind.TRANSIT } } == true))
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Text(stringResource(R.string.noTransitWithExclusions), style = MaterialTheme.typography.bodyMedium)
+                ModeExclusions(vm, prefs, undo = true)
+            }
         }
         when {
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
@@ -393,7 +402,7 @@ private fun activeOptions(prefs: Prefs): Int {
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
         return listOf(
-            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard,
+            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard, o.transitFilters.extraChangeMin > 0,
             o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
         ).count { it }
     }
@@ -493,19 +502,46 @@ private val transitModes = listOf(
 )
 
 @Composable
-private fun TransitModes(vm: AppViewModel, preferred: Set<VehicleKind>) {
+private fun TransitModes(vm: AppViewModel, prefs: Prefs) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
         Text(stringResource(R.string.transitModesNote), style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((mode, label) in transitModes) {
                 FilterChip(
-                    selected = mode in preferred,
+                    selected = mode in prefs.preferredModes,
+                    enabled = mode !in prefs.routeOptions.transitFilters.excludedModes,
                     onClick = { vm.togglePreferredMode(mode) },
                     label = { Text(stringResource(label)) },
                     leadingIcon = { OwmIcon(mode.icon, null, size = 18.dp) },
                     modifier = Modifier.testTag("prefer-${mode.name}"),
                 )
             }
+        }
+        Text(stringResource(R.string.neverBy), style = MaterialTheme.typography.bodyMedium)
+        ModeExclusions(vm, prefs)
+    }
+}
+
+private val exclusions = transitModes + listOf(
+    VehicleKind.FERRY to R.string.ptFerry,
+    VehicleKind.CABLE to R.string.ptCable,
+    VehicleKind.PLANE to R.string.ptPlane,
+)
+
+@Composable
+private fun ModeExclusions(vm: AppViewModel, prefs: Prefs, undo: Boolean = false) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((mode, label) in exclusions) {
+            val active = mode in prefs.routeOptions.transitFilters.excludedModes
+            if (undo && !active) continue
+            val name = stringResource(if (undo) R.string.allowMode else R.string.excludeMode, stringResource(label))
+            FilterChip(
+                selected = active && !undo,
+                onClick = { vm.toggleExcludedMode(mode) },
+                label = { Text(if (undo) name else stringResource(label)) },
+                leadingIcon = { OwmIcon(mode.icon, null, size = 18.dp) },
+                modifier = Modifier.testTag(if (undo) "allow-${mode.name}" else "exclude-${mode.name}").semantics { contentDescription = name },
+            )
         }
     }
 }
@@ -537,6 +573,18 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
             leadingIcon = { OwmIcon(R.drawable.ic_swap, null, size = 18.dp) },
             modifier = Modifier.testTag("fewerTransfers"),
         )
+        val filters = prefs.routeOptions.transitFilters
+        Text(stringResource(R.string.extraChangeTime), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (minutes in listOf(0, 5, 10)) {
+                FilterChip(
+                    selected = minutes == filters.extraChangeMin,
+                    onClick = { vm.setOptions(prefs.routeOptions.copy(transitFilters = filters.copy(extraChangeMin = minutes))) },
+                    label = { Text(stringResource(R.string.minutesShort, minutes.toString())) },
+                    modifier = Modifier.testTag("extraChange-$minutes"),
+                )
+            }
+        }
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,
