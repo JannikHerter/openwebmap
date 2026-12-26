@@ -227,6 +227,17 @@ public:
     }
   }
 
+  // Do the indexes lead through all of the data once, without a gap? Reads them whole, which Open
+  // doesn't: for the packer, so that it leaves nothing out of a damaged file.
+  bool IndexesRise() const {
+    if (!packed) {
+      return Rises(first_arc_, header->vertices, header->arcs, 0);
+    }
+    // (up to 7 bytes follow the last group, to the next multiple of 8)
+    return Rises(node_groups_, Groups(header->nodes), node_bytes_, 7) &&
+           Rises(arc_groups_, Groups(header->vertices), arc_bytes_, 7);
+  }
+
   static size_t EndBytes(const ArcGroup& group) {
     return (kGroup * group.end_bits + 7) / 8;
   }
@@ -237,6 +248,12 @@ public:
   bool packed = false;
 
 private:
+  // from 0 to `end`, or up to `spare` before it
+  template <typename Number>
+  static bool Rises(const Number* index, uint64_t count, uint64_t end, uint64_t spare) {
+    return index[0] == 0 && std::is_sorted(index, index + count + 1) && index[count] <= end &&
+           end - index[count] <= spare;
+  }
   const char* CheckTiles() const {
     for (const auto* tile = tiles; tile != tiles + header->tiles; ++tile) {
       if (tile->nodes > header->nodes || tile->first_node > header->nodes - tile->nodes ||

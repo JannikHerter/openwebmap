@@ -129,6 +129,7 @@ it("leaves the plain file and no half a one when something is wrong", () => {
     [packed, 64, "--plain"], // the bytes of the nodes
     [packed, arcs, "--plain"],
     [packed, arcs + 16 + 8, "--plain"], // a width
+    [packed, 64 + 16 + 48 + 8, "--plain"], // where the nodes' groups end
   ] as const) {
     const damaged = Buffer.from(file);
     damaged.fill(0xff, at, at + 4);
@@ -136,8 +137,13 @@ it("leaves the plain file and no half a one when something is wrong", () => {
     writeFileSync(join(dir, "cut"), damaged);
     const refused = pack("cut", "c", ...options);
     expect(refused.status, `${at}`).toBe(1);
-    expect(refused.stderr).toMatch(/is damaged|is cut off/);
+    expect(refused.stderr).toContain("is damaged");
   }
+  // one arc read twice and another not at all: as many as there should be
+  const twice = plain("cut", [], [[[0, 1, 1]], [[0, 2, 2]], [[1, 3, 3]], [[2, 4, 4]]], []);
+  for (const [i, start] of [0, 2, 1, 3, 9].entries()) twice.writeUInt32LE(start, 64 + 48 + i * 4);
+  writeFileSync(join(dir, "cut"), twice);
+  expect(pack("cut", "c").stderr).toContain("cut is damaged");
   plain("closed", [0, 1], [[], [[0, NONE, NONE]]], []);
   expect(pack("closed", "c").stderr).toContain("closed both ways");
   expect(existsSync(join(dir, "c"))).toBe(false);

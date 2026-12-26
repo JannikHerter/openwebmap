@@ -224,7 +224,6 @@ void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
     }
   }
   std::vector<Format::Arc> arcs;
-  uint64_t all = 0;
   for (uint64_t v = 0; v < x.vertices; ++v) {
     arcs.clear();
     a.Arcs(v, [&](const Format::Arc& arc) { arcs.push_back(arc); });
@@ -237,11 +236,6 @@ void Compare(const LowerBoundsTables& a, const LowerBoundsTables& b) {
     if (!same || next != arcs.size()) {
       Fail("the packed file has other arcs for vertex " + std::to_string(v));
     }
-    all += next;
-  }
-  // (damaged places read as empty, in both)
-  if (all != x.arcs) {
-    Fail("the file is damaged: " + std::to_string(all) + " of " + std::to_string(x.arcs) + " arcs");
   }
 }
 
@@ -278,6 +272,10 @@ void WritePlain(const LowerBoundsTables& from, Output& out) {
     from.Arcs(v, [&](const Format::Arc&) { ++end; });
     out.Put(&end, sizeof(end));
   }
+  // (a group with a width that can't be reads as empty)
+  if (end != header.arcs) {
+    Fail("the packed file is damaged: " + std::to_string(end) + " of " + std::to_string(header.arcs) + " arcs");
+  }
   for (uint64_t v = 0; v < header.vertices; ++v) {
     from.Arcs(v, [&](const Format::Arc& arc) { out.Put(&arc, sizeof(arc)); });
   }
@@ -296,6 +294,9 @@ int main(int argc, char** argv) {
   const Mapped before(name);
   if (before.tables.packed != to_plain) {
     Fail(name + (to_plain ? " is plain already" : " is packed already"));
+  }
+  if (!before.tables.IndexesRise()) {
+    Fail(name + " is damaged");
   }
   Output out(part);
   to_plain ? WritePlain(before.tables, out) : WritePacked(before.tables, out);
