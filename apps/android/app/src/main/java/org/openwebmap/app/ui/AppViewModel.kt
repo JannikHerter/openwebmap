@@ -5393,7 +5393,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val route = plan.routes[plan.selectedRoute]
         _ui.update {
             it.copy(
-                stack = listOf(Panel.HOME, Panel.DIRECTIONS), following = false,
+                // Leave room for both ends of the route above the summary and Start.
+                stack = listOf(Panel.HOME, Panel.DIRECTIONS), following = false, collapsed = true,
                 from = plan.from, via = plan.via, to = plan.to,
                 routes = plan.routes, selectedRoute = plan.selectedRoute, routesFrom = plan.routesFrom,
                 routeServer = server, routeLoad = RouteLoad.READY,

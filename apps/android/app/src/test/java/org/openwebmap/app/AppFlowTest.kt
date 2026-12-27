@@ -1465,6 +1465,7 @@ open class AppFlowTest : AppTest() {
         assertSame(plan.route!!.shape, vm.ui.value.route!!.shape)
         assertEquals(panelBesideMap(), vm.ui.value.sidePanel)
         assertEquals(plan.linkOptions, vm.ui.value.linkOptions)
+        if (!panelBesideMap()) assertTrue(vm.ui.value.collapsed)
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom < 13 } }
 
         tap("startButton")
