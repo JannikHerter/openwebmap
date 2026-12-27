@@ -26,8 +26,8 @@ times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_W
 pairs, and what it brings and costs:
 [Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
 
-The default profile and the timetable's format stay as they are: any 2.11.4 server reads the
-result. Without the patch or its variables an import has no such walks, and MOTIS falls back
+This patch changes neither the default profile nor the timetable's format: a server needs no new
+image for it. Without the patch or its variables an import has no such walks, and MOTIS falls back
 to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
 with its own street graph, which we don't have (ADR 0012).
 `scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.

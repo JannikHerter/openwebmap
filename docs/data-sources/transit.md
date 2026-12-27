@@ -1048,8 +1048,8 @@ backported. It sizes the two bitmaps before recording unavailable trips and stop
 still runs when its trip or either endpoint excludes ticketing, but MOTIS omits the purchase
 link for that ride. Clearing the flags would incorrectly offer tickets.
 
-The timetable format is unchanged. The two bitmaps take one bit per trip and one per
-location, rounded up to whole 64-bit words. Existing 2.11.4 servers can read the result.
+This patch doesn't change the timetable's format. The two bitmaps take one bit per trip and one per
+location, rounded up to whole 64-bit words. A server needs no new image for it.
 For **local imports** of feeds with these flags, run `scripts/data/build-transit-motis.sh`
 (also for an older `-mmap` build) and select it with
 `MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap`. The workflow tests its image before
