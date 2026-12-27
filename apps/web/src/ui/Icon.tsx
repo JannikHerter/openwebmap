@@ -90,6 +90,7 @@ import {
   SquareParking,
   Star,
   Sun,
+  Thermometer,
   Timer,
   Toilet,
   TrafficCone,
@@ -103,6 +104,7 @@ import {
   VolumeX,
   Wifi,
   Wind,
+  WindArrowDown,
   X,
 } from "lucide-react";
 import { custom } from "./customIcons.ts";
@@ -212,6 +214,8 @@ const icons: Record<string, LucideIcon> = {
   pause: Pause,
   rain: CloudRain,
   air: Wind,
+  wind: WindArrowDown,
+  thermometer: Thermometer,
   card: CreditCard,
   mail: Mail,
   wikipedia: BookOpenText,
