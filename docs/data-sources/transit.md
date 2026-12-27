@@ -142,7 +142,9 @@ connection). On 2026-12-26 our server got the file at once.
   There is no third way to ask it. The import uses its own last good file and reports the feed as failed.
 - **Only where the licence allows passing the file on** (`PASSED_ON` in `transit-feeds.py`; anything else on the list is an error).
   Croatia's open licence allows "distribuiranje, stavljanje na raspolaganje trećima" (giving copies to third parties;
-  [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4). Where a licence allows giving others only
+  [Narodne novine 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html), article 4).
+  Romania's OGL-ROU-1.0 has "copiați, publicați, distribuiți informația" and "să adaptați informația" ([text](https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf), read on 2026-12-26), and CC BY 4.0
+  "reproduce and Share" (section 2a1), both with the source named; what we changed is said beside the file. Where a licence allows giving others only
   *processed* data, as [Warsaw's](#warsaw) does, the file goes out only after `transit-prepare-feed.py`, and only if that changed something.
 - **For another feed:** read its licence for this, add it to `PASSED_ON`, and mark the feed while it is still `off`. The server then loads
   it already, and the pull request that turns it on is tested with its file.
@@ -755,8 +757,14 @@ Read, counted and prepared as the import does on 2026-12-25 (Tuesday, 12 January
 
 ### Romania (RO)
 
-**Not in the timetables yet.** On 2026-12-25 every connection from GitHub's runners, where the import runs, to data.gov.ro timed out (30 s). Everything else is ready: both feeds are `off` in
-`transit-feeds.jsonl`, and `ro` isn't in `TIMETABLES`.
+**Not in the timetables yet.** On 2026-12-25 every connection from GitHub's runners, where the import runs, to data.gov.ro timed out (30 s): no refusal, no answer at all. On
+2026-12-26 it answered our server at once (HTTP 200 in 0.4 s, no bot check). So [our server fetches the files](#feeds) and makes the GTFS (0.9 s, 140 MB of memory, 0.28 MB), and the import takes that.
+Both feeds are `off` in `transit-feeds.jsonl` until our server has its first file and a trial import has worked with it, and `ro` isn't in `TIMETABLES`.
+
+- **What it asks for:** seven catalogue entries a day (CFR's has 50 KB), and the XML files (19 MB together) only when one has changed, usually once a year.
+  All of it together, the conversion included, ends with the time of the daily fetch (5 min), so a slow portal doesn't hold up the other files.
+- **What it passes on:** the GTFS we made, not the XML. `ro-rail.json` and `ro-ferotrafic.json` beside it say so, with the sources of the positions.
+- **What needs somebody** (the converter's `LOOK:` lines) goes with the file, in the header `x-notes`, to the import's report.
 
 The trains of all seven railway companies, from the official timetable: one XML file per company and year on
 [data.gov.ro](https://data.gov.ro/organization/sc-informatica-feroviara-sa), by S.C. Informatică Feroviară S.A. under the

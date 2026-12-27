@@ -70,14 +70,14 @@ describe("transit-feeds.jsonl", () => {
 
   it("names them too of every feed whose file our server passes on", () => {
     const passed = feeds.filter((f) => f.fetch);
-    expect(passed.map((f) => f.id)).toEqual(["hr-zagreb"]);
+    expect(passed.map((f) => f.id)).toEqual(["hr-zagreb", "ro-ferotrafic", "ro-rail"]);
     for (const f of passed) {
       // (it goes into a header: apps/transit/src/timetables.ts)
       expect(f.url, f.id).toMatch(/^[!-~]+$/);
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
       // prepared before it is passed on (PASSED_ON), so its own options would come too late
-      if (f.licence === "HR-OD-1.0") continue;
+      if (f.licence !== "ZTM-Warszawa-open-data") continue;
       const own = /^(rail_|bus_class|headsigns|trip_transfers|filler_transfer)/;
       expect(
         Object.keys(f).filter((k) => own.test(k)),
@@ -342,7 +342,16 @@ let host = "";
 /** What the server has: path → file, its date and tag. No entry: 404. */
 let files: Record<
   string,
-  { body: Buffer; date?: string; etag?: string; confirmed?: string; source?: string }
+  {
+    body: Buffer;
+    date?: string;
+    etag?: string;
+    confirmed?: string;
+    source?: string;
+    notes?: unknown;
+    /** It never answers. */
+    silent?: boolean;
+  }
 > = {};
 let asked: { path: string; ims?: string; etag?: string }[] = [];
 /** Set: requests wait for it. */
@@ -418,8 +427,10 @@ beforeEach(async () => {
     open--;
     const f = files[path];
     if (!f) return res.writeHead(404).end();
+    if (f.silent) return;
     const confirmed = {
       ...(f.confirmed && { "x-confirmed": f.confirmed }),
+      ...(f.notes !== undefined && { "x-notes": encodeURIComponent(JSON.stringify(f.notes)) }),
       // (as our server: the publisher's address)
       ...(path.startsWith("/served/") && {
         "x-source": f.source ?? `${host}${path.slice("/served".length)}`,
@@ -757,6 +768,8 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     );
     expect(JSON.parse(known)).toEqual({
       "HR-OD-1.0": "whole",
+      "OGL-ROU-1.0": "whole",
+      "CC-BY-4.0": "whole",
       "ZTM-Warszawa-open-data": "prepared",
     });
   });
@@ -877,6 +890,109 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(entry("b").made).not.toBe(made);
   });
 
+  it("makes Romania's file, says what it changed, and hands on what somebody should look at", async () => {
+    // (the converter has a test of its own)
+    writeFileSync(
+      join(root, "scripts/data/transit-ro-gtfs.py"),
+      "import os, shutil, sys\nprint('5 trains')\nprint('LOOK: a new kind of stop é')\n" +
+        "shutil.copy(os.path.join(os.path.dirname(__file__), 'made.zip'), sys.argv[1])\n",
+    );
+    writeFileSync(join(root, "scripts/data/transit-ro-stations.csv"), "");
+    writeFileSync(join(root, "scripts/data/made.zip"), gtfs(30));
+    const url = `ro-xml:${host}#trains`;
+    const era = { credit: "ERA", credit_url: "https://era.example", licence: "CC-BY-4.0" };
+    const ro = {
+      id: "ro",
+      ...whole,
+      url,
+      licence: "OGL-ROU-1.0",
+      positions: [era],
+      max_age_days: 7,
+    };
+    list({ ...ro, off: "not yet" });
+    const resource = { format: ".xml", created: "2026-12-02", url: `${host}/trains.xml` };
+    const resources = [{ ...resource, name: "Tren 2026-2027" }];
+    files["/api/3/action/package_show?id=trains"] = {
+      body: Buffer.from(JSON.stringify({ result: { resources } })),
+    };
+    files["/trains.xml"] = { body: Buffer.from("xml") };
+    expect((await run(["serve"])).code).toBe(0);
+    const notes = ["a new kind of stop é"];
+    expect(entry("ro")).toMatchObject({ source: url, licence: "OGL-ROU-1.0", notes });
+    expect(entry("ro").changes).toMatch(
+      /^converted .*transit-ro-gtfs\.py.* by ERA \(CC BY 4\.0\), some of them corrected/,
+    );
+    expect(file("ro")).toEqual(gtfs(30));
+    // the next day only the catalogue is asked
+    asked.length = 0;
+    expect((await run(["serve"])).code).toBe(0);
+    expect(asked.map((r) => r.path)).toEqual(["/api/3/action/package_show?id=trains"]);
+    expect(entry("ro").notes).toEqual(notes);
+    // another source of positions: the same file, a new text
+    list({ ...ro, positions: [{ ...era, credit: "GeoNames" }] });
+    await run(["serve"]);
+    expect(entry("ro").changes).toContain("by GeoNames");
+
+    // the import takes that file and doesn't convert, and its report has the notes
+    asked.length = 0;
+    list(ro);
+    const env = { TRANSIT_SERVED_FROM: `${host}/served` };
+    const served = { body: file("ro"), date: "2026-12-21", etag: '"1"', source: url };
+    files["/served/ro.zip"] = { ...served, notes };
+    expect((await run(["download"], env)).out).toContain("ro: new,");
+    expect(asked.map((r) => r.path)).toEqual(["/served/ro.zip"]);
+    const out = join(root, "out");
+    mkdirSync(out);
+    expect((await run(["report", out])).out).toContain("a new kind of stop é");
+    // looked at: the same file without them
+    files["/served/ro.zip"] = served;
+    expect((await run(["download"], env)).out).toContain("ro: not modified");
+    expect((await run(["report", out])).out).not.toContain("a new kind of stop");
+    // notes that are none
+    for (const none of [[["x"]], "left out Regio", ["\ud800"], { a: 1 }]) {
+      files["/served/ro.zip"] = { ...served, notes: none };
+      expect((await run(["download"], env)).out).toContain("ro: not modified");
+      expect(state().ro.notes).toEqual([]);
+    }
+    expect((await run(["report", out])).code).toBe(0);
+    // our server had to make a file without a company: the older one stays while it lasts
+    const lacks = {
+      ...served,
+      body: gtfs(29),
+      etag: '"2"',
+      notes: ["left out 1-Regio.xml: missing"],
+    };
+    files["/served/ro.zip"] = lacks;
+    expect((await run(["download"], env)).out).toContain(
+      "ro: FAILED: incomplete: left out 1-Regio",
+    );
+    expect(readFileSync(zipPath("ro"))).toEqual(served.body);
+    rmSync(join(feedDir()), { recursive: true });
+    expect((await run(["download"], env)).out).toContain("ro: new,");
+    expect(state().ro.incomplete).toBe(true);
+  });
+
+  it("asks a slow portal no longer than there is time", async () => {
+    const address = (seconds: number) =>
+      run([`ro-xml:${host}#big,small,third`, String(seconds)], {}, "ask.py");
+    writeFileSync(
+      join(root, "scripts/data/ask.py"),
+      "import os, runpy, sys, time\n" +
+        "feeds = runpy.run_path(os.path.join(os.path.dirname(__file__), 'transit-feeds.py'))\n" +
+        "print(feeds['resolve'](sys.argv[1], time.monotonic() + float(sys.argv[2])))\n",
+    );
+    const resource = { format: ".xml", created: "2026-12-02", name: "2026-2027", url: `${host}/x` };
+    files["/api/3/action/package_show?id=big"] = {
+      body: Buffer.from(JSON.stringify({ result: { resources: [resource] } })),
+    };
+    files["/api/3/action/package_show?id=small"] = { body: Buffer.from(""), silent: true };
+    expect((await address(4)).out).toMatch(/\/x#2026-12-02 missing:small missing:third\n$/);
+    expect(asked.map((r) => r.path.split("=")[1])).toEqual(["big", "small"]);
+    asked.length = 0;
+    expect((await address(0)).out).toContain("no time left");
+    expect(asked).toEqual([]);
+  });
+
   it("starts anew when the list can't be read", async () => {
     files["/a.zip"] = { body: gtfs(30), date: "2026-12-20" };
     list({ id: "a", ...whole });
@@ -889,7 +1005,7 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
   });
 
   it("refuses to pass on a file whose licence wasn't read for that", async () => {
-    list({ id: "a", fetch: "server", licence: "CC-BY-4.0" });
+    list({ id: "a", fetch: "server", licence: "ODbL-1.0" });
     for (const command of ["serve", "shell", "download"])
       expect((await run([command])).code).not.toBe(0);
     expect(asked).toEqual([]);
