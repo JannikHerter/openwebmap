@@ -1,6 +1,7 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LatLon } from "../src/geo.ts";
+import type { ExpansionTree } from "../src/tree.ts";
 import { type Costing, Limiter, Valhalla } from "../src/valhalla.ts";
 import { type ExpansionGeoJson, expansionPbf, inPieces, starGeoJson } from "./fakes.ts";
 
@@ -94,27 +95,28 @@ describe("streetDistances", () => {
 describe("a walk from footways that are joined to nothing", () => {
   const east = (m: number): LatLon => ({ lat: 0, lon: m / 111_195 });
   const from = east(0);
-  // a street of 60 m at the point, and one of 3 km that begins 200 m farther on, in pieces of 20 m
-  const piece = inPieces(starGeoJson(from, [east(60)], 1.2), 20);
-  const street = inPieces(starGeoJson(east(200), [east(3200)], 1.2), 20);
-  const both: ExpansionGeoJson = {
-    features: [
-      ...piece.features,
-      ...street.features.map((f) => ({
-        ...f,
-        properties: {
-          ...f.properties,
-          edge_id: f.properties.edge_id + 1000,
-          pred_edge_id:
-            f.properties.pred_edge_id < 1000
-              ? f.properties.pred_edge_id + 1000
-              : f.properties.pred_edge_id,
-        },
-      })),
-    ],
-  };
+  /** A street between two points of the parallel, walked from `a`, in pieces of 20 m. */
+  const street = (a: number, b: number, id: number): ExpansionGeoJson => ({
+    features: inPieces(starGeoJson(east(a), [east(b)], 1.2), 20).features.map((f) => {
+      const { edge_id, pred_edge_id } = f.properties;
+      const pred = pred_edge_id < 1000 ? pred_edge_id + id : pred_edge_id;
+      return { ...f, properties: { ...f.properties, edge_id: edge_id + id, pred_edge_id: pred } };
+    }),
+  });
+  const both = (a: ExpansionGeoJson, b: ExpansionGeoJson) => ({
+    features: [...b.features, ...a.features],
+  });
+  const piece = street(0, 60, 0);
+  const joined = street(200, 3200, 1000);
 
-  async function tree(answers: (ExpansionGeoJson | undefined)[], costing: Costing = "pedestrian") {
+  async function tree(
+    answers: (ExpansionGeoJson | number)[],
+    {
+      costing = "pedestrian" as Costing,
+      reverse = false,
+      signal = undefined as AbortSignal | undefined,
+    } = {},
+  ) {
     const asked: Record<string, unknown>[] = [];
     const valhalla = new Valhalla({
       baseUrl: "http://valhalla",
@@ -122,45 +124,66 @@ describe("a walk from footways that are joined to nothing", () => {
       bikeSpeed: 4.2,
       fetch: async (_url, init) => {
         asked.push(JSON.parse(String(init?.body)).locations[0]);
-        const answer = answers[asked.length - 1];
-        return answer ? new Response(expansionPbf(answer)) : new Response("{}", { status: 400 });
+        const answer = answers[asked.length - 1] as ExpansionGeoJson | number;
+        return typeof answer === "number"
+          ? new Response("{}", { status: answer })
+          : new Response(expansionPbf(answer));
       },
     });
-    return { tree: await valhalla.expansion(from, costing, 900, false, undefined, [false]), asked };
+    const t = await valhalla.expansion(from, costing, 900, reverse, signal, [false]);
+    if (!t) throw new Error("no tree");
+    return { tree: t, asked };
   }
+  /** Metres and seconds to a point `m` east. */
+  const walk = (t: ExpansionTree, m: number) => {
+    const reach = t.snap(0, east(m).lon);
+    if (!reach) throw new Error(`nothing at ${m} m`);
+    return { m: reach.distM, s: reach.timeS };
+  };
 
-  it("goes on to the nearest street that is, and takes the time to get there", async () => {
-    const { tree: t, asked } = await tree([piece, both]);
-    expect(asked).toEqual([
-      { ...from },
-      {
-        ...from,
-        minimum_reachability: 100,
-        search_cutoff: 300,
-        search_filter: { exclude_ferry: true },
-      },
-    ]);
-    // 200 m to the street, and along it: on its first edge and on a later one
-    for (const m of [210, 500]) {
-      const reach = t?.snap(0, east(m).lon);
-      expect(reach?.distM).toBeGreaterThan(m - 3);
-      expect(reach?.distM).toBeLessThan(m + 3);
-      expect(Math.abs((reach?.timeS ?? 0) - m / 1.2)).toBeLessThan(5);
+  it("goes on to the nearest street that is, and counts the way there", async () => {
+    for (const reverse of [false, true]) {
+      const { tree: t, asked } = await tree([piece, both(piece, joined)], { reverse });
+      expect(asked).toEqual([
+        { ...from },
+        {
+          ...from,
+          minimum_reachability: 100,
+          search_cutoff: 300,
+          search_filter: { exclude_ferry: true },
+        },
+      ]);
+      // on the street's first piece and on a later one
+      for (const m of [210, 500]) {
+        expect(Math.abs(walk(t, m).m - m)).toBeLessThan(3);
+        expect(Math.abs(walk(t, m).s - m / 1.2)).toBeLessThan(3);
+      }
     }
-    // the piece itself is as near as before
-    expect(Math.abs((t?.snap(0, east(50).lon)?.timeS ?? 0) - 50 / 1.2)).toBeLessThan(3);
   });
 
-  it("stays on a small island", async () => {
-    for (const second of [piece, undefined]) {
+  it("counts all of it where the piece is far from the point too", async () => {
+    const west = street(-150, -210, 0);
+    const { tree: t } = await tree([west, both(west, street(155, 3000, 1000))]);
+    expect(Math.abs(walk(t, 156).m - 156)).toBeLessThan(3);
+  });
+
+  it("keeps every walk that was there, also to a stop beside the new street", async () => {
+    const { tree: before } = await tree([piece, 400]);
+    // the new street passes the stop at 120 m, a long way round
+    const { tree: after } = await tree([piece, both(piece, street(250, 100, 1000))]);
+    for (const m of [10, 50, 90, 120]) expect(walk(after, m)).toEqual(walk(before, m));
+  });
+
+  it("stays on a small island, and as it was when the second answer fails", async () => {
+    for (const second of [piece, 400, 503]) {
       const { tree: t, asked } = await tree([piece, second]);
       expect(asked).toHaveLength(2);
-      expect(t?.n).toBe(piece.features.length);
+      expect(t.n).toBe(piece.features.length);
     }
   });
 
   it("asks once where enough is reached, and for a ride", async () => {
-    expect((await tree([street])).asked).toHaveLength(1);
-    expect((await tree([piece], "bicycle")).asked).toEqual([{ ...from }]);
+    expect((await tree([joined])).asked).toHaveLength(1);
+    expect((await tree([piece], { costing: "bicycle" })).asked).toEqual([{ ...from }]);
   });
 });

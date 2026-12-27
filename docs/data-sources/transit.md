@@ -1948,7 +1948,7 @@ parameters and answer format, so the app didn't change.
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
   A tree with fewer than 100 nodes may be a piece of footways that nothing joins to the rest (two terminals
   of Bucharest's airport). It is asked for again, up to 300 m around and without ferries: where Valhalla
-  finds a joined way too, the walk goes on from there, with the straight way to it counted.
+  finds a joined way too, that is added, with the straight way to it counted.
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
   for a minute (the app asks for a quick and a full plan of the same trip). Valhalla sends trees as
   protocol buffers (`format: "pbf"`): the same edges, times and coordinates (to 0.1 m) as GeoJSON in a fifth of

@@ -1,6 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type LatLon, nearDistanceM } from "./geo.ts";
-import { type CompactExpansion, ExpansionTree, parseExpansion } from "./tree.ts";
+import { type CompactExpansion, ExpansionTree, parseExpansion, withNewWays } from "./tree.ts";
 
 /**
  * Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. "wheelchair"
@@ -199,7 +199,7 @@ export class Valhalla {
       const tree = new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
       if (!isWalk(costing) || !tree.fewerNodesThan(JOINED_NODES)) return tree;
       // The end of a small network, or a piece of one that is joined to nothing. In the second
-      // case Valhalla names the nearest larger one too. (Nothing new: the same answer.)
+      // case Valhalla names the nearest larger one too.
       const joined = { ...at, minimum_reachability: JOINED_NODES, search_cutoff: JOINED_WITHIN_M };
       const y = await this.expand(
         { ...joined, search_filter: { ...at.search_filter, exclude_ferry: true } },
@@ -207,10 +207,12 @@ export class Valhalla {
         maxSeconds,
         reverse,
         signal,
-      );
-      return y && y.n > x.n
-        ? new ExpansionTree(y, origin, reverse, this.opts.walkSpeed, true)
-        : tree;
+      ).catch(() => {
+        signal?.throwIfAborted();
+        return undefined; // the first answer is good without it
+      });
+      const all = y && withNewWays(x, y);
+      return all ? new ExpansionTree(all, origin, reverse, this.opts.walkSpeed, x.n) : tree;
     }
     return undefined;
   }
