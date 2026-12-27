@@ -54,6 +54,7 @@ describe("the timetable files our server passes on", () => {
     expect(res.headers.get("content-type")).toBe("application/zip");
     expect(res.headers.get("last-modified")).toBe("Mon, 21 Dec 2026 00:00:00 GMT");
     expect(res.headers.get("x-confirmed")).toMatch(/^20\d\d-/);
+    expect(res.headers.get("x-source")).toMatch(/^https:/);
     expect(res.headers.get("link")).toBe(
       '<https://data.gov.hr/otvorena-dozvola>; rel="license", <a.json>; rel="describedby"',
     );
@@ -69,6 +70,15 @@ describe("the timetable files our server passes on", () => {
     expect((await get("a.zip", { headers: { "if-none-match": etag } })).status).toBe(304);
     const head = await get("a.zip", { method: "HEAD" });
     expect([head.status, head.headers.get("content-length")]).toEqual([200, `${zip.length}`]);
+  });
+
+  it("says what somebody should look at in a file, in a header of plain letters", async () => {
+    list(entry("a", { notes: ["Gară nouă: 5 %"] }));
+    const notes = (await get("a.zip")).headers.get("x-notes") ?? "";
+    expect(notes).toMatch(/^[!-~]+$/);
+    expect(JSON.parse(decodeURIComponent(notes))).toEqual(["Gară nouă: 5 %"]);
+    list(entry("a"));
+    expect((await get("a.zip")).headers.has("x-notes")).toBe(false);
   });
 
   it("gives nothing else, and no list of the folder", async () => {

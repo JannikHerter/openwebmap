@@ -32,6 +32,9 @@ export interface DrawnWarning extends Area {
 export interface DrawnGap extends Area {
   gap: WarningGap;
 }
+/** On land its map is complete: it isn't hatched. */
+const isCoast = ({ gap }: DrawnGap) => gap.why === "coast";
+
 export interface WarningsData {
   warnings: DrawnWarning[];
   gaps: DrawnGap[];
@@ -145,8 +148,8 @@ function inView(area: Area, view: Box): boolean {
 }
 
 /**
- * What a view shows at a time. `gaps`: the countries in it whose warnings aren't all there.
- * With one of them in view, "nothing here" would be a claim we can't make, nor where the centre is
+ * What a view shows at a time. `gaps`: the countries in it whose warnings aren't all there;
+ * `coast`: those where only some for the coast or the sea are missing. With one of them in view, "nothing here" would be a claim we can't make, nor where the centre is
  * not in a country we know (`known`).
  */
 export function lookAt(
@@ -154,19 +157,24 @@ export function lookAt(
   { bounds, center }: Pick<View, "bounds" | "center">,
   span: Span,
   known: boolean,
-): { state: LayerState | undefined; gaps: WarningGap[] } {
+): { state: LayerState | undefined; gaps: WarningGap[]; coast: WarningGap[] } {
   const missing = gaps.filter((g) => inView(g, bounds));
   const some = warnings.some((w) => holdsIn(w, span) && inView(w, bounds));
   const state = some
     ? undefined
-    : missing.some((g) => contains(g, center))
+    : missing.some((g) => !isCoast(g) && contains(g, center))
       ? "notHere"
       : missing.length
         ? undefined
         : known
           ? "empty"
           : "notHere";
-  return { state, gaps: missing.map((g) => g.gap) };
+  const named = (list: DrawnGap[]) => list.map((g) => g.gap);
+  return {
+    state,
+    gaps: named(missing.filter((g) => !isCoast(g))),
+    coast: named(missing.filter(isCoast)),
+  };
 }
 
 /** MeteoAlarm's terms: at most ten minutes from its feeds to the user. */
@@ -209,12 +217,12 @@ export const warningsGeoJson = (data: WarningsData | undefined) =>
     })),
   );
 
+/** The countries to hatch. */
 export const gapsGeoJson = (data: WarningsData | undefined) =>
   collection(
-    (data?.gaps ?? []).map(({ gap, polygons }) => ({
-      polygons,
-      properties: { country: gap.country },
-    })),
+    (data?.gaps ?? [])
+      .filter((g) => !isCoast(g))
+      .map(({ gap, polygons }) => ({ polygons, properties: { country: gap.country } })),
   );
 
 /** The hatching of the countries that aren't available: grey diagonals, RGBA. */

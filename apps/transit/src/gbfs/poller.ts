@@ -205,13 +205,29 @@ function forgetOld(s: FileState, now: number, timeoutMs: number): void {
   delete s.digest;
 }
 
+/** What we send as a header, and to whom. */
+export interface HeaderValue {
+  origin: string;
+  value: string;
+}
+
+/**
+ * The value of a header a feed asks for, if we have one and it is meant for this publisher. A value
+ * that can't be sent counts as none, without quoting it: fetch would put it into its error.
+ */
+function headerFor(headers: Record<string, HeaderValue>, name: string, url: URL) {
+  const known = Object.hasOwn(headers, name) ? headers[name] : undefined;
+  if (known?.origin !== url.origin) return undefined;
+  return /^[\x21-\x7e]+$/.test(known.value) ? known.value : undefined;
+}
+
 /**
  * Reads and validates the feed list (scripts/data/sharing-feeds.py json). `headers`: the values
- * we have for the headers that feeds ask for.
+ * we have for the headers that feeds ask for, by name.
  */
 export async function loadFeedList(
   path: string,
-  headers?: Record<string, string>,
+  headers?: Record<string, HeaderValue>,
 ): Promise<FeedConfig[]> {
   const json: unknown = JSON.parse(await readFile(path, "utf8"));
   return validateFeedList(json, headers);
@@ -219,7 +235,7 @@ export async function loadFeedList(
 
 export function validateFeedList(
   json: unknown,
-  headers: Record<string, string> = {},
+  headers: Record<string, HeaderValue> = {},
 ): FeedConfig[] {
   if (!Array.isArray(json)) throw new Error("feed list: expected an array");
   const seen = new Set<string>();
@@ -247,7 +263,7 @@ export function validateFeedList(
     if (o?.header !== undefined) {
       // without its header the publisher doesn't want to be asked at all
       const name = String(o.header);
-      const value = Object.hasOwn(headers, name) ? headers[name] : undefined;
+      const value = headerFor(headers, name, u);
       if (!value) return [];
       feed.headers = { [name]: value };
     }
@@ -495,7 +511,6 @@ export class GbfsPoller {
     await this.turn(f);
     if (live) forgetOld(s, this.opts.now(), this.opts.timeoutMs);
     const headers: Record<string, string> = {
-      // (redirects stay on the feed's domain too)
       ...f.cfg.headers,
       "User-Agent": this.opts.userAgent,
       Accept: "application/json",
@@ -506,6 +521,9 @@ export class GbfsPoller {
     let url = s.url;
     let res: Response;
     for (let hops = 0; ; hops++) {
+      // what the header says is for this publisher's server, not for others on its domain
+      if (f.cfg.headers && new URL(url).origin !== new URL(f.cfg.url).origin)
+        throw new Error("a feed with a header has a file on another server");
       res = await this.opts.fetch(url, { headers, signal, redirect: "manual" });
       if (!REDIRECT.has(res.status)) break;
       await res.body?.cancel();

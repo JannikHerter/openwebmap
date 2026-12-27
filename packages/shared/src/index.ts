@@ -890,6 +890,8 @@ export interface AirComponent {
 }
 
 export interface AirQuality {
+  /** Near-real-time E2a data, subject to revision. */
+  provisional?: true;
   /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
   index: number;
   measuredAt: string;
@@ -906,6 +908,8 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
+  /** Near-real-time E2a data, subject to revision. */
+  provisional?: true;
   /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
   id: string;
   name: string;
@@ -949,6 +953,31 @@ export interface RadarFramesResponse {
   around?: { bounds: [number, number, number, number] };
 }
 
+// --- Wind and temperature on the map (apps/places /v1/weather-map) -------------------------
+
+/** What can be drawn; `direction` is what the wind's arrows need, no picture. */
+export type WeatherMapField = "temperature" | "wind" | "direction";
+
+/**
+ * The hours of the newest run of DWD's model ICON-EU that are ahead. An hour's values are
+ * `/v1/weather-map/<id>/<field>`: PNGs with a palette, over `bounds` in Web Mercator, whose
+ * pixels' palette index is the value itself (0: no data). So the colours and the numbers on the
+ * map are the same file (web weather/forecastMap.ts, Android core/model/ForecastMap.kt):
+ *
+ * - `temperature`: °C + 100, two metres above the ground
+ * - `wind`: m/s + 1, the mean at ten metres
+ * - `direction`: where the wind comes from, tens of degrees (0–35) + 1. A quarter as wide and
+ *   high: one pixel for 4 × 4 of the others.
+ */
+export interface WeatherMapResponse {
+  /** When the model started (ISO): how old the forecast is. */
+  run: string;
+  hours: Array<{ id: string; time: string }>;
+  bounds: [number, number, number, number];
+  /** The pictures' colours at some values (°C, m/s), blended between them. */
+  colors: Record<"temperature" | "wind", Array<[value: number, color: string]>>;
+}
+
 export interface WarningsResponse {
   warnings: WeatherWarning[];
   fetched?: string;
@@ -979,9 +1008,11 @@ export interface WarningGap {
   country: string;
   /**
    * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
-   * not pass on). `old`: its service hasn't answered lately.
+   * not pass on). `old`: its service hasn't answered lately. `coast`: the only warnings without
+   * an area are for the sea or the coast, so on land the map is complete. Only for clients that
+   * ask for it (`&coast=1`), others get `areas`.
    */
-  why: "none" | "areas" | "old";
+  why: "none" | "areas" | "old" | "coast";
   shape: WarningShape;
 }
 
