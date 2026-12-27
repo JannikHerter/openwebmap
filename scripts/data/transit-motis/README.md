@@ -119,8 +119,8 @@ both counts: a round trip has its first stop twice. A time of 0 is none. Days ar
 - **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
   late January days too early. Extra trips that far ahead are left out.
 
-The transit service still keeps updates without a date from MOTIS between midnight UTC and 5:00 (`plausible` in
-`apps/transit/src/realtime.ts`). That can go once the image with this patch runs, not before.
+The transit service relies on this patch: until it ran, on 2026-12-27, the service kept updates without a date from MOTIS between midnight
+UTC and 5:00.
 
 Not solved: a feed that gives the leaving date and only a delay (some of Zagreb's night buses) still changes the next night's bus.
 
