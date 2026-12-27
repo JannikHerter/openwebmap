@@ -43,7 +43,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   this file has their trips too. Once this one is missing, hasn't begun,
                   ends within REPLACES_DAYS or loses most of its trips within days, the
                   other feed's are back
-    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
+    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator. If it has
+                  several with that number: "LINE LONG NAME@operator"
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
@@ -68,6 +69,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   replace them (see replaces)
     not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
                   station is the same one at most this many metres away. Only its trains are compared
+    same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
+                  same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -85,8 +88,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
-at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
-shared among the server's feeds, see apps/transit/src/realtime.ts).
+at once (2), `retries` of a failed one (3) and `rt_gap_s`, the seconds between two realtime requests
+(without it a minute shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
     TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
@@ -362,7 +365,7 @@ def shell():
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
         if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
-            print("prepare", f"{f['id']}|--same-trips|merge")
+            print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])
@@ -464,9 +467,10 @@ def curl(url, *args, end=math.inf):
     if silent[host] >= SILENT_FILES:
         raise Away(f"not tried, {host} doesn't answer today")
     wait = int(os.environ.get("TRANSIT_CONNECT_SECONDS") or 30)
+    retries = hosts().get(host, {}).get("retries", 3)
     try:
-        r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", str(min(wait, 10)),
-                            "--connect-timeout", str(wait), "-A", UA, *args, url],
+        r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", str(retries), "--retry-delay",
+                            str(min(wait, 10)), "--connect-timeout", str(wait), "-A", UA, *args, url],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if end == math.inf else time_left(end))
     except subprocess.TimeoutExpired:
         raise NoTime("download: no time left") from None
