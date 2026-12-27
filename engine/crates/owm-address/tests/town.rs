@@ -438,22 +438,17 @@ fn a_town_keeps_its_written_name() {
     assert_eq!(answer("dk", &[farm, municipality]), (written, Some(mapped)));
 }
 
-/// Germany's smallest borders are villages in one state and in another divisions of the next larger one that nobody knows.
+/// Germany's smallest borders are the register's villages, also where no settlement has their name.
 #[test]
-fn a_border_of_level_11_in_one_of_level_10_counts_if_a_place_has_its_name() {
+fn a_border_of_level_11_is_a_part_of_the_town() {
     let border = |level: u8, name: &str| {
         let what = format!("boundary=administrative, admin_level={level}, name={name}");
         area(Id::Relation(level.into()), (-900.0, -900.0), (900.0, 900.0), &what)
     };
     let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Weg");
-    let is_part = |around: u8, name: &str| {
-        let village = point(1, (100.0, 0.0), "place=village, name=Dorf");
-        let things = [border(around, "Stadt"), border(11, name), village, house.clone()];
-        let part = (Role::Neighbourhood, Named::Object(Id::Relation(11)));
-        ask("de", &things, &[], &house).parts.contains(&part)
-    };
-    assert!(is_part(10, "Dorf") && !is_part(10, "Statistischer Bezirk 3"));
-    assert!(is_part(8, "Dorf") && is_part(8, "Oberdorf"));
+    let things = [border(8, "Stadt"), border(10, "Süd"), border(11, "Oberdorf"), house.clone()];
+    let parts = ask("de", &things, &[], &house).parts;
+    assert!(parts.contains(&(Role::Neighbourhood, Named::Object(Id::Relation(11)))));
 }
 
 #[test]

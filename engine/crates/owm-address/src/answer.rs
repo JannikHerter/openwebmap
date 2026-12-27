@@ -227,7 +227,7 @@ impl Evidence {
         let country = self.country(&around).map_or(home.to_string(), String::from);
         let is_road = uses(&thing.tags).road && !matches!(thing.shape, Shape::Point(_));
         let metres = metres_per_unit(at);
-        let mut parts = self.parts(&country, &around);
+        let parts = self.parts(&country, &around);
         let last = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
         let mut case = Case {
             e: self,
@@ -248,7 +248,6 @@ impl Evidence {
             let mut larger = parts.iter().rev().filter(|(role, _)| *role < Role::Municipality);
             case.municipality = larger.find(|(_, a)| case.is_city(a)).map(|(_, a)| *a);
         }
-        parts.retain(|(_, a)| !country::divides(&case.country, a.level, &around) || case.seat(a).is_some());
         let mut answer = Answer { country: case.country.clone(), ..Answer::default() };
         let street_keys = if is_road {
             thing.tags.iter().filter(|(k, _)| crate::evidence::is_name(k)).map(|(_, v)| key(v)).collect()
@@ -263,7 +262,7 @@ impl Evidence {
         case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
         (answer.same_as, answer.seat) = case.twins(&around);
-        answer.kind = case.kind(&answer, &parts, &around);
+        answer.kind = case.kind(&answer, &parts);
         case.only_larger(&mut answer, &parts);
         if answer.numbers.is_empty() && answer.kind == Kind::House {
             let house = case.house_around(&street_keys).and_then(|w| w.number);
@@ -860,7 +859,7 @@ impl<'a> Case<'a> {
 
     /// What the object is. A settlement is a city if it is large or gives its municipality the name, else a district
     /// of it. A border is what its seat is, else it has the role of its level.
-    fn kind(&self, answer: &Answer, borders: &[(Role, &Area)], around: &[&Area]) -> Kind {
+    fn kind(&self, answer: &Answer, borders: &[(Role, &Area)]) -> Kind {
         let tags = &self.thing.tags;
         if self.is_road {
             return Kind::Street;
@@ -877,7 +876,7 @@ impl<'a> Case<'a> {
                 Some(_) => return Kind::District,
                 None => {}
             }
-            let level = level.parse().ok().filter(|l| !country::divides(&self.country, *l, around));
+            let level = level.parse().ok();
             return match level.and_then(|l| country::role(&self.country, l)) {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,

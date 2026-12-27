@@ -212,10 +212,18 @@ Which `admin_level` is a state, county, municipality or part of one is a table f
 One level is left out against the wiki: Luxembourg's 9, communes that were merged away. Each had several villages, so its name was the
 register's place in 0 of 63 cases (Belgium's level 9: 94 %). Without it "no false place" went from 95.7 to 99.4 %.
 
-Germany's level 11 counts only if a place with its name lies inside the border. The wiki's [German page](https://wiki.openstreetmap.org/wiki/DE:Grenze) calls the level a
-statistical division (which should be `boundary=statistical`), its table of levels a part of a Gemarkung, and nobody writes those. That is so in Münster, where 8 of 76 such borders have a place of
-their name, and mostly in Cologne (9 of 29). But in Sachsen-Anhalt 74 of 161 have one, villages among them. (A border that is tagged as a place itself isn't counted here; its addresses have it as a settlement.) What it is worth was measured only on the sums of Sachsen, a state
-held back: the register's place is right for 95.40 % of the houses with all borders of this level, 89.27 % without, and only 91.75 % with this condition. So it is too strict there. Around Dessau, in the Mark, Cottbus, the Harz and Anhalt nothing changes.
+Germany's level 11 counts too. The wiki's [German page](https://wiki.openstreetmap.org/wiki/DE:Grenze) calls it a statistical division (which should be
+`boundary=statistical`), and its table of levels a part of a Gemarkung. Only Sachsen's register can say whether that is right, and of Sachsen, held back, only sums were looked at
+(`address-lab level <store> 11 <register>`): of the addresses inside, this many are in the register's place of the border's name.
+
+| Borders of level 11 in Sachsen | in none of level 10 | in one of level 10 |
+|---|---|---|
+| a settlement has their name | 35 borders, 39,213 addresses: 99.5 % | 11 borders, 3,790 addresses: 58.6 % |
+| none has | 33 borders, 28,338 addresses: 98.0 % | 36 borders, 6,610 addresses: 93.7 % |
+
+For a day a border without such a settlement didn't count, because of Münster: 21 of its 30 have none, all lie in one of level 10, and no house has their names
+in its address ("Schlachthof", "Herz-Jesu"). That cost Sachsen 3.7 points of the houses' places (95.40 → 91.75 %) and 6.6 of the POIs'. Whether houses write the name doesn't tell the two kinds apart: in
+Sachsen they don't either. So in Münster an address now has such a part, which is where the house is, but not what people say.
 
 The country decides which of these tables counts. It is the one whose border (level 2, with `ISO3166-1`) is around the place. A file may lack a part of that border,
 and then nothing is inside it. So without one the country is the front of a state's or province's
