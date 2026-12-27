@@ -55,7 +55,7 @@ describe("outsideTransitCoverage", () => {
     const budapest: LngLat = [19.0402, 47.4979];
     expect(outsideTransitCoverage([budapest])).toBeUndefined();
     expect(partialTransitCoverage([budapest])).toEqual({ country: "hu", gap: "noTrains" });
-    expect(partialTransitCoverage([[22.9446, 40.6401]])?.gap).toBe("noTrainsOrMetros"); // Thessaloniki
+    expect(outsideTransitCoverage([[22.9446, 40.6401]])).toBe("gr"); // Thessaloniki: its file is off
     const wholeCountry: LngLat[] = [
       [24.9414, 60.1713], // Helsinki
       [10.7523, 59.9109], // Oslo

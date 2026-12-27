@@ -227,7 +227,6 @@ import would never run.
 | `it-lombardia-trenord` | [Trenord](https://www.dati.lombardia.it/d/3z4k-mxz9) | [Lombardy's regional trains](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) with Malpensa Express | CC BY 4.0 | when it changes | none open |
 | `it-sardegna-…` (5) | [Region of Sardinia](https://www.sardegnamobilita.it/open-data), [CTM](https://www.ctmcagliari.it/opendata/) | [Sardinia](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): ARST's buses, trams and trains, the cities' buses, the ferries to the small islands; no Trenitalia | CC BY 4.0, CTM CC BY 3.0 IT | weekly to when it changes | not used |
 | `it-bologna`, `it-ferrara` | [Tper](https://solweb.tper.it/web/tools/open-data/open-data.aspx) | [Buses of both provinces](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | CC BY 3.0 IT | about monthly | not used |
-| `gr-thessaloniki` | [OSETH](https://data.gov.gr/dataset/dedomena-astikon-sygkoinonion-p-e-thessalonikis) | [Thessaloniki's buses](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki), no metro | CC BY 4.0 | when it changes | none open |
 | `dk` | [Rejseplanen](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) | [Denmark](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | about every two weeks | not open |
 | `lt` | [Lithuanian Transport Safety Administration](https://data.gov.lt/datasets/1929/) | [Lithuania](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | daily | none |
 | `bg-sofia` | [Sofia Municipality](https://www.sofia.bg/bg/transport-data) | [Sofia](#denmark-lithuania-sofia-and-cyprus): city transport with the metro | CC BY 4.0 | daily | delays, alerts |
@@ -680,7 +679,7 @@ Only what is open, read on 2026-12-24:
 | PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia) | **all trains** but those in the neighbours' files; [Warsaw](#warsaw), the other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Croatia, Serbia, Bulgaria and Hungary says that most
-  trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal, Italy and Greece that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
+  trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal and Italy that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
   (`noTrainsOrWarsawMetro`). In Spain, Austria and Slovakia it's the other way round: trains, but few cities and regions (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
@@ -923,6 +922,9 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
 - **Sassari's and Nuoro's city buses** (ATP, 1,250 trips a day) are `off`: their servers send GitHub's runners, which import the timetables, to google.com instead of the file
   (2026-12-26, two test imports and three more runners). From Germany the files come. That looks deliberate, so we ask the operators first and fetch them from nowhere until then.
 - **Tper's files** have their version in the address. The import reads the newest from its page (`page:` in [Feeds](#feeds)).
+- **Thessaloniki** is `off` since 2026-12-27. Its portal answered GitHub's runners, which import the timetables, normally until 26 December, 15:24 UTC, and with 403 in every run from 17:18 UTC on.
+  By then our test imports had loaded the file about 16 times that day. Its [terms](https://data.gov.gr/en/pages/terms-of-use) (May 2026) allow programs without an account, up to 2,000 calls a minute, and it
+  may block an address for a while after heavy use. Whether that is the reason isn't known. We don't go around it and don't ask again before 3 January 2027.
 - **Thessaloniki's portal** adds a zip of all the dataset's files to it, always newer than the timetable: `ckan:` leaves such a zip out.
 - **Destinations:** La Unión writes "AM" or "PM" at every stop and a letter per trip, Bilbobus the kind of day in front ("PT-Semana / (ATXURI)"): `headsigns` shows the last stop for both.
 - **Trenord's trains in the Swiss file:** about 180 a day around Lugano, Como, Varese and Milan. The board lists those with the same number and time once.
@@ -930,7 +932,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
   So they stood there twice, and Trenord's copy of the line is left out (`replaces_lines`). On eight days from 28 December to 21 February a Swiss train left at each of its stops within a minute,
   except for four small stops on 21 February. On 12 and 23 January MOTIS found 2,432 of the line's 2,439 rides between its seven largest stations without a change, 409 of them by staying seated at Mendrisio.
   Not so the RE80: on some weekdays three of its trains between Como and Milan are only in Trenord's file.
-- **Greece** gets the note about missing trains and metros (`noTrainsOrMetros`). Athens' only open file is of February 2026 and names no licence.
+- **Greece** has no timetables as long as Thessaloniki's is off, and the apps say so. With it, it gets the note about missing trains and metros (`noTrainsOrMetros`) again. Athens' only open file is of February 2026 and names no licence.
 - **Licences**, read at the publishers on 2026-12-25: the Basque dataset's page links CC BY 4.0, and its legal notice asks to keep the content and its sense, and to name the source with the date of the last update, which the credits page shows ("File of …").
   Trenord: CC BY 4.0. Sardinia: "I dataset sono rilasciati secondo la licenza Creative Commons 'Attribuzione 4.0 Internazionale'". Tper and CTM: CC BY 3.0 Italy; Tper's logo may not be used.
   Thessaloniki: "Creative Commons Attribution 4.0 International".

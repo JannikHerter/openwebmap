@@ -1148,11 +1148,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
   {
-    name: "ΟΣΕΘ",
-    licence: "CC BY 4.0",
-    url: "https://data.gov.gr/dataset/dedomena-astikon-sygkoinonion-p-e-thessalonikis",
-  },
-  {
     name: "Zagrebački električni tramvaj d.o.o.",
     licence: "Otvorena dozvola",
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
