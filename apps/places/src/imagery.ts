@@ -806,12 +806,16 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
   },
 ];
 
+// One 10 m mosaic tile supplies up to 64 nearby ground tiles in the tilted map.
+export const MOSAIC_MAX_ZOOM = 14;
+
 /**
- * Below ORTHO_MIN_ZOOM: BKG's cloud-free Sentinel-2 mosaic of Europe (10 m), one seamless
+ * BKG's cloud-free Sentinel-2 mosaic of Europe (10 m), one seamless
  * image across the borders. Copernicus data, free with the source note (BKG terms of use).
  */
 export const OVERVIEW_SOURCE: ImagerySource = {
   id: "eu-s2",
+  maxZoom: MOSAIC_MAX_ZOOM,
   regions: [],
   name: "BKG Sen2Europe (Copernicus Sentinel-2)",
   attribution: "European Union, contains modified Copernicus Sentinel data ({year})",
@@ -831,6 +835,7 @@ export const OVERVIEW_SOURCE: ImagerySource = {
 /** The true-colour composite, not WorldCover's land-cover classification. */
 export const WORLDCOVER: ImagerySource = {
   id: "s2-2021",
+  maxZoom: MOSAIC_MAX_ZOOM,
   regions: [],
   name: "ESA WorldCover (Sentinel-2)",
   attribution:
@@ -1048,6 +1053,7 @@ export function tileLayers(
   z: number,
   x: number,
   y: number,
+  ground = false,
 ): TileLayer[] {
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return [];
   if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y);
@@ -1071,11 +1077,15 @@ export function tileLayers(
   }
   if (centre && (inside || !canBeTransparent(centre)))
     return [{ source: centre, transparent: false }];
-  return touching
+  const edges = touching
     .map((r) => r.source)
     .filter(canBeTransparent)
     .reverse()
     .map((source) => ({ source, transparent: true }));
+  if (!ground || edges.length) return edges;
+  // Where no publisher has photos, still give the ground its local colour.
+  // Request PNG even inland so we can crop the parent tile losslessly.
+  return overviewLayers(z, x, y).map(({ source }) => ({ source, transparent: true }));
 }
 
 type Box = [number, number, number, number];
@@ -1208,6 +1218,7 @@ export function sourcesInView(
   bbox: [number, number, number, number],
   zoom: number,
   tilted = false,
+  ground = false,
 ): ImagerySource[] {
   const tile = Math.floor(zoom) + 1;
   if (tile < IMAGERY_MIN_ZOOM) return [];
@@ -1216,13 +1227,14 @@ export function sourcesInView(
   // a tile reaches up to its width beyond the view
   const [w, s, e, n] = bbox;
   const pad = 360 / 2 ** lo;
-  const overview =
-    lo < ORTHO_MIN_ZOOM && inOverview([w - pad, s - pad, e + pad, n + pad])
-      ? [OVERVIEW_SOURCE]
-      : [];
+  const bounds: Box = [w - pad, s - pad, e + pad, n + pad];
+  const mosaic =
+    lo < ORTHO_MIN_ZOOM ||
+    (ground && !sources.some((src) => src.rings.some((r) => containsBox(r, bounds))));
+  const overview = mosaic && inOverview(bounds) ? [OVERVIEW_SOURCE] : [];
   const worldPad = 360 / 2 ** Math.max(lo, WORLDCOVER_MIN_ZOOM);
   if (
-    lo < ORTHO_MIN_ZOOM &&
+    mosaic &&
     hi >= WORLDCOVER_MIN_ZOOM &&
     inWorldCover([w - worldPad, s - worldPad, e + worldPad, n + worldPad])
   )

@@ -15,10 +15,13 @@ interface SourceFeature {
   loadGeometry(): Point[][];
 }
 
+type Address = Point & { label?: Tags };
+
 export function sites() {
   return {
-    addresses: [] as Point[],
+    addresses: [] as Address[],
     churches: [] as Point[],
+    attractions: undefined as Set<number> | undefined,
     numbers: 0,
     buildings: 0,
     measured: 0,
@@ -28,18 +31,36 @@ export function sites() {
 type Sites = ReturnType<typeof sites>;
 
 export interface Neighbours {
-  numbers: number;
-  buildings: number;
+  city: number;
+  rural: boolean;
+  numbered: boolean;
+  metres: number;
   typical: number;
   hasSteeples: boolean;
-  addressed(ring: Point[], x: number, y: number, right: number, bottom: number): boolean;
+  churches: boolean;
+  attractions: Set<number> | undefined;
+  addressed(
+    ring: Point[],
+    x: number,
+    y: number,
+    right: number,
+    bottom: number,
+    height?: number,
+  ): boolean;
   church(ring: Point[], part: boolean, holes?: Point[][]): boolean;
 }
 
 /** Inserted into the tile worker by value. Keep the same statistics across all
  * children of a z15 tile. Keep points only near this child, including a margin
  * for a front door or a steeple just across the edge. Never add them to the map. */
-export function site(sites: Sites, properties: Tags, point: Point | undefined, extent: number) {
+export function site(
+  sites: Sites,
+  properties: Tags,
+  point: Point | undefined,
+  extent: number,
+  labels = false,
+  id?: number,
+) {
   const { kind, kind_detail, height } = properties;
   if (kind === "building") {
     sites.buildings++;
@@ -48,6 +69,11 @@ export function site(sites: Sites, properties: Tags, point: Point | undefined, e
       sites.measured++;
       sites.total += height;
     }
+    return;
+  }
+  if (kind === "attraction" && id != null && kind_detail !== "christian") {
+    sites.attractions ??= new Set();
+    sites.attractions.add(id);
     return;
   }
   if (!point) return;
@@ -59,8 +85,19 @@ export function site(sites: Sites, properties: Tags, point: Point | undefined, e
   const x = point.x * scale,
     y = point.y * scale;
   // Any intact roof fits in this range. A church can span several children.
-  if (address && (x <= -16384 || x >= 16384 || y <= -16384 || y >= 16384)) return;
-  (address ? sites.addresses : sites.churches).push({ x, y });
+  if (address && (x < -24576 || x > 32768 || y < -24576 || y > 32768)) return;
+  if (!address) sites.churches.push({ x, y });
+  else if (labels && x >= 0 && x <= 8192 && y >= 0 && y <= 8192)
+    sites.addresses.push({ x, y, label: properties });
+  else sites.addresses.push({ x, y });
+}
+
+/** Metres per internal tile unit at the latitude of the original z15 tile.
+ * Every child should get exactly the same building height and material. */
+export function unit(tile: { z: number; y: number }) {
+  const scale = 2 ** (tile.z - 15);
+  const y = (Math.floor(tile.y / scale) + 0.5) / 32768;
+  return 40075016.7 / (8192 * 32768 * scale * Math.cosh(2 * Math.PI * (y - 0.5)));
 }
 
 /** Match a church to its outline first so the choir, nave and individual
@@ -68,33 +105,35 @@ export function site(sites: Sites, properties: Tags, point: Point | undefined, e
  * the map is drawing the extrusion bucket. */
 export function neighbours(
   buildings: { feature: SourceFeature }[],
-  pois: { length: number; feature(i: number): SourceFeature } | undefined,
+  pois: { length: number; feature(i: number): SourceFeature; _values?: unknown[] } | undefined,
   parent: Sites | undefined,
   shapes: WeakMap<Tags, Outline>,
-  add: typeof site,
-  z: number,
-  create: typeof sites,
+  tile: Point & { z: number },
   extra?: Point[],
-  tile?: Point,
 ): Neighbours | undefined {
+  const { z } = tile;
   if (z < 15) return;
-  const local = parent ?? create();
+  const local = parent ?? sites();
   if (!parent) {
     for (const { feature: f } of buildings) {
-      add(local, f.properties, f.type === 1 ? f.loadGeometry()[0]?.[0] : undefined, f.extent);
+      site(local, f.properties, f.type === 1 ? f.loadGeometry()[0]?.[0] : undefined, f.extent);
     }
-    if (pois)
+    // At native zoom a tile's MVT value table is already decoded. If it
+    // contains no such tag, leave all of its POI features unread.
+    if (pois && (!pois._values || pois._values.includes("christian")))
       for (let i = 0; i < pois.length; i++) {
         const f = pois.feature(i);
         if (f.properties.kind_detail === "christian")
-          add(local, f.properties, f.loadGeometry()[0]?.[0], f.extent);
+          site(local, f.properties, f.loadGeometry()[0]?.[0], f.extent);
+        else if (f.properties.kind === "attraction")
+          site(local, f.properties, undefined, f.extent, false, f.id);
       }
   }
   const { addresses, numbers, measured, total } = local;
   // A handful of churches get their name from the separate POI overlay.
   // Its coordinates are in world space. Keep the cached parent untouched.
   let churches = local.churches;
-  if (extra && tile) {
+  if (extra) {
     const n = 2 ** z;
     for (const p of extra) {
       const x = p.x * n - tile.x,
@@ -104,11 +143,16 @@ export function neighbours(
       churches.push({ x: x * 8192, y: y * 8192 });
     }
   }
-  if (!numbers && !churches.length && measured < 12) return;
+  if (!local.buildings && !churches.length && !numbers) return;
+  // Establish the neighbourhood once per bucket. Avoid guessing a barn
+  // from a missing street number in a place without mapped addresses.
+  const metres = unit(tile);
+  const side = metres * 2 ** (z - 15) * 8192;
+  const density = (Math.max(numbers, local.buildings * 0.5) * 1e6) / (side * side);
 
   // Roughly 50 m cells at European latitudes, independent of overzoom.
   const step = 512 * 2 ** (z - 15);
-  const cells = new Map<number, Point[]>();
+  const cells = new Map<number, Address[]>();
   for (const p of addresses) {
     const key = Math.floor(p.y / step) * 32 + Math.floor(p.x / step);
     let list = cells.get(key);
@@ -118,7 +162,7 @@ export function neighbours(
     }
     list.push(p);
   }
-  const inside = (p: Point, ring: Point[], factor = 1) => {
+  const inside = (p: Point, ring: Point[], factor = 1, door = 0) => {
     const x = p.x / factor,
       y = p.y / factor;
     let hit = false;
@@ -126,10 +170,31 @@ export function neighbours(
       const a = ring[i - 1] as Point,
         b = ring[i] as Point;
       if (a.y > y !== b.y > y && x < a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y)) hit = !hit;
+      if (
+        door &&
+        x >= Math.min(a.x, b.x) - door &&
+        x <= Math.max(a.x, b.x) + door &&
+        y >= Math.min(a.y, b.y) - door &&
+        y <= Math.max(a.y, b.y) + door
+      ) {
+        const dx = b.x - a.x,
+          dy = b.y - a.y;
+        const t = Math.max(
+          0,
+          Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)),
+        );
+        if ((a.x + t * dx - x) ** 2 + (a.y + t * dy - y) ** 2 <= door * door) return true;
+      }
     }
     return hit;
   };
-  const places: (Outline & { holes?: Point[][] })[] = [];
+  const places: (Outline & {
+    holes: Point[][];
+    west: number;
+    north: number;
+    east: number;
+    south: number;
+  })[] = [];
   if (churches.length) {
     for (const { feature: f } of buildings) {
       // Only outlines near parts or tile edges have ids in the slim tiles.
@@ -140,23 +205,64 @@ export function neighbours(
       const factor = shape?.factor ?? 8192 / f.extent;
       if (!ring) continue;
       const holes = rings.slice(1);
-      if (churches.some((p) => inside(p, ring, factor) && !holes.some((h) => inside(p, h, factor))))
-        places.push({ ring, factor, holes });
+      if (
+        !churches.some((p) => inside(p, ring, factor) && !holes.some((h) => inside(p, h, factor)))
+      )
+        continue;
+      let west = Infinity,
+        north = Infinity,
+        east = -Infinity,
+        south = -Infinity;
+      for (const p of ring) {
+        west = Math.min(west, p.x);
+        north = Math.min(north, p.y);
+        east = Math.max(east, p.x);
+        south = Math.max(south, p.y);
+      }
+      places.push({
+        ring,
+        factor,
+        holes,
+        west: west * factor,
+        north: north * factor,
+        east: east * factor,
+        south: south * factor,
+      });
     }
   }
   return {
-    numbers,
-    buildings: local.buildings,
+    metres,
+    city: Math.max(0, Math.min(1, (density - 250) / 650)),
+    rural: numbers >= 12 && numbers < 0.56 * local.buildings && density < 500,
+    numbered: numbers >= 20 && numbers >= 0.25 * local.buildings,
     hasSteeples: places.length > 0,
+    churches: churches.length > 0,
+    attractions: local.attractions,
     typical: measured >= 12 ? total / measured : 0,
-    addressed(ring, x, y, right, bottom) {
-      for (let j = Math.floor(y / step); j <= Math.floor(bottom / step); j++) {
-        for (let i = Math.floor(x / step); i <= Math.floor(right / step); i++) {
+    addressed(ring, x, y, right, bottom, height) {
+      let hit = false;
+      // Some addresses mark the entrance. Allow for the width of a doorstep
+      // and the rounding of points in the source tile.
+      if (!cells.size) return false;
+      const door = step / 72;
+      for (let j = Math.floor((y - door) / step); j <= Math.floor((bottom + door) / step); j++) {
+        for (let i = Math.floor((x - door) / step); i <= Math.floor((right + door) / step); i++) {
           const points = cells.get(j * 32 + i);
-          if (points) for (const p of points) if (inside(p, ring)) return true;
+          if (points)
+            for (const p of points) {
+              if (p.x < x - door || p.y < y - door || p.x > right + door || p.y > bottom + door)
+                continue;
+              if (!inside(p, ring, 1, door)) continue;
+              if (!height) return true;
+              hit = true;
+              // Symbol layout follows extrusion layout. Only the worker's
+              // sliced address features need the height, including multiple
+              // entrances to a single apartment building.
+              if (p.label) p.label.owmHeight = height;
+            }
         }
       }
-      return false;
+      return hit;
     },
     church(ring, part, holes) {
       if (!churches.length) return false;
@@ -172,8 +278,13 @@ export function neighbours(
       }
       const mid = { x: x / count, y: y / count };
       return places.some(
-        ({ ring, factor, holes }) =>
-          inside(mid, ring, factor) && !holes?.some((h) => inside(mid, h, factor)),
+        ({ ring, factor, holes, west, north, east, south }) =>
+          mid.x >= west &&
+          mid.x <= east &&
+          mid.y >= north &&
+          mid.y <= south &&
+          inside(mid, ring, factor) &&
+          !holes.some((h) => inside(mid, h, factor)),
       );
     },
   };

@@ -8,16 +8,24 @@ export const eaves = `
     int code = pitched ? -a_normal_ed.z : a_normal_ed.w < 0 && a_normal_ed.w > -32768 ? -a_normal_ed.w : 0;
     int face = code & 7;
     int material = (code >> 3) & 3;
-    bool timber = material == 1;
+    bool utility = material == 1;
+    bool timber = utility && (code & 128) == 0;
     bool stone = material >= 2;
     bool spire = material == 3;
+    bool dome = (code & 1024) != 0;
+    bool landmark = (code & 2048) != 0;
+    bool lantern = (code & 512) != 0;
     float climb = face == 3 || face == 6 ? 1. : float(a_normal_ed.w >> 10) / 31.;
     if (pitched) {
         if (u_opacity == 1.0 && gradient_height > 0.) {
-            float span = max(0.,gradient_height-gradient_base);
-            float drop = spire ? min(span*.78,gradient_height*.42)
-                : min(stone ? 11. : timber ? 2.4 : 4.1, span * (timber ? .3 : .375));
-            height = height_terrain3d_offset + gradient_height - drop * (face == 1 ? 1. : 1.-climb);
+            float ridge = (code & 256) != 0 ? gradient_height * .69 : gradient_height;
+            float span = max(0.,ridge-gradient_base);
+            float drop = dome ? min(span*.78,gradient_height*.52) : spire ? min(span*.78,gradient_height*.42)
+                : (code & 64) != 0 ? min(3.25,span*.22)
+                : (code & 32) != 0 ? min(.64,span*.125)
+                : min(stone ? 11. : 4.3,span * (stone ? .42 : .375));
+            height = height_terrain3d_offset + (lantern ? gradient_height * (.59+.41*climb)
+                : ridge - drop * (face == 1 ? 1. : 1.-climb));
         }
         if (face == 1) normal.z = 0.;
         else if (u_opacity < 1.) normal = vec3(0., 0., 16384.);
@@ -41,8 +49,9 @@ export const facadeVertex = `
         float seed = pitched ? float(a_normal_ed.w & 1023)/1024. : fract(gradient_height*.273+.2);
         float weight = night ? haze-1. : 1.-haze;
         vec3 surface;
-        float warmth = 1. - step(timber ? .6 : .81, seed);
-        float value = seed;
+        float warmth = stone ? 0. : 1. - step(timber ? .6 : .81, seed);
+        if (dome) warmth = .89;
+        float value = dome ? .64 : seed;
         #ifdef OWM_PHOTO
         // A complete roof crossing a tile edge is present in both tiles.
         // Prefer the copy that can sample the real centre. Keep the second
@@ -51,7 +60,7 @@ export const facadeVertex = `
             gl_Position.z += .000004 * gl_Position.w;
         // Sample only roof vertices, always at the same spot on a building.
         // Look for red above *both* green and blue, so grass and sand are not tile.
-        if (!stone && (face == 2 || face == 3)) {
+        if (!spire && (face == 2 || face == 3)) {
             vec2 centre = fract(u_projection_tile_mercator_coords.xy * OWM_PHOTO)
                 + a_centroid * (OWM_PHOTO * u_projection_tile_mercator_coords.z);
             vec4 sampleColour = textureLod(u_owm_ground, centre, 0.);
@@ -66,12 +75,13 @@ export const facadeVertex = `
         if (face == 2 || face == 3) {
             vec3 clay = mix(vec3(.48,.215,.15), vec3(.775,.417,.312), value);
             vec3 slate = mix(vec3(.235,.28,.31), vec3(.51,.55,.57), value);
-            surface = stone ? mix(vec3(.20,.29,.31),vec3(.39,.46,.48),seed)
-                : mix(slate,clay,warmth);
+            if (stone) slate = mix(vec3(.20,.29,.31),vec3(.39,.46,.48),seed);
+            surface = mix(slate,clay,warmth);
             surface *= .76 + .47*lit;
             if (night) surface = surface * vec3(.18,.25,.39) + vec3(.01,.04,.09);
             vec2 slope = normalize(normal.xy);
-            v_facade = vec4(dot(pos,vec2(slope.y,-slope.x)), dot(pos,slope), spire ? -6. : -1., climb);
+            v_facade = dome ? vec4(seed,climb,-8.,weight)
+                : vec4(dot(pos,vec2(slope.y,-slope.x)), dot(pos,slope), spire ? -6. : -1., climb);
         } else if (normal.z > 0.) {
             surface = mix(vec3(.475,.51,.53), vec3(.70,.685,.635),value);
             surface = stone ? vec3(.34,.38,.38) : mix(surface,vec3(.71,.8,.85),tower);
@@ -83,15 +93,15 @@ export const facadeVertex = `
             surface *= mix(vec3(.92,.97,1.04),vec3(1.04,.89,.76),fract(seed*3.1)*(1.-tower));
             if (timber) surface = mix(vec3(.41,.305,.232),vec3(.76,.675,.57),seed)*(.64+.46*lit);
             if (stone) {
-                float weathering = smoothstep(13.,62.,gradient_height);
+                float weathering = landmark || dome ? .12 : smoothstep(13.,62.,gradient_height);
                 surface = mix(vec3(.43,.42,.414),vec3(.84,.77,.66),lit)*(1.-.39*weathering);
             }
             if (night) surface = mix(vec3(.064,.105,.16), vec3(.21,.3,.41),lit);
             surface *= mix(.64,1.04,t);
             if (face >= 4) {
                 if (face != 7) v_facade = vec4(face == 6 ? 0. : (face == 4 ? -1. : 1.), climb,
-                    timber || stone ? -2.5 : -2., weight);
-            } else if (gradient_base == 0. && gradient_height >= 3.5 || timber || stone) {
+                    utility || stone ? -2.5 : -2., weight);
+            } else if (gradient_base == 0. && gradient_height >= 3.5 || utility || stone) {
                 float rise = max(.1,height-height_terrain3d_offset-gradient_base);
                 float horizontal = abs(normal.x - t) > abs(normal.y) ? pos.y : pos.x;
                 if (pitched) horizontal = seed * 16384. + float((a_normal_ed.w >> 10) & 15);
@@ -99,8 +109,11 @@ export const facadeVertex = `
                 float floors = max(1.,floor(rise/(stone ? 11. : 3.25)+.43));
                 bool attic = !pitched && rise >= 11. && rise < 30.;
                 bool gate = pitched && (a_normal_ed.w & 16384) != 0;
-                float kind = timber ? (gate ? -3.25 : -3.) : stone ? -4. : floors+(attic ? .5 : .25*tower);
-                v_facade = vec4(horizontal, (height-elevation)*(timber ? 1. : floors)/rise,kind,weight);
+                float kind = utility ? (gate ? -3.25 : -3.) - (timber ? 0. : .45) : stone ? (landmark || dome ? -4.5 : -4.) : floors+(attic ? .5 : .25*tower);
+                v_facade = vec4(horizontal, (height-elevation)*(utility ? 1. : floors)/rise,kind,weight);
+                if (lantern) v_facade = vec4(float(a_normal_ed.w & 1),1.-climb*1.63,-4.,weight);
+                else if (stone && gate) v_facade = vec4(float((a_normal_ed.w >> 10)&15),
+                    (height-elevation)/rise,-7.,weight);
             }
         }
         v_color = vec4(mix(surface, night ? vec3(.16,.24,.38) : vec3(.81,.88,.94),haze*.76),1.);
@@ -117,21 +130,40 @@ export const facadeFragment = `
     vec2 pixel = max(fwidth(uv),vec2(.001));
     float detail = 1.-smoothstep(.15,.43,max(pixel.x,pixel.y));
     float kind = v_facade.z;
-    if (kind < -5.) {
+    if (kind < -7.5) {
+        float rib = clamp((.03-min(uv.x,1.-uv.x))/pixel.x+.5,0.,1.);
+        float top = smoothstep(.775,.81,uv.y);
+        vec3 trim = v_facade.w < 0. ? vec3(.14,.20,.27) : vec3(.87,.84,.77);
+        fragColor.rgb = mix(fragColor.rgb,trim,max(rib,top)*detail*.83);
+    } else if (kind < -6.5) {
+        float x = abs(uv.x-.5);
+        float arch = length(vec2(x,min(0.,uv.y-.64)*.69));
+        float portal = clamp((.087-arch)/pixel.x+.5,0.,1.);
+        float jamb = clamp((.112-arch)/pixel.x+.5,0.,1.);
+        vec2 opening = vec2(abs(x-.292),uv.y-.67);
+        float light = clamp((.054-max(length(vec2(opening.x,min(0.,opening.y)*.86)),opening.y*.9))/pixel.x+.5,0.,1.);
+        float edge = smoothstep(.445,.45,x);
+        fragColor.rgb *= 1.+detail*(.16*jamb-.9*portal-.65*light+.11*edge);
+    } else if (kind < -5.) {
         float rib = abs(fract(uv.x*2.)-.5);
         fragColor.rgb *= 1.+detail*.27*clamp((.03-rib)/(pixel.x*2.)+.5,0.,1.);
-    } else if (kind < -3.5) {
+    } else if (kind < -3.8) {
         vec2 d = abs(fract(uv) - vec2(.5,.53));
         float arch = max(d.x, .44*d.y+.52*max(0.,d.x-.07));
         float pane = clamp((.151-arch)/max(pixel.x,pixel.y*.44)+.5,0.,1.);
         float frame = clamp((.032-d.x)/pixel.x+.5,0.,1.);
         float band = clamp((.044-abs(fract(uv.y)-.07))/pixel.y+.5,0.,1.);
-        fragColor.rgb *= 1.+detail*(.19*band-.68*pane*(1.-frame));
+        float pier = smoothstep(.40,.47,d.x);
+        float cornice = 1.-smoothstep(.0,.026,abs(fract(uv.y)-.135));
+        float marble = kind < -4.25 ? .22*pier-.36*cornice : 0.;
+        fragColor.rgb *= 1.+detail*(.19*band-.68*pane*(1.-frame)+marble);
     } else if (kind < -2.75) {
+        bool garage = kind < -3.4;
         float slat = abs(fract(uv.x*19.)-.5);
         float plinth = smoothstep(.83,.88,uv.y);
         float shade = .24*plinth-.29*clamp((.08-slat)/(pixel.x*19.)+.5,0.,1.)-.36*(1.-smoothstep(.0,.13,uv.y));
-        if (kind < -3.1) {
+        if (garage) shade = -.18*plinth-.26*(1.-smoothstep(.0,.13,uv.y));
+        if (kind < (garage ? -3.55 : -3.1)) {
             vec2 d = abs(fract(uv)-vec2(.5,.60));
             vec2 panel = clamp((vec2(.328,.41)-d)/pixel+.5,0.,1.);
             float rail = max(clamp((.017-d.x)/pixel.x+.5,0.,1.),clamp((.04-abs(d.y-.325))/pixel.y+.5,0.,1.));

@@ -303,7 +303,8 @@ export default defineConfig({
       ),
     },
   },
-  worker: { plugins: () => [maplibreBuildings()] },
+  // Allow the tile worker to import the 3D geometry only on the tilted map.
+  worker: { format: "es", plugins: () => [maplibreBuildings()] },
   plugins: [
     react(),
     maplibreLabelDirection(),

@@ -786,6 +786,49 @@ describe("tile cache", () => {
     expect(fetchPhoto).toHaveBeenCalledTimes(1);
   });
 
+  it("shares one 10 m mosaic tile outside photo coverage, for ground colour only", {
+    timeout: 60_000,
+  }, async () => {
+    const urls: string[] = [];
+    const tiles = cache(
+      async (url) => {
+        urls.push(String(url));
+        return image(strip(256));
+      },
+      { dir: mkdtempSync(join(dir, "mosaic-")) },
+    );
+    const app = createApp({
+      userAgent: "test",
+      secret: "test",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles },
+    });
+    const [z, x, y] = tileAt(-0.12, 51.5, 17);
+    const url = (col: number) => `/v1/imagery/${z}/${col}/${y}`;
+    expect((await app.request(url(x))).headers.get("x-imagery-source")).toBe("none");
+    for (const col of [x, x ^ 1]) {
+      const r = await app.request(`${url(col)}?ground=1`);
+      expect(r.headers.get("x-imagery-source")).toBe("eu-s2");
+      const { data } = decodePng(new Uint8Array(await r.arrayBuffer()), 16);
+      expect(data[0]).toBeGreaterThan(75);
+      // Draw the field but never use such a coarse pixel to infer a tree or a roof.
+      expect(data[3]).toBeGreaterThan(0);
+      expect(data[3]).toBeLessThan(240);
+    }
+    expect(urls).toEqual([upstreamUrl(OVERVIEW_SOURCE, 14, x >> 3, y >> 3, true)]);
+    const credits = await app.request(
+      "/v1/imagery/sources?bbox=-0.13,51.48,-0.1,51.52&zoom=14&ground=1",
+    );
+    expect(await credits.json()).toMatchObject({ sources: [{ id: "eu-s2" }] });
+    expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14, false, true)).toEqual([
+      WORLDCOVER,
+    ]);
+    expect(
+      sourcesInView(sources, [9.17, 48.77, 9.18, 48.78], 14, false, true).map((s) => s.id),
+    ).toEqual(["de-bw"]);
+  });
+
   it("leaves empty ground clear and keeps the colour at a partial edge", async () => {
     const c = cache(async () => image(strip(1)));
     const r = await c.getStacked([{ source: nl, transparent: true }], 17, 15, 47, undefined, true);

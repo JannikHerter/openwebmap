@@ -1,8 +1,14 @@
 import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { inPolygon } from "../lib/geo.ts";
-import { OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
-import { bboxOf, polygonsOf, representativePoint } from "./buildings3d.ts";
-import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, OVERLAY_SOURCE } from "./style.ts";
+import { EXTRA_POI_LAYER, OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
+import { bboxOf, extraChurches, polygonsOf, representativePoint } from "./buildings3d.ts";
+import {
+  BASEMAP_SOURCE,
+  BUILDINGS_3D_LAYER,
+  CANOPY_LAYER,
+  OVERLAY_SOURCE,
+  SKYLINE_METRES,
+} from "./style.ts";
 
 /**
  * MapLibre draws every label above the 3D buildings: a café behind a church tower shows its
@@ -261,6 +267,7 @@ function* collectCandidates(
   const { camera } = frame;
   const [x, y] = frame.toLngLat(camera.e, camera.n);
   const minZoom = map.getLayer(BUILDINGS_3D_LAYER)?.minzoom ?? 0;
+  const detailed = !!map.getLayer(CANOPY_LAYER);
   const features = decoded ?? map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   yield;
   let count = 0;
@@ -270,6 +277,13 @@ function* collectCandidates(
     if (f.properties.kind !== "building" && f.properties.kind !== "building_part") continue;
     // At high pitch distant tiles can be below the extrusion layer's minimum zoom.
     if (f._z < minZoom) continue;
+    if (
+      detailed &&
+      f._z < 15 &&
+      f.properties.kind === "building" &&
+      (f.properties.height ?? 0) < SKYLINE_METRES
+    )
+      continue;
     const hit = building(f, false);
     const [w, s, e, n] = bboxOf(hit.polygons);
     if (!tile || tile.x !== f._x || tile.y !== f._y || tile.z !== f._z) tile = tileBounds(f);
@@ -377,8 +391,12 @@ export function trackLabelOcclusion(
       map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== "visible";
     // on 3D terrain the buildings stand on slopes, and the line from the camera here assumes
     // level ground: the labels stay drawn as MapLibre draws them
-    const layers = POI_LAYERS.filter((l) => map.getLayer(l));
-    if (flat || map.getTerrain() || !layers.length) {
+    const terrain = !flat && map.getTerrain();
+    const layers = (terrain ? [EXTRA_POI_LAYER] : POI_LAYERS).filter((l) => map.getLayer(l));
+    // Reuse the label pass to find named churches in the regional overlay.
+    const labels = !flat && layers.length ? map.queryRenderedFeatures({ layers }) : [];
+    if (labels.length) extraChurches(map, labels);
+    if (flat || terrain || !layers.length) {
       if (anyHidden)
         for (const source of [BASEMAP_SOURCE, OVERLAY_SOURCE])
           if (map.getSource(source)) map.removeFeatureState({ source, sourceLayer: "pois" });
@@ -389,7 +407,7 @@ export function trackLabelOcclusion(
     // ids are unique per source: the basemap's and our extra POIs' can be the same number
     const seen = new Set<string>();
     const pois: Poi[] = [];
-    for (const f of map.queryRenderedFeatures({ layers })) {
+    for (const f of labels) {
       const key = `${f.source}:${f.id}`;
       if (f.id === undefined || f.geometry.type !== "Point" || seen.has(key)) continue;
       seen.add(key);

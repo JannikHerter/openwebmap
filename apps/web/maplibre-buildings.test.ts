@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 import { roofWorker, WORKER_FILE } from "./maplibre-buildings.ts";
-import { type Neighbours, neighbours, site, sites } from "./maplibre-sites.ts";
+import { setback } from "./maplibre-gables.ts";
+import { type Neighbours, neighbours, sites } from "./maplibre-sites.ts";
+import * as models from "./models3d.ts";
 
 // Exercise the hooks together, including the actual clipping and feature objects in the
 // installed worker. As in maplibre-label-direction.test.ts, keep its globals isolated.
@@ -11,12 +13,13 @@ const [, bucket] = /\x60FillExtrusionBucket\x60,([\w$]+)/.exec(code) ?? [];
 const [, slice] =
   /function ([\w$]+)\([\w$,]+\)\{let\{extent:[\w$]+\}=[\w$]+,[\w$]+=2\*\*/.exec(code) ?? [];
 const script = code.replace(/\bexport ?\{[^{}]*\};/, "");
-const [addFeature, sliceTile, paths, areas, estimates] = runInNewContext(
-  `${script}\n[${bucket}.prototype.addFeature, ${slice}, owmPaths, owmAreas, owmEstimates]`,
+const [addFeature, sliceTile, contexts] = runInNewContext(
+  `${script}\nowmModels=models;[${bucket}.prototype.addFeature, ${slice},owmContexts]`,
   {
     performance,
     TextDecoder,
     self: {},
+    models,
   },
 );
 
@@ -76,10 +79,8 @@ function draw(
     centroidVertexArray: { emplaceBack() {} },
     programConfigurations: { populatePaintArrays() {} },
   };
-  if (mask) paths.set(layer, mask);
-  if (nearby) areas.set(layer, nearby);
   const heights = new Uint8Array(1);
-  estimates.set(layer, heights);
+  contexts.set(layer, { nearby, heights, ...(id === "owm-canopy" && { paths: mask ?? {} }) });
   addFeature.call(layer, { ...feature, index: 0 }, feature.loadGeometry(), 0, at);
   expect(segment).toEqual({ vertexLength: vertices.length, primitiveLength: faces.length });
   return { fallback, vertices, faces, height: heights[0] };
@@ -231,11 +232,55 @@ test("an address across a child tile edge is still inside the original building"
   const layer = sliceTile(source, tile, child, near);
   expect(layer.length).toBe(1);
   expect(near.numbers).toBe(1);
-  const area = neighbours([], undefined, near, new WeakMap(), site, child.z, sites);
+  const area = neighbours([], undefined, near, new WeakMap(), child);
   const part = layer.feature(0);
   const { vertices, height } = draw(part, child, undefined, area);
   expect(vertices.length).toBeGreaterThan(0);
   expect(height).toBeGreaterThan(80);
+
+  // In the other child the address itself is visible. Its label belongs on
+  // this roof even though the tile clips off most of the building.
+  const other = { ...child, x: child.x + 1 };
+  const side = sites();
+  const next = sliceTile(source, tile, other, side);
+  draw(next.feature(0), other, undefined, neighbours([], undefined, side, new WeakMap(), other));
+  expect(next.feature(1).properties.owmHeight).toBeCloseTo((height ?? 0) / 10, 0);
+});
+
+test("only estimate a chapel turret above an identifiable entrance, within its estimated height", () => {
+  const nave = building([
+    [300, 100],
+    [400, 100],
+    [424, 120],
+    [424, 160],
+    [400, 180],
+    [300, 180],
+    [300, 100],
+  ]);
+  const near = sites();
+  near.churches.push(new Point(355, 140));
+  const area = neighbours([], undefined, near, new WeakMap(), tile);
+  const peak = (f = building()) =>
+    draw(f, tile, undefined, area).vertices.filter((v) => (-v.nz & 512) !== 0);
+  const turret = peak(nave);
+  const tip = turret.filter((v) => v.seed >> 10 === 31);
+  expect(tip.length).toBeGreaterThan(0);
+  expect(tip.every((v) => v.x > 300 && v.x < 320 && v.y === 140)).toBe(true);
+  expect(turret.every((v) => v.seed >= 0 && v.seed < 32768)).toBe(true);
+  const measured = { ...nave, properties: { ...nave.properties, height: 9 } };
+  expect(peak(measured)).toHaveLength(0);
+  expect(
+    peak(
+      building([
+        [300, 100],
+        [424, 100],
+        [424, 180],
+        [300, 180],
+        [300, 100],
+      ]),
+    ),
+  ).toHaveLength(0);
+  expect(draw(nave).vertices.some((v) => (-v.nz & 512) !== 0)).toBe(false);
 });
 
 test("a high, narrow part takes its steeple from the surrounding church, never a courtyard", () => {
@@ -260,7 +305,7 @@ test("a high, narrow part takes its steeple from the surrounding church, never a
     }),
   });
   const place = (faith: string, feature = church) =>
-    neighbours([{ feature }], poi(faith), undefined, new WeakMap(), site, 15, sites);
+    neighbours([{ feature }], poi(faith), undefined, new WeakMap(), tile);
   const { vertices } = draw(tower, tile, undefined, place("christian"));
   const peak = vertices.filter((v) => (-v.nz & 7) === 3);
   expect(peak).toHaveLength(4);
@@ -303,6 +348,61 @@ test("the two roof panels of an L house leave the outside corner open", () => {
     expect((a.x + b.x + c.x) / 3 <= 180 || (a.y + b.y + c.y) / 3 <= 170).toBe(true);
   }
   expect(area).toBe(160 * 100 - 80 * 30);
+});
+
+test("a recessed roof follows both street wings and leaves the courtyard open", () => {
+  const shape = building([
+    [1100, 1100],
+    [2700, 1100],
+    [2700, 2400],
+    [2200, 2400],
+    [2200, 1600],
+    [1600, 1600],
+    [1600, 2400],
+    [1100, 2400],
+    [1100, 1100],
+  ]);
+  const { vertices, faces } = draw(shape, { z: 17, x: 4 * tile.x + 1, y: 4 * tile.y + 1 });
+  expect(vertices.some((v) => v.nz === -67)).toBe(true);
+  let area = 0;
+  for (const face of faces) {
+    const [a, b, c] = face.map((i) => vertices[i]);
+    if (!a || !b || !c) throw new Error("Missing roof vertex");
+    if (a.nz === -65) continue;
+    const twice = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+    expect(twice).toBeGreaterThan(0);
+    area += twice / 2;
+    const x = (a.x + b.x + c.x) / 3,
+      y = (a.y + b.y + c.y) / 3;
+    expect(x <= 1600 || x >= 2200 || y <= 1600).toBe(true);
+  }
+  expect(area).toBe(1600 * 1300 - 600 * 800);
+});
+
+test("a sloping corner that would fold over itself keeps the ordinary roof", () => {
+  const [ring = []] = building([
+    [2664, 3480],
+    [2696, 3488],
+    [2608, 3688],
+    [1448, 3136],
+    [1608, 2968],
+    [2664, 3480],
+  ]).loadGeometry();
+  expect(setback(ring, 20)).toBeDefined();
+  expect(setback(ring, 60)).toBeUndefined();
+});
+
+test("a tile without a Christian place of worship doesn't decode POIs for buildings", () => {
+  const pois = {
+    length: 1_000,
+    _values: ["shop", "park", "attraction"],
+    feature: () => {
+      throw new Error("Read an unrelated POI");
+    },
+  };
+  const area = neighbours([{ feature: building() }], pois, undefined, new WeakMap(), tile);
+  expect(area?.churches).toBe(false);
+  expect(neighbours([], pois, undefined, new WeakMap(), { ...tile, z: 14 })).toBeUndefined();
 });
 
 test("photo candidates avoid houses and overlapping land uses share one tree", () => {

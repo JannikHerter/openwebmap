@@ -6,6 +6,7 @@ import {
   HISTORIC_SOURCES,
   IMAGERY_SOURCES,
   type ImagerySource,
+  MOSAIC_MAX_ZOOM,
   TILE_SIZE,
   type TileLayer,
   upstreamUrl,
@@ -333,7 +334,13 @@ export class TileCache {
     // expiration as the photos. Only its first request needs to reduce them.
     const tile =
       ground && images.length
-        ? { body: await groundColours(stacked(images)), contentType: "image/png" }
+        ? {
+            body: await groundColours(
+              stacked(images),
+              layers[0]?.source.maxZoom === MOSAIC_MAX_ZOOM,
+            ),
+            contentType: "image/png",
+          }
         : tiles.length === 1 && tiles[0]
           ? tiles[0]
           : { body: encodePng(stacked(images)), contentType: "image/png" };

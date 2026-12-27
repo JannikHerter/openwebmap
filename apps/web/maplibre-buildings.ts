@@ -1,13 +1,12 @@
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { eaves, facadeFragment, facadeVertex } from "./maplibre-facades.ts";
-import { gable } from "./maplibre-gables.ts";
 import { MAPLIBRE_FILE } from "./maplibre-label-direction.ts";
-import { keepOutline, mark, roof } from "./maplibre-roofs.ts";
-import { neighbours, queryHeights, site, sites } from "./maplibre-sites.ts";
+import { keepOutline } from "./maplibre-roofs.ts";
+import { queryHeights, site, sites } from "./maplibre-sites.ts";
 import { streetFragment, streetVertex } from "./maplibre-streets.ts";
 import { surfaceFragment, surfaceVertex } from "./maplibre-surfaces.ts";
-import { canopy, canopyFragment, canopyVertex, clearPaths } from "./maplibre-woods.ts";
+import { canopyFragment, canopyVertex } from "./maplibre-woods.ts";
 
 /**
  * The web map draws its detail in MapLibre's own fill, line and extrusion programs.
@@ -48,35 +47,28 @@ export function roofWorker(code: string): string {
     // the z15 road mask on either side, within the tile vertex range.
     .replace(
       slice,
-      '$&,owmPad=$2.name==="roads"?Math.min($1-1,$1*$3/128):0,owmPoints=($2.name==="buildings"||$2.name==="pois")&&arguments[3]',
+      '$&,owmPad=$2.name==="roads"?Math.min($1-1,$1*$3/128):0,owmLabels=$3>=4,owmBuildings=$2.name==="buildings",owmPoints=arguments[3]&&(owmBuildings||($2.name==="pois"&&($2._values?.includes("christian")??true)))?arguments[3]:null',
     )
     .replace(
       clip,
-      "owmPoints&&owmSite(owmPoints,$3.properties,$1[0]?.[0],$5),$4=Math.max($4,owmPad),$1=owmKeep($1,$2,$3.properties,$5,owmShapes)",
+      "owmPoints&&owmSite(owmPoints,$3.properties,$1[0]?.[0],$5,owmLabels,$3.id),$4=Math.max($4,owmPad),$1=owmBuildings?owmKeep($1,$2,$3.properties,$5,owmShapes):$2",
     )
-    // Keep the road mask local to this one worker bucket, out of the transfer to the renderer.
-    .replace(populate, (call, buckets, layer, features, options, tile) =>
-      call.replace(
+    // Await the separate geometry chunk once per worker. If it is unavailable
+    // (e.g. offline), normal buildings still draw. Never extrude a whole forest.
+    .replace(populate, (call, buckets, layer, features, options, tile) => {
+      const prep = `owmModels&&owmContexts.set(${buckets}[${layer}.id],owmModels.prepare(${buckets}[${layer}.id],${features},this.data.layers,${options}.featureIndex,${tile},owmSites.get(this.data.layers),owmShapes,${layer}._globalState?.owmChurches))`;
+      const detailed = `(${layer}.id==="owm-canopy"||(${layer}.id==="owm-buildings-3d"&&${layer}.paint.get("fill-extrusion-opacity")===1))`;
+      const load = 'owmModels??=await(owmImport??=import("/models3d.ts").catch(()=>null))';
+      return call.replace(
         ",this.tileID.canonical",
-        `,owmPrepare(${buckets}[${layer}.id],${layer},this.data.layers,${features},${options}.featureIndex,${tile})`,
-      ),
-    )
+        `,(${tile}.z>=15&&${detailed}&&((${load}),${prep}),${tile})`,
+      );
+    })
     .replace(
       polygon,
-      'const owmModel=this.layerIds[0]==="owm-canopy"?owmCanopy(this,$1,$2,$3,$4,owmPaths.get(this),owmClear):owmRoof(this,$1,$2,$3,$4,owmShapes.get($3.properties),owmAreas.get(this),owmGable,owmEstimates.get(this));if(owmModel!==true){const owmFrom=this.layoutVertexArray.length;$&if(owmModel)owmMark(this.layoutVertexArray,owmFrom,owmModel)}',
+      'const owmModel=owmModels?.model(this,$1,$2,$3,$4,owmShapes.get($3.properties),owmContexts.get(this));if(owmModel!==true&&this.layerIds[0]!=="owm-canopy"){const owmFrom=this.layoutVertexArray.length;$&if(owmModel)owmModels.mark(this.layoutVertexArray,owmFrom,owmModel)}',
     );
-  return `${patched}\nconst owmShapes=new WeakMap(),owmPaths=new WeakMap(),owmSites=new WeakMap(),owmAreas=new WeakMap(),owmEstimates=new WeakMap(),owmMark=${mark},owmGable=${gable},owmNewSites=${sites},owmSite=${site},owmNeighbours=${neighbours},owmClear=${clearPaths},owmKeep=${keepOutline},owmCanopy=${canopy},owmRoof=${roof};
-function owmPrepare(bucket, layer, sources, features, index, tile) {
-  if (layer.id === "owm-canopy") {
-    owmPaths.set(bucket, {roads:sources.roads, buildings:sources.buildings});
-  } else if (layer.id === "owm-buildings-3d" && tile.z >= 15 && layer.paint.get("fill-extrusion-opacity") === 1) {
-    owmAreas.set(bucket, owmNeighbours(features,sources.pois,owmSites.get(sources),owmShapes,owmSite,tile.z,owmNewSites,layer._globalState?.owmChurches,tile));
-    index.owmHeights = new Uint8Array(features.length);
-    owmEstimates.set(bucket, index.owmHeights);
-  }
-  return tile;
-}
-`;
+  return `${patched}\nlet owmModels,owmImport;const owmContexts=new WeakMap(),owmShapes=new WeakMap(),owmSites=new WeakMap(),owmNewSites=${sites},owmSite=${site},owmKeep=${keepOutline};\n`;
 }
 
 function inject(shader: string, anchor: string, addition: string, before = false): string {

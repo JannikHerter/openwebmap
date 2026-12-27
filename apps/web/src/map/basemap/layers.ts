@@ -952,6 +952,15 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       minzoom: 17,
       filter: ["has", "addr_housenumber"],
       layout: {
+        // Sit just below the eaves. A number on the ground behind a house
+        // otherwise appears on the wall across the street when tilted.
+        ...(o.detailed3d && {
+          "symbol-height-offset": [
+            "*",
+            0.66,
+            ["coalesce", ["get", "owmHeight"], 0],
+          ] as ExpressionSpecification,
+        }),
         "text-field": ["get", "addr_housenumber"],
         "text-font": ["Noto Sans Regular"],
         "text-size": linear(17, 9.5, 19, 11.5),

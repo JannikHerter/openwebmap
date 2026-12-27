@@ -1,6 +1,6 @@
 import type { Bucket, Point } from "./maplibre-roofs.ts";
 
-interface Paths {
+export interface Paths {
   roads?: {
     length: number;
     extent: number;
@@ -16,7 +16,7 @@ interface Paths {
 
 /** Leave gaps through the canopy. Roads, rails and paths often run straight through
  * a wood polygon. Mark their cells once, only if the tile actually has trees. */
-export function clearPaths(paths: Paths, size: number) {
+function clearPaths(paths: Paths, size: number) {
   const mask = new Uint8Array(size * size);
   const roads = paths.roads;
   // In a street tile the building rings are already clipped and decoded.
@@ -93,7 +93,6 @@ export function canopy(
   feature: { properties: { kind?: string } },
   polygon: Point[][],
   paths: Paths | undefined,
-  clearPaths: (paths: Paths, size: number) => Uint8Array,
 ) {
   center.sampleCount = 1;
   const { kind } = feature.properties;
