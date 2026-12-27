@@ -22,17 +22,22 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg, LBV.SH und Stadt Dortmund</item>
         <item>Niederlande – NDW</item>
-        <item>Luxemburg – CITA</item>
+        <item>Luxemburg – CITA und Administration des ponts et chaussées</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
-        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg und Département de la Charente-Maritime</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg, Département de la Charente-Maritime und Ville de Paris</item>
         <item>Kroatien – Grad Zagreb</item>
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>
-        <item>Italien – Autostrada del Brennero</item>
-        <item>Spanien – Ajuntament de Barcelona</item>
+        <item>Italien – Autostrada del Brennero, Comune di Bologna, Settore Mobilità, und Provincia autonoma di Bolzano</item>
+        <item>Spanien – Ajuntament de Barcelona und Ayuntamiento de Madrid</item>
+        <item>Österreich – Stadt Salzburg</item>
+        <item>Schweiz – Tiefbauamt Kanton Zürich</item>
+        <item>Dänemark – Københavns Kommune</item>
+        <item>Norwegen – Statens vegvesen</item>
+        <item>Wales – Traffic Wales © Crown copyright</item>
     </string-array>
     <string name="aboutAddressesTitle">Hausnummern in der Suche</string>
     <string name="aboutAddressesIntro">OpenWebMap bereitet Daten aus amtlichen Adressverzeichnissen für die Suche auf. Damit ergänzt die App Hausnummern, die in OpenStreetMap fehlen.</string>

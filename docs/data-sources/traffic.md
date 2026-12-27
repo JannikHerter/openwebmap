@@ -1053,6 +1053,51 @@ items to the same matching as the v3 feeds (`applyItems` in `situations.ts`).
 Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
 reconstituted travel times) measure free-flowing traffic on the same edges.
 
+### Road notices on the map
+
+The sources below publish useful reports without enough information to choose which
+directed edges to close. They provide `events` only. Even a notice marked `closure` has
+`blocking: false`, no penalty and no `routable` flag. These sources can't change a route,
+including trips planned ahead and offline navigation. The service excludes them
+from route warnings, where a nearby point could be on another road. At street level the map shows
+the authority's location and the report in its original language.
+
+The dates bracket a report or a construction project. Restrictions can apply to
+part of that time, to one direction, or with exceptions in the description. Neither
+a lane count nor words like “Vollsperrung” establish a full road closure. Every notice
+needs a start and end. The service rechecks them every 30 seconds between polls
+and drops a snapshot after two polling intervals or when the publication gets
+too old, whichever comes first. A replacement snapshot also withdraws missing
+reports. A failed daily download retries after an hour, doubling the delay up
+to a day. Daily sources can miss an early reopening.
+
+| Source and publisher | Terms | Poll and selection |
+|---|---|---|
+| `vegvesen` · [Statens vegvesen](https://www.vegvesen.no/fag/teknologi/apne-data/et-utvalg-apne-data/datex/hva-er-datex/) | [NLOD 2.0](https://data.norge.no/nlod/en/2.0), [messages stay in Norwegian](https://www.vegvesen.no/fag/teknologi/apne-data/et-utvalg-apne-data/datex/bestille-tilgang-til-datex/) | Every 5 min, [public WFS SituationSimple_v2](https://git.vegvesen.no/projects/DATEX2/repos/datex2-spesifications/raw/3.1/wfs-wms/README.md), GeoJSON. Main record and explicit roadClosed records grouped by situation. Only certain, continuous reports. |
+| `copenhagen` · [Københavns Kommune](https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1243) | CC BY 4.0 | Daily [DATEX II 3](https://kbhkort.kk.dk/media/datex2/trafikmelding.xml), published around 14:00 local. Pair the works or event with the measure on the same line and dates. GML EPSG:4258 is latitude first. Only mandatory roadClosed gives a closure. |
+| `pch` · Administration des ponts et chaussées, [current](https://data.public.lu/en/datasets/pch-les-chantiers-actuels/) and [future](https://data.public.lu/en/datasets/pch-les-futurs-chantiers/) | CC0 1.0 | Daily DATEX II 2, N and CR roads. Take roadBlocked from impact. TPEG often says direction unknown, exceptions include school buses and residents. Draw a trace only when the road number and endpoints agree, otherwise the first point. CITA covers motorways. |
+| `paris` · [Ville de Paris](https://opendata.paris.fr/explore/dataset/circulation_evenement/) | [Licence Ouverte 1.0](https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf), credit and update time on each report | Every 15 min, Paris Data's full JSON export. Keep the CIFS line in the order given, distinguish ONE_DIRECTION and preserve explicit UTC offsets. Some summer dates give +01:00 and one-way ramp closures run for months. |
+| `dortmund` · Stadt Dortmund, [current](https://open-data.dortmund.de/explore/dataset/fb66-baustellen-tagesaktuell/) and [planned](https://open-data.dortmund.de/explore/dataset/fb66-baustellen-geplant/) | dl-de/zero-2-0 | Daily JSON exports. Use the city's points and inclusive local dates. Construction polygons can also cover the road above an underpass. |
+| `bologna` · [Comune di Bologna, Settore Mobilità](https://opendata.comune.bologna.it/explore/dataset/lavori-pubblici/) | CC BY 4.0 | Daily JSON export. Only dated works marked in progress with a street, point and traffic impact. Most records have no end. |
+| `south-tyrol` · [Autonome Provinz Bozen via Open Data Hub](https://tourism.api.opendatahub.com/v1/Announcement?source=PROVINCE_BZ&pagesize=1) | CC0 checked on each record | Every 30 min. Single points with the road-work tag. The separate closure tag includes cycle paths and timed restrictions. |
+| `salzburg` · [Stadt Salzburg](https://www.data.gv.at/datasets/468dc562-d99c-4ec1-9edd-8fead87c355e) | [CC BY 3.0 AT](https://creativecommons.org/licenses/by/3.0/at/) | Daily WFS ogdsbg:baustelle, active permits with dates and impact only. Prefer a line to the same permit's intersection. |
+| `zurich` · [Tiefbauamt Kanton Zürich, layer 28.2](https://geolion.zh.ch/geodatensatz/1724) | OGD, free use and redistribution | Daily WFS baustellen-detailansicht requested in WGS84. One point on the construction area. The dates are project dates, including intermittent night works. |
+| `madrid-works` · [Ayuntamiento de Madrid](https://datos.madrid.es/dataset/208252-0-incidencias-viapublica-mapa) | CC BY 4.0 | Every 5 min, PTINFO KML. Read the plain Nombre value and point. Require both dates. For repeated tunnel maintenance, show the current or next shift in Madrid time. |
+| `wales` · [Traffic Wales © Crown copyright](https://traffic.wales/developers) | [OGL 3.0](https://traffic.wales/copyright-statement) | Every 5 min, [roadworks RSS](https://traffic.wales/feeds/roadworks/rss.xml), Welsh Government items with GeoRSS points and local dates. Overnight hours must agree with the date range. No third-party maps or diversion routes. |
+
+On 27 December 2026 the full Norwegian feed gave a useful cross-check. Its nested
+GML uses projected metres. The smaller public view gives longitude and latitude and
+a publication timestamp in epoch seconds. Its ACTIVE flag is zero even on continuous
+works in force. With subperiods the smaller view lacks the actual windows, so those
+reports are omitted. Vehicle dimensions are missing too. A roadClosed record applied
+only over 15 metres. We require an unqualified closure message as well as a closure
+code. Norwegian descriptions are never translated. The apps localise the category.
+
+In Copenhagen 44 current records with zero lanes lacked a roadClosed code, while
+five explicit closures did not say zero. In Luxembourg the same record id can
+refer to several stretches. With the local graph 66 of 85 notices had a confirmed
+road shape. Neither publication establishes which lanes an ordinary car may use.
+
 ## How locations are mapped onto OSM
 
 | Referencing in the feed | Approach | Status |
@@ -1300,9 +1345,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
 | IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ live (`a22`) |
 | IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
-| IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
+| IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | Roadwork notices only (`south-tyrol`) |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
-| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | No registration, OGL, credit asked; 1 incident and 1 roadwork on 2026-12-23: display at best |
+| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | Roadwork notices only (`wales`) |
 | UK (Northern Ireland) | TrafficwatchNI RSS (`rss.trafficwatchni.com`) | 1,610 roadworks, incidents as text (2026-12-23) | No registration, OGL; **no coordinates**, not usable |
 | SK, RO | National access points | — | No open live feed found (2026-12-23). The EU's monitoring page has Slovakia's with "no operations running" |
 | NO | Statens vegvesen | Travel times on selected main roads | ✅ live (`vegvesen-flow`) |
