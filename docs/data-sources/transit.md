@@ -1054,6 +1054,10 @@ These are the ends of the files we checked, not promises of future service.
 | POLREGIO | 2,185 | 11 Dec 2027 | 367 of Monday’s trips left out for bad positions, impossible timings or stations without known platforms. This also excludes the border trips found in DELFI (RB26, RB66, RE4). |
 | GZM | 21,505 | 14 Jan 2027 | Use the combined CKAN resource while available. The publisher marks it temporary. The newest of its other files alone misses the first days. |
 
+Aytos uses the [Mobility Database’s latest copy](https://files.mobilitydatabase.org/mdb-3155/latest.zip).
+The [operator’s download](https://transport.aytos.bg/gtfs/AytosGTFS.zip) gave the GitHub runner
+an unreadable file. On 27 December the copy matched the operator’s ZIP byte for byte in Germany.
+
 Trentino’s urban and regional archives share four route IDs for different lines. Keep them separate.
 In MOTIS the 12:30 R35 from Mezzana arrived in Trento at 14:34, with a three-minute walk to the
 14:59 urban bus 5 for Povo. Zagreb to Split on train 521 came back as long-distance.
