@@ -495,7 +495,7 @@ function words(name = ""): string[] {
   const plain = name
     .toLowerCase()
     .replace(/(^|[\s(])(via|über)\s.*$/, "")
-    .replace(/[äöüø]/g, (c) => ({ ä: "ae", ü: "ue" })[c] ?? "oe");
+    .replace(/[äöüøłđß]/g, (c) => ({ ä: "ae", ü: "ue", ł: "l", đ: "d", ß: "ss" })[c] ?? "oe");
   // ("Břeclav" is "Breclav" in DELFI's file)
   const letters = plain.normalize("NFD").replace(/\p{M}/gu, "");
   return (letters.match(/\p{L}{3,}/gu) ?? []).filter((w) => !COMMON.test(w));

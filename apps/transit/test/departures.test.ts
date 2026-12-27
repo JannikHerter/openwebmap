@@ -355,6 +355,9 @@ describe("station departures", () => {
     expect(await board({ ...late, headsign: main }, { ...german, headsign: oder })).toEqual([
       { ...late, headsign: oder },
     ]);
+    // nor is another spelling another place
+    const polish = { ...late, headsign: "Przemysl Główny" };
+    expect(await board(polish, { ...german, headsign: "Przemysl Glowny" })).toEqual([polish]);
     // two others that disagree
     const czech = {
       ...german,
