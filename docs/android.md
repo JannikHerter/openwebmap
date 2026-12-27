@@ -397,7 +397,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   around it, with a time bar to pick or play the frames; asked again every five minutes (web:
   `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (UBA,
-  IRCEL and provisional EEA data, `/api/places/v1/air/stations?eea=1`), faded where the reading is over two hours old, a
+  IRCEL, EEA and [other networks](data-sources/weather.md#national-and-local-air-measurements), `/api/places/v1/air/stations?eea=1&national=1`), faded where the reading is over two hours old, a
   legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
 - **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
@@ -694,6 +694,8 @@ range when set, and its charge at the start. Electric takes precedence over the 
 charging stops also count the climbs and the temperature on the selected route, as a range
 ([what a trip uses](data-sources/charging.md#what-a-trip-uses), `core/api/EvUse.kt`). The heights are from the same
 answer as the road types (`AppViewModel.roadBreakdown` asks once for both).
+
+A car's litres or kWh are also shown as [money](data-sources/fuel.md#trip-cost) (`core/api/TripCost.kt`).
 
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
 distance and time to look up consumption at its average speed, then sum the amounts.
@@ -1225,7 +1227,8 @@ For a smaller local phone run `apps/android/scripts/light-avd.sh` from the repos
 It needs `ANDROID_HOME`, the SDK command-line tools and the API 30 Google APIs x86_64 image.
 It creates `OWM_Light_API_30` with a 720 × 1560 display at 300 dpi, two cores, 2 GiB,
 host GPU and Quick Boot snapshots. Existing profiles are left alone. In T3 use the Device
-panel to start it if free and shut it down when done. Use the usual wide device as well
+panel to start it if free and shut it down when done (T3 Code needs
+[the emulator arguments](development.md#shared-machine) in its environment). Use the usual wide device as well
 when testing responsive layouts.
 
 From a terminal, `apps/android/scripts/light-avd.sh emulator-5580` (choose a free even port)
@@ -1299,8 +1302,38 @@ Things that cost runs before:
   `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
-  rendering in software cause most of that load: start them with `-gpu host`, and run heavy
+  rendering in software cause most of that load: start them with `-gpu host` (and
+  [the switch against spikes](#spikes-from-the-3d-buildings-on-an-emulator)), and run heavy
   jobs through `scripts/dev/heavy-lock.sh` (docs/development.md#shared-machine).
+
+#### Spikes from the 3D buildings on an emulator
+
+Black, yellow or green spikes and faces over the tilted map, while labels and flat layers stay right:
+that is the emulator's fault, not the app's or MapLibre's. Seen with `-gpu host` on an NVIDIA card (emulator 37.3.10, driver 620.85, Intel CPU).
+
+MapLibre writes vertices into memory that Vulkan calls *host coherent*: what the CPU wrote, the GPU
+sees, without a flush. In this emulator some of it stays in the CPU's cache, and the GPU reads what an
+older buffer left there, e.g. a colour (61162) as the height of a building of 8 m. Probably because KVM
+on Intel caches the guest's memory as write-back whatever the driver asked for.
+
+Measured in December 2026 with a MapLibre that let the GPU copy each new vertex and index buffer back
+and compared it with what was written:
+
+| | buffers | wrong |
+| --- | --- | --- |
+| as it is | 177,222 | 1,360 |
+| the CPU's cache flushed after each write | 44,604 | 0 |
+| in the emulator's *cached* coherent memory | 26,288 | 0 |
+| emulator started with `-feature VulkanAllocateHostMemory` | 81,613 | 0 |
+
+In the same runs MapLibre bound no freed buffer, no outdated descriptor and nothing beyond a buffer's
+end. Vulkan requires a phone's driver to keep this memory coherent, so we don't expect it there, but
+didn't try one. In the same tests the emulator sometimes died with `VK_ERROR_DEVICE_LOST`
+(`journalctl -k | grep Xid`). Whether that has the same cause isn't known.
+
+So start emulators with `-gpu host -feature VulkanAllocateHostMemory`, as `light-avd.sh` and
+`emulator-test.sh` do. It still draws on the GPU. We saw no spikes with it: if you do, or see them on a
+phone, look into it.
 
 Driving the app by hand with agent-device (the device tool):
 

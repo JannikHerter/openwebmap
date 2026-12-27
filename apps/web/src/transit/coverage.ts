@@ -6,6 +6,7 @@ import type { CountryAt } from "../lib/region.ts";
 const TIMETABLES: ReadonlySet<string> = new Set([
   "de",
   "nl",
+  "be",
   "lu",
   "ch",
   "li",
@@ -34,6 +35,7 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "hu",
   "ee",
   "mc",
+  "ro",
 ]);
 
 /**
@@ -61,13 +63,14 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrainsOrMetros"],
   ["it", "noTrainsOrMetros"],
   ["pl", "noTrainsOrWarsawMetro"],
-  ["hr", "noTrains"],
+  ["hr", "noCities"],
   ["rs", "noTrains"],
   ["bg", "noTrains"],
   ["hu", "noTrains"],
   ["at", "noCities"],
   ["es", "noCities"],
   ["sk", "noCities"],
+  ["ro", "noCities"],
   ["cz", "some"],
   ["fr", "some"],
   ["si", "some"],

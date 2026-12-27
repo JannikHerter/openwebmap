@@ -77,7 +77,7 @@ test.describe(() => {
       license: "dl-de/by-2-0",
     };
     const stations = [station, { ...station, id: "e2e:2", name: "West", lon: 4.888, lat: 52.3715 }];
-    await page.route("**/api/places/v1/air/stations?eea=1", (route) =>
+    await page.route("**/api/places/v1/air/stations?eea=1&national=1", (route) =>
       route.fulfill({ json: { stations } }),
     );
     // No area card: a live weather warning can make it cover the first dot.

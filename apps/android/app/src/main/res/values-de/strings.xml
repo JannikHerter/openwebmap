@@ -22,17 +22,22 @@
     <string name="attrImagerySources">Bildquellen und Lizenzen</string>
     <string name="aboutTraffic">Für die aktuelle Verkehrslage nutzt OpenWebMap offene Daten der Straßenbehörden.</string>
     <string-array name="aboutTrafficSources">
-        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg und LBV.SH</item>
+        <item>Deutschland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, Freie und Hansestadt Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg, LBV.SH und Stadt Dortmund</item>
         <item>Niederlande – NDW</item>
-        <item>Luxemburg – CITA</item>
+        <item>Luxemburg – CITA und Administration des ponts et chaussées</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
-        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg und Département de la Charente-Maritime</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg, Département de la Charente-Maritime und Ville de Paris</item>
         <item>Kroatien – Grad Zagreb</item>
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>
-        <item>Italien – Autostrada del Brennero</item>
-        <item>Spanien – Ajuntament de Barcelona</item>
+        <item>Italien – Autostrada del Brennero, Comune di Bologna, Settore Mobilità, und Provincia autonoma di Bolzano</item>
+        <item>Spanien – Ajuntament de Barcelona und Ayuntamiento de Madrid</item>
+        <item>Österreich – Stadt Salzburg</item>
+        <item>Schweiz – Tiefbauamt Kanton Zürich</item>
+        <item>Dänemark – Københavns Kommune</item>
+        <item>Norwegen – Statens vegvesen</item>
+        <item>Wales – Traffic Wales © Crown copyright</item>
     </string-array>
     <string name="aboutAddressesTitle">Hausnummern in der Suche</string>
     <string name="aboutAddressesIntro">OpenWebMap bereitet Daten aus amtlichen Adressverzeichnissen für die Suche auf. Damit ergänzt die App Hausnummern, die in OpenStreetMap fehlen.</string>
@@ -470,6 +475,10 @@
     <string name="timetablePublishers">alle Herausgeber und Lizenzen</string>
     <string name="realtimeData">Verspätungen und Meldungen:</string>
     <string name="to">Ziel</string>
+    <string name="facilityWorking">Als in Betrieb gemeldet</string>
+    <string name="facilityOut">Als außer Betrieb gemeldet</string>
+    <string name="facilityCheck">Zugang und Zeiten vor Ort prüfen. Die Angaben stammen aus einem Verzeichnis und sind keine Live-Daten.</string>
+    <string name="facilityWater">Trinkwasser</string>
     <string name="toilets">Toiletten</string>
     <string name="post">Post</string>
     <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
@@ -642,6 +651,22 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyLitres">≈ %1$s l</string>
+    <string name="tripCost">≈ %1$s ohne Maut</string>
+    <string name="tripCostEach">%1$s pro Person</string>
+    <string name="tripCostOld">Preis von %1$s</string>
+    <string name="tripCostEnter">Kosten berechnen</string>
+    <string name="tripCostTitle">Kosten dieser Fahrt</string>
+    <string name="tripCostWithout">Eine Schätzung, ohne Maut, Vignetten, Fähren und Parken.</string>
+    <string name="tripCostPower">Jede kWh zählt mit Ihrem einen Preis. Unterwegs laden kostet meist mehr als zu Hause, und die Ladeverluste kommen hinzu.</string>
+    <string name="tripCostBorder">Der Preis gilt hier auch für das Ausland, wo er anders sein kann.</string>
+    <string name="tripCostAround">der mittlere Preis der Tankstellen rund um den Start, gemeldet am %1$s.</string>
+    <string name="tripCostSnapshot">der mittlere Preis der Tankstellen rund um den Start. Stand %1$s.</string>
+    <string name="tripCostYours">Ihr Preis pro %1$s</string>
+    <string name="tripCostCurrency">Währung</string>
+    <string name="tripCostPeople">Personen im Auto</string>
+    <string name="tripCostSaved">Ihr Preis ist vom %1$s.</string>
+    <string name="tripCostOnDevice">Ihr Preis bleibt auf diesem Gerät.</string>
+    <string name="tripCostHint">Leer lassen, um den veröffentlichten Preis rund um den Start zu verwenden, wo es einen gibt.</string>
     <string name="switchToRoute">Zur Route mit %1$s wechseln</string>
     <string name="lessLitres">≈ %1$s l weniger</string>
     <string name="lessKwh">≈ %1$s kWh weniger</string>
@@ -728,6 +753,14 @@
     <string name="wxOsmArea">Vom Dienst genanntes Gebiet: %1$s.</string>
     <string name="wxOsmOutline">Der Umriss stammt aus Verwaltungsgrenzen in OpenStreetMap.</string>
     <string name="wxAreasMissing">Nicht alle Gebiete dieser Warnung sind auf der Karte eingezeichnet, sie gilt aber für alle.</string>
+    <string name="wxRoad">gefährliche Straßenverhältnisse</string>
+    <string name="wxPedestrian">glatte Gehwege</string>
+    <string name="wxDust">Staub in der Luft</string>
+    <string name="wxMelt">Schneeschmelze</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Bearbeitet nach · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0) · Seegebiete bearbeitet nach DHMZ (Otvorena dozvola, 27. Dezember 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Bearbeitet nach ANM. Nur zur Information. Amtliche Warnungen beachten.</string>
     <string name="wxSourceMeteoalarm">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)</string>
     <string name="wxWarnings">Wetterwarnungen</string>
     <string name="wxMapTime">Zeitraum der Warnungen</string>
@@ -777,8 +810,10 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>
     <string name="airLegend">Luftqualitätsindex, von sehr gut bis sehr schlecht</string>
-    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. EEA-Daten sind vorläufig.</string>
+    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. Aktuelle Messwerte sind vorläufig.</string>
     <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap rundet die Messwerte und berechnet den Index.</string>
+    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
     <string name="airProvisional">Vorläufig</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
@@ -794,6 +829,7 @@
     <string name="radarHeavy">stark</string>
     <string name="radarLegend">Regen von leicht bis stark</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">umprojiziert und neu eingefärbt</string>
     <string name="chargingLive">Ladepunkte</string>
     <string name="chargingPoints">Ladepunkte</string>
     <string name="plugType2">Typ 2</string>
@@ -1289,7 +1325,7 @@
     <string name="transitIncomplete">%1$s: Bisher sind nur einige Fahrpläne enthalten, oft nur die einzelner Regionen und Städte oder nur die der Züge, manche nur für die nächsten zwei Wochen. Verbindungen können fehlen.</string>
     <string name="transitNoTrains">%1$s: Hier fehlen die meisten Züge, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug geben, auch wenn keiner angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoTrainsOrMetros">%1$s: Hier fehlen die meisten Züge und die U-Bahnen einiger Städte, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine U-Bahn geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
-    <string name="transitNoTrainsOrWarsawMetro">%1$s: Hier fehlen die meisten Züge und die Metro in Warschau, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine Metro geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: Viele Züge und die Metro in Warschau fehlen hier. Wir haben einen Teil der POLREGIO-Verbindungen und den Nahverkehr einiger Städte und Regionen, teils nur für die nächsten Tage.</string>
     <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten und Regionen fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
@@ -1368,6 +1404,7 @@
         <item quantity="other">%d Orte</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Stand %1$s</string>
     <string name="fuelPrices">Spritpreise</string>
     <string name="fuelMaxPrices">Höchstpreise</string>
     <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s – Tankstellen dürfen weniger verlangen.</string>

@@ -11,8 +11,8 @@ are not kept here.
 | Request | To | Status (2026-12-11) | Unblocks |
 |---|---|---|---|
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
-| Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05 | Imagery `de-sl` |
-| Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05 | Direct Dutch feed alongside [EEA observations](weather.md#european-environment-agency-eea) |
+| Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05. Resolved independently on 2026-12-26 through the [2025 layer metadata](imagery.md#saarland) | Imagery `de-sl` |
+| Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05. [CC BY-ND](https://www.luchtmeetnet.nl/informatie/download-data/open-data) excludes sharing adaptations | Direct Dutch feed alongside [EEA observations](weather.md#european-environment-agency-eea) |
 | Copernicus Atmosphere Data Store account (free) + API key | ECMWF, ads.atmosphere.copernicus.eu | Not started | A modelled air quality surface for all four countries (CAMS Europe, weather.md#map-layer) |
 | Licence of the Blue-bike GBFS feed | Blue-mobility NV, `info@blue-bike.be` | Asked 2026-12-05 | Blue-bike in transit trips |
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
@@ -23,7 +23,7 @@ are not kept here.
 | Licence of the live pool and sauna occupancy (swm.de/baeder/auslastung) | Stadtwerke München (M-Bäder contact form, cc `data.opengov@muenchen.de`) | Drafted 2026-12-09, not sent | Live and usual occupancy of Munich's pools ([popular times](../research/2026-12-popular-times.md)) |
 | Licence of the Seatfinder numbers | KIT-Bibliothek, `infodesk@bibliothek.kit.edu` (same text for Uni Kassel, ULB Darmstadt) | Drafted 2026-12-09, not sent | Free study places in university libraries |
 | Showing hourly footfall counts per site | hystreet.com GmbH (contact form) | Drafted 2026-12-09, not sent; lowest priority (counts streets, not places) | How busy a shopping street is |
-| SNCB, De Lijn, STIB, KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian transit, NL weather key, LU realtime |
+| SNCB, De Lijn, STIB, TEC (delays), KNMI, mobiliteit.lu | Their portals | Not started (transit.md, weather.md) | Belgian delays, NL weather key, LU realtime |
 | Account for the Austrian GTFS (rail + 8 transport authorities); ask whether a script may download with it (token?) | Mobilitätsverbünde Österreich, `data.mobilitaetsverbuende.at`, `services@mobilitaetsverbuende.at` | Not started. Licence checked 2026-12-10: reuse, commercial use and changes allowed with attribution; downloads need the account | Austrian transit (research/2026-12-next-countries.md) |
 | API key for GTFS-RT and traffic messages | opentransportdata.swiss | Not started; also read the traffic messages' terms | Swiss transit delays, Swiss traffic |
 | Personal API key for the charging register, and whether a public app may show its live states | E-Control, `admin.ladestellen.at`, `support@ladestellen.at` | Not started. The only reuse statements found (2026-12-11) are E-Control's CC BY 4.0 waiver and consent **for OpenStreetMap** (OSM wiki); ask for the same terms for an app | Live charging in Austria |

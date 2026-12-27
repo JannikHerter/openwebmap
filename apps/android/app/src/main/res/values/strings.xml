@@ -24,17 +24,22 @@
     <string name="attrImagerySources">Imagery sources and licences</string>
     <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Germany – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
+        <item>Germany – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg, LBV.SH and Stadt Dortmund</item>
         <item>Netherlands – NDW</item>
-        <item>Luxembourg – CITA</item>
+        <item>Luxembourg – CITA and Administration des ponts et chaussées</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
-        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg and Département de la Charente-Maritime</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg, Département de la Charente-Maritime and Ville de Paris</item>
         <item>Croatia – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Lithuania – Via Lietuva</item>
         <item>Iceland – Vegagerðin</item>
-        <item>Italy – Autostrada del Brennero</item>
-        <item>Spain – Ajuntament de Barcelona</item>
+        <item>Italy – Autostrada del Brennero, Comune di Bologna, Settore Mobilità, and Provincia autonoma di Bolzano</item>
+        <item>Spain – Ajuntament de Barcelona and Ayuntamiento de Madrid</item>
+        <item>Austria – Stadt Salzburg</item>
+        <item>Switzerland – Tiefbauamt Kanton Zürich</item>
+        <item>Denmark – Københavns Kommune</item>
+        <item>Norway – Statens vegvesen</item>
+        <item>Wales – Traffic Wales © Crown copyright</item>
     </string-array>
     <string name="aboutAddressesTitle">House numbers in search</string>
     <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>
@@ -484,6 +489,10 @@
     <string name="timetablePublishers">all publishers and licences</string>
     <string name="realtimeData">Delays and alerts:</string>
     <string name="to">Destination</string>
+    <string name="facilityWorking">Reported in service</string>
+    <string name="facilityOut">Reported out of service</string>
+    <string name="facilityCheck">Check local access and hours. This is a register entry, not a live update.</string>
+    <string name="facilityWater">Drinking water</string>
     <string name="toilets">Toilets</string>
     <string name="post">Post offices</string>
     <string name="toRoute">Make your way to the route on the map.</string>
@@ -656,6 +665,22 @@
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyLitres">≈ %1$s l</string>
+    <string name="tripCost">≈ %1$s without tolls</string>
+    <string name="tripCostEach">%1$s per person</string>
+    <string name="tripCostOld">price from %1$s</string>
+    <string name="tripCostEnter">Work out the cost</string>
+    <string name="tripCostTitle">Cost of this trip</string>
+    <string name="tripCostWithout">An estimate, without tolls, vignettes, ferries and parking.</string>
+    <string name="tripCostPower">It counts every kWh at your one price. Charging on the way usually costs more than at home, and what gets lost while charging comes on top.</string>
+    <string name="tripCostBorder">The same price counts abroad too, where it may be different.</string>
+    <string name="tripCostAround">the middle price at the stations around the start, reported %1$s.</string>
+    <string name="tripCostSnapshot">the middle price at the stations around the start. Snapshot %1$s.</string>
+    <string name="tripCostYours">Your price per %1$s</string>
+    <string name="tripCostCurrency">Currency</string>
+    <string name="tripCostPeople">People in the car</string>
+    <string name="tripCostSaved">Your price is from %1$s.</string>
+    <string name="tripCostOnDevice">Your price stays on this device.</string>
+    <string name="tripCostHint">Leave it empty to use the published price around the start, where there is one.</string>
     <string name="switchToRoute">Switch to the %1$s route</string>
     <string name="lessLitres">≈ %1$s l less</string>
     <string name="lessKwh">≈ %1$s kWh less</string>
@@ -742,6 +767,14 @@
     <string name="wxOsmArea">Area in the warning: %1$s.</string>
     <string name="wxOsmOutline">Outline from OpenStreetMap.</string>
     <string name="wxAreasMissing">The warning also holds for areas that are not on the map.</string>
+    <string name="wxRoad">hazardous driving conditions</string>
+    <string name="wxPedestrian">slippery pavements</string>
+    <string name="wxDust">airborne dust</string>
+    <string name="wxMelt">snowmelt</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Adapted from · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0) · Sea areas adapted from DHMZ (Otvorena dozvola, 27 December 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapted from ANM. For information only. Check official warnings.</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="wxWarnings">Weather warnings</string>
@@ -792,8 +825,10 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgian Interregional Environment Agency)</string>
     <string name="attrAir">Air quality:</string>
     <string name="airLegend">Air quality index, from very good to very poor</string>
-    <string name="airHourlyNote">Hourly station readings. Nothing is estimated between them. EEA data is provisional.</string>
+    <string name="airHourlyNote">Hourly station readings. Nothing is estimated between them. Recent readings are provisional.</string>
     <string name="airAttributionEea">Measurements © European Environment Agency (EEA), stations © European Commission. Index by OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap rounds the readings and calculates the index.</string>
+    <string name="airDatabase">When the list includes measurements from Cyprus, OpenWebMap’s rights in the combined station database are licensed under CC BY-SA 4.0. Each publisher’s data keeps its own licence.</string>
     <string name="airProvisional">Provisional</string>
     <string name="airMeasuredAt">Measured %1$s</string>
     <string name="airLatest">Latest reading %1$s</string>
@@ -809,6 +844,7 @@
     <string name="radarHeavy">heavy</string>
     <string name="radarLegend">Rain from light to heavy</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">reprojected and recoloured</string>
     <string name="chargingLive">Charging points</string>
     <string name="chargingPoints">Charge points</string>
     <string name="plugType2">Type 2</string>
@@ -1305,7 +1341,7 @@
     <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
     <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoTrainsOrMetros">%1$s: most trains and some cities\' metros are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
-    <string name="transitNoTrainsOrWarsawMetro">%1$s: most trains and Warsaw\'s metro are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: Many trains and Warsaw\'s metro are missing here. We have some POLREGIO services and local transport in a few cities and regions, sometimes only for the next few days.</string>
     <string name="transitNoCities">%1$s: most trains are included, but many local buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
@@ -1384,6 +1420,7 @@
         <item quantity="other">%d places</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Snapshot %1$s</string>
     <string name="fuelPrices">Fuel prices</string>
     <string name="fuelMaxPrices">Maximum prices</string>
     <string name="fuelMaxNote">%1$s: official maximum prices from %2$s. Stations may charge less.</string>

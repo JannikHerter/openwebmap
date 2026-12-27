@@ -13,7 +13,7 @@ import { type Feed, feedOf } from "../feeds.ts";
 import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
 import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
 import { type DrawnWarning, type MapFeed, WarningsMap } from "./map.ts";
-import type { MeteoAlarm } from "./meteoalarm.ts";
+import type { MeteoAlarm, Warned } from "./meteoalarm.ts";
 import {
   METEOLUX_LANGS,
   METEOLUX_POINTS,
@@ -22,6 +22,7 @@ import {
   parseMeteolux,
   type Vigilance,
 } from "./meteolux.ts";
+import type { NationalWarnings } from "./national.ts";
 import { inShape, type Shape } from "./shapes.ts";
 
 /**
@@ -90,6 +91,10 @@ export const WARNING_SOURCES: ReadonlyArray<WeatherWarning["source"]> = [
   "geosphere",
   "meteolux",
   "meteoalarm",
+  "dhmz",
+  "aemet",
+  "fmi",
+  "anm",
 ];
 
 const ORDER: Record<WarningSeverity, number> = { extreme: 0, severe: 1, moderate: 2 };
@@ -273,6 +278,7 @@ export function parseKnmi(json: KnmiAnswer): Area[] {
  */
 export interface Neighbours {
   store: MeteoAlarm;
+  national?: NationalWarnings;
   own: Shape[];
   asked: Shape[];
 }
@@ -349,6 +355,12 @@ export class WarningStore {
     this.fetched = at.toISOString();
   }
 
+  private *shapes(now: number): Generator<Warned> {
+    if (!this.neighbours) return;
+    yield* this.neighbours.store.warnings(now);
+    if (this.neighbours.national) yield* this.neighbours.national.warnings(now);
+  }
+
   /** Warnings in force (not expired) at any of the points, most severe first. */
   at(points: Array<[number, number]>, now = Date.now()): WarningsResponse {
     const found = new Map<string, WeatherWarning>();
@@ -364,24 +376,26 @@ export class WarningStore {
       }
     }
     if (this.neighbours) {
-      const { store, own, asked } = this.neighbours;
+      const { own, asked } = this.neighbours;
       const within = (pt: [number, number], outlines: Shape[]) =>
         outlines.some((shape) => inShape(pt, shape));
       const open = points.map((pt) => !within(pt, own) || within(pt, asked));
       // most of a stormy Europe is nowhere near the points
-      const [w, s, e, n] = pointsBox(points.filter((_, i) => open[i]));
+      const [w, s, e, n] = pointsBox(points);
       const near = ({ bbox }: Shape) =>
         bbox[0] <= e && bbox[2] >= w && bbox[1] <= n && bbox[3] >= s;
-      if (open.includes(true))
-        for (const { warning, shapes } of store.warnings(now)) {
-          if (!shapes.some(near)) continue;
-          const cover = points
-            .map((pt, i) => (open[i] && shapes.some((s) => inShape(pt, s)) ? "1" : "0"))
-            .join("");
-          if (!cover.includes("1")) continue;
-          found.set(warning.id, warning);
-          covers.set(warning, cover);
-        }
+      for (const { warning, shapes } of this.shapes(now)) {
+        const neighbour = warning.source === "meteoalarm" || warning.source === "dhmz";
+        if (!shapes.some(near)) continue;
+        const cover = points
+          .map((pt, i) =>
+            (!neighbour || open[i]) && shapes.some((s) => inShape(pt, s)) ? "1" : "0",
+          )
+          .join("");
+        if (!cover.includes("1")) continue;
+        found.set(warning.id, warning);
+        covers.set(warning, cover);
+      }
     }
     const time = (iso: string | undefined, none: number) => (iso ? Date.parse(iso) : none);
     const warnings = mergeChains([...found.values()], (w) => covers.get(w) ?? "").sort(
@@ -397,7 +411,7 @@ export class WarningStore {
     for (const area of [...this.areas, ...this.knmi, ...this.geosphere, ...this.meteolux])
       if (!area.warning.expires || Date.parse(area.warning.expires) >= now)
         yield { warning: area.warning, parts: [{ area, polygons: () => area.polygons }] };
-    for (const { warning, shapes, coded } of this.neighbours?.store.warnings(now) ?? [])
+    for (const { warning, shapes, coded } of this.shapes(now))
       if (!coded)
         yield {
           warning,
@@ -424,7 +438,8 @@ export class WarningStore {
       own("knmi", "nl"),
       own("geosphere", "at"),
       own("meteolux", "lu", this.meteoluxUnknown > 0),
-      ...(this.neighbours?.store.mapFeeds(now) ?? []),
+      ...(this.neighbours?.store.mapFeeds(now, credited.includes("dhmz")) ?? []),
+      ...(this.neighbours?.national?.mapFeeds(now) ?? []),
     ].filter((f) => credited.includes(f.source));
     const warnings = [...this.drawn(now)].filter((w) => credited.includes(w.warning.source));
     return this.map.build({ warnings, feeds, countries, coast }, now);

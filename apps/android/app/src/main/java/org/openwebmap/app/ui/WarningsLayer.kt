@@ -275,9 +275,11 @@ private fun WarningsLegend(ui: WarningsUi, look: WarningsLook, language: String,
             style = MaterialTheme.typography.labelMedium,
         )
         if (open) {
-            for ((source, at) in ui.data?.checked.orEmpty()) {
+            val checked = ui.data?.checked.orEmpty()
+            // A stale feed can still have warnings on the map.
+            for (source in checked.keys + ui.data?.warnings.orEmpty().map { it.warning.source }) {
                 val name = stringResource(warningSourceRes(source) ?: continue)
-                val age = formatAgo(at, ui.nowMs)?.let { " · " + stringResource(R.string.wxMapChecked, it) }.orEmpty()
+                val age = checked[source]?.let { formatAgo(it, ui.nowMs) }?.let { " · " + stringResource(R.string.wxMapChecked, it) }.orEmpty()
                 Text(licensed(name + age), style = small, color = muted)
             }
             Text(licensed(stringResource(R.string.wxMeteoalarmDelay)), style = small, color = muted)

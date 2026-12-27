@@ -32,6 +32,16 @@ class ParkingTest {
     }
 
     @Test
+    fun `matches Luxembourg's other entrance by name but not the garage next door`() {
+        val sites = listOf(site("vdl:36", LngLat(6.124615, 49.610391), 42, "Royal-Hamilius").copy(source = "vdl"))
+        val parks = listOf(
+            ParkSpot("a", "Parking Royal-Hamilius", LngLat(6.12645, 49.61154)),
+            ParkSpot("b", "Other", LngLat(6.1252, 49.61039)),
+        )
+        assertEquals(setOf("a"), assignSites(parks, sites).keys)
+    }
+
+    @Test
     fun `gives each car park its own count in a cluster`() {
         fun s(id: String, name: String, lon: Double, free: Int) = ParkingSite(id = id, name = name, lngLat = listOf(lon, 52.09), free = free)
         val sites = listOf(s("p2", "P2 Hoog Catharijne", 5.1101, 279), s("p3", "P3 Radboud", 5.1105, 285), s("p4", "P4 Stationsstraat", 5.1109, 212))

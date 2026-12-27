@@ -9,6 +9,7 @@ import { Airports } from "./airports.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
+import { withinServiceHours } from "./gbfs/bikes.ts";
 import { loadFeedList } from "./gbfs/poller.ts";
 import { pollInWorker } from "./gbfs/polling.ts";
 import { GbfsStore } from "./gbfs/store.ts";
@@ -22,6 +23,7 @@ import { CarParks } from "./parkride.ts";
 import { timetableRange } from "./reach.ts";
 import { copiesDir, loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
+import { prepareInWorker } from "./rt-worker.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { sharingCredits, sharingPublishers } from "./sharing-credits.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
@@ -69,20 +71,14 @@ log(
     : `airports: no outlines at ${config.venues}`,
 );
 
-// Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh)
-const hikingRoutes = await HikingRoutes.load(config.hikingRoutes, log);
-log(
-  hikingRoutes.size
-    ? `hikes: ${hikingRoutes.size} hiking routes`
-    : `hikes: no hiking routes at ${config.hikingRoutes}`,
-);
-
 // Realtime feeds for MOTIS, fetched one after another per publisher (realtime.ts)
 let realtime: RtRelay | undefined;
 if (config.rtFeeds && existsSync(config.rtFeeds)) {
   const feeds = await loadRtFeedList(config.rtFeeds);
   if (feeds.length) {
     realtime = new RtRelay({
+      prepare: prepareInWorker(join(dirname(config.rtFeeds), "gtfsrt.sqlite")),
+      enturClient: config.gbfsHeaders["ET-Client-Name"].value || "openwebmap-transit",
       feeds,
       userAgent: config.userAgent,
       // (the fallback: in the container the same after every restart, nothing piles up)
@@ -124,6 +120,7 @@ const deps: AppDeps = {
   ...(store
     ? {
         rental: new RentalPlanner(store, motis, valhalla),
+        rentalOpen: withinServiceHours(sharingFeeds),
         sharingStatus: () => store?.status() ?? [],
         sharingHosts: new Map(sharingFeeds.map((f) => [f.id, feedDomain(f.url)])),
         sharingCredits: sharingCredits(sharingFeeds),
@@ -133,7 +130,6 @@ const deps: AppDeps = {
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
   airports,
-  ...(hikingRoutes.size ? { hikingRoutes } : {}),
   hikeTimetable: config.hikeTimetable,
   // the hiking Stages' climb: the terrain archive, Valhalla's /height where it has none
   heights: groundHeights(terrainHeight(config.terrainFile), valhalla),
@@ -170,3 +166,14 @@ serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
     `transit service on :${info.port} (MOTIS ${config.motisUrl}, Valhalla ${config.valhallaUrl})`,
   ),
 );
+
+// Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh). Europe's
+// take 6 s, and each import restarts this service: only hikes wait for them, plans go on meanwhile.
+deps.hikingRoutes = HikingRoutes.load(config.hikingRoutes, log).then((routes) => {
+  log(
+    routes.size
+      ? `hikes: ${routes.size} hiking routes`
+      : `hikes: no hiking routes at ${config.hikingRoutes}`,
+  );
+  return routes;
+});

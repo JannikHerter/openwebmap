@@ -56,6 +56,10 @@ import java.util.Locale
 /** The kind of weather a warning is about (DWD's EC_GROUP; web: WeatherWarnings.tsx `GROUPS`). */
 private fun groupWord(group: String): Int = when (group) {
     "WIND" -> R.string.wxWind
+    "ROAD" -> R.string.wxRoad
+    "PEDESTRIAN" -> R.string.wxPedestrian
+    "DUST" -> R.string.wxDust
+    "MELT" -> R.string.wxMelt
     "RAIN", "THAW" -> R.string.wxRain
     "SLIPPERINESS" -> R.string.wxIce
     "FROST" -> R.string.wxFrost
@@ -152,7 +156,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
                         Text(notes.joinToString(" "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // (and its link and disclaimer)
-                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
+                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" || w.source == "dhmz" })) {
                         Text(
                             licensed(stringResource(res)),
                             Modifier.padding(top = 2.dp),
@@ -182,7 +186,7 @@ private fun airSource(source: String, license: String): String {
         "Umweltbundesamt" -> stringResource(R.string.airAttribution)
         "IRCEL-CELINE" -> stringResource(R.string.airAttributionBe)
         "EEA" -> stringResource(R.string.airAttributionEea)
-        else -> source
+        else -> "$source · ${stringResource(R.string.airProcessed)}"
     }
     return "$credit ($license)"
 }
@@ -362,5 +366,9 @@ fun warningSourceRes(source: String): Int? = when (source) {
     "geosphere" -> R.string.wxSourceGeosphere
     "meteolux" -> R.string.wxSourceMeteolux
     "meteoalarm" -> R.string.wxSourceMeteoalarm
+    "aemet" -> R.string.wxSourceAemet
+    "fmi" -> R.string.wxSourceFmi
+    "dhmz" -> R.string.wxSourceDhmz
+    "anm" -> R.string.wxSourceAnm
     else -> null
 }

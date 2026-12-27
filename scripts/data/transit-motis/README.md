@@ -119,7 +119,7 @@ both counts: a round trip has its first stop twice. A time of 0 is none. Days ar
 - **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
   late January days too early. Extra trips that far ahead are left out.
 
-The transit service relies on this patch: until it ran, on 2026-12-27, the service kept updates without a date from MOTIS (but for
+The transit service relies on this patch: from 2026-12-26 until MOTIS had it, the service kept updates without a date from MOTIS (but for
 cancelled and added trips) between midnight UTC and 5:00 in Central Europe.
 
 Not solved: a feed that gives the leaving date and only a delay (some of Zagreb's night buses) still changes the next night's bus.
@@ -508,7 +508,8 @@ of the new image's import stays in `data/transit/live.upload`, the server goes o
    `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
    before it would start the old image on the new timetable. The first `up -d` after it makes MOTIS' container once more, for the name.
 
-There are no plans for as long as at a daily swap. With `live.before` there is one timetable more on the disk: at the next upload
+There are no plans for as long as at a daily swap, in two gaps: about 3 s while MOTIS restarts, and ten seconds later while the transit
+service does ([why](../../../docs/data-sources/transit.md#after-a-restart)). On 2026-12-27 that was 11:24:24 to :27 and 11:24:35 to :46. With `live.before` there is one timetable more on the disk: at the next upload
 four at a time (live, before, the upload and its checked copy).
 
 **The way back** is the old image together with the old timetable, the same way round (with `COMPOSE` as above):

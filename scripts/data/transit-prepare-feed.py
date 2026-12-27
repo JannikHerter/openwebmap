@@ -3,12 +3,12 @@
 
     transit-prepare-feed.py FEED.gtfs.zip OUT_DIR [--first-day YYYY-MM-DD --days N]
                             [--drop-agency NAME]… [--drop-line LINE@NAME]… [--only-agency NAME]…
-                            [--rail-class TYPE|sncf|numbers] [--rail-name NAME]
+                            [--rail-class TYPE|sncf|numbers|hzpp] [--rail-name NAME]
                             [--rail-lines LINE=TYPE[ NAME],…]
                             [--bus-class TYPE] [--bus-lines LINE=TYPE,…]
-                            [--headsigns none] [--trip-transfers drop]
+                            [--headsigns none|line] [--trip-transfers drop]
                             [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip [--not-in-m METRES]]
-                            [--same-trips merge]
+                            [--same-trips merge|any-number]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
 what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
@@ -31,7 +31,7 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
    them (an ICE between Köln and Düsseldorf from the Dutch copy of the train). Their
-   routes.txt rows get the class (CLASS) instead, with a number behind the name too. Three kinds of feeds don't say it in a line's
+   routes.txt rows get the class (CLASS) instead, with a number behind the name too. Four kinds of feeds don't say it in a line's
    name (--rail-class, `rail_class` in transit-feeds.jsonl):
    - an operator's own file with nothing but such trains (Eurostar's lines are named "BEBMI ->
      FRPNO"): all its plain rail gets the route_type given. And the name (--rail-name, `rail_name`)
@@ -42,6 +42,8 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
      two lines: the second one's id has the class added. The file also has every train's number
      as its headsign ("L1 to 23376"). As long as that is so, the column is named trip_short_name,
      and MOTIS gives the last stop as the direction.
+   - "hzpp": Croatian trains carry just their number. The express and intercity trains are below
+     900 or in the 1000s, the local and accelerated trains in the 900s and from 2000 up.
    - "numbers": the train's number has its class ("RJX 662" in ÖBB's file, NUMBER_CLASS), and the
      line is only a code ("A3") that trains of several classes share. A long-distance train gets
      the class, on a line of its own without a short name, and MOTIS names it "RJX 662".
@@ -103,6 +105,9 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
    names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
    unless its messages name no trips (rt_trips).
+   any-number (`same_trips` in transit-feeds.jsonl): a regional train that runs twice on a day, the same
+   in all but its number, runs once on it. SNCB has 55 such trains on a weekday. The apps don't show the number, but
+   the boards know a neighbour's copy of a train by it: on a day with only one of the two, that one stays.
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
@@ -186,6 +191,8 @@ BUS_CHANGE_M = 72
 SAME_TRIP = ("route_id", "trip_headsign", "trip_short_name", "direction_id", "shape_id", "bikes_allowed",
              "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type", "ticketing_trip_id",
              "ticketing_type")
+# Regional to MOTIS: route types that aren't high-speed, long-distance or night trains
+REGIONAL_TRAINS = {2, 103, 104, 106, 107, 108, 109, 403, 404}
 # A block with more trips isn't one vehicle's day, and comparing them all takes long
 BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -542,8 +549,9 @@ def trips_in(z, other, keep, lo, hi, metres=None):
 
 
 def routes_left_out(z, drop, only, lines=()):
-    """The route_ids of the agencies named in `drop` and of the `lines` ("LINE@agency"), and with `only`
-    those of all the other agencies."""
+    """The route_ids of the agencies named in `drop` and of the `lines` ("LINE@agency", or
+    "LINE LONG NAME@agency" where the agency has several lines of that name), and with `only` those of
+    all the other agencies."""
     named = {}
     for r in read_rows(z, "agency.txt"):
         agency, name = trim(r.get("agency_id", "")), trim(r.get("agency_name", ""))
@@ -560,10 +568,10 @@ def routes_left_out(z, drop, only, lines=()):
     left, found, kept = set(), set(), False
     for r in read_rows(z, "routes.txt"):
         agency = trim(r.get("agency_id", ""))
-        line = f"{trim(r.get('route_short_name', ''))}@{named.get(agency)}"
-        if line in lines:
-            found.add(line)
-        if agency in ids or line in lines or (only and agency not in named):
+        short, long = trim(r.get("route_short_name", "")), trim(r.get("route_long_name", ""))
+        named_here = {f"{short}@{named.get(agency)}", f"{short} {long}@{named.get(agency)}"} & {*lines}
+        found |= named_here
+        if agency in ids or named_here or (only and agency not in named):
             left.add(r["route_id"])
         else:
             kept = True
@@ -683,15 +691,19 @@ def sncf_classes(z, keep=None):
     return lines_by_class(types, route)
 
 
-def number_classes(z, keep=None):
+def number_classes(z, keep=None, hzpp=False):
     """The same by the class in the train's number ("RJX 662", NUMBER_CLASS)."""
     rail = {r["route_id"] for r in read_rows(z, "routes.txt") if trim(r.get("route_type", "")) == "2"}
     types, route = {}, {}
     for r in read_rows(z, "trips.txt"):
         t = r.get("trip_id")
         if r.get("route_id") in rail and (keep is None or t in keep):
-            number = NUMBERED.fullmatch(trim(r.get("trip_short_name", "")).lower())
-            types[t] = NUMBER_CLASS.get(number[1], "2") if number else "2"
+            name = trim(r.get("trip_short_name", "")).lower()
+            if hzpp:
+                types[t] = "102" if re.fullmatch(r"[1-8]?\d{2}|1\d{3}", name) else "2"
+            else:
+                number = NUMBERED.fullmatch(name)
+                types[t] = NUMBER_CLASS.get(number[1], "2") if number else "2"
             route[t] = r["route_id"]
     return lines_by_class(types, route)
 
@@ -746,14 +758,17 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
     them), as blanks around one and the line in front of it with an arrow ("197 -> Cm. Wolski", all of
     Warsaw's; `line_names`: route_id → name). A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
-    the trip's (all of Rome's metro). `headsigns`: a column's name and another one for it. Adds the stops of the trips in
+    the trip's (all of Rome's metro). `headsigns`: pairs of column names to replace. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
     same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
     classify_routes: Renfe pads those of routes.txt, and MOTIS had 78 of its 130,290 trains.
     Returns (rows, kept)."""
     first = src.readline()
-    dst.write(first.replace(*headsigns) if headsigns else first)
+    renamed = first
+    for old, new in headsigns or ():
+        renamed = renamed.replace(old, new)
+    dst.write(renamed)
     head = header(first)
     col = head.index("trip_id")
     sign = head.index("trip_headsign") if codes is not None and "trip_headsign" in head else None
@@ -1041,23 +1056,25 @@ def slim_shapes(folder):
     return len(points), len(kept)
 
 
-def lines_without_numbers(z, names):
+def lines_without_numbers(z, names, regional=False):
     """The lines whose trips' own numbers nobody sees: the apps show one only for a train, or where the
-    line has no name ("?" is none to them). 403 and 404 are suburban trains to MOTIS."""
+    line has no name ("?" is none to them). 403 and 404 are suburban trains to MOTIS.
+    regional: those of regional trains with a name too (--same-trips any-number)."""
     if "routes.txt" not in names:
         return set()
     lines = set()
     for r in read_rows(z, "routes.txt"):
         kind = (r.get("route_type") or "").strip()
         train = not kind.isdigit() or int(kind) in (2, 403, 404) or 100 <= int(kind) < 200
-        if not train and (r.get("route_short_name") or "").strip() not in ("", "?"):
+        unseen = not train or regional and kind.isdigit() and int(kind) in REGIONAL_TRAINS
+        if unseen and (r.get("route_short_name") or "").strip() not in ("", "?"):
             lines.add(r.get("route_id"))
     return lines
 
 
-def merge_days(folder, lo, hi):
+def merge_days(folder, lo, hi, any_number=False):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
-    Its days are those in [lo, hi]. Returns how many trips it left out."""
+    Its days are those in [lo, hi]. any_number: and lets a regional train run once a day. Returns how many trips it left out."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"trips.txt", "stop_times.txt"} <= names:
         return 0
@@ -1066,6 +1083,8 @@ def merge_days(folder, lo, hi):
     named = named_trips(z, names)
     rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
     last, unseen = last_days(z, names), lines_without_numbers(z, names)
+    regional = lines_without_numbers(z, names, regional=True) - unseen if any_number else set()
+    number, either = {}, unseen | regional
     for r in read_rows(z, "trips.txt"):
         trip, block = r.get("trip_id"), trim(r.get("block_id") or "")
         rows[trip] += 1
@@ -1074,7 +1093,9 @@ def merge_days(folder, lo, hi):
         if trip and trip not in named and days.get(r.get("service_id")):
             on[trip] = days[r["service_id"]]
             until[trip] = last.get(r["service_id"], "")
-            if r.get("route_id") in unseen:
+            if r.get("route_id") in regional:
+                number[trip] = r.get("trip_short_name", "")
+            if r.get("route_id") in either:
                 r["trip_short_name"] = ""
             looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
     # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
@@ -1135,21 +1156,27 @@ def merge_days(folder, lo, hi):
     # The new days get a service of their own if there is none yet, and a chain a block of its own: on
     # its new days another chain of its old block may run
     gone, service, block, new = set(), {}, {}, {}
-    for first, *more in same.values():
-        if not more:
-            continue
-        gone.update(t for c in more for t in c)
-        own = all_days = on[first[0]]
-        for c in more:
-            all_days |= on[c[0]]
-        if all_days != own:
-            if all_days not in known:
-                known[all_days] = f"same-trips-{len(new)}"
-                new[known[all_days]] = all_days
-            name = f"same-trips-{len(service)}" if len(first) > 1 else ""
-            for t in first:
-                service[t], block[t] = known[all_days], name
-    if not gone:
+    for copies in same.values():
+        numbers = {}
+        for c in copies:
+            numbers.setdefault(tuple(number.get(t) for t in c), []).append(c)
+        there = 0  # the days it runs on under the numbers before
+        for first, *more in numbers.values():
+            gone.update(t for c in more for t in c)
+            all_days = 0
+            for c in (first, *more):
+                all_days |= on[c[0]]
+            all_days, there = all_days & ~there, there | all_days
+            if not all_days:
+                gone.update(first)
+            elif all_days != on[first[0]]:
+                if all_days not in known:
+                    known[all_days] = f"same-trips-{len(new)}"
+                    new[known[all_days]] = all_days
+                name = f"same-trips-{len(service)}" if len(first) > 1 else ""
+                for t in first:
+                    service[t], block[t] = known[all_days], name
+    if not gone and not service:
         return 0
     if new.keys() & days.keys() or {b for b in block.values() if b} & blocks.keys():
         raise ValueError("a service or a block is already called same-trips-…")
@@ -1220,7 +1247,7 @@ def without_empty_lines(path):
 
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
-            rail_name=None, bus_class=None, no_headsigns=False, trip_transfers=None, drop_lines=(),
+            rail_name=None, bus_class=None, headsign_mode=None, trip_transfers=None, drop_lines=(),
             filler=None, rail_lines=None, not_in=None, same_trips=None, not_in_m=None, bus_lines=None):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
@@ -1282,17 +1309,23 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if others is not None:
             keep = others if keep is None else keep & others
         stops = stops_of(z, keep) if only_agencies and keep is not None else None
-        by_trip = {"sncf": sncf_classes, "numbers": number_classes}.get(rail_class)
-        types, moved = by_trip(z, keep) if by_trip else (None, None)
+        types, moved = None, None
+        if rail_class in ("numbers", "hzpp"):
+            types, moved = number_classes(z, keep, hzpp=rail_class == "hzpp")
+        elif rail_class == "sncf":
+            types, moved = sncf_classes(z, keep)
         numbers = rail_class == "sncf" and numbers_for_headsigns(z, keep)
         if rail_class == "sncf":
             print("    the headsigns are train numbers: trip_headsign named trip_short_name" if numbers
                   else "    not every headsign is a train number any more: trip_headsign stays")
         # (a column name MOTIS doesn't know: it then shows the last stop)
-        headsigns = b"trip_short_name" if numbers else b"trip_headsign_code" if no_headsigns else None
-        renamed = {"trips.txt": (b"trip_headsign", headsigns)} if headsigns else {}
-        if no_headsigns:
-            renamed["stop_times.txt"] = (b"stop_headsign", b"stop_headsign_code")
+        headsigns = b"trip_short_name" if numbers or headsign_mode == "line" else b"trip_headsign_code" if headsign_mode else None
+        renamed = {"trips.txt": [(b"trip_headsign", headsigns)]} if headsigns else {}
+        if headsign_mode == "line":
+            # GZM: the headsign is the line ("67"), the trip name a run number ("67:203").
+            renamed["trips.txt"].insert(0, (b"trip_short_name", b"trip_code"))
+        if headsign_mode:
+            renamed["stop_times.txt"] = [(b"stop_headsign", b"stop_headsign_code")]
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
@@ -1316,7 +1349,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
                   or name == "trips.txt"
-                  or (not_by_bus or no_headsigns) and name == "stop_times.txt"):
+                  or (not_by_bus or headsign_mode) and name == "stop_times.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
                     # SNCF's numbers are the trains' names: better as a headsign than nowhere
@@ -1365,7 +1398,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         try:
             if shapes := slim_shapes(part):
                 print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
-            if same_trips and first_day and (n := merge_days(part, lo, hi)):
+            if same_trips and first_day and (n := merge_days(part, lo, hi, same_trips == "any-number")):
                 print(f"    {n} trips left out: another one is the same and runs on their days too now")
         except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
             print(f"    the shapes or trips that are the same stay as they are: {e!r}")
@@ -1374,7 +1407,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 os.remove(os.path.join(part, name))
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {no_headsigns} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips} {not_in_m} {bus_lines}".encode()) % 100_000
+                          f" {bus_class} {headsign_mode} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips} {not_in_m} {bus_lines}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -1384,7 +1417,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
 
 def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
-    bus_class, no_headsigns, trip_transfers, lines, filler, rail_lines, not_in = None, False, None, [], None, None, None
+    bus_class, headsign_mode, trip_transfers, lines, filler, rail_lines, not_in = None, None, None, [], None, None, None
     same_trips = not_in_m = bus_lines = None
     it = iter(argv)
     for a in it:
@@ -1409,8 +1442,10 @@ def main(argv):
         elif a == "--bus-lines":
             # (tram, cable car, aerial lift, funicular, coach)
             bus_lines = lines_of(next(it), a, r"[0567]|200")
-        elif a == "--headsigns" and next(it) == "none":
-            no_headsigns = True
+        elif a == "--headsigns":
+            headsign_mode = next(it)
+            if headsign_mode not in ("line", "none"):
+                raise ValueError(f"--headsigns: {headsign_mode!r}")
         elif a == "--trip-transfers":
             trip_transfers = next(it)
         elif a == "--filler-transfer":
@@ -1421,13 +1456,15 @@ def main(argv):
             not_in_m = int(next(it))
         elif a == "--same-trips":
             same_trips = next(it)
+            if same_trips not in ("merge", "any-number"):
+                raise ValueError(f"--same-trips: {same_trips!r}")
         else:
             args.append(a)
     if len(args) != 2 or (first_day is None) != (days is None):
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, no_headsigns,
+        prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, headsign_mode,
                 trip_transfers, lines, filler, rail_lines, not_in, same_trips, not_in_m, bus_lines)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)

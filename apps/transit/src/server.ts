@@ -1,6 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FeedsResponse } from "@openwebmap/shared";
-import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
+import {
+  clientKey,
+  isPrivateAddress,
+  limitsPrivateClients,
+  RateLimiter,
+} from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
 import { TtlCache } from "./cache.ts";
@@ -8,7 +13,7 @@ import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
-import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, reachOf, turnsIn } from "./line.ts";
+import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, type Owner, reachOf, turnsIn } from "./line.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
@@ -50,8 +55,11 @@ export interface AppDeps extends PlanDeps {
   servedDir?: string;
   /** Per client: downloads of those files. */
   fileLimit?: RateLimiter;
-  /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
-  hikingRoutes?: HikingRoutes;
+  /**
+   * The waymarked hiking routes (hikes.ts); none: no hikes by public transport. A promise while they
+   * load: hikes wait for them, everything else doesn't.
+   */
+  hikingRoutes?: HikingRoutes | Promise<HikingRoutes>;
   /** MOTIS' timetable file when the two services share it. */
   hikeTimetable?: string;
   /** Ground heights along a hiking Stage (heights.ts); none: Valhalla's `/height`. */
@@ -97,6 +105,16 @@ const REACH_KEPT = 20;
 const REACH_KEPT_MS = 10 * 60_000;
 /** Waiting for its turn (an answer takes up to 6 s then): the apps give up at 30 s. */
 const REACH_WAIT_MS = 15_000;
+/**
+ * Areas per client, working or waiting, and as many hikes: a new one takes the place of the oldest waiting.
+ * The apps ask for one of each at a time, and an address can be several people's.
+ */
+const PER_CLIENT = 2;
+const ownerOf = (client: string, kind: "area" | "hike"): Owner => ({
+  client,
+  kind,
+  most: isPrivateAddress(client) && !limitsPrivateClients() ? undefined : PER_CLIENT,
+});
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
@@ -201,9 +219,10 @@ export function createApp(deps: AppDeps): Hono {
         deps.credits ?? [],
         `${c.req.query("lang") ?? ""},${c.req.header("accept-language") ?? ""}`,
         deps.sharingPublishers?.(),
+        deps.realtime?.status(),
       ),
       200,
-      { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
+      { "cache-control": "public, max-age=60", vary: "Accept-Language" },
     ),
   );
 
@@ -298,7 +317,8 @@ export function createApp(deps: AppDeps): Hono {
     const { signal } = c.req.raw;
     let leave: (() => void) | undefined;
     try {
-      leave = await hikes.enter("near", Date.now() + REACH_WAIT_MS, signal);
+      const owner = ownerOf(client, "area");
+      leave = await hikes.enter("near", Date.now() + REACH_WAIT_MS, signal, owner);
       const until = Date.now() + MAX_WAIT_MS;
       const query: ReachQuery = { from, time, maxS, modes };
       const turn = turnsIn(searches, "near", until);
@@ -339,17 +359,21 @@ export function createApp(deps: AppDeps): Hono {
     return min >= STAGE_MIN_S && min < max && max <= STAGE_MAX_S ? { min, max } : undefined;
   };
   const hikesCall = async (c: Context, run: (routes: HikingRoutes) => Promise<Response>) => {
-    const routes = deps.hikingRoutes;
+    const routes = await deps.hikingRoutes;
+    if (c.req.raw.signal.aborted) return c.body(null, 499 as 400); // (gone while they loaded)
     if (!routes?.size) return c.json({ error: "no hiking routes" }, 503);
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
-    if (!limits.plans.take(client) || !limits.sharing.take(client))
-      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const tooMany = () =>
+      c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    if (!limits.plans.take(client) || !limits.sharing.take(client)) return tooMany();
     let leave: (() => void) | undefined;
     try {
-      leave = await hikes.enter("near", Number.POSITIVE_INFINITY, c.req.raw.signal);
+      const owner = ownerOf(client, "hike");
+      leave = await hikes.enter("near", Number.POSITIVE_INFINITY, c.req.raw.signal, owner);
       return await run(routes);
     } catch (e) {
-      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 503);
+      // (busy. Not 503: the apps then say that there are no hikes here)
+      if (e instanceof PlanError) return tooMany();
       if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
       console.error(
         `${new Date().toISOString()} hikes failed:`,

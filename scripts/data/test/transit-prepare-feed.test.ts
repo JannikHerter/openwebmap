@@ -477,6 +477,22 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
   });
 
+  it("leaves out one of several lines with the same number by its long name", () => {
+    // (TEC has six lines 14, and one of them goes to Aachen)
+    const zip = feed({
+      ...FILES,
+      "agency.txt":
+        "agency_id,agency_name,agency_url,agency_timezone\nT,TEC,https://t,Europe/Brussels\n",
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,T,14,Eupen - Aachen,3\nr2,T,14,Mons - Saint-Ghislain,3\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\n",
+    });
+    const log = run(zip, "--drop-line", "14 Eupen - Aachen@TEC", "--drop-line", "14 Arlon@TEC");
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr2,now,t2\n");
+    expect(log).toContain("no line is 14 Arlon@TEC any more");
+  });
+
   it("imports only the named operators of a collection", () => {
     const zip = feed({
       ...FILES,
@@ -649,6 +665,33 @@ describe("transit-prepare-feed.py", () => {
     expect(run(zip)).toContain("3 white lines");
     expect(out("routes.txt")).toBe(
       routes(["r1,1,0,,", 'r2,"2, a",3,,', "r3,3,3,fffffe,000000", "r4,4,3,,FFFFFF", "r5,5,3,,"]),
+    );
+  });
+
+  it("uses GZM's line number in place of its run code", () => {
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign,trip_short_name\nr3,now,t1,67,67:203\n",
+    });
+    run(zip, "--headsigns", "line");
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_short_name,trip_code\nr3,now,t1,67,67:203\n",
+    );
+  });
+
+  it("separates HŽ intercity trains from local ones on the same line", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr,A,,Zagreb,2\nb,A,Bus,,3\n",
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_short_name\nr,now,t1,520\nr,now,t2,900\nr,now,t3,1414\nr,now,t4,8020\nr,now,t6,3000\nb,now,t5,520\n",
+    });
+    run(zip, "--rail-class", "hzpp");
+    expect(out("routes.txt")).toContain("r,A,,Zagreb,2\nr:102,A,,Zagreb,102\nb,A,Bus,,3");
+    expect(out("trips.txt")).toContain(
+      "r:102,now,t1,520\nr,now,t2,900\nr:102,now,t3,1414\nr,now,t4,8020\nr,now,t6,3000\nb,now,t5,520",
     );
   });
 
@@ -1127,6 +1170,63 @@ describe("transit-prepare-feed.py", () => {
     }
     expect(results[1]).toEqual(results[0]);
     expect(out("trips.txt")).toContain("t1");
+  });
+
+  it("merges a regional train that its file has under two numbers, if it is one all the way", () => {
+    const trip = (id: string, number: string, route = "s10") => `${route},now,${id},${number},B`;
+    const calls = (id: string, ...stops: string[]) =>
+      stops.map((s, i) => `${id},08:0${i}:00,08:0${i}:00,${s},${i + 1}\n`).join("");
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_type\ns10,A,S10,2\ns35,A,S35,2\nec,A,EC,102\n",
+      "trips.txt": [
+        "route_id,service_id,trip_id,trip_short_name,trip_headsign",
+        ...[trip("one", "2056"), trip("two", "3855"), trip("fast", "3857")],
+        // another line's name, and numbers that are on the ticket
+        ...[trip("s35", "6756", "s35"), trip("ec1", "9201", "ec"), trip("ec2", "9203", "ec")],
+        "",
+      ].join("\n"),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        ["one", "two", "s35", "ec1", "ec2"].map((id) => calls(id, "s1", "s2", "s3")).join("") +
+        // the same first and last stop and times, but it doesn't stop in between (Vienna's S1)
+        "fast,08:00:00,08:00:00,s1,1\nfast,08:02:00,08:02:00,s3,3\n",
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10", "--same-trips"];
+    const left = () => out("trips.txt").match(/(?<=,now,)\w+/g);
+    run(zip, ...days, "merge");
+    expect(left()).toEqual(["one", "two", "fast", "s35", "ec1", "ec2"]);
+    expect(run(zip, ...days, "any-number")).toContain("1 trips left out");
+    expect(left()).toEqual(["one", "fast", "s35", "ec1", "ec2"]);
+    expect(out("stop_times.txt")).not.toContain("two,");
+  });
+
+  // Lille–Antwerp: SNCF's file has the train as 19743 every day, and the boards know the copy by its number
+  it("keeps a train's number on the days when it has no other", () => {
+    const trips = (...rows: string[]) =>
+      ["route_id,service_id,trip_id,trip_short_name", ...rows, ""].join("\n");
+    const zip = feed({
+      ...FILES,
+      "routes.txt": "route_id,agency_id,route_short_name,route_type\ns10,A,S10,2\n",
+      "calendar.txt": `${FILES["calendar.txt"]}ends,0,0,0,0,1,1,0,20261201,20270301\n`,
+      "trips.txt": trips(
+        ...["s10,now,long,744", "s10,ends,both,19743", "s10,extra,other,744"],
+        ...["s10,ends,again,19743"],
+      ),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        ["long", "both", "other", "again"]
+          .map((id) => `${id},08:00:00,08:00:00,s1,1\n${id},08:09:00,08:09:00,s2,2\n`)
+          .join(""),
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10"];
+    const log = run(zip, ...days, "--same-trips", "any-number");
+    expect(log).toContain("2 trips left out");
+    // Monday to Friday under the one number, and the other one's Friday isn't there twice
+    expect(out("trips.txt")).toMatch(/^s10,now,long,744\ns10,same-trips-0,both,19743$/m);
+    const saturdays = ["20261205", "20261212", "20261219", "20261226"];
+    expect(out("calendar_dates.txt").match(/(?<=^same-trips-0,)\d+/gm)).toEqual(saturdays);
   });
 
   it("keeps each shape once, and only those of the imported trips", () => {
