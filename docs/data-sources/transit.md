@@ -151,8 +151,9 @@ connection). On 2026-12-26 our server got the file at once.
   it already, and the pull request that turns it on is tested with its file.
 
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
-server that allows less or more), at most 60 min in all. It asks with ETag and
-If-Modified-Since. A new file is unpacked once to check it and replaces the older one only if it
+server that allows less or more), at most 60 min in all. Once two files in a row
+timed out on a server, and it took no connection right after either, it isn't asked for its other files
+in this run; they count as failed. One that is only slow or refuses a file is. It asks with ETag and If-Modified-Since. A new file is unpacked once to check it and replaces the older one only if it
 is complete, hasn't expired, has started by today and tomorrow where the older file has trips, and has
 at least half the older file's trips on its busiest day of the next two weeks. `FORCE=1` takes a
 file that really shrank.
@@ -165,10 +166,15 @@ feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
-monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
-or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's, Switzerland's, Finland's and Norway's 3; Sweden's 4; the others 7),
-or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
-those with `max_age_days`: those aren't required, so without them the other countries' timetables are still renewed.
+monitor alerts) only when a watched feed is missing, has ended or loses most of its trips within three days (with the end
+of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's,
+Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server rarely answers GitHub; the others 7), or when more than
+5 % of the feeds and more than three failed at once. Watched are the `required` ones, those with `max_age_days` (small ones that
+matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
+notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
+next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
+that starts on the day after, which doesn't count as a failure while it waits (unless there are few trips for more than three days in between). Nor is it for a `days:` address, whose files are for a few days by plan: there only a file that has ended is. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
+In a trial import (a pull request's, a branch's) only the `required` feeds are watched.
 It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
@@ -225,7 +231,6 @@ import would never run.
 | `it-lombardia-trenord` | [Trenord](https://www.dati.lombardia.it/d/3z4k-mxz9) | [Lombardy's regional trains](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) with Malpensa Express | CC BY 4.0 | when it changes | none open |
 | `it-sardegna-…` (5) | [Region of Sardinia](https://www.sardegnamobilita.it/open-data), [CTM](https://www.ctmcagliari.it/opendata/) | [Sardinia](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): ARST's buses, trams and trains, the cities' buses, the ferries to the small islands; no Trenitalia | CC BY 4.0, CTM CC BY 3.0 IT | weekly to when it changes | not used |
 | `it-bologna`, `it-ferrara` | [Tper](https://solweb.tper.it/web/tools/open-data/open-data.aspx) | [Buses of both provinces](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | CC BY 3.0 IT | about monthly | not used |
-| `gr-thessaloniki` | [OSETH](https://data.gov.gr/dataset/dedomena-astikon-sygkoinonion-p-e-thessalonikis) | [Thessaloniki's buses](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki), no metro | CC BY 4.0 | when it changes | none open |
 | `dk` | [Rejseplanen](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) | [Denmark](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | about every two weeks | not open |
 | `lt` | [Lithuanian Transport Safety Administration](https://data.gov.lt/datasets/1929/) | [Lithuania](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | daily | none |
 | `bg-sofia` | [Sofia Municipality](https://www.sofia.bg/bg/transport-data) | [Sofia](#denmark-lithuania-sofia-and-cyprus): city transport with the metro | CC BY 4.0 | daily | delays, alerts |
@@ -684,7 +689,7 @@ Only what is open, read on 2026-12-24:
 | PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań) | **all trains** but those in the neighbours' files; [Warsaw](#warsaw), the other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Croatia, Serbia, Bulgaria and Hungary says that most
-  trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal, Italy and Greece that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
+  trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal and Italy that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
   (`noTrainsOrWarsawMetro`). In Spain, Austria and Slovakia it's the other way round: trains, but few cities and regions (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
@@ -696,7 +701,7 @@ Only what is open, read on 2026-12-24:
   MOTIS takes them for other ids: 78 of 130,290 trains were left, without a word. The import trims both now, in every file.
 - **Classes:** AVE and Avlo are high-speed, Intercity long-distance, the others (Avant, Regional) regional: `rail_lines`.
 - **How long a file lasts.** Gdańsk's covers two weeks and is made anew every day, Milan's about a month. Both come in anew by themselves. Milan's of
-  1 December has few trips after 24 December, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
+  1 December has only a third of its trips from 28 December on, and none from 1 January, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
   Six files end with 2026 and had no successor on 24 December: Lisbon's metro, Messina, Florence's trams and three small operators near Bilbao. They are `off` until
   there is one. The import's report names files that end within seven days.
 - **Licences:** CC BY 4.0, Szczecin CC0, Rome CC BY-SA. Italy's others are the ones entered at [dati.gov.it](https://www.dati.gov.it/). That is
@@ -907,7 +912,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
   begins. ZTM's plain address gives the newest file, which often hasn't begun yet. So the import looks at the page and takes the file with today in it (`days:` in [Feeds](#feeds)).
   By the page's list of all files, the plain address would have had no timetable for the day itself on 9 of the 360 days of 2026, this way it is none.
 - **What that means for a search:** Poznań has departures only up to the last day of the file, less than a week ahead on half the days of 2026. On 29 days it was the same evening: until the next morning's import
-  there is nothing for the next day. If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended").
+  there is nothing for the next day. If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended") and calls for a look. It doesn't before that day: files that end within days are the rule here.
 - **Terms**, read at ZTM on [its page for developers](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/): the source, the day of the last update and that the data was processed must be named. All three are on the credits page
   that the apps link under every result: "ZTM Poznań", "File of …" and that we join and change the timetables. The server doesn't say how old a file is, so the day is that of the newest table in the zip.
   The logos of ZTM and the city mustn't be used, and we don't.
@@ -949,6 +954,9 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
 - **Sassari's and Nuoro's city buses** (ATP, 1,250 trips a day) are `off`: their servers send GitHub's runners, which import the timetables, to google.com instead of the file
   (2026-12-26, two test imports and three more runners). From Germany the files come. That looks deliberate, so we ask the operators first and fetch them from nowhere until then.
 - **Tper's files** have their version in the address. The import reads the newest from its page (`page:` in [Feeds](#feeds)).
+- **Thessaloniki** is `off` since 2026-12-27. Its portal answered GitHub's runners, which import the timetables, normally until 26 December, 15:24 UTC, and with 403 in every run from 17:18 UTC on.
+  By then our test imports had loaded the file about 16 times that day. Its [terms](https://data.gov.gr/en/pages/terms-of-use) (May 2026) allow programs without an account, up to 2,000 calls a minute, and it
+  may block an address for a while after heavy use. Whether that is the reason isn't known. We don't go around it and don't ask again before 3 January 2027.
 - **Thessaloniki's portal** adds a zip of all the dataset's files to it, always newer than the timetable: `ckan:` leaves such a zip out.
 - **Destinations:** La Unión writes "AM" or "PM" at every stop and a letter per trip, Bilbobus the kind of day in front ("PT-Semana / (ATXURI)"): `headsigns` shows the last stop for both.
 - **Trenord's trains in the Swiss file:** about 180 a day around Lugano, Como, Varese and Milan. The board lists those with the same number and time once.
@@ -956,7 +964,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
   So they stood there twice, and Trenord's copy of the line is left out (`replaces_lines`). On eight days from 28 December to 21 February a Swiss train left at each of its stops within a minute,
   except for four small stops on 21 February. On 12 and 23 January MOTIS found 2,432 of the line's 2,439 rides between its seven largest stations without a change, 409 of them by staying seated at Mendrisio.
   Not so the RE80: on some weekdays three of its trains between Como and Milan are only in Trenord's file.
-- **Greece** gets the note about missing trains and metros (`noTrainsOrMetros`). Athens' only open file is of February 2026 and names no licence.
+- **Greece** has no timetables as long as Thessaloniki's is off, and the apps say so. With it, it gets the note about missing trains and metros (`noTrainsOrMetros`) again. Athens' only open file is of February 2026 and names no licence.
 - **Licences**, read at the publishers on 2026-12-25: the Basque dataset's page links CC BY 4.0, and its legal notice asks to keep the content and its sense, and to name the source with the date of the last update, which the credits page shows ("File of …").
   Trenord: CC BY 4.0. Sardinia: "I dataset sono rilasciati secondo la licenza Creative Commons 'Attribuzione 4.0 Internazionale'". Tper and CTM: CC BY 3.0 Italy; Tper's logo may not be used.
   Thessaloniki: "Creative Commons Attribution 4.0 International".

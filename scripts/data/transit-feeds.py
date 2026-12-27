@@ -35,7 +35,8 @@ The list is transit-feeds.jsonl, one feed per line:
     required      a country's main file. The import doesn't run without it, and is reported as failed
                   once its last confirmed copy is older than max_age_days. Of a trip that is in two
                   files its copy stays, unless the other one allows more
-    max_age_days  (7). Without `required`: the import runs without the feed, and only reports it
+    max_age_days  (7). Without `required`: the import runs without the feed, but the report asks for a
+                  look (see watched, which finds the big feeds by itself)
     drop_agencies operators left out of the import: another feed has them
     replaces      {feed id: operators}: left out of that feed while this one is used, because
                   this file has their trips too. Once this one is missing, hasn't begun,
@@ -92,6 +93,7 @@ Environment:
     TRANSIT_FEEDS_FILE        another list
     TRANSIT_SERVED_FROM       where the feeds with `fetch` are asked for first, before the publisher
                               (the import's workflow: our server's /api/transit/v1/timetables)
+    TRANSIT_CONNECT_SECONDS   how long a server may take for a connection (30)
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
                               older file
     FORCE=1                   downloads everything again and takes files that look too small
@@ -111,6 +113,8 @@ import math
 import os
 import re
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -196,10 +200,27 @@ REPLACES_DAYS = 14
 UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
+# and asks for a look at a watched one this many days before (nearly) nothing departs any more: time to
+# find out why there is no new file. Many publishers renew theirs late, so not earlier.
+ENDS_NOW_DAYS = 3
+# A feed with this many trips on its busiest day is a whole city's or region's, and watched
+WATCHED_TRIPS = 3000
 
 
 class Bad(Exception):
     """Why a feed has no new file today."""
+
+
+class Refused(Bad):
+    """The server gave a file, but it can't be used."""
+
+
+class Waits(Bad):
+    """A new file that starts only later (its check's result): the older one is used until then."""
+
+    def __init__(self, stats, why):
+        super().__init__(why)
+        self.stats = stats
 
 
 class Away(Bad):
@@ -397,15 +418,68 @@ def time_left(end):
     return seconds
 
 
-def get(url, accept="*/*", end=math.inf):
+# Of a server that is away each file costs 2.5 minutes, and France's have hundreds
+SILENT_FILES = 2
+silent, silent_lock = collections.Counter(), threading.Lock()
+
+
+def connects(url, wait):
+    """Whether one of the server's addresses takes a connection now, and speaks TLS if it should (a refusal
+    is an answer too). Each of them gets `wait` seconds for either step, all at the same time."""
+    to = urllib.parse.urlparse(url)
+    tls = to.scheme == "https"
+
+    def answers(found):
+        try:
+            with socket.socket(found[0], socket.SOCK_STREAM) as s:
+                s.settimeout(wait)
+                s.connect(found[4])
+                if tls:
+                    ssl.create_default_context().wrap_socket(s, server_hostname=to.hostname).close()
+        except (ConnectionRefusedError, ConnectionResetError, ssl.SSLError):
+            return True
+        except OSError:
+            return False
+        return True
+
     try:
-        r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--max-time", "60", "-A", UA, "-H", f"Accept: {accept}", url],
+        found = socket.getaddrinfo(to.hostname, to.port or (443 if tls else 80), type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    with concurrent.futures.ThreadPoolExecutor(len(found)) as pool:
+        return any(list(pool.map(answers, found)))
+
+
+def curl(url, *args, end=math.inf):
+    """What curl prints for `url`, or raises Away. A server isn't asked again in this run once two files in a
+    row timed out on it and it took no connection right after either: one that is slow, or refuses a file, is.
+    (curl itself doesn't say it: its times are those of the last try, and 0 for a connection it used again.)"""
+    host = urllib.parse.urlparse(url).netloc
+    if silent[host] >= SILENT_FILES:
+        raise Away(f"not tried, {host} doesn't answer today")
+    wait = int(os.environ.get("TRANSIT_CONNECT_SECONDS") or 30)
+    try:
+        r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", str(min(wait, 10)),
+                            "--connect-timeout", str(wait), "-A", UA, *args, url],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if end == math.inf else time_left(end))
     except subprocess.TimeoutExpired:
         raise Bad("download: no time left") from None
+    away = r.returncode == 28 and host and not connects(url, wait)  # (28: a timeout)
+    with silent_lock:
+        # (a file that was still loading may show that the server is back: then the others are tried again)
+        silent[host] = silent[host] + 1 if away else 0
+        if silent[host] == SILENT_FILES:
+            print(f"    {host} doesn't answer: its other files aren't tried", flush=True)
     if r.returncode:
-        raise Bad(f"address: {r.stderr.decode(errors='replace').strip()[-200:]}")
+        raise Away(" ".join(r.stderr.decode(errors="replace").split())[-200:] or f"curl {r.returncode}")
     return r.stdout
+
+
+def get(url, accept="*/*", end=math.inf):
+    try:
+        return curl(url, "--max-time", "60", "-H", f"Accept: {accept}", end=end)
+    except Away as e:
+        raise Bad(f"address: {e}") from e
 
 
 def server(url):
@@ -495,15 +569,16 @@ def resolve(url, end=math.inf):
             return address.replace("{}", max(now_in, key=lambda f: (f[1], f[2]))[0])
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
+            why = ""
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
                 folder = base.replace("{year}", f"{day:%Y}").replace("{month}", f"{day:%m}")
                 try:
                     names = re.findall(rf'href="({name})"', get(folder, end=end).decode(errors="replace"))
-                except Bad:  # (no folder yet on the first of the month)
-                    names = []
+                except Bad as e:  # (no folder yet on the first of the month)
+                    names, why = [], f" ({e})"
                 if names:
                     return folder + max(names)
-            raise Bad(f"address: nothing named {name} in {base}")
+            raise Bad(f"address: nothing named {name} in {base}{why}")
         else:
             return url.replace("{timetable_year}", str(timetable_year(now)))
         files = [r for r in files if (r.get("format") or "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
@@ -595,17 +670,62 @@ def trips_on(stats, day):
 
 
 def runs_out(stats, day):
-    """Whether most trips end within days although the file goes on: Prague's has metro, trams and
-    buses for 14 days and trains for a year. Then the publisher stopped renewing it."""
-    week = [day + dt.timedelta(days=i) for i in range(3, 10)]
-    if "trips" not in stats or stats["last_day"] <= week[-1].isoformat():
-        return False  # (the whole file ends: a timetable year, whose next file comes on its first day)
+    """The first day without most trips, if that is within ENDS_NOW_DAYS, or None. They end with the file or
+    before it: Prague's has metro, trams and buses for 14 days and trains for a year. Then the publisher
+    stopped renewing it."""
+    week = [day + dt.timedelta(days=ENDS_NOW_DAYS + i) for i in range(7)]
+    if "trips" not in stats:
+        return None
     until = (week[-1] - dt.date.fromisoformat(stats["from"])).days
     if until >= len(stats["trips"]):
-        return False  # (counted too long ago to say)
+        return None  # (counted too long ago to say)
     # (not the days after: a file of the holidays has more once they are over)
     busiest = max(stats["trips"][:until + 1])
-    return busiest >= 20 and max(trips_on(stats, d) for d in week) < busiest / 2
+    if busiest < 20 or max(trips_on(stats, d) for d in week) >= busiest / 2:
+        return None
+    # (that can be days ago)
+    i = until - 6
+    while i > 0 and stats["trips"][i - 1] < busiest / 2:
+        i -= 1
+    return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
+
+
+def starts_fully(new, old):
+    """The first day on which a new file (its check's result) has at least half of the older one's trips
+    (of its busiest day), or None. A few trains can start days before the buses."""
+    for i, n in enumerate(new["trips"]):
+        if n and n >= busiest(old) / 2:
+            return (dt.date.fromisoformat(new["from"]) + dt.timedelta(days=i)).isoformat()
+    return None
+
+
+def next_starts(feed, st, day):
+    """The first day of the next file and its first one with most trips, if it's known already: the
+    publisher has it, but it had to wait (refuse), or the address changes with the timetable year."""
+    if "next" in st and st["next"]["full"]:
+        return dt.date.fromisoformat(st["next"]["starts"]), dt.date.fromisoformat(st["next"]["full"])
+    end = dt.date.fromisoformat(st["last_day"])
+    if "{timetable_year}" in feed["url"] and 0 <= (end - day).days <= ENDS_SOON_DAYS:
+        after = end + dt.timedelta(days=1)
+        if timetable_year(after) != timetable_year(day):
+            return after, after
+    return None
+
+
+def follows(feed, st, day):
+    """Whether the next file is known and leaves no gap, so the end of this one is no reason to look."""
+    known = next_starts(feed, st, day) if "last_day" in st else None
+    if not known:
+        return False
+    starts, full = known
+    end = dt.date.fromisoformat(st["last_day"])
+    # (on its day it was to be taken: if it wasn't, something is wrong)
+    if starts <= day or (starts - end).days > 1:
+        return False
+    # Around the change a weekend or holidays can have few trips, 1 to 3 January 2027 are both. More days
+    # are a gap. It begins with the next file at the latest: that is taken on its first day.
+    thin = min(starts, runs_out(st, day) or starts)
+    return (full - thin).days <= 3
 
 
 def refuse(new, old, day):
@@ -715,10 +835,9 @@ def fetch_from(address, feed, old, seconds, checks):
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
     same = os.path.exists(path) and old.get("source") == url and not force
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
-    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", "10",
-            "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
+    args = ["--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
-            "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
+            "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
     served = address != feed["url"]
     if same:
         # (our server says the publisher's day, not the time: only the ETag tells two files of a day apart)
@@ -726,13 +845,19 @@ def fetch_from(address, feed, old, seconds, checks):
         if old.get("etag"):
             args += ["-H", f"If-None-Match: {old['etag']}"]
     try:
-        r = romania(files, part, head, same, end) if xml else subprocess.run([*args, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if xml and not r.returncode and not same:
-            lines = r.stdout.decode(errors="replace").splitlines()
-            said = "".join(f"\n        {line[:600]}" for line in lines)
-            notes = {"notes": [line[6:300] for line in lines if line.startswith("LOOK: ")]}
-        if r.returncode:
-            raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+        if xml:
+            r, status = romania(files, part, head, same, end), "?"
+            if r.returncode:
+                raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'the converter ended with {r.returncode}'}")
+            if not same:
+                lines = r.stdout.decode(errors="replace").splitlines()
+                said = "".join(f"\n        {line[:600]}" for line in lines)
+                notes = {"notes": [line[6:300] for line in lines if line.startswith("LOOK: ")]}
+        else:
+            try:
+                status = curl(url, *args).decode()
+            except Away as e:
+                raise Away(f"download: {e}") from e
         with open(head, encoding="latin-1") as f:
             # (the last answer's headers: those before it are redirects')
             headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
@@ -750,14 +875,14 @@ def fetch_from(address, feed, old, seconds, checks):
             if missing and os.path.exists(part) and os.path.getsize(part):
                 # a company fewer: the older file is better while it lasts. Tried again tomorrow
                 if os.path.exists(path) and not old.get("incomplete") and old.get("last_day", "") >= today().isoformat() and not force:
-                    raise Bad(f"incomplete: {'; '.join(missing)}")
+                    raise Refused(f"incomplete: {'; '.join(missing)}")
             if xml and missing:
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
-        good = {k: v for k, v in old.items() if k != "error"}
+        good = {k: v for k, v in old.items() if k not in ("error", "next")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
-                raise Away(f"download: HTTP {r.stdout.decode()} without a file")
+                raise Away(f"download: HTTP {status} without a file")
             return {**good, "checked": now, **notes}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now, **notes}
@@ -767,16 +892,16 @@ def fetch_from(address, feed, old, seconds, checks):
         broken = old.get("broken")
         if broken and broken["sha256"] == digest and not force:
             if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
-                raise Bad(f"still the file that broke the import on {broken['on']}: {broken['why']}")
+                raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
         with checks:
             c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if c.returncode:
-            raise Bad(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
+            raise Refused(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
         stats = json.loads(c.stdout)
         why = refuse(stats, old if os.path.exists(path) and old.get("trips") else None, today())
         if why:
-            raise Bad(f"file: {why}")
+            raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
         size = os.path.getsize(part)
         date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
         if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
@@ -834,6 +959,11 @@ def download_feeds(feeds):
                     new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
+                # (kept while the publisher is away, not when it has another file now: see follows)
+                if isinstance(e, Refused):
+                    new.pop("next", None)
+                if isinstance(e, Waits):
+                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, old), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1062,7 +1192,8 @@ def broken(fid, why):
         return 1
     else:
         os.remove(path)
-        state[fid] = {**noted(st), "broken": mark, "error": f"import: {mark['why']}"}
+        # (its size stays, see watched)
+        state[fid] = {**noted(st), "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid} breaks the import ({mark['why']}): left out")
     save_state(state)
     return 0
@@ -1102,7 +1233,7 @@ def from_there(feed, st):
     if "listed" in st:
         return st["listed"] == feed["url"]
     # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
-    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|days|ckan|udata|saved):", feed["url"])
+    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|days|ckan|udata|saved|dcat|ro-xml):", feed["url"])
     return bool(resolved) or st.get("source") in (None, feed["url"])
 
 
@@ -1189,9 +1320,25 @@ def new(before):
     return 1 if missing or bad else 0
 
 
+def busiest(st):
+    """A feed's trips on the busiest day of its file, or of the last one when it has none now."""
+    return max(st.get("trips") or [st.get("busiest", 0)])
+
+
+def watched(feed, feeds, st):
+    """Whether somebody should look when this feed is missing or runs out: a country's main file, one
+    whose max_age_days says so, a big one, or the only one of its country. Otherwise the apps would go
+    on saying that they have a city's departures, and nobody would notice that there are none."""
+    # (a publisher that is away or late isn't the fault of a trial import. What that breaks itself: see new)
+    if feed.get("required") or os.environ.get("TRANSIT_TRIAL") == "1":
+        return bool(feed.get("required"))
+    return ("max_age_days" in feed or busiest(st) >= WATCHED_TRIPS
+            or sum(f["country"] == feed["country"] for f in feeds) == 1)
+
+
 def report(out):
-    """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is required or has
-    max_age_days is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
+    """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
+    is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
     than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
@@ -1204,24 +1351,33 @@ def report(out):
         st, there = state.get(fid, {}), os.path.exists(zip_of(fid))
         confirmed = (st.get("checked") or "")[:10] or (
             dt.date.fromtimestamp(os.path.getmtime(zip_of(fid))).isoformat() if there else "")
-        ended = there and st.get("last_day", "9999") < day.isoformat()
-        fading = there and not ended and runs_out(st, day)
-        watched = f.get("required") or "max_age_days" in f
+        last = st.get("last_day", "9999") if there else "9999"
+        ended = last < day.isoformat()
+        renewed = follows(f, st, day)
+        # (files for a few days by plan: Poznań's next one often comes on the evening of the last day, so
+        # only one that has ended is a reason to look)
+        quiet = renewed or f["url"].startswith("days:")
+        ending = not ended and not quiet and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         notes = st.get("notes", []) if there else []
-        if watched and (not there or ended or fading or notes
-                        or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
+        fading = there and not ended and not quiet and runs_out(st, day) is not None
+        look_at = watched(f, feeds, st)
+        # (a next file that came lately says as much as this one confirmed again)
+        heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
+        if look_at and (not there or ended or ending or fading or notes
+                        or (day - dt.date.fromisoformat(heard)).days > f.get("max_age_days", 7)):
             look.append(fid)
         if names_trips(f, state):
             named.append(fid)
         if unread(f, state):
             blind.append(fid)
-        if st.get("error"):
+        # (a next file that waits for its day is no failure: on 31 December dozens can do)
+        if st.get("error") and not (renewed and st["error"].startswith("file: starts on")):
             failed.append(fid)
-        if st.get("error") or not there or ended or fading and watched or notes:
+        if st.get("error") or not there or ended or (ending or fading) and look_at or notes:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            why = st.get("error") or ("most trips end within days" if fading else "" if notes else "not downloaded")
-            table.append(f"| {fid} | {uses}{', ended ' + st['last_day'] if ended else ''} | "
-                         f"{'; '.join(filter(None, [why, *notes])).replace('|', '/')} |")
+            why = [st.get("error"), f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None, *notes]
+            why = "; ".join(w for w in why if w) or "not downloaded"
+            table.append(f"| {fid} | {uses} | {why.replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
             credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
