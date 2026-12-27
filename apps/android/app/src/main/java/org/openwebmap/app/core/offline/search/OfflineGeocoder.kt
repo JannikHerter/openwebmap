@@ -151,7 +151,9 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         // … and similar streets only if none has the street typed
         val typo = begun.values.none { it.strong }
         val foundStreet = begun.values.any { it.foundStreet }
-        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo, foundStreet) }
+        // … and a doctor in one puts off the far villages of another that only begin so
+        val calledNear = begun.values.any { it.calledNear }
+        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo, foundStreet, calledNear) }
     }
 
     /**

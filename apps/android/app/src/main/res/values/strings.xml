@@ -751,12 +751,14 @@
     <string name="wxMapExtreme">Extreme</string>
     <string name="wxMapNone">Not available</string>
     <string name="wxMapGaps">No warnings available here, or not all: %1$s.</string>
+    <string name="wxMapCoast">Warnings for the coast or the sea that are not on the map: %1$s.</string>
     <string name="wxMapNote">Tap an area to see its warnings. Minor warnings are left out. The areas are simplified.</string>
     <string name="wxMapSources">Sources and age</string>
     <string name="wxMapChecked">checked %1$s</string>
     <string name="wxMapTextsFailed">The texts can\'t be loaded right now.</string>
     <string name="wxGapNone">We have no weather warnings for %1$s.</string>
     <string name="wxGapAreas">%1$s: there are warnings we can\'t show on the map.</string>
+    <string name="wxGapCoast">%1$s: there are warnings for the coast or the sea, which the map doesn\'t show.</string>
     <string name="wxGapOld">%1$s: the warnings can\'t be loaded right now.</string>
     <string name="wxGapNote">An empty map here doesn\'t mean that there is no warning.</string>
     <string name="wxMapToday">Today</string>
@@ -996,6 +998,7 @@
     <string name="transitModes">Modes</string>
     <string name="transitModesNote">Show trips that use any selected mode first.</string>
     <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
+    <string name="transitModesUnshared">No trips without shared vehicles use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>
@@ -1216,6 +1219,15 @@
     <string name="licAutobahn">Public information of the road authority, no formal licence</string>
     <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
     <string name="useSharing">Shared bikes and scooters</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d trip, %2$s</item>
+        <item quantity="other">%1$d trips from %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Looking for trips…</string>
+    <string name="sharingSooner">there %1$s sooner</string>
+    <string name="sharingNone">No trips found</string>
+    <string name="sharingUnknown">Couldn\'t be checked just now</string>
+    <string name="sharingGone">No longer possible</string>
     <string name="directRentals">Rent a bike or scooter</string>
     <string name="noDirectRentals">No direct rental trip under an hour found. Coverage varies by area.</string>
     <string name="rentalAvailability">For departure now, including walks. Check availability and prices with the operator before you go.</string>

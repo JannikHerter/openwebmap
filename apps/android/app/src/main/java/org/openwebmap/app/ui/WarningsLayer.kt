@@ -231,7 +231,7 @@ internal fun warningsCard(ui: WarningsUi, view: BBox?, center: LngLat, language:
         else -> look.state
     }
     return LegendCard("warnings", R.drawable.ic_warning, R.string.wxWarnings, state, onRetry, always = ui.data != null) {
-        WarningsLegend(ui, look.gaps, language, onPick)
+        WarningsLegend(ui, look, language, onPick)
     }
 }
 
@@ -246,8 +246,15 @@ private fun spanName(index: Int, span: WarningSpan): String = when (index) {
 
 private val LEVELS = listOf(R.string.wxMapModerate, R.string.wxMapSevere, R.string.wxMapExtreme, R.string.wxMapNone)
 
+/** "Spain, Finland, Poland, Latvia +2" */
+private fun namesOf(countries: List<String>, language: String): String {
+    val locale = Locale.forLanguageTag(language)
+    val names = countries.map { countryName(it, locale) }.distinct()
+    return names.take(4).joinToString(", ") + if (names.size > 4) " +${names.size - 4}" else ""
+}
+
 @Composable
-private fun WarningsLegend(ui: WarningsUi, gaps: List<String>, language: String, onPick: (Int) -> Unit) {
+private fun WarningsLegend(ui: WarningsUi, look: WarningsLook, language: String, onPick: (Int) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val small = MaterialTheme.typography.labelSmall
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -258,12 +265,8 @@ private fun WarningsLegend(ui: WarningsUi, gaps: List<String>, language: String,
             }
         }
         LegendSteps(stringResource(R.string.wxMapLevels), WARNING_COLORS.map(::cssColor), LEVELS.map { stringResource(it) })
-        if (gaps.isNotEmpty()) {
-            val locale = Locale.forLanguageTag(language)
-            val names = gaps.map { countryName(it, locale) }.distinct()
-            val shown = names.take(4).joinToString(", ") + if (names.size > 4) " +${names.size - 4}" else ""
-            Text(stringResource(R.string.wxMapGaps, shown), Modifier.testTag("warningsGaps"), style = small)
-        }
+        if (look.gaps.isNotEmpty()) Text(stringResource(R.string.wxMapGaps, namesOf(look.gaps, language)), Modifier.testTag("warningsGaps"), style = small)
+        if (look.coast.isNotEmpty()) Text(stringResource(R.string.wxMapCoast, namesOf(look.coast, language)), Modifier.testTag("warningsCoast"), style = small)
         Text(stringResource(R.string.wxMapNote), style = small, color = muted)
         var open by rememberSaveable { mutableStateOf(false) }
         Text(
@@ -286,6 +289,7 @@ private fun WarningsLegend(ui: WarningsUi, gaps: List<String>, language: String,
 private fun gapText(why: String) = when (why) {
     "none" -> R.string.wxGapNone
     "old" -> R.string.wxGapOld
+    "coast" -> R.string.wxGapCoast
     else -> R.string.wxGapAreas
 }
 
@@ -301,7 +305,8 @@ private fun WarningsDialog(tapped: TappedWarnings, language: String, onClose: ()
             tapped.gap?.let { gap ->
                 val country = countryName(gap.country, Locale.forLanguageTag(language))
                 val where = if (gap.why == "none") "" else " www.meteoalarm.org"
-                Text(licensed("${stringResource(gapText(gap.why), country)} ${stringResource(R.string.wxGapNote)}$where"), Modifier.testTag("warningsGap"))
+                val note = if (gap.why == "coast") "" else " " + stringResource(R.string.wxGapNote)
+                Text(licensed("${stringResource(gapText(gap.why), country)}$note$where"), Modifier.testTag("warningsGap"))
             }
         }
     },
