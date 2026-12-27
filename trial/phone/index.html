@@ -1,0 +1,17 @@
+<!doctype html><meta name="viewport" content="width=device-width"><title>Search speed test</title>
+<body style="font: 18px sans-serif; padding: 1rem"><h1>OpenWebMap: search speed test</h1><p id="p">Starting…</p><p>Please leave this page open. It takes some minutes.</p>
+<script type="module">
+const p = document.getElementById("p"), say = (t) => { p.textContent = t; return fetch("/say", { method: "POST", body: t }); };
+let hidden = 0; document.addEventListener("visibilitychange", () => { if (document.hidden) { hidden++; say("the page was hidden"); } else lock(); });
+const lock = () => navigator.wakeLock?.request("screen").catch((e) => say(`no wake lock: ${e}`)); lock();
+const result = { where: navigator.userAgent, cores: navigator.hardwareConcurrency, isolated: crossOriginIsolated }, from = performance.now();
+const worker = new Worker(`/worker.mjs${location.search}`, { type: "module" });
+worker.onerror = (e) => say(`failed: ${e.message}`);
+worker.onmessage = async ({ data: [what, value] }) => {
+  if (what === "progress") return say(value);
+  if (what === "failed") return say(`failed: ${value}`);
+  if (what !== "done") { result[what] = value; return say(`${what} is done`); }
+  result.hidden = hidden; result.seconds = (performance.now() - from) / 1000;
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) }); p.textContent = "Done. You can close this page.";
+};
+</script>
