@@ -1754,6 +1754,17 @@ fn the_nearest_in_the_country() {
         // … or may still be being typed
         assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
     }
+    // the apps are told that it is a kind of place, in any spelling the ranking knows
+    let told = |q: &str| {
+        let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();
+        serde_json::from_str::<Value>(&answer).unwrap()["kind_word"].clone()
+    };
+    for q in ["kino", "Kino.", "biblioteka", "Baeckerei"] {
+        assert_eq!(told(q), Value::Bool(true), "{q}");
+    }
+    for q in ["kin", "Kino Saulgau", "hno", "Berge Sigmaringen"] {
+        assert_eq!(told(q), Value::Null, "{q}");
+    }
 }
 
 /// The house number is no word of the street, so a typo in the street or the town used to end

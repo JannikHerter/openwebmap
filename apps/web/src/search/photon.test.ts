@@ -386,6 +386,117 @@ describe("mergeResults (search bias)", () => {
     expect(first("eiffel", [optician], [tower])).toBe("tower");
   });
 
+  // real answers (trimmed) of the geocoder, which puts the ones around first for these words
+  it("a kind of place is the ones around, not the best known one anywhere", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const ids = (
+      q: string,
+      biased: Place[],
+      global: Place[],
+      {
+        native = [],
+        airports = [],
+        kind = true,
+      }: Partial<Record<"native" | "airports", Place[]>> & {
+        kind?: boolean;
+      } = {},
+    ) => mergeResults(biased, global, q, 8, view, native, airports, [], kind).map((p) => p.id);
+    const known = (category: string) => ({ category, tags: { wikidata: "Q1" } });
+
+    // called "Krankenhaus Moabit" once
+    const moabit = at("moabit", "Gesundheits- und Sozialzentrum Moabit", [13.35, 52.53], {
+      ...known("landuse=commercial"),
+    });
+    const hospital = at("hospital", "SRH Krankenhaus Sigmaringen", [9.22, 48.09]);
+    expect(ids("krankenhaus", [hospital], [moabit])).toEqual(["hospital"]);
+    expect(ids("krankenhaus", [hospital], [moabit], { kind: false })[0]).toBe("moabit");
+
+    // a suburb called just so, while only streets around are
+    const street = at("street", "Hastane Caddesi", [9.9, 48.3], { category: "highway=secondary" });
+    const suburb = at("suburb", "Hastane", [36.32, 41.29], {
+      ...known("place=suburb"),
+      kind: "district",
+    });
+    expect(ids("hastane", [street], [suburb], { native: [suburb] })).toEqual(["street", "suburb"]);
+
+    // … also when the geocoder's list for here has both
+    expect(ids("hastane", [street, suburb], [suburb])).toEqual(["street", "suburb"]);
+    expect(ids("hastane", [street, suburb], [suburb], { kind: false })[0]).toBe("suburb");
+    // … and what is around comes first even when it isn't called so and only a stop
+    const stop = at("stop", "Museumsplatz", [9.48, 48.15], { category: "highway=bus_stop" });
+    const paris = at("paris", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
+    expect(ids("museum", [stop, paris], [])).toEqual(["stop", "paris"]);
+    // … wherever it comes from: the one called just so 25 km away, a chain's stores
+    const biberach = at("biberach", "Museum", [9.79, 48.1], known("tourism=museum"));
+    expect(ids("museum", [paris], [biberach])).toEqual(["biberach", "paris"]);
+    const fuel = (id: string, lngLat: LngLat, brand?: string) =>
+      at(id, "Petrol", lngLat, { category: "amenity=fuel", tags: brand ? { brand } : {} });
+    const chain = [fuel("km50", [10.1, 48.3], "Petrol"), fuel("km120", [11.1, 48.15], "Petrol")];
+    const petrol = (kind: boolean) =>
+      mergeResults([fuel("own", [9.7, 48.2])], [], "petrol", 8, view, [], [], chain, kind);
+    expect(petrol(true).map((p) => p.id)).toEqual(["km50", "own", "km120"]);
+    expect(petrol(false).map((p) => p.id)).toEqual(["km50", "km120", "own"]);
+    // a well-known one around still comes before what is only named after it
+    const tavern = at("tavern", "Airport Tavern", [9.6, 48.2], { category: "amenity=pub" });
+    const stuttgart = at(
+      "stuttgart",
+      "Stuttgart Airport",
+      [9.22, 48.69],
+      known("aeroway=aerodrome"),
+    );
+    expect(ids("airport", [tavern, stuttgart], [])).toEqual(["stuttgart", "tavern"]);
+    // … also when only the search for airports has it, but after a nearer one
+    const only = { airports: [stuttgart] };
+    expect(ids("airport", [tavern], [stuttgart], only)).toEqual(["stuttgart", "tavern"]);
+    const laupheim = at("laupheim", "Laupheim Airport", [9.91, 48.22], known("aeroway=aerodrome"));
+    expect(ids("airport", [tavern, laupheim], [stuttgart], only)).toEqual([
+      "laupheim",
+      "stuttgart",
+      "tavern",
+    ]);
+    // (not one that only has a short word in its name)
+    const park = at("park", "Riverside Park", [9.48, 48.15], { category: "leisure=park" });
+    const airPark = at("airPark", "Air Park", [9.91, 48.22], known("aeroway=aerodrome"));
+    expect(ids("park", [park], [], { airports: [airPark] })).toEqual(["park"]);
+
+    // an airport is one of them as well: the search for airports knows no position
+    const heathrow = at(
+      "heathrow",
+      "Flughafen Heathrow",
+      [-0.45, 51.47],
+      known("aeroway=aerodrome"),
+    );
+    const field = at("field", "Flugplatz Mengen", [9.37, 48.05], known("aeroway=aerodrome"));
+    const airports = [heathrow];
+    expect(ids("flughafen", [field], [heathrow], { airports })).toEqual(["field"]);
+    expect(ids("flughafen", [field], [heathrow], { airports, kind: false })[0]).toBe("heathrow");
+    const here = at("here", "Flughafen Riedlingen", [9.48, 48.15], known("aeroway=aerodrome"));
+    expect(ids("flughafen", [field], [here], { airports: [here] })[0]).toBe("here");
+
+    // a well-known one in the view leads as before
+    const louvre = at("louvre", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
+    const inView = at("inView", "Museum Schöne Stiege", [9.47, 48.156], known("tourism=museum"));
+    const other = at("other", "Museum Biberach", [9.79, 48.1], { category: "tourism=museum" });
+    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["inView", "other"]);
+
+    // a town of just that name leads, one that only begins so doesn't
+    const town = (id: string, name: string) =>
+      at(id, name, [26.31, 38.32], { kind: "city", category: "place=town" });
+    const fountain = at("fountain", "Çeşme", [9.48, 48.15], { category: "amenity=fountain" });
+    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])[0]).toBe("town");
+    // (also when the search for it anywhere fails)
+    const cesme = { ...town("town", "Çeşme"), tags: { wikidata: "Q1" } };
+    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["town", "fountain"]);
+    const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
+    const both = [spring, cesme];
+    expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
+    const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
+    expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
+
+    // nothing else is called so: still found
+    expect(ids("hastane", [], [suburb])).toEqual(["suburb"]);
+  });
+
   it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
     const cathedral = at("W4532022", "Cologne Cathedral", [6.958, 50.941], {
       category: "amenity=place_of_worship",
@@ -1015,6 +1126,30 @@ describe("search", () => {
         .filter((p) => p.get("limit") === "5")
         .map((p) => [p.get("lon"), p.get("lat"), p.get("zoom")]),
     ).toEqual([["6.9", "50.9", "4"]]);
+  });
+
+  it("puts no far place first when the geocoder says the query is a kind of place", async () => {
+    const far = feature(1, "Amerika-Gedenkbibliothek", "amenity", "library", { wikidata: "Q1" });
+    far.geometry.coordinates = [13.4, 52.5];
+    const near = feature(2, "Stadtbibliothek", "amenity", "library");
+    const answers = (kind: object) =>
+      vi.stubGlobal("fetch", async (url: string) => {
+        const { zoom, osm_tag } = Object.fromEntries(new URL(url, "http://x").searchParams);
+        if (osm_tag) return collection();
+        const features = [zoom === "4" ? far : near];
+        return new Response(JSON.stringify({ type: "FeatureCollection", features, ...kind }));
+      });
+    const ids = async (query: string) => {
+      const { places } = await search(query, { near: [9.18, 48.78], zoom: 14 });
+      return places.map((p) => p.id);
+    };
+    answers({ kind_word: true });
+    expect(await ids("bücherei")).toEqual(["N2"]);
+    // (also when it is answered from the last searches)
+    expect(await ids("bücherei")).toEqual(["N2"]);
+    // any other word, or a geocoder that doesn't say so
+    answers({});
+    expect((await ids("büchere"))[0]).toBe("N1");
   });
 
   it("keeps the text search's results when /brand fails or is late", async () => {
