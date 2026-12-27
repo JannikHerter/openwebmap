@@ -10,8 +10,8 @@ import {
   parseStatbel,
   parseStatec,
   STATBEL_DAILY,
-  STATEC_ACCEPT,
   STATEC_FLOWS,
+  STATEC_HEADERS,
 } from "./official.ts";
 import { PackedStations } from "./packed.ts";
 
@@ -58,9 +58,13 @@ export class FuelStore {
     this.openStatus = new Map(feeds.map((f) => [f.id, feedOf(`fuel-${f.id}`)]));
   }
 
-  private async get(url: string, accept: string, timeoutMs = 30_000): Promise<Response> {
+  private async get(
+    url: string,
+    headers: Record<string, string>,
+    timeoutMs = 30_000,
+  ): Promise<Response> {
     const res = await this.fetchImpl(url, {
-      headers: { "user-agent": this.userAgent, accept },
+      headers: { "user-agent": this.userAgent, ...headers },
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
@@ -68,7 +72,7 @@ export class FuelStore {
   }
 
   async refreshBelgium(): Promise<void> {
-    const json = (await (await this.get(STATBEL_DAILY, "application/json")).json()) as {
+    const json = (await (await this.get(STATBEL_DAILY, { accept: "application/json" })).json()) as {
       facts?: Array<Record<string, unknown>>;
     };
     if (!parseStatbel(json, localDay())) throw new Error("statbel: no pump prices");
@@ -80,7 +84,7 @@ export class FuelStore {
   /** Each table on its own: one failing keeps its last answer, the others update. */
   async refreshLuxembourg(): Promise<void> {
     const answers = await Promise.allSettled(
-      STATEC_FLOWS.map(async (url) => (await this.get(url, STATEC_ACCEPT)).text()),
+      STATEC_FLOWS.map(async (url) => (await this.get(url, STATEC_HEADERS)).text()),
     );
     const failed: string[] = [];
     answers.forEach((a, i) => {
@@ -110,7 +114,9 @@ export class FuelStore {
       try {
         const files: Buffer[] = [];
         for (const url of feed.urls)
-          files.push(Buffer.from(await (await this.get(url, "*/*", 120_000)).arrayBuffer()));
+          files.push(
+            Buffer.from(await (await this.get(url, { accept: "*/*" }, 120_000)).arrayBuffer()),
+          );
         const packed = new PackedStations(feed, feed.read(files));
         // a maintenance page, half a file: not a country with hardly any stations
         if (packed.count < (this.packed.get(feed.id)?.count ?? 2) / 2)

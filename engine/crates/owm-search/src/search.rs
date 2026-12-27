@@ -2713,7 +2713,7 @@ fn reverse_by_tags(e: &dyn Index, p: &ReverseParams, radius: f64) -> Answer<Vec<
             continue;
         }
         let (k, v) = e.kv(&d);
-        if !tags_pass(&p.tags, k, v) {
+        if d.flags & model::F_NO_NEARBY != 0 || !tags_pass(&p.tags, k, v) {
             continue;
         }
         if !p.layers.is_empty() && !p.layers.iter().any(|l| l == model::kind_name(d.kind)) {

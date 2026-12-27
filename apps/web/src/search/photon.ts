@@ -4,6 +4,7 @@ import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
+import { kindLabel } from "../place/osmLabels.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -120,10 +121,21 @@ export function formatAddress(p: PhotonProperties, includeName = false): string 
 /** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
 export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim();
 
+// A numbered facility can be the result of an address search. Keep its address as the title.
+const FACILITIES = new Set([
+  "amenity=drinking_water",
+  "amenity=toilets",
+  "amenity=atm",
+  "leisure=playground",
+]);
+
 export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const p = f.properties;
+  const category = p.osm_key && p.osm_value ? `${p.osm_key}=${p.osm_value}` : undefined;
   const name = tidyName(
-    p.name ?? (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
+    p.name ??
+      (!p.housenumber && category && FACILITIES.has(category) ? kindLabel(category) : undefined) ??
+      (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
   );
   // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
   const overture = p.extra?.["overture:id"];
@@ -150,7 +162,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   if (Object.keys(addr).length) place.addr = addr;
   if (p.street_names?.length) place.streetNames = p.street_names;
   if (p.other_names?.length) place.otherNames = p.other_names;
-  if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
+  if (category) place.category = category;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
   if (p.state) place.state = p.state;
@@ -467,7 +479,9 @@ export async function placesAlong(
 /** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
 const hasName = (p: Place) =>
   !!p.name &&
-  (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`));
+  (!/^-?\d/.test(p.name) ||
+    (!!p.addr?.street &&
+      p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
 const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
 

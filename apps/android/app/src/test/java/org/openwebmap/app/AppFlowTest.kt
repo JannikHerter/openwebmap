@@ -2580,6 +2580,31 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aGpxWithoutPlacesOffersItsTracksBeforeRoutingOneOfThem() {
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("importPlaces")
+        val gpx = """<gpx>
+            <trk><name>South</name><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk>
+            <trk><name>North</name><trkseg><trkpt lat="50.9413" lon="6.9583"/><trkpt lat="50.936596" lon="6.940605"/></trkseg></trk>
+        </gpx>"""
+        compose.runOnIdle { vm.importFiles { listOf(PickedFile("walk.gpx") { gpx.byteInputStream() }) } }
+        waitForText(app.getString(R.string.importTracks))
+        compose.onNodeWithTag("trackChoice0").assertTextContains("South", substring = true)
+        assertNull(vm.ui.value.track)
+        compose.onNodeWithText(app.getString(R.string.walk)).performClick()
+        compose.onNodeWithTag("trackChoice1").performClick()
+        compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
+        assertEquals(Panel.DIRECTIONS, vm.ui.value.panel)
+        assertEquals(TravelMode.WALK, vm.prefs.value.mode)
+        assertEquals(listOf(LngLat(6.9583, 50.9413), LngLat(6.940605, 50.936596)), vm.ui.value.track)
+        assertTrue(app.container.places.places.value.saved.isEmpty())
+        assertNull(vm.fileImport.value)
+    }
+
+    @Test
     fun aFileWithoutPlacesSaysSo() {
         launch()
         val vm = vm()
@@ -2861,7 +2886,7 @@ open class AppFlowTest : AppTest() {
 
     @Test
     @RecordedOnly("needs the recorded route from the cathedral to Rudolfplatz")
-    fun walkingAndCyclingCheckTheRequestedLocationAgainstTheRouteStart() {
+    fun everyModeChecksTheRequestedLocationAgainstTheRouteStart() {
         val trip = "http://localhost:8080/?dir=;6.940605,50.936596&names=|Rudolfplatz&mode=pedestrian"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
         val model = vm()
@@ -2878,7 +2903,13 @@ open class AppFlowTest : AppTest() {
         runBlocking { (app.container.location as FakeLocation).moveTo(LngLat(6.9531, COLOGNE.lat)) }
         compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute)).performClick()
         waitForTag("routeEndsShort")
-        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"))
+        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"), substring = true)
+
+        // a drive too: the rest is on foot, and not in the time
+        tap("mode-CAR")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.CAR }
+        waitForTag("routeEndsShort")
+        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeGapNotInTime), substring = true)
     }
 
     @Test
@@ -4188,6 +4219,73 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { levels() == listOf(2) }
     }
 
+    /** Web: weather/forecastLayer.app.test.ts, with the same pictures (packages/shared). */
+    @Test
+    fun windAndTemperatureShowTheirNumbersColoursAndTime() {
+        val pictures = org.json.JSONObject(java.io.File("../../../packages/shared/src/fixtures/forecast-map.json").readText())
+        val map = """{"run":"2026-11-20T12:00:00.000Z","bounds":[4,48,8,50],
+            "hours":[{"id":"2026112012-006","time":"2026-11-20T18:00:00.000Z"},{"id":"2026112012-009","time":"2026-11-20T21:00:00.000Z"}],
+            "colors":{"temperature":[[-10,"#6478dc"],[10,"#78c878"],[30,"#dc5032"]],"wind":[[0,"#f5fafa"],[11.11,"#5ab4b4"],[33.33,"#5a1e6e"]]}}"""
+        app.container.settings.update { it.copy(camera = Triple(6.1, 49.0, 7.0)) }
+        launch()
+        fun choose(layer: String) {
+            compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+            tap(layer)
+            Espresso.pressBack()
+        }
+        fun numbers() = onMap { m, _ ->
+            m.style!!.getSource("owm-forecast-numbers")?.let { Shadow.extract<ShadowGeoJsonSource>(it).shown?.features().orEmpty() }
+        }.orEmpty()
+        fun texts() = numbers().map { it.getStringProperty("text") }
+
+        // an older server has no such map: that is said
+        choose("layerTemperature")
+        waitForText(app.getString(R.string.stateFailed))
+        fakeHttp().forecastMap = map
+        fakeHttp().forecastPictures = listOf("temperature", "wind", "direction").associateWith { java.util.Base64.getDecoder().decode(pictures.getString(it)) }
+        scrollToInSheet("legend-forecast")
+        compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
+        waitForText(app.getString(R.string.wxModelHere, "10 °C"))
+        compose.waitUntil(5_000) { "9°" in texts() }
+        assertTrue(numbers().none { it.hasProperty("to") })
+        // under the roads, the numbers under the names
+        val order = onMap { m, _ -> m.style!!.layers.map { it.id } }
+        assertTrue(order.indexOf("owm-forecast") in 1 until order.indexOf("roads_minor"))
+        assertTrue(order.indexOf("owm-forecast-numbers") in order.indexOf("roads_minor") until order.indexOf(org.openwebmap.app.map.LABELS_START_LAYER))
+        waitForText(app.getString(R.string.hoursAgo, "6"))
+        saveScreen("forecast-temperature")
+
+        // the wind instead, in the app's units, and where it comes from
+        choose("layerWind")
+        waitForText(app.getString(R.string.wxWindFrom, "29 km/h", app.getString(R.string.dirNW)))
+        compose.waitUntil(5_000) { "32" in texts() }
+        assertEquals(false, vm().prefs.value.layers.temperature)
+        assertTrue(numbers().any { it.getStringProperty("text") == "32" && it.getNumberProperty("to").toInt() == 120 })
+        saveScreen("forecast-wind")
+        app.container.settings.update { it.copy(distanceUnits = org.openwebmap.app.core.text.DistanceUnits.MILES) }
+        waitForText("18 mph")
+        compose.waitUntil(5_000) { "20" in texts() }
+
+        // the next hour, and playing begins again after the last
+        waitForText("7:00")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm().forecast.pick("2026-11-20T21:00:00.000Z") }
+        waitForText("10:00")
+        tap("forecastPlay")
+        waitForText("7:00")
+        tap("forecastPlay")
+
+        // the map to pick an offline area on is plain, and the layer is back after it
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { vm().pickOfflineArea() }
+        waitForTag("offlineAreaPicker")
+        compose.waitUntil(5_000) { numbers().isEmpty() }
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { numbers().isNotEmpty() }
+
+        choose("layerWind")
+        compose.waitUntil(5_000) { numbers().isEmpty() && shown("legend-forecast") == 0 }
+        assertNull(onMap { m, _ -> m.style!!.getSource("owm-forecast") })
+    }
+
     @Test
     fun theStreetPhotosLegendLeavesTheReachableAreaClearAndStaysFolded() {
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
@@ -4252,6 +4350,42 @@ open class AppFlowTest : AppTest() {
         // off: gone
         scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(hiking = false)) }
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("legend-hiking").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun wherePublicTransportGetsOneInTime() {
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tap("reachChip")
+        waitForTag("reachPanel")
+        tap("reach-TRANSIT")
+        waitForText(app.getString(R.string.reachTitle, 30))
+        tap("reach-60")
+        compose.waitUntil(10_000) { vm.ui.value.reach?.transitArea?.steps?.map { it.minutes } == listOf(60, 40, 20) }
+        assertEquals("20,40,60", fakeHttp().reachQueries.last()["contours"])
+        // each step is named on the map: not by colour alone
+        val names = vm.sketch.value.getValue("reach").filterIsInstance<org.openwebmap.app.map.Sketch.Label>().map { it.text }
+        assertEquals(listOf("60 min", "40 min", "20 min"), names)
+        compose.onNodeWithTag("reach-time").assertExists()
+        saveScreen("reach-transit")
+        // an hour nothing leaves in: said, instead of an empty map
+        fakeHttp().nothingLeaves = true
+        scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-17T08:00:00Z").toEpochMilli()) }
+        waitForText(app.getString(R.string.reachNoDepartures))
+        assertEquals(null, vm.sketch.value["reach"])
+        // a server from before there was this
+        fakeHttp().noReach = true
+        scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-18T08:00:00Z").toEpochMilli()) }
+        waitForText(app.getString(R.string.reachNoTransit))
+        // 90 minutes aren't offered on foot: the area is the 60 the title says
+        tap("reach-90")
+        tap("reach-WALK")
+        waitForText(app.getString(R.string.reachHint))
+        waitForText(app.getString(R.string.reachTitle, 60))
+        compose.waitUntil(10_000) { fakeHttp().isochroneMinutes.lastOrNull() == 60 }
     }
 
     @Test

@@ -147,6 +147,16 @@ describe("mergeResults (search bias)", () => {
     ).toBe("N1");
   });
 
+  it("keeps the address title and priority when an unnamed ATM holds the house number", () => {
+    const atm = placeFromPhoton({
+      geometry: { coordinates: [6.958, 50.941] },
+      properties: { osm_key: "amenity", osm_value: "atm", street: "Domkloster", housenumber: "4" },
+    });
+    const shop = { ...place("N1", "Shop", "house"), address: "Domkloster 4" };
+    expect(atm.name).toBe("Domkloster 4");
+    expect(mergeResults([shop, atm], [], "Domkloster 4", 8)[0]).toEqual(atm);
+  });
+
   it("puts the house here first when its street was typed by the name on the sign", () => {
     // app in German, map on Tallinn: Viru is shown as Lehmstraße, another town has a Viru too
     const house = (id: number, street: string, city: string, at: LngLat, names?: string[]) =>
@@ -689,7 +699,7 @@ describe("nearbyPlaces", () => {
     expect(found.map((p) => p.name)).toEqual(["Near", "Far"]);
   });
 
-  it("keeps a French place called by its address, not one named with a number", async () => {
+  it("keeps addresses starting with a digit in either street order", async () => {
     const feature = (id: number, properties: object) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [3.06, 50.63] },
@@ -706,13 +716,18 @@ describe("nearbyPlaces", () => {
       feature(1, address),
       feature(2, { ...address, name: "7" }),
       feature(3, { ...address, housenumber: "12;14" }),
+      feature(4, { street: "1 Sierpnia", housenumber: "36a", countrycode: "PL" }),
     ];
     vi.stubGlobal(
       "fetch",
       async () => new Response(JSON.stringify({ type: "FeatureCollection", features })),
     );
     const found = await nearbyPlaces([3.06, 50.63], ["shop:bakery"], { radiusKm: 1 });
-    expect(found.map((p) => p.name)).toEqual(["12 Rue Haute", "12 / 14 Rue Haute"]);
+    expect(found.map((p) => p.name)).toEqual([
+      "12 Rue Haute",
+      "12 / 14 Rue Haute",
+      "1 Sierpnia 36a",
+    ]);
   });
 
   it("gives a place the index has twice once (a list's rows are keyed by it)", async () => {

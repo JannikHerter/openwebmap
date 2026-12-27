@@ -705,7 +705,11 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
 private fun streetLegIcon(leg: TransitLeg): Int = when {
     leg.kind == LegKind.WALK -> R.drawable.ic_walk
     leg.kind == LegKind.CAR -> R.drawable.ic_car
-    leg.kind == LegKind.RENTAL && rentalKind(leg.rentalFormFactor) == RentalKind.CAR -> R.drawable.ic_car
+    leg.kind == LegKind.RENTAL -> when (rentalKind(leg.rentalFormFactor)) {
+        RentalKind.CAR -> R.drawable.ic_car
+        RentalKind.SCOOTER -> R.drawable.ic_scooter
+        RentalKind.BIKE -> R.drawable.ic_bike
+    }
     else -> R.drawable.ic_bike
 }
 
@@ -891,7 +895,7 @@ private fun RideLeg(leg: TransitLeg, found: TransitLeg, index: Int) {
             }
             Text(
                 stringResource(label),
-                Modifier.padding(start = 64.dp, top = 4.dp).testTag("seatForecast-$index"),
+                Modifier.padding(start = StopNameInset, top = 4.dp).testTag("seatForecast-$index"),
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -900,7 +904,7 @@ private fun RideLeg(leg: TransitLeg, found: TransitLeg, index: Int) {
             Text(
                 if (leg.intermediateStops.size == 1) stringResource(R.string.stopsBetweenOne)
                 else stringResource(R.string.stopsBetween, leg.intermediateStops.size.toString()),
-                Modifier.padding(start = 64.dp).clickable(role = Role.Button) { open = !open }.padding(vertical = 6.dp),
+                Modifier.padding(start = StopNameInset).clickable(role = Role.Button) { open = !open }.padding(vertical = 6.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -911,10 +915,13 @@ private fun RideLeg(leg: TransitLeg, found: TransitLeg, index: Int) {
     }
 }
 
+// A 12-hour clock can fill the full 64 dp. Keep a gap before the stop and align its notes.
+private val StopNameInset = 72.dp
+
 /** What is only about this ride or stop: general notices are said once, below the trip. */
 @Composable
 private fun OwnNotices(notices: List<TransitNotice>, stop: TransitStop) {
-    notices.filter { !it.general }.forEach { Notice(it, zoneAt(stop.lngLat), Modifier.padding(start = 64.dp)) }
+    notices.filter { !it.general }.forEach { Notice(it, zoneAt(stop.lngLat), Modifier.padding(start = StopNameInset)) }
 }
 
 /** A time, the stop, its platform. Marked where they are different from what the search found. */
@@ -928,7 +935,7 @@ private fun StopLine(
     val otherTime = time != null && foundAt != null && isOtherTime(time, foundAt)
     fun mark(changed: Boolean) = if (changed) Modifier.background(colors.tertiaryContainer, LabelShape).padding(horizontal = 3.dp) else Modifier
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
-        Column(Modifier.width(64.dp)) {
+        Column(Modifier.width(StopNameInset).padding(end = 8.dp)) {
             Text(
                 time?.let { clockTime(context, it, zoneAt(stop.lngLat)) } ?: "", mark(otherTime),
                 color = if (otherTime) colors.onTertiaryContainer else Color.Unspecified,

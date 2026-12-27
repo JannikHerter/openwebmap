@@ -5,12 +5,14 @@ import {
   type AppOptions,
   act,
   button,
+  change,
   click,
   openApp,
   screen,
   waitFor,
   within,
 } from "../test/app.tsx";
+import { bodyOf, driveRoutes, recorded } from "../test/drive.ts";
 
 const fixture = (name: string) =>
   new File([readFileSync(`${import.meta.dirname}/fixtures/${name}`)], name);
@@ -132,4 +134,41 @@ test("an imported place becomes the one of the index when its card opens", async
   // the same card: closed, it leads back to the list
   await click(screen.getAllByRole("button", { name: "Back" })[0]);
   await screen.findByRole("button", { name: "Rename" });
+});
+
+test("a GPX without places offers its tracks and routes only the one chosen", async () => {
+  const gpx = `<gpx>
+    <trk><name>South</name><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk>
+    <trk><name>North</name><trkseg><trkpt lat="50.9413" lon="6.9583"/><trkpt lat="50.936596" lon="6.940605"/></trkseg></trk>
+  </gpx>`;
+  const trace = "/api/route/trace_route";
+  const { asked, requests, $ } = await pick([new File([gpx], "walk.gpx")], {
+    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+  });
+  const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
+  expect(dialog.textContent).toContain("no places to save");
+  expect(button(/South/)).toBeTruthy();
+  expect(asked(trace)).toEqual([]);
+  await change(within(dialog).getByRole("combobox", { name: "Travel mode" }), "Walk");
+  await click(button(/North/));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect(await bodyOf(requests.find((r) => r.url.endsWith(trace)) as Request)).toMatchObject({
+    costing: "pedestrian",
+    shape: [
+      { lat: 50.9413, lon: 6.9583 },
+      { lat: 50.936596, lon: 6.940605 },
+    ],
+  });
+  expect(saved()).toEqual([]);
+});
+
+test("cancelling the GPX offer keeps Settings open without requesting a route", async () => {
+  const gpx =
+    '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk></gpx>';
+  const { asked } = await pick([new File([gpx], "walk.gpx")]);
+  const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
+  await click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByLabelText("Import places")).toBeTruthy();
+  expect(asked("/api/route/*")).toEqual([]);
 });
