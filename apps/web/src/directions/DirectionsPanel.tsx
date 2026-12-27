@@ -22,7 +22,7 @@ import {
   sameDay,
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { direction, locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -358,19 +358,23 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
         </label>
       ) : null}
       {mode === "pedestrian" && !options.wheelchair && options.walkType === "hike" ? (
-        <label className="select-row">
-          {t("hikeDifficulty")}
-          <select
-            value={options.hikeDifficulty}
-            onChange={(e) => set({ hikeDifficulty: Number(e.target.value) })}
-          >
-            {SAC_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {sacLabel(level)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="select-row">
+          <label htmlFor="hike-difficulty">{t("hikeDifficulty")}</label>
+          <span className="wrapped-select">
+            <span aria-hidden="true">{sacLabel(options.hikeDifficulty)}</span>
+            <select
+              id="hike-difficulty"
+              value={options.hikeDifficulty}
+              onChange={(e) => set({ hikeDifficulty: Number(e.target.value) })}
+            >
+              {SAC_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {sacLabel(level)}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
       ) : null}
       {/* a wheelchair route (from public transport's options or a link) is never a hike */}
       {mode === "pedestrian" && (options.wheelchair || options.walkType !== "hike") ? (
@@ -1157,7 +1161,8 @@ export function DirectionsPanel() {
           const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!step) return;
           const index = MODES.findIndex((m) => m.mode === mode);
-          const next = MODES[(index + step + MODES.length) % MODES.length];
+          const next =
+            MODES[(index + (direction === "rtl" ? -step : step) + MODES.length) % MODES.length];
           if (!next) return;
           e.preventDefault();
           dispatch({ type: "setMode", mode: next.mode });
