@@ -551,9 +551,9 @@ export function mergeResults(
   kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  const lead = global
-    .slice(0, 1)
-    .filter((p) => MAJOR_KINDS.has(p.kind ?? "") && (!kind || normalize(p.name) === q));
+  // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain")
+  const mayLead = (p: Place) => !kind || (MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q);
+  const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
@@ -640,9 +640,9 @@ export function mergeResults(
   const strong = nativeLandmark ?? top;
   const landmark =
     // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || !(kind || localWord(strong)))
+    strong && ((!!view && near(strong)) || (mayLead(strong) && !localWord(strong)))
       ? strong
-      : exactFar && !nearWord && !kind
+      : exactFar && !nearWord && mayLead(exactFar)
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
@@ -701,9 +701,8 @@ export function mergeResults(
   const order = codeFirst
     ? [...airport, ...lead, ...exact, ...local, ...settlements]
     : [...lead, ...exact, ...airport, ...local, ...settlements];
-  // of a kind of place, whatever is far away comes after all that is around, but for a town called so
-  const tooFar = (p: Place) =>
-    kind && !around(p) && !(MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q);
+  // of a kind of place, whatever else is far away comes after all that is around
+  const tooFar = (p: Place) => !mayLead(p) && !around(p);
   const shownAs = order.map(asStation);
   for (const p of [...shownAs.filter((p) => !tooFar(p)), ...shownAs.filter(tooFar)]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;

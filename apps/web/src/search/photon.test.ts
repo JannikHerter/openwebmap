@@ -474,6 +474,9 @@ describe("mergeResults (search bias)", () => {
     // (also when the search for it anywhere fails)
     const cesme = { ...town("town", "Çeşme"), tags: { wikidata: "Q1" } };
     expect(ids("çeşme", [cesme, fountain], [])).toEqual(["town", "fountain"]);
+    const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
+    const both = [spring, cesme];
+    expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 

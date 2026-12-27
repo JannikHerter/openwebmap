@@ -405,7 +405,9 @@ fun mergeResults(
     // The local, global and native answers overlap. A translated name can differ even for the same id.
     val names = HashMap<String, String>()
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
-    val lead = global.take(1).filter { it.kind in MAJOR_KINDS && (!kind || name(it) == q) }
+    // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain")
+    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && name(p) == q)
+    val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
     val exact = global
@@ -478,8 +480,8 @@ fun mergeResults(
     val strong = nativeLandmark ?: top
     val landmark = when {
         // in the view anyway, or nothing near the view has that word: what the user means
-        strong != null && ((view != null && near(strong)) || !(kind || localWord(strong))) -> strong
-        exactFar != null && !nearWord && !kind -> exactFar
+        strong != null && ((view != null && near(strong)) || (mayLead(strong) && !localWord(strong))) -> strong
+        exactFar != null && !nearWord && mayLead(exactFar) -> exactFar
         else -> null
     }
     val fallback = if (landmark != null) null else nativeLandmark ?: exactFar
@@ -525,8 +527,8 @@ fun mergeResults(
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
-    // of a kind of place, whatever is far away comes after all that is around, but for a town called so
-    fun tooFar(p: Place) = kind && !around(p) && !(p.kind in MAJOR_KINDS && name(p) == q)
+    // of a kind of place, whatever else is far away comes after all that is around
+    fun tooFar(p: Place) = !mayLead(p) && !around(p)
     val (far, close) = order.map(::asStation).partition(::tooFar)
     for (p in close + far) {
         val looks = "${name(p)}|${p.address ?: ""}"

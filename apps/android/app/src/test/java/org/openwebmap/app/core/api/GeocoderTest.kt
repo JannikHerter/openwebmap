@@ -285,6 +285,8 @@ class GeocoderTest {
         // (also when the search for it anywhere fails)
         val known = cesme.copy(tags = mapOf("wikidata" to "Q1"))
         assertEquals(listOf("town", "fountain"), ids("çeşme", listOf(known, fountain), emptyList()))
+        val both = listOf(at("spring", "Çeşme", 9.79, 48.1, "amenity=fountain"), known)
+        assertEquals(listOf("town", "spring"), ids("çeşme", both, emptyList(), native = both))
         val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
         val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
         assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))
