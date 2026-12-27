@@ -44,6 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.leavingFrom
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SharedTrips
 import org.openwebmap.app.core.api.SharingLoad
@@ -62,6 +63,7 @@ import org.openwebmap.app.core.api.AlongQuery
 import org.openwebmap.app.core.api.alongQuery
 import org.openwebmap.app.core.api.findDetours
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.reachChoice
 import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
@@ -87,6 +89,7 @@ import org.openwebmap.app.core.api.StreetPicture
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
+import org.openwebmap.app.core.api.TransitArea
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
@@ -95,6 +98,7 @@ import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.refreshMs
 import org.openwebmap.app.core.api.runsToAsk
+import org.openwebmap.app.core.api.toReach
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
@@ -229,7 +233,7 @@ import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
-import org.openwebmap.app.core.importer.parseTrack
+import org.openwebmap.app.core.importer.GpxTrack
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
@@ -385,6 +389,14 @@ data class ReachUi(
     val minutes: Int = REACH_DEFAULT_MINUTES,
     val load: Load = Load.LOADING,
     val area: List<Rings> = emptyList(),
+    /** By public transport (`mode` is then the one for the other tabs): the time chosen to leave at, null: now. */
+    val transit: Boolean = false,
+    val time: Long? = null,
+    /** From when one leaves, for an hour, and where that gets one. */
+    val leaving: Long = 0,
+    val transitArea: TransitArea? = null,
+    /** What else than an error it was: a busy server, or one that doesn't know this yet. */
+    @param:StringRes val refusal: Int? = null,
 )
 
 /** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
@@ -671,6 +683,11 @@ data class UiState(
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
+
+    /** The trip's points for `missedStops`: "Your location" and each round-trip point keep their slot. */
+    fun stopsToReach(roundTripPoint: String): List<LngLat?> =
+        listOf(from?.lngLat ?: routesFrom) + via.map { it.toReach(roundTripPoint) } + to?.lngLat
+
     val transit get() = transitSearch?.results
 
     /**
@@ -841,6 +858,12 @@ internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
 private const val REACH_FILL = "#16a34a"
 private const val REACH_LINE = "#15803d"
+
+/** One area lies in the other (the closer, the darker), each with its minutes on the edge: not by colour alone. */
+private fun reachSketch(step: TransitArea.Step, minutes: Int, label: String): List<Sketch> =
+    step.polygons.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE, width = if (step.minutes < minutes) 1f else 2f) } +
+        Sketch.Label(step.label, label, "reach", REACH_LINE)
+
 private const val MEASURE_COLOR = "#111827"
 
 sealed interface CameraCommand {
@@ -1159,6 +1182,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The weather warnings layer (WarningsLayer.kt). */
     val warnings = WarningsFeed(c.placeInfo, viewModelScope, c.compute, ::now)
+
+    /** The wind or temperature layer (ForecastLayer.kt). */
+    val forecast = ForecastFeed(c.placeInfo, viewModelScope, c.compute, ::now)
 
     /**
      * The app is on the screen again: stations of more than a quarter hour ago are asked for
@@ -3671,14 +3697,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
-    /** The trip follows a GPX track (web: FollowTrack). */
-    suspend fun followTrack(text: String, startName: String, endName: String): TrackResult {
-        // (a file of up to a few MB: not on the main thread)
-        val track = withContext(Dispatchers.Default) { parseTrack(text) }
-        if (track.size < 2) return TrackResult.INVALID
-        if (lineLength(track) > MAX_TRACK_M) return TrackResult.TOO_LONG
-        setTrack(track, startName, endName)
-        return TrackResult.OK
+    /** From Settings the user chooses the travel mode too, starting a fresh trip. */
+    fun followTrack(track: GpxTrack, startName: String, endName: String, mode: TravelMode? = null) {
+        if (mode != null) {
+            c.settings.update { it.copy(mode = mode, transit = false) }
+            openDirections()
+        }
+        setTrack(track.points, startName, endName)
     }
 
     private fun setTrack(track: List<LngLat>, startName: String, endName: String) {
@@ -3800,10 +3825,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var reachJob: Job? = null
 
-    /** The area reachable from a place; by foot for someone who plans by public transport (isochrones are streets only). */
+    /** The area reachable from a place, the way one travels. */
     fun showReach(place: Place) {
         val p = prefs.value
-        _ui.update { it.copy(reach = ReachUi(place, if (p.transit) TravelMode.WALK else p.mode, it.reach?.minutes ?: REACH_DEFAULT_MINUTES)) }
+        _ui.update { it.copy(reach = ReachUi(place, p.mode, it.reach?.minutes ?: if (p.transit) 60 else REACH_DEFAULT_MINUTES, transit = p.transit)) }
         push(Panel.REACH)
         loadReach()
     }
@@ -3816,18 +3841,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** As the web app's mode tabs: the app's travel mode, directions included. */
     fun setReachMode(mode: TravelMode) {
         c.settings.update { it.copy(mode = mode, transit = false) }
-        _ui.update { it.copy(reach = it.reach?.copy(mode = mode)) }
+        _ui.update { it.copy(reach = it.reach?.copy(mode = mode, transit = false)) }
+        loadReach()
+    }
+
+    fun setReachTransit() {
+        c.settings.update { it.copy(transit = true) }
+        _ui.update { it.copy(reach = it.reach?.copy(transit = true)) }
+        loadReach()
+    }
+
+    fun setReachTime(time: Long) {
+        _ui.update { it.copy(reach = it.reach?.copy(time = time)) }
         loadReach()
     }
 
     private fun loadReach() {
         val reach = _ui.value.reach ?: return
         reachJob?.cancel()
-        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING)) }
+        val leaving = leavingFrom(reach.time, System.currentTimeMillis())
+        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING, leaving = leaving, refusal = null)) }
+        if (reach.transit) {
+            loadTransitReach(reach, leaving)
+            return
+        }
         val options = routing
         reachJob = viewModelScope.launch {
             val area = try {
-                c.router.isochrone(reach.place.lngLat, reach.minutes, reach.mode, options)
+                c.router.isochrone(reach.place.lngLat, reachChoice(false, reach.minutes).second, reach.mode, options)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -3838,6 +3879,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
             setSketch("reach", area.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE) })
             _camera.trySend(CameraCommand.Fit(bboxOf(area.flatMap { it.first() } + reach.place.lngLat)))
+        }
+    }
+
+    private fun loadTransitReach(reach: ReachUi, leaving: Long) {
+        val server = c.settings.serverUrl
+        val minutes = reachChoice(true, reach.minutes).second
+        val regionalOnly = prefs.value.regionalOnly
+        reachJob = viewModelScope.launch {
+            val area = try {
+                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val refusal = (e as? TransitException)?.let { if (it.busy) R.string.transitBusy else if (it.noRoute) R.string.reachNoTransit else null }
+                setSketch("reach", emptyList())
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, transitArea = null, refusal = refusal)) }
+                return@launch
+            }
+            _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, transitArea = area)) }
+            setSketch("reach", area.steps.flatMap { step -> reachSketch(step, minutes, c.strings.minutesShort(step.minutes)) })
+            val edges = area.steps.flatMap { step -> step.polygons.flatMap { it.first() } }
+            if (edges.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(edges + reach.place.lngLat)))
         }
     }
 
@@ -5463,9 +5526,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 /** A vaguer position says nothing about a walk of minutes. */
 private const val WALK_MAX_ACCURACY_M = 200.0
-
-/** Following a GPX file (web: FollowTrack's errors). */
-enum class TrackResult { OK, INVALID, TOO_LONG }
 
 /** What planning by junction numbers came to (web: JunctionRoute's messages). */
 sealed interface JunctionsOutcome {

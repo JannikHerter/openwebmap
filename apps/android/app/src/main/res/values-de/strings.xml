@@ -625,6 +625,7 @@
     <string name="routeEndsShort">Die Route endet %1$s vor dem Ziel.</string>
     <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
     <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>
+    <string name="routeGapNotInTime">Dieses Stück ist in der Zeit nicht enthalten.</string>
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
@@ -748,6 +749,23 @@
     <string name="wxGapNote">Eine leere Karte heißt hier nicht, dass es keine Warnung gibt.</string>
     <string name="wxMapToday">Heute</string>
     <string name="wxMapTomorrow">Morgen</string>
+    <string name="layerTemperature">Temperatur</string>
+    <string name="layerWind">Wind</string>
+    <string name="wxModelTime">Zeit der Vorhersage</string>
+    <string name="wxModelPlay">Vorhersage abspielen</string>
+    <string name="wxModelPause">Vorhersage anhalten</string>
+    <string name="wxModelHere">In der Kartenmitte: %1$s</string>
+    <string name="wxWindFrom">%1$s aus %2$s</string>
+    <string name="wxModelNote">Berechnet %1$s vom Modell ICON-EU, ein Wert für etwa 7 km. Auf Bergen und in Tälern ist die Vorhersage des Orts selbst genauer.</string>
+    <string name="wxModelSource">Datenbasis:</string>
+    <string name="dirN">Norden</string>
+    <string name="dirNE">Nordosten</string>
+    <string name="dirE">Osten</string>
+    <string name="dirSE">Südosten</string>
+    <string name="dirS">Süden</string>
+    <string name="dirSW">Südwesten</string>
+    <string name="dirW">Westen</string>
+    <string name="dirNW">Nordwesten</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>
@@ -759,7 +777,9 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>
     <string name="airLegend">Luftqualitätsindex, von sehr gut bis sehr schlecht</string>
-    <string name="airLayerNote">Stündliche Messwerte der Stationen in Deutschland und Belgien. Dazwischen wird nichts geschätzt.</string>
+    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. EEA-Daten sind vorläufig.</string>
+    <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
+    <string name="airProvisional">Vorläufig</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
     <string name="airOld">Blasse Punkte: Messwert älter als 2 Stunden</string>
@@ -921,6 +941,7 @@
         <item quantity="one">%d Ort importieren</item>
         <item quantity="other">%d Orte importieren</item>
     </plurals>
+    <string name="importTracks">Diese Datei enthält Tracks, aber keine Orte zum Speichern.</string>
     <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
     <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
     <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
@@ -1146,6 +1167,7 @@
     <string name="meetingNone">Keine Cafés oder Restaurants in der Mitte gefunden.</string>
     <string name="meetingFailed">Der Treffpunkt konnte nicht berechnet werden.</string>
     <string name="trackFollow">GPX-Track</string>
+    <string name="trackPick">Track zum Folgen auswählen</string>
     <string name="trackChoose">GPX-Datei folgen</string>
     <string name="trackActive">Sie folgen Ihrem GPX-Track.</string>
     <string name="trackNotShared">Geteilte Links enthalten nur Start und Ziel.</string>
@@ -1178,6 +1200,12 @@
     <string name="reachError">Die Fläche konnte nicht berechnet werden.</string>
     <string name="reachHint">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen.</string>
     <string name="reachHintCar">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen. Autofahrzeiten berücksichtigen den aktuellen Verkehr.</string>
+    <string name="reachHintTransit">Abfahrt %1$s, nach Fahrplan: So weit kommen Sie von Tür zu Tür, wenn Sie zur besten Minute losgehen. Eine Schätzung mit bis zu 20 min Fußweg an jedem Ende: Ein Fluss oder eine Autobahn dazwischen kann den Weg verlängern.</string>
+    <string name="reachNoStops">Keine Haltestelle in 20 min Fußweg, von der wir einen Fahrplan haben.</string>
+    <string name="reachNoDepartures">Nach unseren Fahrplänen fährt hier in dieser Stunde nichts ab. Versuchen Sie eine andere Zeit.</string>
+    <string name="reachNoTimetable">Unsere Fahrpläne gehen nur vom %1$s bis zum %2$s.</string>
+    <string name="reachNoTransit">Dieser Server kann das Gebiet für Bus und Bahn noch nicht zeigen.</string>
+    <string name="reachSteps">Treppen und Aufzüge sind für dieses Gebiet nicht geprüft.</string>
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">bei %1$s</string>
     <string name="landmarkSpoken">Bei %1$s.</string>

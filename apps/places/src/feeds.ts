@@ -308,6 +308,17 @@ const INFO = {
     // (it answered 503 for a while in December 2026)
     maxAgeS: 2 * DAY,
   },
+  eea: {
+    name: "Air Quality Download Service (E2a, provisional)",
+    country: "EU",
+    publisher: "European Environment Agency",
+    license: "CC BY 4.0",
+    attribution: "Measurements © EEA, stations © European Commission. Index by OpenWebMap.",
+    homepage: "https://eeadmz1-downloads-webapp.azurewebsites.net/",
+    provides: ["air-quality"],
+    pollIntervalS: HOUR,
+    maxAgeS: 4 * HOUR,
+  },
   uba: {
     name: "Luftdaten",
     country: "DE",
@@ -407,6 +418,14 @@ const INFO = {
   "forecast-dwd": {
     ...DWD,
     name: "DWD MOSMIX forecasts",
+    country: "EU",
+    homepage: "https://www.dwd.de/opendata",
+    provides: ["forecast"],
+    pollIntervalS: IDLE,
+  },
+  "weather-map": {
+    ...DWD,
+    name: "DWD ICON-EU model",
     country: "EU",
     homepage: "https://www.dwd.de/opendata",
     provides: ["forecast"],
