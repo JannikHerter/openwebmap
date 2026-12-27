@@ -8,6 +8,7 @@ import { Airports } from "./airports.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
 import { loadStationExits } from "./exits.ts";
+import { withinServiceHours } from "./gbfs/bikes.ts";
 import { loadFeedList } from "./gbfs/poller.ts";
 import { pollInWorker } from "./gbfs/polling.ts";
 import { GbfsStore } from "./gbfs/store.ts";
@@ -116,6 +117,7 @@ const deps: AppDeps = {
   ...(store
     ? {
         rental: new RentalPlanner(store, motis, valhalla),
+        rentalOpen: withinServiceHours(sharingFeeds),
         sharingStatus: () => store?.status() ?? [],
         sharingHosts: new Map(sharingFeeds.map((f) => [f.id, feedDomain(f.url)])),
         sharingCredits: sharingCredits(sharingFeeds),

@@ -32,7 +32,7 @@ const TEXTS = {
     ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
     sharing: "Shared bikes, scooters and cars",
     sharingIntro:
-      "Where the vehicles are comes from these publishers. We show it as they publish it.",
+      "Where the vehicles are comes from these publishers. We select vehicles and return points for trips and match parking zones to public bike stands in Dublin.",
     publisher: "Publisher",
     licence: "Licence",
     updated: "File of",
@@ -51,7 +51,7 @@ const TEXTS = {
     ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
     sharing: "Geteilte Räder, Roller und Autos",
     sharingIntro:
-      "Wo die Fahrzeuge stehen, wissen wir von diesen Stellen. Wir zeigen es so, wie sie es veröffentlichen.",
+      "Wo die Fahrzeuge stehen, wissen wir von diesen Stellen. Wir wählen Fahrzeuge und Rückgabeorte für Fahrten aus und gleichen in Dublin die Parkzonen mit öffentlichen Radständern ab.",
     publisher: "Herausgeber",
     licence: "Lizenz",
     updated: "Datei vom",
@@ -70,7 +70,7 @@ const TEXTS = {
     ours: "Onze eigen rechten op deze samengevoegde dienstregeling vallen onder CC BY-SA 4.0, de gegevens van de uitgevers daarin blijven onder de licentie die bij elk van hen staat.",
     sharing: "Deelfietsen, -scooters en -auto's",
     sharingIntro:
-      "Waar de voertuigen staan, weten we van deze uitgevers. We tonen het zoals zij het publiceren.",
+      "Waar de voertuigen staan, weten we van deze uitgevers. We selecteren voertuigen en inleverpunten voor ritten en koppelen in Dublin parkeerzones aan openbare fietsenrekken.",
     publisher: "Uitgever",
     licence: "Licentie",
     updated: "Bestand van",
@@ -89,7 +89,7 @@ const TEXTS = {
     ours: "Nos propres droits sur cet horaire réuni sont placés sous CC BY-SA 4.0, les données des producteurs qu'il contient restent sous la licence indiquée pour chacun.",
     sharing: "Vélos, trottinettes et voitures en libre-service",
     sharingIntro:
-      "La position des véhicules vient de ces producteurs. Nous la montrons telle qu’ils la publient.",
+      "La position des véhicules vient de ces producteurs. Nous sélectionnons les véhicules et les points de retour pour les trajets. À Dublin, nous croisons les zones de stationnement avec les arceaux à vélos publics.",
     publisher: "Producteur",
     licence: "Licence",
     updated: "Fichier du",
@@ -108,7 +108,7 @@ const TEXTS = {
     ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
     sharing: "Paylaşımlı bisikletler, scooterlar ve arabalar",
     sharingIntro:
-      "Araçların yerleri bu yayıncılardan gelir. Onları yayımlandıkları gibi gösteririz.",
+      "Araçların yerleri bu yayıncılardan gelir. Yolculuklar için araçları ve iade noktalarını seçiyor, Dublin’de park bölgelerini halka açık bisiklet park yerleriyle eşleştiriyoruz.",
     publisher: "Yayıncı",
     licence: "Lisans",
     updated: "Dosya tarihi",
@@ -126,7 +126,8 @@ const TEXTS = {
     odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
     ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
     sharing: "الدراجات والسكوترات والسيارات المشتركة",
-    sharingIntro: "تأتي مواقع المركبات من هذه الجهات الناشرة، ونعرضها كما تنشرها.",
+    sharingIntro:
+      "تأتي مواقع المركبات من هذه الجهات الناشرة، ونختار المركبات ونقاط الإرجاع للرحلات. وفي دبلن نطابق مناطق الوقوف مع حوامل الدراجات العامة.",
     publisher: "الجهة الناشرة",
     licence: "الترخيص",
     updated: "تاريخ الملف",
