@@ -346,6 +346,8 @@ describe("station departures", () => {
     // it ends elsewhere, as far from here
     const west = { ...german, headsign: "Dresden", tripTo: { ...german.tripTo, lon: 15.86 } };
     expect(await board(...others, oebb, west)).toEqual([...others, oebb]);
+    expect(await board(late, west)).toEqual([late]);
+    expect(await board(west, late)).toEqual([late]);
     // two others that disagree
     const czech = {
       ...german,
@@ -358,6 +360,20 @@ describe("station departures", () => {
       { ...czech, headsign: "Dresden via Pardubice" },
     ];
     expect(await board(...others, oebb, viaBrno, viaPardubice)).toEqual([...others, oebb]);
+    // one word in common isn't one place, but the longer name of one is
+    for (const [one, other, says] of [
+      ["Frankfurt (Main) Hbf", "Frankfurt (Oder)", oebb.headsign],
+      ["Berlin Hbf", "Berlin Gesundbrunnen", "Berlin Gesundbrunnen"],
+      ["Berlin Hbf", "S+U Berlin Hauptbahnhof", "Berlin Hbf"],
+    ] as const) {
+      const two = [
+        { ...german, headsign: one },
+        { ...czech, headsign: other },
+      ];
+      const expected = [...others, { ...oebb, headsign: says }];
+      expect(await board(...others, oebb, ...two)).toEqual(expected);
+      expect(await board(...others, oebb, ...two.reverse())).toEqual(expected);
+    }
     // it says the same all the way, also at a station in Germany (S6 5412 at Mittenwald, NJ 40490 at Passau)
     const stop = (row: typeof oebb, stopId: string) => ({
       ...row,
@@ -398,8 +414,9 @@ describe("station departures", () => {
       [c, b, a],
     ];
     const signs = async (change: (row: typeof oebb) => object) => {
-      const boards = all.map((rows) => board(...rows.map(change)));
-      return new Set((await Promise.all(boards)).flat().map((r) => (r as typeof oebb).headsign));
+      const boards = await Promise.all(all.map((rows) => board(...rows.map(change))));
+      // (one row each)
+      return new Set(boards.map((b) => b.map((r) => (r as typeof oebb).headsign).join(" + ")));
     };
     // (nobody knows the country, and two name a place: the one with the report keeps its own)
     expect(await signs((row) => row)).toEqual(new Set([c.headsign]));

@@ -276,8 +276,8 @@ const stopCountry = (id?: string) => id?.match(/^[^_]+_([a-z]{2}):/)?.[1];
  * train starts, not this station's: else S6 5412 would go to Garmisch, and at Mittenwald to München.
  * Undefined if that doesn't tell: the files disagree. (Without that country only one of them may name a place.)
  */
-function destination(goal: Listing, group: Listing[]): string | undefined {
-  const end = point(goal.row.tripTo);
+function destination(last: Listing, group: Listing[]): string | undefined {
+  const end = point(last.row.tripTo);
   const onward = group.filter(({ row }) => {
     const to = point(row.tripTo);
     return (
@@ -289,8 +289,11 @@ function destination(goal: Listing, group: Listing[]): string | undefined {
   const countries = new Set(first.flatMap((l) => stopCountry(l.row.tripFrom?.stopId) ?? []));
   const [home] = countries.size === 1 ? countries : [];
   const foreign = home ? onward.filter((l) => country(l) !== home) : [];
-  const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign);
-  return names.every((name) => sameWord(name, names[0])) ? names[0] : undefined;
+  const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign ?? "");
+  // ("Berlin" is "Berlin Gesundbrunnen", but "Frankfurt (Main)" isn't "Frankfurt (Oder)"; the one that says most, in whatever order)
+  const agree = names.every((a) => names.every((b) => within(a, b) || within(b, a)));
+  const [most] = names.sort((a, b) => words(b).length - words(a).length || (a < b ? -1 : 1));
+  return agree ? most : undefined;
 }
 
 function replace(
@@ -412,7 +415,9 @@ function oncePerTrain(all: StopTime[], arrivals: boolean): StopTime[] {
     }
     const differ = group.some((a) => group.some((b) => later(a, b) > SAME_TRAIN_MS));
     const kept = live[0] ?? (differ ? mainFile(group, size) : goal);
-    replace(instead, group, kept, goal, destination(goal, group));
+    // (the last stop that the row will have)
+    const end = beyond(kept, goal) > SAME_END_M ? goal : kept;
+    replace(instead, group, kept, goal, destination(end, group));
   }
   return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
 }
@@ -501,6 +506,9 @@ function words(name = ""): string[] {
 }
 
 const sameWord = (a?: string, b?: string) => words(a).some((w) => words(b).includes(w));
+
+/** Whether b has all of a's words. */
+const within = (a: string, b: string) => words(a).every((w) => words(b).includes(w));
 
 /** Whether people stay seated in it to somewhere further than its last stop: the headsign names another place. */
 function goesOn({ headsign, tripTo }: StopTime): boolean {
