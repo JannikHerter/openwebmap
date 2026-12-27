@@ -1,6 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type LatLon, nearDistanceM } from "./geo.ts";
-import { ExpansionTree, parseExpansion } from "./tree.ts";
+import { type CompactExpansion, ExpansionTree, parseExpansion, withNewWays } from "./tree.ts";
 
 /**
  * Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. "wheelchair"
@@ -192,34 +192,64 @@ export class Valhalla {
     signal?: AbortSignal,
     placements?: boolean[],
   ): Promise<ExpansionTree | undefined> {
-    const minutes = expansionMinutes(maxSeconds);
     for (const surface of placements ?? (await this.placements(origin, signal))) {
-      try {
-        const bytes = await this.postBytes(
-          "/expansion",
-          {
-            locations: [place(origin, surface)],
-            costing: valhallaCosting(costing),
-            costing_options: this.costingOptions(costing),
-            contours: [{ time: minutes }],
-            action: "isochrone",
-            reverse,
-            // walking: both directions of two-way edges, each with its own time (closer to
-            // MOTIS' own walking times, measured). Riding: one direction per edge (a 15 min
-            // bike tree in Berlin has ~60k edges; one-ways stay one-way).
-            skip_opposites: !isWalk(costing),
-            expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
-            format: "pbf",
-          },
-          signal,
-        );
-        return new ExpansionTree(parseExpansion(bytes), origin, reverse, this.opts.walkSpeed);
-      } catch (e) {
-        // 171 "No suitable edges near location", 442 "No path could be found"
-        if (!(e instanceof ValhallaError && e.status === 400)) throw e;
-      }
+      const at = place(origin, surface);
+      const x = await this.expand(at, costing, maxSeconds, reverse, signal);
+      if (!x) continue;
+      const tree = new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
+      if (!isWalk(costing) || !tree.fewerNodesThan(JOINED_NODES)) return tree;
+      // The end of a small network, or a piece of one that is joined to nothing. In the second
+      // case Valhalla names the nearest larger one too.
+      const joined = { ...at, minimum_reachability: JOINED_NODES, search_cutoff: JOINED_WITHIN_M };
+      const y = await this.expand(
+        { ...joined, search_filter: { ...at.search_filter, exclude_ferry: true } },
+        costing,
+        maxSeconds,
+        reverse,
+        signal,
+      ).catch(() => {
+        signal?.throwIfAborted();
+        return undefined; // the first answer is good without it
+      });
+      const all = y && withNewWays(x, y);
+      return all ? new ExpansionTree(all, origin, reverse, this.opts.walkSpeed, x.n) : tree;
     }
     return undefined;
+  }
+
+  /** One tree of ways, or undefined where Valhalla finds no way at the location. */
+  private async expand(
+    location: Location,
+    costing: Costing,
+    maxSeconds: number,
+    reverse: boolean,
+    signal?: AbortSignal,
+  ): Promise<CompactExpansion | undefined> {
+    try {
+      const bytes = await this.postBytes(
+        "/expansion",
+        {
+          locations: [location],
+          costing: valhallaCosting(costing),
+          costing_options: this.costingOptions(costing),
+          contours: [{ time: expansionMinutes(maxSeconds) }],
+          action: "isochrone",
+          reverse,
+          // walking: both directions of two-way edges, each with its own time (closer to
+          // MOTIS' own walking times, measured). Riding: one direction per edge (a 15 min
+          // bike tree in Berlin has ~60k edges; one-ways stay one-way).
+          skip_opposites: !isWalk(costing),
+          expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+          format: "pbf",
+        },
+        signal,
+      );
+      return parseExpansion(bytes);
+    } catch (e) {
+      // 171 "No suitable edges near location", 442 "No path could be found"
+      if (e instanceof ValhallaError && e.status === 400) return undefined;
+      throw e;
+    }
   }
 
   /** A single route (geometry, seconds, metres), or undefined if there is none. */
@@ -397,13 +427,28 @@ export class Valhalla {
 }
 
 /**
+ * Valhalla takes a piece of the network with 50 nodes for joined to the rest (its default). The
+ * footways in an airport's terminal can be such a piece, and no walk leaves them. A walk's tree
+ * with fewer nodes than this, the most Valhalla can count, is asked for once more.
+ */
+const JOINED_NODES = 100;
+/** How far from the point the joined ways may be: a terminal's length, not another shore. */
+const JOINED_WITHIN_M = 300;
+
+interface Location extends LatLon {
+  search_filter?: Record<string, boolean>;
+  minimum_reachability?: number;
+  search_cutoff?: number;
+}
+
+/**
  * A location for Valhalla, optionally kept off tunnels and ferries: the nearest edge can be
  * a road tunnel (e.g. the supply tunnel under the Reichstag) or, for a point on the water, a
  * ferry line, from which every walk is a long detour or none at all. Placed that way only
  * when the nearest edge is one of those (`placements`), so station passages (footway
  * tunnels) stay allowed.
  */
-function place(p: LatLon, surface: boolean): Record<string, unknown> {
+function place(p: LatLon, surface: boolean): Location {
   return surface
     ? { lat: p.lat, lon: p.lon, search_filter: { exclude_tunnel: true, exclude_ferry: true } }
     : { lat: p.lat, lon: p.lon };
