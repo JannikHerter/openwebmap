@@ -2580,6 +2580,31 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aGpxWithoutPlacesOffersItsTracksBeforeRoutingOneOfThem() {
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("importPlaces")
+        val gpx = """<gpx>
+            <trk><name>South</name><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk>
+            <trk><name>North</name><trkseg><trkpt lat="50.9413" lon="6.9583"/><trkpt lat="50.936596" lon="6.940605"/></trkseg></trk>
+        </gpx>"""
+        compose.runOnIdle { vm.importFiles { listOf(PickedFile("walk.gpx") { gpx.byteInputStream() }) } }
+        waitForText(app.getString(R.string.importTracks))
+        compose.onNodeWithTag("trackChoice0").assertTextContains("South", substring = true)
+        assertNull(vm.ui.value.track)
+        compose.onNodeWithText(app.getString(R.string.walk)).performClick()
+        compose.onNodeWithTag("trackChoice1").performClick()
+        compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
+        assertEquals(Panel.DIRECTIONS, vm.ui.value.panel)
+        assertEquals(TravelMode.WALK, vm.prefs.value.mode)
+        assertEquals(listOf(LngLat(6.9583, 50.9413), LngLat(6.940605, 50.936596)), vm.ui.value.track)
+        assertTrue(app.container.places.places.value.saved.isEmpty())
+        assertNull(vm.fileImport.value)
+    }
+
+    @Test
     fun aFileWithoutPlacesSaysSo() {
         launch()
         val vm = vm()

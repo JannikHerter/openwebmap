@@ -936,6 +936,7 @@
         <item quantity="one">Import %d place</item>
         <item quantity="other">Import %d places</item>
     </plurals>
+    <string name="importTracks">This file has tracks but no places to save.</string>
     <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
     <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
     <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
@@ -1162,6 +1163,7 @@
     <string name="meetingNone">No cafés or restaurants found around the middle.</string>
     <string name="meetingFailed">The meeting point could not be calculated.</string>
     <string name="trackFollow">GPX track</string>
+    <string name="trackPick">Choose a track to follow</string>
     <string name="trackChoose">Follow a GPX file</string>
     <string name="trackActive">Following your GPX track.</string>
     <string name="trackNotShared">Shared links contain the start and end only.</string>

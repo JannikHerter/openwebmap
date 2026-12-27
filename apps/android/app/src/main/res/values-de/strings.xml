@@ -921,6 +921,7 @@
         <item quantity="one">%d Ort importieren</item>
         <item quantity="other">%d Orte importieren</item>
     </plurals>
+    <string name="importTracks">Diese Datei enthält Tracks, aber keine Orte zum Speichern.</string>
     <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
     <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
     <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
@@ -1146,6 +1147,7 @@
     <string name="meetingNone">Keine Cafés oder Restaurants in der Mitte gefunden.</string>
     <string name="meetingFailed">Der Treffpunkt konnte nicht berechnet werden.</string>
     <string name="trackFollow">GPX-Track</string>
+    <string name="trackPick">Track zum Folgen auswählen</string>
     <string name="trackChoose">GPX-Datei folgen</string>
     <string name="trackActive">Sie folgen Ihrem GPX-Track.</string>
     <string name="trackNotShared">Geteilte Links enthalten nur Start und Ziel.</string>

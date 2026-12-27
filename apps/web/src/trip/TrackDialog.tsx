@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from "react";
+import type { StreetMode } from "../directions/valhalla.ts";
+import type { GpxTrack } from "../importer/gpx.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import type { LngLat } from "../lib/geo.ts";
+import { t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
+import { useAppState, useDispatch } from "../state.tsx";
+
+/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
+export const MAX_TRACK_M = 195_000;
+
+export const pin = (lngLat: LngLat, name: string): Place => ({
+  id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
+  name,
+  lngLat,
+  isPin: true,
+});
+
+export function useFollowTrack() {
+  const dispatch = useDispatch();
+  return ({ points: track }: GpxTrack, mode?: StreetMode) => {
+    const first = track[0];
+    const last = track.at(-1);
+    if (!first || !last) return;
+    if (mode) {
+      dispatch({ type: "openDirections" });
+      dispatch({ type: "setMode", mode });
+    }
+    dispatch({
+      type: "setTrack",
+      track,
+      waypoints: [pin(first, t("trackStart")), pin(last, t("trackEnd"))],
+    });
+  };
+}
+
+/** Show the result in front of the panel: the file button can be at the bottom of the screen. */
+export function TrackDialog({
+  tracks,
+  fromSettings = false,
+  onClose,
+}: {
+  tracks: GpxTrack[];
+  fromSettings?: boolean;
+  onClose: () => void;
+}) {
+  const { formatDistance } = useDistances();
+  const follow = useFollowTrack();
+  const current = useAppState().mode;
+  const [mode, setMode] = useState<StreetMode>(current === "transit" ? "pedestrian" : current);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, []);
+  const choose = tracks.some((track) => track.distanceM <= MAX_TRACK_M);
+  const title = t(choose ? "trackPick" : "trackFollow");
+  return (
+    <dialog ref={dialog} className="qr-dialog track-dialog" aria-label={title} onClose={onClose}>
+      <h2>{title}</h2>
+      {fromSettings && choose ? (
+        <>
+          <p>{t("importTracks")}</p>
+          <label className="trip-row">
+            {t("travelMode")}
+            <select value={mode} onChange={(e) => setMode(e.target.value as StreetMode)}>
+              <option value="auto">{t("car")}</option>
+              <option value="bicycle">{t("bike")}</option>
+              <option value="pedestrian">{t("walk")}</option>
+            </select>
+          </label>
+        </>
+      ) : null}
+      {!tracks.length ? <p role="alert">{t("trackInvalid")}</p> : null}
+      {tracks.some((track) => track.distanceM > MAX_TRACK_M) ? (
+        <p role="alert">{t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) })}</p>
+      ) : null}
+      {choose ? (
+        <div className="track-list">
+          {tracks.map((track, i) => (
+            <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: fixed file order, names may repeat
+              key={i}
+              type="button"
+              className="list-item"
+              disabled={track.distanceM > MAX_TRACK_M}
+              onClick={() => {
+                dialog.current?.close();
+                follow(track, fromSettings ? mode : undefined);
+              }}
+            >
+              <span className="list-item-text">
+                {i + 1}. <bdi>{track.name || t("trackFollow")}</bdi>
+              </span>
+              <span className="muted">{formatDistance(track.distanceM)}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <button type="button" className="action" onClick={() => dialog.current?.close()}>
+        {t(choose ? "cancel" : "close")}
+      </button>
+    </dialog>
+  );
+}
