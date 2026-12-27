@@ -148,13 +148,15 @@ describe("station departures", () => {
       place: { ...located.place, track },
     }));
     expect(await board(five, six, late)).toEqual([five, six, late]);
-    // two stations 670 m apart, and a stop in between
+    // two stations 670 m apart, and a stop in between: nobody knows which of them it is
     const [south, between, north] = [52.522, 52.525, 52.528].map((lat, i) => ({
       ...located,
       place: { ...(i === 1 ? at : located.place), parentId: undefined, stopId: `de_${i}`, lat },
     }));
-    expect(await board(between, south, north)).toEqual([south, north]);
-    expect(await board(south, between, north)).toEqual([south, north]);
+    expect(await board(between, south, north)).toEqual([between, south, north]);
+    // nor does a report in between get a platform of one of them
+    const report = { ...between, realTime: true };
+    expect(await board(south, report, north)).toEqual([south, report, north]);
     // "3" is a line's number, not a train's: two may leave at once
     const line = [operator, located].map((row) => ({ ...row, tripShortName: "3" }));
     expect(await board(...line)).toEqual(line);
@@ -348,6 +350,11 @@ describe("station departures", () => {
     expect(await board(...others, oebb, west)).toEqual([...others, oebb]);
     expect(await board(late, west)).toEqual([late]);
     expect(await board(west, late)).toEqual([late]);
+    // one word in common isn't one place
+    const [main, oder] = ["Frankfurt (Main) Hbf", "Frankfurt (Oder)"];
+    expect(await board({ ...late, headsign: main }, { ...german, headsign: oder })).toEqual([
+      { ...late, headsign: oder },
+    ]);
     // two others that disagree
     const czech = {
       ...german,

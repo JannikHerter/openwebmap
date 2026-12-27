@@ -72,15 +72,10 @@ function sameStation({ place: a }: StopTime, { place: b }: StopTime): boolean {
  * trains: an update without one stays beside them, nobody knows which of them it is about.
  */
 function oncePerFeed(rows: StopTime[]): StopTime[] {
-  const calls = new Map<string, StopTime[][]>();
+  const calls = new Map<string, StopTime[]>();
   for (const row of rows) {
     const key = trainCall(row);
-    if (!key) continue;
-    const known = calls.get(key) ?? [];
-    calls.set(key, known);
-    const here = known.find((copies) => copies.every((c) => sameStation(c, row)));
-    if (here) here.push(row);
-    else known.push([row]);
+    if (key) calls.set(key, [...(calls.get(key) ?? []), row]);
   }
   const instead = new Map<StopTime, StopTime | undefined>();
   const once = (copies: StopTime[]) => {
@@ -95,7 +90,8 @@ function oncePerFeed(rows: StopTime[]): StopTime[] {
         instead.set(row, { ...row, place: { ...row.place, ...from } });
     }
   };
-  for (const copies of [...calls.values()].flat()) {
+  for (const copies of calls.values()) {
+    if (!copies.every((a) => copies.every((b) => sameStation(a, b)))) continue;
     const tracks = new Set(copies.flatMap((c) => c.place.scheduledTrack || []));
     // (without a platform the number has to be the train's: "3" is a line's)
     const train = /[1-9]\d{2,}$/.test(copies[0]?.tripShortName ?? "");
@@ -291,7 +287,7 @@ function destination(last: Listing, group: Listing[]): string | undefined {
   const foreign = home ? onward.filter((l) => country(l) !== home) : [];
   const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign ?? "");
   // ("Berlin" is "Berlin Gesundbrunnen", but "Frankfurt (Main)" isn't "Frankfurt (Oder)"; the one that says most, in whatever order)
-  const agree = names.every((a) => names.every((b) => within(a, b) || within(b, a)));
+  const agree = names.every((a) => names.every((b) => samePlace(a, b)));
   const [most] = names.sort((a, b) => words(b).length - words(a).length || (a < b ? -1 : 1));
   return agree ? most : undefined;
 }
@@ -305,7 +301,7 @@ function replace(
 ) {
   for (const l of group) instead.set(l.row, undefined);
   const row = merged(kept, goal, start(group), group);
-  if (headsign && !sameWord(headsign, row.headsign)) row.headsign = headsign;
+  if (headsign && !samePlace(headsign, row.headsign)) row.headsign = headsign;
   instead.set(kept.row, row);
 }
 
@@ -507,8 +503,12 @@ function words(name = ""): string[] {
 
 const sameWord = (a?: string, b?: string) => words(a).some((w) => words(b).includes(w));
 
-/** Whether b has all of a's words. */
-const within = (a: string, b: string) => words(a).every((w) => words(b).includes(w));
+/** Whether one of them has all words of the other. */
+function samePlace(a?: string, b?: string): boolean {
+  const [x, y] = [words(a), words(b)];
+  if (!x.length || !y.length) return false;
+  return x.every((w) => y.includes(w)) || y.every((w) => x.includes(w));
+}
 
 /** Whether people stay seated in it to somewhere further than its last stop: the headsign names another place. */
 function goesOn({ headsign, tripTo }: StopTime): boolean {
