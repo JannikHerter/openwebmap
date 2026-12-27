@@ -30,6 +30,8 @@ The list is transit-feeds.jsonl, one feed per line:
     licence, licence_at    its licence, and the publisher's page where it was read
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
                   run transit-credits.ts after a change)
+    positions     who the stops' positions are from when it isn't the publisher: [{credit, credit_url,
+                  licence}], named on the credits page too
     required      a country's main file. The import doesn't run without it, and is reported as failed
                   once its last confirmed copy is older than max_age_days. Of a trip that is in two
                   files its copy stays, unless the other one allows more
@@ -47,11 +49,14 @@ The list is transit-feeds.jsonl, one feed per line:
                   route_type for all of it ("101": high-speed), "sncf": by the product in
                   SNCF's stop ids, or "numbers": by the trains' numbers, "RJX 662"
                   (transit-prepare-feed.py, 3.)
-    rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail"
+    rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail", or of
+                  all that are a class and a train's number: "Ex #=102"
     rail_name     the line name of the trains rail_class classes, where the file has none that
                   people know
     bus_class     the same for its plain buses (route_type 3): "200" for coaches, which are
                   otherwise local transport
+    bus_lines     the class of single lines that are plain buses in the file: "28E=0" (a tram), "53E=7"
+                  (a funicular)
     headsigns     "none": they are codes, MOTIS shows the last stop instead
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
@@ -60,6 +65,8 @@ The list is transit-feeds.jsonl, one feed per line:
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
+    not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
+                  station is the same one at most this many metres away. Only its trains are compared
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -126,6 +133,7 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # one stays off until someone has read it (scripts/data/test/transit-feeds.test.ts).
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "CC-BY-1.0": ("CC BY 1.0", "https://creativecommons.org/licenses/by/1.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
     "CC-BY-3.0-IT": ("CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"),
     "CC-BY-SA-3.0": ("CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
@@ -133,6 +141,7 @@ LICENCES = {
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
+    "OGL-ROU-1.0": ("OGL-ROU-1.0", "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
@@ -324,6 +333,8 @@ def shell():
             print("prepare", f"{f['id']}|--rail-lines|{f['rail_lines']}")
         if f.get("bus_class"):
             print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
+        if f.get("bus_lines"):
+            print("prepare", f"{f['id']}|--bus-lines|{f['bus_lines']}")
         if f.get("headsigns"):
             print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
         if f.get("trip_transfers"):
@@ -333,6 +344,8 @@ def shell():
         other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
+            if f.get("not_in_m"):
+                print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
         if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
             print("prepare", f"{f['id']}|--same-trips|merge")
@@ -342,16 +355,20 @@ def shell():
 
 
 def publishers():
-    """{"timetables", "realtime"}: [{"name", "licence", "url"}], each publisher once per licence, in the
-    list's order."""
-    timetables, live = {}, {}
+    """{"timetables", "realtime", "positions"}: [{"name", "licence", "url"}], each publisher once per
+    licence, in the list's order."""
+    timetables, live, positions = {}, {}, {}
     for f in active():
         name, _ = LICENCES[f["licence"]]
         timetables.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("credit_url") or f["licence_at"]})
+        for p in f.get("positions", []):
+            name, _ = LICENCES[p["licence"]]
+            positions.setdefault((p["credit"], name), {"name": p["credit"], "licence": name, "url": p["credit_url"]})
         if realtime(f):
             name, _ = LICENCES[f["rt_licence"]]
             live.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("rt_licence_at") or f["licence_at"]})
-    print(json.dumps({"timetables": list(timetables.values()), "realtime": list(live.values())}, ensure_ascii=False))
+    print(json.dumps({"timetables": list(timetables.values()), "realtime": list(live.values()),
+                      "positions": list(positions.values())}, ensure_ascii=False))
 
 
 # --- state --------------------------------------------------------------------------------
@@ -440,16 +457,16 @@ def curl(url, *args):
     return r.stdout
 
 
-def get(url):
+def get(url, accept="*/*"):
     try:
-        return curl(url, "--max-time", "60")
+        return curl(url, "--max-time", "60", "-H", f"Accept: {accept}")
     except Away as e:
         raise Bad(f"address: {e}") from e
 
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
 
 
 def addresses(feed):
@@ -467,6 +484,11 @@ def resolve(url):
     udata:https://PORTAL#DATASET        the same on a udata portal (Luxembourg's, Serbia's)
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    dcat:https://…/sparql#DATASET       the zip of a dataset by its address in a catalogue that answers
+                                        SPARQL (Slovakia's: each upload has another address)
+    ro-xml:https://PORTAL#DATASET,…     Romania's railway timetables: this timetable year's XML file of
+                                        each dataset and when it was changed, "missing:DATASET" without
+                                        one (only the first has to be there; romania makes GTFS of them)
     page:https://PAGE#RE#ADDRESS        ADDRESS with the last (…) of RE in a web page, in the order of the
                                         alphabet, at its {}: for files with a date in the address
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
@@ -484,6 +506,29 @@ def resolve(url):
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
             # (not the zip of all files that CKAN's extension "downloadall" adds, always the newest)
             files = [r for r in files if r.get("url") and not r.get("downloadall_metadata_modified")]
+        elif url.startswith("dcat:"):
+            base, dataset = url[5:].split("#", 1)
+            query = ("PREFIX dcat: <http://www.w3.org/ns/dcat#> PREFIX dct: <http://purl.org/dc/terms/> SELECT DISTINCT ?url WHERE "
+                     f"{{ <{dataset}> dcat:distribution ?d . ?d dcat:downloadURL ?url ; dct:format ?f . FILTER(STRENDS(STR(?f), '/ZIP')) }}")
+            answer = json.loads(get(f"{base}?{urllib.parse.urlencode({'query': query})}", "application/sparql-results+json"))
+            files = [b["url"]["value"] for b in answer["results"]["bindings"]]
+            if len(files) != 1:  # (nothing there says which one is newer)
+                raise Bad(f"address: {len(files)} zips in {dataset}, not one")
+            return files[0]
+        elif url.startswith("ro-xml:"):
+            base, datasets = url[7:].split("#", 1)
+            years, found = f"{timetable_year(now) - 1}-{timetable_year(now)}", []
+            for dataset in datasets.split(","):
+                try:
+                    files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+                    file = max((r for r in files if r["format"].lower().endswith("xml") and years in r["name"]),
+                               key=lambda r: r["created"])
+                    found.append(f"{file['url']}#{file.get('last_modified') or file['created']}")
+                except (Bad, ValueError, KeyError, TypeError):
+                    if not found:
+                        raise
+                    found.append(f"missing:{dataset}")
+            return " ".join(found)
         elif url.startswith("saved:"):
             dataset, rid = url[6:].split("#", 1)
             copies = [c["payload"] for c in json.loads(get(dataset))["history"] if str(c["resource_id"]) == rid]
@@ -681,6 +726,35 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def romania(url, part, head, same):
+    """Romania's XML files (the addresses resolve found) as GTFS in `part`; nothing when they are the same.
+    What the converter prints is in the result's stdout; a line with "LOOK:" needs somebody."""
+    open(head, "w").close()
+    if same:
+        return subprocess.CompletedProcess([], 0, b"", b"")
+    folder = part + ".xml"
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    try:
+        files = []
+        for n, address in enumerate(url.split(" ")):
+            address = address.split("#")[0]
+            files.append(os.path.join(folder, f"{n}-{re.sub(r'[^a-z0-9.-]+', '-', address.lower())[-60:]}"))
+            if address.startswith("missing:"):
+                continue  # (the converter says that it can't open it)
+            try:
+                with open(files[-1] + ".part", "wb") as f:
+                    f.write(get(address))
+                os.replace(files[-1] + ".part", files[-1])
+            except (Bad, OSError):
+                if n == 0:
+                    raise
+        return subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-ro-gtfs.py"), part, *files],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def fetch(feed, old, seconds, checks):
     """Downloads one feed. Returns (its new state, a line for the log); raises Bad."""
     end, tries = time.monotonic() + seconds, addresses(feed)
@@ -694,7 +768,12 @@ def fetch(feed, old, seconds, checks):
 
 
 def fetch_from(address, feed, old, seconds, checks):
-    path, url = zip_of(feed["id"]), resolve(address)
+    path = zip_of(feed["id"])
+    url = files = resolve(address)
+    xml, said, notes = address.startswith("ro-xml:"), "", {}
+    if xml:  # (a better converter or a position more makes a new file too)
+        made = [sha256(os.path.join(HERE, name))[:12] for name in ("transit-ro-gtfs.py", "transit-ro-stations.csv")]
+        url += " " + "-".join(made)
     part, head = path + ".part", path + ".head"
     force = os.environ.get("FORCE") == "1"
     # Whether to ask only for a newer file: only at the address the file came from. A new one
@@ -712,10 +791,25 @@ def fetch_from(address, feed, old, seconds, checks):
         if old.get("etag"):
             args += ["-H", f"If-None-Match: {old['etag']}"]
     try:
-        try:
-            status = curl(url, *args).decode()
-        except Away as e:
-            raise Away(f"download: {e}") from e
+        if xml:
+            r, status = romania(files, part, head, same), "?"
+            if r.returncode:
+                raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'the converter ended with {r.returncode}'}")
+            if not same:
+                lines = r.stdout.decode(errors="replace").splitlines()
+                said = "".join(f"\n        {line[:600]}" for line in lines)
+                notes = {"notes": [line[6:300] for line in lines if line.startswith("LOOK: ")]}
+                if missing := [line for line in notes["notes"] if line.startswith("left out ")]:
+                    # a company fewer: the older file is better while it lasts. Tried again tomorrow
+                    if os.path.exists(path) and not old.get("incomplete") and old.get("last_day", "") >= today().isoformat() and not force:
+                        raise Bad(f"incomplete: {'; '.join(missing)}")
+                    url += " incomplete"
+                notes["incomplete"] = bool(missing)
+        else:
+            try:
+                status = curl(url, *args).decode()
+            except Away as e:
+                raise Away(f"download: {e}") from e
         with open(head, encoding="latin-1") as f:
             # (the last answer's headers: those before it are redirects')
             headers = re.split(r"\r?\n\r?\n", f.read().strip())[-1]
@@ -732,10 +826,10 @@ def fetch_from(address, feed, old, seconds, checks):
                 raise Away(f"download: HTTP {status} without a file")
             return {**good, "checked": now}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
-        where = {"source": url, "etag": etags[0] if etags else None, "checked": now}
+        where = {"source": url, "etag": etags[0] if etags else None, "checked": now, **notes}
         digest = sha256(part)
         if os.path.exists(path) and digest == old.get("sha256"):
-            return {**good, **where}, "the same file again"
+            return {**good, **where}, "the same file again" + said
         broken = old.get("broken")
         if broken and broken["sha256"] == digest and not force:
             if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
@@ -760,7 +854,7 @@ def fetch_from(address, feed, old, seconds, checks):
         elif "prev" in old:
             new["prev"] = old["prev"]
         os.replace(part, path)
-        return new, f"new, {size / 1e6:.1f} MB, until {stats['last_day']}"
+        return new, f"new, {size / 1e6:.1f} MB, until {stats['last_day']}{said}"
     finally:
         for f in (part, head):
             if os.path.exists(f):
@@ -1070,7 +1164,7 @@ def from_there(feed, st):
     if "listed" in st:
         return st["listed"] == feed["url"]
     # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
-    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|ckan|udata|saved):", feed["url"])
+    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|ckan|udata|saved|dcat|ro-xml):", feed["url"])
     return bool(resolved) or st.get("source") in (None, feed["url"])
 
 
@@ -1175,7 +1269,7 @@ def watched(feed, feeds, st):
 
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
-    is missing, has ended or is about to, or its last confirmed copy is too old, or more
+    is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
     than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
@@ -1192,11 +1286,12 @@ def report(out):
         ended = last < day.isoformat()
         renewed = follows(f, st, day)
         ending = not ended and not renewed and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
+        notes = st.get("notes", []) if there else []
         fading = there and not ended and not renewed and runs_out(st, day) is not None
         look_at = watched(f, feeds, st)
         # (a next file that came lately says as much as this one confirmed again)
         heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
-        if look_at and (not there or ended or ending or fading
+        if look_at and (not there or ended or ending or fading or notes
                         or (day - dt.date.fromisoformat(heard)).days > f.get("max_age_days", 7)):
             look.append(fid)
         if names_trips(f, state):
@@ -1206,15 +1301,19 @@ def report(out):
         # (a next file that waits for its day is no failure: on 31 December dozens can do)
         if st.get("error") and not (renewed and st["error"].startswith("file: starts on")):
             failed.append(fid)
-        if st.get("error") or not there or ended or (ending or fading) and look_at:
+        if st.get("error") or not there or ended or (ending or fading) and look_at or notes:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            why = [st.get("error"), f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None]
+            why = [st.get("error"), f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None, *notes]
             why = "; ".join(w for w in why if w) or "not downloaded"
             table.append(f"| {fid} | {uses} | {why.replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
             credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
                             "licence": name, "licenceUrl": licence_url, "updated": st.get("date") or confirmed})
+        for p in f.get("positions", []) if there else []:
+            name, licence_url = LICENCES[p["licence"]]
+            live.append({"id": fid, "country": f["country"], "credit": p["credit"], "url": p["credit_url"], "licence": name,
+                         "licenceUrl": licence_url, "positions": True})
         if there and realtime(f):
             name, licence_url = LICENCES[f["rt_licence"]]
             live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
