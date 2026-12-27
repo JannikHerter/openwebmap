@@ -473,8 +473,9 @@ Only their sums were looked at, never a miss or the map. But the rules changed b
 
 The dump is better in 19 of 206 numbers:
 
-- **Sachsen**, the place: POIs (93.18 → 88.07), houses (95.46 → 91.75) and roads (92.87 → 90.61). Since the last version a border of level 11 counts only with a
-  settlement of its name inside (see [Borders](#borders)). Before that it was 94.7, 95.4 and 94.2 %. Also the municipality (99.12 → 98.85) and the town shown (98.52 → 98.34) of houses.
+- **Sachsen**, the place: POIs (93.18 → 88.07), houses (95.46 → 91.75) and roads (92.87 → 90.61). In this version a border of level 11 counted
+  only with a settlement of its name inside. Without that condition (see [Borders](#borders)), measured later the same day: POIs 94.77, houses 95.40 and roads 94.23 %, and the three numbers
+  for "no false place" are 0.02 to 0.09 points better too. Of the places only that of houses is still behind, by 0.06. Also the municipality (99.12 → 98.85) and the town shown (98.52 → 98.34) of houses.
 - Berlin, no false place: roads (62.71 → 61.86) and POIs (72.34 → 72.25).
 - Flanders, town shown: roads (98.55 → 98.27) and houses (98.48 → 98.37), mostly where a house names no town itself.
 - Town shown for houses in Slovenia (99.79 → 99.58), Switzerland (99.74 → 99.57), Liechtenstein (99.98 → 99.92; the post's town 91.49 → 91.47) and Denmark (less than 0.01).
