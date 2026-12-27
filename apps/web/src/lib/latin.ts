@@ -11,8 +11,8 @@
 
 const LETTERS = "\\u0370-\\u03ff\\u0400-\\u052f\\u0531-\\u0587\\u10d0-\\u10f0";
 const FOREIGN = `[${LETTERS}]`;
-/** These and Latin ones. (`\p{L}` takes 0.2 ms to compile, too much for each instruction's names.) */
-const LETTER = `[a-zA-Z\\u00c0-\\u024f${LETTERS}]`;
+/** These, Latin ones and digits: "Блок 4" isn't in "Блок 45". (`\p{L}` takes 0.2 ms to compile, too much for each instruction's names.) */
+const LETTER = `[0-9a-zA-Z\\u00c0-\\u024f${LETTERS}]`;
 export const foreign = new RegExp(FOREIGN);
 /** More than the letters of a road number ("ΕΟ56", "Мо"). */
 const foreignWord = new RegExp(`${FOREIGN}{3}`);
@@ -152,38 +152,49 @@ export function bothScripts(name: string, country?: string, names: string[] = []
   return name.includes("(") ? `${name} / ${spelled}` : `${name} (${spelled})`;
 }
 
-/** `text` with `change` made to each of the names in it. */
+/**
+ * `text` with `change` made to each of the names in it. The longest first: "Αθήνα - Πάτρα" and
+ * "Αθήνα" may both be names of the road.
+ */
 function replaceNames(text: string, names: string[], change: (name: string) => string) {
-  // the longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both be names of the road
-  const changed = new Map(names.filter((n) => text.includes(n)).map((n) => [n, change(n)]));
-  const found = [...changed.keys()]
-    .filter((n) => changed.get(n) !== n)
+  const found = [...new Set(names)]
+    .filter((n) => n && text.includes(n))
     .sort((a, b) => b.length - a.length)
     .map((n) => n.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
   if (!found.length) return text;
   return text.replace(
     new RegExp(`(^|(?!${LETTER}).)(${found.join("|")})(?!${LETTER})`, "gu"),
-    (_, before: string, name: string) => before + (changed.get(name) ?? name),
+    (_, before: string, name: string) => before + change(name),
   );
+}
+
+/** The names that stand in `text`, not those of the next turn or those that are part of a longer one. */
+function namesIn(text: string, names: string[]): string[] {
+  const shown: string[] = [];
+  replaceNames(text, names, (n) => {
+    shown.push(n);
+    return n;
+  });
+  return shown;
 }
 
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
 export function namesInBothScripts(text: string, names: string[], country?: string): string {
   if (!foreign.test(text)) return text;
-  // (the next turn's names may not be in it)
-  const shown = names.filter((n) => text.includes(n));
+  const shown = namesIn(text, names);
   return replaceNames(text, shown, (n) => bothScripts(n, country, shown));
 }
 
 /** What the voice says for it: Latin letters only, and a name in both scripts once. */
 export function spokenNames(text: string, names: string[], country?: string): string {
   if (!foreign.test(text)) return text;
+  const shown = namesIn(text, names);
   const pairs = new Map<string, string>();
-  for (const n of names) {
-    const other = twin(n, names, country);
+  for (const n of shown) {
+    const other = twin(n, shown, country);
     if (other)
       for (const s of [", ", "/", " / "]) pairs.set(n + s + other, other).set(other + s + n, other);
   }
   const once = (n: string) => pairs.get(n) ?? ownLatin(n, country) ?? n;
-  return latin(replaceNames(text, [...names, ...pairs.keys()], once), country);
+  return latin(replaceNames(text, [...shown, ...pairs.keys()], once), country);
 }

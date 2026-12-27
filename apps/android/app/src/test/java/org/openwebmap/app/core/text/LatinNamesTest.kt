@@ -63,6 +63,13 @@ class LatinNamesTest {
         assertEquals("Richtung Ниш/Niš.", namesInBothScripts("Richtung Ниш/Niš.", sign, "rs"))
         // the Latin one is on the next turn's sign, not in this instruction
         assertEquals("Auf Ниш (Niš) abbiegen.", namesInBothScripts("Auf Ниш abbiegen.", sign, "rs"))
+        // a name that is part of a longer one is no name of its own
+        val blocks = listOf("Блок 4", "Blok 45", "Blok 4")
+        assertEquals("Richtung Блок 4 (Blok 4)/Blok 45.", namesInBothScripts("Richtung Блок 4/Blok 45.", blocks, "rs"))
+        assertEquals("Richtung Blok 4/Blok 45.", spokenNames("Richtung Блок 4/Blok 45.", blocks, "rs"))
+        assertEquals("Richtung Niš, Niš jug.", spokenNames("Richtung Ниш, Niš jug.", listOf("Ниш", "Niš jug", "Niš"), "rs"))
+        val both = "Richtung Нови Сад / Novi Sad."
+        assertEquals(both, namesInBothScripts(both, listOf("Нови Сад / Novi Sad", "Нови Сад"), "rs"))
         fun say(text: String, names: List<String>, country: String) = spokenNames("Richtung $text.", names, country)
         assertEquals("Richtung Niš.", say("Ниш, Niš", sign, "rs"))
         assertEquals("Richtung Niš.", say("Niš/Ниш", sign, "rs"))

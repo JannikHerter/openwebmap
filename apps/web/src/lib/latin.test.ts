@@ -93,6 +93,19 @@ describe("names on a sign in both scripts", () => {
     // the Latin one is on the next turn's sign, not in this instruction
     expect(namesInBothScripts("Auf Ниш abbiegen.", sign, "rs")).toBe("Auf Ниш (Niš) abbiegen.");
   });
+  it("takes a name that is part of a longer one for no name of its own", () => {
+    const blocks = ["Блок 4", "Blok 45", "Blok 4"];
+    expect(namesInBothScripts("Richtung Блок 4/Blok 45.", blocks, "rs")).toBe(
+      "Richtung Блок 4 (Blok 4)/Blok 45.",
+    );
+    expect(spokenNames("Richtung Блок 4/Blok 45.", blocks, "rs")).toBe("Richtung Blok 4/Blok 45.");
+    const south = ["Ниш", "Niš jug", "Niš"];
+    expect(spokenNames("Richtung Ниш, Niš jug.", south, "rs")).toBe("Richtung Niš, Niš jug.");
+    const both = ["Нови Сад / Novi Sad", "Нови Сад"];
+    expect(namesInBothScripts("Richtung Нови Сад / Novi Sad.", both, "rs")).toBe(
+      "Richtung Нови Сад / Novi Sad.",
+    );
+  });
   it("says them once", () => {
     const say = (text: string, names: string[], country: string) =>
       spokenNames(`Richtung ${text}.`, names, country);

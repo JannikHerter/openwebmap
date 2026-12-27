@@ -81,35 +81,42 @@ fun bothScripts(name: String, country: String? = null, names: List<String> = emp
     return if ('(' in name) "$name / $spelled" else "$name ($spelled)"
 }
 
-/** `text` with `change` made to each of the names in it. */
-private fun replaceNames(text: String, names: List<String>, change: (String) -> String): String {
-    // the longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both be names of the road
-    val changed = names.distinct().filter { it in text }.associateWith(change)
-    val found = changed.keys.filter { changed[it] != it }.sortedByDescending { it.length }
+/**
+ * `text` with `change` made to each of the names in it. The longest first: "Αθήνα - Πάτρα" and "Αθήνα"
+ * may both be names of the road.
+ */
+private fun replaceNames(text: String, names: Collection<String>, change: (String) -> String): String {
+    val found = names.distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
     if (found.isEmpty()) return text
-    val pattern = Regex("(?<!\\p{L})(?:${found.joinToString("|") { Regex.escape(it) }})(?!\\p{L})")
-    return pattern.replace(text) { changed[it.value] ?: it.value }
+    // (digits too: "Блок 4" isn't in "Блок 45")
+    val pattern = Regex("(?<![\\p{L}0-9])(?:${found.joinToString("|") { Regex.escape(it) }})(?![\\p{L}0-9])")
+    return pattern.replace(text) { change(it.value) }
+}
+
+/** The names that stand in `text`, not those of the next turn or those that are part of a longer one. */
+private fun namesIn(text: String, names: List<String>): List<String> = buildList {
+    replaceNames(text, names) { it.also(::add) }
 }
 
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
 fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String {
     if (isLatin(text)) return text
-    // (the next turn's names may not be in it)
-    val shown = names.filter { it in text }
+    val shown = namesIn(text, names)
     return replaceNames(text, shown) { bothScripts(it, country, shown) }
 }
 
 /** What the voice says for it: Latin letters only, and a name in both scripts once. */
 fun spokenNames(text: String, names: List<String>, country: String? = null): String {
     if (isLatin(text)) return text
+    val shown = namesIn(text, names)
     val pairs = HashMap<String, String>()
-    for (n in names) twin(n, names, country)?.let { other ->
+    for (n in shown) twin(n, shown, country)?.let { other ->
         for (s in listOf(", ", "/", " / ")) {
             pairs[n + s + other] = other
             pairs[other + s + n] = other
         }
     }
-    return latinText(replaceNames(text, names + pairs.keys) { pairs[it] ?: ownLatin(it, country) ?: it }, country)
+    return latinText(replaceNames(text, shown + pairs.keys) { pairs[it] ?: ownLatin(it, country) ?: it }, country)
 }
 
 /** The roads of "via …": "A2, Ерменски пат (Ermenski pat)" (web: `viaNames`). */
