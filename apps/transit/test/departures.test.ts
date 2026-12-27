@@ -117,6 +117,13 @@ describe("station departures", () => {
     const located = { ...vbb, place: { ...vbb.place, lat: 52.524959, lon: 13.368911 } };
     expect(await board(operator, located)).toEqual([located]);
     expect(await board(located, operator)).toEqual([located]);
+    // Magdeburg Hbf's id in one of them
+    const id = (stopId: string) => ({ ...located.tripTo, stopId });
+    const [plain, twice] = [
+      { ...operator, tripTo: id("de_de:15003:8010224") },
+      { ...located, tripTo: id("de_de:15003:8010224_G_G") },
+    ];
+    expect(await board(plain, twice)).toEqual([twice]);
     // neither has it
     const unknown = { ...located, place: { ...at, stopId: "de_de:11000:900003200:1:50" } };
     expect(await board(operator, unknown)).toEqual([operator]);
@@ -297,6 +304,7 @@ describe("station departures", () => {
       tripShortName: "RJ 250",
       tripId: "20261226_13:10_at-oebb_1",
       headsign: "Praha hl.n.",
+      tripFrom: { stopId: "at-oebb_at:49:1349", name: "Wien Hbf", lat: 48.185, lon: 16.376 },
       tripTo: end,
       realTime: false,
       place: { ...wien, stopId: "at-oebb_at:49:1349" },
@@ -350,12 +358,27 @@ describe("station departures", () => {
       { ...czech, headsign: "Dresden via Pardubice" },
     ];
     expect(await board(...others, oebb, viaBrno, viaPardubice)).toEqual([...others, oebb]);
-    // at a station of a third country neither knows better
-    const hungary = [oebb, german].map((row) => {
-      const [feed] = row.place.stopId.split("_");
-      return { ...row, place: { ...row.place, stopId: `${feed}_hu:1` } };
+    // it says the same all the way, also at a station in Germany (S6 5412 at Mittenwald, NJ 40490 at Passau)
+    const stop = (row: typeof oebb, stopId: string) => ({
+      ...row,
+      place: { ...row.place, stopId },
     });
+    const there = [stop(oebb, "at-oebb_de:09180:1"), stop(german, "de_de:09180:1")];
+    expect((await board(...there)).map((row) => (row as typeof oebb).headsign)).toEqual([
+      german.headsign,
+    ]);
+    // from a third country neither knows better
+    const hungary = [oebb, german].map((row) => ({
+      ...row,
+      tripFrom: { ...row.tripFrom, stopId: "de_hu:1" },
+    }));
     expect(await board(...hungary)).toEqual([hungary[0]]);
+    // nor if no id says the country
+    const unknown = [oebb, german].map((row) => ({
+      ...row,
+      tripFrom: { ...row.tripFrom, stopId: "1" },
+    }));
+    expect(await board(...unknown)).toEqual([unknown[0]]);
   });
 
   it("moves an alert to the listing that goes further", async () => {

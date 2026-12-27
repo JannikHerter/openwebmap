@@ -31,9 +31,9 @@ export interface StopTime {
   alerts?: unknown[];
 }
 
-// DELFI's station id precedes the platform suffix. Some stop ids also end in _G.
+// DELFI's station id precedes the platform suffix. Some stop ids also end in _G, or _G_G (Magdeburg Hbf).
 function station(id?: string): string | undefined {
-  return id?.match(/^(de_de:\d+:\d+)(?::|_G$|$)/)?.[1];
+  return id?.match(/^(de_de:\d+:\d+)(?::|(?:_G)*$)/)?.[1];
 }
 
 function trainCall(s: StopTime): string | undefined {
@@ -267,13 +267,14 @@ function merged(kept: Listing, goal: Listing, origin: Listing, group: Listing[])
 }
 
 /** The country a stop is in, where its id is an IFOPT: "at" of "de_at:49:1349". */
-const stopCountry = ({ row }: Listing) => row.place.stopId?.match(/^[^_]+_([a-z]{2}):/)?.[1];
+const stopCountry = (id?: string) => id?.match(/^[^_]+_([a-z]{2}):/)?.[1];
 
 /**
  * Two files of one train may both end at the border, and people stay seated there: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's
- * "to Berlin" both end at Břeclav. How far those are, no row says. But another country's file has a train at this
- * station only because it goes there, so it knows the way ahead better than the station's own.
- * Undefined if that doesn't tell: the files disagree. (Without the station's country only one of them may name a place.)
+ * "to Berlin" both end at Břeclav. How far those are, no row says. But another country's file has a train from
+ * Austria only because it goes there, so it knows the way ahead better than Austria's own. The country is the one where the
+ * train starts, not this station's: else S6 5412 would go to Garmisch, and at Mittenwald to München.
+ * Undefined if that doesn't tell: the files disagree. (Without that country only one of them may name a place.)
  */
 function destination(goal: Listing, group: Listing[]): string | undefined {
   const end = point(goal.row.tripTo);
@@ -283,7 +284,8 @@ function destination(goal: Listing, group: Listing[]): string | undefined {
       end && to && distanceM(end, to) <= SAME_END_M && goesOn(row) && words(row.headsign).length > 0
     );
   });
-  const home = group.map(stopCountry).find((c) => c);
+  const first = start(group);
+  const home = [first, ...group].map((l) => stopCountry(l.row.tripFrom?.stopId)).find((c) => c);
   const foreign = home ? onward.filter((l) => country(l) !== home) : [];
   const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign);
   return names.every((name) => sameWord(name, names[0])) ? names[0] : undefined;
