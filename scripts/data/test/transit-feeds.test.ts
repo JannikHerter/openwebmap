@@ -168,7 +168,7 @@ describe("transit-feeds.jsonl", () => {
       ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
         " ",
       ),
-      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin".split(" "),
+      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-poznan pl-szczecin".split(" "),
       ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
       ..."pt-tamega-e-sousa ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(
         " ",
@@ -177,8 +177,8 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 335",
-      "prepare 405",
+      "merged 336",
+      "prepare 406",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -311,7 +311,13 @@ describe("transit-credits.ts", () => {
 });
 
 /** A GTFS zip: `trips` trips on every day of `from` to `to` (YYYYMMDD). */
-function gtfs(trips: number, from = "20261201", to = "20270301", files = {}): Buffer {
+function gtfs(
+  trips: number,
+  from = "20261201",
+  to = "20270301",
+  files = {},
+  written = "1980-01-01",
+): Buffer {
   const all: Record<string, string> = {
     "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,Europe/Berlin\n",
     "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50,8\ns2,B,50.1,8\n",
@@ -332,7 +338,8 @@ function gtfs(trips: number, from = "20261201", to = "20270301", files = {}): Bu
       "import json, sys, zipfile\n" +
         "with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:\n" +
         "    for n, t in json.load(sys.stdin).items():\n" +
-        "        if t is not None: z.writestr(zipfile.ZipInfo(n), t)",
+        "        if t is not None: z.writestr(zipfile.ZipInfo(n, (*map(int, sys.argv[1].split('-')), 0, 0, 0)), t)",
+      written,
     ],
     { input: JSON.stringify(all) },
   );
@@ -738,6 +745,71 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
   });
 });
 
+describe("a feed whose files have their days in the name", { timeout: 60_000 }, () => {
+  const page = (...names: string[]) => {
+    files["/files"] = {
+      body: Buffer.from(names.map((n) => `<td>${n}</td><a href="${host}/get?file=${n}">`).join("")),
+    };
+  };
+  const put = (from: string, to: string, written?: string) => {
+    files[`/get?file=${from}_${to}.zip`] = { body: gtfs(30, from, to, {}, written) };
+    return `${from}_${to}.zip`;
+  };
+  const feed = () => ({
+    id: "a",
+    url: `days:${host}/files#\\b(20\\d{6})_(20\\d{6})\\.zip\\b#${host}/get?file={}`,
+  });
+  const state = () =>
+    JSON.parse(readFileSync(join(root, "data/transit/feeds/state.json"), "utf8")).a;
+
+  it("takes the last one to start of those with today in them, not the next one", async () => {
+    list(feed());
+    page(
+      put("20261227", "20261229"),
+      put("20261224", "20261224"),
+      put("20261223", "20261226"),
+      put("20261215", "20261224"),
+    );
+    for (const [day, last] of [
+      ["2026-12-23", "2026-12-26"],
+      ["2026-12-24", "2026-12-24"],
+      ["2026-12-26", "2026-12-26"],
+      ["2026-12-27", "2026-12-29"],
+    ] as const) {
+      expect((await run(["download"], { OWM_TODAY: day })).out, day).toContain("0 failed");
+      expect(state().last_day, day).toBe(last);
+    }
+    // the next one is late: the report says so, and the file of before stays
+    const late = await run(["download"], { OWM_TODAY: "2026-12-30" });
+    expect(late.out).toContain("none of the 4 files in");
+    expect(state().last_day).toBe("2026-12-29");
+    const report = await run(["report"], { OWM_TODAY: "2026-12-30" });
+    expect(report.out).toContain(", ended 2026-12-29 |");
+    // (its last file isn't good for ever, but one feed out of many doesn't fail the import)
+    expect(report.code).toBe(0);
+  });
+
+  it("dates a file by the zip when the server doesn't say how old it is", async () => {
+    list(feed());
+    page(put("20261223", "20261226", "2026-12-21"));
+    await run(["download"], { OWM_TODAY: "2026-12-24" });
+    expect(state().date).toBe("2026-12-21");
+    // the server's word counts more, and a zip without a date says nothing
+    rmSync(join(root, "data/transit/feeds"), { recursive: true });
+    const [path] = Object.keys(files).filter((f) => f.startsWith("/get"));
+    files[path ?? ""] = {
+      body: gtfs(30, "20261223", "20261226", {}, "2026-12-21"),
+      date: "2026-12-22",
+    };
+    await run(["download"], { OWM_TODAY: "2026-12-24" });
+    expect(state().date).toBe("2026-12-22");
+    rmSync(join(root, "data/transit/feeds"), { recursive: true });
+    put("20261223", "20261226");
+    await run(["download"], { OWM_TODAY: "2026-12-24" });
+    expect(state().date).toBe(new Date().toISOString().slice(0, 10));
+  });
+});
+
 describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
   const folder = () => join(root, "data/transit/served/public");
   const served = () => JSON.parse(readFileSync(join(folder(), "files.json"), "utf8"));
@@ -975,8 +1047,8 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
   });
 
   it("asks a slow portal no longer than there is time", async () => {
-    const address = (seconds: number) =>
-      run([`ro-xml:${host}#big,small,third`, String(seconds)], {}, "ask.py");
+    const address = (seconds: number, url = `ro-xml:${host}#big,small,third`) =>
+      run([url, String(seconds)], {}, "ask.py");
     writeFileSync(
       join(root, "scripts/data/ask.py"),
       "import os, runpy, sys, time\n" +
@@ -992,6 +1064,9 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(asked.map((r) => r.path.split("=")[1])).toEqual(["big", "small"]);
     asked.length = 0;
     expect((await address(0)).out).toContain("no time left");
+    expect((await address(0, `days:${host}/#(\\d+)_(\\d+)#${host}/{}`)).out).toContain(
+      "no time left",
+    );
     expect(asked).toEqual([]);
   });
 
