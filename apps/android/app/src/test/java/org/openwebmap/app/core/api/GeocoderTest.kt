@@ -719,6 +719,18 @@ class GeocoderTest {
     }
 
     @Test
+    fun `facilities use the local kind when unnamed and keep the address`() {
+        val p = PhotonProperties(osm_key = "amenity", osm_value = "drinking_water", city = "Köln")
+        val water = placeFromPhoton(feature(p), "de")!!
+        assertEquals("Trinkwasser", water.name)
+        assertEquals("Köln", water.address)
+        assertEquals("Brunnen", placeFromPhoton(feature(p.copy(name = "Brunnen")), "de")!!.name)
+        assertEquals("Toilettes", placeFromPhoton(feature(p.copy(osm_value = "toilets")), "fr")!!.name)
+        assertEquals("Pinautomaat", placeFromPhoton(feature(p.copy(osm_value = "atm")), "nl")!!.name)
+        assertEquals("Playground", placeFromPhoton(feature(p.copy(osm_key = "leisure", osm_value = "playground")), "en")!!.name)
+    }
+
+    @Test
     fun `names a result without a name by its address, city or country`() {
         assertEquals("Domkloster 4", placeFromPhoton(feature(PhotonProperties(street = "Domkloster", housenumber = "4", city = "Köln")), "de")!!.name)
         assertEquals("Köln", placeFromPhoton(feature(PhotonProperties(city = "Köln")), "de")!!.name)

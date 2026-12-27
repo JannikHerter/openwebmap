@@ -534,6 +534,11 @@ are Nominatim's:
   words of all names (default, de/nl/en/fr, alt/old/…; more languages below) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
   and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
+- Nearby also finds unnamed drinking water, toilets, playgrounds and ATMs without an address.
+  `scripts/data/build-facilities.sh` extracts their points and access tags from OSM.
+  `geocoder build --facilities` joins them to Photon by object type, id and category. The new
+  documents have tag and map cell entries only. The apps show a translated label for their kind.
+  [Access rules, rebuild and measurements](research/2026-12-nearby-facilities.md).
 - Names in more languages: every place has its local name and `LANGUAGES` (de, nl, en, fr), plus
   the other languages spoken in its country (`languages` in `countries.json`: Swedish in
   Finland, Catalan in Spain). Towns, regions, countries and well-known places (importance from

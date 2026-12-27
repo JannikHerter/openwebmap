@@ -16,6 +16,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceAddr
 import org.openwebmap.app.core.model.isCarCharger
+import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.streetLine
 import org.openwebmap.app.core.text.townLine
 import java.text.Normalizer
@@ -135,12 +136,16 @@ internal fun formatAddress(p: PhotonProperties, language: String, nearStreet: (S
     return parts.joinToString(", ")
 }
 
+private val FACILITIES = setOf("amenity=drinking_water", "amenity=toilets", "amenity=atm", "leisure=playground")
+
 internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (String) -> String = { "near $it" }): Place? {
     val p = f.properties
     val lon = f.geometry.coordinates.getOrNull(0) ?: return null
     val lat = f.geometry.coordinates.getOrNull(1) ?: return null
+    val category = if (p.osm_key != null && p.osm_value != null) "${p.osm_key}=${p.osm_value}" else null
     val name = tidyName(
         p.name
+            ?: category?.takeIf { it in FACILITIES }?.let { kindLabel(it, language) }
             ?: streetLine(p.countrycode, p.street, p.housenumber).ifEmpty { null }
             ?: p.city ?: p.country ?: "?",
     )
@@ -164,7 +169,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
             .takeIf { it.street != null || it.housenumber != null || it.postcode != null || it.city != null },
         streetNames = p.street_names.orEmpty(),
         otherNames = p.other_names.orEmpty(),
-        category = if (p.osm_key != null && p.osm_value != null) "${p.osm_key}=${p.osm_value}" else null,
+        category = category,
         osmType = if (hasOsm) osmType else null,
         osmId = if (hasOsm) p.osm_id else null,
         tags = p.extra.orEmpty(),

@@ -38,6 +38,7 @@ fn options(dir: &TempDir) -> build::Options {
         extra_tags: Vec::new(),
         max_bad_ratio: 0.001,
         names: None,
+        facilities: None,
     }
 }
 
@@ -2012,4 +2013,94 @@ fn out_of_time_between_two_rounds() {
     let filter = Filter::default();
     let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
     ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
+}
+
+#[test]
+fn nearby_facilities_without_names() {
+    use std::io::Read;
+    let dir = TempDir::new("facilities");
+    fs::create_dir_all(&dir.0).unwrap();
+    let file = dir.0.join("facilities.jsonl");
+    let osm = |osm: &str, value: &str, tags: Value| {
+        let key = if value == "playground" { "leisure" } else { "amenity" };
+        serde_json::json!({"osm":osm,"key":key,"value":value,"tags":tags,"lon":9.001,"lat":48}).to_string()
+    };
+    let water =
+        osm("N1", "drinking_water", serde_json::json!({"fee":"no","opening_hours":"24/7","secret":"omit"}));
+    fs::write(
+        &file,
+        [
+            water.clone(),
+            water,
+            osm("W1", "drinking_water", serde_json::json!({"access":"yes"})),
+            osm("R2", "playground", serde_json::json!({})),
+            osm("N3", "toilets", serde_json::json!({"access":"private"})),
+            osm("N4", "toilets", serde_json::json!({"access":"customers"})),
+            osm("N5", "atm", serde_json::json!({})),
+            osm("N6", "toilets", serde_json::json!({})),
+            osm("N7", "toilets", serde_json::json!({})),
+        ]
+        .join("\n"),
+    )
+    .unwrap();
+    let at = (9., 48.);
+    let atm = dumped("de", 5, "amenity=atm", 0.1, "Town Bank", at);
+    let dump = [
+        dumped("de", 4, "amenity=toilets", 0.2, "Staff Restrooms", at),
+        atm.clone(),
+        atm,
+        dumped("de", 6, "amenity=toilets", 0.1, "", at)
+            .replace("\"importance\"", "\"housenumber\":\"5\",\"importance\""),
+        dumped("de", 7, "amenity=toilets", 0.1, "", at)
+            .replace("\"importance\"", "\"extra\":{\"access\":\"no\"},\"importance\""),
+        dumped("de", 8, "amenity=toilets", 0.1, "", (9.002, 48.)),
+        dumped("de", 9, "amenity=cafe", 0.1, "", at),
+    ]
+    .join("\n");
+    let opts = build::Options {
+        facilities: Some(file),
+        extra_tags: vec!["fee".into(), "opening_hours".into()],
+        ..options(&dir)
+    };
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let near = |tag: &str| features(&e, &format!("lon=9&lat=48&radius=1&limit=50&osm_tag={tag}"), true);
+    let water = near("amenity:drinking_water");
+    assert_eq!(water.len(), 2);
+    let node = &water.iter().find(|f| f["properties"]["osm_type"] == "N").unwrap()["properties"];
+    assert!(node.get("name").is_none());
+    assert_eq!(node["extra"], serde_json::json!({"fee":"no","opening_hours":"24/7"}));
+    assert_eq!(near("amenity:drinking_water&osm_extra=fee:no").len(), 1);
+    assert_eq!(near("leisure:playground")[0]["properties"]["osm_type"], "R");
+    assert_eq!(near("amenity:atm").len(), 1);
+    assert_eq!(near("amenity:atm")[0]["properties"]["name"], "Town Bank");
+    assert!(near("amenity:cafe").is_empty());
+    let toilets = near("amenity:toilets");
+    assert_eq!(toilets.len(), 2);
+    assert_eq!(toilets[0]["properties"]["housenumber"], "5");
+    assert_eq!(toilets[1]["properties"]["osm_id"], 8);
+    assert_eq!(ids(&e, "q=Staff+Restrooms"), [4]);
+    assert!(ids(&e, "q=drinking+water").is_empty());
+    assert!(features(&e, "lon=9.001&lat=48&radius=0.01", true).is_empty());
+    let line = encoded(&[at, (9.003, 48.)]);
+    let along: Value = serde_json::from_str(
+        &server::handle_along(&e, &format!("line={line}&osm_tag=amenity:toilets")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(along["total"], 2);
+
+    let file = dir.0.join("offline.sqlite");
+    crate::offline::write(
+        &e,
+        &file,
+        &crate::offline::Options { bbox: [8.9, 47.9, 9.1, 48.1], region: "test".into() },
+    )
+    .unwrap();
+    let db = rusqlite::Connection::open(file).unwrap();
+    let z: Vec<u8> = db.query_row("SELECT z FROM rec WHERE i=0", [], |r| r.get(0)).unwrap();
+    let mut records = Vec::new();
+    flate2::read::ZlibDecoder::new(&z[..]).read_to_end(&mut records).unwrap();
+    let flags = |mask| records.chunks_exact(crate::offline::REC_SIZE).filter(|r| r[15] & mask != 0).count();
+    assert_eq!(flags(crate::store::F_NO_NEARBY), 3);
+    assert_eq!(flags(crate::store::F_CATEGORY_ONLY), 5);
 }
