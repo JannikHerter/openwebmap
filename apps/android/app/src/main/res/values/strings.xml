@@ -484,6 +484,10 @@
     <string name="timetablePublishers">all publishers and licences</string>
     <string name="realtimeData">Delays and alerts:</string>
     <string name="to">Destination</string>
+    <string name="facilityWorking">Reported in service</string>
+    <string name="facilityOut">Reported out of service</string>
+    <string name="facilityCheck">Check local access and hours. This is a register entry, not a live update.</string>
+    <string name="facilityWater">Drinking water</string>
     <string name="toilets">Toilets</string>
     <string name="post">Post offices</string>
     <string name="toRoute">Make your way to the route on the map.</string>

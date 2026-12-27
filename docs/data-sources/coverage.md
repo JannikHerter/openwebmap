@@ -4,6 +4,8 @@ The map, search, routing, terrain, forecast and street names are available in ev
 country. This table shows which additional services cover the whole country (✅), part of
 it (◐) or none of it (–).
 
+Local [toilet and drinking water registers](facilities.md) supplement Nearby and are listed separately.
+
 The table follows the [default region](../../scripts/data/regions.sh) in this checkout.
 A server can use a smaller region or still be running an earlier build. Check
 [openwebmap.org's current country codes](https://openwebmap.org/tiles/region.json),

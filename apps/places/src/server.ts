@@ -18,6 +18,7 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import type { FacilityStore } from "./facilities/store.ts";
 import { type ComplaintLog, validateComplaint } from "./fuel/complaints.ts";
 import type { FuelStore } from "./fuel/store.ts";
 import {
@@ -149,6 +150,7 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
+    facilities?: Pick<FacilityStore, "nearby" | "paris">;
     /** How busy other places are, from their operators' open counts. */
     occupancy?: Pick<OccupancyStore, "snapshot">;
     /** Fuel prices: official caps (BE, LU) and station prices (ES, FR, IT, PT; DE: MTS-K). */
@@ -276,6 +278,8 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
+  app.use("/v1/facilities", compress());
+  app.use("/v1/facilities/paris", limitedLookups, compress());
   app.use("/v1/occupancy", compress());
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
@@ -547,6 +551,28 @@ export function createApp(
   app.get("/v1/occupancy", (c) => {
     c.header("cache-control", "public, max-age=60");
     return c.json(deps.occupancy?.snapshot() ?? { venues: {} });
+  });
+
+  app.get("/v1/facilities", (c) => {
+    const lon = num(c.req.query("lon")),
+      lat = num(c.req.query("lat")),
+      km = num(c.req.query("km"));
+    if (
+      lon === undefined ||
+      lat === undefined ||
+      km === undefined ||
+      Math.abs(lon) > 180 ||
+      Math.abs(lat) > 90 ||
+      km <= 0 ||
+      km > 25
+    )
+      return c.json({ error: "lon, lat and km (0–25) required" }, 400);
+    c.header("cache-control", "public, max-age=300");
+    return c.json(deps.facilities?.nearby([lon, lat], km) ?? []);
+  });
+  app.get("/v1/facilities/paris", (c) => {
+    c.header("cache-control", "public, max-age=300");
+    return c.json(deps.facilities?.paris() ?? []);
   });
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */

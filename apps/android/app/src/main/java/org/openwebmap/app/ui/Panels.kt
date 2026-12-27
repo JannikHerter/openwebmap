@@ -738,6 +738,12 @@ private fun PlacePanel(
             ShortcutChips(vm, saved, near = place, withSearch = true, onMap = false)
         }
         // what OpenStreetMap knows about it; texts from the map are shown as plain text
+        place.facility?.let { facility ->
+            val kind = stringResource(if (facility.kind == "drinking_water") R.string.facilityWater else R.string.toilets)
+            val label = listOfNotNull(kind, facility.location.takeUnless { it == place.name }, facilityLine(facility)).filter { it.isNotBlank() }
+            Text(label.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+            Text(licensed(stringResource(R.string.facilityCheck) + " · " + facility.credit), style = MaterialTheme.typography.bodySmall)
+        }
         val hours = place.tags["opening_hours"]
         // OSM's numbers, else the Wikidata item's (web: cardPhones)
         val phones = remember(place, contact) { cardPhones(place, contact) }
@@ -772,7 +778,7 @@ private fun PlacePanel(
         hours?.let { value ->
             val zone = remember(place.lngLat) { zoneAt(place.lngLat) }
             // "open now" where the hours are simple enough to work out; the value itself always
-            openState(value, zone)?.let { (open, text) ->
+            if (place.facility?.report?.working != false) openState(value, zone)?.let { (open, text) ->
                 Text(
                     text,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
@@ -1104,7 +1110,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         LazyColumn(Modifier.testTag("categoryResults")) {
             items(shown, key = { it.id }) { place ->
                 val extra = media[place.id]
-                val kind = kindLabel(place.category, language)
+                val kind = if (place.facility?.kind == "drinking_water") stringResource(R.string.facilityWater) else kindLabel(place.category, language)
                 // what it is (web: CategoryPanel.tsx `detail`), and Wikidata's line unless it says the same
                 val detail = listOfNotNull(kind, hotelLabel(place), cuisineLabel(place.tags["cuisine"], language)).joinToString(" · ")
                 val summary = extra?.summary?.takeIf { !it.equals(kind, ignoreCase = true) }
@@ -1121,7 +1127,11 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (ui.nearbyHours !is NearbyHours.At) place.tags["opening_hours"]?.let { openState(it, zoneAt(place.lngLat)) }?.let { (open, text) ->
+                            place.facility?.let { f ->
+                                val line = facilityLine(f)
+                                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) place.tags["opening_hours"]?.let { openState(it, zoneAt(place.lngLat)) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1135,6 +1145,10 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             val credited = shown.mapNotNull { p -> media[p.id]?.takeIf { it.thumb != null && it.credit != null }?.let { p to it } }
             if (credited.isNotEmpty()) item(key = "photoCredit") { PhotoCredits(credited) }
             // every price in the list names its source (§ 7 MTSKraftV); the card adds the station's
+            val credits = shown.mapNotNull { it.facility?.credit }.distinct()
+            if (credits.isNotEmpty()) item(key = "facilityCredits") {
+                Text(licensed(credits.joinToString(" · ")), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+            }
             val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
             if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
             // the charging counts and the feeds' own stations name their publishers once (the
@@ -1671,4 +1685,10 @@ internal fun placeIcon(place: Place, @DrawableRes fallback: Int = R.drawable.ic_
         "peak", "mountain_range" -> R.drawable.ic_mountain
         else -> fallback
     }
+}
+
+@Composable
+private fun facilityLine(f: org.openwebmap.app.core.api.Facility): String {
+    val status = f.report?.let { stringResource(if (it.working) R.string.facilityWorking else R.string.facilityOut) + " · " + it.date }
+    return listOfNotNull(status, f.access).filter { it.isNotBlank() }.joinToString(" · ")
 }

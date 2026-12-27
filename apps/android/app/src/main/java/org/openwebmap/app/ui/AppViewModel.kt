@@ -68,6 +68,9 @@ import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.nearbyPlaces
+import org.openwebmap.app.core.api.facilities
+import org.openwebmap.app.core.api.facilityTag
+import org.openwebmap.app.core.api.withFacilities
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
@@ -720,7 +723,7 @@ data class UiState(
         else {
             val at = nearbyHours?.at()
             categoryPlaces.filter { p ->
-                (at == null || p.isOpenAt(at)) &&
+                (at == null || (p.facility?.report?.working != false && p.isOpenAt(at))) &&
                     // the plug filters are the charging stations': the other kinds stay
                     (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
             }
@@ -2839,6 +2842,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         // These lookups are independent. Join in the same order as the list's tie-breaks.
+        val tags = categories.flatMap { it.osmTags }.filter(::facilityTag)
+        val facilities = if (tags.isEmpty()) null else async { c.http.facilities(center, radiusKm) }
         val parking = if (Category.PARKING in categories) async { c.parking.inBox(box) } else null
         val fuel = if (Category.FUEL in categories) async { c.fuel.inBox(box)?.stations.orEmpty() } else null
         val added = ArrayList<Place>()
@@ -2876,7 +2881,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 added += placeFromStation(station, strings.language)
             }
         }
-        val found = if (added.isEmpty()) places else (places + added).sortedBy { distanceM(center, it.lngLat) }
+        val base = facilities?.await()?.takeIf { it.isNotEmpty() }?.let {
+            withFacilities(places, it, tags, center, radiusKm)
+        } ?: places
+        val found = if (added.isEmpty() && base === places) places else (base + added).sortedBy { distanceM(center, it.lngLat) }
         // An older server may know only ordinary boxes. With no feed sites, keep
         // looking up the original geocoder rows as before.
         found to (sites.isNotEmpty() && box.feedBoxes().size > 1)

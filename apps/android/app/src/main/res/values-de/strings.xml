@@ -470,6 +470,10 @@
     <string name="timetablePublishers">alle Herausgeber und Lizenzen</string>
     <string name="realtimeData">Verspätungen und Meldungen:</string>
     <string name="to">Ziel</string>
+    <string name="facilityWorking">Als in Betrieb gemeldet</string>
+    <string name="facilityOut">Als außer Betrieb gemeldet</string>
+    <string name="facilityCheck">Zugang und Zeiten vor Ort prüfen. Die Angaben stammen aus einem Verzeichnis und sind keine Live-Daten.</string>
+    <string name="facilityWater">Trinkwasser</string>
     <string name="toilets">Toiletten</string>
     <string name="post">Post</string>
     <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
