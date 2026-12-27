@@ -68,11 +68,11 @@ The dump is better in 39 of 416 numbers; each is named in the docs ("Results", o
 
 ## Pull requests since then (none merged), in this order after #1112
 #1147 Astra's review of the chain, judge and rules, with the results above. #1176 whole streets without an address (Luxembourg: street 91.5 -> 94.1 %, Nominatim 91.9).
-#1187 the country from a province's code, if a file has only a part of the country's border. Then level 11 (branch t3/address-rules-level-11).
+#1187 the country from a province's code, if a file has only a part of the country's border. #1218 every border of level 11 counts in Germany (run 52093829222, sums in `scores/level-11/`: Sachsen's houses 91.75 -> 95.40, POIs 88.07 -> 94.77).
 Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against the registers, houses in both: ours better in postcode and town in all three regions.
 
 ## Next
-1. Level 11: a rule that keeps Sachsen's villages and leaves out statistical divisions (Münster).
+1. All 26 regions once more with the tip of #1218: the frozen measurement has neither #1176 nor #1187 nor #1218.
 2. Search eval: Moonshot 22 runs it (scores and rows only). Asked with registers' addresses (records with 23ff7d60d), ours is ahead of the dump in
    Brussels, Flanders and for "postcode + town"; behind only in Wallonia with the municipality typed (88.3 against 88.9), which is the order of
    the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062 (run 51819196918):
