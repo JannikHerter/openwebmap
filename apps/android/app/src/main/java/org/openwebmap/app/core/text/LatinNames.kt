@@ -104,10 +104,11 @@ private val WORDS = Regex("((?:[0-9]+-?)?$FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=(
  * list every name it uses: the others are known by their letters ("Ниш/NIŠ" is one then).
  */
 private fun namesIn(text: String, names: List<String>, country: String?): List<MatchResult> {
-    val others = WORDS.findAll(text).flatMap {
+    val others = WORDS.findAll(text).toList().flatMap {
         val (word, behind) = it.destructured
         // (without the number too: that of "Е79-София" is the road's)
-        sequenceOf(word, word.replace(NUMBER, "")).map { n -> if (ownLatin(n + behind, country) != null) n + behind else n }
+        val either = listOf(word, word.replace(NUMBER, ""))
+        either.map { n -> n + behind }.firstOrNull { n -> ownLatin(n, country) != null }?.let(::listOf) ?: either
     }
     val found = (names + others).distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
     if (found.isEmpty()) return emptyList()

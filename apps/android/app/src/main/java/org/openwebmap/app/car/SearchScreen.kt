@@ -22,7 +22,7 @@ import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.plusCodeSpot
 import org.openwebmap.app.core.api.tooManyRequests
 import kotlin.math.min
-import org.openwebmap.app.core.text.latinText
+import org.openwebmap.app.core.text.spokenNames
 
 /** Search results are asked for around the car as if looking at its town. */
 private const val SEARCH_ZOOM = 12.0
@@ -139,7 +139,7 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
                         .setOnClickListener {
                             if (state === s) screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
                         }
-                    place.address?.let { latinText(it, place.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
+                    place.address?.let { spokenNames(it, emptyList(), place.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
                     list.addItem(row.build())
                 }
                 template.setItemList(list.build())
