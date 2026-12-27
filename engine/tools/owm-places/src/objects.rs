@@ -50,21 +50,30 @@ impl Ring {
         2 * points.iter().filter(|p| self.has(**p)).count() > points.len()
     }
 
-    /// Whether it is in it or on its line.
-    fn touches(&self, p: Spot) -> bool {
+    fn is_on_line(&self, p: Spot) -> bool {
         let d = |a: u32, b: u32| i128::from(a) - i128::from(b);
         let on = |a: Spot, b: Spot| {
-            d(b.x, a.x) * d(p.y, a.y) == d(b.y, a.y) * d(p.x, a.x)
-                && Bounds::of([&a, &b]).is_some_and(|line| line.has(p))
+            Bounds::of([&a, &b]).is_some_and(|line| line.has(p))
+                && d(b.x, a.x) * d(p.y, a.y) == d(b.y, a.y) * d(p.x, a.x)
         };
-        self.has(p) || self.bounds.has(p) && self.spots.windows(2).any(|w| on(w[0], w[1]))
+        self.bounds.has(p) && self.spots.windows(2).any(|w| on(w[0], w[1]))
+    }
+
+    /// Whether a line without its other lines is in it: any point is enough, also one on its own line.
+    fn touches(&self, line: &[Spot]) -> bool {
+        line.iter().any(|p| self.has(*p)) || line.iter().any(|p| self.is_on_line(*p))
+    }
+
+    /// Whether such a line is surely in it, and not next to it.
+    fn surely_has(&self, line: &[Spot]) -> bool {
+        self.has_most(line) && line.iter().any(|p| self.has(*p) && !self.is_on_line(*p))
     }
 }
 
 /// Those that change something, of rings from the largest to the smallest: a hole where there is land, a part where there
 /// is none. A hole in an island that is in a hole counts with the island, and changes nothing without it.
-fn that_count(rings: Vec<Ring>) -> Vec<Ring> {
-    let mut all: Vec<Ring> = vec![];
+fn that_count<'a>(rings: impl Iterator<Item = &'a Ring>) -> Vec<&'a Ring> {
+    let mut all: Vec<&Ring> = vec![];
     for ring in rings {
         // (the last point is the first again)
         let around = all.iter().filter(|other| other.has_most(&ring.spots[1..])).count();
@@ -86,16 +95,15 @@ fn rings_there(outer: Vec<Vec<Pos>>, holes: Vec<Vec<Pos>>, broken: Vec<Vec<Pos>>
         parts.into_iter().map(|l| Ring::new(l, false)).chain(holes.into_iter().map(|l| Ring::new(l, true)));
     let mut all: Vec<Ring> = all.flatten().collect();
     all.sort_by_cached_key(|r| (Reverse(middle::size(&r.line)), r.hole));
-    let all = that_count(all);
-    // who knows what an open hole takes away from the part it is in: rather no area than a neighbour's places in it
+    // Who knows what an open hole takes away from the part it is in: rather no area than a neighbour's places in it. A part
+    // around that isn't concerned if the open one is in another of its holes: it is about an island there.
     let open = spots(&open);
     let unknown = |part: &Ring| {
         let holes = || all.iter().filter(|h| h.hole && part.has_most(&h.spots[1..]));
-        open.iter().any(|line| line.iter().any(|p| part.touches(*p)) && !holes().any(|h| h.has_most(line)))
+        open.iter().any(|line| part.touches(line) && !holes().any(|h| h.surely_has(line)))
     };
-    let known: Vec<bool> = all.iter().map(|r| r.hole || !unknown(r)).collect();
-    let all = all.into_iter().zip(known).filter(|(_, known)| *known).map(|(ring, _)| ring).collect();
-    let rings: Vec<_> = that_count(all).into_iter().map(|r| r.line).collect();
+    let known = all.iter().filter(|r| r.hole || !unknown(r));
+    let rings: Vec<_> = that_count(known).into_iter().map(|r| r.line.clone()).collect();
     (!rings.is_empty()).then_some(rings)
 }
 
@@ -355,6 +363,10 @@ mod tests {
         assert_eq!(has(&[LAND[0], LAND[1], point], &[(1000, 5000)]), [false]);
         let edge = ('i', &[(9000, 5000), (UNKNOWN, 0), (UNKNOWN, 0), (9000, 5000)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], edge], &[(7000, 5000)]), [false]);
+        // that is on the line of another hole
+        let other = ('i', &[(4000, 4000), (6000, 4000), (6000, 6000), (4000, 6000), (4000, 4000)][..]);
+        let tip = ('i', &[(4000, 5000), (UNKNOWN, 0), (UNKNOWN, 0), (4000, 5000)][..]);
+        assert_eq!(has(&[LAND[0], LAND[1], other, tip], &[(3000, 5000)]), [false]);
         let nowhere = ('i', &[(UNKNOWN, 0), (UNKNOWN, 0)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], nowhere], &[(1000, 5000)]), [true]);
     }
@@ -387,6 +399,9 @@ mod tests {
         // without the land around it the part is an island with a hole
         let lines = [LAND[0], ('i', &one[..]), ('o', &two[..]), ('i', &three[..])];
         assert_eq!(has(&lines, &places), [false, false, true, false]);
+        // the same if its line around is there in part, so that nothing is known about the land
+        let lines = [LAND[0], LAND[1], ('i', &one[..3]), ('o', &two[..]), ('i', &three[..])];
+        assert_eq!(has(&lines, &places), [false, false, true, false]);
         // half a hole in that part says nothing about the land
         let lines = [LAND[0], LAND[1], ('i', &one[..]), ('o', &two[..]), ('i', &three[..3])];
         assert_eq!(has(&lines, &places), [true, false, false, false]);
@@ -399,6 +414,108 @@ mod tests {
             ('i', &[(6000, 3000), (6000, 7000), (9000, 5000)][..]),
         ];
         assert_eq!(has(&[LAND[0], LAND[1], hole[0], hole[1]], &[(1000, 5000), (7000, 5000)]), [true, false]);
+    }
+
+    /// A ring of a made up border: a square, or a triangle whose tip touches what is on its left.
+    struct Made {
+        hole: bool,
+        points: Vec<(i32, i32)>,
+        /// a place that is in it, but in none of those in it
+        place: (i32, i32),
+        within: Option<usize>,
+    }
+
+    /// One ring in this box (west, north, width, height) and those in it: holes in parts and parts in holes, four deep, two
+    /// next to each other. `tip`: a triangle whose tip is on the west side of its box.
+    fn make(
+        all: &mut Vec<Made>,
+        below: &mut impl FnMut(i32) -> i32,
+        at: [i32; 4],
+        tip: bool,
+        within: Option<usize>,
+    ) {
+        let ([x, y, w, h], own) = (at, all.len());
+        let hole = within.is_some_and(|n| !all[n].hole);
+        let gap = w / 32;
+        let (points, place) = if tip {
+            (vec![(x, y + h / 2), (x + w, y), (x + w, y + h), (x, y + h / 2)], (x + w / 2, y + h / 2))
+        } else {
+            (vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)], (x + gap / 2, y + h / 32))
+        };
+        all.push(Made { hole, points, place, within });
+        if h < 1 << 20 {
+            return;
+        }
+        if tip {
+            let there = [x + w * 5 / 8, y + h * 3 / 8, w / 4, h / 4];
+            let tip = below(2) == 0;
+            return make(all, below, there, tip, Some(own));
+        }
+        // the left one's tip is on the line around both, the right one's on the line of the left one
+        for (from, to) in [(x, x + w / 2), (x + w / 2, x + w - gap)] {
+            let tip = below(2) == 0;
+            let from = if tip { from } else { from + gap };
+            if below(4) > 0 {
+                make(all, below, [from, y + h / 8, to - from, h * 3 / 4], tip, Some(own));
+            }
+        }
+    }
+
+    #[test]
+    fn whatever_is_missing_no_place_is_in_the_wrong_country() {
+        let (mut seed, mut lost, mut kept) = (7u64, 0, 0);
+        let mut below = |max: i32| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) % max as u64) as i32
+        };
+        for case in 0..20_000 {
+            let mut all = vec![];
+            make(&mut all, &mut below, [0, 0, 1 << 22, 1 << 22], false, None);
+            // half of them the other way round, with the tips in the east: what lies on a line counts differently there
+            if below(2) == 0 {
+                for ring in &mut all {
+                    ring.points.iter_mut().chain([&mut ring.place]).for_each(|p| p.0 = (1 << 22) - p.0);
+                }
+            }
+            // each ring in one to three lines, of which some aren't there, or not all their points
+            let (mut lines, mut whole) = (vec![], vec![]);
+            for ring in &all {
+                let last = ring.points.len() - 1;
+                let mut cuts = vec![0, last];
+                (0..below(3)).for_each(|_| cuts.push(1 + below(last as i32 - 1) as usize));
+                cuts.sort_unstable();
+                cuts.dedup();
+                let good = below(3) > 0;
+                let mut own: Vec<Vec<(i32, i32)>> =
+                    cuts.windows(2).map(|c| ring.points[c[0]..=c[1]].to_vec()).collect();
+                if !good {
+                    if own.len() > 1 && below(2) == 0 {
+                        own.swap_remove(below(own.len() as i32) as usize);
+                    } else {
+                        let line = below(own.len() as i32) as usize;
+                        let stays = below(own[line].len() as i32) as usize;
+                        for n in (0..own[line].len()).filter(|&n| n != stays) {
+                            if below(4) > 0 || n == (stays + 1) % own[line].len() {
+                                own[line][n].0 = UNKNOWN;
+                            }
+                        }
+                    }
+                }
+                whole.push(good);
+                lines.extend(own.into_iter().map(|line| (if ring.hole { 'i' } else { 'o' }, line)));
+            }
+            lines.push(('o', vec![(1 << 27, 0), (1 << 27, 9000)]));
+            let lines: Vec<(char, &[(i32, i32)])> = lines.iter().map(|(c, l)| (*c, &l[..])).collect();
+            let places: Vec<(i32, i32)> = all.iter().map(|r| r.place).collect();
+            for (n, is_in) in has(&lines, &places).into_iter().enumerate() {
+                let known =
+                    whole[n] && all.iter().zip(&whole).all(|(r, whole)| *whole || r.within != Some(n));
+                let right = if all[n].hole { !is_in } else { is_in || !known };
+                assert!(right, "case {case}: {:?} is in it: {is_in}, {lines:?}", all[n].place);
+                (lost, kept) = (lost + (!all[n].hole && !is_in) as i32, kept + is_in as i32);
+            }
+        }
+        assert!(lost > 5000 && kept > 5000, "{lost} and {kept}: this tests nothing");
     }
 
     #[test]
