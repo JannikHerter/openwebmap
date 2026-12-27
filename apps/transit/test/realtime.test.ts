@@ -125,6 +125,23 @@ describe("plausible", () => {
     for (const feed of [TRIPS, ALERTS]) expect(plausible(feed, Date.UTC(2026, 11, 4))).toBe(feed);
   });
 
+  it("keeps only route and stop notices from a mixed feed when forecasts are unreliable", () => {
+    const at = "2026-12-25T10:00:00Z";
+    const notice = (id: string, target: Uint8Array) => pb(2, [pb(1, id), pb(5, [pb(5, [target])])]);
+    const route = notice("r", pb(2, "line"));
+    const stop = notice("s", pb(5, "stop"));
+    const raw = feedAt(
+      at,
+      route,
+      delayed("bus", 60, DATE),
+      pb(2, [pb(1, "v"), pb(4, [pb(1, [pb(1, "bus")])])]),
+      notice("t", pb(4, [pb(1, "bus")])),
+      notice("a", pb(1, "agency")),
+      stop,
+    );
+    expect(plausible(raw, Date.parse(at), "alerts")).toEqual(feedAt(at, route, stop));
+  });
+
   it("leaves out trips without a date at night, when they may be yesterday's", () => {
     const vehicle = pb(2, [pb(1, "v"), pb(4, [pb(1, [pb(1, "bus")]), pb(4, 7)])]);
     const cancelled = pb(2, [pb(1, "c"), pb(3, [pb(1, [pb(1, "train"), pb(4, 3)])])]);

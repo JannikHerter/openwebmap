@@ -56,7 +56,9 @@ def build(root, first):
         db.execute("CREATE TABLE lines (feed, name, route, PRIMARY KEY (feed, name)) WITHOUT ROWID")
         db.execute("CREATE TABLE trips (feed, trip, route, days, calls, PRIMARY KEY (feed, trip))")
         db.execute("CREATE TABLE versions (feed PRIMARY KEY, version)")
-        for tag, adapter in {f["id"].rsplit("-", 1)[0]: f["adapter"] for f in feeds if f.get("adapter")}.items():
+        # A timetable can have separate adapters for trip updates and alerts.
+        adapters = {(f["id"].rsplit("-", 1)[0], f["adapter"]) for f in feeds if f.get("adapter")}
+        for tag, adapter in sorted(adapters):
             folder = root / "feeds" / tag
             source = gtfs["Folder"](folder)
             try:

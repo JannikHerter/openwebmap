@@ -183,17 +183,18 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."si-nap sk-bratislava sk-zsr".split(" "),
       // realtime
-      ..."de de nl nl nl lu bg-sofia bg-sofia bg-sofia".split(" "),
+      ..."de de nl nl nl lu at-wiener-linien bg-sofia bg-sofia bg-sofia".split(" "),
       ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
       ..."cz-pid cz-pid es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
-      ..."es-renfe-cercanias es-renfe-cercanias hu-mor no no".split(" "),
+      ..."es-renfe-cercanias es-renfe-cercanias hu-mor".split(" "),
+      ..."it-toscana-autolinee it-toscana-autolinee no no".split(" "),
       ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-a pl-krakow-m pl-krakow-m".split(" "),
       ..."pl-krakow-t pl-krakow-t pl-lodz pl-lodz pl-poznan pl-szczecin pl-szczecin pl-szczecin".split(
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 330",
-      "prepare 405",
+      "merged 329",
+      "prepare 404",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -2168,7 +2169,7 @@ it("indexes the prepared calls on their service days and only unambiguous AVL li
     join(dir, "data", "gtfsrt-feeds.json"),
     JSON.stringify([
       { id: "buses-1", adapter: "calls" },
-      { id: "buses-2" },
+      { id: "buses-2", adapter: "alerts" },
       { id: "lu-1", adapter: "avl" },
     ]),
   );

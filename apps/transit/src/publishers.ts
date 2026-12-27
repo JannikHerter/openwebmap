@@ -1447,6 +1447,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://data.public.lu/fr/datasets/mobilite-avl-autobus/",
   },
   {
+    name: "Stadt Wien – Wiener Linien (data.wien.gv.at), Zuugle Services GmbH",
+    licence: "CC BY 4.0",
+    url: "https://wiener-linien-gtfs-rt.zuugle-services.com/",
+  },
+  {
     name: "Sofia Municipality",
     licence: "CC BY 4.0",
     url: "https://www.sofia.bg/bg/transport-data",
@@ -1925,6 +1930,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Mór helyi járat – M-BUSSAL Kft.",
     licence: "CC BY 4.0",
     url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
+  },
+  {
+    name: "Regione Toscana, Autolinee Toscane S.p.A.",
+    licence: "CC BY 4.0",
+    url: "https://dati.toscana.it/dataset/rt-oraritr",
   },
   {
     name: "Entur AS",
