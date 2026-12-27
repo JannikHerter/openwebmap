@@ -69,6 +69,10 @@ const OLD_MS: Record<WeatherWarning["source"], number> = {
   knmi: 35 * 60_000,
   meteolux: 35 * 60_000,
   meteoalarm: 10 * 60_000,
+  dhmz: 10 * 60_000,
+  aemet: 20 * 60_000,
+  fmi: 20 * 60_000,
+  anm: 20 * 60_000,
 };
 
 const ORDER: Record<WarningSeverity, number> = { moderate: 0, severe: 1, extreme: 2 };
@@ -123,13 +127,15 @@ function gapShape(country: string): WarningShape {
 
 /** The countries whose warnings the map can't show, or not all of them, and why. */
 function gapsOf({ feeds, countries, coast }: MapInput, now: number): WarningGap[] {
-  const byCountry = new Map(feeds.map((f) => [f.country, f]));
   const why = (country: string): WarningGap["why"] | undefined => {
-    const feed = countries.includes(country) ? byCountry.get(country) : undefined;
-    if (!feed) return "none";
-    if (feed.checked === undefined || now - feed.checked > OLD_MS[feed.source]) return "old";
-    if (feed.missing || (feed.coast && !coast)) return "areas";
-    return feed.coast ? "coast" : undefined;
+    const feed = countries.includes(country) ? feeds.filter((f) => f.country === country) : [];
+    if (!feed.length) return "none";
+    // A supplemental feed must never hide a gap in the main one.
+    if (feed.every((f) => f.source === "anm" || f.source === "dhmz")) return "areas";
+    if (feed.some((f) => f.checked === undefined || now - f.checked > OLD_MS[f.source]))
+      return "old";
+    if (feed.some((f) => f.missing || (f.coast && !coast))) return "areas";
+    return feed.some((f) => f.coast) ? "coast" : undefined;
   };
   // (also the neighbours we don't serve: nothing drawn there says nothing either)
   return (

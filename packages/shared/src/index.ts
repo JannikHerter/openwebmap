@@ -784,7 +784,16 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi" | "geosphere" | "meteolux" | "meteoalarm";
+  source:
+    | "dwd"
+    | "knmi"
+    | "geosphere"
+    | "meteolux"
+    | "meteoalarm"
+    | "dhmz"
+    | "aemet"
+    | "fmi"
+    | "anm";
   /**
    * MeteoAlarm: the national service that issued it, and when. Its terms ask to show both with
    * every warning, with a link to meteoalarm.org and its disclaimer (docs/data-sources/weather.md).

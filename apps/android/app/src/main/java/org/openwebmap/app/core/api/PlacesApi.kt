@@ -210,7 +210,7 @@ data class WarningText(val headline: String = "", val description: String? = nul
  * The warning publishers this app credits (ui/Weather.kt `warningSourceRes`): the service
  * sends only theirs, so a publisher added later never shows under another one's credit.
  */
-val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux", "meteoalarm")
+val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux", "meteoalarm", "dhmz", "aemet", "fmi", "anm")
 
 /**
  * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux; elsewhere MeteoAlarm):
@@ -228,7 +228,7 @@ data class WeatherWarning(
     val instruction: String? = null,
     val onset: String? = null,
     val expires: String? = null,
-    /** dwd, knmi, geosphere, meteolux or meteoalarm. */
+    /** One of [WARNING_SOURCES]. */
     val source: String = "dwd",
     /** MeteoAlarm: the national service and the time of issue, which its terms ask to show. */
     val issuer: String? = null,
@@ -249,7 +249,7 @@ data class WeatherWarning(
     fun textIn(language: String): WarningText? {
         val own = lang ?: "de"
         fun text(l: String) = (if (l == own) WarningText(headline, description, instruction) else translations[l])?.takeIf { it.headline.isNotEmpty() }
-        return text(language) ?: if (source == "meteoalarm") text("en") ?: text(own) else null
+        return text(language) ?: if (source in listOf("meteoalarm", "dhmz", "aemet", "fmi", "anm")) text("en") ?: text(own) else null
     }
 }
 

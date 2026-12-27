@@ -686,6 +686,8 @@ export function createApp(
     if (!made || Date.now() - made.at > 30_000) {
       const map = deps.warnings.onMap(servedCountries(), credited, { coast });
       made = { at: Date.now(), body: JSON.stringify(map) };
+      // Many possible subsets of publishers, usually only two or three in use.
+      if (warningsMaps.size >= 16) warningsMaps.clear();
       warningsMaps.set(key, made);
     }
     // (short, as MeteoAlarm's ten minutes also count its poll and the client's own)

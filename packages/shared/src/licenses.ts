@@ -214,6 +214,26 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     re: /\bev\.vialietuva\.lt\b/g,
     url: (m) => ({ text: m[0], url: "https://ev.vialietuva.lt/en/data-provision" }),
   },
+  // Weather publishers and the terms for their maps.
+  {
+    re: /\balerts\.fmi\.fi\b/g,
+    url: (m) => ({ text: m[0], url: "https://alerts.fmi.fi/cap/feed/atom_fi-FI.xml" }),
+  },
+  {
+    re: /\bDHMZ\b/g,
+    url: (m) => ({ text: m[0], url: "https://meteo.hr/upozorenja/Croatia_Sea_Regions.tar" }),
+  },
+  {
+    re: /\bopendata\.geo\.meteoromania\.ro\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.geo.meteoromania.ro/catalog/ro.anm.warnings/",
+    }),
+  },
+  {
+    re: /\bFuente: AEMET\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.aemet.es/es/nota_legal" }),
+  },
   {
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings
     re: /\bwww\.meteoalarm\.org\b/g,
