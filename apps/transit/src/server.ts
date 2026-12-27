@@ -343,6 +343,7 @@ export function createApp(deps: AppDeps): Hono {
   };
   const hikesCall = async (c: Context, run: (routes: HikingRoutes) => Promise<Response>) => {
     const routes = await deps.hikingRoutes;
+    if (c.req.raw.signal.aborted) return c.body(null, 499 as 400); // (gone while they loaded)
     if (!routes?.size) return c.json({ error: "no hiking routes" }, 503);
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
     if (!limits.plans.take(client) || !limits.sharing.take(client))
