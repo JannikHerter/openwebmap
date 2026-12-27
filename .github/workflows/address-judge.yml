@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   RECORDS_RUN: 52020745889
   RECORDS: own-belgium-261225
   REFERENCE_RUN: 52020717586
@@ -53,7 +53,7 @@ jobs:
           cat > judge.py <<'JUDGE'
           """judge.py <register.jsonl> <ours.jsonl.zst> <theirs.jsonl.zst> <rows.tsv | ->: houses of an official register that both of our records and
           of a dump have (same number, same street, within 60 m): postcode and town of each against the register, and who is right where they differ. With - only the sums (a region that is held back). Like who-is-right.py, with less memory."""
-          import collections, functools, json, math, subprocess, sys, unicodedata
+          import collections, functools, json, math, re, subprocess, sys, unicodedata
           @functools.lru_cache(1 << 18)
           def fold(s): return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower().replace("ß", "ss")) if c.isalnum())
           sets = {}
@@ -68,8 +68,13 @@ jobs:
                           lon, lat = p["centroid"]
                           says = frozenset(fold(v) for key, v in a.items() if key.split(":")[0] in ("city", "locality", "district", "suburb") and isinstance(v, str))
                           says = sets.setdefault(says, says)
-                          row = (lon, lat, text(p.get("postcode")), text(a.get("city")), says, f"{p.get('object_type')}{p.get('object_id')}")
-                          for n in p["housenumber"].split(";"): out[text(fold(a["street"])), text(fold(n))].append(row)
+                          # the municipality of a village is in "other": the search finds it there, but doesn't show it
+                          more = frozenset(fold(v) for key, vs in a.items() if key.split(":")[0] == "other" for v in (vs if isinstance(vs, list) else re.split("[,;]", vs)))
+                          more = sets.setdefault(more, more)
+                          row = (lon, lat, text(p.get("postcode")), text(a.get("city")), says, f"{p.get('object_type')}{p.get('object_id')}", more)
+                          # ("Rue Neuve - Nieuwstraat": Brussels' register has each language for itself)
+                          for street in {a["street"], *a["street"].split(" - ")}:
+                              for n in p["housenumber"].split(";"): out[text(fold(street)), text(fold(n))].append(row)
               return out
           def near(rows, lon, lat):
               k = math.cos(math.radians(lat))
@@ -88,6 +93,7 @@ jobs:
               n["both"] += 1
               towns = {fold(x) for x in list(a["city"].values()) + [a.get("loc")] if x}
               says = lambda r: not towns.isdisjoint(r[4])
+              n["town or other", "ours right"] += says(o) or not towns.isdisjoint(o[6]); n["town or other", "theirs right"] += says(t) or not towns.isdisjoint(t[6])
               for what, x, y, right in (("postcode", o[2], t[2], a.get("pc")), ("town", o[3], t[3], None)):
                   ro, rt = (fold(x) == fold(right), fold(y) == fold(right)) if what == "postcode" else (says(o), says(t))
                   n[what, "ours right"] += ro; n[what, "theirs right"] += rt
