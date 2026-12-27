@@ -989,6 +989,7 @@
     <string name="transitModes">Modes</string>
     <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
     <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
+    <string name="transitModesUnshared">Aucun des trajets sans véhicule partagé n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Train de banlieue</string>
     <string name="ptSubway">Métro</string>
@@ -1209,6 +1210,16 @@
     <string name="licAutobahn">Information publique du gestionnaire routier, sans licence formelle</string>
     <string name="licNdw">Conditions open data de NDW (réutilisation libre avec attribution)</string>
     <string name="useSharing">Vélos et trottinettes partagés</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d trajet, %2$s</item>
+        <item quantity="many">%1$d trajets à partir de %2$s</item>
+        <item quantity="other">%1$d trajets à partir de %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Recherche de trajets…</string>
+    <string name="sharingSooner">arrivée %1$s plus tôt</string>
+    <string name="sharingNone">Aucun trajet trouvé</string>
+    <string name="sharingUnknown">Vérification impossible pour le moment</string>
+    <string name="sharingGone">Ce n’est plus possible</string>
     <string name="directRentals">Louer un vélo ou une trottinette</string>
     <string name="noDirectRentals">Aucun trajet direct de moins d\'une heure en location trouvé. La couverture varie selon le lieu.</string>
     <string name="rentalAvailability">Départ immédiat, marche comprise. Vérifiez la disponibilité et les tarifs auprès de l\'opérateur avant de partir.</string>
@@ -1259,7 +1270,7 @@
     <string name="transitNoTrains">%1$s : la plupart des trains manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
     <string name="transitNoTrainsOrMetros">%1$s : la plupart des trains et le métro de certaines villes manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s : la plupart des trains et le métro de Varsovie manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
-    <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
+    <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes et régions manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>
