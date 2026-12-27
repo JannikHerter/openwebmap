@@ -454,6 +454,10 @@ describe("mergeResults (search bias)", () => {
       "stuttgart",
       "tavern",
     ]);
+    // (not one that only has a short word in its name)
+    const park = at("park", "Riverside Park", [9.48, 48.15], { category: "leisure=park" });
+    const airPark = at("airPark", "Air Park", [9.91, 48.22], known("aeroway=aerodrome"));
+    expect(ids("park", [park], [], { airports: [airPark] })).toEqual(["park"]);
 
     // an airport is one of them as well: the search for airports knows no position
     const heathrow = at(

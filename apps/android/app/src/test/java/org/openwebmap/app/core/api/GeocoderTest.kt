@@ -268,6 +268,10 @@ class GeocoderTest {
         val laupheim = at("laupheim", "Laupheim Airport", 9.91, 48.22, "aeroway=aerodrome", "Q1")
         val two = ids("airport", listOf(tavern, laupheim), only, airports = only)
         assertEquals(listOf("laupheim", "stuttgart", "tavern"), two)
+        // (not one that only has a short word in its name)
+        val park = at("park", "Riverside Park", 9.48, 48.15, "leisure=park")
+        val airPark = listOf(at("airPark", "Air Park", 9.91, 48.22, "aeroway=aerodrome", "Q1"))
+        assertEquals(listOf("park"), ids("park", listOf(park), emptyList(), airports = airPark))
 
         // an airport is one of them as well: the search for airports knows no position
         val heathrow = at("heathrow", "Flughafen Heathrow", -0.45, 51.47, "aeroway=aerodrome", "Q1")

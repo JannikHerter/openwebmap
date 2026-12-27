@@ -613,9 +613,12 @@ export function mergeResults(
   const wellKnownHere = (p: Place, i: number) =>
     wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
   const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
+  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+  const airportNamed = (p: Place) => hasWord(p) && (q.length >= 5 || exact.length > 0);
   // an airport around but outside the view, of the search without a position, is one of them:
   // from the middle of London "airport" is Heathrow too
-  const beyondView = kind ? airports.filter((p) => hasWord(p) && !near(p) && around(p)) : [];
+  const beyondView = kind ? airports.filter((p) => airportNamed(p) && !near(p) && around(p)) : [];
   const ranked = [...biased, ...beyondView.slice(0, 1)]
     .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
@@ -691,12 +694,8 @@ export function mergeResults(
     );
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
-  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
-  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
   const airport = airports
-    .filter(
-      (p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || near(p))),
-    )
+    .filter((p) => byCode(p) || (airportNamed(p) && (!kind || near(p))))
     .slice(0, 1);
   const codeFirst = airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
