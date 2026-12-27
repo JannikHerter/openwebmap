@@ -50,6 +50,9 @@ pub(crate) const MAX_BLOCK: usize = 64 << 20;
 pub enum Codec {
     Raw = 0,
     Deflate = 1,
+    /// Only in packs on top of others: whole blocks, or patches against the block with the same section and key
+    /// in the lowest pack (`patch.rs`). Never against another patch, so a reader needs one old block at most.
+    Patch = 2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +249,7 @@ impl Root {
             let codec = match r.u8()? {
                 0 => Codec::Raw,
                 1 => Codec::Deflate,
+                2 => Codec::Patch,
                 _ => return None,
             };
             let kind = match r.u8()? {
