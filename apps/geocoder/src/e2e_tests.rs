@@ -1563,6 +1563,25 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
+/// branches and of streets, whatever their class, the nearest is first.
+#[test]
+fn a_sight_before_its_stops_in_the_town_typed() {
+    let dir = TempDir::new("sights-and-stops");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sights-and-stops.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let first = |q: &str, at: &str| ids(&e, &format!("q={}{at}", q.replace(' ', "+")))[0];
+    let near = "&lon=13.388&lat=52.517&zoom=12&location_bias_scale=0.3";
+    for at in ["", near] {
+        for q in ["Brandenburger Tor", "Brandenburger Tor Berlin", "Brandenburger Tor, Berlin", "Brandenburg Gate Berlin&lang=en"] {
+            assert_eq!(first(q, at), 1, "{q} {at}");
+        }
+    }
+    assert_eq!(first("Aldi Berlin", near), 4);
+    assert_eq!(first("Hauptstraße Berlin", near), 6);
+}
+
 /// A place is found by its abbreviation and its official name, and shown with its name.
 #[test]
 fn short_and_official_names_find_a_place() {

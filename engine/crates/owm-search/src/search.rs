@@ -1538,6 +1538,8 @@ fn score(
         city: bool,
         /// normalized name (documents) or "street number" (houses)
         key: String,
+        /// OSM's tag, "amenity=bank", and "street" for every road (`city_group`)
+        what: String,
         /// km from the map's centre, and whether it is in another country
         place: (f64, bool),
     }
@@ -1862,6 +1864,7 @@ fn score(
                             group: None,
                             city: hcity,
                             key: hkey,
+                            what: String::new(),
                             place: place(&d, hlon, hlat),
                         });
                     }
@@ -1953,6 +1956,7 @@ fn score(
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
             city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
             key: name_n,
+            what: if kind == "street" { kind.to_string() } else { format!("{}={}", info.k, info.v) },
             place: away,
         });
     }
@@ -2053,15 +2057,16 @@ fn score(
             }
         }
     }
-    // same name in the named city: proximity decides, not importance or class
+    // same name and kind in the named city (a chain's branches): proximity decides, not importance.
+    // Not a sight and the stops named after it
     if w.city_group > 0.0 {
-        let mut best: HashMap<String, f64> = HashMap::new();
+        let mut best: HashMap<(String, String), f64> = HashMap::new();
         for c in cands.iter().filter(|c| c.city && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
-            let e = best.entry(c.key.clone()).or_insert(0.0);
+            let e = best.entry((c.key.clone(), c.what.clone())).or_insert(0.0);
             *e = e.max(c.imp);
         }
         for c in cands.iter_mut().filter(|c| c.city && matches!(c.target, Target::Doc(_))) {
-            if let Some(&m) = best.get(&c.key) {
+            if let Some(&m) = best.get(&(c.key.clone(), c.what.clone())) {
                 c.imp = m;
             }
         }

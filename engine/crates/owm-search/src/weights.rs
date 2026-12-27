@@ -59,7 +59,7 @@ pub struct Weights {
     /// the query names the result's city: final and selection bonus
     pub city: f64,
     pub sel_city: f64,
-    /// 1: results of the same name in the named city share their highest importance
+    /// 1: results of the same name and kind in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
     /// location score is at least this (0 = off)
