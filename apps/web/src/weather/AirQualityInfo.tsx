@@ -19,9 +19,12 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
   useEffect(() => {
     setAir(undefined);
     const controller = new AbortController();
-    fetch(`/api/places/v1/air?lat=${lngLat[1].toFixed(5)}&lon=${lngLat[0].toFixed(5)}&eea=1`, {
-      signal: withTimeout(controller.signal),
-    })
+    fetch(
+      `/api/places/v1/air?lat=${lngLat[1].toFixed(5)}&lon=${lngLat[0].toFixed(5)}&eea=1&national=1`,
+      {
+        signal: withTimeout(controller.signal),
+      },
+    )
       .then((r) => (r.ok ? (r.json() as Promise<AirQualityResponse>) : undefined))
       .then((d) => d?.air && setAir(d.air))
       .catch(() => {});
@@ -43,8 +46,7 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
       </p>
       <p className="muted">
         {t("airStation", { station: air.station, distance: formatDistance(air.distanceM) })} ·{" "}
-        {airCredit(air.source)} (
-        <LicensedText text={air.license} />)
+        <LicensedText text={`${airCredit(air.source)} (${air.license})`} />
       </p>
     </details>
   );

@@ -693,15 +693,15 @@ contained timestamps from November 2025, so a zero cannot establish that a site 
   requests an hour). Licence CC BY 4.0 ("All data on this website is published via open
   data endpoints under the Creative Commons Attribution 4.0 license",
   irceline.be/en/documentation/open-data). IRCEL's own index (BelAQI) has ten levels;
-  for Belgium and EEA stations we apply [UBA's hourly thresholds](https://luftdaten.umweltbundesamt.de/api/air-data/v4/thresholds/json?use=airquality)
+  for Belgium, EEA and other networks we apply [UBA's hourly thresholds](https://luftdaten.umweltbundesamt.de/api/air-data/v4/thresholds/json?use=airquality)
   to concentrations rounded to whole µg/m³. The highest component level sets the colour.
   This matched all 5,335 published component levels for the four pollutants in the German trial.
-- The nearest station across all three feeds within 15 km wins. On both the place card
-  (`/api/places/v1/air`) and the map, the apps send `eea=1`. Without it the service only
-  returns UBA and IRCEL. Older clients would credit other measurements to UBA.
-- The Dutch Luchtmeetnet API itself still lacks an explicit licence (asked RIVM on
-  2026-12-05, [licence requests](licence-requests.md)). Dutch and Luxembourg stations
-  come through the EEA.
+- The nearest station across all feeds within 15 km wins. On both the place card
+  (`/api/places/v1/air`) and the map the apps send `eea=1&national=1`. With only
+  `eea=1` the service adds just E2a to UBA and IRCEL. Older clients without either
+  flag understand only UBA and IRCEL credits.
+- [Luchtmeetnet](https://www.luchtmeetnet.nl/informatie/download-data/open-data) lists
+  CC BY-ND. We use E2a for Dutch observations because we process the values.
 
 ### European Environment Agency (EEA)
 
@@ -802,14 +802,97 @@ hour ahead at 70 of the 72 sites and two hours ahead at one. UBA and IRCEL suppl
 415 and 91 stations respectively. Keep those feeds exclusively in DE and BE to avoid
 duplicates.
 
-To measure the current gain on a running places service, compare the two cached
+To measure the current gain on a running places service, compare the three cached
 responses. This makes no requests to the publishers.
 
 ```sh
-for suffix in '' '?eea=1'; do
+for suffix in '' '?eea=1' '?eea=1&national=1'; do
   curl -fsS "http://localhost:8091/v1/air/stations$suffix" |
     jq '.stations | group_by(.source) | map({source: .[0].source, stations: length, latest: map(.measuredAt) | max})'
 done
+```
+
+### National and local air measurements
+
+The [poller](../../apps/places/src/air/national.ts) requests hourly station observations
+only in served countries. Check `air-no`, `air-si`, etc. in `/api/places/v1/sources`.
+`PLACES_AIR_NATIONAL=0` disables the group. Station registers stay in memory for 24 hours.
+A failed poll leaves the last successful readings to age out. Each dot shows one publisher
+and only the components at its latest usable hour. Times below are interval ends unless
+specified. Values are provisional µg/m³. The same rounding and thresholds apply as for E2a.
+For the same European station code use the newer hour, preferring the direct source on
+a tie. Cyprus, Finland and Slovenia use different identifiers and locations can differ by over
+a kilometre. There the entire country falls back to E2a once no direct readings remain.
+
+- [Miljødirektoratet](https://data.norge.no/nb/data-services/839dd201-bf3f-3275-8845-ca9de645d008/luftkvalitetsmalinger-i-norge-api)
+  ([NLOD 2.0](https://data.norge.no/nlod/en/2.0)). Norway's `public/obs/utd` has the
+  European code, coordinates, explicit offsets and validity with each observation.
+- [ARSO](https://podatki.gov.si/dataset/podatki-o-kakovosti-zunanjega-zraka-in-padavin-pm10-o3-so2-co-nox-voc-sestava-delcev-kakovost-padavi/resource/978f3d54-96d2-4167-a456-da7d9e0b8aec)
+  (Slovenia, CC BY 4.0). Read the [hourly XML](https://www.arso.gov.si/zrak/kakovost%20zraka/podatki/opis_ones_zrak_urni_xml.pdf)
+  at minute 45. Use Ljubljana civil time and omit detection limits like `<2`.
+- [FMI and municipal networks](https://www.ilmatieteenlaitos.fi/liite-2)
+  ([CC BY 4.0](https://en.ilmatieteenlaitos.fi/open-data-licence)). Both Finnish WFS
+  queries (`urban` and `fmi`) return multi-point coverage. Match each tuple by exact
+  coordinates to one named point. Read the fields in document order and times as Unix seconds.
+- [Department of Labour Inspection (Cyprus)](https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api)
+  (CC BY-SA 4.0). Only the nine documented stations and listed pollutant IDs. The
+  Nicosia traffic observation at 09:00 on 2026-12-27 matched E2a for 07:00 UTC
+  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). Treat the timestamp as the
+  hour ending in Nicosia civil time. As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
+  when these observations are included, OpenWebMap's rights in the combined station
+  database are under CC BY-SA 4.0 (`databaseLicense`). Each station's own licence remains.
+- [ČHMÚ](https://geoportal.gov.cz/php/micka/record/basic/673f1475-1bac-46d7-baea-10aa96c0a8017c)
+  (Czechia, CC BY 4.0). Join `airquality_1h_avg_CZ.csv` by registration to an active,
+  authorised hourly measurement, value types 8 and 9. Add one hour to the UTC start.
+- [Ayuntamiento de Madrid](https://datos.madrid.es/dataset/212531-0-calidad-aire-tiempo-real/information)
+  (CC BY 4.0). Join the sampling point prefix to the [station register](https://datos.madrid.es/dataset/212629-0-estaciones-control-aire/resource/212629-0-estaciones-control-aire-csv).
+  Only hours marked V, H01 through H24 in Madrid time. This covers the city.
+- [Arpae Emilia-Romagna](https://apps.arpae.it/data-hub/aria-hub?embed=1)
+  (CC BY 4.0). Match the latest 500 public readings to the active fixed network by
+  station ID. Only NO₂ and O₃. The particle series include daily readings.
+- [Naturvårdsverket / SMHI](https://datavardluft.smhi.se/52North/api/)
+  ([CC0](https://geodatakatalogen.naturvardsverket.se/geonetwork/srv/api/records/64f3850f-fa1a-4cbf-a2b5-a58fb85f8ff3/formatters/xml)).
+  Four sequential requests per hour. Use the latest hourly value and group the Swedish
+  instruments by the European station code in the procedure name.
+- [SEPA / Košava](https://opendata.kosava.cloud/api-docs)
+  ([Serbian Open Data Licence](https://opendata.kosava.cloud/legal/license?language=sr-Latn)).
+  Use preliminary hourly means at active stations, excluding mobile labs. On 2026-12-27 the snapshot updated
+  from 10:00 to 10:10 before 09:19 UTC. Despite the Z suffix both publication and
+  observation times were Belgrade time. Seven readings at Krnjača and Zemun TB matched
+  [Beoeko](https://www.beoeko.com/) at that local hour. Reject snapshots unless the
+  publication time still exhibits this offset. Skip ambiguous clock changes here and
+  in every feed without offsets.
+- [Federalni hidrometeorološki zavod (FHMZ)](https://zrak.fhmzbih.gov.ba/)
+  permits [automatic downloads and publication with credit and a link](https://zrak.fhmzbih.gov.ba/export_service.htm).
+  Federation of Bosnia and Herzegovina only. Discover fixed stations and type 0 series.
+  Request at most two calendar days, one call per series, at least one second apart
+  (publisher minimum half a second). Use only Valid rows in Sarajevo time.
+- [LCSQA / Geod’air](https://www.data.gouv.fr/datasets/donnees-temps-reel-de-mesure-des-concentrations-de-polluants-atmospheriques-reglementes-1)
+  (Licence Ouverte 2.0, update date from Last-Modified). Stream today's CSV, capped at
+  16 MiB. Mainland France including Corsica uses UTC. Match fixed measurements by
+  site and pollutant, quality A, validity 1 or 4 for ozone only. Skip overseas local
+  times and estimates. In the 2026-12-27 trial, 388 sites had recent observations,
+  including 81 absent from E2a. All 1,107 comparable readings agreed within 0.1 µg/m³.
+
+**Replay, 2026-12-27 09:19 UTC.** With the same four-hour cutoff on all the downloads,
+the map route returned 504 stations with UBA and IRCEL, 1,475 with E2a and 1,938
+with the direct networks too (73,961 bytes gzipped). The last count includes only
+four sampled FHMZ stations. We replayed the other requests with empty series to
+avoid asking the publisher for all 120 series. All 1,938 IDs were distinct.
+
+To refresh the French station coordinates, extract the SamplingPoints sheet of Dataset D
+(LCSQA, Licence Ouverte 2.0, published 2026-08-25). Keep unambiguous active fixed points
+in WGS84. The script also records the later of the two start dates.
+
+```sh
+mkdir -p data/air-fr
+curl -fL https://static.data.gouv.fr/resources/donnees-temps-reel-de-mesure-des-concentrations-de-polluants-atmospheriques-reglementes-1/20260825-125844/fr-2026-d-07082026-1.xls -o data/air-fr/points.xls
+python3 -m venv data/air-fr/venv
+data/air-fr/venv/bin/pip install xlrd==2.0.2
+data/air-fr/venv/bin/python -c 'import xlrd,csv,sys
+s=xlrd.open_workbook("data/air-fr/points.xls").sheet_by_name("SamplingPoints")
+csv.writer(sys.stdout).writerows(s.row_values(i) for i in range(s.nrows))' > data/air-fr/points.csv
+node scripts/data/air-france.ts data/air-fr/points.csv > apps/places/src/air/france.jsonl
 ```
 
 ### Map layer ("Air quality" in the layer picker)
@@ -817,8 +900,8 @@ done
 A dot per measuring station in the index colour, the five levels as a legend
 ([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
-/api/places/v1/air/stations?eea=1` lists every station with a reading of at most 4 h
-(1,814 stations and 66 kB gzipped in the trial, `max-age=600`). It comes from the hourly polls above, so
+/api/places/v1/air/stations?eea=1&national=1` lists every station with a reading of at most 4 h
+(`max-age=600`). It comes from the hourly polls above, so
 the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
 while the layer is on and the tab is visible (the Android app: every 15 minutes while it is
 on, not offline). A reading older than 2 hours is drawn faded, and the legend then says
@@ -836,4 +919,4 @@ to be a separate, labelled mode. Options checked on 2026-12-06:
 | **IRCEL-CELINE RIO** | Interpolated 4 × 4 km, hourly (`https://geo.irceline.be/rio/wms`, layers `no2_hmean`, `o3_hmean`, `pm10_hmean`, `pm25_hmean`, `*_belaqi_rio_value`) | CC BY 4.0 (WMS AccessConstraints) | Belgium only: a surface that stops at the border |
 | **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". The live stations come from E2a |
 | **UBA maps** | Assessment maps (optimal interpolation of RCG model + stations) on umweltbundesamt.de | No live open service found | — |
-| **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | No stated licence; asked 2026-12-05 | Compare with E2a once the licence is clear |
+| **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | CC BY-ND | Use E2a for adapted data |

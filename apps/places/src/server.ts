@@ -179,6 +179,7 @@ export function createApp(
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     eea?: Pick<AirQualityStore, "at" | "recent">;
+    national?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -870,8 +871,10 @@ export function createApp(
   }
 
   // Older apps would credit every source but IRCEL to the Umweltbundesamt.
-  const airProviders = (eea?: string) =>
-    eea === "1" && deps.eea ? [...(deps.air ?? []), deps.eea] : (deps.air ?? []);
+  const airProviders = (eea?: string, national?: string) => {
+    const extra = national === "1" && deps.national ? deps.national : deps.eea;
+    return eea === "1" && extra ? [...(deps.air ?? []), extra] : (deps.air ?? []);
+  };
 
   /** Air quality at the nearest measuring station, or `{}` if none is close. */
   app.get("/v1/air", (c) => {
@@ -879,7 +882,7 @@ export function createApp(
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = airProviders(c.req.query("eea"))
+    const air = airProviders(c.req.query("eea"), c.req.query("national"))
       .map((store) => store.at(lon, lat))
       .reduce<AirQuality | undefined>(
         (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
@@ -892,8 +895,12 @@ export function createApp(
   /** The hourly polls supply the map layer too. The whole region shares one cache entry. */
   app.get("/v1/air/stations", (c) => {
     const body: AirStationsResponse = {
-      stations: airProviders(c.req.query("eea")).flatMap((s) => s.recent()),
+      stations: airProviders(c.req.query("eea"), c.req.query("national")).flatMap((s) =>
+        s.recent(),
+      ),
     };
+    if (body.stations.some((s) => s.license === "CC BY-SA 4.0"))
+      body.databaseLicense = "CC BY-SA 4.0";
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
   });

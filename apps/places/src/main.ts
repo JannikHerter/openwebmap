@@ -4,6 +4,7 @@ import { serve } from "@hono/node-server";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { EeaStore } from "./air/eea.ts";
 import { IrcelStore } from "./air/irceline.ts";
+import { NationalAir } from "./air/national.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
@@ -123,8 +124,9 @@ if (process.env.PLACES_FUEL_EXAMPLE)
   console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
 // Read the region before selecting the countries for the first EEA request.
 watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
-// Hourly air quality. PLACES_AIR=0 disables all three feeds.
+// Hourly air quality. PLACES_AIR=0 disables all feeds.
 const eea = new EeaStore(config.userAgent);
+const nationalAir = new NationalAir(eea, config.userAgent);
 const air = new AirQualityStore(config.userAgent);
 const airBe = new IrcelStore(config.userAgent);
 if (process.env.PLACES_AIR !== "0") {
@@ -134,6 +136,10 @@ if (process.env.PLACES_AIR !== "0") {
   if (process.env.PLACES_AIR_EEA !== "0") {
     eea.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
     readers.push(eea);
+  }
+  if (process.env.PLACES_AIR_NATIONAL !== "0") {
+    nationalAir.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+    readers.push(nationalAir);
   }
 }
 // the ground height of a place, for its weather station (ADR 0017)
@@ -253,6 +259,7 @@ const app = createApp({
   warnings,
   air: [air, airBe],
   eea,
+  national: nationalAir,
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)

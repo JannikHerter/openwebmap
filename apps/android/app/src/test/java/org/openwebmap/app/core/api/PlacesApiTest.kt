@@ -198,6 +198,7 @@ class PlacesApiTest {
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
         assertEquals("1", http.to("/api/places/v1/air").single().param("eea"))
+        assertEquals("1", http.to("/api/places/v1/air").single().param("national"))
         http.on("/api/places/v1/air") { ok("{}") }
         assertEquals(null, api.air(dom.lngLat))
     }
@@ -262,6 +263,7 @@ class PlacesApiTest {
         assertEquals("NO2", cottbus.components.last().code)
         assertEquals("IRCEL-CELINE", stations.last().source)
         assertEquals("1", http.to("/api/places/v1/air/stations").single().param("eea"))
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("national"))
         // no answer: nothing to show, not an empty map
         http.on("/api/places/v1/air/stations") { HttpResponse(502, "") }
         assertNull(api.airStations())

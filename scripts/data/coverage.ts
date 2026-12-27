@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SourceId } from "@openwebmap/shared";
 import { EEA_COUNTRIES } from "../../apps/places/src/air/eea-stations.ts";
+import { NETWORKS } from "../../apps/places/src/air/national.ts";
 import { FUEL_FEEDS } from "../../apps/places/src/fuel/feeds.ts";
 import { type Coverage, IMAGERY_SOURCES, resolveSources } from "../../apps/places/src/imagery.ts";
 import { METEOALARM_MEMBERS, OWN_FEEDS } from "../../apps/places/src/weather/meteoalarm.ts";
@@ -99,6 +100,7 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
     nl: "part",
   },
   air: {
+    ...Object.fromEntries(NETWORKS.map((n) => [n.country.toLowerCase(), "part" as const])),
     ...Object.fromEntries(EEA_COUNTRIES.map((c) => [c, "part" as const])),
     be: "whole",
     de: "whole",

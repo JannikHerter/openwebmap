@@ -9,7 +9,7 @@ export interface MapLayers {
   contours: boolean;
   /** Rain radar overlay (DWD). */
   radar: boolean;
-  /** Air quality measured at stations (UBA, IRCEL-CELINE, EEA). */
+  /** Air quality measured at stations (national networks and EEA). */
   air: boolean;
   /** Weather warnings as areas (the national services). */
   warnings: boolean;
