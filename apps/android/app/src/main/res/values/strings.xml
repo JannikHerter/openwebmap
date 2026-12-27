@@ -639,6 +639,7 @@
     <string name="routeEndsShort">The route ends %1$s from the destination.</string>
     <string name="routeStartsFar">The route starts %1$s from your start.</string>
     <string name="routeMissesStop">The route passes %1$s from stop %2$d.</string>
+    <string name="routeGapNotInTime">That part isn’t included in the time.</string>
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
@@ -763,6 +764,23 @@
     <string name="wxGapNote">An empty map here doesn\'t mean that there is no warning.</string>
     <string name="wxMapToday">Today</string>
     <string name="wxMapTomorrow">Tomorrow</string>
+    <string name="layerTemperature">Temperature</string>
+    <string name="layerWind">Wind</string>
+    <string name="wxModelTime">Time of the forecast</string>
+    <string name="wxModelPlay">Play the forecast</string>
+    <string name="wxModelPause">Pause the forecast</string>
+    <string name="wxModelHere">In the middle of the map: %1$s</string>
+    <string name="wxWindFrom">%1$s from the %2$s</string>
+    <string name="wxModelNote">Computed %1$s by the model ICON-EU, one value for about 7 km. On mountains and in valleys a place\'s own forecast is closer.</string>
+    <string name="wxModelSource">Based on data from</string>
+    <string name="dirN">north</string>
+    <string name="dirNE">north-east</string>
+    <string name="dirE">east</string>
+    <string name="dirSE">south-east</string>
+    <string name="dirS">south</string>
+    <string name="dirSW">south-west</string>
+    <string name="dirW">west</string>
+    <string name="dirNW">north-west</string>
     <string name="airQuality">Air quality</string>
     <string name="airVeryGood">Very good</string>
     <string name="airGood">Good</string>
@@ -936,6 +954,7 @@
         <item quantity="one">Import %d place</item>
         <item quantity="other">Import %d places</item>
     </plurals>
+    <string name="importTracks">This file has tracks but no places to save.</string>
     <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
     <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
     <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
@@ -998,6 +1017,7 @@
     <string name="transitModes">Modes</string>
     <string name="transitModesNote">Show trips that use any selected mode first.</string>
     <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
+    <string name="transitModesUnshared">No trips without shared vehicles use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>
@@ -1161,6 +1181,7 @@
     <string name="meetingNone">No cafés or restaurants found around the middle.</string>
     <string name="meetingFailed">The meeting point could not be calculated.</string>
     <string name="trackFollow">GPX track</string>
+    <string name="trackPick">Choose a track to follow</string>
     <string name="trackChoose">Follow a GPX file</string>
     <string name="trackActive">Following your GPX track.</string>
     <string name="trackNotShared">Shared links contain the start and end only.</string>
@@ -1218,6 +1239,15 @@
     <string name="licAutobahn">Public information of the road authority, no formal licence</string>
     <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
     <string name="useSharing">Shared bikes and scooters</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d trip, %2$s</item>
+        <item quantity="other">%1$d trips from %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Looking for trips…</string>
+    <string name="sharingSooner">there %1$s sooner</string>
+    <string name="sharingNone">No trips found</string>
+    <string name="sharingUnknown">Couldn\'t be checked just now</string>
+    <string name="sharingGone">No longer possible</string>
     <string name="directRentals">Rent a bike or scooter</string>
     <string name="noDirectRentals">No direct rental trip under an hour found. Coverage varies by area.</string>
     <string name="rentalAvailability">For departure now, including walks. Check availability and prices with the operator before you go.</string>
@@ -1268,7 +1298,7 @@
     <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoTrainsOrMetros">%1$s: most trains and some cities\' metros are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s: most trains and Warsaw\'s metro are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
-    <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
+    <string name="transitNoCities">%1$s: most trains are included, but many local buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>

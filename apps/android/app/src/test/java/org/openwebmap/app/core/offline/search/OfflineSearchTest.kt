@@ -217,6 +217,38 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `the letters of the canton behind a town, and a street without house numbers`() {
+        // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
+        for ((q, id) in listOf(
+            "Hauptstrasse 11 Reinach AG" to "10",
+            "Hauptstrasse Reinach AG" to "1",
+            "Hauptstrasse 10 Reinach AG" to "1",
+            "Hauptstrasse 10 Reinach Aargau" to "1",
+            "Hauptstr. 10 Reinach AG" to "1",
+            // the hamlet, not Wyssbachstrasse
+            "Wyssbach 997 Reinach" to "8",
+            "Hauptstrasse 10, 5734 Reinach AG" to "1",
+            "Hauptstrasse 9999 Reinach (AG)" to "1",
+            "Hauptstrasse 10 Reinach BL" to "2",
+            "Hauptstrasse 12 Reinach BL" to "20",
+            // (not the 12 in Basel-Landschaft)
+            "Hauptstrasse 12 Basel BS" to "7",
+            "Bahnhofstrasse 999 Brugg AG" to "4",
+            "Oxnerweg 15 Mauren FL" to "60",
+            "Oxnerweg 99 Mauren FL" to "6",
+        )) {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+            assertEquals(q, id, found.firstOrNull()?.jsonObject?.get("properties")?.jsonObject?.s("osm_id"))
+        }
+        // (7/12 may be the house number, but the street isn't Strasse 89)
+        val found = Json.parseToJsonElement(local.answer("/api", listOf("q" to "Strasse 7 12 Reinach")).body)
+        assertEquals(listOf("71"), found.jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") })
+    }
+
+    @Test
     fun `finds a street typed as one word written apart, after the same name as typed`() {
         val hit = ask("/api", "q" to "Hechingerstraße", marktplatz, marktplatzLat).first()
         assertEquals("Hechinger Straße", hit.s("name"))
@@ -311,6 +343,37 @@ class OfflineSearchTest {
     /** The house numbers of streets found, not the places found by a name of their own (an answer shows both alike). */
     private fun houses(q: String) = region.search(SearchParams(q = q)).filter { it.target.isHn }.map {
         region.index.info(it.target.doc)!!.names["default"]!! to region.index.housenumbers(it.target.doc)[it.target.hn].text
+    }
+
+    @Test
+    fun `finds an address when only houses are asked for`() {
+        // e2e_tests.rs `only_houses_asked_for`: the houses hang on their street, which the layer leaves out
+        for ((q, number) in listOf(
+            "Münzgasse 32 Tübingen" to "32",
+            "Marktgasse 6 Tübingen" to "4-6",
+            // with a typo
+            "Münzgsase 32 Tübingen" to "32",
+        )) {
+            for (layers in listOf(emptyList(), listOf("house"), listOf("house", "street"))) {
+                val hit = ask("/api", "q" to q, *layers.map { "layer" to it }.toTypedArray()).first()
+                assertEquals("$q $layers", number, hit.s("housenumber"))
+            }
+            val houses = ask("/api", "q" to q, "layer" to "house")
+            assertTrue("$q: $houses", houses.all { it.s("housenumber") != null })
+            val streets = ask("/api", "q" to q, "layer" to "street")
+            assertTrue("$q: $streets", streets.all { it.s("housenumber") == null })
+        }
+        // more streets of the name in the villages of the district than the first questions let in:
+        // the town's own is looked up by its place
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/only-houses.search.sqlite"))) }
+        fun ids(q: String, layers: List<String>) =
+            Json.parseToJsonElement(local.answer("/api", listOf("q" to q) + layers.map { "layer" to it }).body).jsonObject["features"]!!
+                .jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        for (layers in listOf(emptyList(), listOf("house"), listOf("house", "street"))) {
+            assertEquals("$layers", "5001", ids("Lindenweg 5 Tübingen", layers).first())
+        }
+        // a street with the number in its name isn't shown, so it doesn't end the search for what is on it
+        assertEquals(listOf("5012"), ids("Landstraße 1 Tübingen", listOf("house")))
     }
 
     @Test

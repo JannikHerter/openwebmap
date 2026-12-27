@@ -653,15 +653,25 @@ class OfflineSearch(val index: RegionIndex) {
         return acc
     }
 
-    /** Ids passing the request's filters (hidden streets only when `hiddenToo`). */
-    private fun filtered(ids: IntArray, p: SearchParams, includes: List<TagFilter>, hiddenToo: Boolean): IntArray {
-        if (hiddenToo && includes.isEmpty() && p.layers.isEmpty()) return ids
+    /**
+     * Ids passing the request's filters. `hiddenToo`: streets asked for their houses, hidden ones too.
+     * Whoever wants houses only (`layer=house`) needs their streets as candidates; `finish` leaves
+     * these out. (search.rs `street_filter`)
+     */
+    private fun filtered(
+        ids: IntArray,
+        p: SearchParams,
+        includes: List<TagFilter>,
+        hiddenToo: Boolean,
+        layers: List<String> = if (hiddenToo && "house" in p.layers) emptyList() else p.layers,
+    ): IntArray {
+        if (hiddenToo && includes.isEmpty() && layers.isEmpty()) return ids
         val kvs = if (includes.isEmpty()) null else includedKvs(includes)
         val out = IntList(ids.size)
         for (id in ids) {
             if (!hiddenToo && index.flags(id) and F_HIDDEN != 0) continue
             if (kvs != null && !kvs[index.kv(id)]) continue
-            if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
+            if (layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in layers) continue
             out.add(id)
         }
         return out.toArray()
@@ -741,7 +751,7 @@ class OfflineSearch(val index: RegionIndex) {
         val bias = if (hasBias) Bias(p.bias!!.first, p.bias.second, p.zoom, p.scale) else null
         val q = RerankQuery(raw)
         val tPools = System.nanoTime()
-        val first = scoreInTown(p, ctx, q, found, readings, bias, short, includes)
+        val first = scoreInTown(p, ctx, q, found, readings, bias, short, includes, cells)
         var hits0 = first.hits
         var strong = first.strong
         // the candidates scored so far (no typo candidates among them)
@@ -759,10 +769,11 @@ class OfflineSearch(val index: RegionIndex) {
             val sctx = Ctx(QueryWords.spaced(split), lastPartial, typing, phrases, Sets())
             val (sfound, sreadings) = gather(p, sctx, short, includes, hasBias, cells)
             sfound.keys.removeAll(seen)
-            if (sfound.isNotEmpty()) {
+            // (nothing found yet, but a house number typed: the street may have none, `scoreInTown`)
+            if (sfound.isNotEmpty() || sreadings.isNotEmpty()) {
                 // with the original's comma (the reranker's "multi term" query)
                 val sq = RerankQuery((if (q.multiTerm) "," else "") + sraw)
-                val scored = scoreInTown(p, sctx, sq, sfound, sreadings, bias, short, includes)
+                val scored = scoreInTown(p, sctx, sq, sfound, sreadings, bias, short, includes, cells)
                 val (more, sstrong) = scored
                 for (h in more) h.score -= W.SPLIT
                 strong = strong || sstrong
@@ -794,7 +805,7 @@ class OfflineSearch(val index: RegionIndex) {
                 val rctx = Ctx(r.query, partial, if (partial) 1 else 0, emptyList(), Sets(r.same), r.same, r.country, r.whole)
                 val (rfound, rreadings) = gather(p, rctx, false, includes, hasBias, cells)
                 val rq = RerankQuery((if (q.multiTerm) "," else "") + rraw)
-                val scored = scoreInTown(p, rctx, rq, rfound, rreadings, bias, false, includes)
+                val scored = scoreInTown(p, rctx, rq, rfound, rreadings, bias, false, includes, cells)
                 val there = scored.hits.filter { h ->
                     (r.quarter.isEmpty() || inQuarter(h, r.quarter)) && (r.postcode == null || hasPostcode(h, listOf(r.postcode)))
                 }
@@ -833,6 +844,64 @@ class OfflineSearch(val index: RegionIndex) {
         }
     }
 
+    /** search.rs `run`: the first k matches globally, in the bias cells, then in wider ones. */
+    private fun pick(
+        p: SearchParams,
+        cells: List<Block>,
+        found: HashMap<Int, Found>,
+        matches: IntArray,
+        rank: Int,
+        hn: Boolean,
+        kg: Int,
+        kl: Int,
+    ): Boolean {
+        addFound(found, matches, kg, rank, hn)
+        if (matches.size < kg) return true
+        // each once: the blocks around the map overlap
+        val near = HashSet<Int>()
+        for (c in cells) {
+            val local = firstIn(matches, c, kl)
+            near += local.asIterable()
+            addFound(found, local, kl, rank, hn)
+        }
+        if (cells.isNotEmpty()) {
+            val (lon, lat) = p.bias!!
+            for ((z, r) in WIDER_CELLS) {
+                if (near.size >= W.NEAR_WANTED) break
+                val local = firstIn(matches, cellsAroundN(lon, lat, z, r), kl)
+                near += local.asIterable()
+                addFound(found, local, kl, rank, hn)
+            }
+        }
+        return false
+    }
+
+    /**
+     * search.rs `streets_without_numbers`: the streets of the name and town typed that have no house
+     * number at all in the index. (The houses of "Reinach AG" are no houses of the street in "Reinach".)
+     */
+    private fun streetsWithoutNumbers(
+        p: SearchParams,
+        ctx: Ctx,
+        readings: List<Triple<Int, String, List<String>>>,
+        includes: List<TagFilter>,
+        cells: List<Block>,
+    ): Set<Int> {
+        val sets = ctx.sets
+        val streets = HashSet<Int>()
+        // (a street and its town: not every Berliner Straße for "Berlin 10")
+        for (rest in readings.map { it.third }.filter { it.size > 1 }.distinct()) {
+            val country = listOfNotNull(ctx.country?.let(index::ctxWord))
+            val each = intersectAll(rest.map(sets::nameOrCtxOrSame) + country)
+            val oneName = unionAll(rest.map(sets::namePrefixOrSame))
+            val all = intersect(each, oneName).filter { KINDS.getOrNull(index.kind(it)) == "street" }.toIntArray()
+            val found = HashMap<Int, Found>()
+            pick(p, cells, found, filtered(all, p, includes, false, emptyList()), 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
+            found.keys.filterTo(streets) { id -> index.info(id)?.let { streetTyped(it.names, rest, ctx.same) } == true }
+        }
+        return streets
+    }
+
     /**
      * search.rs `gather`: the candidates of a query (its words in `ctx`), which of the cheap
      * queries found each, and the query's "street number" readings.
@@ -854,28 +923,7 @@ class OfflineSearch(val index: RegionIndex) {
         fun pool(ids: IntArray, hiddenToo: Boolean): IntArray =
             filtered(if (there == null) ids else intersectAll(listOf(ids, there)), p, includes, hiddenToo)
 
-        /** search.rs `run`: the first k matches globally, in the bias cells, then in wider ones. */
-        fun run(matches: IntArray, rank: Int, hn: Boolean, kg: Int, kl: Int): Boolean {
-            addFound(found, matches, kg, rank, hn)
-            if (matches.size < kg) return true
-            // each once: the blocks around the map overlap
-            val near = HashSet<Int>()
-            for (c in cells) {
-                val local = firstIn(matches, c, kl)
-                near += local.asIterable()
-                addFound(found, local, kl, rank, hn)
-            }
-            if (hasBias) {
-                val (lon, lat) = p.bias!!
-                for ((z, r) in WIDER_CELLS) {
-                    if (near.size >= W.NEAR_WANTED) break
-                    val local = firstIn(matches, cellsAroundN(lon, lat, z, r), kl)
-                    near += local.asIterable()
-                    addFound(found, local, kl, rank, hn)
-                }
-            }
-            return false
-        }
+        fun run(matches: IntArray, rank: Int, hn: Boolean, kg: Int, kl: Int) = pick(p, cells, found, matches, rank, hn, kg, kl)
 
         // all words as name prefixes
         run(pool(intersectAll(words.map(sets::namePrefixOrSame)), false), 2, false, W.K_GLOBAL, W.K_LOCAL)
@@ -1550,17 +1598,25 @@ class OfflineSearch(val index: RegionIndex) {
         bias: Bias?,
         short: Boolean,
         includes: List<TagFilter>,
+        cells: List<Block>,
     ): Scored {
         val scored = score(p, ctx, q, found, readings, bias, short, false)
+        if (p.tags.isNotEmpty() || (p.layers.isNotEmpty() && "street" !in p.layers && "house" !in p.layers)) return scored
+        if (readings.isNotEmpty() && (p.layers.isEmpty() || "street" in p.layers) && scored.hits.none { it.target.isHn }) {
+            val more = streetsWithoutNumbers(p, ctx, readings, includes, cells).filter { found[it]?.hn != true }.toIntArray()
+            if (more.isEmpty()) return scored
+            addFound(found, more, more.size, 1, true)
+            return score(p, ctx, q, found, readings, bias, short, false)
+        }
         val look = scored.look ?: return scored
-        if (p.tags.isNotEmpty() || (p.layers.isNotEmpty() && "street" !in p.layers)) return scored
         val sets = ctx.sets
         val country = index.ctxWord(look.country)
         fun kind(ids: IntArray, kind: String) =
             intersect(ids, country).filter { KINDS.getOrNull(index.kind(it)) == kind }.toIntArray()
-        val towns = filtered(kind(intersectAll(look.town.map(sets::nameWordOrSame)), "city"), p, includes, false).take(2)
+        // (the town and its streets, whichever layers are asked for)
+        val towns = filtered(kind(intersectAll(look.town.map(sets::nameWordOrSame)), "city"), p, includes, false, emptyList()).take(2)
         val words = intersectAll(look.street.map(sets::namePrefixOrSame) + look.town.map(sets::nameOrCtxOrSame))
-        val streets = filtered(kind(words, "street"), p, includes, false)
+        val streets = filtered(kind(words, "street"), p, includes, false, emptyList())
         val more = towns.flatMap { firstIn(streets, cellsAroundN(index.lon(it), index.lat(it), 12, 2), W.K_LOCAL).asList() }
             .filter { found[it]?.hn != true }.toIntArray()
         if (more.isEmpty()) return scored
@@ -1838,6 +1894,8 @@ class OfflineSearch(val index: RegionIndex) {
             }
             val nameN = vw.local.orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
+            // (a street here only for its houses isn't shown: it ends no search)
+            val forHouses = fl.hn && p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
             val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             val away = km(lon, lat)
@@ -1851,7 +1909,7 @@ class OfflineSearch(val index: RegionIndex) {
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
                     W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
-                all = all, other = other,
+                all = all && !forHouses, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
                 city = cityNamed(info, q, nameN),
                 key = nameN,

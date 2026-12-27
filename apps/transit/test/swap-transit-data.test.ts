@@ -45,6 +45,7 @@ const version = (dir: string) => {
 const put = (dir: string, v: string) => {
   mkdirSync(join(T(), dir), { recursive: true });
   writeFileSync(join(T(), dir, "version"), v);
+  writeFileSync(join(T(), dir, "tt.bin"), "a format and a timetable");
 };
 const composeCalls = () =>
   existsSync(join(root, "compose.log")) ? readFileSync(join(root, "compose.log"), "utf8") : "";

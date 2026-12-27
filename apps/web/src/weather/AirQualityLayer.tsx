@@ -206,8 +206,7 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
-    keepPopupInView(popup, map);
+    let popup: maplibregl.Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
@@ -219,6 +218,10 @@ export function AirQualityLayer() {
       } catch {
         return;
       }
+      // MapLibre still calls the previous popup's close listener on this click.
+      popup?.remove();
+      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+      keepPopupInView(popup, map);
       popup
         .setLngLat(f.geometry.coordinates as [number, number])
         .setDOMContent(stationPopup(station))
@@ -226,7 +229,7 @@ export function AirQualityLayer() {
     };
     map.on("click", AIR_LAYER, onClick);
     return () => {
-      popup.remove();
+      popup?.remove();
       map.off("click", AIR_LAYER, onClick);
     };
   }, [map, on]);
@@ -263,8 +266,11 @@ export function AirQualityLayer() {
         steps={AIR_LEVELS.map((key) => t(key))}
       />
       <p className="air-note">
-        {t("airLayerNote")}
-        {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
+        <span className="air-coverage">
+          {t("airLayerNote")}
+          {newest ? " · " : ""}
+        </span>
+        {newest ? t("airLatest", { time: formatTime(new Date(newest)) }) : null}
       </p>
       {someOld && (
         <p className="air-note air-old-note">
