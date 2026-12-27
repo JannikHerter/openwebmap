@@ -63,6 +63,18 @@ export function sameCarPark(a: string | undefined, b: string | undefined): boole
   return x.length >= 3 && x === bare(b);
 }
 
+// Municipal entrances can sit right beside a different lot (including a bus park).
+// Compare the names on both sides without accents or the local word for "car park".
+const cityName = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{Mn}/gu, "")
+    .replace(
+      /^(?:parking|parkhaus|parcheggio|parkiraliste|(?:javna )?garaza|p\+r|liityntapysakointi|p-)\s+/,
+      "",
+    );
+
 /** City live counts and the Nearby list must agree on which garage an entrance belongs to.
  * In Luxembourg, distinct garages can be 45 m apart, but a second entrance to the same
  * one can be 185 m away. Allow the longer reach only with a matching name. */
@@ -71,6 +83,8 @@ export function matchesParkingSite(
   site: ParkingSite,
   d: number,
 ): boolean {
+  if (site.source === "city")
+    return d < 200 && !!name && sameCarPark(cityName(name), cityName(site.name));
   if (site.source === "vdl")
     return d < 20 || (d < 200 && sameCarPark(name?.replace(/^parking\s+/i, ""), site.name));
   return d < 120 || (d < 300 && sameCarPark(name, site.name));
@@ -90,8 +104,18 @@ export function assignSites(
   for (const park of parks)
     for (const site of sites) {
       const d = distanceM(site.lngLat, park.lngLat);
-      if (park.id.startsWith("vdl:") && park.id !== site.id) continue;
-      if (site.source === "vdl" ? !matchesParkingSite(park.name, site, d) : d > 120) continue;
+      if (park.id === site.id && site.source === "city") {
+        pairs.push({ park: park.id, site, score: -2000 });
+        continue;
+      }
+      if ((park.id.startsWith("vdl:") || park.id.startsWith("city:")) && park.id !== site.id)
+        continue;
+      if (
+        site.source === "vdl" || site.source === "city"
+          ? !matchesParkingSite(park.name, site, d)
+          : d > 120
+      )
+        continue;
       const p = pNumber(park.name);
       const q = pNumber(site.name);
       // a different P-number is another car park, whatever the distance
@@ -120,6 +144,7 @@ export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
   rdw: "RDW (CC0)",
   gent: "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
   vdl: "data.public.lu",
+  city: "OpenWebMap",
 };
 
 export function parkingCredit(site: ParkingSite): string {

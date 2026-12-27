@@ -6,9 +6,12 @@ import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
 import { feedOf, VDL_DATASET } from "./feeds.ts";
 import type { OccupancyHistory } from "./occupancy-history.ts";
+import { cities } from "./parking/cities.ts";
+import { fintraffic, utrecht } from "./parking/directories.ts";
+import { ParkingPoll } from "./parking/poll.ts";
 
 /**
- * Live free spaces in car parks.
+ * Live free spaces in car parks. Smaller public feeds are in parking/cities.ts and parking/directories.ts.
  * - Germany: MobiData BW's ParkAPI (Baden-Württemberg and some other cities, Datenlizenz
  *   Deutschland – Namensnennung 2.0), one paged list, polled every 5 minutes.
  * - Netherlands: RDW's open parking data (SPDP, CC0): ~300 facilities publish open live
@@ -304,6 +307,7 @@ const newestReport = (sites: ParkingSite[]) =>
   sites.reduce((max, s) => Math.max(max, Date.parse(s.updated ?? "") || 0), 0) || undefined;
 
 export class ParkingStore {
+  readonly polls = [...cities, fintraffic(), utrecht()].map((source) => new ParkingPoll(source));
   private readonly status = {
     de: feedOf("mobidata-bw"),
     nl: feedOf("rdw"),
@@ -502,12 +506,34 @@ export class ParkingStore {
     // Both apps show the city's credit with the count. Don't list a Luxembourg garage
     // from an expired bulletin on its own, without that credit.
     const sites = [...polled, ...current].map((s) => withoutStale(s, now));
+    for (const poll of this.polls) {
+      for (const { site, expires } of poll.current) {
+        if (expires <= now || !inside(site)) continue;
+        // A national directory may pick up a local counter under a different id.
+        if (poll.source.country === "NL" || poll.source.country === "DE") {
+          const twin = sites.findIndex(
+            (other) =>
+              other.source !== "city" &&
+              distanceM(site.lngLat, other.lngLat) <= 100 &&
+              (other.capacity === site.capacity ||
+                other.name.toLowerCase() === site.name.toLowerCase()),
+          );
+          if (twin !== -1) {
+            if (sites[twin]?.free === undefined) sites[twin] = site;
+            continue;
+          }
+        }
+        sites.push(site);
+      }
+    }
     return { sites: sites.filter((s) => s.source !== "vdl" || s.free !== undefined) };
   }
 
   /** How full a car park usually is, from the counts recorded so far. */
   typical(id: string): ParkingTypical | undefined {
-    const site = [this.de, this.gent, this.vdl, this.nl].flat().find((s) => s.id === id);
+    const site = id.startsWith("city:")
+      ? this.polls.flatMap((p) => p.current).find((c) => c.site.id === id)?.site
+      : [this.de, this.gent, this.vdl, this.nl].flat().find((s) => s.id === id);
     // (a car park the feeds have dropped is only asked for from an old card)
     return this.history?.typical(id, site ? zoneAt(site.lngLat) : REGION_TIME_ZONE);
   }
@@ -547,7 +573,11 @@ export class ParkingStore {
 
   feeds() {
     const { counts, ...lists } = this.status;
-    return [...Object.values(lists), ...(this.countsNl ? [counts] : [])];
+    return [
+      ...Object.values(lists),
+      ...(this.countsNl ? [counts] : []),
+      ...this.polls.map((p) => p.feed),
+    ];
   }
 
   /** `countNl`: count all Dutch facilities every 15 minutes for the history. */
@@ -587,6 +617,14 @@ export class ParkingStore {
       void poll();
       setInterval(poll, 5 * 60_000).unref();
     };
+    for (const poll of this.polls) {
+      const refresh = () =>
+        poll
+          .refresh(this.fetchImpl, this.userAgent, this.history)
+          .catch((err: unknown) => log(`parking ${poll.source.id} failed: ${String(err)}`));
+      void refresh();
+      setInterval(refresh, poll.feed.status.pollIntervalS * 1000).unref();
+    }
     void de();
     void nl();
     pollCity("gent", () => this.refreshGhent());
