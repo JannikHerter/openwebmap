@@ -64,6 +64,8 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     override val locale: String
         get() = LANGUAGES.getValue(language)
 
+    /** What each point of a round trip is called (TripToolsUi.kt). */
+    val roundTripPoint: String get() = context.getString(R.string.roundTripPoint)
     override val myLocation: String get() = context.getString(R.string.myLocation)
     override val plusCode: String get() = context.getString(R.string.plusCode)
     override val minAbbr: String get() = context.getString(R.string.minAbbr)

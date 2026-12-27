@@ -402,7 +402,14 @@ are staged, swapped and rolled back with the graph's folder.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
   Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
   hour for the seven countries on two busy ones, 1 h 43 min for the 48 on 4, 4 GB of memory.
-- Disk and memory: 5.8 GB for the seven countries (3.4 packed), 21.2 GB for the 48. A drive
+- They can be a third smaller: `LOWER_BOUNDS_PACKED=1 scripts/data/build-routing.sh` (or `… bounds`) packs them. Only once the serving
+  router reads such files: an older one, also after going back to it, says `is no file of this version` and refuses
+  long routes. Back to plain ones, a few minutes _(estimate)_ instead of a new build: `valhalla_pack_lower_bounds --plain <file> <new file>` in
+  the newer image.
+- That is another thing than the [EROFS image](#packed-data-files) (`PACK_GRAPH`), which leaves the files' content as it is. In an image the packed
+  ones save less: Luxembourg's five take 29.6 MB plain and 15.7 packed, in an image 16.5 and 13.0. For the 48 countries it is
+  probably almost nothing there _(estimate)_. So they are for servers with a plain graph (`PACK_GRAPH=0`), like openwebmap.org.
+- Disk and memory: 5.8 GB for the seven countries (3.4 in an [EROFS image](#packed-data-files)), 21.2 GB for the 48. A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
@@ -513,6 +520,11 @@ of the three places first, then in the same queue as the others.
   runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
   attack: 5,000 connections opened at once still kill the gateway. The numbers are for 128 MB: with
   the 8 GB file's 64 MB, full queues and many large downloads together can still be too much.
+- **Long car routes on a busy server.** Car routes with alternatives under 1,000 km use a second thread for a moment, at most two at once in
+  the whole router ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)). With far more long routes than usual on full
+  cores, short routes and trips get slower by about a quarter (4 cores, 4 times the usual load; nothing with the usual mix). Then set `"second_searches": 0` under `thor` in
+  `data/valhalla/valhalla.json` and restart Valhalla: the answers stay the same, long routes take longer. A new graph brings a new
+  file, so set it again after that.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
@@ -582,6 +594,10 @@ The process has three parts, and together they didn't fit:
   whose holes stay with the process: ~90 MB. `MALLOC_MMAP_THRESHOLD_=131072` in
   `infra/places/Dockerfile` keeps the size fixed. (For Valhalla that cost throughput, above;
   places used no more CPU.)
+
+The wind and temperature map takes 45–70 MB while somebody looks at it and next to nothing else
+([measured on its own](data-sources/weather.md#wind-and-temperature-on-the-map)). `compose.8gb.yml`
+turns it off (`PLACES_WEATHER_MAP=0`).
 
 The radar covers Europe since 2026-12-23 (EUMETNET OPERA) without needing more memory than
 before. Measured on the radar code alone, with recorded files, 13 frames made again for each of
@@ -785,6 +801,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   and copy it to the box
   (`docker save localhost/openwebmap-motis:2.11.4-mmap | zstd | ssh owm@<box> 'zstd -d |
   docker load'`, 200 MB), then select it with `MOTIS_IMAGE` (`data-sources/transit.md#memory`).
+  An image with another timetable format goes there under a name of its own and live together
+  with its timetable ([Switching a server](../scripts/data/transit-motis/README.md#switching-a-server)).
   Compose never pulls it (`pull_policy: missing`).
 - **Cost**: storage and transfer of container images on ghcr.io are currently free, also for
   private ones; for a private repository the CI minutes come out of the plan's allowance
@@ -1119,6 +1137,38 @@ box: fetch, check, swap  ◄──https──┘
 - **The basemap and the terrain** come straight from Protomaps and Mapterhorn, as in
   [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
   basemap (a container without network, with the script from the release).
+
+##### Offline search files
+
+The Android app's offline regions each have a search file, cut from the search index. Cut on the box,
+that took 3 hours for 48 countries and read most of the 16.6 GB index: the pages that the live search
+needs were pushed out of memory, and searches took 255 ms instead of 9 (2026-12-25). So the workflow
+`offline-search.yml` makes them on a runner, from the release of a generation:
+
+```bash
+gh workflow run offline-search.yml -f generation=data-…
+```
+
+It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files
+as the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's
+size and SHA-256. The box doesn't read them yet: `build-offline.sh` still cuts its own. Until it does, start it there
+with `OFFLINE_WIKI=cached`, so that not two of them ask Wikipedia at once.
+
+- **Wikipedia's texts** are kept in the release `offline-wiki-texts`, one file that each run replaces.
+  One job after the other asks, one request at a time, and stops before its six hours are over; what
+  is missing after three jobs (~16 h) is asked for by the next run. Texts older than 90 days are asked for
+  anew in the time that is left, without holding up the regions. Nothing is published before all texts are
+  there, so that phones load a region once. When Wikipedia keeps refusing, the run stops and keeps what
+  it got. Their search dumps are no way around it: of 11,069 Danish texts 11 % were missing there or
+  different, and the eleven languages are 105 GB.
+- **Which article belongs to an item** comes from Wikidata's public dump of that table (1.9 GB, new each
+  month), not from its API: Wikidata lags for hours on some days, asks such jobs to wait then, and in the
+  first run ten of 120 regions took five hours. The API is asked for the few others: items newer than the
+  dump, and newer answers that lack a language wanted now.
+  Against 765,583 of the API's own answers (dump of 4 December, compared on the 26th): 99.8 % the same, 0.24 % of
+  the links missing. Those come with a later dump.
+- **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
+  a `data-…`.
 
 **Setup** (once, as `owm` on the box):
 
@@ -1879,22 +1929,29 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 | `CLOSED_FERRIES="cy-tr"` | the ferries between two countries |
 | `CLOSED_AREAS="ge:2"` | the outlines of the areas in a country that OSM tags `status=partially_recognized_state` |
 | `CLOSED_BORDERS="am-az:3"` | the border from one country to another, and the lines around the neighbour's enclaves in it |
-| `CLOSED_BORDERS="am-az:3:trunk"` | the same, but roads of this class and above run on through the enclaves |
+| `CLOSED_BORDERS="am-az:3:trunk:1"` | the same, but roads of this class and above run on through the enclaves; one of them has such a road |
 
-- **The number** is how many areas or enclaves OSM had at the last look. With any other, or an outline with a gap, the build stops.
-  Then look at what changed in OSM, decide, and correct the number.
+- **The number** is how many areas or enclaves OSM had at the last look, and the last one how many enclaves a road stays open in. With any other, or an outline with a gap, the build stops.
+  Then look at what changed in OSM, decide, and correct the number. It doesn't notice another road of that class through the same enclave, or an open road
+  that lost its class at one end: after each build, ask for Ararat – Yeghegnadzor by car (75 km over the M2, 91 km without it), and look in the log of `download.sh osm`
+  whether still 2 ways "stay open" at the enclaves.
 - **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
   which every app version says. Without them the router would put it on the nearest road outside and lead people there.
-- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
-  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+  The enclaves are the exception: they have so few roads that the router takes the closest one outside anyway. The apps know their outlines for that,
+  but an app version without them shows a route that ends there (1 to 2.4 km away in our tests), or one into the enclave where its main road is open.
+- **The apps** know the outlines of the areas and enclaves too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS` or `CLOSED_BORDERS`, or when an outline changed: `node scripts/data/closed-areas.ts`. With `:trunk:1` the enclaves stay on their list: a route may lead through on the open road, but not to a stop
+  in there. While navigating, the driver's own position is no stop, so a driver on that road gets a new route.
 - **To open one:** take it out of the list, then a new graph.
 
 **Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
 
 | Entry | Last look | Source |
 |---|---|---|
-| `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
-| `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
+| `cy-tr` ferries | 2026-12-26 | the owner's decision of 2026-12-25; entering Cyprus through the north still counts as illegal ([gov.uk](https://www.gov.uk/foreign-travel-advice/cyprus/entry-requirements)) ([Türkiye](rollout-europe.md)) |
+| `am-az:3:trunk:1` Armenia – Azerbaijan, and the roads through its three enclaves in Armenia, except the main road M2 through Karki (Tigranashen) | 2026-12-26 | The British and the Canadian government say that this border is closed ([gov.uk](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks), [travel.gc.ca](https://travel.gc.ca/destinations/armenia), of 2026-05-27; for Azerbaijan [gov.uk](https://www.gov.uk/foreign-travel-advice/azerbaijan/regional-risks), of 2026-12-22) and advise against the M16/H26 from Ijevan to Noyemberyan (in OSM it runs close to it and through an enclave), so that road stays closed. **The M2 is open by the owner's decision of 2026-12-25:** it is Armenia's main road to the south. In OSM it is the only road of class `trunk` or above over the line of any of the three enclaves (2 ways, 2026-12-26). **Watch it:** in August 2026 Armenia's prime minister said that this village isn't Armenian territory by the maps for the new border ([Armenian Weekly, 2026-08-27](https://armenianweekly.com/2026/08/27/pashinyan-brands-himself-judge-of-the-opposition/)). No handover or closure of the road was found |
+| `am-tr:0` Armenia – Türkiye | 2026-12-27 | closed, say the [British](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks) and the [Canadian](https://travel.gc.ca/destinations/armenia) government. **The bridge at Margara could open any day:** both sides say that it is ready ([Türkiye's transport minister, 2026-11-11](https://www.hurriyetdailynews.com/turkiye-says-preparations-complete-to-reopen-border-crossings-with-armenia-229283), [Armenia, 2026-12-09](https://www.turkishminute.com/2026/12/09/armenia-expects-turkey-border-to-reopen-as-us-backed-transport-project-advances/)), and on 2026-12-17 Armenia's prime minister spoke of an agreed roadmap, without a date ([MassisPost](https://massispost.com/2026/12/armenia-and-turkey-have-agreed-on-roadmap-for-border-opening-pashinyan-says/)). No report of an opening was found on 2026-12-27. Until then it only opened for some days for aid, last in June 2026. OSM lets cars over it already (`motor_vehicle=yes`) |
+| `ge:2` Abkhazia, South Ossetia | 2026-12-26 | the owner's decision of 2026-12-25; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there, and so does the Canadian ([travel.gc.ca](https://travel.gc.ca/destinations/georgia), of 2026-12-18) |
 
 ### Building on your own machine
 

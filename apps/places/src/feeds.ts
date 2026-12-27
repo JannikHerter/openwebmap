@@ -412,6 +412,14 @@ const INFO = {
     provides: ["forecast"],
     pollIntervalS: IDLE,
   },
+  "weather-map": {
+    ...DWD,
+    name: "DWD ICON-EU model",
+    country: "EU",
+    homepage: "https://www.dwd.de/opendata",
+    provides: ["forecast"],
+    pollIntervalS: IDLE,
+  },
   "forecast-metno": {
     name: "MET Norway forecasts",
     country: "EU",

@@ -266,8 +266,11 @@ export function AirQualityLayer() {
         steps={AIR_LEVELS.map((key) => t(key))}
       />
       <p className="air-note">
-        {t("airLayerNote")}
-        {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
+        <span className="air-coverage">
+          {t("airLayerNote")}
+          {newest ? " · " : ""}
+        </span>
+        {newest ? t("airLatest", { time: formatTime(new Date(newest)) }) : null}
       </p>
       {someOld && (
         <p className="air-note air-old-note">
