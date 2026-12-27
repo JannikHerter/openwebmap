@@ -75,6 +75,7 @@ case $1 in
   lez) exit 1 ;;
 esac`,
   );
+  data("data/build-facilities.sh", "mkdir -p facilities; echo places >facilities/places.jsonl");
   data("data/download-terrain.sh", "echo terrain >tiles/terrain.pmtiles");
   data(
     "data/import-geocoder.sh",
@@ -231,7 +232,7 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     write(join(tmp, "calls"), "");
     // without asking for sizes
     const again = quickstart(FORCE).text;
-    expect(again.match(/done already/g)).toHaveLength(8);
+    expect(again.match(/done already/g)).toHaveLength(9);
     expect(again).not.toContain("to download");
     // nor compiling what was changed since
     write(join(tmp, "images"), "");

@@ -269,6 +269,7 @@ data class AirQuality(
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
     val license: String = "",
+    val provisional: Boolean = false,
 )
 
 @Serializable
@@ -286,6 +287,7 @@ data class AirStation(
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
     val license: String = "",
+    val provisional: Boolean = false,
 )
 
 @Serializable
@@ -502,17 +504,25 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     suspend fun warningsMap(): WarningsMapAnswer? =
         get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(","), "coast" to "1"))
 
+    /** The hours of the wind and temperature map; null when the service has no answer (an older one never has). */
+    suspend fun forecastMap(): ForecastMapAnswer? =
+        get<ForecastMapAnswer>("/api/places/v1/weather-map", emptyList())?.takeIf { it.area != null && it.hours.isNotEmpty() }
+
+    /** An hour's picture (core/model/ForecastMap.kt); `field`: "temperature", "wind" or "direction". */
+    suspend fun forecastPicture(id: String, field: String, server: String): ByteArray? =
+        http.getBytes("/api/places/v1/weather-map/$id/$field", server = server)
+
     /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
     suspend fun warningAreas(ids: List<String>): WarningAreas? =
         get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })
 
-    /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
+    /** The air quality at the nearest measuring station; null without one. */
     suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "eea" to "1"))?.air
 
-    /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
+    /** The stations with a recent reading; null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", emptyList())?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1"))?.stations
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

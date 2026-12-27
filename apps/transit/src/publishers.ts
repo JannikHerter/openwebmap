@@ -1168,11 +1168,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
   {
-    name: "ΟΣΕΘ",
-    licence: "CC BY 4.0",
-    url: "https://data.gov.gr/dataset/dedomena-astikon-sygkoinonion-p-e-thessalonikis",
-  },
-  {
     name: "Zagrebački električni tramvaj d.o.o.",
     licence: "Otvorena dozvola",
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
@@ -1301,6 +1296,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Urząd Miasta Łodzi",
     licence: "open data",
     url: "https://otwarte.miasto.lodz.pl/transport_komunikacja/",
+  },
+  {
+    name: "ZTM Poznań",
+    licence: "open data",
+    url: "https://www.ztm.poznan.pl/otwarte-dane/",
   },
   {
     name: "ZDiTM Szczecin",

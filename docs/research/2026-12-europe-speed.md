@@ -21,7 +21,7 @@ Milliseconds, middle / slowest 5 % (the slowest one with fewer than 20 questions
 | Car, bike and walk in a city | 22, 24, 7 | 21, 23, 7 | |
 | Car, 80–150 km | 396 / 592 | 171 / 236 | |
 | Car, 550–580 km, no alternative found ᶠ (two routes) | 549, 337 | 268, 93 | lower bounds (ADR 0023) |
-| Car, 650–1,000 km, with alternatives ᶠ (four routes) | 374, 466, 489, 647 | 553, 523, 588, 906 | #843 searches the best route apart from the alternatives. The last one, Groningen–Lugano, is also 7 min longer with the lower bounds (691 instead of 684): the PC's graph lacks the customs fix that the server's has |
+| Car, 650–1,000 km, with alternatives ᶠ (four routes) | 374, 466, 489, 647 | 553, 523, 588, 906 | #843 searches the best route apart from the alternatives. The last one, Groningen–Lugano, is also 7 min longer with the lower bounds (691 instead of 684): the PC's graph lacks the customs fix that the server's has. #997 searches both at once: [below](#long-car-trips-after-997) |
 | Departure board | 2.7 | 2.2 | |
 | Trips between cities, over 400 km ᶠ (three) | 1,502, 763, 658 | 1,517, 1,820, 1,715 | longer walks (#786) and missed changes (#800), searched one after the other |
 | Trips across a border ᶠ (three) | 1,148, 233, 632 | 2,036, 472, 1,010 | the same |
@@ -70,6 +70,26 @@ in milliseconds, load 25 to 40.
 Together the trips are faster than before 23 December. Three are clearly slower: Rostock–Freiburg, Amsterdam–Berlin and Hamburg–Stuttgart. The server takes
 about two to three times as long as this PC ([below](#amsterdamberlin-by-train-32-to-38-s)), so there it is probably half a second to over a second, on trips that take 2 to 4 s: people can
 notice that. The 5 to 60 ms of the others nobody notices. In return the answers have longer walks and ways on after a missed change.
+
+### Long car trips after #997
+
+The router of 60fad45b1 (before), c8b22c9c0 (main) and #997, on one GitHub runner with the graph of 48 countries, one question at a time in turns, the
+fastest of three tries. Milliseconds, middle / slowest 5 %, on 26 December.
+
+| Trips, with two alternatives | Number | Before | Main | #997 |
+| --- | --- | --- | --- | --- |
+| Car, 500–1,000 km | 240 | 205 / 406 | 252 / 608 | 204 / 460 |
+| Truck, 500–1,000 km | 39 | 180 / 330 | 250 / 616 | 183 / 382 |
+| Car, over 1,000 km | 40 | 345 / 520 | 460 / 593 | 451 / 544 |
+| Car, under 500 km, leaving now | 40 | 105 / 329 | 42 / 74 | 42 / 73 |
+| Car, under 500 km, no time | 39 | 74 / 261 | 88 / 281 | 71 / 287 |
+
+- The car answers are main's, all of them, and the trucks' first routes too. Their costs aren't comparable: c8b22c9c0 is from before
+  `speed-penalty.patch`, which leaves a penalty out of them.
+- Computing time for 120 of the car trips: 25.5 s before, 32.6 s on main, 30.9 s with #997. With four questions at once on the runner's four
+  cores there is no core left for the second search, and #997 is as fast as main: 13 s, before 10 s.
+  Since then at most two such second searches run at once ([ADR 0023](../decisions/0023-lower-bounds-for-long-routes.md)); one question at a time that changes nothing.
+- Over 1,000 km the drives are slower than before, by about 0.1 s. #997 doesn't change that.
 
 ### The limits per client
 
@@ -182,7 +202,6 @@ searches took 8 ms in the middle, 38 ms in the slowest 5 % and 93 ms at most.
 ## Not measured
 
 - Old against new **place cards, weather, charging, fuel and traffic**: a second service would ask the public feeds twice. The live times are above.
-- **Car routes of 650 to 1,000 km with alternatives** after their fix: #997 isn't merged, and its measurement runs on GitHub in the night to 26 December.
 - **Android on a phone**: start, frame times, memory, search and routes without a network.
 - **Frame times** in the browser: they need a quiet machine.
 - **Many users at once** after these changes: see the load tests in [2026-12-europe-one-box.md](2026-12-europe-one-box.md).

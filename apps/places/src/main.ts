@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { terrainHeight } from "@openwebmap/shared/terrain";
+import { EeaStore } from "./air/eea.ts";
 import { IrcelStore } from "./air/irceline.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
@@ -45,6 +46,7 @@ import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 import { loadOsmAreas } from "./weather/osm-areas.ts";
 import { shapeOf } from "./weather/shapes.ts";
+import { WeatherMap } from "./weather/weather-map.ts";
 
 // what reads the feeds that are on, for /v1/sources
 const readers: FeedReader[] = [];
@@ -111,16 +113,21 @@ if (process.env.PLACES_FUEL !== "0") {
 }
 if (process.env.PLACES_FUEL_EXAMPLE)
   console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
-// air quality (DE: Umweltbundesamt, BE: IRCEL-CELINE), hourly; PLACES_AIR=0 disables polling
+// Read the region before selecting the countries for the first EEA request.
+watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+// Hourly air quality. PLACES_AIR=0 disables all three feeds.
+const eea = new EeaStore(config.userAgent);
 const air = new AirQualityStore(config.userAgent);
 const airBe = new IrcelStore(config.userAgent);
 if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   readers.push(air, airBe);
+  if (process.env.PLACES_AIR_EEA !== "0") {
+    eea.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+    readers.push(eea);
+  }
 }
-// the countries and the area of the map; the reviews below load what is in it
-watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // the ground height of a place, for its weather station (ADR 0017)
 const terrain = terrainHeight(config.terrainFile);
 // a copy of the region's open reviews (Mangrove), so place cards and result lists don't each
@@ -192,9 +199,19 @@ const forecast = new ForecastService(
   firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
   new MetnoForecasts(config.userAgent),
 );
+// wind and temperature on the map (DWD's model ICON-EU); PLACES_WEATHER_MAP=0 leaves them out
+const weatherMap =
+  process.env.PLACES_WEATHER_MAP !== "0"
+    ? new WeatherMap(join(config.cacheDir, "weather-map"), config.userAgent)
+    : undefined;
 // asked while someone looks; and by us when nobody has for an hour
-readers.push(radar, forecast);
-const askFeeds = () => void askIdle([...radar.onDemand(), ...forecast.onDemand()]);
+readers.push(radar, forecast, ...(weatherMap ? [weatherMap] : []));
+const askFeeds = () =>
+  void askIdle([
+    ...radar.onDemand(),
+    ...forecast.onDemand(),
+    ...(weatherMap ? weatherMap.onDemand() : []),
+  ]);
 setTimeout(askFeeds, 60_000).unref();
 setInterval(askFeeds, 5 * 60_000).unref();
 const app = createApp({
@@ -217,6 +234,7 @@ const app = createApp({
   },
   warnings,
   air: [air, airBe],
+  eea,
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)
@@ -225,6 +243,7 @@ const app = createApp({
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   ...(reviewMirror ? { reviewMirror } : {}),
   radar,
+  ...(weatherMap ? { weatherMap } : {}),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
   forecast,
   userAgent: config.userAgent,

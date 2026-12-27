@@ -36,7 +36,14 @@ class PickedFile(val name: String, val open: () -> InputStream?)
  * What is in the files. `tooBig`: something was left out because it was too big. `damaged`: a file
  * couldn't be read, or a ZIP only up to somewhere.
  */
-data class Imported(val items: List<ImportItem>, val shapes: Boolean = false, val tooBig: Boolean = false, val damaged: Boolean = false)
+data class Imported(
+    val items: List<ImportItem>,
+    val shapes: Boolean = false,
+    val tooBig: Boolean = false,
+    val damaged: Boolean = false,
+    /** A single GPX without places can be followed directly from the import. */
+    val tracks: List<GpxTrack>? = null,
+)
 
 internal enum class Format { GEOJSON, GPX, KML, CSV }
 
@@ -108,6 +115,7 @@ fun readFiles(files: List<PickedFile>, maxFile: Int = MAX_FILE_BYTES, maxTotal: 
 private class FileReader(private val maxFile: Int, maxTotal: Int, private val proceed: () -> Unit) {
     private val items = ArrayList<ImportItem>()
     private var shapes = false
+    private var tracks: List<GpxTrack>? = null
     private var tooBig = false
     private var damaged = false
     private var left = maxTotal
@@ -116,7 +124,7 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
     fun read(files: List<PickedFile>): Imported {
         for (file in files) {
             try {
-                file.open()?.use { read(file.name, BufferedInputStream(it)) } ?: run { damaged = true }
+                file.open()?.use { read(file.name, BufferedInputStream(it), files.size == 1) } ?: run { damaged = true }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -126,15 +134,15 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
                 tooBig = true
             }
         }
-        return Imported(joinGoogle(items), shapes, tooBig, damaged)
+        return Imported(joinGoogle(items), shapes, tooBig, damaged, tracks)
     }
 
-    private fun read(name: String, input: BufferedInputStream) {
+    private fun read(name: String, input: BufferedInputStream, standalone: Boolean) {
         // (a table can begin with "PK" too)
         input.mark(ZIP_START.length)
         val zip = ZIP_START.all { input.read() == it.code }
         input.reset()
-        if (zip) unzip(input, inside = false) else add(name, input)
+        if (zip) unzip(input, inside = false) else add(name, input, standalone)
     }
 
     /** The whole of a file, if it begins like one of ours (`wanted`) and isn't too big. */
@@ -162,9 +170,13 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
         return all
     }
 
-    private fun add(name: String, input: InputStream) {
+    private fun add(name: String, input: InputStream, standalone: Boolean = false) {
         val bytes = collect(input) { formatOf(it) != null } ?: return
-        val read = readText(bytes.toString(Charsets.UTF_8), name)
+        val text = bytes.toString(Charsets.UTF_8)
+        val read = readText(text, name)
+        if (standalone && read.shapes && read.items.isEmpty() && formatOf(text.take(HEAD_BYTES)) == Format.GPX) {
+            if (bytes.size > MAX_TRACK_FILE_BYTES) tooBig = true else tracks = parseTracks(text)
+        }
         val room = MAX_ITEMS - items.size
         if (read.items.size > room) tooBig = true
         items += read.items.take(room)

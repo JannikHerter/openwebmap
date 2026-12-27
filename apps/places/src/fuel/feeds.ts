@@ -1,6 +1,6 @@
 import type { FuelKind, FuelPrices, FuelSource } from "@openwebmap/shared";
 import type { PlacesFeedId } from "../feeds.ts";
-import { unzipFirst } from "../weather/mosmix.ts";
+import { unzipFirst } from "../zip.ts";
 
 /**
  * Countries whose state publishes every station's prices openly (docs/data-sources/fuel.md has

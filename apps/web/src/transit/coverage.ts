@@ -1,4 +1,5 @@
 import type { LngLat } from "../lib/geo.ts";
+import type { MessageKey } from "../lib/i18n.ts";
 import type { CountryAt } from "../lib/region.ts";
 
 /** Timetable feeds are independent of road imports. The Swiss feed covers Liechtenstein too. */
@@ -33,7 +34,6 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "cy",
   "hu",
   "ee",
-  "gr",
   "mc",
 ]);
 
@@ -50,6 +50,14 @@ export type TransitGap =
   | "noTrainsOrWarsawMetro"
   | "noCities"
   | "some";
+/** What to say about it. */
+export const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
+  noTrains: "transitNoTrains",
+  noTrainsOrMetros: "transitNoTrainsOrMetros",
+  noTrainsOrWarsawMetro: "transitNoTrainsOrWarsawMetro",
+  noCities: "transitNoCities",
+  some: "transitIncomplete",
+};
 export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrainsOrMetros"],
   ["it", "noTrainsOrMetros"],
@@ -58,7 +66,6 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["rs", "noTrains"],
   ["bg", "noTrains"],
   ["hu", "noTrains"],
-  ["gr", "noTrainsOrMetros"],
   ["at", "noCities"],
   ["es", "noCities"],
   ["sk", "noCities"],
