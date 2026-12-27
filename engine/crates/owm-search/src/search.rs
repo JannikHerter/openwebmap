@@ -691,6 +691,36 @@ impl Gather<'_> {
     }
 }
 
+/// The streets of the name and town typed that have no house number at all in the index: `gather` only asks
+/// for streets with some. (The houses of "Reinach AG" are no houses of the street in "Reinach".)
+fn streets_without_numbers(
+    ctx: &Ctx,
+    p: &SearchParams,
+    readings: &[(usize, String, Vec<String>)],
+) -> Answer<Vec<u32>> {
+    let filter = Filter { layers: vec!["street".into()], ..ctx.filter.clone() };
+    let mut streets = Vec::new();
+    let mut asked: Vec<&Vec<String>> = Vec::new();
+    // (a street and its town: not every Berliner Straße for "Berlin 10")
+    for (_, _, rest) in readings.iter().filter(|r| r.2.len() > 1) {
+        if asked.contains(&rest) {
+            continue;
+        }
+        asked.push(rest);
+        let mut g = Gather { ctx, bias: p.bias, found: HashMap::new(), missing: Missing::default() };
+        let ask = Ask { one_in_name: true, filter: &filter, ..ctx.ask(ctx.needs(rest, Part::Anywhere)) };
+        g.run(ask, 0, ctx.e.weights().k_global / 2, ctx.e.weights().k_local * 2)?;
+        for &id in g.found.keys() {
+            let info = g.missing.now(ctx.e.info(id))?.flatten();
+            if info.is_some_and(|info| town::street_typed(&info.n, rest, &ctx.same)) {
+                streets.push(id);
+            }
+        }
+        g.missing.check()?;
+    }
+    Ok(streets)
+}
+
 /// The candidates of a query and its "street number" readings.
 #[allow(clippy::type_complexity)]
 fn gather(
@@ -855,7 +885,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         };
         let (mut sfound, sreadings) = gather(&sctx, p, short)?;
         sfound.retain(|id, _| !seen.contains(id));
-        if !sfound.is_empty() {
+        // (nothing found yet, but a house number typed: the street may have none, `score_in_town`)
+        if !sfound.is_empty() || !sreadings.is_empty() {
             // with the original's comma (the reranker's "multi term" query)
             let sq = rerank::Query::new(&format!("{}{sraw}", if q.multi_term { "," } else { "" }));
             let scored = score_in_town(e, p, &sctx, &sq, &mut sfound, &sreadings, bias.as_ref(), short)?;
@@ -2125,7 +2156,8 @@ struct Scored {
 }
 
 /// `score`, with the streets of the town typed that the cheap questions left out: they ask for the
-/// most important streets with numbers, whose county may be called like the town.
+/// most important streets with numbers, whose county may be called like the town. Without a house, also the
+/// streets that have no numbers.
 #[allow(clippy::too_many_arguments)]
 fn score_in_town(
     e: &dyn Index,
@@ -2140,7 +2172,20 @@ fn score_in_town(
     let scored = score(e, p, ctx, q, found, readings, bias, short, false)?;
     let wanted = |l: &String| l == "street" || l == "house";
     let filtered = !p.tags.is_empty() || !(p.layers.is_empty() || p.layers.iter().any(wanted));
-    let Some(look) = scored.look.as_ref().filter(|_| !filtered && !e.out_of_time()) else { return Ok(scored) };
+    if filtered || e.out_of_time() {
+        return Ok(scored);
+    }
+    let shown = p.layers.is_empty() || p.layers.iter().any(|l| l == "street");
+    if shown && !readings.is_empty() && !scored.hits.iter().any(|h| matches!(h.target, Target::Hn(_))) {
+        let mut more = streets_without_numbers(ctx, p, readings)?;
+        more.retain(|id| found.get(id).is_none_or(|f| !f.hn));
+        if more.is_empty() {
+            return Ok(scored);
+        }
+        add(found, more, 1, true);
+        return score(e, p, ctx, q, found, readings, bias, short, false);
+    }
+    let Some(look) = scored.look.as_ref() else { return Ok(scored) };
     let layer = |l: &str| Filter { layers: vec![l.into()], ..ctx.filter.clone() };
     let (city, street) = (layer("city"), layer("street"));
     let country = Some(look.country.as_str());
@@ -3028,6 +3073,13 @@ mod address_vectors {
                 "Flat 3, 10 Downing Street, London SW1A 2AA", "10 Downing St SW1A2AA", "1 High Street, Horsforth, Leeds LS18 4AP", "1 Grafton Street, Dublin, D02 X285",
                 "Vesterbro Gade 12, 2. tv, 1620 København", "Sveavägen 44, 114 55 Stockholm", "Laugavegur 1, 101 Reykjavík",
                 "Laugavegur 101", "Gl. Kongevej 5", "Storgata 12, Bø", "Storgata 12, H0201, 2406 Elverum",
+            ],
+        ),
+        (
+            "ch li",
+            &[
+                "Hauptstrasse 10 Reinach AG", "Hauptstrasse 10, 5734 Reinach (AG)", "Oxnerweg 15 Mauren FL", "Rue du Simplon 9 St-Maurice VS",
+                "AG Weser", "Hauptstrasse 10 ge", "Hauptstrasse 10 Luzern",
             ],
         ),
         (

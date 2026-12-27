@@ -513,6 +513,11 @@ of the three places first, then in the same queue as the others.
   runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
   attack: 5,000 connections opened at once still kill the gateway. The numbers are for 128 MB: with
   the 8 GB file's 64 MB, full queues and many large downloads together can still be too much.
+- **Long car routes on a busy server.** Car routes with alternatives under 1,000 km use a second thread for a moment, at most two at once in
+  the whole router ([ADR 0023](decisions/0023-lower-bounds-for-long-routes.md)). With far more long routes than usual on full
+  cores, short routes and trips get slower by about a quarter (4 cores, 4 times the usual load; nothing with the usual mix). Then set `"second_searches": 0` under `thor` in
+  `data/valhalla/valhalla.json` and restart Valhalla: the answers stay the same, long routes take longer. A new graph brings a new
+  file, so set it again after that.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
@@ -1119,6 +1124,38 @@ box: fetch, check, swap  ◄──https──┘
 - **The basemap and the terrain** come straight from Protomaps and Mapterhorn, as in
   [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
   basemap (a container without network, with the script from the release).
+
+##### Offline search files
+
+The Android app's offline regions each have a search file, cut from the search index. Cut on the box,
+that took 3 hours for 48 countries and read most of the 16.6 GB index: the pages that the live search
+needs were pushed out of memory, and searches took 255 ms instead of 9 (2026-12-25). So the workflow
+`offline-search.yml` makes them on a runner, from the release of a generation:
+
+```bash
+gh workflow run offline-search.yml -f generation=data-…
+```
+
+It cuts all regions, asks Wikipedia for the texts that are missing, adds them, and publishes the files
+as the release `offline-data-…` with `offline-search.json`: the index they belong to, and each file's
+size and SHA-256. The box doesn't read them yet: `build-offline.sh` still cuts its own. Until it does, start it there
+with `OFFLINE_WIKI=cached`, so that not two of them ask Wikipedia at once.
+
+- **Wikipedia's texts** are kept in the release `offline-wiki-texts`, one file that each run replaces.
+  One job after the other asks, one request at a time, and stops before its six hours are over; what
+  is missing after three jobs (~16 h) is asked for by the next run. Texts older than 90 days are asked for
+  anew in the time that is left, without holding up the regions. Nothing is published before all texts are
+  there, so that phones load a region once. When Wikipedia keeps refusing, the run stops and keeps what
+  it got. Their search dumps are no way around it: of 11,069 Danish texts 11 % were missing there or
+  different, and the eleven languages are 105 GB.
+- **Which article belongs to an item** comes from Wikidata's public dump of that table (1.9 GB, new each
+  month), not from its API: Wikidata lags for hours on some days, asks such jobs to wait then, and in the
+  first run ten of 120 regions took five hours. The API is asked for the few others: items newer than the
+  dump, and newer answers that lack a language wanted now.
+  Against 765,583 of the API's own answers (dump of 4 December, compared on the 26th): 99.8 % the same, 0.24 % of
+  the links missing. Those come with a later dump.
+- **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
+  a `data-…`.
 
 **Setup** (once, as `owm` on the box):
 
