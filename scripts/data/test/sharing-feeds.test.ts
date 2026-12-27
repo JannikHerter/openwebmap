@@ -66,7 +66,7 @@ describe("sharing-feeds.jsonl", () => {
 
   it("hands on the names of the systems that the apps call by them", () => {
     const named = systems.filter((s) => !s.off && "ownName" in s);
-    const passed = [...json(), ...withHeader()].filter((f) => f.ownName);
+    const passed = [...json(), ...withHeader()].filter((f) => f.ownName === true);
     const names = (l: Array<{ id?: string; name?: string }>) => l.map((f) => [f.id, f.name]).sort();
     expect(names(passed)).toEqual(names(named));
     for (const f of passed) expect(f.name, f.id).toBeTruthy();
