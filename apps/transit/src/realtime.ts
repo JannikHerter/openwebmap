@@ -445,7 +445,7 @@ function plausibleTrip(buf: Uint8Array, from: number, to: number): boolean {
         });
       });
   });
-  // (MOTIS doesn't look at a cancelled trip's times)
+  // (a cancelled trip stays cancelled, whatever its delay)
   return good || relationship === CANCELED;
 }
 

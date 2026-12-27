@@ -1281,7 +1281,7 @@ a slow DELFI download doesn't hold up OpenOV.
 ### Delays that can't be right
 
 The transit service leaves trips that are more than an hour early or more than 12 h late out of its copy
-(`plausible` in `realtime.ts`): with such a delay the search doesn't have them at all. In the copies of
+(`plausible` in `realtime.ts`), unless they are cancelled: with such a delay the search doesn't have them at all. In the copies of
 2026-12-24, 28 of 27,192 trips with delays were that early, and all were errors. The largest real delays were
 3.7 h (SNCF) and 3.3 h (Netherlands).
 
@@ -1289,8 +1289,8 @@ It sees only the `delay` fields. Which day a trip belongs to is MOTIS' part, as 
 ([`nigiri-days.patch`](../../scripts/data/transit-motis/README.md)): many publishers name a trip without its date
 (about 90 French networks on 2026-12-24, Sofia since 2026-12-26), and a bus at 1:30 belongs to the timetable of the
 day before ("25:30"). Without that patch its delay goes to the next night's bus. So don't run this service with a
-MOTIS that lacks it: until 27 December 2026 the service held back all trips without a date from midnight UTC
-to 5:00 for that reason.
+MOTIS that lacks it: on 26 and 27 December 2026 the service held back trips without a date (but for cancelled
+and added ones) from midnight UTC to 5:00 in Central Europe for that reason.
 
 `GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
 the copy, ok/failed counts, last error).
