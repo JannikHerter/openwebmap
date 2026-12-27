@@ -261,8 +261,10 @@ memory after a job releases its slot.
 - **Emulators on the GPU.** Start them with `-gpu host` where the machine has a GPU. Headless
   (`-no-window`) works with the NVIDIA driver. `-gpu auto` picks software rendering when
   headless. T3 Code's device hub takes extra emulator arguments from
-  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
-  wins over its `-gpu auto`. Close the emulators you started when you're done.
+  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host -feature VulkanAllocateHostMemory"` in T3 Code's
+  environment; a later `-gpu` wins over its `-gpu auto`. Without the feature, the app's 3D buildings
+  can get [spikes](android.md#spikes-from-the-3d-buildings-on-an-emulator). Close the emulators you
+  started when you're done.
 - **The web e2e tests** run 3 browsers at a time locally (`OWM_E2E_WORKERS`; CI: Playwright's
   default). Most don't draw the map ([below](#the-map-in-the-e2e-tests)). Those that do use the
   GPU by themselves where there is one (`/dev/dri/renderD128`, not on CI; `OWM_E2E_GPU=1|0`
