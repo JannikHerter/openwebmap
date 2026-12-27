@@ -112,43 +112,48 @@ impl Positions {
         self.file.flush()?;
         let mut wanted: Vec<(i64, u32, u32)> =
             Vec::with_capacity(ways.iter().map(|way| way.nodes.len()).sum());
-        for (w, way) in ways.iter().enumerate() {
-            wanted.extend(way.nodes.iter().enumerate().map(|(n, node)| (node.0, w as u32, n as u32)));
+        for (w, way) in ways.iter_mut().enumerate() {
+            for (n, (id, pos)) in way.nodes.iter_mut().enumerate() {
+                *pos = None;
+                wanted.push((*id, w as u32, n as u32));
+            }
         }
         wanted.sort_unstable();
         // before the first node there is nothing
         let known = wanted.partition_point(|w| self.firsts.first().is_none_or(|first| w.0 < *first));
-        let mut wanted = wanted[known..].iter().peekable();
-        let (mut data, mut blocks): (Vec<u8>, Vec<usize>) = Default::default();
-        let mut next = wanted.peek().map(|w| self.block_of(w.0, 0));
-        while let Some(first) = next.take() {
-            // the blocks to read at once, and the nodes in them
-            let mut piece = self.place(first);
-            let mut here = Vec::new();
+        let mut wanted = &wanted[known..];
+        let (mut data, mut blocks) = (Vec::new(), Vec::new());
+        let mut last = 0;
+        while !wanted.is_empty() {
+            // the blocks to read at once, and how many of the nodes are in them
+            last = self.block_of(wanted[0].0, last);
+            let mut piece = self.place(last);
             blocks.clear();
-            blocks.push(first);
-            while let Some(w) = wanted.peek() {
-                let block = self.block_of(w.0, blocks[blocks.len() - 1]);
-                if block != blocks[blocks.len() - 1] {
+            blocks.push(last);
+            let mut here = 1;
+            while let Some(w) = wanted.get(here) {
+                let block = self.block_of(w.0, last);
+                if block != last {
                     let place = self.place(block);
                     if place.start > piece.end + NEAR || place.end > piece.start + MOST_READ {
-                        next = Some(block);
                         break;
                     }
                     piece.end = place.end;
                     blocks.push(block);
+                    last = block;
                 }
-                here.push(**w);
-                wanted.next();
+                here += 1;
             }
             data.resize((piece.end - piece.start) as usize, 0);
             self.file.get_ref().read_exact_at(&mut data, piece.start)?;
-            let mut here = here.into_iter().peekable();
+            let (found, rest) = wanted.split_at(here);
+            wanted = rest;
+            let mut found = found.iter().peekable();
             for block in &blocks {
                 for (at, (id, pos)) in self.nodes(*block, &data, piece.start).enumerate() {
-                    while here.next_if(|w| w.0 < id).is_some() {}
-                    while let Some((_, w, n)) = here.next_if(|w| w.0 == id) {
-                        ways[w as usize].nodes[n as usize].1 = Some(pos);
+                    while found.next_if(|w| w.0 < id).is_some() {}
+                    while let Some((_, w, n)) = found.next_if(|w| w.0 == id) {
+                        ways[*w as usize].nodes[*n as usize].1 = Some(pos);
                         self.use_it(block * BLOCK + at, true);
                     }
                 }
@@ -495,6 +500,8 @@ mod tests {
             way(vec![]),
             way(vec![4, -1, 0, node(5).0, i64::MAX >> 2, node(50_000).0 + 1]),
         ];
+        // what a way brings with it doesn't count
+        ways[2].nodes[0].1 = Some(node(9).1);
         let mut positions = filled();
         positions.locate(&mut ways).unwrap();
         let found = |way: &Way| way.nodes.iter().map(|n| n.1).collect::<Vec<_>>();

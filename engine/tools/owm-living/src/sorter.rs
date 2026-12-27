@@ -12,6 +12,7 @@ use crate::bytes::Writer;
 /// What is sorted by. Each key once, or it doesn't matter which one of the same key comes first.
 pub type Key = (u64, u64);
 
+/// A program may only have so many files open: then half of them become one.
 const MOST_RUNS: usize = 200;
 
 struct Entry {
@@ -25,7 +26,8 @@ pub struct Sorter {
     most: usize,
     data: Vec<u8>,
     list: Vec<Entry>,
-    runs: Vec<File>,
+    /// With their sizes.
+    runs: Vec<(u64, File)>,
 }
 
 impl Sorter {
@@ -48,10 +50,11 @@ impl Sorter {
         if self.list.is_empty() {
             return Ok(());
         }
-        // a program may only have so many files open
         if self.runs.len() == MOST_RUNS {
-            let runs = std::mem::take(&mut self.runs);
-            let one = self.write(Sorted::of(runs, Vec::new(), Vec::new())?)?;
+            // the smallest: a large one was put together before, and would be written again and again
+            self.runs.sort_by_key(|run| Reverse(run.0));
+            let small = self.runs.split_off(MOST_RUNS / 2);
+            let one = self.write(Sorted::of(small, Vec::new(), Vec::new())?)?;
             self.runs.push(one);
         }
         self.list.sort_unstable_by_key(|e| (e.key, e.start));
@@ -63,7 +66,10 @@ impl Sorter {
         Ok(())
     }
 
-    fn write(&self, entries: impl Iterator<Item = io::Result<(Key, impl AsRef<[u8]>)>>) -> io::Result<File> {
+    fn write(
+        &self,
+        entries: impl Iterator<Item = io::Result<(Key, impl AsRef<[u8]>)>>,
+    ) -> io::Result<(u64, File)> {
         let mut file = temporary(&self.dir)?;
         let mut out = zstd::stream::write::Encoder::new(BufWriter::with_capacity(1 << 20, &mut file), 1)?;
         let mut head = Writer::default();
@@ -79,8 +85,9 @@ impl Sorter {
             out.write_all(data.as_ref())?;
         }
         out.finish()?.flush()?;
+        let size = file.stream_position()?;
         file.rewind()?;
-        Ok(file)
+        Ok((size, file))
     }
 
     pub fn sorted(mut self) -> io::Result<Sorted> {
@@ -92,11 +99,19 @@ impl Sorter {
 /// A file in `dir` that nobody else sees: open it stays readable, and nothing is left behind, whatever happens.
 pub fn temporary(dir: &Path) -> io::Result<File> {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let name = format!("{}-{}.tmp", std::process::id(), COUNT.fetch_add(1, Relaxed));
-    let path = dir.join(name);
-    let file = File::options().create(true).truncate(true).read(true).write(true).open(&path)?;
-    fs::remove_file(path)?;
-    Ok(file)
+    loop {
+        let name = format!("{}-{}.tmp", std::process::id(), COUNT.fetch_add(1, Relaxed));
+        let path = dir.join(name);
+        match File::options().create_new(true).read(true).write(true).open(&path) {
+            // somebody else's
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+            Ok(file) => {
+                fs::remove_file(path)?;
+                return Ok(file);
+            }
+        }
+    }
 }
 
 type Packed = BufReader<zstd::stream::read::Decoder<'static, BufReader<File>>>;
@@ -153,9 +168,9 @@ pub struct Sorted {
 
 impl Sorted {
     /// `list`: sorted.
-    fn of(files: Vec<File>, data: Vec<u8>, list: Vec<Entry>) -> io::Result<Sorted> {
+    fn of(files: Vec<(u64, File)>, data: Vec<u8>, list: Vec<Entry>) -> io::Result<Sorted> {
         let mut runs = Vec::new();
-        for file in files {
+        for (_, file) in files {
             runs.push(Run::File { file: Box::new(open(file)?), last: 0 });
         }
         runs.push(Run::Memory { data, list: list.into_iter() });
@@ -205,5 +220,19 @@ mod tests {
                 assert_eq!(data, vec![v as u8; v % 40]);
             }
         }
+    }
+
+    #[test]
+    fn a_file_that_is_there_stays() {
+        let dir = std::env::temp_dir().join(format!("owm-living-temporary-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        // other tests count too: more than they can take
+        let theirs: Vec<_> =
+            (0..5_000).map(|n| dir.join(format!("{}-{n}.tmp", std::process::id()))).collect();
+        theirs.iter().for_each(|path| fs::write(path, "theirs").unwrap());
+        temporary(&dir).unwrap().write_all(b"ours").unwrap();
+        assert!(theirs.iter().all(|path| fs::read(path).unwrap() == b"theirs"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), theirs.len());
+        fs::remove_dir_all(dir).unwrap();
     }
 }
