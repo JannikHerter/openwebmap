@@ -153,48 +153,52 @@ export function bothScripts(name: string, country?: string, names: string[] = []
 }
 
 /**
- * `text` with `change` made to each of the names in it. The longest first: "Αθήνα - Πάτρα" and
- * "Αθήνα" may both be names of the road.
+ * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may
+ * both be names of the road, but one that is part of the other there is no name of its own.
  */
-function replaceNames(text: string, names: string[], change: (name: string) => string) {
+function namesIn(text: string, names: string[]): { name: string; at: number }[] {
   const found = [...new Set(names)]
     .filter((n) => n && text.includes(n))
     .sort((a, b) => b.length - a.length)
     .map((n) => n.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
-  if (!found.length) return text;
-  return text.replace(
-    new RegExp(`(^|(?!${LETTER}).)(${found.join("|")})(?!${LETTER})`, "gu"),
-    (_, before: string, name: string) => before + change(name),
-  );
-}
-
-/** The names that stand in `text`, not those of the next turn or those that are part of a longer one. */
-function namesIn(text: string, names: string[]): string[] {
-  const shown: string[] = [];
-  replaceNames(text, names, (n) => {
-    shown.push(n);
-    return n;
-  });
-  return shown;
+  if (!found.length) return [];
+  const pattern = new RegExp(`(^|(?!${LETTER}).)(${found.join("|")})(?!${LETTER})`, "gu");
+  return [...text.matchAll(pattern)].map(({ index, 1: before = "", 2: name = "" }) => ({
+    name,
+    at: index + before.length,
+  }));
 }
 
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
 export function namesInBothScripts(text: string, names: string[], country?: string): string {
   if (!foreign.test(text)) return text;
-  const shown = namesIn(text, names);
-  return replaceNames(text, shown, (n) => bothScripts(n, country, shown));
+  const found = namesIn(text, names);
+  const shown = found.map(({ name }) => name);
+  let out = "";
+  let end = 0;
+  for (const { name, at } of found) {
+    out += text.slice(end, at) + bothScripts(name, country, shown);
+    end = at + name.length;
+  }
+  return out + text.slice(end);
 }
 
 /** What the voice says for it: Latin letters only, and a name in both scripts once. */
 export function spokenNames(text: string, names: string[], country?: string): string {
   if (!foreign.test(text)) return text;
-  const shown = namesIn(text, names);
-  const pairs = new Map<string, string>();
-  for (const n of shown) {
-    const other = twin(n, shown, country);
-    if (other)
-      for (const s of [", ", "/", " / "]) pairs.set(n + s + other, other).set(other + s + n, other);
+  const parts: string[] = [];
+  let end = 0;
+  let last = "";
+  for (const { name, at } of namesIn(text, names)) {
+    const between = text.slice(end, at);
+    // "Ниш/Niš", "Niš, Ниш"
+    const once = /^(, | ?\/ ?)$/.test(between)
+      ? (twin(last, [name], country) ?? twin(name, [last], country))
+      : undefined;
+    if (once) parts[parts.length - 1] = once;
+    else parts.push(between, ownLatin(name, country) ?? name);
+    end = at + name.length;
+    last = name;
   }
-  const once = (n: string) => pairs.get(n) ?? ownLatin(n, country) ?? n;
-  return latin(replaceNames(text, [...shown, ...pairs.keys()], once), country);
+  return latin(parts.join("") + text.slice(end), country);
 }

@@ -101,6 +101,8 @@ describe("names on a sign in both scripts", () => {
     expect(spokenNames("Richtung Блок 4/Blok 45.", blocks, "rs")).toBe("Richtung Blok 4/Blok 45.");
     const south = ["Ниш", "Niš jug", "Niš"];
     expect(spokenNames("Richtung Ниш, Niš jug.", south, "rs")).toBe("Richtung Niš, Niš jug.");
+    const then = "Rechts Richtung Ниш, Niš jug. Dann Richtung Niš/Ниш.";
+    expect(spokenNames(then, south, "rs")).toBe("Rechts Richtung Niš, Niš jug. Dann Richtung Niš.");
     const both = ["Нови Сад / Novi Sad", "Нови Сад"];
     expect(namesInBothScripts("Richtung Нови Сад / Novi Sad.", both, "rs")).toBe(
       "Richtung Нови Сад / Novi Sad.",

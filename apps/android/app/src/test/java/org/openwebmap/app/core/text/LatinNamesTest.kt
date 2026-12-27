@@ -68,6 +68,8 @@ class LatinNamesTest {
         assertEquals("Richtung Блок 4 (Blok 4)/Blok 45.", namesInBothScripts("Richtung Блок 4/Blok 45.", blocks, "rs"))
         assertEquals("Richtung Blok 4/Blok 45.", spokenNames("Richtung Блок 4/Blok 45.", blocks, "rs"))
         assertEquals("Richtung Niš, Niš jug.", spokenNames("Richtung Ниш, Niš jug.", listOf("Ниш", "Niš jug", "Niš"), "rs"))
+        val then = "Rechts Richtung Ниш, Niš jug. Dann Richtung Niš/Ниш."
+        assertEquals("Rechts Richtung Niš, Niš jug. Dann Richtung Niš.", spokenNames(then, listOf("Ниш", "Niš jug", "Niš"), "rs"))
         val both = "Richtung Нови Сад / Novi Sad."
         assertEquals(both, namesInBothScripts(both, listOf("Нови Сад / Novi Sad", "Нови Сад"), "rs"))
         fun say(text: String, names: List<String>, country: String) = spokenNames("Richtung $text.", names, country)

@@ -82,41 +82,54 @@ fun bothScripts(name: String, country: String? = null, names: List<String> = emp
 }
 
 /**
- * `text` with `change` made to each of the names in it. The longest first: "Αθήνα - Πάτρα" and "Αθήνα"
- * may both be names of the road.
+ * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both
+ * be names of the road, but one that is part of the other there is no name of its own.
  */
-private fun replaceNames(text: String, names: Collection<String>, change: (String) -> String): String {
+private fun namesIn(text: String, names: List<String>): List<MatchResult> {
     val found = names.distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
-    if (found.isEmpty()) return text
+    if (found.isEmpty()) return emptyList()
     // (digits too: "Блок 4" isn't in "Блок 45")
     val pattern = Regex("(?<![\\p{L}0-9])(?:${found.joinToString("|") { Regex.escape(it) }})(?![\\p{L}0-9])")
-    return pattern.replace(text) { change(it.value) }
-}
-
-/** The names that stand in `text`, not those of the next turn or those that are part of a longer one. */
-private fun namesIn(text: String, names: List<String>): List<String> = buildList {
-    replaceNames(text, names) { it.also(::add) }
+    return pattern.findAll(text).toList()
 }
 
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
 fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String {
     if (isLatin(text)) return text
-    val shown = namesIn(text, names)
-    return replaceNames(text, shown) { bothScripts(it, country, shown) }
+    val found = namesIn(text, names)
+    val shown = found.map { it.value }
+    var end = 0
+    return buildString {
+        for (m in found) {
+            append(text, end, m.range.first).append(bothScripts(m.value, country, shown))
+            end = m.range.last + 1
+        }
+        append(text, end, text.length)
+    }
 }
+
+/** Between a name and the same one in the other script: "Ниш/Niš", "Niš, Ниш". */
+private val BETWEEN = setOf(", ", "/", " / ", "/ ", " /")
 
 /** What the voice says for it: Latin letters only, and a name in both scripts once. */
 fun spokenNames(text: String, names: List<String>, country: String? = null): String {
     if (isLatin(text)) return text
-    val shown = namesIn(text, names)
-    val pairs = HashMap<String, String>()
-    for (n in shown) twin(n, shown, country)?.let { other ->
-        for (s in listOf(", ", "/", " / ")) {
-            pairs[n + s + other] = other
-            pairs[other + s + n] = other
+    val parts = ArrayList<String>()
+    var end = 0
+    var last = ""
+    for (m in namesIn(text, names)) {
+        val between = text.substring(end, m.range.first)
+        val once = if (between !in BETWEEN) null else twin(last, listOf(m.value), country) ?: twin(m.value, listOf(last), country)
+        if (once != null) {
+            parts[parts.lastIndex] = once
+        } else {
+            parts += between
+            parts += ownLatin(m.value, country) ?: m.value
         }
+        end = m.range.last + 1
+        last = m.value
     }
-    return latinText(replaceNames(text, shown + pairs.keys) { pairs[it] ?: ownLatin(it, country) ?: it }, country)
+    return latinText(parts.joinToString("") + text.substring(end), country)
 }
 
 /** The roads of "via …": "A2, Ерменски пат (Ermenski pat)" (web: `viaNames`). */
