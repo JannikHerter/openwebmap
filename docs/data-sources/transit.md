@@ -1459,11 +1459,14 @@ makes of it.
 | Ecovelo | 27 | FR |
 | JCDecaux | 17 | FR 6, BE 2, ES 2, SI 2, IE, LT, LU, NO, SE 1 each |
 | Beryl | 16 | GB |
-| Urban Sharing (Oslo, Bergen, Trondheim, Milano, Rouen) | 5 | NO 3, FR 1, IT 1 |
+| Urban Sharing (Oslo, Bergen, Trondheim, Milano, Rouen, Verona, MEVO) | 7 | NO 3, IT 2, FR, PL 1 each |
+| PBSC (MonaBike, Velo Sântana, Bizi, BicinRivas, Bicing, BIKI, BiciCoruña) | 7 | ES 5, MC, RO 1 each |
+| Ganxeta Reus | 1 | ES |
+| MOBY and Bleeper (Dublin) | 2 | IE |
 | other French systems (Vélib', V'Lille, Le vélo TBM, VélôToulouse, STAR …) | 18 | FR |
 | esel.ac (Aachen) | 1 | DE |
 
-353 systems in 29 countries, 304 of them without Entur and sharedmobility.ch (2026-12-26). Donkey Republic's systems are
+365 systems in 30 countries, 316 of them without Entur and sharedmobility.ch (2026-12-27). Donkey Republic's systems are
 accounts, not places: several can list the same bikes, one of them with the stations (the Oxford one and eleven
 others). Check a new one against those we have by its vehicles.
 
@@ -1483,6 +1486,10 @@ Read on 2026-12-25 where nothing else is said; for the families by a script in e
 | JCDecaux | Licence Ouverte 1.0 | every feed: `license_url: https://developer.jcdecaux.com/files/Open-Licence-fr.pdf`: "Mentionner la paternité de « l'Information » : sa source (a minima le nom du « Producteur ») et la date de sa dernière mise à jour" |
 | Oslo, Bergen, Trondheim (Urban Sharing) | NLOD 2.0 | <https://oslobysykkel.no/en/open-data>, <https://bergenbysykkel.no/en/open-data>, <https://trondheimbysykkel.no/en/open-data>: "The data is published under the Norwegian Licence for Open Government Data (NLOD) 2.0" |
 | BikeMi Milano (Urban Sharing) | NLOD 2.0 | <https://bikemi.com/dati-aperti>: "I dati pubblicati ai sensi di Norwegian Licence for Open Government Data (NLOD) 2.0" |
+| Verona Bike | NLOD 2.0 | [Operator open data](https://bikeverona.it/en/dati-aperti/tempo-reale) |
+| MEVO / Inurba | CC BY 4.0 | [Gdynia's MEVO datasets](https://otwartedane.gdynia.pl/dataset?q=MEVO), including bikes outside stations. Their [licence link](https://opendefinition.org/licenses/cc-by/) specifies 4.0 for data. |
+| Dublin City Council, MOBY and Bleeper | CC BY 4.0 | [MOBY](https://data.gov.ie/en_GB/dataset/moby-bikes), [Bleeper](https://data.gov.ie/en_GB/dataset/bleeperbike) and [public stands](https://data.gov.ie/en_GB/dataset/dublin-public-cycle-parking-facilities) |
+| PBSC in Spain, Monaco and Sântana, Ganxeta in Reus | CC0 | The operators' [GBFS 3.0 system_information](https://github.com/MobilityData/gbfs/blob/v3.0/gbfs.md#system_informationjson) files omit both licence fields. In 3.0 this indicates CC0. We check the version, fields and system id when reading the feed. A [catalogue default](https://github.com/MobilityData/gbfs/issues/910) or blank fields in 2.x don't suffice. |
 | Entur (Norway) | NLOD 2.0 | <https://entur.atlassian.net/wiki/spaces/PUBLIC/pages/1883439205>: "All data exchanged with Entur will be distributed as open data under the NLOD-license." |
 | sharedmobility.ch (Swiss Federal Office of Energy) | Opendata BY | <https://github.com/SFOE/sharedmobility/blob/main/Access%20the%20data.md>, read 2026-12-26: "Open use. Must provide the source. […] You may use this dataset for commercial purposes. You must provide the source (author, title and link to the dataset)." One licence for all operators' data; its open feed names none for a single one |
 | esel.ac | CC BY 4.0 | the feed: `license_id: CC-BY-4.0` |
@@ -1520,6 +1527,30 @@ request without `credits=1` gets only vehicles of those five and of CC0 systems,
 credit (`forOldApps`, 237 of the 304 systems on 2026-12-25), and always all five in
 `credits.sharing`: Android 0.9 and those pages put the last answer's publishers under every trip on
 the screen. The list of the five must not grow: those apps name nobody else.
+
+### Bike systems checked on 2026-12-27
+
+All seven Urban Sharing feeds get `Client-Identifier: openwebmap-transit` on their own host.
+Verona Bike and MEVO, the seven PBSC systems above and Ganxeta need a recent `last_reported`
+on each station as well as a fresh status file (under 15 minutes). A station needs positive flags
+and matching numbers by type for a pickup, and an available dock for a return. We leave out
+individual bikes duplicating docked ones. MEVO also lists free-standing bikes with their own
+reports and ranges in metres. We route them back to a station. For
+[Verona](https://bikeverona.it/en/how-it-works) (06:00 to midnight) and
+[A Coruña](https://www.coruna.gal/bicicoruna/gl/normas?argIdioma=es) (07:00 to 01:00)
+we check the local times of the ride itself. The latter's feed says 24 hours.
+
+**Dublin.** MOBY (2023) and Bleeper (2066) both call themselves Dublin, list no stations
+and forbid pickup and return by default. We use the operator names and check each reported
+position against the zones for its type, without moving a bike to a nearby permitted point.
+We ask for availability at most every five minutes. For returns we intersect Dublin City
+Council's public Sheffield stands (checked daily) with parking pins in each feed.
+[Bleeper](https://www.bleeperactive.com/pages/parking-fines) requires both, and
+[MOBY](https://mobybikes.com/) asks for a stand in a permitted zone. Only local zones
+(up to 100 m across the bounding box, observed pins about 20–50 m) count. A broad allowed
+zone can come first. A prohibition still rules a rack out. This leaves out some real returns,
+including places outside the council's data. On 27 December this gave 362 MOBY and 447 Bleeper
+stands, with 537 of 844 and 1,249 of 1,372 bike positions usable for pickup respectively.
 
 ### Where a ride may end
 
@@ -1674,7 +1705,10 @@ and cars and cargo bikes that go back to where they were taken are of no use to 
 - **ODbL outside France:** City Bikes Helsinki, swabi Augsburg and MugiBIKE Vitoria-Gasteiz.
 - **Warsaw** (Veturilo): its nextbike feed answered 404 on 2026-12-26, perhaps for the winter: look again in March 2027.
 - **London** (Santander Cycles): no GBFS feed.
-- **NS OV-fiets** (CC BY-SA 4.0), **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
+- **NS OV-fiets** (OpenOV, CC BY-SA 3.0 NL). Returning elsewhere costs extra and is forbidden for electric bikes.
+- **Poppy** (Belgium) publishes available cars but the feed lacks usable return areas. **FlexO**
+  (Orléans) gives neither a status timestamp on the JSON export nor a reliable match to the marked stands.
+- **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
   outside of Baden-Württemberg, Norway and Switzerland: no licence stated.
 - **French systems whose licence isn't clear:** the feed says ODbL and the record
   Licence Ouverte 2.0 (Épinal, Annecy, Grand Est, Brest, Avignon, Pau, Pompey, Auray, Sens, Vichy,
