@@ -379,6 +379,43 @@ describe("station departures", () => {
       tripFrom: { ...row.tripFrom, stopId: "1" },
     }));
     expect(await board(...unknown)).toEqual([unknown[0]]);
+    // the country is the furthest start's: a nearer one's isn't taken instead, in whatever order the rows are
+    const swiss = {
+      ...oebb,
+      tripId: "20261226_13:10_ch_1",
+      headsign: "Břeclav",
+      tripFrom: { stopId: "ch_8503000", name: "Zürich HB", lat: 47.378, lon: 8.54 },
+      place: { ...wien, stopId: "ch_1" },
+    };
+    const passau = { stopId: "de_de:1", name: "Passau Hbf", lat: 48.574, lon: 13.451 };
+    const [a, b, c] = [swiss, oebb, { ...german, realTime: true, tripFrom: passau }];
+    const all = [
+      [a, b, c],
+      [a, c, b],
+      [b, a, c],
+      [b, c, a],
+      [c, a, b],
+      [c, b, a],
+    ];
+    const signs = async (change: (row: typeof oebb) => object) => {
+      const boards = all.map((rows) => board(...rows.map(change)));
+      return new Set((await Promise.all(boards)).flat().map((r) => (r as typeof oebb).headsign));
+    };
+    // (nobody knows the country, and two name a place: the one with the report keeps its own)
+    expect(await signs((row) => row)).toEqual(new Set([c.headsign]));
+    // only the nearest start's country is known
+    const near = (row: typeof oebb) =>
+      row === oebb
+        ? { ...row, realTime: true }
+        : { ...row, realTime: false, tripFrom: { ...row.tripFrom, stopId: "1" } };
+    expect(await signs(near)).toEqual(new Set([oebb.headsign]));
+    // one start, which the files put in two countries
+    const ids = new Map([swiss, oebb].map((row, i) => [row, ["ch_1", "at-oebb_at:1"][i]]));
+    const tied = (row: typeof oebb) => ({
+      ...row,
+      tripFrom: { ...passau, stopId: ids.get(row) ?? passau.stopId },
+    });
+    expect(await signs(tied)).toEqual(new Set([c.headsign]));
   });
 
   it("moves an alert to the listing that goes further", async () => {

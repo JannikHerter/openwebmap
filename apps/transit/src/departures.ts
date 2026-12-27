@@ -284,8 +284,10 @@ function destination(goal: Listing, group: Listing[]): string | undefined {
       end && to && distanceM(end, to) <= SAME_END_M && goesOn(row) && words(row.headsign).length > 0
     );
   });
-  const first = start(group);
-  const home = [first, ...group].map((l) => stopCountry(l.row.tripFrom?.stopId)).find((c) => c);
+  // (of the listings that nobody else's starts further away than: they have to agree, whatever their order)
+  const first = group.filter((l) => group.every((o) => beyond(l, o, "tripFrom") <= SAME_END_M));
+  const countries = new Set(first.flatMap((l) => stopCountry(l.row.tripFrom?.stopId) ?? []));
+  const [home] = countries.size === 1 ? countries : [];
   const foreign = home ? onward.filter((l) => country(l) !== home) : [];
   const names = (foreign.length ? foreign : onward).map((l) => l.row.headsign);
   return names.every((name) => sameWord(name, names[0])) ? names[0] : undefined;
