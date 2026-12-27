@@ -196,8 +196,8 @@ impl Positions {
 struct Wanted(u32, u32, u32);
 
 impl Wanted {
-    fn new(id: i64, number: u32) -> Wanted {
-        Wanted((id >> 32) as u32, id as u32, number)
+    fn new(id: u64, at: u32) -> Wanted {
+        Wanted((id >> 32) as u32, id as u32, at)
     }
 
     fn id(self) -> u64 {
@@ -228,7 +228,8 @@ impl Ways {
 
     fn push(&mut self, way: &Way) -> io::Result<()> {
         for (id, _) in &way.nodes {
-            self.wanted.push(Wanted::new(*id, self.wanted.len() as u32));
+            // now, because `pack_way` has no room for others: they could come back as another node
+            self.wanted.push(Wanted::new(number(*id)?, self.wanted.len() as u32));
         }
         let data = pack_way(way);
         self.file.write_all(&way.id.to_le_bytes())?;
@@ -552,7 +553,7 @@ mod tests {
         let mut ways = [
             way(numbers.iter().map(|i| node(*i).0).collect()),
             way(vec![]),
-            way(vec![4, -1, 0, node(5).0, i64::MAX >> 2, node(50_000).0 + 1]),
+            way(vec![4, 1, 0, node(5).0, i64::MAX >> 2, node(50_000).0 + 1]),
         ];
         // what a way brings with it doesn't count
         ways[2].nodes[0].1 = Some(node(9).1);
@@ -579,6 +580,9 @@ mod tests {
         assert_eq!(found(&ways[0]), numbers.map(|i| Some(node(i).1)));
         assert_eq!(found(&ways[2]), [None, None, None, Some(node(5).1), None, None]);
         assert_eq!(unpack_way(1, &pack_way(&ways[2])).unwrap(), ways[2]);
+        let mut waiting = Ways::new(&std::env::temp_dir(), 1 << 20).unwrap();
+        assert!(waiting.push(&way(vec![i64::MIN + 5, i64::MIN + 6])).is_err());
+        assert!(waiting.push(&way(vec![-1])).is_err());
         let mut alone = Vec::new();
         let mut keep = |id, pos| {
             alone.push((id, pos));
