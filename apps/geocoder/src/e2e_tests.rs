@@ -1564,7 +1564,7 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
 }
 
 /// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
-/// branches and of streets, whatever their class, the nearest is first.
+/// branches and its head office, and of streets, whatever their class, the nearest is first.
 #[test]
 fn a_sight_before_its_stops_in_the_town_typed() {
     let dir = TempDir::new("sights-and-stops");

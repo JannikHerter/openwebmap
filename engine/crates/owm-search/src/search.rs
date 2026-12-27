@@ -1538,7 +1538,7 @@ fn score(
         city: bool,
         /// normalized name (documents) or "street number" (houses)
         key: String,
-        /// OSM's tag, "amenity=bank", and "street" for every road (`city_group`)
+        /// what it shares its importance with (`city_group`)
         what: String,
         /// km from the map's centre, and whether it is in another country
         place: (f64, bool),
@@ -1956,7 +1956,7 @@ fn score(
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
             city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
             key: name_n,
-            what: if kind == "street" { kind.to_string() } else { format!("{}={}", info.k, info.v) },
+            what: if kind == "street" { kind.to_string() } else { sort_of(&info.k, &info.v) },
             place: away,
         });
     }
@@ -2057,8 +2057,8 @@ fn score(
             }
         }
     }
-    // same name and kind in the named city (a chain's branches): proximity decides, not importance.
-    // Not a sight and the stops named after it
+    // same name and sort in the named city (a bank's branches and its head office): proximity
+    // decides, not importance. Not a sight and the stops named after it
     if w.city_group > 0.0 {
         let mut best: HashMap<(String, String), f64> = HashMap::new();
         for c in cands.iter().filter(|c| c.city && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
@@ -2401,6 +2401,16 @@ fn geographic(key: &str) -> bool {
             | "historic"
             | "man_made"
     )
+}
+
+/// What may be one of many of the same name in a town is one sort: shops, banks, offices and their
+/// grounds. A sight and a stop are of the sort their tag says: "Brandenburger Tor" is a monument,
+/// a station, its entrances and bus stops.
+fn sort_of(key: &str, value: &str) -> String {
+    // (highway: no road here, but a bus stop or a platform)
+    let stop = matches!(key, "highway" | "public_transport" | "aerialway")
+        || key == "amenity" && matches!(value, "ferry_terminal" | "bus_station" | "taxi");
+    if stop || geographic(key) { format!("{key}={value}") } else { String::new() }
 }
 
 /// The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m.
