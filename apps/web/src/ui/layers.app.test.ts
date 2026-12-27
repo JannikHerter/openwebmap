@@ -62,6 +62,7 @@ test("the tilted map credits the photos only when using their colours", async ()
   expect(credit(app)?.textContent).toContain("PDOK");
   expect(credit(app)?.querySelector("a")?.textContent).toBe("CC BY 4.0");
   expect(views[0]?.searchParams.get("zoom")).toBe("14");
+  expect(views[0]?.searchParams.get("bbox")).toBe("4.89,52.37,4.90,52.38");
   expect(views[0]?.searchParams.get("ground")).toBe("1");
   expect(views[0]?.searchParams.has("tilted")).toBe(false);
   await click(button("3D view"));

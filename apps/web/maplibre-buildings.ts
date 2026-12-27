@@ -196,7 +196,7 @@ function shadeBuildings(code: string): string {
   const variants = inject(
     code,
     loadLayers,
-    "if(this.owmHeights)owmQueryHeights(this.vtLayers?.buildings,this.owmHeights);",
+    "if(this.owmHeights)owmQueryHeights(this.vtLayers?.buildings,this.owmHeights,this.owmRings);",
     true,
   )
     .replace(

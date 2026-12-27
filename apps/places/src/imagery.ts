@@ -1242,7 +1242,7 @@ export function sourcesInView(
   // the photos' tiles also reach up to their width beyond the view
   const photos =
     hi >= ORTHO_MIN_ZOOM
-      ? photosInView(sources, bbox, 360 / 2 ** Math.max(lo, ORTHO_MIN_ZOOM))
+      ? photosInView(sources, bbox, 360 / 2 ** Math.max(lo, ORTHO_MIN_ZOOM), ground)
       : [];
   return [...photos, ...overview];
 }
@@ -1251,6 +1251,7 @@ function photosInView(
   sources: ResolvedSource[],
   bbox: [number, number, number, number],
   tileWidth: number,
+  ground: boolean,
 ): ImagerySource[] {
   const [w, s, e, n] = bbox;
   const steps = 8;
@@ -1280,7 +1281,9 @@ function photosInView(
   // have photos in that last half-step, e.g. on Turku's western shore.
   const rounding = 0.005;
   const view: Box = [w - rounding, s - rounding, e + rounding, n + rounding];
-  if (there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, view)))
+  // A ground tile can carry the colour of a single neighbouring publisher
+  // even when the view itself is just outside its coverage.
+  if (ground || there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, view)))
     for (const src of there) found.add(src);
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }
