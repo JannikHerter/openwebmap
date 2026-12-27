@@ -11,11 +11,12 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 6
+  asked: 7
   GH_TOKEN: ${{ github.token }}
-  OSM_DATE: 261219
-  REFERENCE_RUN: 51631320862
-  REFERENCE: reference-belgium-261219
+  RECORDS_RUN: 52020745889
+  RECORDS: own-belgium-261225
+  REFERENCE_RUN: 52020717586
+  REFERENCE: reference-belgium-261225
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
@@ -30,58 +31,31 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with:
-          ref: t3/own-addresses-hamlets
+          ref: t3/own-addresses-rules-astra
           persist-credentials: false
-      # the search of main, the same commit as in the runs before
+      # the search with #1108, #1144 and #1161
       - uses: actions/checkout@v7
         with:
-          ref: b87204e31ab7b1c8184665a42cb5a4a196d1156e
+          ref: 3a589b4768357589fde2af2033630af5df0dc1ff
           path: main
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # what comes from other servers first: runners often can't reach them (GitHub's cache may have lost it meanwhile)
-      - uses: actions/cache@v6
-        id: extract
-        with:
-          path: map.osm.pbf
-          key: extract-europe/belgium-261219
-      - if: steps.extract.outputs.cache-hit != 'true'
-        run: curl -fsSL -A osm-replication-client --retry 6 --retry-delay 60 --retry-all-errors -o map.osm.pbf https://download.geofabrik.de/europe/belgium-261219.osm.pbf
       # GraphHopper's dump of Belgium alone, one download for all runs of the week
       - uses: actions/cache@v6
         with:
           path: data/photon
           key: photon-belgium-2026-52
       - run: |
-          echo "4f715b5867dc5eb2462059ce8c6ec9ac  map.osm.pbf" | md5sum -c
-          mkdir -p data/valhalla; cp map.osm.pbf data/valhalla/region.osm.pbf
           OWM_COUNTRIES=be scripts/data/download.sh photon
           gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference; ls -l reference data/photon
-      # page views (CC0), one download for all runs
-      - uses: actions/cache@v6
-        id: qrank
-        with:
-          path: qrank.csv.gz
-          key: qrank-2026-12
-      - if: steps.qrank.outputs.cache-hit != 'true'
-        run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
-      - run: cargo build --release --locked -p owm-places -p owm-living
-        working-directory: engine
+          gh run download "$RECORDS_RUN" --repo "$GITHUB_REPOSITORY" -n "$RECORDS" -D records
+          mkdir -p out; zstd -dq records/belgium.jsonl.zst -o ours.jsonl; ls -l ours.jsonl
       - run: cargo build --release --locked
         working-directory: main/apps/geocoder
       # (a publisher's server can be slow: before the long steps)
       - run: scripts/data/download-addresses.sh be-wal be-bru be-vlg; ls -l data/addresses/jsonl
-      - name: Our records
-        run: |
-          set -o pipefail; mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g
-          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
-          timed "the store" $b/owm-living build data/valhalla/region.osm.pbf store 1024 | tail -1
-          rm data/valhalla/region.osm.pbf; zcat qrank.csv.gz > qrank.csv
-          timed "all records" $b/owm-places records --views qrank.csv store ours.jsonl 2>&1 | tail -4; ls -l ours.jsonl
-          mkfifo import.jsonl; zstd -dc reference/dump.jsonl.zst > import.jsonl &
-          $b/owm-places score ours.jsonl import.jsonl out/differences.tsv | tee out/score.txt; zstd -10 -q --rm out/differences.tsv
       - name: Three indexes
         run: |
           set -o pipefail
@@ -187,9 +161,6 @@ jobs:
             port=$((port + 1))
           done | tee out/register.txt
           { echo '```'; cat out/register.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - if: always()
-        run: |
-          { echo '```'; cat out/times.txt out/score.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -199,7 +170,7 @@ jobs:
       - run: ls -l drawn
       - uses: actions/upload-artifact@v7
         with:
-          name: own-belgium-261219-newest
+          name: own-belgium-261225-drawn
           path: drawn/belgium.jsonl.zst
           compression-level: 0
           retention-days: 7

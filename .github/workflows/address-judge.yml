@@ -1,0 +1,109 @@
+name: Trial - who is right, our addresses or the import's
+
+# The official registers (docs/data-sources/addresses.md) judge both. Starts from the records of the run over twelve countries: set
+# RECORDS_RUN to its number. Flanders is held back: only sums, no rows.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-judge.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  RECORDS_RUN: 52020745889
+  RECORDS: own-belgium-261225
+  REFERENCE_RUN: 52020717586
+  REFERENCE: reference-belgium-261225
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 45 }
+  judge:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-rules-astra
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/cache/restore@v6
+        id: registers
+        with:
+          path: data/addresses/jsonl
+          key: registers-belgium-2026-12
+      - if: steps.registers.outputs.cache-hit != 'true'
+        run: scripts/data/download-addresses.sh be-wal be-bru be-vlg; ls -l data/addresses/jsonl
+      - uses: actions/cache/save@v6
+        if: steps.registers.outputs.cache-hit != 'true'
+        with:
+          path: data/addresses/jsonl
+          key: registers-belgium-2026-12
+      - run: |
+          gh run download "$RECORDS_RUN" --repo "$GITHUB_REPOSITORY" -n "$RECORDS" -D records
+          gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference; ls -l records reference
+      - name: The judge
+        run: |
+          cat > judge.py <<'JUDGE'
+          """judge.py <register.jsonl> <ours.jsonl.zst> <theirs.jsonl.zst> <rows.tsv | ->: houses of an official register that both of our records and
+          of a dump have (same number, same street, within 60 m): postcode and town of each against the register, and who is right where they differ. With - only the sums (a region that is held back). Like who-is-right.py, with less memory."""
+          import collections, functools, json, math, subprocess, sys, unicodedata
+          @functools.lru_cache(1 << 18)
+          def fold(s): return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower().replace("ß", "ss")) if c.isalnum())
+          sets = {}
+          def text(s): return s and sys.intern(s)
+          def houses(path):
+              out = collections.defaultdict(list)
+              for line in subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE, text=True).stdout:
+                  if '"housenumber"' not in line: continue
+                  for p in json.loads(line)["content"]:
+                      a = p.get("address") or {}
+                      if p.get("housenumber") and a.get("street") and (p.get("country_code") or "").lower() == cc:
+                          lon, lat = p["centroid"]
+                          says = frozenset(fold(v) for key, v in a.items() if key.split(":")[0] in ("city", "locality", "district", "suburb") and isinstance(v, str))
+                          says = sets.setdefault(says, says)
+                          row = (lon, lat, text(p.get("postcode")), text(a.get("city")), says, f"{p.get('object_type')}{p.get('object_id')}")
+                          for n in p["housenumber"].split(";"): out[text(fold(a["street"])), text(fold(n))].append(row)
+              return out
+          def near(rows, lon, lat):
+              k = math.cos(math.radians(lat))
+              d = [(math.hypot((r[0] - lon) * k, r[1] - lat) * 111320, i) for i, r in enumerate(rows)]
+              m = min(d, default=(1e9, 0)); return rows[m[1]] if m[0] <= 60 else None
+          first = json.loads(open(sys.argv[1]).readline()); cc = first["c"]
+          ours, theirs = houses(sys.argv[2]), houses(sys.argv[3])
+          n = collections.Counter(); held = sys.argv[4] == "-"; rows = open("/dev/null" if held else sys.argv[4], "w"); pairs = collections.Counter()
+          for line in open(sys.argv[1]):
+              a = json.loads(line); k = None; n["register"] += 1
+              for s in set(a["s"].values()):
+                  if (fold(s), fold(a["n"])) in theirs or (fold(s), fold(a["n"])) in ours: k = (fold(s), fold(a["n"])); break
+              if not k: n["street or number in neither"] += 1; continue
+              o, t = near(ours.get(k, []), a["lon"], a["lat"]), near(theirs.get(k, []), a["lon"], a["lat"])
+              if not o or not t: n["only ours" if o else "only theirs" if t else "neither near"] += 1; continue
+              n["both"] += 1
+              towns = {fold(x) for x in list(a["city"].values()) + [a.get("loc")] if x}
+              says = lambda r: not towns.isdisjoint(r[4])
+              for what, x, y, right in (("postcode", o[2], t[2], a.get("pc")), ("town", o[3], t[3], None)):
+                  ro, rt = (fold(x) == fold(right), fold(y) == fold(right)) if what == "postcode" else (says(o), says(t))
+                  n[what, "ours right"] += ro; n[what, "theirs right"] += rt
+                  if fold(x) != fold(y) or ro != rt:
+                      verdict = "both right" if ro and rt else "ours" if ro else "theirs" if rt else "neither"
+                      n[what, "differ", verdict] += 1; pairs[what, verdict, x, y, right or a.get("loc") or next(iter(a["city"].values()))] += 1
+                      print(what, verdict, x, y, right or sorted(towns), next(iter(a["s"].values())), a["n"], o[5], t[5], sep="\t", file=rows)
+          for k, v in sorted(n.items(), key=str): print(v, k)
+          for k, v in [] if held else pairs.most_common(24): print(v, *k, sep=" | ")
+          JUDGE
+          mkdir out; free -g
+          for r in wal bru vlg; do
+            rows=out/$r.tsv; [ "$r" != vlg ] || rows=-
+            { echo "== $r"; /usr/bin/time -f "%E, %M KB" python3 -I judge.py "data/addresses/jsonl/be-$r.jsonl" records/belgium.jsonl.zst reference/dump.jsonl.zst "$rows"; } 2>&1 | tee -a out/judge.txt
+          done
+          { echo '```'; cat out/judge.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: address-judge, path: out/, retention-days: 30 }
