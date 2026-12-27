@@ -484,6 +484,15 @@ offline() {
   site="$(setting OWM_SITE)"
   [[ ! -e $DATA/geocoder/index.swapping ]] ||
     fail "the search index's swap was cut before its health check: run the step search again first"
+  # (after a way back that failed, the generation under way can have fewer countries than what is live:
+  # their regions would go missing without a word)
+  python3 -I - "$DATA/tiles/region.json" "$COUNTRIES" <<'PY' || fail "the live map isn't of $generation: name the one it is from (GENERATION=data-… $0 wait offline), or finish the way back first"
+import json, os, sys
+path, wanted = sys.argv[1], set(sys.argv[2].split())
+live = set(json.load(open(path))["countries"]) if os.path.exists(path) else wanted
+if live != wanted:
+    sys.exit(f"the live map has other countries than this generation: {' '.join(sorted(live ^ wanted))}")
+PY
   note_live_search
   if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
   OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \

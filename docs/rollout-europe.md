@@ -140,8 +140,9 @@ the pull requests ask for: new index, new basemap with shields, new graph with l
 regions.
 
 ```bash
-DRY_RUN=1 scripts/data/monthly-update.sh $box     # look first
-scripts/data/monthly-update.sh $box
+# (OFFLINE_SEARCH= : the server cuts the offline regions' search files itself)
+OFFLINE_SEARCH= DRY_RUN=1 scripts/data/monthly-update.sh $box     # look first
+OFFLINE_SEARCH= scripts/data/monthly-update.sh $box
 ```
 
 It takes longer than last month: the PC compiles Valhalla twice (once for the graph build of #723,
@@ -167,13 +168,13 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 - **Lower Saxony** (#754) asks to tell its survey office, LGLN, about the use (AGNB 7.2). Nobody has yet.
 - **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then go on where it
   stopped (more cases: hosting.md, just above [The tiles phase](hosting.md#the-tiles-phase)):
-  - *The build on your PC failed:* run `scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
+  - *The build on your PC failed:* run `OFFLINE_SEARCH= scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
     what the PC still has from last time.
   - *Only the search import on the server failed:*
 
     ```bash
     STEPS=search scripts/data/remote-build.sh local $box search swap
-    scripts/data/monthly-update.sh $box offline
+    OFFLINE_SEARCH= scripts/data/monthly-update.sh $box offline
     ```
 
   - *The build was finished, the upload or the swap stopped.* `STEPS` leaves out the timetables: without it, your PC's old
@@ -182,7 +183,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
     ```bash
     STEPS="download tiles terrain overture worship search routing overlays" \
       scripts/data/remote-build.sh local $box fetch swap
-    scripts/data/monthly-update.sh $box offline
+    OFFLINE_SEARCH= scripts/data/monthly-update.sh $box offline
     ```
 
 - **Single parts**, for example only the map: `STEPS="tiles" scripts/data/remote-build.sh local $box`.
@@ -307,7 +308,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 
    ```bash
    UPDATE_SERIAL=1 STEPS="download tiles terrain overture worship search routing overlays venues" \
-     scripts/data/monthly-update.sh owm@maps.example.org
+     OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org
    ```
 
    If it stops: [how to go on](hosting.md#using-less-disk-during-the-update). `region.json` goes live with the tiles: from then on
