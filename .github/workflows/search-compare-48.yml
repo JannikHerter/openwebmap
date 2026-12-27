@@ -11,7 +11,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env: { GH_TOKEN: "${{ github.token }}", OLD: 5f84ba1fe, MOVED: aac064a39, TYPOS: 6223f8fac }
+    env: { GH_TOKEN: "${{ github.token }}", OLD: 5f84ba1fe, MOVED: 4c02e7a4e, TYPOS: d33e17f6f }
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -23,7 +23,7 @@ jobs:
           mkdir -p data bin && df -h . | tail -1
           (set -euo pipefail
            for i in 0 1 2 3 4 5; do
-             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
+             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe51-20261226/search.tar.zst.00$i"
            done | zstd -dc --long=31 | tar -x -C data; echo "unpacked: $(du -sh data)") & load=$!
           for v in OLD MOVED TYPOS; do
             git worktree add -q "src-$v" "${!v}"
