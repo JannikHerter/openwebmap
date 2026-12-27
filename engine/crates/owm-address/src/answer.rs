@@ -248,7 +248,7 @@ impl Evidence {
             let mut larger = parts.iter().rev().filter(|(role, _)| *role < Role::Municipality);
             case.municipality = larger.find(|(_, a)| case.is_city(a)).map(|(_, a)| *a);
         }
-        parts.retain(|(_, a)| !country::needs_place(&case.country, a.level) || case.seat(a).is_some());
+        parts.retain(|(_, a)| !country::divides(&case.country, a.level, &around) || case.seat(a).is_some());
         let mut answer = Answer { country: case.country.clone(), ..Answer::default() };
         let street_keys = if is_road {
             thing.tags.iter().filter(|(k, _)| crate::evidence::is_name(k)).map(|(_, v)| key(v)).collect()
@@ -263,7 +263,7 @@ impl Evidence {
         case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
         (answer.same_as, answer.seat) = case.twins(&around);
-        answer.kind = case.kind(&answer, &parts);
+        answer.kind = case.kind(&answer, &parts, &around);
         case.only_larger(&mut answer, &parts);
         if answer.numbers.is_empty() && answer.kind == Kind::House {
             let house = case.house_around(&street_keys).and_then(|w| w.number);
@@ -860,7 +860,7 @@ impl<'a> Case<'a> {
 
     /// What the object is. A settlement is a city if it is large or gives its municipality the name, else a district
     /// of it. A border is what its seat is, else it has the role of its level.
-    fn kind(&self, answer: &Answer, borders: &[(Role, &Area)]) -> Kind {
+    fn kind(&self, answer: &Answer, borders: &[(Role, &Area)], around: &[&Area]) -> Kind {
         let tags = &self.thing.tags;
         if self.is_road {
             return Kind::Street;
@@ -877,7 +877,7 @@ impl<'a> Case<'a> {
                 Some(_) => return Kind::District,
                 None => {}
             }
-            let level = level.parse().ok().filter(|l| !country::needs_place(&self.country, *l));
+            let level = level.parse().ok().filter(|l| !country::divides(&self.country, *l, around));
             return match level.and_then(|l| country::role(&self.country, l)) {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,
@@ -948,10 +948,7 @@ impl<'a> Case<'a> {
                             distance2(own.middle, a.middle) <= units(a.middle, SEAT).powi(2)
                                 && self.seat_of(a).is_some_and(|its| its.id == s.id)
                         }
-                        None => {
-                            country::role(&self.country, a.level).is_some()
-                                && !country::needs_place(&self.country, a.level)
-                        }
+                        None => country::role(&self.country, a.level).is_some(),
                     }
             };
             return (borders.find(same).map(|a| a.id), seat.map(|s| s.id));

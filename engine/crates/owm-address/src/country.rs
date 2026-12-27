@@ -1,5 +1,7 @@
 //! What differs from country to country, with one source for each column.
 
+use crate::evidence::Area;
+
 /// What a border, or a settlement's name, is in an address. From large to small.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Role {
@@ -85,11 +87,11 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
     })
 }
 
-/// Whether borders of this level count only if a place of their name lies inside. Germany's 11: the wiki
-/// (https://wiki.openstreetmap.org/wiki/DE:Grenze) calls it a statistical division, and in Münster it is one. In Sachsen and
-/// Sachsen-Anhalt it also has villages: `docs/address-rules.md`.
-pub fn needs_place(country: &str, level: u8) -> bool {
-    (country, level) == ("de", 11)
+/// Whether a border of this level only divides the one around it, and then counts only if a place of its name lies inside. Germany's 11:
+/// the wiki (https://wiki.openstreetmap.org/wiki/DE:Grenze) calls it a statistical division, and in Münster it is one, always in a border
+/// of level 10. Without one of those around, it is a village as others are: `docs/address-rules.md`.
+pub fn divides(country: &str, level: u8, around: &[&Area]) -> bool {
+    (country, level) == ("de", 11) && around.iter().any(|a| a.level == 10 && a.postcode.is_none())
 }
 
 /// Whether a border is a municipality or something in it, one that nobody writes in an address included.
