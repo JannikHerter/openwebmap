@@ -791,14 +791,27 @@ class OfflineSearch(val index: RegionIndex) {
         val numbered = !house && index.rules.streetNumbers(typed).any { it }
         fun missing() = !strong || numbered || (house && hits0.none { it.target.isHn })
         val rewritten = HashSet<Target>()
-        if (missing()) {
+        // "Ermou Street" is Ερμού on the map: that a café on it is called "Street Coffee", or a street of
+        // the next town "Ermou Street" in English, is no reason not to look for one here that is called
+        // just the rest. (A letter or two may be an
+        // abbreviation, but also the start of "Coffee": "C" is "Calle")
+        val streetWord = words.withIndex().any { (i, w) ->
+            w.length >= (if (lastPartial && i == words.lastIndex) 4 else 2) && index.rules.isStreetWord(w)
+        }
+        val missingStreet = !house && hasBias && streetWord
+        if (missing() || missingStreet) {
             val others = listOfNotNull(latin(raw)?.let { Rewrite(QueryWords.of(it), emptyMap()) }) + index.rules.rewrites(typed)
             // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
             // typed: the scores decide, and between equals the whole number
             var enough = strong && !numbered
             var foundHouse = hits0.any { it.target.isHn }
+            var foundStreet = !missingStreet
             for (r in others) {
-                if (enough && (!house || foundHouse)) break
+                // ("Adrianou St" may find just the far one again)
+                val without = r.query.words.none { index.rules.isStreetWord(it) }
+                // (from here on only for that street)
+                val streetOnly = enough && (!house || foundHouse)
+                if (streetOnly && foundStreet) break
                 val rraw = r.query.words.joinToString(" ") + if (lastPartial) "" else " "
                 // "5 m. 3," without the flat: the number isn't being typed any more
                 val partial = lastPartial && r.query.words.lastOrNull() == words.last()
@@ -810,7 +823,7 @@ class OfflineSearch(val index: RegionIndex) {
                     (r.quarter.isEmpty() || inQuarter(h, r.quarter)) && (r.postcode == null || hasPostcode(h, listOf(r.postcode)))
                 }
                 val all = r.quarter.isEmpty() && r.postcode == null
-                val found = if (r.whole) there.filter { it.target.isHn } else there
+                val found = there.filter { (!r.whole || it.target.isHn) && (!streetOnly || it.target in scored.streets) }
                 for (h in found) h.score -= if (r.whole) W.SPLIT - 0.05 else W.SPLIT
                 // (found as typed too, each word in another of its names: the better counts)
                 val more = found.filter { h -> hits0.none { it.target == h.target && it.score >= h.score } }
@@ -819,6 +832,7 @@ class OfflineSearch(val index: RegionIndex) {
                 strong = strong || (scored.strong && found.isNotEmpty())
                 if (!r.whole) {
                     enough = enough || (scored.strong && (all || there.isNotEmpty()))
+                    foundStreet = foundStreet || (without && scored.streets.isNotEmpty())
                     foundHouse = foundHouse || found.any { it.target.isHn }
                 }
                 // (those left out for their postcode may still be typo matches: the street, without the house)
@@ -1057,6 +1071,8 @@ class OfflineSearch(val index: RegionIndex) {
         val strong: Boolean,
         val near: Boolean,
         val calledNear: Boolean,
+        /** the streets near the map whose whole name was typed */
+        val streets: Set<Target>,
         val offPhrase: Set<Int>,
         val look: Look? = null,
     ) {
@@ -1254,6 +1270,10 @@ class OfflineSearch(val index: RegionIndex) {
         val less: Double,
         /** `Hit.ifCalled` */
         val ifCalled: Double = 0.0,
+        /** `rr` as far as it says that the place searched for is found (`rerank` without `parts`) */
+        val sure: Double = rr,
+        /** a street, and whether its whole name was typed */
+        val street: Boolean? = null,
     )
 
     private class Idf(val nameWord: DoubleArray, val namePrefix: DoubleArray, val ctxWord: DoubleArray, val ctxPrefix: DoubleArray) {
@@ -1659,7 +1679,7 @@ class OfflineSearch(val index: RegionIndex) {
         short: Boolean,
         fuzzy: Boolean,
     ): Scored {
-        if (found.isEmpty()) return Scored(emptyList(), false, false, false, emptySet())
+        if (found.isEmpty()) return Scored(emptyList(), false, false, false, emptySet(), emptySet())
         // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
         // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
         // it); (number, reading)
@@ -1886,17 +1906,18 @@ class OfflineSearch(val index: RegionIndex) {
                 val pc = normPostcode(n)
                 ctx.words.any { it == pc } || pc in postcodes || normPostcode(ctx.words.joinToString("")).startsWith(pc)
             } == true
-            val rr0 = when {
-                fuzzy && corrected != ctx.words ->
-                    typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw)
-                info.street != null -> rerankStreet(q, vw, info.street).first
-                else -> rerank(q, vw)
+            val (rr0, sure0) = if (fuzzy && corrected != ctx.words) {
+                typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw).let { it to it }
+            } else {
+                val (best, seen) = if (info.street != null) rerankStreet(q, vw, info.street) else rerank(q, vw) to vw
+                best to if (best < W.STRONG_NEAR || vw.others.isEmpty()) best else min(best, rerank(q, seen, parts = false))
             }
             val nameN = vw.local.orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
             // (a street here only for its houses isn't shown: it ends no search)
             val forHouses = fl.hn && p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
+            val sure = if (pcHit) sure0 + W.POSTCODE else sure0
             val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             val away = km(lon, lat)
             // then a village or a sight whose name only begins so is as far away as a shop would be
@@ -1917,17 +1938,22 @@ class OfflineSearch(val index: RegionIndex) {
                 abroad = abroad(info),
                 less = far,
                 ifCalled = asCalled - far,
+                sure = sure,
+                // (F_STREET is also a bus stop's: everything OSM has as highway=*)
+                street = if (KINDS.getOrNull(index.kind(id)) == "street") wholeName(info.names, qq) else null,
             )
         }
         for (c in cands) if (c.city) c.sel += W.SEL_CITY
         // houses of other towns, whose district has the name of the town typed, after the street there
         val bestFirst = compareByDescending<Cand> { it.sel }.thenBy { it.target }
         val (before, look) = inTown?.before(cands.filter { it.target.isHn }.minWithOrNull(bestFirst)?.target) ?: (Before() to null)
-        val strong = cands.any { c -> c.target.isHn || (c.all && c.rr >= W.STRONG) }
+        val strong = cands.any { c -> c.target.isHn || (c.all && c.sure >= W.STRONG) }
         // near the map (anywhere without location bias): an address, or a fair name match
         val near = cands.any { c ->
-            (c.target.isHn || (c.all && c.rr >= W.STRONG_NEAR)) && (bias == null || bias.decay(c.lon, c.lat) >= 0.5)
+            (c.target.isHn || (c.all && c.sure >= W.STRONG_NEAR)) && (bias == null || bias.decay(c.lon, c.lat) >= 0.5)
         }
+        val here = cands.filter { it.street != null && (bias == null || bias.decay(it.lon, it.lat) >= 0.5) }
+        val streetsHere = here.filter { it.street == true }.mapTo(HashSet()) { it.target }
         cands.sortWith(bestFirst)
         val ext = if (qlen <= W.SHORT_LEN) W.EXT_SHORT else W.EXT
         val impFactor = if (bias != null && ctx.lastPartial && qlen <= W.PREFIX_LEN) W.IMP_PREFIX else 1.0
@@ -1986,7 +2012,7 @@ class OfflineSearch(val index: RegionIndex) {
             val s = text + c.rr + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat, c.ifCalled)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
-        return Scored(streetFirst(hits, before), strong, near, calledNear, offPhrase, look)
+        return Scored(streetFirst(hits, before), strong, near, calledNear, streetsHere, offPhrase, look)
     }
 
     /** Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit. */

@@ -78,6 +78,10 @@ district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7)
 the geocoder's test `letters_of_the_canton_behind_a_town`: streets of Swiss towns, Mauren and a made-up
 German town, numbers made up; box 7,47,12,49).
 
+`offline/street-names.search.sqlite` is made the same way from `offline/street-names.jsonl` (the same file as
+`apps/geocoder/testdata/street-names.jsonl` of the geocoder's test `streets_by_their_names_abroad`: streets of
+Tbilisi and Athens and places on them, simplified, and one of Malta for its abbreviations; box -4,35,46,43).
+
 `offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
 and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
 name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).

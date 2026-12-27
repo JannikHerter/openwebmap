@@ -1157,6 +1157,43 @@ fn letters_of_the_canton_behind_a_town() {
     assert_eq!(ids(&e, "q=Strasse+7+12+Reinach"), [71]);
 }
 
+/// A street by part of its name in another language than the one shown, and by a word for "street"
+/// that its name on the map lacks. The phone's port is checked with the same places
+/// (OfflineSearchTest, fixtures/README.md).
+#[test]
+fn streets_by_their_names_abroad() {
+    let dir = TempDir::new("street-names");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/street-names.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let ask = |q: &str, lang: &str| {
+        let near = if q.contains("Rustaveli") { "lat=41.7&lon=44.8" } else { "lat=37.977&lon=23.726" };
+        ids(&e, &format!("q={}&{near}&zoom=14&lang={lang}", q.replace(' ', "+")))
+    };
+    for lang in ["en", "de", "default"] {
+        // before the theatre and the café on it
+        for q in ["Rustaveli Avenue", "Rustaveli Avenue, Tbilisi", "Shota Rustaveli Avenue"] {
+            assert_eq!(ask(q, lang).first(), Some(&1), "{q}, {lang}");
+        }
+        assert_eq!(ask("Kifisias Avenue", lang).first(), Some(&8), "{lang}");
+        // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance and a bus
+        // stop next to the map (highway=bus_stop, no street) have just the name typed, a street 9 km
+        // away has "Street" in a longer name: they don't end the search
+        let found = ask("Adrianou Street", lang);
+        assert_eq!(found.iter().find(|id| ![7, 12, 14].contains(*id)), Some(&5), "{lang}: {found:?}");
+        assert!(found.contains(&6) && found.contains(&12), "{lang}: {found:?}");
+        // and of the streets both, though Malta's "St." for "Street" finds the far one a second time
+        assert_eq!(ask("Adrianou Street&layer=street", lang), [5, 14], "{lang}");
+        // without "Street" the search also finds a restaurant, a longer name and one 55 km away
+        let without = ask("Adrianou", lang);
+        assert!([5, 9, 10, 11].iter().all(|id| without.contains(id)), "{lang}: {without:?}");
+        assert!(![9, 10, 11].iter().any(|id| found.contains(id)), "{lang}: {found:?}");
+        assert_eq!(ask("Street Coffee", lang).first(), Some(&6), "{lang}");
+        // the start of "Coffee", though "C" is short for "Calle" in Spain
+        assert_eq!(ask("Adrianou C", lang).first(), Some(&6), "{lang}");
+    }
+}
+
 /// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.
 /// Elsewhere "14/1" is another house than 14.
 #[test]
