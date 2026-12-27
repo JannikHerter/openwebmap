@@ -68,8 +68,10 @@ val CURRENCIES: List<String> = (OTHER_CURRENCIES.values + "EUR").distinct().sort
 fun currencyFor(prices: TripPrices, energy: PaidEnergy, country: String?): String =
     (listOf(energy) + PaidEnergy.entries).firstNotNullOfOrNull { prices.own(it) }?.currency ?: OTHER_CURRENCIES[country] ?: "EUR"
 
-/** A published price near the start, in euros per litre: a `station`'s, or a country's official maximum (`max`). */
-data class OpenPrice(val price: Double, val kind: String, val station: FuelStation? = null, val source: FuelSource? = null, val max: FuelMaxPrices? = null)
+/** A published price near the start, per litre in the local currency: a `station`'s, or a country's official maximum (`max`). */
+data class OpenPrice(val price: Double, val kind: String, val station: FuelStation? = null, val source: FuelSource? = null, val max: FuelMaxPrices? = null) {
+    val currency: String get() = station?.currency ?: "EUR"
+}
 
 /** The box to ask for prices in, about 30 km wide. Rounded, so that it doesn't tell the start. */
 fun boxAtStart(start: LngLat): BBox {
@@ -81,13 +83,14 @@ fun boxAtStart(start: LngLat): BBox {
 /**
  * The middle one of the stations' own prices there, else the official maximum price. A price that
  * a station really has, not an average. Only stations of the start's country, whose publisher the
- * answer names: MTS-K's prices may only be shown with their station. Only where people pay in
- * euros: the cost says euros, whatever a newer server knows.
+ * answer names: MTS-K's prices may only be shown with their station. Compare prices only in
+ * the start country's currency. Only older euro feeds may omit the currency.
  */
 fun openPrice(answer: FuelResponse, energy: PaidEnergy, country: String?): OpenPrice? {
-    if (energy == PaidEnergy.ELECTRIC || country == null || country in OTHER_CURRENCIES) return null
-    val kinds = if (energy == PaidEnergy.DIESEL) listOf("diesel") else listOf("e10", "e5")
-    val near = answer.stations.filter { it.country == country && it.source in answer.sources }
+    if (energy == PaidEnergy.ELECTRIC || country == null) return null
+    val currency = OTHER_CURRENCIES[country] ?: "EUR"
+    val kinds = if (energy == PaidEnergy.DIESEL) listOf("diesel") else listOf("e10", "e5", "petrol")
+    val near = answer.stations.filter { it.country == country && it.currency == currency && it.source in answer.sources }
     for (kind in kinds) {
         // (a price with service is dearer)
         val sold = near.filter { kind in it.prices && kind !in it.served }.sortedBy { it.prices.getValue(kind) }

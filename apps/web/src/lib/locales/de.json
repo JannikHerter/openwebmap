@@ -968,6 +968,7 @@
   "tripCostPower": "Jede kWh zählt mit Ihrem einen Preis. Unterwegs laden kostet meist mehr als zu Hause, und die Ladeverluste kommen hinzu.",
   "tripCostBorder": "Der Preis gilt hier auch für das Ausland, wo er anders sein kann.",
   "tripCostAround": "der mittlere Preis der Tankstellen rund um den Start, gemeldet am {date}.",
+  "tripCostSnapshot": "der mittlere Preis der Tankstellen rund um den Start. Stand {date}.",
   "tripCostYours": "Ihr Preis pro {unit}",
   "tripCostCurrency": "Währung",
   "tripCostPeople": "Personen im Auto",

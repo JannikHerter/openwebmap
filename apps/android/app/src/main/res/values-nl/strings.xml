@@ -660,6 +660,7 @@
     <string name="tripCostPower">Elke kWh telt mee met jouw ene prijs. Onderweg laden kost meestal meer dan thuis, en wat bij het laden verloren gaat komt erbij.</string>
     <string name="tripCostBorder">Dezelfde prijs geldt hier ook in het buitenland, waar die anders kan zijn.</string>
     <string name="tripCostAround">de middelste prijs van de tankstations rond het vertrekpunt, gemeld op %1$s.</string>
+    <string name="tripCostSnapshot">de middelste prijs van de tankstations rond het vertrekpunt. Momentopname %1$s.</string>
     <string name="tripCostYours">Jouw prijs per %1$s</string>
     <string name="tripCostCurrency">Valuta</string>
     <string name="tripCostPeople">Personen in de auto</string>

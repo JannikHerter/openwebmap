@@ -71,7 +71,7 @@ internal fun TripCost(vm: AppViewModel, prices: TripPrices, route: Route, energy
     if (needed) LaunchedEffect(from) { if (found?.first != from) found = from to vm.priceAround(route, energy) }
     val around = found?.takeIf { it.first == from }?.second
     val price = own?.price ?: around?.price
-    val currency = own?.currency ?: "EUR"
+    val currency = own?.currency ?: around?.currency ?: "EUR"
     // (nothing yet: "enter a price" would turn into a cost a moment later)
     if (price == null && needed && found?.first != from && !open) return
     val line = if (price == null) stringResource(R.string.tripCostEnter) else listOfNotNull(
@@ -102,7 +102,7 @@ private fun CostDialog(
     val inUnit = if (energy == PaidEnergy.ELECTRIC) R.string.energyKwh else R.string.energyLitres
     val unit = stringResource(inUnit, "").replace("≈", "").trim()
     // what the fields say now, before it is saved
-    val counted = if (typed.isBlank()) around?.let { it.price to "EUR" } else entered?.let { it to currency }
+    val counted = if (typed.isBlank()) around?.let { it.price to it.currency } else entered?.let { it to currency }
 
     @Composable
     fun note(text: AnnotatedString) =
@@ -128,7 +128,7 @@ private fun CostDialog(
                 OutlinedTextField(
                     typed, { typed = it }, Modifier.fillMaxWidth().testTag("tripCostPrice"),
                     label = { Text(stringResource(R.string.tripCostYours, unit)) },
-                    placeholder = around?.let { { Text(String.format(locale, "%.3f", it.price)) } },
+                    placeholder = around?.takeIf { it.currency == currency }?.let { { Text(String.format(locale, "%.3f", it.price)) } },
                     isError = typed.isNotBlank() && entered == null,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -158,14 +158,15 @@ private fun CostDialog(
 /** "SP95-E10, €1.96/l: the middle price at the stations around the start, reported 17 Dec, 09:40. Source: …" */
 @Composable
 private fun aroundText(open: OpenPrice, unit: String, locale: Locale): AnnotatedString {
-    val price = "${fuelLabel(open.kind, open.station, open.source)}, ${formatUnitPrice(open.price, "EUR", locale)}/$unit"
+    val price = "${fuelLabel(open.kind, open.station, open.source)}, ${formatUnitPrice(open.price, open.currency, locale)}/$unit"
     val credit = " ${stringResource(R.string.chargingSource)}: "
     val max = open.max
     if (max != null) {
         val note = stringResource(R.string.fuelMaxNote, countryName(max.country, locale), formatDay(max.validFrom, locale))
         return licensed("$price. $note$credit${FUEL_MAX_SOURCES[max.source] ?: max.source}")
     }
-    val note = stringResource(R.string.tripCostAround, open.station?.let { reportedAt(it, open.kind, locale) }.orEmpty())
+    val message = if (open.source?.snapshot == true) R.string.tripCostSnapshot else R.string.tripCostAround
+    val note = stringResource(message, open.station?.let { reportedAt(it, open.kind, locale) }.orEmpty())
     val source = open.source ?: return AnnotatedString("$price: $note")
     return AnnotatedString("$price: $note$credit") + licensed(source.name, source.url)
 }

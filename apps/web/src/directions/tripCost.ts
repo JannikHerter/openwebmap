@@ -86,9 +86,10 @@ export function currencyFor(prices: TripPrices, energy: Energy, country?: string
   return used.find((own) => own)?.currency ?? OTHER_CURRENCIES[country ?? ""] ?? "EUR";
 }
 
-/** A published price near the start, in euros per litre. */
+/** A published price near the start, per litre in the local currency. */
 export interface OpenPrice {
   price: number;
+  currency: string;
   kind: FuelKind;
   /** The station whose price it is, or … */
   station?: FuelStation;
@@ -105,28 +106,33 @@ export function boxAtStart([lon, lat]: LngLat): [number, number, number, number]
 /**
  * The middle one of the stations' own prices there, else the official maximum price. A price that
  * a station really has, not an average. Only stations of the start's country, whose publisher the
- * answer names: MTS-K's prices may only be shown with their station. Only where people pay in
- * euros: the cost says euros, whatever a newer server knows.
+ * answer names: MTS-K's prices may only be shown with their station. Compare prices only in
+ * the start country's currency. Only older euro feeds may omit the currency.
  */
 export function openPrice(
   { stations, sources, max }: FuelResponse,
   energy: Energy,
   country: string | undefined,
 ): OpenPrice | undefined {
-  if (energy === "electric" || !country || OTHER_CURRENCIES[country]) return undefined;
-  const kinds: FuelKind[] = energy === "diesel" ? ["diesel"] : ["e10", "e5"];
-  const near = stations.filter((s) => s.country === country && sources?.[s.source]);
+  if (energy === "electric" || !country) return undefined;
+  const currency = OTHER_CURRENCIES[country] ?? "EUR";
+  const kinds: FuelKind[] = energy === "diesel" ? ["diesel"] : ["e10", "e5", "petrol"];
+  const near = stations.filter(
+    (s) => s.country === country && (s.currency ?? "EUR") === currency && sources?.[s.source],
+  );
   for (const kind of kinds) {
     const sold = near
       // (a price with service is dearer)
       .filter((s) => s.prices[kind] && !s.served?.includes(kind))
       .sort((a, b) => (a.prices[kind] as number) - (b.prices[kind] as number));
     const station = sold[(sold.length - 1) >> 1];
-    if (station) return { price: station.prices[kind] as number, kind, station };
+    if (station) return { price: station.prices[kind] as number, currency, kind, station };
   }
   const cap = max.find((m) => m.country === country);
   const kind = kinds.find((k) => cap?.prices[k]);
-  return cap && kind ? { price: cap.prices[kind] as number, kind, max: cap } : undefined;
+  return cap && kind
+    ? { price: cap.prices[kind] as number, currency: "EUR", kind, max: cap }
+    : undefined;
 }
 
 /** Two digits that count, of the most it can cost: the estimate is no better than that. */

@@ -1,3 +1,4 @@
+import type { FuelSource } from "@openwebmap/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { fetchFuel, formatDay, fuelLabel, MAX_SOURCES, reportedAt } from "../fuel/fuel.ts";
 import { locale, t } from "../lib/i18n.ts";
@@ -34,7 +35,7 @@ interface Trip {
 }
 
 /** A price and whose it is. */
-type Around = OpenPrice & { label: string; source?: { name: string; url: string } };
+type Around = OpenPrice & { label: string; source?: FuelSource };
 
 /** The open price around the start: undefined while it is asked for, null where there is none. */
 function usePriceAround(route: Route, energy: Energy, needed: boolean): Around | null | undefined {
@@ -77,7 +78,7 @@ export function TripCost(trip: Trip) {
   const [open, setOpen] = useState(false);
   const own = ownPrice(prices, energy);
   const around = usePriceAround(route, energy, !own || open);
-  const price = own ?? (around ? { price: around.price, currency: "EUR" } : undefined);
+  const price = own ?? around;
   // (nothing yet: "enter a price" would turn into a cost a moment later)
   if (!price && around === undefined && !open) return null;
   const people = peopleOf(prices);
@@ -138,8 +139,8 @@ function CostDialog({
   const price =
     entered > 0 && entered <= MAX_PRICE
       ? { price: entered, currency }
-      : typed === "" && around
-        ? { price: around.price, currency: "EUR" }
+      : typed === ""
+        ? around
         : undefined;
   const heads = peopleOf({ people: Number(people) });
   const inUnit = (n: string) => t(energy === "electric" ? "energyKwh" : "energyLitres", { n });
@@ -175,14 +176,14 @@ function CostDialog({
       </p>
       {around ? (
         <p className="dialog-note">
-          {around.label}, {formatUnitPrice(around.price, "EUR")}/{unit}
+          {around.label}, {formatUnitPrice(around.price, around.currency)}/{unit}
           {around.max ? ". " : ": "}
           {around.max
             ? t("fuelMaxNote", {
                 country: countryName(around.max.country) ?? around.max.country.toUpperCase(),
                 date: formatDay(around.max.validFrom),
               })
-            : t("tripCostAround", {
+            : t(around.source?.snapshot ? "tripCostSnapshot" : "tripCostAround", {
                 date: around.station ? reportedAt(around.station, around.kind) : "",
               })}{" "}
           {around.source ? (
@@ -202,7 +203,9 @@ function CostDialog({
             step="any"
             min={0.001}
             max={MAX_PRICE}
-            placeholder={around ? around.price.toLocaleString(locale) : undefined}
+            placeholder={
+              around?.currency === currency ? around.price.toLocaleString(locale) : undefined
+            }
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
           />

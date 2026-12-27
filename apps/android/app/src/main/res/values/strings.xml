@@ -674,6 +674,7 @@
     <string name="tripCostPower">It counts every kWh at your one price. Charging on the way usually costs more than at home, and what gets lost while charging comes on top.</string>
     <string name="tripCostBorder">The same price counts abroad too, where it may be different.</string>
     <string name="tripCostAround">the middle price at the stations around the start, reported %1$s.</string>
+    <string name="tripCostSnapshot">the middle price at the stations around the start. Snapshot %1$s.</string>
     <string name="tripCostYours">Your price per %1$s</string>
     <string name="tripCostCurrency">Currency</string>
     <string name="tripCostPeople">People in the car</string>

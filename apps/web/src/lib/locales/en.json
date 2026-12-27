@@ -968,6 +968,7 @@
   "tripCostPower": "It counts every kWh at your one price. Charging on the way usually costs more than at home, and what gets lost while charging comes on top.",
   "tripCostBorder": "The same price counts abroad too, where it may be different.",
   "tripCostAround": "the middle price at the stations around the start, reported {date}.",
+  "tripCostSnapshot": "the middle price at the stations around the start. Snapshot {date}.",
   "tripCostYours": "Your price per {unit}",
   "tripCostCurrency": "Currency",
   "tripCostPeople": "People in the car",

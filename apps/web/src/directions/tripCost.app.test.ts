@@ -82,6 +82,31 @@ test("the published price around the start counts until there is an own one", as
   await screen.findByRole("button", { name: "≈ €23 without tolls" });
 });
 
+test("a trip uses the snapshot currency in the total, calculation and source", async () => {
+  const fuel: FuelResponse = {
+    ...nothing,
+    stations: [
+      {
+        id: "fuel:is:ao_000",
+        name: "Baldursnes",
+        lngLat: [2.35, 48.86],
+        updated: "2026-12-18T10:08+00:00",
+        country: "is",
+        source: "is",
+        currency: "ISK",
+        prices: { petrol: 232.1 },
+      },
+    ],
+    sources: { is: { name: "Gasvaktin (MIT)", url: "https://example.org", snapshot: true } },
+  };
+  await openApp(TRIP, drive(fuel, ["IS"]));
+  await click(await screen.findByRole("button", { name: /≈ ISK\s2,800 without tolls/ }));
+  const text = screen.getByRole("dialog").textContent;
+  expect(text).toMatch(/ISK\s232\.10\/l ≈ ISK\s2,800/);
+  expect(text).toMatch(/ISK\s232\.10\/l: .*Snapshot Dec 18, 10:08\sAM\. Source: Gasvaktin/);
+  expect(text).not.toContain("€");
+});
+
 test("an electric car's range stays a range, and an old price says so", async () => {
   const at = Date.now() - 300 * 86_400_000;
   const app = await openApp(`${TRIP}&ev=500`, {
