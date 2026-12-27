@@ -93,8 +93,8 @@ fun listInBothScripts(names: List<String>, country: String? = null): List<String
     // (where the first of the two is: some views show only the start of the list)
     names.map { n -> bothScripts(names.firstOrNull { twin(it, listOf(n), country) != null } ?: n, country) }.distinct()
 
-/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". */
-private val WORDS = Regex("($FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)")
+/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". (A number's ending is one: "1η Κοινότητα".) */
+private val WORDS = Regex("((?:[0-9]+-?)?$FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)")
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both

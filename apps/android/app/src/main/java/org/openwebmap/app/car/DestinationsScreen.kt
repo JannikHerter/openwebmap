@@ -27,6 +27,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
 import org.openwebmap.app.core.api.tooManyRequests
+import org.openwebmap.app.core.text.latinText
 
 @Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
 private fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
@@ -40,7 +41,7 @@ private fun placeRow(env: CarEnv, place: Place, @DrawableRes icon: Int, title: S
             env.carContext.getCarService(ScreenManager::class.java).push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
         }
     val detail = if (title == place.name) place.address else listOfNotNull(place.name, place.address).joinToString(", ")
-    detail?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
+    detail?.let { latinText(it, place.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
     return row.build()
 }
 
@@ -175,7 +176,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
 
     private fun row(place: Place, from: LngLat): Row {
         // the distance as the crow flies, written by the host; the address after it
-        val address = place.address?.forCar().orEmpty()
+        val address = place.address?.let { latinText(it, place.country) }?.forCar().orEmpty()
         val detail = SpannableString(if (address.isEmpty()) " " else "  ·  $address")
         detail.setSpan(DistanceSpan.create(carDistance(distanceM(from, place.lngLat), env.distanceUnits)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return Row.Builder()

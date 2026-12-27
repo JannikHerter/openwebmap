@@ -113,6 +113,10 @@ describe("names on a sign in both scripts", () => {
     );
     expect(say("Turn toward София/SOFIA.")).toBe("Turn toward SOFIA.");
     expect(show("Turn toward София/SOFIA.")).toBe("Turn toward София/SOFIA.");
+    // an address: its numbers stay out, but not a number's own ending
+    expect(show("бул. Витоша 5, 1000 София, 1ва Поликлиника")).toBe(
+      "бул. Витоша (bul. Vitosha) 5, 1000 София (Sofia), 1ва Поликлиника (1va Poliklinika)",
+    );
     // two destinations, one of them the end or the start of the other
     expect(say("Turn toward Novi Beograd/Београд.")).toBe("Turn toward Novi Beograd/Beograd.");
     expect(say("Turn toward Београд, Beograd jug.")).toBe("Turn toward Beograd, Beograd jug.");

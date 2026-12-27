@@ -160,9 +160,9 @@ export function listInBothScripts(names: string[], country?: string): string[] {
   return [...new Set(names.map((n) => bothScripts(local(n), country)))];
 }
 
-/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". */
+/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". (A number's ending is one: "1η Κοινότητα".) */
 const words = new RegExp(
-  `(${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
+  `((?:[0-9]+-?)?${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
   "g",
 );
 
