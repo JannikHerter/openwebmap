@@ -8,19 +8,22 @@ use std::time::Instant;
 
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
-use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
-use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
+use owm_search::index::Index;
+use owm_search::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
+use owm_search::pack::area::{Area, REACH, height, listed, tag_word, write as area_write};
+use owm_search::pack::details::{IN_BLOCK, write as details_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
-use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
+use owm_search::pack::place::write::{FullAddress, Source, Table, has_tags, put_places, put_string};
 use owm_search::pack::place::{KEY, RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::tree;
-use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
+use owm_search::pack::tree::write::{Builder, Pair, Shape, after, below, ends, link, pages, top};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
 use owm_search::pack::{FEW, ROOT, SHEETS, TEXT, VERSION};
+use owm_search::search::Target;
 use owm_search::text;
 use owm_store::{Codec, Kind, Link, PackWriter, put_varint};
 
@@ -120,6 +123,30 @@ impl Input<'_> {
             postcode: info.pc.clone(),
             country: self.countries[d.country as usize],
         }
+    }
+
+    /// Where a street is besides its own point: a point of each further way (1e-7°).
+    fn further_points(&self, i: u32, info: &Info) -> io::Result<Vec<(i32, i32)>> {
+        let enc = |p: &[f32; 2]| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64));
+        let own: Vec<(i32, i32)> = info.pts.iter().map(enc).collect();
+        // (the index keeps that many with a street, and all of them by where they are)
+        let Some([w, n, e, s]) = info.e.filter(|_| info.pts.len() >= 64) else {
+            return Ok(own);
+        };
+        let ((x0, y0), (x1, y1)) = (tile(w, n, REV_ZOOM), tile(e, s, REV_ZOOM));
+        let mut all = Vec::new();
+        for x in x0..=x1 {
+            let mut points = Vec::new();
+            self.e.points(x, y0, y1, &mut points).map_err(|_| io::Error::other("points of the index"))?;
+            let of_street = points.iter().filter(|p| p.target == Target::Doc(self.docs[i as usize]));
+            all.extend(of_street.map(|p| (p.lon, p.lat)));
+        }
+        // (some may be outside the extent)
+        all.extend(own.into_iter().filter(|p| {
+            let (x, y) = tile(model::dec_coord(p.0), model::dec_coord(p.1), REV_ZOOM);
+            !(x0..=x1).contains(&x) || !(y0..=y1).contains(&y)
+        }));
+        Ok(all)
     }
 
     /// Everything about a place, as the pack has it.
@@ -249,6 +276,8 @@ struct Plan {
 }
 
 pub struct Report {
+    /// `Built::id`: changes with every byte that a reader sees. A published file is named after it
+    pub id: u128,
     pub sections: Vec<(&'static str, u64, u64)>,
     /// more lines: what the sizes are made of
     pub notes: Vec<String>,
@@ -392,9 +421,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         frequency[p.0 as usize] += 1;
     }
 
+    let mut extra_keys = by_use(extra_keys);
+    extra_keys.sort_by_key(|k| stands_apart(k));
     let shared = Shared {
         name_keys: by_use(name_keys),
-        extra_keys: by_use(extra_keys),
+        own_keys: extra_keys.iter().take_while(|k| !stands_apart(k)).count(),
+        extra_keys,
         kv: kinds.clone(),
         ..Shared::default()
     };
@@ -452,7 +484,11 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     log(&format!("{} areas", plans.len()));
 
     let mut sections = Vec::new();
-    let mut w = PackWriter::new(io::BufWriter::new(std::fs::File::create(out)?));
+    // Under its name only when it is finished: a reader may have an older file of that name open. And
+    // in a file of its own: another build may be writing the same one.
+    let partial = out.with_added_extension(format!("{}.partial", std::process::id()));
+    let file = std::fs::File::create_new(&partial)?;
+    let mut w = PackWriter::new(io::BufWriter::new(file));
 
     // the houses
     w.section("houses", VERSION, Kind::Sheets, Codec::Deflate);
@@ -567,11 +603,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     // the areas' blocks
     w.section("areas", VERSION, Kind::Linked, Codec::Deflate);
     let packer = Packer;
-    let mut area_list = Vec::new();
-    area_write::put_all(&mut area_list, all, !plans.is_empty());
+    let mut area_list: Vec<(&[u8], Area, u64)> = Vec::new();
     let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
     let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
-    let mut parts_of = [0u64; 4];
+    let (mut parts_of, mut details) = ([0u64; 4], 0u64);
     let mut reaches = Vec::new();
     in_order(
         plans.len(),
@@ -579,19 +614,19 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         |i| write_area(&input, &words, &plans[i], &area_sheets[i], &points, &importance, &shared, &packer, o),
         |i, a| {
             let link = w.linked_packed(&a.header)?;
-            for b in &a.blocks {
+            for b in a.blocks.iter().filter(|b| !b.is_empty()) {
                 w.linked_packed(b)?;
             }
             reaches.extend(a.area.reach);
             let bytes = link.len as u64 + a.blocks.iter().map(|b| b.len() as u64).sum::<u64>();
-            area_list.extend(&plans[i].cell.lines);
-            area_write::put_area(&mut area_list, &Area { header: link, ..a.area }, bytes);
+            area_list.push((&plans[i].cell.lines, Area { header: link, ..a.area }, bytes));
             raw += a.raw;
             stored += bytes;
             head += link.len as u64;
             for (k, v) in parts_of.iter_mut().enumerate() {
                 *v += a.blocks.get(k).map_or(0, |b| b.len() as u64);
             }
+            details += a.details;
             for (word, places) in a.words {
                 let e = address_words.entry(word).or_default();
                 e.0 += places & !STREET;
@@ -606,6 +641,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     sections.push(("  points", 0, parts_of[1]));
     sections.push(("  word lists", 0, parts_of[2]));
     sections.push(("  street starts", 0, parts_of[3]));
+    sections.push(("  websites and the like", 0, details));
     log("areas written");
 
     // the tree
@@ -644,17 +680,19 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             (to.saturating_sub(16)..to)
                 .rev()
                 .map(|i| {
-                    let mut places = tree_block(&input, &blocks[i], &shared);
+                    let (mut places, mut borders) = tree_block(&input, &blocks[i], &shared);
                     if !is_node[i] {
                         places.insert(0, 0);
+                        borders.iter_mut().for_each(|b| *b += 1);
                     }
                     let len = places.len() as u64;
-                    (len, if is_node[i] { places } else { packer.pack(&places) })
+                    let block = if is_node[i] { places } else { packer.pack_places(&places, &borders) };
+                    (len, block, borders)
                 })
                 .collect::<Vec<_>>()
         },
         |_, list| {
-            for (len, mut block) in list {
+            for (len, mut block, mut borders) in list {
                 left -= 1;
                 raw += len;
                 if is_node[left] {
@@ -663,8 +701,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
                     put_varint(&mut all, below.len() as u64);
                     all.extend(below);
                     all.extend(block);
-                    raw += all.len() as u64 - len;
-                    block = packer.pack(&all);
+                    let before = all.len() as u64 - len;
+                    raw += before;
+                    borders.iter_mut().for_each(|b| *b += before as usize);
+                    block = packer.pack_places(&all, &borders);
                 }
                 let l = w.linked_packed(&block)?;
                 assert_eq!(l.at, stored);
@@ -725,6 +765,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     }
     sections.push(("pages of the tree", raw, stored));
     let mut word_pages = Pages::default();
+    let mut last = String::new();
     let (mut stored, mut raw) = (0, 0);
     let mut page: Vec<Word> = Vec::new();
     let mut size = 0;
@@ -734,23 +775,21 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             raw += bytes.len() as u64;
             let l = w.linked(&bytes)?;
             stored += l.len as u64;
-            word_pages.0.push((first.word.clone(), l));
+            word_pages.0.push((after(&last, &first.word), l));
+            last = page.pop().expect("a word").word;
             page.clear();
         }
         Ok(())
     };
     let mut of_addresses: Vec<String> = Vec::new();
     for (word, (places, areas)) in address_words {
-        let mut areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
+        let areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
         // (some word of a street: a reader has to know that there is one, if no name says so)
         let few = areas.is_empty() && places < FEW;
         if few && words.binary_search(&word).is_ok() {
             continue;
         }
-        let cut = areas.len() > AREAS || areas.is_empty();
-        areas.sort_by_key(|a| (std::cmp::Reverse(a.1), a.0));
-        areas.truncate(if cut { 0 } else { AREAS });
-        areas.sort_unstable();
+        let (areas, cut) = kept(areas);
         let areas: Vec<(u32, u8)> = areas.into_iter().map(|(a, n)| (a, n.max(1).ilog2() as u8)).collect();
         // (they come on top: a reader loads a page or two, and the others in it stay the same)
         if !few {
@@ -811,36 +850,45 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             put_string(&mut head, k);
         }
     }
+    put_varint(&mut head, shared.own_keys as u64);
     let letters = top(&entries, o.letters);
     let mut nodes = Vec::new();
     let before = letters.first().map_or(0, |e| e.link.at + e.link.len as u64);
     put_varint(&mut nodes, before);
     write_entries(&mut nodes, &letters, before);
-    let at = [json.len(), area_list.len()];
-    head.extend(&area_list);
+    // (each part and column on its own, they have little in common)
+    let (areas, columns) = area_write::areas(all, &area_list);
+    let at = [json.len(), areas.len()];
+    let mut borders = vec![head.len()];
+    borders.extend(columns.iter().map(|b| head.len() + b));
+    head.extend(&areas);
+    borders.push(head.len());
     head.extend(&nodes);
-    tree_pages.write(&mut head);
-    for (what, bytes) in [("countries, kinds", &json), ("areas", &area_list), ("one-letter nodes", &nodes)] {
-        let alone = packer.pack_root(bytes).len();
+    borders.push(head.len());
+    borders.push(tree_pages.write(&mut head));
+    borders.push(head.len());
+    borders.push(word_pages.write(&mut head));
+    for (what, bytes) in [("countries, kinds", &json), ("areas", &areas), ("one-letter nodes", &nodes)] {
+        let alone = packer.pack_root(bytes, &[]).len();
         notes.push(format!("root, {what}: {} bytes, {alone} on their own", bytes.len()));
     }
-    word_pages.write(&mut head);
     if head.len() > ROOT {
         return Err(io::Error::other(format!("a root of {} bytes, more than a reader takes", head.len())));
     }
-    let packed = packer.pack_root(&head);
+    let packed = packer.pack_root(&head, &borders);
     sections.push(("with the root", head.len() as u64, packed.len() as u64));
     eprintln!("root: json {} areas {} of {} bytes", at[0], at[1], head.len());
     w.meta(packed);
     let built = w.finish()?;
     sections.push(("all", 0, built.len));
     // (whatever a reader refuses of the root is an error here)
-    let file = std::sync::Arc::new(std::fs::File::open(out)?);
+    let file = std::sync::Arc::new(std::fs::File::open(&partial)?);
     let mut reader = crate::measure::Host::open(file, crate::measure::STORE, Default::default())?;
     reader.measured(&["/api?q=a&limit=1".into()])?;
+    std::fs::rename(&partial, out)?;
     log(&format!("done, the root is {} bytes", built.len - built.root));
     io::stderr().flush()?;
-    Ok(Report { sections, notes })
+    Ok(Report { id: built.id, sections, notes })
 }
 
 /// A street that has houses.
@@ -871,8 +919,45 @@ struct Sheets {
     starts: Vec<Vec<(Vec<String>, u8)>>,
 }
 
+/// The areas of an address's word that a reader gets to know, ascending, and whether there are more.
+fn kept(mut areas: Vec<(u32, u32)>) -> (Vec<(u32, u32)>, bool) {
+    let cut = areas.len() > AREAS || areas.is_empty();
+    areas.sort_by_key(|a| (std::cmp::Reverse(a.1), a.0));
+    // (a big town is there, though some places far away have the word too. "Saint" is anywhere)
+    let all: u64 = areas.iter().map(|a| a.1 as u64).sum();
+    areas.truncate(AREAS);
+    if areas.iter().map(|a| a.1 as u64).sum::<u64>() * 2 < all {
+        areas.clear();
+    }
+    areas.sort_unstable();
+    (areas, cut)
+}
+
 /// Set for the count of a word that only is in the names of streets.
 const STREET: u32 = 1 << 31;
+
+/// Tags that only the place on the screen needs: links, contacts, texts, ids in other collections
+/// ("contact:website", "wheelchair:description", "overture:id"). They are a third of what a search
+/// would load, so they stand apart (`owm_search::pack::details`). What filters ask for stays with the
+/// place. (`overture:id` too: with the places it is 13 % of what a search loads. With `details=0` a place
+/// that isn't in OSM has a `pack_id` instead: an app has to ask again before it saves or shares one.)
+fn stands_apart(key: &str) -> bool {
+    const APART: [&str; 12] = [
+        "website",
+        "contact",
+        "phone",
+        "email",
+        "url",
+        "description",
+        "image",
+        "wikipedia",
+        "wikimedia_commons",
+        "panoramax",
+        "mapillary",
+        "overture",
+    ];
+    key.split(':').any(|part| APART.contains(&part))
+}
 
 /// The keys, the most used first.
 fn by_use(keys: BTreeMap<String, u32>) -> Vec<String> {
@@ -886,18 +971,25 @@ struct Packer;
 
 impl Packer {
     fn pack(&self, data: &[u8]) -> Vec<u8> {
-        self.pack_as(Kind::Linked, data)
+        let mut w = PackWriter::new(io::sink());
+        w.section("x", 0, Kind::Linked, Codec::Deflate);
+        w.packed(data).expect("a block that isn't too large").into_owned()
+    }
+
+    /// A block of places, whose columns begin at these borders.
+    fn pack_places(&self, data: &[u8], borders: &[usize]) -> Vec<u8> {
+        self.pack_columns(Kind::Linked, data, borders)
     }
 
     /// (a root may be larger than a block)
-    fn pack_root(&self, data: &[u8]) -> Vec<u8> {
-        self.pack_as(Kind::Dense, data)
+    fn pack_root(&self, data: &[u8], borders: &[usize]) -> Vec<u8> {
+        self.pack_columns(Kind::Dense, data, borders)
     }
 
-    fn pack_as(&self, kind: Kind, data: &[u8]) -> Vec<u8> {
+    fn pack_columns(&self, kind: Kind, data: &[u8], borders: &[usize]) -> Vec<u8> {
         let mut w = PackWriter::new(io::sink());
         w.section("x", 0, kind, Codec::Deflate);
-        w.packed(data).expect("a block that isn't too large").into_owned()
+        w.packed_columns(data, borders).expect("a block that isn't too large").into_owned()
     }
 }
 
@@ -950,9 +1042,10 @@ fn plan<I: Iterator<Item = u32>>(
             Some(p) => list.extend(mine.iter().map(|w| (words[*w as usize].as_str(), *i, *w == p))),
         }
         let d = input.doc(*i);
-        if d.flags & (model::F_STREET | model::F_POSTCODE) == 0 {
+        if d.flags & model::F_POSTCODE == 0 {
             let kv = &input.e.meta.kv[d.kv as usize];
-            if TAGS.iter().any(|t| kv.starts_with(t)) {
+            // (a bus stop is a `highway` too, and to the index therefore a street)
+            if kv.split_once('=').is_some_and(|(k, v)| listed(k, Some(v))) {
                 tags.push((tag_word(kv), *i));
             }
         }
@@ -1007,26 +1100,12 @@ fn plan<I: Iterator<Item = u32>>(
     Plan { cell, buckets, common, vocabulary, first_id }
 }
 
-/// Kinds of places that "around here" asks for.
-const TAGS: [&str; 12] = [
-    "amenity=",
-    "shop=",
-    "tourism=",
-    "leisure=",
-    "historic=",
-    "natural=",
-    "railway=",
-    "highway=",
-    "aeroway=",
-    "public_transport=",
-    "healthcare=",
-    "craft=",
-];
-
 struct Written {
     area: Area,
     header: Vec<u8>,
     blocks: Vec<Vec<u8>>,
+    /// bytes of the last of them, the tags that stand apart
+    details: u64,
     raw: u64,
     words: Vec<(String, u32)>,
 }
@@ -1090,10 +1169,10 @@ fn write_area(
         // alike ones next to each other
         places.sort_by(|a, b| a.2.info.n.cmp(&b.2.info.n).then(a.0.cmp(&b.0)));
         let mut out = Vec::new();
-        put_places(&mut out, shared, &places, |a| table.id(a));
+        let borders = put_places(&mut out, shared, &places, |a| table.id(a));
         raw += out.len() as u64;
-        let packed = packer.pack(&out);
-        let link = Link { at: 0, len: packed.len() as u32, crc: owm_store::crc32(&packed) };
+        let packed = packer.pack_places(&out, &borders);
+        let link = Link { at: 0, len: packed.len() as u32 };
         (packed, link)
     };
     let mut best = members.clone();
@@ -1120,9 +1199,11 @@ fn write_area(
         top: top_link,
     };
     let corners = sheets.boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
-    let further = members.iter().flat_map(|i| &sources[i].info.pts);
-    let further = further.map(|p| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
-    for (lon, lat) in corners.chain(further) {
+    let mut further = HashMap::new();
+    for i in &members {
+        further.insert(*i, input.further_points(*i, &sources[i].info).expect("the index's points"));
+    }
+    for (lon, lat) in corners.chain(further.values().flatten().copied()) {
         let [w, s, e, n] = area.bounds;
         for (reach, out) in area.reach.iter_mut().zip([w - lon, s - lat, lon - e, lat - n]) {
             // (the reader has its points rounded to 1e-5°)
@@ -1142,28 +1223,43 @@ fn write_area(
         .flat_map(|i| {
             let (s, id) = (&sources[i], input.ids[*i as usize] - p.first_id);
             let own = (id, s.doc.lon, s.doc.lat);
-            let more = s
-                .info
-                .pts
-                .iter()
-                .map(move |p| (id, model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
-            std::iter::once(own).chain(more)
+            std::iter::once(own).chain(further[i].iter().map(move |p| (id, p.0, p.1)))
         })
         .collect();
     at.sort_unstable();
+    at.dedup();
     let bytes = area_write::points(&at);
     raw += bytes.len() as u64;
     let where_ = packer.pack(&bytes);
-    let points_link = Link { at: 0, len: where_.len() as u32, crc: owm_store::crc32(&where_) };
+    let points_link = Link { at: 0, len: where_.len() as u32 };
     let list: Vec<&str> = p.vocabulary.iter().map(|w| all_words[*w as usize].as_str()).collect();
     let bytes = area_write::vocabulary(&list);
     raw += bytes.len() as u64;
     let own_words = packer.pack(&bytes);
-    let words_link = Link { at: 0, len: own_words.len() as u32, crc: owm_store::crc32(&own_words) };
+    let words_link = Link { at: 0, len: own_words.len() as u32 };
     let bytes = area_write::starts(&sheets.starts);
     raw += bytes.len() as u64;
     let starts = packer.pack(&bytes);
-    let starts_link = Link { at: 0, len: starts.len() as u32, crc: owm_store::crc32(&starts) };
+    let starts_link = Link { at: 0, len: starts.len() as u32 };
+    // the tags that stand apart
+    let mut apart: Vec<Vec<(u32, &Names)>> = vec![Vec::new(); members.len().div_ceil(IN_BLOCK as usize)];
+    for i in members.iter().filter(|i| has_tags(&sources[i], shared, false)) {
+        let number = input.ids[*i as usize] - p.first_id;
+        apart[(number / IN_BLOCK) as usize].push((number, &sources[i].info.x));
+    }
+    let mut details = Vec::new();
+    for mut places in apart {
+        places.sort_unstable_by_key(|p| p.0);
+        let bytes = details_write::block(&places, shared);
+        raw += bytes.len() as u64;
+        details.push(if places.is_empty() { Vec::new() } else { packer.pack(&bytes) });
+    }
+    let list: Vec<u32> = details.iter().map(|b| b.len() as u32).collect();
+    let bytes = details_write::list(&list);
+    raw += bytes.len() as u64;
+    let list = packer.pack(&bytes);
+    let details_link = Link { at: 0, len: list.len() as u32 };
+    details.insert(0, list);
     let header = area_write::header(
         &area,
         &area_write::Parts {
@@ -1171,6 +1267,7 @@ fn write_area(
             words: words_link,
             starts: starts_link,
             buckets: &buckets,
+            details: details_link,
             first_sheet: sheets.first,
             sheets: &sheets.boxes,
             common: &p.common,
@@ -1186,14 +1283,15 @@ fn write_area(
     Written {
         area,
         header,
-        blocks: [top, where_, own_words, starts].into_iter().chain(blocks).collect(),
+        details: details.iter().map(|b| b.len() as u64).sum(),
+        blocks: [top, where_, own_words, starts].into_iter().chain(blocks).chain(details).collect(),
         raw,
         words: list,
     }
 }
 
-/// A block's places, without what is below it.
-fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
+/// A block's places, without what is below it, and where their columns begin.
+fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> (Vec<u8>, Vec<usize>) {
     let sources: Vec<(u32, Source)> =
         places.iter().map(|i| (input.ids[*i as usize], input.source(*i))).collect();
     let mut table = Table::default();
@@ -1204,8 +1302,8 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
     }
     let mut out = Vec::new();
     table.write(&mut out, shared);
-    put_places(&mut out, shared, &list, |a| table.id(a));
-    out
+    let borders = put_places(&mut out, shared, &list, |a| table.id(a));
+    (out, borders)
 }
 
 #[cfg(test)]
@@ -1236,6 +1334,15 @@ mod tests {
 
     /// The index of the small fixture and its pack, in a directory of its own.
     fn packed(name: &str) -> std::path::PathBuf {
+        packed_of(name, PLACES, &[])
+    }
+
+    fn packed_of(name: &str, places: &str, tags: &[&str]) -> std::path::PathBuf {
+        packed_in(8, name, places, tags)
+    }
+
+    /// … with so many places in an area.
+    fn packed_in(area: usize, name: &str, places: &str, tags: &[&str]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("search-pack-{name}-{}", std::process::id()));
         let options = index::Options {
             out: dir.join("index"),
@@ -1244,14 +1351,153 @@ mod tests {
             threads: 2,
             languages: ["de", "nl", "en", "fr"].map(String::from).to_vec(),
             place_languages: Vec::new(),
-            extra_tags: Vec::new(),
+            extra_tags: tags.iter().map(|t| t.to_string()).collect(),
             max_bad_ratio: 0.001,
             names: None,
         };
-        index::build(PLACES.as_bytes(), &options).unwrap();
+        index::build(places.as_bytes(), &options).unwrap();
         let shape = Shape { node: 2, ..Options::default().shape };
-        build(&options.out, &dir.join("pack"), &Options { area: 8, shape, ..Options::default() }).unwrap();
+        // (small pages, so that there are several)
+        let o = Options { area, shape, page: 400, ..Options::default() };
+        build(&options.out, &dir.join("pack"), &o).unwrap();
         dir
+    }
+
+    /// Websites and the like stand apart from the places: an answer has them all the same, a filter can
+    /// ask for them, and `details=0` leaves them out.
+    #[test]
+    fn tags_that_stand_apart_are_in_the_answer() {
+        let tags = ["cuisine", "website", "contact:phone", "opening_hours", "wikidata"];
+        // most places have some, one of three only tags that stand with it, or none
+        let tagged = |(i, line): (usize, &str)| {
+            let Some(place) = line.strip_suffix("}]}").filter(|l| l.contains("Place") && i % 5 > 0) else {
+                return format!("{line}\n");
+            };
+            let mut tags = format!(r#""cuisine":"pizza;{i}""#);
+            if i % 3 > 0 {
+                tags += &format!(r#","website":"https://example.org/{i}","contact:phone":"030-{i}""#);
+            }
+            let place = match place.split_once(r#""extra":{"#) {
+                Some((before, own)) => format!(r#"{before}"extra":{{{tags},{own}}}]}}"#),
+                None => format!(r#"{place},"extra":{{{tags}}}}}]}}"#),
+            };
+            place + "\n"
+        };
+        let places: String = PLACES.lines().enumerate().map(tagged).collect();
+        let dir = packed_of("apart", &places, &tags);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = || Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file(), 1 << 24, Limits::default()).unwrap();
+        let shown = |answer: &str| -> BTreeMap<String, Value> {
+            let v: Value = serde_json::from_str(answer).unwrap();
+            let list = v["features"].as_array().unwrap().iter().map(|f| &f["properties"]);
+            list.map(|p| (format!("{} {}", p["osm_type"], p["osm_id"]), p["extra"].clone())).collect()
+        };
+        let mut apart = 0;
+        for d in (0..e.n_docs).filter_map(|i| e.doc(i)) {
+            let (lon, lat) = (model::dec_coord(d.doc.lon), model::dec_coord(d.doc.lat));
+            for filter in ["", "&osm_extra=cuisine:pizza", "&osm_extra=contact:phone:030-19|cuisine:24"] {
+                let q = format!("lon={lon}&lat={lat}&radius=50&limit=50{filter}");
+                let server = shown(&server::handle_reverse(&e, &q).unwrap());
+                let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+                assert_eq!(shown(&answers[0].1), server, "{q}");
+                let (answers, _) = host.round(&[format!("/reverse?{q}&details=0")]).unwrap();
+                let without = shown(&answers[0].1);
+                assert_eq!(without.len(), server.len(), "{q}");
+                for (id, mut tags) in server {
+                    if let Some(tags) = tags.as_object_mut() {
+                        apart += tags.remove("website").is_some() as u32;
+                        tags.remove("contact:phone");
+                    }
+                    assert_eq!(without[&id], tags, "{q}");
+                }
+            }
+        }
+        assert!(apart > 50, "{apart}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Two shops at one point that aren't in OSM: `details=0` lacks their ids, but tells them apart.
+    #[test]
+    fn places_without_an_osm_id_are_told_apart() {
+        let place = |i: u32| {
+            let what = r#""osm_key":"shop","osm_value":"books","address_type":"other","importance":0.01"#;
+            let more = format!(r#""name":{{"name":"Leseeck{i}"}},"extra":{{"overture:id":"abc{i}"}}"#);
+            let at = r#""country_code":"de","centroid":[9.8,51.4]"#;
+            format!(r#"{{"type":"Place","content":[{{"place_id":{},{what},{more},{at}}}]}}"#, 70_000 + i)
+                + "\n"
+        };
+        let places = PLACES.to_string() + &(0..2).map(place).collect::<String>();
+        let dir = packed_of("overture", &places, &["overture:id"]);
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        let mut shown = |more: &str| -> Vec<[Value; 2]> {
+            let q = format!("/reverse?lon=9.8&lat=51.4&limit=5&osm_tag=shop:books{more}");
+            let v: Value = serde_json::from_str(&host.round(&[q]).unwrap().0[0].1).unwrap();
+            let list = v["features"].as_array().unwrap().iter().map(|f| &f["properties"]);
+            list.map(|p| [p["pack_id"].clone(), p["extra"]["overture:id"].clone()]).collect()
+        };
+        let mut with = shown("");
+        with.sort_by_key(|p| p[1].to_string());
+        assert_eq!(with, [[Value::Null, "abc0".into()], [Value::Null, "abc1".into()]]);
+        let without = shown("&details=0");
+        assert!(without.len() == 2 && without.iter().all(|p| p[0].is_u64() && p[1].is_null()), "{without:?}");
+        assert_ne!(without[0], without[1]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The same in an area of many blocks of such tags, for places found by their names too. Without
+    /// the tags less is loaded, not only shown.
+    #[test]
+    fn tags_that_stand_apart_are_found_in_any_block() {
+        let place = |i: u32| {
+            let what = r#""osm_key":"amenity","osm_value":"cafe","address_type":"other","importance":0.01"#;
+            // (some have none, more of them in a row than a block has)
+            let tags = match i {
+                40..80 => String::new(),
+                _ if i.is_multiple_of(3) => r#","extra":{"cuisine":"cake"}"#.into(),
+                _ => format!(r#","extra":{{"cuisine":"cake","website":"https://example.org/{i}"}}"#),
+            };
+            let id = format!(r#""place_id":{0},"object_type":"N","object_id":{0}"#, 70_000 + i);
+            let name = format!(r#""name":{{"name":"Kiosk{i}"}},"country_code":"de""#);
+            let at = format!(r#""centroid":[{:.4},51.4]"#, 9.8 + 0.002 * i as f64);
+            format!(r#"{{"type":"Place","content":[{{{id},{what},{name},{at}{tags}}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(100..300).map(place).collect::<String>();
+        let places = places + &(0..100).map(place).collect::<String>();
+        let dir = packed_in(1000, "blocks", &places, &["cuisine", "website"]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let host = || {
+            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+            Host::open(file, 1 << 24, Limits::default()).unwrap()
+        };
+        let first = |answer: &str| -> (Value, Value) {
+            let mut v: Value = serde_json::from_str(answer).unwrap();
+            let p = v["features"][0]["properties"].take();
+            (p["osm_id"].clone(), p["extra"].clone())
+        };
+        let (mut warm, mut right) = (host(), 0);
+        for i in 0..300 {
+            let at = format!("lon={:.4}&lat=51.4", 9.8 + 0.002 * i as f64);
+            let name = format!("q=Kiosk{i}&limit=1");
+            let server = [server::handle_search(&e, &name), server::handle_reverse(&e, &at)];
+            let questions = [format!("/api?{name}"), format!("/reverse?{at}")];
+            let (answers, _) = warm.round(&questions).unwrap();
+            for ((server, (status, answer)), q) in server.iter().zip(&answers).zip(&questions) {
+                let server = first(server.as_ref().unwrap());
+                right += u32::from(server.0 == 70_000 + i);
+                assert_eq!((first(answer), *status), (server, 200), "{q}");
+            }
+            if [1, 100, 151, 299].contains(&i) {
+                let (all, with) = host().round(&questions[..1]).unwrap();
+                let (few, without) = host().round(&[format!("{}&details=0", questions[0])]).unwrap();
+                assert_eq!(first(&few[0].1).1["website"], Value::Null);
+                assert_eq!(first(&all[0].1).1["website"], *format!("https://example.org/{i}"));
+                assert!(without.bytes < with.bytes && without.round_trips < with.round_trips, "{i}");
+            }
+        }
+        assert!(right > 550, "{right}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A street stands with its houses too: it has to be the same one as under its words.
@@ -1284,6 +1530,21 @@ mod tests {
         }
         assert!(streets > 1);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_word_in_many_areas_keeps_those_with_most_of_its_places() {
+        let few: Vec<(u32, u32)> = (0..64).map(|i| (i, 1)).collect();
+        assert_eq!(kept(few.clone()), (few, false));
+        // London: some places far away have the word too
+        let town: Vec<(u32, u32)> = (0..200).map(|i| (i, if i % 4 == 1 { 5000 } else { 2 })).collect();
+        let (areas, cut) = kept(town);
+        assert!(cut && areas.len() == 64 && areas.is_sorted());
+        assert_eq!(areas.iter().filter(|a| a.1 == 5000).count(), 50);
+        // "Saint"
+        assert_eq!(kept((0..200).map(|i| (i, 100)).collect()), (Vec::new(), true));
+        // only streets have it
+        assert_eq!(kept(Vec::new()), (Vec::new(), true));
     }
 
     /// A place is found with a word that is in no name: its country's, or that of a street which isn't
@@ -1366,6 +1627,61 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Every kind of place that the apps ask for is found around a point, and a kind that no area lists
+    /// is an error, not an empty answer.
+    #[test]
+    fn every_kind_of_the_apps_is_found_nearby() {
+        let table: Value =
+            serde_json::from_str(include_str!("../../../../packages/shared/src/place-kinds.json")).unwrap();
+        let mut tags = BTreeSet::new();
+        for kind in table["kinds"].as_array().unwrap() {
+            tags.insert(kind["id"].as_str().unwrap().replace('=', ":"));
+            tags.extend(
+                kind["tags"].as_array().into_iter().flatten().map(|t| t.as_str().unwrap().to_string()),
+            );
+        }
+        assert!(tags.len() > 200);
+        let mut places: String = PLACES.lines().take(3).map(|l| format!("{l}\n")).collect();
+        for (i, tag) in tags.iter().chain([&"boundary:forest".to_string()]).enumerate() {
+            let (k, v) = tag.split_once(':').unwrap();
+            let at = [6.9 + (i % 20) as f64 * 0.001, 50.9 + (i / 20) as f64 * 0.001];
+            let place = serde_json::json!({
+                "place_id": 1000 + i, "object_type": "N", "object_id": 1000 + i, "osm_key": k, "osm_value": v,
+                "categories": [format!("osm.{k}.{v}")], "address_type": "house", "importance": 0.1,
+                "name": { "name": format!("Nummer {i}") }, "address": { "city": "Köln" }, "postcode": "50667",
+                "country_code": "de", "centroid": at,
+            });
+            // (the type comes first in a dump)
+            places += &format!(r#"{{"type":"Place","content":[{place}]}}"#);
+            places += "\n";
+        }
+        let dir = packed_of("kinds", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let mut host =
+            Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
+                .unwrap();
+        let mut wrong = Vec::new();
+        for tag in &tags {
+            let q = format!("lon=6.91&lat=50.905&radius=10&limit=5&osm_tag={tag}");
+            let server = found(&server::handle_reverse(&e, &q).unwrap());
+            let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+            let pack = (answers[0].0, found(&answers[0].1));
+            if server.is_empty() || pack != (200, server.clone()) {
+                wrong.push(format!("{tag}: {server:?}, {pack:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+        for tags in
+            ["boundary:forest", "amenity:cafe&osm_tag=boundary:forest", ":forest", "highway:residential"]
+        {
+            let q = format!("/reverse?lon=6.91&lat=50.905&radius=10&osm_tag={tags}");
+            assert_eq!(host.round(&[q]).unwrap().0[0].0, 400, "{tags}");
+        }
+        let mut files = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path());
+        assert!(!files.any(|f| f.extension().is_some_and(|e| e == "partial")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// `/reverse` with a layer and no tag has no list of its places: it looks at the nearest ones. With
     /// all of them it answers as the server; with only some it leaves out the furthest.
     #[test]
@@ -1400,6 +1716,149 @@ mod tests {
             }
         }
         assert!(fewer[0] == 0 && fewer[1] > 0 && fewer[2] > 0, "{fewer:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Places whose words are too common to load all with them: by two of them that a hyphen joins, by the
+    /// likeliest town, and by the next one if that has no such place.
+    #[test]
+    fn places_of_a_big_town_are_found() {
+        let ends = ["lan", "mer", "nik", "pol", "rut", "sab"];
+        let words: Vec<String> =
+            ["Ba", "Ce", "Di", "Fo", "Gu"].iter().flat_map(|w| ends.map(|end| format!("{w}{end}"))).collect();
+        let name = |i: usize| (&words[i % 30], &words[i / 30 % 30]);
+        let place = |i: usize| {
+            let (city, north, at) = match i {
+                // (in fewer than the 64 areas that a word keeps)
+                0..300 => ("Riesenstadt", 0.0, i),
+                300..500 => ("Seedorf", 3.0, i),
+                500..560 => ("Kleinstadt", 1.0, i),
+                560..580 => ("Haus am See", 0.001, (i - 560) * 25),
+                _ => ("Seedorf", 0.001, (i - 560) * 3),
+            };
+            let (lon, lat) = (13.0 + 0.01 * (at % 30) as f64, 52.0 + north + 0.01 * (at / 30) as f64);
+            let (id, (a, b)) = (90_000 + i, name(i));
+            let what = r#""osm_key":"tourism","osm_value":"museum","address_type":"other""#;
+            let address = format!(r#""address":{{"city":"{city}"}},"country_code":"de""#);
+            // (hardly known ones, and many better known ones with the same words)
+            let (house, importance) = match i {
+                0..270 | 500..560 => ("Haus", 0.0001),
+                270..300 => ("Kleinstadt", 0.0001),
+                580.. if i.is_multiple_of(2) => ("Kleinstadt", 0.01),
+                _ => ("Haus", 0.01),
+            };
+            let name = format!(r#""importance":{importance},"name":{{"name":"{house} {a}-{b}"}},{address}"#);
+            let place = format!(r#""place_id":{id},"object_type":"N","object_id":{id},{what},{name}"#);
+            format!(r#"{{"type":"Place","content":[{{{place},"centroid":[{lon:.4},{lat:.4}]}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(0..4180).map(place).collect::<String>();
+        let dir = packed_of("town", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        // (nor does the search for typos find them)
+        let few = Limits { together: 0, meant_bytes: 0, meant_areas: 0, typo_areas: 0, ..Limits::default() };
+        let few = Limits { anywhere: 0, typing_areas: 64, named_areas: 64, ..few };
+        let found_with = |limits: Limits, places: std::ops::Range<usize>, q: &dyn Fn(usize) -> String| {
+            let mut host = Host::open(file.clone(), 1 << 24, limits).unwrap();
+            let (mut by_pack, mut by_server) = (0, 0);
+            for i in places.step_by(4) {
+                let q: String = q(i).bytes().map(|b| format!("%{b:02X}")).collect();
+                let q = format!("q={q}&limit=5");
+                let id = 90_000 + i as u64;
+                // (not "Haus Balan-Balan")
+                if found(&server::handle_search(&e, &q).unwrap()).contains(&id) {
+                    let (answers, _) = host.round(&[format!("/api?{q}")]).unwrap();
+                    by_pack += u32::from(found(&answers[0].1).contains(&id));
+                    by_server += 1;
+                }
+            }
+            (by_pack, by_server)
+        };
+        let without = |towns: usize| Limits { towns, ..few };
+        // (the places of the joined word fit into fewer bytes than those of any other, and no town is needed)
+        let apart = |i: usize| format!("Haus {} {}, Riesenstadt", name(i).0, name(i).1);
+        let joined = |i: usize| format!("Haus {}-{}, Riesenstadt", name(i).0, name(i).1);
+        let bytes = Limits { anywhere: 3 << 10, ..without(0) };
+        let (n, all) = found_with(bytes, 0..270, &joined);
+        let (less, _) = found_with(bytes, 0..270, &apart);
+        assert!(n == all && all > 60 && less * 10 < all * 9, "{n} of {all}, {less} without a hyphen");
+        // (the likeliest town is the one with many places in few areas, not the first word)
+        let small = |i: usize| format!("Haus {} {} Kleinstadt", name(i).0, name(i).1);
+        let by_first = [1, 0].map(|towns| found_with(without(towns), 500..560, &small));
+        // (a place in the big town whose name has the small one, which comes first)
+        let second = |i: usize| format!("Kleinstadt {} {}, Riesenstadt", name(i).0, name(i).1);
+        let by_second = [2, 1].map(|towns| found_with(without(towns), 270..300, &second));
+        let is_better = |[(n, all), (less, _)]: [(u32, u32); 2]| n == all && all > 5 && less < all;
+        assert!(is_better(by_first) && is_better(by_second), "{by_first:?} {by_second:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Houses of streets that are only in addresses, with a number in their name.
+    #[test]
+    fn houses_on_numbered_roads_are_found() {
+        let house = |i: usize| {
+            let (road, number, id) = (1400 + i / 2, i % 2 + 1, 90_000 + i);
+            let (lon, lat) = (-6.9 - 0.02 * (i / 2) as f64 - 0.001 * number as f64, 42.8);
+            let what =
+                r#""osm_key":"building","osm_value":"yes","address_type":"house","importance":0.00001"#;
+            let address = format!(r#""address":{{"street":"Carretera Lu-P-{road}","city":"Cervantes"}}"#);
+            let place = format!(r#""place_id":{id},"object_type":"N","object_id":{id},{what}"#);
+            let number = format!(r#""housenumber":"{number}",{address},"country_code":"es""#);
+            format!(r#"{{"type":"Place","content":[{{{place},{number},"centroid":[{lon:.4},{lat:.4}]}}]}}"#)
+                + "\n"
+        };
+        let places = PLACES.to_string() + &(0..200).map(house).collect::<String>();
+        let dir = packed_of("roads", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        let (mut lost, mut by_server) = (Vec::new(), 0);
+        for i in 0..200 {
+            let (road, number) = (1400 + i / 2, i % 2 + 1);
+            for q in [
+                format!("Carretera Lu-P-{road} {number}, Cervantes"),
+                format!("{number} Carretera Lu-P-{road} Cervantes"),
+            ] {
+                let encoded: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
+                let query = format!("q={encoded}&limit=5");
+                if found(&server::handle_search(&e, &query).unwrap()).contains(&(90_000 + i as u64)) {
+                    by_server += 1;
+                    let (answers, _) = host.round(&[format!("/api?{query}")]).unwrap();
+                    if !found(&answers[0].1).contains(&(90_000 + i as u64)) {
+                        lost.push(q);
+                    }
+                }
+            }
+        }
+        assert!(lost.is_empty() && by_server > 200, "{} of {by_server}: {lost:?}", lost.len());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A long street is many ways. It is found at each of them, not only at the first 64.
+    #[test]
+    fn a_long_street_is_found_at_all_its_ways() {
+        let at = |i: u32| (9.8 + 0.004 * i as f64, 51.4 + 0.002 * i as f64);
+        let way = |i: u32| {
+            let ((lon, lat), id) = (at(i), 90_000 + i);
+            let what = r#""osm_key":"highway","osm_value":"primary","address_type":"street""#;
+            let name = r#""name":{"name":"Lange Straße"},"address":{"city":"Köln"},"country_code":"de""#;
+            let name = format!(r#""importance":0.05,{name}"#);
+            let place = format!(r#""place_id":{id},"object_type":"W","object_id":{id},{what},{name}"#);
+            let at = format!(r#""centroid":[{lon:.4},{lat:.4}]"#);
+            format!(r#"{{"type":"Place","content":[{{{place},{at}}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(0..90).map(way).collect::<String>();
+        let dir = packed_of("long", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        for i in 0..90 {
+            let (lon, lat) = at(i);
+            let q = format!("lon={lon:.4}&lat={lat:.4}&radius=0.1");
+            let server = found(&server::handle_reverse(&e, &q).unwrap());
+            let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+            assert_eq!((found(&answers[0].1), server.len()), (server, 1), "way {i}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

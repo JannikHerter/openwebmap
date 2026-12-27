@@ -4,6 +4,7 @@
 //! standard library's stable sort. Both are stable, so the order is the same.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn sort_by<T>(v: &mut [T], cmp: impl FnMut(&T, &T) -> Ordering) {
@@ -28,6 +29,15 @@ pub fn keep_first<T>(v: &mut Vec<T>, n: usize, mut cmp: impl FnMut(&T, &T) -> Or
 
 pub fn sort<T: Ord>(v: &mut [T]) {
     sort_by(v, T::cmp);
+}
+
+/// `collect` for a map, which would sort the list first, with the standard library's sort.
+pub fn map<K: Ord, V>(list: impl Iterator<Item = (K, V)>) -> BTreeMap<K, V> {
+    let mut out = BTreeMap::new();
+    for (k, v) in list {
+        out.insert(k, v);
+    }
+    out
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]

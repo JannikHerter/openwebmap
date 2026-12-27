@@ -10,7 +10,8 @@
 //! Everything from the root on is one read; the manifest says where it starts, a program with
 //! the whole file finds it through the trailer. The root holds the CRC of every directory page
 //! and those hold the CRC of every block: a pack is checked as it is read, and two packs with
-//! the same root are the same.
+//! the same root are the same. (Blocks without a directory hold their own, see below: only
+//! `Built::id` covers them too, so a file must never change under its name.)
 //!
 //! A section's blocks are numbered 0..n (`Kind::Dense`) or have u64 keys in ascending order
 //! (`Kind::Keyed`, map cells for example). A directory is a row of pages of [`PAGE`] entries, the
@@ -24,9 +25,11 @@
 //! ```
 //!
 //! Two kinds have no directory, which saves the round trip that loads its page:
-//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length, CRC)
-//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number. They start with
-//!   the CRC of the rest, exclusive-or their number.
+//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length)
+//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number
+//!
+//! Their blocks start with the CRC of the rest, mixed with their place in the file. It isn't in the
+//! links: a reader loads many of them for each one it follows, and a CRC doesn't get smaller.
 //!
 //! In memory a page is a row of entries of one size, so that a key is found by halving.
 //!
@@ -155,20 +158,6 @@ impl Section {
         }
     }
 
-    /// The keys of an unpacked page and their blocks' stored lengths.
-    pub(crate) fn keys(&self, page: usize, bytes: &[u8]) -> Vec<(u64, usize)> {
-        let entries = bytes.get(8..).unwrap_or_default().chunks_exact(self.kind.entry());
-        let first = (page * PAGE) as u64;
-        entries
-            .zip(first..)
-            .map(|(e, place)| {
-                let (key, rest) = e.split_at(e.len() - 7);
-                let key = key.try_into().map_or(place, u64::from_le_bytes);
-                (key, u32::from_le_bytes([rest[0], rest[1], rest[2], 0]) as usize)
-            })
-            .collect()
-    }
-
     /// A block's place in the file and CRC, from its unpacked directory page.
     pub(crate) fn find(&self, page: &[u8], key: u64) -> Option<Entry> {
         let size = self.kind.entry();
@@ -210,8 +199,8 @@ impl Section {
 pub struct Link {
     /// from the section's first block
     pub at: u64,
+    /// stored bytes, with the CRC they start with
     pub len: u32,
-    pub crc: u32,
 }
 
 /// Ascending keys, without the first: u8 number of zero bits all steps end with, then per key the

@@ -3,8 +3,12 @@
 use std::borrow::Cow;
 use std::io::{self, Write};
 
+use miniz_oxide::deflate::core::{CompressorOxide, create_comp_flags_from_zip_params};
+use miniz_oxide::deflate::stream::deflate;
+use miniz_oxide::{MZFlush, MZStatus};
+
 use crate::bytes::put_varint;
-use crate::crc::crc32;
+use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
 
 /// Directories up to this size are read together with the root.
@@ -49,12 +53,45 @@ impl Open {
     }
 }
 
+/// Four bytes for the CRC, then the block.
+fn with_room(packed: &[u8]) -> Vec<u8> {
+    [&[0; 4], packed].concat()
+}
+
+/// Deflate with new tables of codes at each border: letters and numbers need different ones. What was
+/// before a border can still be repeated after it.
+fn deflate_columns(data: &[u8], borders: &[usize], level: u8) -> Vec<u8> {
+    let mut packer = CompressorOxide::new(create_comp_flags_from_zip_params(level.into(), 0, 0));
+    // (what can't be packed grows by 5 bytes in 32 kB, a border takes up to 10)
+    let mut out = vec![0; data.len() + data.len() / 1000 + 10 * borders.len() + 100];
+    let (mut from, mut len) = (0, 0);
+    for to in borders.iter().copied().chain([data.len()]) {
+        let end = to == data.len();
+        if to == from && !end {
+            continue;
+        }
+        let flush = if end { MZFlush::Finish } else { MZFlush::Sync };
+        let part = deflate(&mut packer, &data[from..to], &mut out[len..], flush);
+        let done = if end { MZStatus::StreamEnd } else { MZStatus::Ok };
+        assert_eq!((part.status, part.bytes_consumed), (Ok(done), to - from), "a column");
+        len += part.bytes_written;
+        if end {
+            break;
+        }
+        from = to;
+    }
+    out.truncate(len);
+    out
+}
+
 /// Writes a pack front to back.
 pub struct PackWriter<W> {
     out: W,
     at: u64,
     sections: Vec<Open>,
     level: u8,
+    /// hash of the CRCs that only stand in the blocks themselves
+    own: u128,
 }
 
 /// What a manifest says about a pack.
@@ -63,13 +100,13 @@ pub struct Built {
     pub len: u64,
     /// where the root starts: a reader's first request is `root..len`
     pub root: u64,
-    /// hash of the root, and through its CRCs of everything in the pack
+    /// hash of everything in the pack, through its CRCs
     pub id: u128,
 }
 
 impl<W: Write> PackWriter<W> {
     pub fn new(out: W) -> Self {
-        PackWriter { out, at: 0, sections: Vec::new(), level: 9 }
+        PackWriter { out, at: 0, sections: Vec::new(), level: 9, own: FNV }
     }
 
     /// Starts the next section; the blocks that follow belong to it.
@@ -110,16 +147,32 @@ impl<W: Write> PackWriter<W> {
         self.stored(key, &packed)
     }
 
-    /// A block as the current section stores it.
+    /// A block as the current section stores it. (A linked one with room for its CRC, which also needs
+    /// its place.)
     pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
         let s = self.sections.last().expect("a section");
         if data.len() > s.kind.most() {
             return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
         }
-        Ok(match s.codec {
+        let packed: Cow<[u8]> = match s.codec {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
-        })
+        };
+        Ok(if s.kind == Kind::Linked { with_room(&packed).into() } else { packed })
+    }
+
+    /// The same, smaller for a block of several columns: `borders` are where they begin, ascending.
+    pub fn packed_columns<'a>(&self, data: &'a [u8], borders: &[usize]) -> io::Result<Cow<'a, [u8]>> {
+        let whole = self.packed(data)?;
+        let s = self.sections.last().expect("a section");
+        if s.codec == Codec::Raw {
+            return Ok(whole);
+        }
+        let mut columns = deflate_columns(data, borders, self.level);
+        if s.kind == Kind::Linked {
+            columns = with_room(&columns);
+        }
+        Ok(if columns.len() < whole.len() { columns.into() } else { whole })
     }
 
     /// Adds a block to a `Kind::Linked` section; the link is all there is to find it again.
@@ -135,10 +188,9 @@ impl<W: Write> PackWriter<W> {
         if bytes.len() > MAX_STORED {
             return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
         }
-        let len = bytes.len() as u32;
-        let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
-        self.out.write_all(bytes)?;
-        self.at += bytes.len() as u64;
+        let link = Link { at: self.at - s.start, len: bytes.len() as u32 };
+        let rest = bytes.get(4..).ok_or_else(|| io::Error::other("a block without room for its CRC"))?;
+        self.with_crc(rest)?;
         Ok(link)
     }
 
@@ -160,10 +212,17 @@ impl<W: Write> PackWriter<W> {
         assert_eq!(s.kind, Kind::Sheets);
         let number = u32::try_from(s.count).map_err(io::Error::other)?;
         s.count += 1;
-        self.out.write_all(&(crc32(&rest) ^ number).to_le_bytes())?;
-        self.out.write_all(&rest)?;
-        self.at += SHEET as u64;
+        self.with_crc(&rest)?;
         Ok(Some(number))
+    }
+
+    fn with_crc(&mut self, rest: &[u8]) -> io::Result<()> {
+        let crc = own_crc(rest, self.at);
+        self.own = fnv128(self.own, &crc.to_le_bytes());
+        self.out.write_all(&crc.to_le_bytes())?;
+        self.out.write_all(rest)?;
+        self.at += 4 + rest.len() as u64;
+        Ok(())
     }
 
     /// Says that a key has no block (any more): hides the one of the packs below.
@@ -241,7 +300,7 @@ impl<W: Write> PackWriter<W> {
                 put_keys(table, &s.first_keys);
             }
         }
-        let id = fnv128(&root_bytes[table_at..]);
+        let id = fnv128(self.own, &root_bytes[table_at..]);
         Trailer::append(&mut root_bytes, self.at, self.at + table_at as u64);
         self.out.write_all(&root_bytes)?;
         self.out.flush()?;
@@ -249,8 +308,9 @@ impl<W: Write> PackWriter<W> {
     }
 }
 
-fn fnv128(data: &[u8]) -> u128 {
-    data.iter().fold(0x6c62272e07bb014262b821756295c58d, |h, b| {
-        (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B)
-    })
+const FNV: u128 = 0x6c62272e07bb014262b821756295c58d;
+
+/// Goes on with a hash that began as [`FNV`].
+fn fnv128(hash: u128, data: &[u8]) -> u128 {
+    data.iter().fold(hash, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B))
 }

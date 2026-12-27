@@ -54,6 +54,7 @@ fn limits(args: &[String]) -> Limits {
         parts: number(args, "--parts", d.parts),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
+        towns: number(args, "--towns", d.towns),
         small_town: number(args, "--small-town", d.small_town),
         streets: number(args, "--streets", d.streets),
         near_sheets: number(args, "--near-sheets", d.near_sheets),
@@ -94,6 +95,7 @@ fn main() -> std::io::Result<()> {
             let index = PathBuf::from(arg(&args, "--index").expect("--index DIR"));
             let out = PathBuf::from(arg(&args, "--out").expect("--out FILE"));
             let report = build::build(&index, &out, &o)?;
+            println!("id {:032x}", report.id);
             println!("{:<24} {:>12} {:>12}", "section", "unpacked", "stored");
             for (name, raw, stored) in report.sections {
                 println!("{name:<24} {raw:>12} {stored:>12}");

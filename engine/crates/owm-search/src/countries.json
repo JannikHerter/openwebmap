@@ -364,7 +364,15 @@
   },
   "tr": {
     "postcodes": ["99999"],
-    "same": ["sokak sk sok sokagi", "caddesi cd cad", "bulvari blv", "mahallesi mah mh"]
+    "omit": ["mahallesi", "nolu"],
+    "same": [
+      "sokak sk sok sokagi",
+      "caddesi cd cad cadde",
+      "bulvari blv bulv",
+      "mahallesi mah mh mahalle"
+    ],
+    "numbered": ["sokak", "sk", "sok", "sokagi", "cadde", "cd", "cad", "caddesi", "nolu"],
+    "quarters": ["mahallesi", "mah", "mh", "mahalle"]
   },
   "ua": {
     "postcodes": ["99999"],
