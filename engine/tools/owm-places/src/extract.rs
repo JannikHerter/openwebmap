@@ -168,24 +168,51 @@ pub fn rings(lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
     (!out.is_empty()).then_some(out)
 }
 
-/// Without the lines that lead nowhere, because the next one isn't there.
-pub fn without_loose_ends(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
-    let mut meet: HashMap<Pos, usize> = HashMap::new();
-    lines.iter().flat_map(|l| [l[0], l[l.len() - 1]]).for_each(|end| *meet.entry(end).or_default() += 1);
-    loop {
-        let before = lines.len();
-        lines.retain(|l| {
-            let ends = [l[0], l[l.len() - 1]];
-            let leads_on = ends.iter().all(|e| meet[e] > 1);
-            if !leads_on {
-                ends.iter().for_each(|e| *meet.get_mut(e).expect("counted above") -= 1);
+/// The rings among lines of which some aren't there, and the lines that are in none. What hangs together is looked at
+/// for itself: an open island says nothing about the mainland.
+pub fn whole_rings(lines: Vec<Vec<Pos>>) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
+    let ends = |l: &[Pos]| [l[0], l[l.len() - 1]];
+    let (mut whole, lines): (Vec<_>, Vec<_>) = lines.into_iter().partition(|l| l[0] == l[l.len() - 1]);
+    whole.retain(|l| l.len() > 3);
+    let mut at: HashMap<Pos, Vec<usize>> = HashMap::new();
+    for (n, l) in lines.iter().enumerate() {
+        ends(l).iter().for_each(|end| at.entry(*end).or_default().push(n));
+    }
+    // without the lines that lead nowhere, each from its free end on
+    let mut meet: HashMap<Pos, usize> = at.iter().map(|(end, all)| (*end, all.len())).collect();
+    let mut left = vec![true; lines.len()];
+    for start in 0..lines.len() {
+        let mut next = Some(start).filter(|&n| left[n]);
+        while let Some(n) = next.take() {
+            let [a, b] = ends(&lines[n]);
+            if meet[&a] > 1 && meet[&b] > 1 {
+                break;
             }
-            leads_on
-        });
-        if lines.len() == before {
-            return lines;
+            left[n] = false;
+            for end in [a, b] {
+                *meet.get_mut(&end).expect("counted above") -= 1;
+                if meet[&end] == 1 {
+                    next = at[&end].iter().copied().find(|&n| left[n]);
+                }
+            }
         }
     }
+    let mut loose: Vec<Vec<Pos>> =
+        lines.iter().zip(&left).filter(|(_, left)| !**left).map(|(l, _)| l.clone()).collect();
+    for start in 0..lines.len() {
+        let (mut piece, mut next) = (vec![], vec![start]);
+        while let Some(n) = next.pop() {
+            if std::mem::take(&mut left[n]) {
+                next.extend(ends(&lines[n]).iter().flat_map(|end| &at[end]));
+                piece.push(lines[n].clone());
+            }
+        }
+        match rings(piece.clone()) {
+            Some(all) => whole.extend(all),
+            None => loose.extend(piece),
+        }
+    }
+    (whole, loose)
 }
 
 /// Joins lines where exactly two of them meet.
