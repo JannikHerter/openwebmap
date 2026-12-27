@@ -168,6 +168,26 @@ pub fn rings(lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
     (!out.is_empty()).then_some(out)
 }
 
+/// Without the lines that lead nowhere, because the next one isn't there.
+pub fn without_loose_ends(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
+    let mut meet: HashMap<Pos, usize> = HashMap::new();
+    lines.iter().flat_map(|l| [l[0], l[l.len() - 1]]).for_each(|end| *meet.entry(end).or_default() += 1);
+    loop {
+        let before = lines.len();
+        lines.retain(|l| {
+            let ends = [l[0], l[l.len() - 1]];
+            let leads_on = ends.iter().all(|e| meet[e] > 1);
+            if !leads_on {
+                ends.iter().for_each(|e| *meet.get_mut(e).expect("counted above") -= 1);
+            }
+            leads_on
+        });
+        if lines.len() == before {
+            return lines;
+        }
+    }
+}
+
 /// Joins lines where exactly two of them meet.
 pub fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
     let mut meet: HashMap<Pos, usize> = HashMap::new();
