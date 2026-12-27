@@ -155,7 +155,9 @@ under the list names the publishers of the prices it shows (MTS-K, Statbel, STAT
   publishes each change in LUSTAT under CC0: `?lastNObservations=2` per table, SDMX-CSV
   (`Accept: application/vnd.sdmx.data+csv;version=2.0.0`), `MOTOR_ENERGY` SP95 (E10 since
   2023: MECO's own dataset calls it `Essence_E10`), SP98, DIE, LPG, `TIME_PERIOD` = the day
-  the price applies from. Checked 2026-12-06: identical to Guichet.lu. LUSTAT answers HTTP
+  the price applies from. Checked 2026-12-06: identical to Guichet.lu. Since 26 December
+  2026 at the latest LUSTAT answers `Accept-Language: *`, which Node sends by default, with HTTP 500
+  ("languageTag1"), so the service asks for `en`. It also answers HTTP
   500 now and then: each table keeps its last answer, a failed refresh is retried after 10
   minutes.
 
