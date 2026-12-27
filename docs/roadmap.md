@@ -130,4 +130,4 @@ Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026
 - iOS app with CarPlay
 - More regions and distribution of live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
-- Dutch air quality (Luchtmeetnet) once its publishers state a licence
+- Compare Luchtmeetnet with the Dutch stations already supplied by the EEA once its publishers state a licence
