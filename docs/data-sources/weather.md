@@ -582,8 +582,9 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
   requests an hour). Licence CC BY 4.0 ("All data on this website is published via open
   data endpoints under the Creative Commons Attribution 4.0 license",
   irceline.be/en/documentation/open-data). IRCEL's own index (BelAQI) has ten levels;
-  we compute UBA's five levels from the same thresholds so the card reads the same on both
-  sides of the border (UBA applies the PM limits to 24 h means, we to the hourly value).
+  for Belgium and EEA stations we apply [UBA's hourly thresholds](https://luftdaten.umweltbundesamt.de/api/air-data/v4/thresholds/json?use=airquality)
+  to concentrations rounded to whole µg/m³. The highest component level sets the colour.
+  This matched all 5,335 published component levels for the four pollutants in the German trial.
 - The nearest station across all three feeds within 15 km wins. On both the place card
   (`/api/places/v1/air`) and the map, the apps send `eea=1`. Without it the service only
   returns UBA and IRCEL. Older clients would credit other measurements to UBA.
@@ -618,10 +619,11 @@ uses fixed UTC+1 for hourly start and end, including summer. Its filters use the
 clock with a literal Z. Subtract one hour from the decoded end to get UTC. Reject future
 ends, incomplete hours and readings older than four hours, including at serving time.
 Use NO₂ (8), O₃ (7), PM10 (5) and PM2.5 (6001) in `ug.m-3` (µg/m³) only.
-Require [Validity](https://dd.eionet.europa.eu/vocabulary/aq/observationvalidity) 1
-and a finite nonnegative concentration. Even valid rows contained negative sentinels.
-[Verification](https://dd.eionet.europa.eu/vocabulary/aq/observationverification) is separate
-(1 verified, 2 preliminary, 3 unverified, [flag definitions](https://pmc.ncbi.nlm.nih.gov/articles/PMC13720197/)).
+Use [EEA validity code 1 or, for ozone only, 4](https://eeadata.github.io/AQ.Documentation.AggregationGuide/chapters/02_raw_data.html)
+(CCQM.O3.2019). Codes 2 and 3 indicate values below detection, which we omit because
+the apps display numeric concentrations. Require a finite nonnegative concentration
+even for valid rows, which can contain negative sentinels. [Verification](https://eeadata.github.io/AQ.Documentation.AggregationGuide/chapters/03_preprocessing.html#application-of-validity-and-verification-flags)
+is separate (1 verified, 2 preliminarily verified, 3 unverified).
 E2a can carry all three. Use one value per pollutant at the newest usable hour of each station.
 
 **Locations.** The [official register](https://discomap.eea.europa.eu/App/AQViewer/download?fqn=Airquality_Dissem.b2g.measurements&f=csv)
@@ -651,39 +653,39 @@ node scripts/data/eea-stations.ts data/eea/stations.csv > apps/places/src/air/ee
 
 **Live check, 2026-12-27 07:54 UTC.** For the 49 countries served at the time, 03:00–09:00 on the
 download clock gave 603,351 bytes, 20,816 rows and 5,060 sampling points across 25
-countries. After the join and filters, excluding DE and BE, **1,216 additional stations**
-(2,406 measurements) were current. Of these, 453 ended at 06:00 UTC, 451 at 05:00 and
-312 at 04:00. Without new data the last group expired just after 08:00, including all
-eight in Croatia. Coverage is partial and varies by hour. The other 24 countries and the two
+countries. After the join and filters, excluding DE and BE, **1,308 additional stations**
+(2,808 measurements) were current. Of these, 10 ended at 07:00 UTC, 454 at 06:00, 500 at 05:00
+and 344 at 04:00. Without new data the last group expired just after 08:00, including all
+twelve in Croatia. Coverage is partial and varies by hour. The other 24 countries and the two
 added since the trial (Armenia and Georgia) stay disabled until we verify usable observations.
 
 | Additional stations by country | Count |
 |---|---:|
-| FR | 327 |
-| IT | 247 |
+| FR | 373 |
+| IT | 275 |
 | PL | 106 |
 | AT | 83 |
 | NL | 77 |
 | IE | 67 |
-| SK | 50 |
-| FI | 37 |
+| SK | 52 |
+| FI | 39 |
+| SE | 35 |
 | BG | 31 |
-| PT, SE | 27 each |
+| PT | 27 |
 | HU | 26 |
 | NO | 19 |
 | MK | 17 |
-| CH | 16 |
-| SI | 14 |
+| CH, SI | 16 each |
+| HR | 12 |
 | IS | 11 |
 | LU | 9 |
-| HR | 8 |
 | LV | 7 |
 | MT | 5 |
 | CY | 3 |
 | AD | 2 |
 
-For comparison, running the same join for DE and BE gave 324 and 77 stations. Within
-100 m of a current national station were 323 and 72 respectively. All 305 comparable
+For comparison, running the same join for DE and BE gave 330 and 77 stations. Within
+100 m of a current national station were 329 and 72 respectively. All 514 comparable
 German NO₂ and O₃ values matched UBA within 1 µg/m³ at the same UTC end. IRCEL was an
 hour ahead at 70 of the 72 sites and two hours ahead at one. UBA and IRCEL supplied
 415 and 91 stations respectively. Keep those feeds exclusively in DE and BE to avoid
@@ -705,7 +707,7 @@ A dot per measuring station in the index colour, the five levels as a legend
 ([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
 /api/places/v1/air/stations?eea=1` lists every station with a reading of at most 4 h
-(1,722 stations and 61 kB gzipped in the trial, `max-age=600`). It comes from the hourly polls above, so
+(1,814 stations and 66 kB gzipped in the trial, `max-age=600`). It comes from the hourly polls above, so
 the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
 while the layer is on and the tab is visible (the Android app: every 15 minutes while it is
 on, not offline). A reading older than 2 hours is drawn faded, and the legend then says

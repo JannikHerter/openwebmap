@@ -10,8 +10,7 @@ import { levelOf, MAX_AGE_MS, MAX_STATION_DISTANCE_M, PHENOMENA, POLL_MS } from 
  * value per station for NO2, O3, PM10 and PM2.5, polled hourly (four requests).
  *
  * The index uses the same five levels as Germany's (Umweltbundesamt), from the same
- * thresholds, so a place card reads the same on both sides of the border. UBA applies its PM
- * thresholds to 24-hour means; this uses the hourly value, which is a little stricter.
+ * hourly thresholds, so a place card reads the same on both sides of the border.
  */
 export const IRCEL_API = "https://geo.irceline.be/sos/api/v1";
 export interface IrcelStation {

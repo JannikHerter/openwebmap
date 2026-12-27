@@ -142,9 +142,11 @@ describe("IRCEL-CELINE (Belgium)", () => {
 
   it("maps values to the five UBA levels", async () => {
     const { levelOf } = await import("../src/air/hourly.ts");
-    expect(levelOf("NO2", 15)).toBe(0);
-    expect(levelOf("NO2", 40)).toBe(1);
-    expect(levelOf("NO2", 41)).toBe(2);
+    expect(levelOf("NO2", 10.4)).toBe(0);
+    expect(levelOf("NO2", 10.5)).toBe(1);
+    expect(levelOf("NO2", 31)).toBe(2);
+    expect(levelOf("PM10", 55)).toBe(3);
+    expect(levelOf("O3", 73)).toBe(2);
     expect(levelOf("O3", 250)).toBe(4);
     expect(levelOf("PM2.5", 22)).toBe(2);
     expect(levelOf("XX", 1)).toBeUndefined();

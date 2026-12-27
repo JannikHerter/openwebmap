@@ -48,7 +48,7 @@ describe("EEA observations", () => {
       ...reading,
       Samplingpoint: "LU/second",
       Pollutant: 8,
-      Value: 102,
+      Value: 98,
       Verification: 2,
     };
     const older = { ...other, Start: new Date(+reading.Start - hour), End: reading.Start };
@@ -60,12 +60,19 @@ describe("EEA observations", () => {
         index: 3,
         components: [
           { code: "O3", value: 61.2, unit: "µg/m³" },
-          { code: "NO2", value: 102 },
+          { code: "NO2", value: 98 },
         ],
       },
     ]);
     expect(eeaReadings([site], [older, reading], now)[0]?.components).toHaveLength(1);
     expect(eeaReadings([site], [reading], Date.parse("2026-07-01T14:00:00Z"))).toHaveLength(1);
+  });
+
+  it("counts ozone measured with the new cross-section (validity 4) in the index", () => {
+    const ozone = { ...reading, Validity: 4 };
+    expect(eeaReadings([site], [ozone], now)).toMatchObject([
+      { index: 1, components: [{ code: "O3", value: 61.2 }] },
+    ]);
   });
 
   it("rejects unknown, mismatched, invalid, stale, future and partial measurements", () => {
@@ -74,7 +81,8 @@ describe("EEA observations", () => {
       { Pollutant: 8 },
       { Validity: -1 },
       { Validity: 2 },
-      { Validity: 4 },
+      { Validity: 3 },
+      { Validity: 4, Samplingpoint: "LU/second", Pollutant: 8 },
       { Verification: 0 },
       { Value: -9999 },
       { Value: null },

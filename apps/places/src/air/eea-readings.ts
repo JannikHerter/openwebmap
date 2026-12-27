@@ -54,7 +54,8 @@ export function eeaReadings(
       typeof Pollutant !== "number" ||
       Unit !== "ug.m-3" ||
       AggType !== "hour" ||
-      Validity !== 1 ||
+      // Flag 4 is valid ozone under CCQM.O3.2019. Flags 2 and 3 are below detection.
+      (Validity !== 1 && !(Validity === 4 && Pollutant === 7)) ||
       (Verification !== 1 && Verification !== 2 && Verification !== 3) ||
       typeof Value !== "number" ||
       !Number.isFinite(Value) ||
