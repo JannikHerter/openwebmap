@@ -240,7 +240,7 @@ class PlacesApiTest {
         val measured = RadarFrame("202612111500")
         val radar = "https://example.org/api/places/v1/radar"
         assertEquals("$radar/202612111500/image?sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", measured))
-        assertEquals("$radar/202612111500/around?sources=opera", radarAroundUrl("https://example.org", measured))
+        assertEquals("$radar/202612111500/around?sources=opera,dpc", radarAroundUrl("https://example.org", measured))
         // a forecast has another address than the measurement of the same time later
         val forecast = measured.copy(forecast = true)
         assertEquals("$radar/202612111500/image?forecast=1&sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", forecast))

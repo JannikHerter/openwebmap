@@ -68,6 +68,7 @@
   "attrImagery": "Luchtfoto's: nationale en regionale karteringsdiensten; satellietbeelden: Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens",
   "attrSources": "bronnen",
   "attrRadar": "Radar:",
+  "attrRadarAdapted": "opnieuw geprojecteerd en ingekleurd",
   "noLocalVoice": "Geen offline stem voor gesproken aanwijzingen.",
   "guidanceVoice": "Navigatiestem",
   "voiceAutomatic": "Automatisch · {name}",

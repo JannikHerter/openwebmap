@@ -33,6 +33,7 @@ import { ParkingStore } from "./parking.ts";
 import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
 import { aroundArea } from "./radar/area.ts";
+import { DpcRadar } from "./radar/dpc.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { OperaRadar } from "./radar/opera.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
@@ -190,7 +191,11 @@ const radar = new RadarService(
     : undefined,
   // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
   process.env.PLACES_RADAR_OPERA !== "0"
-    ? { radar: new OperaRadar(config.userAgent), around: () => aroundArea(region()) }
+    ? {
+        radar: new OperaRadar(config.userAgent),
+        around: () => aroundArea(region()),
+        dpc: new DpcRadar(config.userAgent),
+      }
     : undefined,
 );
 const forecast = new ForecastService(

@@ -139,9 +139,9 @@ const RADAR_GAPS: Record<string, Cell> = {
   fo: undefined,
   ge: undefined,
   gr: undefined,
-  it: "part",
+  it: "part", // Radar-DPC adds wet cells only in OPERA gaps, including Vatican City
   mk: undefined,
-  va: undefined,
+  va: "part",
   xk: "part",
 };
 

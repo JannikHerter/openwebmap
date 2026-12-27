@@ -68,6 +68,7 @@
   "attrImagery": "Hava fotoğrafları: ulusal ve eyalet harita kurumları; uydu görüntüleri: Avrupa Birliği, değiştirilmiş Copernicus Sentinel verileri içerir",
   "attrSources": "kaynaklar",
   "attrRadar": "Radar:",
+  "attrRadarAdapted": "yeniden projelendirildi ve renklendirildi",
   "noLocalVoice": "Sesli yol tarifi için çevrim dışı ses yok.",
   "guidanceVoice": "Yol tarifi sesi",
   "voiceAutomatic": "Otomatik · {name}",

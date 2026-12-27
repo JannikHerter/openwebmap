@@ -794,6 +794,7 @@
     <string name="radarHeavy">stark</string>
     <string name="radarLegend">Regen von leicht bis stark</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">umprojiziert und neu eingefärbt</string>
     <string name="chargingLive">Ladepunkte</string>
     <string name="chargingPoints">Ladepunkte</string>
     <string name="plugType2">Typ 2</string>

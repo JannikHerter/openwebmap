@@ -167,7 +167,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>United Kingdom</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Vatican City</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+<td>Vatican City</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
 </tr>
 </table>
 
@@ -198,7 +198,8 @@ What the columns mean, and what ◐ stands for:
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
 - **Air** means measuring stations. ◐ marks [provisional EEA measurements](weather.md#european-environment-agency-eea) where only some stations report within four hours.
 - **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
-  the country, less than a tenth missing doesn't count ([weather.md](weather.md)). For warnings, ◐ only some of them
+  the country, less than a tenth missing doesn't count. In Italy and Vatican City, Radar-DPC adds
+  rain in gaps but cannot confirm dry weather ([weather.md](weather.md)). For warnings, ◐ only some of them
   can be placed on the map (not those for the sea, say), or no real one was seen yet.
 
 Low-emission zones come from OpenStreetMap everywhere ([lez.md](lez.md)). Street photos, place

@@ -68,6 +68,7 @@
   "attrImagery": "Aerial imagery: national and state mapping agencies; satellite images: European Union, contains modified Copernicus Sentinel data",
   "attrSources": "sources",
   "attrRadar": "Radar:",
+  "attrRadarAdapted": "reprojected and recoloured",
   "noLocalVoice": "No offline voice for spoken directions.",
   "guidanceVoice": "Guidance voice",
   "voiceAutomatic": "Automatic · {name}",
