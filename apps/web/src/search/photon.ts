@@ -5,6 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
+import { isKindWord } from "./placeKinds.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -541,9 +542,17 @@ export function mergeResults(
    * means the IKEA stores near the map, not the tower or bus stop called "IKEA".
    */
   brand: Place[] = [],
+  /**
+   * The query is the word for a kind of place ("museum", "airport"): the ones around are meant,
+   * in the geocoder's order, not the best known one anywhere (the Louvre, Heathrow). Only a town
+   * of exactly that name still leads.
+   */
+  kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
+  const lead = global
+    .slice(0, 1)
+    .filter((p) => MAJOR_KINDS.has(p.kind ?? "") && (!kind || normalize(p.name) === q));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
@@ -630,9 +639,9 @@ export function mergeResults(
   const strong = nativeLandmark ?? top;
   const landmark =
     // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || !localWord(strong))
+    strong && ((!!view && near(strong)) || !(kind || localWord(strong)))
       ? strong
-      : exactFar && !nearWord
+      : exactFar && !nearWord && !kind
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
@@ -681,7 +690,9 @@ export function mergeResults(
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
   // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
   const airport = airports
-    .filter((p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0)))
+    .filter(
+      (p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || near(p))),
+    )
     .slice(0, 1);
   const codeFirst = airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
@@ -979,12 +990,13 @@ async function onlineSearch(query: string, opts: SearchOptions) {
       return [];
     }
   };
-  const [local, global, native, airports, found] = await Promise.all([
+  const [local, global, native, airports, found, kind] = await Promise.all([
     nearby,
     optional(urls.global),
     optional(urls.native),
     optional(urls.airports),
     optional(urls.brand),
+    Promise.race([isKindWord(q), deadline.then(() => false)]),
   ]).finally(() => clearTimeout(timer));
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
@@ -995,7 +1007,8 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
-  const places = mergeResults(local, global, q, opts.limit ?? 8, view, native, airports, stores);
+  const limit = opts.limit ?? 8;
+  const places = mergeResults(local, global, q, limit, view, native, airports, stores, kind);
   const brand = brandMatch(q, stores);
   const shown = new Set(stores.map((p) => p.id));
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };

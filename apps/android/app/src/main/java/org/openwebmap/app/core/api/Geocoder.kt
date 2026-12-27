@@ -16,6 +16,8 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceAddr
 import org.openwebmap.app.core.model.isCarCharger
+import org.openwebmap.app.core.offline.search.isKind
+import org.openwebmap.app.core.offline.search.normPhrase
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.streetLine
 import org.openwebmap.app.core.text.townLine
@@ -392,12 +394,18 @@ fun mergeResults(
     airports: List<Place> = emptyList(),
     /** The nearest stores of the chain the query names (the geocoder's `/brand`, nearest first). */
     brand: List<Place> = emptyList(),
+    /**
+     * The query is the word for a kind of place ("museum", "airport"): the ones around are meant,
+     * in the geocoder's order, not the best known one anywhere (the Louvre, Heathrow). Only a town
+     * of exactly that name still leads.
+     */
+    kind: Boolean = false,
 ): List<Place> {
     val q = normalize(query.trim())
     // The local, global and native answers overlap. A translated name can differ even for the same id.
     val names = HashMap<String, String>()
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
-    val lead = listOfNotNull(global.firstOrNull()?.takeIf { it.kind in MAJOR_KINDS })
+    val lead = global.take(1).filter { it.kind in MAJOR_KINDS && (!kind || name(it) == q) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
     val exact = global
@@ -470,8 +478,8 @@ fun mergeResults(
     val strong = nativeLandmark ?: top
     val landmark = when {
         // in the view anyway, or nothing near the view has that word: what the user means
-        strong != null && ((view != null && near(strong)) || !localWord(strong)) -> strong
-        exactFar != null && !nearWord -> exactFar
+        strong != null && ((view != null && near(strong)) || !(kind || localWord(strong))) -> strong
+        exactFar != null && !nearWord && !kind -> exactFar
         else -> null
     }
     val fallback = if (landmark != null) null else nativeLandmark ?: exactFar
@@ -510,7 +518,9 @@ fun mergeResults(
         code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
     // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
-    val airport = airports.filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty())) }.take(1)
+    val airport = airports
+        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it))) }
+        .take(1)
     val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
@@ -757,7 +767,7 @@ class Geocoder(
             val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
                 mine.places, all, q, limit, view,
-                native.await().matches(), airports.await().matches(), chain,
+                native.await().matches(), airports.await().matches(), chain, isKind(normPhrase(q)),
             )
             Found(places, brand = brandMatch(q, chain), complete = complete)
         }

@@ -3,7 +3,7 @@ import { REQUEST_TIMEOUT_MS } from "../lib/http.ts";
 import { language } from "../lib/i18n.ts";
 import type { KindId, ListedId } from "../state.tsx";
 import { isKind } from "../ui/categories.ts";
-import type { KindWords } from "./intent.ts";
+import { type KindWords, normalize } from "./intent.ts";
 
 /**
  * The kinds of place only the search knows ("Spielplatz", "apteka", "dentist"): the shared table
@@ -30,11 +30,15 @@ let loading: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
 export function loadPlaceKinds(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   loading ??= Promise.race([
     import("./kindTable.ts"),
     // the results wait for it: no longer than for a request
-    new Promise<never>((_, reject) => setTimeout(reject, REQUEST_TIMEOUT_MS)),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(reject, REQUEST_TIMEOUT_MS);
+    }),
   ])
+    .finally(() => clearTimeout(timer))
     .then(({ PLACE_KINDS, placeKinds }) => {
       loaded = placeKinds(PLACE_KINDS, language);
     })
@@ -53,6 +57,19 @@ export function loadPlaceKinds(): Promise<void> {
 export async function awaitPlaceKinds(): Promise<boolean> {
   if (loaded === undefined) await loadPlaceKinds();
   return !!loaded;
+}
+
+/** Shorter words are as likely the start of a name (the geocoder's list leaves them out too). */
+const MIN_LETTERS = 4;
+
+/**
+ * Whether the whole search is the word for a kind of place ("museum", "hastane") and no town's
+ * name: the words the geocoder ranks the nearest first for (engine's kinds.txt). Loads the table.
+ */
+export async function isKindWord(query: string): Promise<boolean> {
+  const word = normalize(query);
+  if ([...word].length < MIN_LETTERS || !(await awaitPlaceKinds())) return false;
+  return !!loaded?.words.phrases.has(word) && !loaded.words.alsoNames.has(word);
 }
 
 const subscribe = (changed: () => void) => {

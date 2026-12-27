@@ -386,6 +386,71 @@ describe("mergeResults (search bias)", () => {
     expect(first("eiffel", [optician], [tower])).toBe("tower");
   });
 
+  // real answers (trimmed) of the geocoder, which puts the ones around first for these words
+  it("a kind of place is the ones around, not the best known one anywhere", () => {
+    const view = { center: [9.47, 48.15] as LngLat, radiusKm: 10 };
+    const ids = (
+      q: string,
+      biased: Place[],
+      global: Place[],
+      {
+        native = [],
+        airports = [],
+        kind = true,
+      }: Partial<Record<"native" | "airports", Place[]>> & {
+        kind?: boolean;
+      } = {},
+    ) => mergeResults(biased, global, q, 8, view, native, airports, [], kind).map((p) => p.id);
+    const known = (category: string) => ({ category, tags: { wikidata: "Q1" } });
+
+    // called "Krankenhaus Moabit" once
+    const moabit = at("moabit", "Gesundheits- und Sozialzentrum Moabit", [13.35, 52.53], {
+      ...known("landuse=commercial"),
+    });
+    const hospital = at("hospital", "SRH Krankenhaus Sigmaringen", [9.22, 48.09]);
+    expect(ids("krankenhaus", [hospital], [moabit])).toEqual(["hospital"]);
+    expect(ids("krankenhaus", [hospital], [moabit], { kind: false })[0]).toBe("moabit");
+
+    // a suburb called just so, while only streets around are
+    const street = at("street", "Hastane Caddesi", [9.9, 48.3], { category: "highway=secondary" });
+    const suburb = at("suburb", "Hastane", [36.32, 41.29], {
+      ...known("place=suburb"),
+      kind: "district",
+    });
+    expect(ids("hastane", [street], [suburb], { native: [suburb] })).toEqual(["street", "suburb"]);
+
+    // an airport is one of them as well: the search for airports knows no position
+    const heathrow = at(
+      "heathrow",
+      "Flughafen Heathrow",
+      [-0.45, 51.47],
+      known("aeroway=aerodrome"),
+    );
+    const field = at("field", "Flugplatz Mengen", [9.37, 48.05], known("aeroway=aerodrome"));
+    const airports = [heathrow];
+    expect(ids("flughafen", [field], [heathrow], { airports })).toEqual(["field"]);
+    expect(ids("flughafen", [field], [heathrow], { airports, kind: false })[0]).toBe("heathrow");
+    const here = at("here", "Flughafen Riedlingen", [9.48, 48.15], known("aeroway=aerodrome"));
+    expect(ids("flughafen", [field], [here], { airports: [here] })[0]).toBe("here");
+
+    // a well-known one in the view leads as before
+    const louvre = at("louvre", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
+    const inView = at("inView", "Museum Schöne Stiege", [9.47, 48.156], known("tourism=museum"));
+    const other = at("other", "Museum Biberach", [9.79, 48.1], { category: "tourism=museum" });
+    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["inView", "other"]);
+
+    // a town of just that name leads, one that only begins so doesn't
+    const town = (id: string, name: string) =>
+      at(id, name, [26.31, 38.32], { kind: "city", category: "place=town" });
+    const fountain = at("fountain", "Çeşme", [9.48, 48.15], { category: "amenity=fountain" });
+    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])[0]).toBe("town");
+    const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
+    expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
+
+    // nothing else is called so: still found
+    expect(ids("hastane", [], [suburb])).toEqual(["suburb"]);
+  });
+
   it("finds a landmark by its own-language name when the UI language names it otherwise", () => {
     const cathedral = at("W4532022", "Cologne Cathedral", [6.958, 50.941], {
       category: "amenity=place_of_worship",
@@ -1015,6 +1080,27 @@ describe("search", () => {
         .filter((p) => p.get("limit") === "5")
         .map((p) => [p.get("lon"), p.get("lat"), p.get("zoom")]),
     ).toEqual([["6.9", "50.9", "4"]]);
+  });
+
+  it("knows the words for a kind of place, in any of the apps' languages", async () => {
+    const at = (id: number, name: string, coordinates: LngLat, extra = {}) => ({
+      ...feature(id, name, "amenity", "library", extra),
+      geometry: { type: "Point", coordinates },
+    });
+    const far = (name: string) => at(1, name, [13.4, 52.5], { wikidata: "Q1" });
+    const names = async (query: string, name: string) => {
+      vi.stubGlobal("fetch", async (url: string) => {
+        const params = new URL(url, "http://x").searchParams;
+        if (params.has("osm_tag") || url.includes("/brand?")) return collection();
+        return collection(params.get("zoom") === "4" ? far(name) : at(2, "Stadt", [9.2, 48.8]));
+      });
+      const { places } = await search(query, { near: [9.18, 48.78], zoom: 14 });
+      return places.map((p) => p.name);
+    };
+    for (const word of ["library", "Bibliothek", "kütüphane"])
+      expect(await names(word, "Amerika-Gedenkbibliothek")).toEqual(["Stadt"]);
+    // not a kind of place: the landmark leads
+    expect((await names("Gedenkbibl", "Amerika-Gedenkbibliothek"))[0]).toContain("Amerika");
   });
 
   it("keeps the text search's results when /brand fails or is late", async () => {

@@ -217,6 +217,56 @@ class GeocoderTest {
     }
 
     @Test
+    fun `a kind of place is the ones around, not the best known one anywhere`() {
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun ids(
+            q: String,
+            biased: List<Place>,
+            global: List<Place>,
+            native: List<Place> = emptyList(),
+            airports: List<Place> = emptyList(),
+            kind: Boolean = true,
+        ) = mergeResults(biased, global, q, 8, view, native, airports, kind = kind).map { it.id }
+
+        // called "Krankenhaus Moabit" once
+        val moabit = at("moabit", "Gesundheits- und Sozialzentrum Moabit", 13.35, 52.53, "landuse=commercial", "Q1")
+        val hospital = at("hospital", "SRH Krankenhaus Sigmaringen", 9.22, 48.09, "amenity=hospital")
+        assertEquals(listOf("hospital"), ids("krankenhaus", listOf(hospital), listOf(moabit)))
+        assertEquals("moabit", ids("krankenhaus", listOf(hospital), listOf(moabit), kind = false)[0])
+
+        // a suburb called just so, while only streets around are
+        val street = at("street", "Hastane Caddesi", 9.9, 48.3, "highway=secondary")
+        val suburb = at("suburb", "Hastane", 36.32, 41.29, "place=suburb", "Q1", kind = "district")
+        assertEquals(listOf("street", "suburb"), ids("hastane", listOf(street), listOf(suburb), native = listOf(suburb)))
+
+        // an airport is one of them as well: the search for airports knows no position
+        val heathrow = at("heathrow", "Flughafen Heathrow", -0.45, 51.47, "aeroway=aerodrome", "Q1")
+        val field = at("field", "Flugplatz Mengen", 9.37, 48.05, "aeroway=aerodrome", "Q1")
+        val far = listOf(heathrow)
+        assertEquals(listOf("field"), ids("flughafen", listOf(field), far, airports = far))
+        assertEquals("heathrow", ids("flughafen", listOf(field), far, airports = far, kind = false)[0])
+        val here = listOf(at("here", "Flughafen Riedlingen", 9.48, 48.15, "aeroway=aerodrome", "Q1"))
+        assertEquals("here", ids("flughafen", listOf(field), here, airports = here)[0])
+
+        // a well-known one in the view leads as before
+        val louvre = at("louvre", "Museum des Louvre", 2.34, 48.86, "tourism=museum", "Q1")
+        val inView = at("inView", "Museum Schöne Stiege", 9.47, 48.156, "tourism=museum", "Q1")
+        val other = at("other", "Museum Biberach", 9.79, 48.1, "tourism=museum")
+        assertEquals(listOf("inView", "other"), ids("museum", listOf(other, inView), listOf(inView, louvre)))
+
+        // a town of just that name leads, one that only begins so doesn't
+        val fountain = at("fountain", "Çeşme", 9.48, 48.15, "amenity=fountain")
+        val cesme = at("town", "Çeşme", 26.31, 38.32, "place=town", kind = "city")
+        assertEquals("town", ids("çeşme", listOf(fountain), listOf(cesme))[0])
+        val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
+        val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
+        assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))
+
+        // nothing else is called so: still found
+        assertEquals(listOf("suburb"), ids("hastane", emptyList(), listOf(suburb)))
+    }
+
+    @Test
     fun `in the country, a word every town has is the next one, a word of a sight's name the sight`() {
         val view = SearchView(LngLat(9.47, 48.15), 10.0)
         fun first(q: String, biased: List<Place>, global: List<Place>, native: List<Place> = emptyList()) =
