@@ -210,5 +210,5 @@ test("by public transport: a country with a part of the timetables says what is 
   await openApp(`/?reach=9.19,45.4642&name=Milano&mode=transit&min=60&${AT}`, {
     routes: { ...routes, [REACH]: transitArea },
   });
-  await screen.findByText(/Italy: most trains are missing here/);
+  await screen.findByText(/Italy: most trains and some cities' metros are missing here/);
 });
