@@ -1,6 +1,6 @@
 /** The two functions below run in MapLibre's tile worker. Vite inserts their source text
  * (maplibre-buildings.ts), so they can't use anything from outside themselves. */
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
@@ -17,7 +17,7 @@ interface Outline {
 }
 
 /** The part of MapLibre's FillExtrusionBucket we write to, just like processPolygon. */
-interface Bucket {
+export interface Bucket {
   layerIds: string[];
   layoutVertexArray: {
     emplaceBack(x: number, y: number, nx: number, ny: number, nz: number, edge: number): void;
@@ -54,7 +54,7 @@ export function keepOutline(
     properties.kind === "building" &&
     ring &&
     ring.length >= 5 &&
-    ring.length <= 9 &&
+    ring.length <= 13 &&
     ring.some((p) => p.x <= 0 || p.y <= 0 || p.x >= extent || p.y >= extent)
   ) {
     // The clipped ring still shares most of its points with the original. Only
@@ -65,7 +65,7 @@ export function keepOutline(
 }
 
 /**
- * A hipped roof inside the building's height. Return false for the ordinary extrusion,
+ * A pitched roof inside the building's height. Return false for the ordinary extrusion,
  * including courtyards, building parts and the generalised outlines below zoom 15.
  */
 export function roof(
@@ -87,12 +87,12 @@ export function roof(
     polygon.length !== 1 ||
     !ring ||
     ring.length < 5 ||
-    ring.length > 9 ||
+    ring.length > 13 ||
     bucket.layerIds[0] !== "owm-buildings-3d"
   )
     return false;
   const { kind, height = 8, min_height } = feature.properties;
-  if (kind !== "building" || min_height || height < 6 || height > 18) return false;
+  if (kind !== "building" || min_height || height < 6 || height > 24) return false;
 
   // Measure at the centre latitude of the original z15 tile. All pieces of the same
   // house must agree on dimensions, ridge and colour, even when zoomed further in.
@@ -142,7 +142,7 @@ export function roof(
     const length = Math.sqrt(dx * dx + dy * dy);
     if (count === 4) {
       // Near right angles only. Walk from a short side so the ridge runs lengthwise.
-      if (Math.abs(dx * ex + dy * ey) >= 0.21 * (dx * ey - dy * ex)) return false;
+      if (Math.abs(dx * ex + dy * ey) >= 0.26 * (dx * ey - dy * ex)) return false;
       if (length < short) {
         start = i;
         short = length;
@@ -152,12 +152,12 @@ export function roof(
       // One peak for compact outlines. Every edge must face the centre with room to
       // spare, otherwise a roof triangle could extend beyond a concave building.
       if (!length || (dx * (cy - a.y) - dy * (cx - a.x)) * metres < 1.65 * length) return false;
-      if (((cx - a.x) ** 2 + (cy - a.y) ** 2) * metres ** 2 > 15 ** 2) return false;
+      if (((cx - a.x) ** 2 + (cy - a.y) ** 2) * metres ** 2 > 18 ** 2) return false;
     }
   }
   if (
     count === 4 &&
-    (short * metres < 4 || short * metres > 18 || long * metres > 34 || long * metres < 7)
+    (short * metres < 4 || short * metres > 18 || long * metres > 43 || long * metres < 7)
   )
     return false;
   if (count > 4 && Math.max(maxX - minX, maxY - minY) * metres < 7) return false;
@@ -165,9 +165,12 @@ export function roof(
   center.x = sx;
   center.y = sy;
   center.sampleCount = count;
+  // Long, narrow houses get gable ends. The same six roof triangles work
+  // for both shapes: just bring the ridge to the short walls.
+  const gabled = count === 4 && long > 1.36 * short && short * metres < 14;
   const ridge = (i: number) => {
     if (count !== 4) return { x: cx, y: cy };
-    const inset = (0.36 * short) / long;
+    const inset = gabled ? 0 : (0.36 * short) / long;
     const a = (point(i).x + point(i + 1).x) / 2,
       b = (point(i).y + point(i + 1).y) / 2;
     return {
@@ -201,9 +204,10 @@ export function roof(
     triangles.emplaceBack(v + 1, v + 2, v + 3);
 
     const peak = i < 2 ? left : right;
-    vertices.emplaceBack(b.x, b.y, nx + 1, ny, -2, seed);
-    vertices.emplaceBack(a.x, a.y, nx + 1, ny, -2, seed);
-    vertices.emplaceBack(peak.x, peak.y, nx + 1, ny, -3, seed);
+    const endWall = gabled && i % 2 === 0;
+    vertices.emplaceBack(b.x, b.y, nx + 1, ny, endWall ? -4 : -2, seed);
+    vertices.emplaceBack(a.x, a.y, nx + 1, ny, endWall ? -5 : -2, seed);
+    vertices.emplaceBack(peak.x, peak.y, nx + 1, ny, endWall ? -6 : -3, seed);
     triangles.emplaceBack(v + 4, v + 5, v + 6);
     segment.vertexLength += 7;
     segment.primitiveLength += 3;

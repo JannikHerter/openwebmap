@@ -123,12 +123,15 @@ test.describe(() => {
     expect(await pixelsOf(page, /^owm-hillshade$/)).toBeGreaterThan(10_000);
   });
 
-  test("the 3D view shows the buildings' walls and roofs", {
+  test("the 3D view draws buildings, trees and water", {
     tag: ["@desktop", "@draws"],
   }, async ({ page }) => {
-    await page.goto("/#map=16.5/50.9413/6.9583/0/60");
+    // At the edge of Berlin's Tiergarten all three shaders are in view.
+    await page.goto("/#map=17.85/52.5149/13.343/10/64");
     await layerThere(page, "owm-buildings-3d");
     expect(await pixelsOf(page, /^owm-buildings-3d$/)).toBeGreaterThan(10_000);
+    expect(await pixelsOf(page, /^owm-canopy$/)).toBeGreaterThan(5_000);
+    expect(await pixelsOf(page, /^water$/)).toBeGreaterThan(1_000);
   });
 
   test("the globe shows land and sea", { tag: ["@desktop", "@draws"] }, async ({ page }) => {

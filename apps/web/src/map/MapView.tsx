@@ -127,20 +127,9 @@ function MapStyle({
   const [detail] = useMapDetail();
   const lite = isLite(detail, map.getCanvas());
   const dark = useDark();
-  const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
   const applied = useRef<string | undefined>(undefined);
   applied.current ??= JSON.stringify([initialStyleOptions(map.getCanvas()), startRegion.bounds]);
-
-  useEffect(() => {
-    // Only after the camera has settled: changing the style (terrain) mid-animation would
-    // interrupt the 3D button's easeTo.
-    const onPitch = () => setTilted(map.getPitch() > TILT_3D);
-    map.on("pitchend", onPitch);
-    return () => {
-      map.off("pitchend", onPitch);
-    };
-  }, [map]);
 
   useEffect(() => {
     if (!layers.contours || contoursUrl) return;
@@ -164,7 +153,7 @@ function MapStyle({
       base: layers.base,
       ...(driving3d && { driving3d }),
       terrain: layers.terrain,
-      tilted,
+      tilted: map.getPitch() > TILT_3D,
       lite,
       contoursUrl: layers.contours ? contoursUrl : undefined,
       hiking: layers.hiking,
@@ -174,17 +163,35 @@ function MapStyle({
       imageryYear: layers.imageryYear,
       globe: layers.globe,
     };
-    const key = JSON.stringify([options, region.bounds]);
-    if (key === applied.current) return;
-    applied.current = key;
-    // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
-    // some filters of the backdrop, and in the satellite view the box of the photos' source: those
-    // are asked for again, from the browser's cache. MapLibre can't change a source's box, and
-    // without one phones and the globe would load photos beyond the region too.
-    map.setStyle(buildStyle(options), {
-      transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
-        carryOverOverlays(previous, next, driving3d),
-    });
+    const apply = () => {
+      const key = JSON.stringify([options, region.bounds]);
+      if (key === applied.current) return;
+      applied.current = key;
+      // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
+      // some filters of the backdrop, and in the satellite view the box of the photos' source: those
+      // are asked for again, from the browser's cache. MapLibre can't change a source's box, and
+      // without one phones and the globe would load photos beyond the region too.
+      map.setStyle(buildStyle(options), {
+        transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
+          carryOverOverlays(previous, next, driving3d),
+      });
+    };
+    apply();
+
+    // Switch before MapLibre loads the new tiles. Even waiting one frame
+    // can make it lay them out twice. Terrain interrupts the camera, so
+    // wait for the end of the animation when that layer is selected.
+    const event = layers.terrain ? "pitchend" : "pitch";
+    const onPitch = () => {
+      const tilted = map.getPitch() > TILT_3D;
+      if (options.tilted === tilted) return;
+      options.tilted = tilted;
+      apply();
+    };
+    map.on(event, onPitch);
+    return () => {
+      map.off(event, onPitch);
+    };
   }, [
     map,
     driving3d,
@@ -198,7 +205,6 @@ function MapStyle({
     layers.transit,
     layers.imageryYear,
     layers.globe,
-    tilted,
     contoursUrl,
     lite,
     region,
@@ -487,6 +493,9 @@ export function MapView({
           "Popup.Close": t("close"),
         },
         maxPitch: 70,
+        // Keep a short label fade without painting two placements for the
+        // full 300 ms each time the map switches between flat and tilted.
+        fadeDuration: 150,
         dragRotate: true,
         // validated by the unit tests (basemap.test.ts); at runtime MapLibre would check the
         // whole style again on every change (setStyle)

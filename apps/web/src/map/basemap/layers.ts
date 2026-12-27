@@ -2,7 +2,7 @@
  * Our map style's basemap layers, read from the Protomaps tiles (ADR 0015, docs/map-style.md).
  * Every colour comes from a Palette. Layer ids the app relies on: `water`, `landuse_*` (ground
  * fills), `landuse_pier` (the last of them: imagery and hillshade go above it), `buildings`,
- * `roads_major`, `water_waterway_label` (the first label layer: overlays go below it), `pois`,
+ * `roads_major`, `water_waterway_label` (overlays go below it), `pois`,
  * `places_*` and the backdrop list in style.ts.
  */
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
@@ -207,7 +207,8 @@ const MINOR: E = [
   ["==", KIND, "minor_road"],
   ["all", ["in", KIND, ["literal", ["path", "other"]]], ["in", DETAIL, ["literal", SERVICE_PATHS]]],
 ];
-const ROAD: E = ["any", ["in", KIND, ["literal", ["highway", "major_road"]]], MINOR];
+const MAJOR: E = ["in", KIND, ["literal", ["highway", "major_road"]]];
+const ROAD: E = ["any", MAJOR, MINOR];
 /** Pedestrian streets and living streets are drawn like streets, in their own colour. */
 const STREETLIKE: E = [
   "all",
@@ -235,6 +236,96 @@ const PATHS: {
   { id: "steps", details: ["steps"], color: "steps", dash: [0.5, 0.5], width: 2.4 },
   { id: "bridle", details: ["bridleway"], color: "bridle", dash: [2, 1.2], width: 1.1 },
 ];
+
+function waterLayers({
+  source,
+  palette: p,
+  dark,
+  detailed3d,
+}: BasemapOptions): LayerSpecification[] {
+  const water = dark ? "#113852" : "#489db6";
+  const lakes: F = [
+    "all",
+    ["==", ["geometry-type"], "Polygon"],
+    ["!", ["in", KIND, ["literal", ["swimming_pool", "fountain"]]]],
+  ];
+  const areas: LayerSpecification[] = [
+    {
+      id: "water",
+      type: "fill",
+      source,
+      "source-layer": "water",
+      filter: lakes,
+      paint: detailed3d
+        ? {
+            "fill-color": linear(12, p.water, 15, water),
+            "fill-outline-color": dark ? "#416c81" : "#b9e6e5",
+          }
+        : { "fill-color": p.water },
+    },
+    {
+      id: "water_pools",
+      type: "fill",
+      source,
+      "source-layer": "water",
+      minzoom: 15,
+      filter: [
+        "all",
+        ["==", ["geometry-type"], "Polygon"],
+        ["in", KIND, ["literal", ["swimming_pool", "fountain"]]],
+      ],
+      paint: { "fill-color": p.water, "fill-outline-color": p.waterLine },
+    },
+  ];
+  const channels: LayerSpecification[] = [
+    {
+      id: "water_stream",
+      type: "line",
+      source,
+      "source-layer": "water",
+      minzoom: 13,
+      filter: ["in", KIND, ["literal", ["stream", "ditch", "drain"]]],
+      paint: {
+        "line-color": detailed3d ? water : p.waterLine,
+        "line-width": width(13, 0.5, 18, 3),
+      },
+    },
+    {
+      id: "water_river",
+      type: "line",
+      source,
+      "source-layer": "water",
+      minzoom: 8,
+      filter: ["in", KIND, ["literal", ["river", "canal"]]],
+      paint: {
+        "line-color": detailed3d ? linear(12, p.waterLine, 15, water) : p.waterLine,
+        "line-width": width(8, 0.6, 12, 1.5, 18, 8),
+      },
+    },
+  ];
+  if (!detailed3d) return [...areas, ...channels];
+  // A wide river has both banks and a centreline. Let the surface hide the
+  // centreline, so the sky reflection runs uninterrupted across the river.
+  return [
+    ...channels,
+    ...areas,
+    {
+      id: "owm-shore",
+      type: "line",
+      source,
+      "source-layer": "water",
+      minzoom: 14,
+      filter: lakes,
+      layout: { "line-join": "round" },
+      paint: {
+        "line-color": dark ? "#548d94" : "#acdfce",
+        "line-opacity": 0.68,
+        "line-blur": width(14, 0.2, 18, 3.8, 21, 21),
+        "line-width": width(14, 1, 18, 8, 21, 50),
+      },
+    },
+  ];
+}
 
 function groundLayers(o: BasemapOptions): LayerSpecification[] {
   const { source, palette: p } = o;
@@ -342,11 +433,11 @@ function groundLayers(o: BasemapOptions): LayerSpecification[] {
           "match",
           KIND,
           ["forest", "wood"],
-          g.forest,
+          o.detailed3d ? (o.dark ? "#1f3a32" : "#92b17a") : g.forest,
           ["grass", "grassland", "meadow", "village_green"],
           g.grass,
           "scrub",
-          g.scrub,
+          o.detailed3d ? (o.dark ? "#213b34" : "#abc280") : g.scrub,
           "cemetery",
           g.cemetery,
           ["garden", "allotments"],
@@ -365,49 +456,7 @@ function groundLayers(o: BasemapOptions): LayerSpecification[] {
     fill("landuse_aerodrome", ["aerodrome", "airfield"], a.aerodrome),
     fill("landuse_runway", ["runway", "taxiway"], a.runway),
     fill("landuse_parking", ["parking"], a.parking, 15, { "fill-outline-color": p.road.casing }),
-    {
-      id: "water",
-      type: "fill",
-      source,
-      "source-layer": "water",
-      filter: [
-        "all",
-        ["==", ["geometry-type"], "Polygon"],
-        ["!", ["in", KIND, ["literal", ["swimming_pool", "fountain"]]]],
-      ],
-      paint: { "fill-color": p.water },
-    },
-    {
-      id: "water_pools",
-      type: "fill",
-      source,
-      "source-layer": "water",
-      minzoom: 15,
-      filter: [
-        "all",
-        ["==", ["geometry-type"], "Polygon"],
-        ["in", KIND, ["literal", ["swimming_pool", "fountain"]]],
-      ],
-      paint: { "fill-color": p.water, "fill-outline-color": p.waterLine },
-    },
-    {
-      id: "water_stream",
-      type: "line",
-      source,
-      "source-layer": "water",
-      minzoom: 13,
-      filter: ["in", KIND, ["literal", ["stream", "ditch", "drain"]]],
-      paint: { "line-color": p.waterLine, "line-width": width(13, 0.5, 18, 3) },
-    },
-    {
-      id: "water_river",
-      type: "line",
-      source,
-      "source-layer": "water",
-      minzoom: 8,
-      filter: ["in", KIND, ["literal", ["river", "canal"]]],
-      paint: { "line-color": p.waterLine, "line-width": width(8, 0.6, 12, 1.5, 18, 8) },
-    },
+    ...waterLayers(o),
     fill(
       "landuse_pedestrian",
       ["pedestrian", "platform", "dam"],
@@ -438,6 +487,8 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       paint,
     }) as LayerSpecification;
   const casingWidth = roadWidth(1.2);
+  const pedestrianCasing = width(14, 1.5, 15, 4, 18, 13);
+  const pedestrianWidth = width(13, 0.8, 15, 2.8, 18, 11);
   // trams, subways and the like thinner than main lines
   const light = (thin: number, main: number): E =>
     [
@@ -587,14 +638,14 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     line(
       "roads_pedestrian_casing",
       ["all", ...plain, STREETLIKE],
-      { "line-color": p.road.casing, "line-width": width(14, 1.5, 15, 4, 18, 13) },
+      { "line-color": p.road.casing, "line-width": pedestrianCasing },
       { "line-cap": "round" },
       14,
     ),
     line(
       "roads_pedestrian",
       ["all", ...plain, STREETLIKE],
-      { "line-color": p.road.pedestrian, "line-width": width(13, 0.8, 15, 2.8, 18, 11) },
+      { "line-color": p.road.pedestrian, "line-width": pedestrianWidth },
       { "line-cap": "round" },
       13,
     ),
@@ -713,30 +764,60 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       9,
     ),
   ];
-  // bridges: a dark outline, above everything on the ground
+  if (o.detailed3d) {
+    // Surface crossings are in the path data. Keep their dots visible across the
+    // carriageway without assuming anything about the road markings or signals.
+    out.push(
+      line(
+        "owm-crossings",
+        ["all", ...plain, ["==", KIND, "path"], ["==", DETAIL, "crossing"]],
+        {
+          "line-color": o.dark ? "#fbe4ab" : "#fff3ca",
+          "line-width": width(16, 1, 18, 4.2, 20, 10),
+          "line-dasharray": [0.12, 1.9],
+        },
+        { "line-cap": "round" },
+        17,
+      ),
+    );
+  }
+  // Bridges cross above the ground. In 3D continue the road's own markings
+  // across the span and leave footbridges the same width as the approach.
+  const bridge = (id: string, roads: E, color: string | E, size: E) =>
+    line(
+      id,
+      ["all", ["has", "is_bridge"], roads],
+      { "line-color": color, "line-width": size },
+      { "line-cap": "butt", "line-sort-key": sortKey },
+      12,
+    );
+  const all: E = ["any", ROAD, STREETLIKE];
   out.push(
     ...drivingRoads(
       "roads_bridges",
       ["has", "is_bridge"],
-      [
-        line(
-          "roads_bridges_casing",
-          ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
-          { "line-color": p.road.bridgeCasing, "line-width": roadWidth(2) },
-          { "line-cap": "butt", "line-sort-key": sortKey },
-          12,
-        ),
-        line(
-          "roads_bridges",
-          ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
-          {
-            "line-color": ["case", STREETLIKE, p.road.pedestrian, roadFill(p)],
-            "line-width": roadWidth(),
-          },
-          { "line-cap": "butt", "line-sort-key": sortKey },
-          12,
-        ),
-      ],
+      o.detailed3d
+        ? [
+            bridge("roads_bridges_casing", ROAD, p.road.bridgeCasing, roadWidth(2)),
+            bridge("roads_bridges", MINOR, roadFill(p), roadWidth()),
+            bridge("roads_bridges_major", MAJOR, roadFill(p), roadWidth()),
+            bridge(
+              "roads_pedestrian_bridge_casing",
+              STREETLIKE,
+              p.road.bridgeCasing,
+              pedestrianCasing,
+            ),
+            bridge("roads_pedestrian_bridge", STREETLIKE, p.road.pedestrian, pedestrianWidth),
+          ]
+        : [
+            bridge("roads_bridges_casing", all, p.road.bridgeCasing, roadWidth(2)),
+            bridge(
+              "roads_bridges",
+              all,
+              ["case", STREETLIKE, p.road.pedestrian, roadFill(p)],
+              roadWidth(),
+            ),
+          ],
     ),
   );
   if (o.driving3d)
@@ -859,9 +940,9 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
         "icon-rotate": ["match", ["get", "oneway"], "-1", 180, 0],
         "symbol-spacing": 120,
         "icon-rotation-alignment": "map",
-        "icon-size": linear(16, 0.7, 19, 1),
+        "icon-size": o.detailed3d ? linear(16, 0.95, 19, 1.5) : linear(16, 0.7, 19, 1),
       },
-      paint: { "icon-opacity": 0.8 },
+      paint: { "icon-opacity": o.detailed3d ? 1 : 0.8 },
     },
     {
       id: "address_label",
@@ -909,7 +990,7 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       source,
       "source-layer": "roads",
       minzoom: 12,
-      filter: ["all", ["in", KIND, ["literal", ["highway", "major_road"]]], ["has", "name"]],
+      filter: ["all", MAJOR, ["has", "name"]],
       layout: {
         "symbol-placement": "line",
         "symbol-sort-key": ["get", "min_zoom"],
