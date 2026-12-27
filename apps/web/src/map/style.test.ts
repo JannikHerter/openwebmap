@@ -24,7 +24,11 @@ beforeAll(() => {
 
 const base: StyleOptions = { dark: false, base: "map", terrain: false, tilted: false };
 const ids = (s: StyleSpecification) => s.layers.map((l) => l.id);
-const index = (s: StyleSpecification, id: string) => ids(s).indexOf(id);
+function index(s: StyleSpecification, id: string) {
+  const at = ids(s).indexOf(id);
+  expect(at, id).toBeGreaterThanOrEqual(0);
+  return at;
+}
 
 describe("buildStyle", () => {
   it("plain map: no imagery, terrain or contours", () => {
@@ -150,7 +154,20 @@ describe("buildStyle", () => {
     const relief = tilted.layers.find((l) => l.type === "color-relief");
     expect(relief?.source).toBe(DEM_SOURCE);
     expect(index(tilted, relief?.id ?? "")).toBeLessThan(index(tilted, "water"));
+    // A ground layer between the two 3D layers costs a second terrain pass.
+    expect(index(tilted, "owm-canopy")).toBe(index(tilted, BUILDINGS_3D_LAYER) - 1);
     expect(flat.layers.some((l) => l.type === "color-relief")).toBe(false);
+    expect(index(tilted, "water_river")).toBeLessThan(index(tilted, "water"));
+    for (const options of [
+      { tilted: false },
+      { lite: true },
+      { base: "satellite" as const },
+      { driving3d: true },
+    ]) {
+      const style = buildStyle({ ...base, tilted: true, ...options });
+      expect(ids(style)).not.toContain("owm-canopy");
+      expect(ids(style)).not.toContain("owm-shore");
+    }
   });
 
   it("public transport: its own tiles, a dimmed map under the lines, labels on top", () => {
@@ -258,7 +275,7 @@ describe("carryOverOverlays", () => {
         id: "owm-flow-line",
         type: "line",
         source: "owm-flow",
-        metadata: { "owm:below-labels": true },
+        metadata: { "owm:below-labels": true, "owm:ground": true },
       },
       { id: "owm-route-label", type: "symbol", source: "owm-flow" },
     );
@@ -270,6 +287,18 @@ describe("carryOverOverlays", () => {
     expect(next.sources["owm-flow"]).toBeDefined();
     expect(index(next, "owm-flow-line")).toBe(index(next, LABELS_START_LAYER) - 1);
     expect(ids(next).at(-1)).toBe("owm-route-label");
+    // Keep a planned route above buildings and below street names.
+    next.layers.push({
+      id: "owm-route",
+      type: "line",
+      source: "owm-flow",
+      metadata: { "owm:below-labels": true },
+    });
+    const terrain = carryOverOverlays(next, buildStyle({ ...base, tilted: true, terrain: true }));
+    expect(index(terrain, "owm-route")).toBeGreaterThan(index(terrain, BUILDINGS_3D_LAYER));
+    expect(index(terrain, "owm-route")).toBeLessThan(index(terrain, "roads_labels_major"));
+    // Traffic alone must not make MapLibre draw the terrain a second time.
+    expect(index(terrain, "owm-flow-line")).toBeLessThan(index(terrain, "owm-canopy"));
   });
 });
 

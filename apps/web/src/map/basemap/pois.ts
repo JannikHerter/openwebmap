@@ -669,7 +669,7 @@ export function poiLayer(
       "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
       // Leave space between the signs over the skyline. Only the basemap is laid out
       // again for buildings. Changing "extra" would reprocess the overlay tiles too.
-      "icon-padding": mode === "tilted" ? 12 : 1,
+      "icon-padding": mode === "tilted" ? 18 : 1,
       // Keep local shops and cafés tappable, but only lay out their names up close.
       "text-field":
         mode === "tilted"
@@ -687,7 +687,7 @@ export function poiLayer(
       // One position above the icon saves shaping and placing three versions of each
       // name while panning the much deeper view. A crowded spot keeps just the icon.
       ...(mode === "tilted"
-        ? { "text-anchor": "bottom" as const, "text-padding": 5 }
+        ? { "text-anchor": "bottom" as const, "text-padding": 7 }
         : { "text-variable-anchor": ["left", "right", "top", "bottom"] as const }),
       // labels without an icon sit on the point itself
       "text-radial-offset": matchKind(kinds, (_, poi) => (poi.icon ? undefined : 0), 1.05),

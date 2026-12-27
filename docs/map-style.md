@@ -330,17 +330,20 @@ purpose: the traffic layer (with a dark casing) draws green to red on top.
 
 On the web, tilt the full map with the cube or open a link such as
 [`#map=17.1/48.2345/9.4015/25/61`](https://openwebmap.org/#map=17.1/48.2345/9.4015/25/61).
-The style switches once the camera settles. The same building fill that shows the footprint
-on a flat map becomes a short ground shadow. A tap looks up the building itself. The full
-map draws opaque buildings in one pass. Driving and aerial views keep their translucent
-buildings, and the light map skips them.
+Above 10° the style switches while the camera tilts, so the newly visible tiles only
+need laying out once. With Terrain selected it waits until the end of the animation,
+since changing the terrain would stop the camera. The flat map's building fill becomes
+a short ground shadow. A tap looks up the building itself. The full map draws opaque
+buildings in one pass. Driving and aerial views keep their translucent buildings, and
+the light map skips them.
 
 The outlines, parts and available heights come from the basemap. Where the height is
 missing, we still use 8 m. **Roof shapes, materials, windows and lighting are illustrative.**
-The tiles don't carry those details. From zoom 15, MapLibre's tile worker fits a roof to
-small, intact outlines, keeping the ridge at the building's height. It leaves large buildings,
-courtyards and parts alone. When the worker cuts a tile again at higher zoom, it keeps the
-whole ring for the roof so both halves agree. This works without building ids.
+The tiles don't carry those details. From zoom 15, MapLibre's tile worker fits a pitched
+roof to small, intact outlines. Long, narrow rectangles get gable ends. The ridge stays
+at the building's height. Large buildings, courtyards and parts keep their flat tops.
+When the worker cuts a tile again at higher zoom, it keeps the whole ring for the roof
+so both halves agree. This works without building ids.
 
 The window pattern is calculated in the building shader from the position on the wall.
 It fades before individual windows become too small to draw. There are no window meshes,
@@ -349,10 +352,46 @@ and hillshade use the same height tiles. The sky and distant haze follow the map
 and night colours. Hills and buildings are lit from the west-northwest.
 This is a fixed light, independent of the Sun and shade layer.
 
+Woods and forests get a canopy from zoom 15 and scrub gets low bushes from 16.
+These are illustrations of the mapped areas. Individual positions and species are
+generated. The worker samples the polygons on a grid fixed to the world, skipping
+holes and leaving gaps along paths, roads and railways, except in tunnels. Each crown
+and its shadow share two triangles. Keep the canopy next to the buildings in the
+style so Terrain can draw them together without drawing the ground twice.
+
+The existing fills carry the ripples on water, grass and rows in fields. Mapped banks
+get a light edge. Draw river and canal lines first so they only show where the water
+has no mapped surface. Road widths and stripes indicate road class. They don't give
+lane counts or legal restrictions. The route shields, one-way arrows and dotted
+pedestrian crossings come from the tiles. At close zooms the worker keeps more of
+each road beyond the tile edge so the whole carriageway fits across a seam.
+Street names and one-way arrows draw above routes and traffic. With Terrain selected,
+draw traffic lines before the canopy to keep them in the same pass as the road.
+Traffic report icons still draw above the buildings.
+
+**Coverage.** The same rules apply everywhere the basemap has detailed tiles. A
+[coarser tile](#tiles-left-out) has no local streets or houses to draw. Terrain needs
+the elevation archive too. For a wider map without changing the countries in routing
+and search, set `REGION_BBOX` for the [region update](hosting.md#region-data-from-github-actions).
+For example, preview a box reaching the Azores, the Canaries and Svalbard without
+downloading anything with
+
+```sh
+REGION_BBOX=-32,27,70,82 bash -c '. scripts/data/regions.sh; tiles_area; region_json preview'
+```
+
+Check the size before building. A custom box disables the coarser margins, and every
+extra area inside it costs storage and build time. Keep `TILES_REGION` unset for a
+rectangle. Publish the matching basemap, shields, terrain and `region.json` together.
+Changing only the bounds in the browser would leave the extra area empty.
+
 **When updating MapLibre**, check `apps/web/maplibre-buildings.ts`. Like the label rule
 below, it changes the installed code as Vite loads it. If a hook moves, compare the
-`fill_extrusion` shaders, `FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
-MapLibre's `src/`. Keep its vertex format in sync with `apps/web/maplibre-roofs.ts`.
+`fill`, `line` and `fill_extrusion` shaders, `drawFillTiles`, `drawLineTiles`,
+`WorkerTile.parse`, `FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
+MapLibre's `src/`. Keep the extrusion vertex format in sync with `maplibre-roofs.ts`
+and `maplibre-woods.ts`. The renderer selects the extra surface and road shaders by
+layer id when the style includes `owm-canopy`.
 `maplibre-buildings.test.ts` runs the installed worker's clipping and extrusion functions,
 and `e2e/drawing.e2e.ts` checks the pixels in a browser. Check both the dev server and a
 production build since Vite bundles the worker separately.

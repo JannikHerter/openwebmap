@@ -44,6 +44,7 @@ export const CONTOUR_SOURCE = "owm-contours";
 
 /** 3D buildings; shown only while the map is tilted (see MapView). */
 export const BUILDINGS_3D_LAYER = "owm-buildings-3d";
+export const CANOPY_LAYER = "owm-canopy";
 
 /** Layers of the base style are drawn over these: imagery and hillshade go right above. */
 const LAST_GROUND_LAYER = "landuse_pier";
@@ -371,6 +372,21 @@ function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpec
   };
 }
 
+function woodland(dark: boolean): LayerSpecification {
+  return {
+    id: CANOPY_LAYER,
+    type: "fill-extrusion",
+    source: BASEMAP_SOURCE,
+    "source-layer": "landuse",
+    minzoom: 15,
+    filter: ["in", ["get", "kind"], ["literal", ["wood", "forest", "scrub"]]],
+    paint: {
+      "fill-extrusion-color": dark ? "#2a5143" : "#689b55",
+      "fill-extrusion-height": 8,
+    },
+  };
+}
+
 /** Tint the land below the water, roads and labels with the same elevations the hillshade uses. */
 function relief(dark: boolean): LayerSpecification {
   return {
@@ -644,7 +660,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     },
   };
   const lang = options.lang ?? language;
-  const shields = shieldTileLayers(SHIELD_TILES_SOURCE);
+  const shields = shieldTileLayers(SHIELD_TILES_SOURCE, detailed3d);
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
     detailed3d,
@@ -791,7 +807,9 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     // on software renderers, so the lite map skips them.
     layers: beforeLabels(
       insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
-      lite ? overlays : [buildings3d(options), ...overlays],
+      lite
+        ? overlays
+        : [...(detailed3d ? [woodland(dark)] : []), buildings3d(options), ...overlays],
     ).concat(aboveLabels),
   };
   if (terrain && detailed3d)
@@ -946,7 +964,8 @@ function beforeLabels(list: LayerSpecification[], extra: LayerSpecification[]) {
 /**
  * When the style is rebuilt (light/dark, map/satellite, terrain), keep our own overlay
  * sources and layers (traffic, routes, …). Overlay layers carry
- * `metadata["owm:below-labels"]` if they belong under the labels.
+ * `metadata["owm:below-labels"]` if they belong under the labels and
+ * `metadata["owm:ground"]` to draw on the terrain with the roads.
  */
 export function carryOverOverlays(
   previous: StyleSpecification | undefined,
@@ -965,8 +984,18 @@ export function carryOverOverlays(
   const overlays = previous.layers.filter(
     (l) => "source" in l && typeof l.source === "string" && !STYLE_SOURCES.has(l.source),
   );
-  const below = overlays.filter((l) => isBelowLabels(l));
-  const above = overlays.filter((l) => !isBelowLabels(l));
+  // Every run of ground layers separated by a label or building costs another
+  // pass of the terrain mesh. Keep traffic on the ground with the roads.
+  const canopy = next.terrain ? next.layers.findIndex((l) => l.id === CANOPY_LAYER) : -1;
+  const ground: LayerSpecification[] = [];
+  const below: LayerSpecification[] = [];
+  const above: LayerSpecification[] = [];
+  for (const layer of overlays) {
+    const meta = layer.metadata as Record<string, unknown> | undefined;
+    if (canopy >= 0 && meta?.["owm:ground"] === true) ground.push(layer);
+    else if (meta?.["owm:below-labels"] === true) below.push(layer);
+    else above.push(layer);
+  }
   // While driving, put road overlays on the ground. The translucent buildings
   // leave a faint route visible around a blind corner without a second route layer.
   const labelIndex = next.layers.findIndex(
@@ -982,6 +1011,7 @@ export function carryOverOverlays(
   );
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
+  if (ground.length) base.splice(canopy, 0, ...ground);
   return {
     // The globe setting is applied on the live map. Avoid laying out the tiles twice.
     ...(previous.projection ? { projection: previous.projection } : {}),
@@ -989,9 +1019,4 @@ export function carryOverOverlays(
     sources,
     layers: [...base, ...above],
   };
-}
-
-function isBelowLabels(layer: LayerSpecification): boolean {
-  const meta = layer.metadata as Record<string, unknown> | undefined;
-  return meta?.["owm:below-labels"] === true;
 }
