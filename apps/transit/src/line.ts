@@ -30,9 +30,12 @@ export interface Owner {
   most?: number | undefined;
 }
 
-interface Waiting {
+interface Work {
   reach: Reach;
   owner: Owner | undefined;
+}
+
+interface Waiting extends Work {
   start: () => void;
   refuse: () => void;
 }
@@ -47,7 +50,7 @@ export class Line {
   private readonly room: Record<Reach, number>;
   private readonly active: Record<Reach, number> = { near: 0, far: 0 };
   private waiting: Waiting[] = [];
-  private readonly working = new Set<{ owner: Owner | undefined }>();
+  private readonly working = new Set<Work>();
   private readonly max: number;
   private readonly queue: number;
 
@@ -76,10 +79,9 @@ export class Line {
   ): Promise<() => void> {
     signal?.throwIfAborted();
     if (owner?.most) this.makeRoomFor(owner.client, owner.most);
-    if (!this.hasRoom(reach)) await this.wait(reach, until, signal, owner);
-    else this.active[reach]++;
-    const work = { owner };
-    this.working.add(work);
+    const work = this.hasRoom(reach)
+      ? this.begin({ reach, owner })
+      : await this.wait(reach, until, signal, owner);
     return () => {
       if (!this.working.delete(work)) return;
       this.active[reach]--;
@@ -87,8 +89,14 @@ export class Line {
     };
   }
 
+  private begin(work: Work): Work {
+    this.active[work.reach]++;
+    this.working.add(work);
+    return work;
+  }
+
   private makeRoomFor(client: string, most: number): void {
-    const limited = (w: { owner: Owner | undefined }) => w.owner?.client === client && w.owner.most;
+    const limited = (w: Work) => w.owner?.client === client && w.owner.most;
     const waiting = this.waiting.filter(limited);
     if (waiting.length + [...this.working].filter(limited).length < most) return;
     if (!waiting[0]) throw new PlanError(503, "busy");
@@ -104,7 +112,7 @@ export class Line {
     until: number,
     signal: AbortSignal | undefined,
     owner: Owner | undefined,
-  ): Promise<void> {
+  ): Promise<Work> {
     const ms = until - Date.now();
     if (ms <= 0 || this.waiting.filter((w) => w.reach === reach).length >= this.queue)
       return Promise.reject(new PlanError(503, "busy"));
@@ -118,7 +126,7 @@ export class Line {
         owner,
         start: () => {
           done();
-          resolve();
+          resolve(me);
         },
         refuse: () => giveUp(new PlanError(503, "busy")),
       };
@@ -143,7 +151,7 @@ export class Line {
     const [first] = i < 0 ? [] : this.waiting.splice(i, 1);
     if (!first) return;
     // taken here, not when the one waiting goes on: nobody may come in between
-    this.active[first.reach]++;
+    this.begin(first);
     first.start();
   }
 }
