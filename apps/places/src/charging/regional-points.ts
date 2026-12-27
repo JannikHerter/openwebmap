@@ -1,4 +1,4 @@
-import { childrenOf, parseXml, textOf, type XmlNode } from "../weather/xml.ts";
+import { childrenOf, parseXml, textOf, type XmlNode } from "@openwebmap/shared/xml";
 import { applyStates, type PointState, timeOf } from "./live-states.ts";
 import { type OcpiLocation, ocpiStation } from "./ocpi.ts";
 import { evseKey } from "./parse.ts";

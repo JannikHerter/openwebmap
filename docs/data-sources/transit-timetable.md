@@ -150,7 +150,7 @@ timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the sam
 names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
 prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
 the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
-dataset under live data too.
+dataset under live data too. The same applies to the French access point’s live data for Angers, Rennes and Montpellier.
 
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the
@@ -185,7 +185,7 @@ Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/b
 "Adapted Material" as far as our own rights in it go, "but not its individual contents". So the credits page
 says that our own rights in the merged timetable are under CC BY-SA 4.0, and that the publishers' data
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
-DELFI's service alerts are under it too, but come in while the server runs and aren't part of that database.
+DELFI's delays, cancellations and service alerts are under it too, but come in while the server runs and aren't part of that database.
 
 Estonia's (`ee`) is under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/legalcode.en). Its section 4 (read on 2026-12-25) allows an adaptation "only under: (i) the terms of this License; (ii) a
 later version of this License with the same License Elements as this License", so the same sentence about CC BY-SA 4.0 covers it. For a collection it "does not require the Collection apart from the

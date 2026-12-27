@@ -55,6 +55,7 @@ interface Feed {
   rt?: string[];
   rt_licence?: string;
   rt_trips?: false;
+  rt_adapter?: string | (string | null)[];
   rt_licence_at?: string;
   off?: string;
   waits_for?: string;
@@ -104,6 +105,7 @@ describe("transit-feeds.jsonl", () => {
       // a name for all its plain rail: only where that is all of one kind
       if (f.rail_name) expect(f.rail_class, f.id).toMatch(/^1\d\d$/);
       for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
+      if (Array.isArray(f.rt_adapter)) expect(f.rt_adapter, f.id).toHaveLength(f.rt?.length ?? 0);
       if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
       // share-alike: ODbL only with the French access point's conditions
       // (docs/data-sources/transit-timetable.md)
@@ -181,12 +183,18 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."si-nap sk-bratislava sk-zsr".split(" "),
       // realtime
-      ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
-      "es-renfe-cercanias",
-      "es-renfe-cercanias",
-      ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 347",
-      "prepare 422",
+      ..."de de nl nl nl lu at-wiener-linien bg-sofia bg-sofia bg-sofia".split(" "),
+      ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
+      ..."cz-pid cz-pid es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
+      ..."es-renfe-cercanias es-renfe-cercanias hu-mor".split(" "),
+      ..."it-toscana-autolinee it-toscana-autolinee no no".split(" "),
+      ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-a pl-krakow-m pl-krakow-m".split(" "),
+      ..."pl-krakow-t pl-krakow-t pl-lodz pl-lodz pl-poznan pl-szczecin pl-szczecin pl-szczecin".split(
+        " ",
+      ),
+      "pt-carris-metropolitana",
+      "merged 329",
+      "prepare 404",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -2146,4 +2154,57 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     await restored();
     expect(readFileSync(zipPath("small-1"), "utf8")).toBe("changed");
   });
+});
+
+it("indexes the prepared calls on their service days and only unambiguous AVL lines", {
+  timeout: 60_000,
+}, () => {
+  const dir = join(root, "build");
+  const stops = join(dir, "feeds", "buses");
+  const lu = join(dir, "feeds", "lu");
+  mkdirSync(join(dir, "data"), { recursive: true });
+  mkdirSync(stops, { recursive: true });
+  mkdirSync(lu, { recursive: true });
+  writeFileSync(
+    join(dir, "data", "gtfsrt-feeds.json"),
+    JSON.stringify([
+      { id: "buses-1", adapter: "calls" },
+      { id: "buses-2", adapter: "alerts" },
+      { id: "lu-1", adapter: "avl" },
+    ]),
+  );
+  writeFileSync(join(stops, "agency.txt"), "agency_timezone\nEurope/Berlin\n");
+  writeFileSync(join(stops, "trips.txt"), "trip_id,route_id,service_id\nt,r,s\n");
+  writeFileSync(
+    join(stops, "calendar_dates.txt"),
+    "service_id,date,exception_type\ns,20261223,1\ns,20261224,2\ns,20261226,1\n",
+  );
+  writeFileSync(
+    join(stops, "stop_times.txt"),
+    "trip_id,stop_sequence,stop_id,arrival_time,departure_time\nt,2,b,25:10:00,25:11:00\nt,1,a,23:00:00,23:00:00\n",
+  );
+  writeFileSync(
+    join(lu, "routes.txt"),
+    "route_id,agency_id,route_short_name\na,6,6\nb,3,6\nc,6,8\nd,6,8\n",
+  );
+  execFileSync("python3", ["-I", join(SCRIPTS, "transit-realtime.py"), dir, TODAY]);
+  const db = join(dir, "data", "gtfsrt.sqlite");
+  const result = python(
+    `import json,sqlite3,sys
+db=sqlite3.connect(sys.argv[1])
+print(json.dumps([db.execute("select * from lines").fetchall(),db.execute("select * from trips").fetchall()]))`,
+    db,
+  );
+  expect(JSON.parse(result)).toEqual([
+    [["lu", "6", "a"]],
+    [
+      [
+        "buses",
+        "t",
+        "r",
+        JSON.stringify({ "20261223": Date.parse("2026-12-22T23:00Z") / 1000 }),
+        '[[1,"a",82800,82800],[2,"b",90600,90660]]',
+      ],
+    ],
+  ]);
 });

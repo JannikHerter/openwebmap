@@ -121,3 +121,16 @@ it("shows the operators' notices with the timetables that require them", () => {
     expect(creditsPage(FEEDS, lang)).not.toMatch(/HŽ Passenger Transport|POLREGIO/);
   }
 });
+
+it("shows the latest served live file alongside the publisher, separately from the timetable day", () => {
+  const listing = { id: "pl-city", credit: "Transit", updated: "2026-12-02" };
+  const page = creditsPage(
+    [listing, { id: listing.id, credit: listing.credit, realtime: true }],
+    "en",
+    [],
+    [{ id: "pl-city-1", served: true, feedAgeS: 24, confirmedAgeS: 0 }],
+  );
+  expect(page).toContain('datetime="2026-12-02"');
+  expect(page).toContain(" UTC</time>");
+  expect(page).toContain("Adapted live data");
+});

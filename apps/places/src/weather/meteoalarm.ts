@@ -1,4 +1,5 @@
 import type { WarningSeverity, WeatherWarning } from "@openwebmap/shared";
+import { childrenOf, parseXml, textOf, type XmlNode } from "@openwebmap/shared/xml";
 import { type Feed, meteoalarmFeed } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
 import { seaCode, seaRegion } from "./dhmz.ts";
@@ -6,7 +7,6 @@ import type { MapFeed } from "./map.ts";
 import { type CodeAreas, loadCodeAreas } from "./meteoalarm-areas.ts";
 import { byType, isCoast, type OsmAreas, type Placed } from "./osm-areas.ts";
 import { type Shape, shapeOf } from "./shapes.ts";
-import { childrenOf, parseXml, textOf, type XmlNode } from "./xml.ts";
 
 /**
  * Official weather warnings of Europe's national services from MeteoAlarm (EUMETNET): an Atom

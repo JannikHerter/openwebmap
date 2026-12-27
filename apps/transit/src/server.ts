@@ -219,9 +219,10 @@ export function createApp(deps: AppDeps): Hono {
         deps.credits ?? [],
         `${c.req.query("lang") ?? ""},${c.req.header("accept-language") ?? ""}`,
         deps.sharingPublishers?.(),
+        deps.realtime?.status(),
       ),
       200,
-      { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
+      { "cache-control": "public, max-age=60", vary: "Accept-Language" },
     ),
   );
 
