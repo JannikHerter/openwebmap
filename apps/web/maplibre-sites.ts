@@ -58,7 +58,7 @@ export interface Neighbours {
     bottom: number,
     height?: number,
   ): boolean;
-  church(ring: Point[], part: boolean, holes?: Point[][]): boolean;
+  church(ring: Point[], part: boolean, rings: Point[][], factor?: number): boolean;
 }
 
 /** Inserted into the tile worker by value. Keep the same statistics across all
@@ -330,9 +330,12 @@ export function neighbours(
       }
       return hit;
     },
-    church(ring, part, holes) {
+    church(ring, part, rings, factor = 1) {
       if (!churches.length) return false;
-      if (!part) return churches.some((p) => inside(p, ring) && !holes?.some((h) => inside(p, h)));
+      if (!part)
+        return churches.some(
+          (p) => inside(p, ring) && !rings.some((h, i) => i > 0 && inside(p, h, factor)),
+        );
       if (!places.length) return false;
       let x = 0,
         y = 0;
