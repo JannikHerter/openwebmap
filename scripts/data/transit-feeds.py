@@ -223,6 +223,10 @@ class Waits(Bad):
         self.stats = stats
 
 
+class NoTime(Bad):
+    """The whole download's time is over (says nothing about the server)."""
+
+
 class Away(Bad):
     """The server gave no file (not: the file was no good)."""
 
@@ -414,7 +418,7 @@ def timetable_year(day):
 def time_left(end):
     """The seconds until `end` (time.monotonic), for a subprocess. One slow portal mustn't take the others' time."""
     if (seconds := end - time.monotonic()) < 1:
-        raise Bad("download: no time left")
+        raise NoTime("download: no time left")
     return seconds
 
 
@@ -463,7 +467,7 @@ def curl(url, *args, end=math.inf):
                             "--connect-timeout", str(wait), "-A", UA, *args, url],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if end == math.inf else time_left(end))
     except subprocess.TimeoutExpired:
-        raise Bad("download: no time left") from None
+        raise NoTime("download: no time left") from None
     away = r.returncode == 28 and host and not connects(url, wait)  # (28: a timeout)
     with silent_lock:
         # (a file that was still loading may show that the server is back: then the others are tried again)
@@ -770,7 +774,7 @@ def romania(url, part, head, same, end):
         return subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-ro-gtfs.py"), part, *files],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=time_left(end))
     except subprocess.TimeoutExpired:
-        raise Bad("download: no time left") from None
+        raise NoTime("download: no time left") from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -931,12 +935,13 @@ def download_feeds(feeds):
                 with slots:
                     left = end - time.monotonic()
                     if left < 5:
-                        raise Bad("download: no time left")
+                        raise NoTime("download: no time left")
                     new, line = fetch(feed, old, left, checks)
                     new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
-                new.pop("away", None)
+                if not isinstance(e, NoTime):
+                    new.pop("away", None)
                 if isinstance(e, Away):  # (for the trials of the next day)
                     new["away"] = {"url": feed["url"], "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "why": new["error"]}
                 # (kept while the publisher is away, not when it has another file now: see follows)
@@ -1220,16 +1225,11 @@ def from_there(feed, st):
 
 def store_format(folder):
     with open(os.path.join(folder, "transit-store.py"), encoding="utf-8") as f:
-        found = re.search(r"^FORMAT = (\d+)$", f.read(), re.M)
-    return int(found[1]) if found else 1
-
-
-def gave_nothing(feed, st):
-    """What the last daily import noted of a publisher who gave it no file, for a day (download_feeds)."""
-    away = st.get("away")
-    if away and away["url"] == feed["url"] and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(away["at"]) < dt.timedelta(days=1):
-        return f"noted by the import at {away['at'][:16].replace('T', ' ')} UTC: {away['why']}"
-    return None
+        found = re.search(r"^FORMAT\b.*", f.read(), re.M)
+    number = found and re.match(r"FORMAT\s*=\s*(\d+)\s*(#|$)", found[0])
+    if found and not number:
+        raise SystemExit(f"{folder}/transit-store.py: {found[0]!r} isn't FORMAT = a number")
+    return int(number[1]) if number else 1
 
 
 def trial(before, base):
@@ -1258,8 +1258,12 @@ def trial(before, base):
     for f in active():
         fid, st, there = f["id"], state.get(f["id"], {}), os.path.exists(zip_of(f["id"]))
         mains = (fid, f["url"]) in old
-        why = gave_nothing(f, st) if mains else None
-        if why and (f != lines.get(fid) or os.environ.get("TRANSIT_ASK_AGAIN")):
+        # (who gave the last daily import no file: download_feeds)
+        away = st.get("away") if mains and st.get("away", {}).get("url") == f["url"] else None
+        why = None
+        if away and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(away["at"]) < dt.timedelta(days=1):
+            why = f"noted by the import at {away['at'][:16].replace('T', ' ')} UTC: {away['why']}"
+        if away and (f != lines.get(fid) or os.environ.get("TRANSIT_ASK_AGAIN")):
             load.add(fid)
         # (the stored file can be older than main's address)
         elif why or mains and there and from_there(f, st):
@@ -1284,24 +1288,29 @@ def trial(before, base):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(said + "\n")
 
+    was = {fid: state.get(fid, {}).get("sha256") for fid in load}
+    if load:  # (none would mean all)
+        download(load)
+        state = load_state()
+    # (one that was asked for can still have its stored file)
+    same = [fid for fid in load if os.path.exists(zip_of(fid)) and state[fid].get("sha256") == was[fid]]
+
     def again(fid):
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", zip_of(fid), today().isoformat()],
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         return ((c.stderr.strip().splitlines() or ["check failed"])[-1][:200]) if c.returncode else None
 
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
-        for fid, why in zip(kept, pool.map(again, kept)):
-            # (what went wrong in the daily import isn't this branch's fault)
+        for fid, why in zip(kept + same, pool.map(again, kept + same)):
             st = state.setdefault(fid, {})
-            st.pop("error", None)
+            if fid not in load:  # (what went wrong in the daily import isn't this branch's fault)
+                st.pop("error", None)
             if why:
                 st["error"] = f"import: the stored file doesn't pass our check any more: {why}"
                 print(f"    {fid}: {st['error']}")
     for fid in refused.keys() - set(kept):  # (for the report)
         state[fid]["error"] = refused[fid]
     save_state(state)
-    if load:  # (none would mean all)
-        download(load)
 
 
 def new(before):

@@ -1573,11 +1573,15 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(bad.out).not.toMatch(/^(a|late) /m);
 
     // main's scripts and this branch's have another idea of the stored files
-    const newer = mainsCopy("FORMAT = 2\n");
+    const newer = mainsCopy("FORMAT = 2  # a new one\n");
     const other = await run(["trial", before, newer]);
     expect(other.code).toBe(1);
     expect(other.out).toMatch(/needs? format 1 .* makes format 2\. Merge main into this branch$/m);
     expect(asked).toEqual([]);
+
+    const strange = await run(["trial", before, mainsCopy('FORMAT = "3"\n')]);
+    expect(strange.code).toBe(1);
+    expect(strange.out).toContain("isn't FORMAT = a number");
 
     // main has another address than the stored file came from
     const moved = state();
@@ -1628,9 +1632,8 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     list(a, gone, page);
     // a day later
     const old = JSON.parse(saved);
-    old.gone.away.at = new Date(Date.now() - 25 * 3600_000)
-      .toISOString()
-      .replace(/\.\d+Z/, "+00:00");
+    const dayAgo = new Date(Date.now() - 25 * 3600_000).toISOString().replace(/\.\d+Z/, "+00:00");
+    old.gone.away.at = dayAgo;
     writeFileSync(join(feedDir(), "state.json"), JSON.stringify(old));
     expect((await trial()).asked).toEqual(["/gone.zip"]);
 
@@ -1657,6 +1660,24 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(state().a.error).toBeUndefined();
     await run(["trial", before, main], { TRANSIT_ASK_AGAIN: "1" });
     expect(asked.map((r) => r.path)).toEqual(["/moved.zip"]);
+    // also when the note is old, and our check runs over the stored file that it still has then
+    const older = JSON.parse(stored);
+    older.a.away.at = dayAgo;
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(older));
+    const good = readFileSync(zipPath("a"));
+    writeFileSync(zipPath("a"), "no zip");
+    asked = [];
+    await run(["trial", before, main], { TRANSIT_ASK_AGAIN: "1" });
+    expect(asked.map((r) => r.path)).toEqual(["/moved.zip"]);
+    expect(state().a.error).toContain("the stored file doesn't pass our check any more");
+    writeFileSync(zipPath("a"), good);
+    // a daily import that had no time to ask again doesn't forget the note
+    writeFileSync(join(feedDir(), "state.json"), stored);
+    asked = [];
+    await run(["download"], { TRANSIT_DOWNLOAD_MINUTES: "0.01" });
+    expect(asked).toEqual([]);
+    expect(state().a.error).toContain("no time left");
+    expect(state().a.away).toEqual(JSON.parse(stored).a.away);
     writeFileSync(join(feedDir(), "state.json"), stored);
     list({ ...a, url: `${host}/moved.zip`, max_age_days: 3 });
     asked = [];
