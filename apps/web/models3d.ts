@@ -17,7 +17,7 @@ export function prepare(
   bucket: Bucket,
   features: Inputs[0],
   sources: Paths & { pois?: Inputs[1] },
-  index: { owmHeights?: Uint8Array },
+  index: { owmHeights?: Uint8Array; owmRings?: Record<number, Point[][]> },
   tile: Point & { z: number },
   parent: Inputs[2],
   shapes: Inputs[3],
@@ -29,6 +29,19 @@ export function prepare(
   // One byte per feature for queries, even for shapes without a feature id.
   const heights = new Uint8Array(features.length);
   index.owmHeights = heights;
+  // Only ids near parts need an intact footprint for matching. A Point
+  // from the vector tile decoder isn't transferable, so copy its coordinates.
+  if (parent)
+    features.forEach(({ feature: f }, i) => {
+      if (f.id == null) return;
+      const whole = shapes.get(f.properties);
+      if (!whole?.rings) return;
+      const pad = Math.max(128, Math.round(f.extent / 32));
+      const limit = f.extent + pad;
+      if (!whole.ring.some(({ x, y }) => x < -pad || y < -pad || x > limit || y > limit)) return;
+      index.owmRings ??= {};
+      index.owmRings[i] = whole.rings.map((ring) => ring.map(({ x, y }) => ({ x, y })));
+    });
   return { nearby, heights };
 }
 

@@ -827,6 +827,12 @@ describe("tile cache", () => {
     expect(
       sourcesInView(sources, [9.17, 48.77, 9.18, 48.78], 14, false, true).map((s) => s.id),
     ).toEqual(["de-bw"]);
+    // This border tile draws Austrian colour even if rounding the view
+    // places it just outside Austria. Older clients round to the nearest 0.01°.
+    expect(tileLayers(sources, 17, 71537, 45729, true)[0]?.source.id).toBe("at");
+    expect(
+      sourcesInView(sources, [16.48, 47.69, 16.49, 47.69], 14, false, true).map((s) => s.id),
+    ).toContain("at");
   });
 
   it("leaves empty ground clear and keeps the colour at a partial edge", async () => {

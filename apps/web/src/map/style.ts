@@ -337,7 +337,11 @@ const imageryAttribution = (): string =>
  * colours use the widest tile we draw to include every possible publisher. */
 export function imageryPublishers(map: MapLibreMap, ground: boolean, tilted: boolean) {
   const b = map.getBounds();
-  const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(2));
+  // Round outwards. A very close view mustn't collapse onto a line outside
+  // the coverage of the publisher whose photos are on screen.
+  const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v, i) =>
+    ((i < 2 ? Math.floor : Math.ceil)(v * 100) / 100).toFixed(2),
+  );
   const zoom = ground ? GROUND_MIN_ZOOM - 1 : Math.floor(map.getZoom());
   return `/api/places/v1/imagery/sources?bbox=${bbox.join(",")}&zoom=${zoom}${ground ? "&ground=1" : tilted ? "&tilted=1" : ""}`;
 }

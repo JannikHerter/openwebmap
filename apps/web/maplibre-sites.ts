@@ -12,6 +12,7 @@ interface SourceFeature {
   properties: Tags;
   extent: number;
   id?: number;
+  owmRings?: Point[][];
   loadGeometry(): Point[][];
 }
 
@@ -213,7 +214,7 @@ export function neighbours(
       // Only outlines near parts or tile edges have ids in the slim tiles.
       if (f.id == null || f.properties.kind !== "building") continue;
       const shape = shapes.get(f.properties);
-      const rings = shape ? [shape.ring] : f.loadGeometry();
+      const rings = shape?.rings ?? f.loadGeometry();
       const ring = rings[0];
       const factor = shape?.factor ?? 8192 / f.extent;
       if (!ring) continue;
@@ -261,7 +262,7 @@ export function neighbours(
           const { height, kind } = f.properties;
           if (kind !== "building" || (height != null && (height < 7 || height > 25))) continue;
           const whole = shapes.get(f.properties);
-          const rings = whole ? [whole.ring] : f.loadGeometry();
+          const rings = whole?.rings ?? f.loadGeometry();
           const outer = rings[0],
             p = outer?.[0];
           if (rings.length !== 1 || !outer || !p || outer.length > 64) continue;
@@ -361,6 +362,7 @@ export function neighbours(
 export function queryHeights(
   layer: { feature(i: number): SourceFeature } | undefined,
   heights: Uint8Array,
+  rings?: Record<number, Point[][]>,
 ) {
   if (!layer) return;
   const read = layer.feature.bind(layer);
@@ -368,6 +370,7 @@ export function queryHeights(
     const feature = read(i);
     const height = heights[i];
     if (height) feature.properties.owmHeight = height / 10;
+    if (rings?.[i]) feature.owmRings = rings[i];
     return feature;
   };
 }

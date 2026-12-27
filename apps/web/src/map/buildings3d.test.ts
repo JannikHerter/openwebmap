@@ -3,10 +3,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { inPolygon } from "../lib/geo.ts";
 import { coveredByParts, extraChurches, indexParts, trackBuildingParts } from "./buildings3d.ts";
 
-it("reparses only the affected tile once when regional labels identify two chapels", () => {
+it("reparses both sides of a chapel once, even across zooms, and remembers hidden labels", () => {
   const state: Record<string, unknown> = {};
   const refreshTiles = vi.fn();
+  const tiles = [
+    { x: 20000, y: 10000, z: 15 },
+    { x: 40000, y: 20000, z: 16 },
+    { x: 20001, y: 10000, z: 15 },
+  ];
   const map = {
+    style: {
+      tileManagers: {
+        protomaps: { getVisibleCoordinates: () => tiles.map((canonical) => ({ canonical })) },
+      },
+    },
     getLayer: () => ({}),
     getZoom: () => 17,
     getGlobalState: () => state,
@@ -32,10 +42,8 @@ it("reparses only the affected tile once when regional labels identify two chape
     label(3072),
   ];
   extraChurches(map, labels);
-  extraChurches(map, labels);
-  expect(refreshTiles).toHaveBeenCalledExactlyOnceWith("protomaps", [
-    { x: 20000, y: 10000, z: 15 },
-  ]);
+  extraChurches(map, [label(3072)]);
+  expect(refreshTiles).toHaveBeenCalledExactlyOnceWith("protomaps", tiles.slice(0, 2));
   expect(state.owmChurches).toEqual([
     { x: 20000.5 / 32768, y: 10000.25 / 32768 },
     { x: 20000.75 / 32768, y: 10000.25 / 32768 },
@@ -125,23 +133,29 @@ describe("matching 3D buildings at rest", () => {
     vi.spyOn(performance, "now").mockImplementation(() => (time += 8));
     const listeners = new Map<string, (event?: unknown) => void>();
     const fire = (type: string, event?: unknown) => listeners.get(type)?.(event);
-    const geometry = {
+    const box = (west = 6, width = 0.001) => ({
       type: "Polygon",
       coordinates: [
         [
-          [6, 51],
-          [6.001, 51],
-          [6.001, 51.001],
-          [6, 51.001],
-          [6, 51],
+          [west, 51],
+          [west + width, 51],
+          [west + width, 51.001],
+          [west, 51.001],
+          [west, 51],
         ],
       ],
-    };
+    });
     let id = 1;
     const setFeatureState = vi.fn();
     const querySourceFeatures = vi.fn(() => [
-      { geometry, properties: { kind: "building_part" } },
-      ...Array(40).fill({ id, geometry, properties: { kind: "building" } }),
+      { geometry: box(), properties: { kind: "building_part" } },
+      ...Array(70).fill({ id, geometry: box(), properties: { kind: "building" } }),
+      // The next house has a porch covering 30%. An adjacent tile repeats
+      // the porch and a sliver of the house. Neither should hide the house.
+      { id: 8, geometry: box(6.01, 0.0004), properties: { kind: "building" } },
+      { id: 9, geometry: box(6.01, 0.00025), properties: { kind: "building_part" } },
+      { id: 8, geometry: box(6.01), properties: { kind: "building" } },
+      { id: 9, geometry: box(6.01, 0.0003), properties: { kind: "building_part" } },
     ]);
     const map = {
       on: (type: string, fn: () => void) => listeners.set(type, fn),

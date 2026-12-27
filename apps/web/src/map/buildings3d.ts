@@ -19,22 +19,34 @@ export function extraChurches(map: MapLibreMap, labels: MapGeoJSONFeature[]) {
   );
   if (!found.length) return;
   const points = (map.getGlobalState().owmChurches ?? []) as { x: number; y: number }[];
-  const visible: { x: number; y: number }[] = [];
-  const tiles: { x: number; y: number; z: number }[] = [];
+  const added: typeof points = [];
   for (const f of found) {
     const { _x: x, _y: y, _z: z, _vectorTileFeature: feature } = f;
     const p = feature.loadGeometry()[0]?.[0];
     if (!p) continue;
     const a = (x + p.x / feature.extent) / 2 ** z,
       b = (y + p.y / feature.extent) / 2 ** z;
-    if (visible.some((p) => p.x === a && p.y === b)) continue;
-    visible.push({ x: a, y: b });
-    if (points.some((p) => p.x === a && p.y === b)) continue;
-    if (!tiles.some((t) => t.x === x && t.y === y && t.z === z)) tiles.push({ x, y, z });
+    const same = (p: { x: number; y: number }) => p.x === a && p.y === b;
+    if (!points.some(same) && !added.some(same)) added.push({ x: a, y: b });
   }
-  if (!tiles.length) return;
-  map.setGlobalStateProperty("owmChurches", visible);
-  map.refreshTiles(BASEMAP_SOURCE, tiles);
+  if (!added.length) return;
+  // An overzoomed roof can also be drawn by a neighbouring tile at a
+  // different zoom. Keep recent sites when label collisions hide them.
+  map.setGlobalStateProperty("owmChurches", points.concat(added).slice(-64));
+  const tiles = map.style.tileManagers[BASEMAP_SOURCE]
+    ?.getVisibleCoordinates()
+    .map((t) => t.canonical)
+    .filter(({ x, y, z }) => {
+      const n = 2 ** z;
+      const radius = 0.5 + n / 2 ** 19;
+      return (
+        z >= 15 &&
+        added.some(
+          (p) => Math.abs(p.x * n - x - 0.5) <= radius && Math.abs(p.y * n - y - 0.5) <= radius,
+        )
+      );
+    });
+  if (tiles?.length) map.refreshTiles(BASEMAP_SOURCE, tiles);
 }
 
 /**
@@ -48,27 +60,34 @@ function* matchOutlines(map: MapLibreMap) {
   const matches = new Set<string | number>();
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   yield;
-  const parts: Part[] = [];
-  const outlines: GeoJSONFeature[] = [];
+  const parts = new Map<number | string | GeoJSONFeature, Part>();
+  const outlines = new Map<number | string, GeoJSONFeature>();
   let checked = 0;
   for (const f of features) {
     if (++checked % 32 === 0) yield;
-    if (f.properties.kind === "building_part") {
+    const part = f.properties.kind === "building_part";
+    if (!part && (f.properties.kind !== "building" || f.id === undefined)) continue;
+    // Restore the source rings on this query's copy only. A narrow slice of
+    // a house beside a porch can look completely covered by that porch.
+    const vt = f._vectorTileFeature;
+    const rings = (vt as typeof vt & { owmRings?: ReturnType<typeof vt.loadGeometry> })?.owmRings;
+    if (rings) vt.loadGeometry = () => rings;
+    if (part) {
       const p = representativePoint(f);
-      if (p)
-        parts.push({ p, ground: !(f.properties.min_height > 0), area: footprint(polygonsOf(f)) });
-    } else if (f.properties.kind === "building" && f.id !== undefined) {
-      outlines.push(f);
+      const area = footprint(polygonsOf(f));
+      const key = f.id ?? f;
+      if (p && area > (parts.get(key)?.area ?? 0))
+        parts.set(key, { p, ground: !(f.properties.min_height > 0), area });
+    } else if (f.id !== undefined) {
+      const other = outlines.get(f.id);
+      if (!other || footprint(polygonsOf(f)) > footprint(polygonsOf(other))) outlines.set(f.id, f);
     }
   }
-  if (!parts.length) return { matches, features };
-  const grid = indexParts(parts);
-  for (const outline of outlines) {
+  if (!parts.size) return { matches, features };
+  const grid = indexParts(parts.values());
+  for (const [id, outline] of outlines) {
     if (++checked % 32 === 0) yield;
-    const id = outline.id;
-    if (id !== undefined && !matches.has(id) && coveredByParts(polygonsOf(outline), grid)) {
-      matches.add(id);
-    }
+    if (coveredByParts(polygonsOf(outline), grid)) matches.add(id);
   }
   return { matches, features };
 }
@@ -165,7 +184,7 @@ function footprint(polygons: Ring[][]) {
 }
 
 /** Tens of thousands of outlines meet thousands of parts: compare only what is close. */
-export function indexParts(parts: Part[]) {
+export function indexParts(parts: Iterable<Part>) {
   const grid = new Map<number, Part[]>();
   for (const part of parts) {
     const key = cellKey(cellOf(part.p[0]), cellOf(part.p[1]));

@@ -18,6 +18,7 @@ interface Building {
 export interface Outline {
   ring: Point[];
   factor: number;
+  rings?: Point[][];
 }
 
 /** The part of MapLibre's FillExtrusionBucket we write to, just like processPolygon. */
@@ -53,17 +54,16 @@ export function keepOutline(
 ) {
   const ring = original[0];
   if (
-    cut.length === 1 &&
-    original.length === 1 &&
+    cut.length &&
     (properties.kind === "building" || properties.kind === "building_part") &&
     ring &&
-    ring.length >= 5 &&
+    ring.length >= 4 &&
     ring.length <= 512 &&
     ring.some((p) => p.x <= 0 || p.y <= 0 || p.x >= extent || p.y >= extent)
   ) {
     // The clipped ring still shares most of its points with the original. Only
     // convert to MapLibre's internal extent if the 3D layer actually needs them.
-    outlines.set(properties, { ring, factor: 8192 / extent });
+    outlines.set(properties, { ring, rings: original, factor: 8192 / extent });
   }
   return cut;
 }
@@ -98,7 +98,13 @@ export function roof(
   const church =
     nearby?.church(ring, part, polygon.length > 1 ? polygon.slice(1) : undefined) ?? false;
   let flat: false | number = church ? 16 : false;
-  if (polygon.length !== 1 || ring.length < 5 || ring.length > 64) return flat;
+  if (
+    polygon.length !== 1 ||
+    (whole?.rings?.length ?? 1) > 1 ||
+    ring.length < 5 ||
+    ring.length > 64
+  )
+    return flat;
   // A detached belfry can be a landmark in its own right. Require the
   // same source id, a tower-shaped footprint and a nearby church.
   const landmark =
