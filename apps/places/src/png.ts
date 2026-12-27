@@ -157,9 +157,9 @@ function paeth(a: number, b: number, c: number): number {
  * are mostly from palette PNGs (Baden-Württemberg's, Rheinland-Pfalz's), which filters make
  * 40 % larger, and true-colour photos only gain ~10 % from them (at twice the time).
  */
-export function encodePng(image: Rgba): Buffer {
+export function encodePng(image: Rgba, level = 6): Buffer {
   const { head, rows } = plainRows(image);
-  return assemble([head], deflateSync(rows, { level: 6 }));
+  return assemble([head], deflateSync(rows, { level }));
 }
 
 /** The same bytes, deflated on zlib's threads instead of the event loop: for big images. */

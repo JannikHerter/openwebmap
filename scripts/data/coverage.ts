@@ -130,10 +130,12 @@ const WARNING_OUTLINES: Record<string, Cell> = {
  */
 const RADAR_GAPS: Record<string, Cell> = {
   al: "part",
+  am: undefined, // outside the composite, as Georgia (2026-12-26)
   bg: "part",
   cy: undefined, // outside the composite
   tr: undefined, // 70 % of it outside, no radar sees the rest
   fo: undefined,
+  ge: undefined,
   gr: undefined,
   it: "part",
   mk: undefined,

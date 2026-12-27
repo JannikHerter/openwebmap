@@ -625,6 +625,7 @@
     <string name="routeEndsShort">Die Route endet %1$s vor dem Ziel.</string>
     <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
     <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>
+    <string name="routeGapNotInTime">Dieses Stück ist in der Zeit nicht enthalten.</string>
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
@@ -748,6 +749,23 @@
     <string name="wxGapNote">Eine leere Karte heißt hier nicht, dass es keine Warnung gibt.</string>
     <string name="wxMapToday">Heute</string>
     <string name="wxMapTomorrow">Morgen</string>
+    <string name="layerTemperature">Temperatur</string>
+    <string name="layerWind">Wind</string>
+    <string name="wxModelTime">Zeit der Vorhersage</string>
+    <string name="wxModelPlay">Vorhersage abspielen</string>
+    <string name="wxModelPause">Vorhersage anhalten</string>
+    <string name="wxModelHere">In der Kartenmitte: %1$s</string>
+    <string name="wxWindFrom">%1$s aus %2$s</string>
+    <string name="wxModelNote">Berechnet %1$s vom Modell ICON-EU, ein Wert für etwa 7 km. Auf Bergen und in Tälern ist die Vorhersage des Orts selbst genauer.</string>
+    <string name="wxModelSource">Datenbasis:</string>
+    <string name="dirN">Norden</string>
+    <string name="dirNE">Nordosten</string>
+    <string name="dirE">Osten</string>
+    <string name="dirSE">Südosten</string>
+    <string name="dirS">Süden</string>
+    <string name="dirSW">Südwesten</string>
+    <string name="dirW">Westen</string>
+    <string name="dirNW">Nordwesten</string>
     <string name="airQuality">Luftqualität</string>
     <string name="airVeryGood">Sehr gut</string>
     <string name="airGood">Gut</string>
@@ -921,6 +939,7 @@
         <item quantity="one">%d Ort importieren</item>
         <item quantity="other">%d Orte importieren</item>
     </plurals>
+    <string name="importTracks">Diese Datei enthält Tracks, aber keine Orte zum Speichern.</string>
     <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
     <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
     <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
@@ -983,6 +1002,7 @@
     <string name="transitModes">Verkehrsmittel</string>
     <string name="transitModesNote">Verbindungen mit mindestens einem ausgewählten Verkehrsmittel zuerst anzeigen.</string>
     <string name="transitModesUnavailable">Keine der gefundenen Verbindungen nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
+    <string name="transitModesUnshared">Keine der Verbindungen ohne Leihfahrzeuge nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
     <string name="ptRail">Zug</string>
     <string name="ptSuburban">S-Bahn</string>
     <string name="ptSubway">U-Bahn</string>
@@ -1145,6 +1165,7 @@
     <string name="meetingNone">Keine Cafés oder Restaurants in der Mitte gefunden.</string>
     <string name="meetingFailed">Der Treffpunkt konnte nicht berechnet werden.</string>
     <string name="trackFollow">GPX-Track</string>
+    <string name="trackPick">Track zum Folgen auswählen</string>
     <string name="trackChoose">GPX-Datei folgen</string>
     <string name="trackActive">Sie folgen Ihrem GPX-Track.</string>
     <string name="trackNotShared">Geteilte Links enthalten nur Start und Ziel.</string>
@@ -1202,6 +1223,15 @@
     <string name="licAutobahn">Öffentliche Information der Straßenbaubehörde, ohne formale Lizenz</string>
     <string name="licNdw">NDW-Open-Data-Bedingungen (freie Nutzung mit Namensnennung)</string>
     <string name="useSharing">Leihräder und E-Scooter</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d Fahrt, %2$s</item>
+        <item quantity="other">%1$d Fahrten ab %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Suche Fahrten…</string>
+    <string name="sharingSooner">%1$s früher da</string>
+    <string name="sharingNone">Keine Fahrten gefunden</string>
+    <string name="sharingUnknown">Gerade nicht abrufbar</string>
+    <string name="sharingGone">Nicht mehr möglich</string>
     <string name="directRentals">Rad oder Scooter leihen</string>
     <string name="noDirectRentals">Keine direkte Fahrt mit einem Leihfahrzeug unter einer Stunde gefunden. Die Abdeckung variiert je nach Ort.</string>
     <string name="rentalAvailability">Bei sofortigem Start, inklusive Fußwegen. Prüfe vor dem Start Verfügbarkeit und Preise beim Anbieter.</string>
@@ -1252,7 +1282,7 @@
     <string name="transitNoTrains">%1$s: Hier fehlen die meisten Züge, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug geben, auch wenn keiner angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoTrainsOrMetros">%1$s: Hier fehlen die meisten Züge und die U-Bahnen einiger Städte, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine U-Bahn geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s: Hier fehlen die meisten Züge und die Metro in Warschau, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine Metro geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
-    <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
+    <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten und Regionen fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
     <string name="networkRegional">Regionale Route</string>

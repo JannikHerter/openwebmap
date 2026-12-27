@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -139,7 +140,7 @@ import org.openwebmap.app.core.api.partialTransitCoverage
 import org.openwebmap.app.core.api.TransitGap
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
-import org.openwebmap.app.core.api.missedStop
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.geo.countryName
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
@@ -182,7 +183,12 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         card = if (card == which) null else which
         if (card != null) raiseSheet()
     }
-    Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
+    val sharing = ui.transitSearch?.sharing
+    val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
+    // While trips with shared vehicles may still come, the phone's sheet is as high as it can get:
+    // it would rise with them under a short list, and the map with it.
+    val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
+    Column(high.verticalScroll(scroll.state).testTag("directionsPanel")) {
         val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {
@@ -318,13 +324,14 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
-                        stringResource(R.string.transitModesUnavailable),
+                        stringResource(if (sharing != null) R.string.transitModesUnshared else R.string.transitModesUnavailable),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                TransitResults(vm, ui)
-                PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                TransitResults(vm, ui, scroll) {
+                    PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                }
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)
@@ -650,20 +657,16 @@ internal val Vehicle.label: Int
 
 /**
  * The router took the nearest way the trip may use, which can be far from a stop: a hike
- * limited to T1 that "arrives" 2 km below the Zugspitzplatt (web: DirectionsPanel.tsx
- * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt, a drive to a hut in the woods (web:
+ * DirectionsPanel.tsx `MissedStop`). Say so, and that the time is without the rest (dotted on
+ * the map); on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
-    if (route.mode == TravelMode.CAR) return
-    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
-    val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val stops = buildList {
-        add(ui.from?.lngLat ?: ui.routesFrom)
-        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
-        add(ui.to?.lngLat)
-    }
-    val missed = missedStop(route, stops) ?: return
+private fun MissedStopLine(route: Route, ui: UiState, options: RouteOptions, locale: Locale) {
+    val hike = route.mode == TravelMode.WALK && !options.wheelchair && options.walkType == WalkType.HIKE &&
+        options.hikeDifficulty < SAC_LEVELS.last
+    val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
+    val missed = missedStops(route, stops).firstOrNull() ?: return
     val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
@@ -671,10 +674,15 @@ private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Loc
         else -> stringResource(R.string.routeMissesStop, distance, missed.index)
     }
     Text(
-        if (hike) "$text ${stringResource(R.string.routeShortHike)}" else text,
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeEndsShort"),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.error,
+        listOfNotNull(
+            text,
+            stringResource(R.string.routeGapNotInTime),
+            if (hike) stringResource(R.string.routeShortHike) else null,
+        ).joinToString(" "),
+        Modifier.padding(top = 4.dp).testTag("routeEndsShort"),
+        style = MaterialTheme.typography.bodySmall,
+        // a car park some way from the door is nothing unusual, a walk that doesn't get there is
+        color = if (route.mode.motorised) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
     )
 }
 
@@ -1281,12 +1289,6 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 EnergyLine(route, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
             }
             ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
-            MissedStopLine(
-                route,
-                ui,
-                hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
-                locale,
-            )
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),
@@ -1746,6 +1748,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    // right below the time it is about (not for a trip that was changed since)
+                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {

@@ -169,13 +169,16 @@ on 31 December, Thiers on 2 January. Once their publisher has a new file, take t
 |---|---|---|
 | E18 Montélimar – Privas | Montélimar's file: the same trips, and it has delays | Ardèche's |
 | 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's, which has the whole way to Valence and Dieulefit | Montélimar's, which has only the part near the city. One trip on school days is only there (8:57 from Montboucher) |
-| 283 Mende – Clermont-Ferrand (SNCF: K150) | Lio's (Occitanie), which has more trips and stops | Cantal's and SNCF's |
+| 283 Mende – Clermont-Ferrand | Lio's (Occitanie), which has more trips and stops | Cantal's |
 | LTP01 near La Tour-du-Pin | The local network's (`fr-va`) | Isère's, the same trips |
 | X Belfort – Montbéliard | Belfort's: both files have six trips a day that the other lacks or has twice | Montbéliard's, which has each trip twice |
 | X33 Bellegarde – Divonne | The Cars Région Express', which has it all year | The Swiss file's, which has the same trips now and none in March and June |
 | 272 Annecy – Geneva, 274 Sallanches – Geneva airport | Haute-Savoie's: 272 has two trips more on Saturdays and Sundays, 274 is the same | The Swiss file's |
 
 A few single school trips between Ardèche, Drôme and Isère are still in two of the files (three on 7 January).
+
+Line 283 stays in SNCF's file too, as K150: all of its trips are in Lio's, but only SNCF reports delays (seen on 2026-12-27, 7 of the 31 coaches
+in its feed were late).
 
 ### The times to change we use, as files
 

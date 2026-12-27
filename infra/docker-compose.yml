@@ -241,6 +241,9 @@ services:
       PLACES_METEOALARM_AREAS: "${PLACES_METEOALARM_AREAS:-0}"
       # the rest of Europe's rain, from EUMETNET OPERA (docs/data-sources/weather.md); 0: without
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
+      # wind and temperature on the map, from DWD's model ICON-EU
+      # (docs/data-sources/weather.md#wind-and-temperature-on-the-map); 0 turns them off
+      PLACES_WEATHER_MAP: "${PLACES_WEATHER_MAP:-1}"
       # live charging in Switzerland and Liechtenstein (docs/data-sources/charging.md#switzerland);
       # 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"

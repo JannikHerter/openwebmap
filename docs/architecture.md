@@ -92,12 +92,17 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   So when a drive misses its start, a stop or its destination by 500 m or more, the app asks
   once more with `ignore_closures`. If that comes at least twice as near, the closure is why: the
   route goes through it and says that there is no way round, as after "no path"
-  (`passesClosure`). Otherwise the route stays, without a note: the rest is a walk. Why 500 m: of
+  (`passesClosure`). Otherwise the route stays: the rest is a walk, and the apps say so (below). Why 500 m: of
   1,500 trips to random spots within 2 km of a real closure (2026-12-24), 167 ended 200 m or
   more away and 21 ended 500 m or more away. Those that a closure had moved by 200 to 500 m
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
+  that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
+  directions say how far, and that the time doesn't include it, and the map dots the rest in a
+  straight line, also during navigation and on Android Auto (`missedStops`). A round trip's
+  points are left out: they are points on a circle, any way near them will do.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
@@ -259,7 +264,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track (`trace_route`). Trips planned ahead list and optionally avoid
+  GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
+  one by name and distance, so gaps between tracks never count towards the 195 km limit.
+  Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
   scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
@@ -274,8 +281,23 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   lacks from another one, with that version's own index (`savedTiles.ts`).
   Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
-  connection. A change that disallows the download cancels the save and removes its
-  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  connection. A change that disallows the download pauses the save.
+  Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  A save survives closing the page (`unfinished.ts`): what is there stays in the cache, and the
+  next visit goes on by itself, like after a lost connection. On connections the browser calls mobile,
+  metered or data saving it waits for a tap on Continue. Settings says how much is missing. First
+  it reads both archives' headers from the server. If an archive has another ETag than the
+  interrupted save, all its pieces are deleted and downloaded anew, so two versions of the map
+  never mix. Otherwise each piece's length and ETag are checked, and only missing or damaged ones are
+  downloaded. The cache is called `owm-area-update-…`, which the map and the service worker leave
+  alone until its `/__owm/complete` mark is there. A Web Lock lets one tab download, the others
+  show its progress and take over when it closes. Cancel, or a full disk, deletes the cache.
+  (Chromium writes localStorage to the disk after some seconds. A save that a crash made it forget
+  before that is deleted when Settings opens.)
+  Nothing downloads while the page is closed. Only Chromium has Background Fetch, wants to remove it
+  ([intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/CpXXaJh5Rq8), November 2025),
+  and a site can't keep it off mobile data. An interrupted automatic update isn't resumed: it
+  starts over, and the old map stays usable meanwhile.
   A connection can also be up but stuck. With a saved area, the page and the header of an
   archive wait one second for the server, together, then the saved ones open. The requests
   go on: a late page is cached for the next visit, and a map that turns out to be newer
@@ -311,8 +333,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Importing places** (`src/importer`): Settings → "Import places" reads a Google Takeout ZIP or
   its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
   not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
-  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader. The readers only turn
-  text into places, and count the lines and areas they leave out. Everything in a file is text to
+  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader.
+  When the user picks a single GPX with tracks or routes and no places, the import offers
+  to follow one in Directions. The file stays local and only the selected track goes to the
+  router. A GPX with waypoints goes to the places review as usual. Everything in a file is text to
   show, HTML in a description included. Nothing is saved before the review
   (`ImportDialog.tsx`), which sorts the places into three groups:
   - *ready*: the file has the coordinates;
@@ -517,7 +541,7 @@ are Nominatim's:
   apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
   names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
   the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
-  Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
+  Greek, Cyrillic, Georgian or Armenian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
 - Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
   has among a place's extra tags, not its names) are names to search by, name keys `short` and
@@ -600,7 +624,10 @@ the other words in their name are a pool of their own, so that "Rue de Strassen 
 lost among the town of Strassen's numbers 14, and so are streets with the words before the
 number in their name and those after it in name or address: "Rue de Luxembourg 187,
 Rollingen" finds a house whose address city isn't its street's, on a hidden street of its own
-that would be cut as the least important of the town's streets). Each number typed that a street has is a
+that would be cut as the least important of the town's streets). When none of them has the house, the
+streets without any number in the index are asked for too, if their whole name was typed ("Wyssbach 9"
+isn't in Wyssbachstrasse): the houses of "Reinach AG" are on a hidden street of that town, the street
+shown is in "Reinach". Each number typed that a street has is a
 candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first reading the
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
@@ -691,7 +718,9 @@ languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street word
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
 ("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201"), streets that have a number for a name
 (`numbered`: in "1974. Sokak No:22" 1974 is no house number), the word after a quarter's name (`quarters`: "Kızıltoprak Mah." only says
-which "1974. Sokak" of a town is meant, so it is searched without it too) and the order of the parts. Only the rows of
+which "1974. Sokak" of a town is meant, so it is searched without it too), the letters of a canton or the
+country behind a town (`letters`: the AG of "Reinach AG" is Aargau, the FL of "Mauren FL" Liechtenstein,
+never the other way round) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
 no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
@@ -904,6 +933,9 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
   Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
   forecast.
+- **Wind and temperature**: DWD's weather model ICON-EU for five days, read and drawn by the
+  places service (`/v1/weather-map/…`, `data-sources/weather.md`). The pictures' palette indices
+  are the values, so the apps read the numbers from what they draw.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 
@@ -940,14 +972,15 @@ might return the following JSON.
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
-**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
 (`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
-instead of a request to the router.
+instead of a request to the router. Armenia's main road M2 runs on through one enclave, so routes lead through there, and
+while navigating the driver's own position may be inside: only the stops ahead are checked (`underway`).
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
-(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
-countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by
+(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 53
+countries and territories in 71 kB of text (`borders.ts`, from OpenStreetMap by
 `scripts/data/country-borders.ts`), territorial waters included. More than 500 m from a border it
 agreed with OpenStreetMap's exact lines at all 5,020 test points, between 300 and 500 m at all but
 one of 2,487. Outside these countries it answers nothing. The web app loads the borders only when
