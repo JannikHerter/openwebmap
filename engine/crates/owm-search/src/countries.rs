@@ -670,7 +670,7 @@ mod tests {
     /// `Country::new` leaves out what it doesn't know: a slip in the table would go unseen.
     #[test]
     fn the_table_has_only_known_fields() {
-        const LISTS: [&str; 10] = [
+        const LISTS: [&str; 11] = [
             "postcodes",
             "languages",
             "omit",
