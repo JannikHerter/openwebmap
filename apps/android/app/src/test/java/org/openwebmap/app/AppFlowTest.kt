@@ -3039,43 +3039,66 @@ open class AppFlowTest : AppTest() {
         estimate(R.string.energyDiesel, 1.9, "5")
     }
 
+    /** The cost as the energy line says it, of the route on screen. */
+    private fun costLine(price: Double, currency: String, people: Int = 1): String {
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        val model = vm()
+        val litres = compose.runOnIdle { energyEstimate(checkNotNull(model.ui.value.route).maneuvers, false).amount }
+        fun cost(n: Int) = formatCost(costOf(Span(litres, litres), price, n), currency, locale)
+        val each = if (people > 1) " · " + app.getString(R.string.tripCostEach, cost(people)) else ""
+        return app.getString(R.string.tripCost, cost(1)) + each
+    }
+
+    private fun madeUpStation(country: String, at: String) =
+        """{"stations":[{"id":"fuel:$country:1","lngLat":[$at],"country":"$country","prices":{"e10":1.8},"updated":"2026-11-18T10:08+01:00","source":"$country"}],"sources":{"$country":{"name":"Test publisher (CC BY 4.0)"}},"max":[]}"""
+
     @Test
     fun aTripShowsWhatItCosts() {
-        // Zürich–Bregenz, with a made-up station at the start
-        fakeHttp().routeFixture = "route/zuerich-bregenz.json"
-        fakeHttp().fuelPrices = """{"stations":[{"id":"fuel:ch:1","lngLat":[8.54,47.37],"country":"ch","prices":{"e10":1.8},"updated":"2026-11-18T10:08+01:00","source":"ch"}],"sources":{"ch":{"name":"Test publisher (CC BY 4.0)"}},"max":[]}"""
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().routeCountry = "DE"
+        fakeHttp().fuelPrices = madeUpStation("de", "6.96,50.94")
         launch()
         val model = vm()
-        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
-        scenario!!.onActivity { model.directionsTo(Place("test", "Bregenz", LngLat(9.747, 47.503))) }
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
         waitForTag("tripCost")
-        val litres = compose.runOnIdle {
-            energyEstimate(checkNotNull(model.ui.value.route).maneuvers, false).amount
-        }
-        fun line(price: Double, currency: String, people: Int = 1): String {
-            fun cost(n: Int) = formatCost(costOf(Span(litres, litres), price, n), currency, locale)
-            val each = if (people > 1) " · " + app.getString(R.string.tripCostEach, cost(people)) else ""
-            return app.getString(R.string.tripCost, cost(1)) + each
-        }
         // the published price counts until there is an own one
-        waitForText(line(1.8, "EUR"))
+        waitForText(costLine(1.8, "EUR"))
         tap("tripCost")
         waitForTag("tripCostDialog")
         compose.onNode(hasText("Test publisher", substring = true)).assertExists()
-        compose.onNode(hasText(app.getString(R.string.tripCostBorder), substring = true)).assertExists()
         saveScreen("trip-cost")
         saveScreen("trip-cost-dialog", "tripCostDialog")
+        enterText("tripCostPrice", "2,1")
+        compose.onNodeWithTag("tripCostSave").performClick()
+        waitForText(costLine(2.1, "EUR"))
+    }
+
+    @Test
+    fun aTripFromACountryWithoutTheEuroCostsTheOwnPrice() {
+        // Zürich–Bregenz
+        fakeHttp().routeFixture = "route/zuerich-bregenz.json"
+        fakeHttp().fuelPrices = madeUpStation("ch", "8.54,47.37")
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Bregenz", LngLat(9.747, 47.503))) }
+        waitForTag("tripCost")
+        // a published price would be written as euros, so there is only a way to enter one
+        waitForText(app.getString(R.string.tripCostEnter))
+        tap("tripCost")
+        waitForTag("tripCostDialog")
+        compose.onNode(hasText("Test publisher", substring = true)).assertDoesNotExist()
+        compose.onNode(hasText(app.getString(R.string.tripCostBorder), substring = true)).assertExists()
         enterText("tripCostPrice", "2,1")
         compose.onNodeWithTag("tripCostPeople").performClick()
         compose.onNodeWithTag("tripCostPeople-3").performClick()
         compose.onNodeWithTag("tripCostSave").performClick()
         // in the currency of the country the trip starts in
-        waitForText(line(2.1, "CHF", people = 3))
+        waitForText(costLine(2.1, "CHF", people = 3))
         saveScreen("trip-cost-own")
         val saved = Settings(app).prefs.value.tripPrices
         assertEquals(listOf(2.1, "CHF", 3), listOf(saved.petrol?.price, saved.petrol?.currency, saved.people))
 
-        // nothing published for that car's fuel, and no own price: only a way to enter one
+        // no own price for that car's fuel: again only a way to enter one
         tap("optionsChip")
         tap("carEngine")
         tap("carEngine-DIESEL")
