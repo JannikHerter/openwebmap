@@ -65,8 +65,8 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.WalkType
-import org.openwebmap.app.core.text.bothScripts
 import org.openwebmap.app.core.text.latinText
+import org.openwebmap.app.core.text.listInBothScripts
 import org.openwebmap.app.core.text.namesInBothScripts
 import org.openwebmap.app.core.text.spokenNames
 import java.time.Instant
@@ -346,7 +346,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
                 stop = if (stop) legIndex + 1 else null,
                 verbalPre = spoken(before),
                 verbalAlert = spoken(m.verbal_transition_alert_instruction),
-                streetNames = names.map { bothScripts(it, country, names) },
+                streetNames = listInBothScripts(names, country),
                 lengthM = m.length * 1000,
                 timeS = m.time,
                 beginShapeIndex = m.begin_shape_index + offset,
@@ -354,8 +354,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
                 driveOnLeft = drivesOnLeft(country),
                 sign = sign?.copy(
-                    branch = sign.branch.map { bothScripts(it, country, sign.branch) },
-                    toward = sign.toward.map { bothScripts(it, country, sign.toward) },
+                    branch = listInBothScripts(sign.branch, country),
+                    toward = listInBothScripts(sign.toward, country),
                 ),
                 highway = m.highway,
             )

@@ -15,7 +15,8 @@ class LatinNamesTest {
             Triple("gr", "ΕΟ56", "EO56"),
             Triple("cy", "Μπότσαρη", "Botsari"),
             Triple("gr", "Πλατεία Καραϊσκάκη", "Plateia Karaiskaki"),
-            Triple("bg", "бул. Княгиня Мария Луиза", "bul. Knyaginya Mariya Luiza"),
+            Triple("bg", "бул. Княгиня Мария Луиза", "bul. Knyaginya Maria Luiza"),
+            Triple("bg", "СОФИЯ - Илиянци", "SOFIA - Iliyantsi"),
             Triple("bg", "Щипка", "Shtipka"),
             Triple("rs", "Његошева", "Njegoševa"),
             Triple("rs", "Кнеза Милоша", "Kneza Miloša"),
@@ -59,7 +60,9 @@ class LatinNamesTest {
     @Test
     fun `a sign in both scripts is shown as it is and said once`() {
         val sign = listOf("Ниш", "Niš")
-        assertEquals(sign, sign.map { bothScripts(it, "rs", sign) })
+        assertEquals(listOf("Ниш (Niš)", "Beograd"), listInBothScripts(sign + "Beograd", "rs"))
+        assertEquals(listOf("София (Sofia)"), listInBothScripts(listOf("Sofia", "София"), "bg"))
+        assertEquals("София / Sofia", bothScripts("София / Sofia", "bg"))
         assertEquals("Richtung Ниш/Niš.", namesInBothScripts("Richtung Ниш/Niš.", sign, "rs"))
         // the Latin one is on the next turn's sign, not in this instruction
         assertEquals("Auf Ниш (Niš) abbiegen.", namesInBothScripts("Auf Ниш abbiegen.", sign, "rs"))

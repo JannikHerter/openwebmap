@@ -33,7 +33,12 @@ fun latinText(text: String, country: String? = null): String {
         val word = match.value
         if (word.none(::isForeign)) return@replace word
         val before = text.getOrNull(match.range.first - 1)
-        val letters = if (serbian) word.map { DIACRITICS[it] ?: it.toString() }.joinToString("") else word
+        val letters = when {
+            serbian -> word.map { DIACRITICS[it] ?: it.toString() }.joinToString("")
+            // (Bulgarian law: "София" is Sofia)
+            country == "bg" && word.endsWith("ия", ignoreCase = true) -> word.dropLast(1) + "а"
+            else -> word
+        }
         // (the letter of a house number starts no word: "3Ե" is "3e")
         val out = if (before?.isDigit() == true) latin("0$letters", cc)?.drop(1) else latin(letters, cc)
         val low = out ?: letters.lowercase(Locale.ROOT)
@@ -80,6 +85,10 @@ fun bothScripts(name: String, country: String? = null, names: List<String> = emp
     val spelled = latinText(name, country)
     return if ('(' in name) "$name / $spelled" else "$name ($spelled)"
 }
+
+/** The names of a road or on a sign, one that is there in both scripts once: "Ниш (Niš)". */
+fun listInBothScripts(names: List<String>, country: String? = null): List<String> =
+    names.filter { n -> !isLatin(n) || names.none { twin(it, listOf(n), country) != null } }.map { bothScripts(it, country) }
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both

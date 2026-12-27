@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { bothScripts, latin, namesInBothScripts, spokenNames } from "./latin.ts";
+import { bothScripts, latin, listInBothScripts, namesInBothScripts, spokenNames } from "./latin.ts";
 
 describe("latin", () => {
   it.each([
@@ -11,7 +11,8 @@ describe("latin", () => {
     ["gr", "ΕΟ56", "EO56"],
     ["cy", "Μπότσαρη", "Botsari"],
     ["gr", "Πλατεία Καραϊσκάκη", "Plateia Karaiskaki"],
-    ["bg", "бул. Княгиня Мария Луиза", "bul. Knyaginya Mariya Luiza"],
+    ["bg", "бул. Княгиня Мария Луиза", "bul. Knyaginya Maria Luiza"],
+    ["bg", "СОФИЯ - Илиянци", "SOFIA - Iliyantsi"],
     ["bg", "Щипка", "Shtipka"],
     ["rs", "Његошева", "Njegoševa"],
     ["rs", "Кнеза Милоша", "Kneza Miloša"],
@@ -85,8 +86,10 @@ describe("namesInBothScripts", () => {
 
 describe("names on a sign in both scripts", () => {
   const sign = ["Ниш", "Niš"];
-  it("shows them as they are", () => {
-    expect(sign.map((n) => bothScripts(n, "rs", sign))).toEqual(sign);
+  it("shows them once in a list and as they are in a text", () => {
+    expect(listInBothScripts([...sign, "Beograd"], "rs")).toEqual(["Ниш (Niš)", "Beograd"]);
+    expect(listInBothScripts(["Sofia", "София"], "bg")).toEqual(["София (Sofia)"]);
+    expect(bothScripts("София / Sofia", "bg")).toBe("София / Sofia");
     expect(namesInBothScripts("Abfahrt Richtung Ниш/Niš nehmen.", sign, "rs")).toBe(
       "Abfahrt Richtung Ниш/Niš nehmen.",
     );

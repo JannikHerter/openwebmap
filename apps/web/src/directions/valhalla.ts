@@ -16,7 +16,7 @@ import {
   withTimeout,
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
-import { bothScripts, foreign, namesInBothScripts, spokenNames } from "../lib/latin.ts";
+import { foreign, listInBothScripts, namesInBothScripts, spokenNames } from "../lib/latin.ts";
 import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
@@ -572,7 +572,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       const maneuver: Maneuver = {
         type: m.type,
         instruction: namesInBothScripts(m.instruction, named, country),
-        streetNames: names.map((n) => bothScripts(n, country, names)),
+        streetNames: listInBothScripts(names, country),
         lengthM: m.length * 1000,
         timeS: m.time,
         beginShapeIndex: m.begin_shape_index + offset,
@@ -590,8 +590,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (sign)
         maneuver.sign = {
           ...sign,
-          branch: branch.map((n) => bothScripts(n, country, branch)),
-          toward: toward.map((n) => bothScripts(n, country, toward)),
+          branch: listInBothScripts(branch, country),
+          toward: listInBothScripts(toward, country),
         };
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)

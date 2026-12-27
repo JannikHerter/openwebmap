@@ -101,7 +101,8 @@ export function latin(text: string, country = ""): string {
   const own = COUNTRIES[country] ?? (!country && /[ђјљњћџ]/i.test(text) ? SERBIAN : {});
   return text.normalize("NFC").replace(/\p{L}+/gu, (word, at: number, all: string) => {
     if (!foreign.test(word)) return word;
-    const low = word.toLowerCase();
+    // (Bulgarian law: "София" is Sofia)
+    const low = country === "bg" ? word.toLowerCase().replace(/ия$/, "иа") : word.toLowerCase();
     let out = "";
     for (let i = 0; i < low.length; ) {
       const [l, n] = letters(low, i, own, /\d/.test(all[at - 1] ?? ""));
@@ -151,6 +152,12 @@ export function bothScripts(name: string, country?: string, names: string[] = []
   const spelled = latin(name, country);
   return name.includes("(") ? `${name} / ${spelled}` : `${name} (${spelled})`;
 }
+
+/** The names of a road or on a sign, one that is there in both scripts once: "Ниш (Niš)". */
+export const listInBothScripts = (names: string[], country?: string) =>
+  names
+    .filter((n) => foreign.test(n) || !names.some((o) => twin(o, [n], country)))
+    .map((n) => bothScripts(n, country));
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may
