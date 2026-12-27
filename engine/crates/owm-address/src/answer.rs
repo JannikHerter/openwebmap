@@ -664,7 +664,10 @@ impl<'a> Case<'a> {
             let silent = |w: &Witness| w.postcode.is_none();
             let (on, names) = (on(street), |w: &Witness| !w.village_only);
             // (the post doesn't care for municipalities: who has the same postcode has the same town, but not country)
-            let country = borders.iter().find(|(role, _)| *role == Role::Country).map(|(_, a)| *a);
+            // Without the country's border, the province that says the country is all that is surely in it.
+            let mut large = borders.iter().map(|(_, a)| *a);
+            let country =
+                large.clone().find(|a| a.level == 2).or_else(|| large.find(|a| a.state_of.is_some()));
             let of_the_post = |p: Spot| country.is_none_or(|a| self.e.is_in(p, a));
             let here = |p: Spot| self.is_here(p);
             let (all, one): (&dyn Fn(Spot) -> bool, &dyn Fn(Spot) -> bool) = (&of_the_post, &here);

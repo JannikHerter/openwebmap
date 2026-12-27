@@ -500,6 +500,10 @@ fn the_post_does_not_stop_at_a_municipality() {
     // abroad the same digits are another postcode
     let country = area(3, -9000.0, 0.0, "boundary=administrative, admin_level=2, name=Schweiz, ISO3166-1=CH");
     assert_ne!(shown(&[&town[..], &[country]].concat(), ", addr:postcode=9495").as_deref(), Some("Triesen"));
+    // also if only a province says where that is
+    let what = "boundary=administrative, admin_level=4, name=St. Gallen, ISO3166-2=CH-SG";
+    let province = area(3, -9000.0, 0.0, what);
+    assert_ne!(shown(&[&town[..], &[province]].concat(), ", addr:postcode=9495").as_deref(), Some("Triesen"));
 }
 
 #[test]
