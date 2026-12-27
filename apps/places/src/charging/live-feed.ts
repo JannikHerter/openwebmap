@@ -13,7 +13,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { createInflateRaw } from "node:zlib";
 import type { ChargeLocation } from "@openwebmap/shared";
 import { type Feed, feedOf, type PlacesFeedId } from "../feeds.ts";
-import { firstEntry } from "../weather/mosmix.ts";
+import { firstEntry } from "../zip.ts";
 import { inTurn } from "./in-turn.ts";
 import { IrveStateParser, IrveStationParser } from "./irve.ts";
 import { applyStates, type PointState, timeOf } from "./live-states.ts";

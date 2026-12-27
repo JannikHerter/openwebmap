@@ -168,12 +168,25 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://opendata.swiss/en/terms-of-use#terms_by_ask" }),
   },
   {
+    // "Open use. Must provide the source" (Switzerland's shared bikes and scooters, BFE)
+    re: /\bOpendata BY\b(?! ASK)/gi,
+    url: (m) => ({ text: m[0], url: "https://opendata.swiss/en/terms-of-use#terms_by" }),
+  },
+  {
     // not a licence: a dataset whose terms ask for its title linked (BFE's "author, title
     // and link to the dataset")
     re: /\bLadestationen für Elektroautos\b/g,
     url: (m) => ({
       text: m[0],
       url: "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
+    }),
+  },
+  {
+    // the same for Switzerland's shared bikes and scooters
+    re: /\bLocations and availability of shared mobility services in real time\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
     }),
   },
   {

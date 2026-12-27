@@ -302,7 +302,7 @@ layers() {
   fi
   swap STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
   # inputs of a search index built here (import-geocoder.sh)
-  for f in geocoder/venues.geojsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
+  for f in geocoder/venues.geojsonl facilities/places.jsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
     [[ -s $RUN/layers/$f ]] || continue
     mkdir -p "$DATA/${f%/*}"
     mv -fT "$RUN/layers/$f" "$DATA/$f"
@@ -332,6 +332,8 @@ tiles_stage() {
     mkdir -p "$STAGE"
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
+    # (the road shields' tiles built from that basemap go with it)
+    [[ $what == basemap ]] || (source "$SCRIPTS/regions.sh"; drop_built_shields "$STAGE")
     find "$STAGE" -maxdepth 1 -type f "${keep[@]}" -delete
     if [[ $what == basemap ]]; then
       # (region.json last: the apps open the map as far as it says)

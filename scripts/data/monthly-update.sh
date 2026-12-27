@@ -20,7 +20,7 @@
 #
 # Interrupted (a reboot here)? Run it again: remote-build.sh picks up its detached jobs and
 # rsync resumes. After a finished build, this continues at the upload, then `... offline` here:
-#   STEPS='download tiles terrain overture worship search routing overlays' \
+#   STEPS='download tiles terrain overture worship facilities search routing overlays' \
 #     scripts/data/remote-build.sh local <serve-host> fetch swap
 # (With the STEPS: remote-build.sh's own default has `transit` too, and would put an old import
 # from here over the box's daily timetables.) For a serial expansion, resume after the build
@@ -28,7 +28,7 @@
 #
 # Env: MIN_FREE_GB (the build's peak: 12, 18 with parallel SEARCH_ON=build; stop the local stack if
 #      short, docker compose -f infra/docker-compose.yml stop), STEPS (default: download tiles
-#      terrain overture worship search routing overlays), TILES_ON and SEARCH_ON (serve, the
+#      terrain overture worship facilities search routing overlays), TILES_ON and SEARCH_ON (serve, the
 #      default, or build), UPDATE_SERIAL=1 (one job at a time, with this build's places and
 #      church names in search), SEARCH_KEEP_DUMPS=0 (release the serve host's new search
 #      downloads after import), BUILD_ENV='OSM_KEEP_EXTRACTS=0' (release new extracts after
@@ -59,7 +59,7 @@ if [[ $ONLY != offline ]]; then
     exit 1
   fi
   log "step 1: build here, upload to $SERVE and swap in"
-  STEPS="${STEPS:-download tiles terrain overture worship search routing overlays}" \
+  STEPS="${STEPS:-download tiles terrain overture worship facilities search routing overlays}" \
     "$ROOT/scripts/data/remote-build.sh" local "$SERVE"
 fi
 

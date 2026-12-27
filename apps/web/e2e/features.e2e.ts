@@ -16,7 +16,9 @@ test("short landscape screens keep both turns, speed and position in view", {
     localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true, air: true })),
   );
   await page.route("**/api/places/v1/street/tiles/**", (route) => route.fulfill({ status: 503 }));
-  await page.route("**/api/places/v1/air/stations", (r) => r.fulfill({ json: { stations: [] } }));
+  await page.route("**/api/places/v1/air/stations?eea=1", (r) =>
+    r.fulfill({ json: { stations: [] } }),
+  );
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
     [
@@ -395,6 +397,7 @@ test("street photos: a click hits the dots drawn from the search and from the co
     route.fulfill({ json: { picture: inTile } }),
   );
   await page.goto("/#map=17.5/48.1372/11.57525");
+  await page.waitForFunction(() => Boolean((window as unknown as { __owmMap?: unknown }).__owmMap));
   const dialog = page.getByRole("dialog", { name: "Street photos" });
   for (const [{ lngLat, author }, layer] of [
     [searched, "owm-street-pictures"],

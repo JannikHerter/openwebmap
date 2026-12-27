@@ -719,6 +719,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `facilities use the local kind when unnamed and keep the address`() {
+        val p = PhotonProperties(osm_key = "amenity", osm_value = "drinking_water", city = "Köln")
+        val water = placeFromPhoton(feature(p), "de")!!
+        assertEquals("Trinkwasser", water.name)
+        assertEquals("Köln", water.address)
+        assertEquals("Brunnen", placeFromPhoton(feature(p.copy(name = "Brunnen")), "de")!!.name)
+        assertEquals("Toilettes", placeFromPhoton(feature(p.copy(osm_value = "toilets")), "fr")!!.name)
+        val atm = p.copy(osm_value = "atm")
+        assertEquals("Pinautomaat", placeFromPhoton(feature(atm), "nl")!!.name)
+        assertEquals("Domkloster 4", placeFromPhoton(feature(atm.copy(street = "Domkloster", housenumber = "4")), "de")!!.name)
+        assertEquals("Playground", placeFromPhoton(feature(p.copy(osm_key = "leisure", osm_value = "playground")), "en")!!.name)
+    }
+
+    @Test
     fun `names a result without a name by its address, city or country`() {
         assertEquals("Domkloster 4", placeFromPhoton(feature(PhotonProperties(street = "Domkloster", housenumber = "4", city = "Köln")), "de")!!.name)
         assertEquals("Köln", placeFromPhoton(feature(PhotonProperties(city = "Köln")), "de")!!.name)
@@ -1038,11 +1052,11 @@ class GeocoderTest {
     }
 
     @Test
-    fun `a French place called by its address is in the list, one named with a number not`() = runTest {
-        fun feature(id: Int, name: String, number: String = "12") =
-            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"Rue Haute","housenumber":"$number","countrycode":"FR","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
-        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")}]}""") }
-        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
+    fun `keeps addresses starting with a digit in either street order`() = runTest {
+        fun feature(id: Int, name: String, number: String = "12", street: String = "Rue Haute", country: String = "FR") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"$street","housenumber":"$number","countrycode":"$country","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")},${feature(4, "", "36a", "1 Sierpnia", "PL")}]}""") }
+        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute", "1 Sierpnia 36a"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
     }
 
     @Test

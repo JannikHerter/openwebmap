@@ -17,7 +17,8 @@ that dies in between leaves the last index with all its files.
 
 Environment: GITHUB_REPOSITORY (owner/repo), GH_TOKEN with `contents: write` (drafts can't be
 read with less), TRANSIT_STORE (the release's name, default transit-feeds), and for tests
-GITHUB_API_URL, GITHUB_UPLOAD_URL, TRANSIT_STORE_RETRIES.
+GITHUB_API_URL, GITHUB_UPLOAD_URL, TRANSIT_STORE_RETRIES. TRANSIT_TRIAL (a pull request's or a
+branch's import): only reads, a request that would change the store ends the script.
 """
 
 import concurrent.futures
@@ -46,6 +47,9 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 def request(url, *args, out=None):
     """One request to GitHub with curl (it streams files of any size; the token stays out of
     the process list)."""
+    # (a trial's token could write, as drafts can't be read with less: transit-import.yml)
+    if os.environ.get("TRANSIT_TRIAL") and any(a in ("-X", "-d", "-T") for a in args):
+        raise SystemExit("a trial import only reads the store, it never writes to it")
     config = f'header = "Authorization: Bearer {os.environ["GH_TOKEN"]}"\n'
     r = subprocess.run(
         ["curl", "-fsSL", "-K", "-", "--retry", os.environ.get("TRANSIT_STORE_RETRIES") or "4", "--retry-all-errors", "--connect-timeout", "30", "--speed-limit", "1000",

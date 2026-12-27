@@ -143,7 +143,7 @@ function useWarnings(on: boolean) {
     controller.current = c;
     asked.current = Date.now();
     setFailed(false);
-    fetch(`/api/places/v1/warnings/map?sources=${WARNING_SOURCES}`, {
+    fetch(`/api/places/v1/warnings/map?sources=${WARNING_SOURCES}&coast=1`, {
       signal: withTimeout(c.signal),
     })
       .then((r) => {
@@ -191,7 +191,14 @@ const GAP_TEXTS: Record<WarningGap["why"], MessageKey> = {
   none: "wxGapNone",
   areas: "wxGapAreas",
   old: "wxGapOld",
+  coast: "wxGapCoast",
 };
+
+/** "Spain, Finland, Poland, Latvia +2" */
+function namesOf(gaps: WarningGap[]): string {
+  const names = [...new Set(gaps.map((g) => countryName(g.country) ?? g.country))];
+  return names.slice(0, 4).join(", ") + (names.length > 4 ? ` +${names.length - 4}` : "");
+}
 
 /** What a tap found: the warnings there, or why none can be shown. */
 interface Tapped {
@@ -208,8 +215,8 @@ interface Tapped {
 
 /**
  * Weather warnings as areas in the colour of their severity, for now or one of the next days.
- * Countries whose warnings we can't show are hatched, and named in the legend: an empty map must
- * not look like "no warning" (docs/data-sources/weather.md#on-the-map).
+ * Countries whose warnings we can't show are hatched, and named in the legend, which also says
+ * where some for the coast or the sea are missing: an empty map must not look like "no warning" (docs/data-sources/weather.md#on-the-map).
  */
 export function WarningsLayer() {
   const map = useMap();
@@ -303,7 +310,6 @@ export function WarningsLayer() {
     : since
       ? { old: new Date(since).toISOString() }
       : seen?.state;
-  const names = [...new Set(seen?.gaps.map((g) => countryName(g.country) ?? g.country))];
   return (
     <>
       {/* (a tap's popup says it all itself, and needs the room) */}
@@ -338,14 +344,11 @@ export function WarningsLayer() {
                   colors={[...WARNING_COLORS, "var(--hatch)"]}
                   steps={[...LEVELS, "wxMapNone" as const].map((key) => t(key))}
                 />
-                {names.length ? (
-                  <p className="air-note">
-                    {t("wxMapGaps", {
-                      countries:
-                        names.slice(0, 4).join(", ") +
-                        (names.length > 4 ? ` +${names.length - 4}` : ""),
-                    })}
-                  </p>
+                {seen?.gaps.length ? (
+                  <p className="air-note">{t("wxMapGaps", { countries: namesOf(seen.gaps) })}</p>
+                ) : null}
+                {seen?.coast.length ? (
+                  <p className="air-note">{t("wxMapCoast", { countries: namesOf(seen.coast) })}</p>
                 ) : null}
                 <p className="air-note">{t("wxMapNote")}</p>
                 <details className="warnings-sources">
@@ -436,7 +439,7 @@ function WarningsPopup({
       {gap ? (
         <p>
           {t(GAP_TEXTS[gap.why], { country: countryName(gap.country) ?? gap.country })}{" "}
-          {t("wxGapNote")}
+          {gap.why === "coast" ? null : t("wxGapNote")}
           {gap.why === "none" ? null : <LicensedText text={` ${METEOALARM}`} />}
         </p>
       ) : null}
