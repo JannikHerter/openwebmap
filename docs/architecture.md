@@ -752,11 +752,13 @@ areas of one feature (same name and class — street, waterway, railway, place/b
 use, water …) within 1 km of each other or of the other's extent are shown once; further
 candidates in selection order fill the freed places. A street merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
-district (not just its county or state) gives it a bonus, and results of the same name in
-the named city share their importance, so the nearest wins (likewise, from zoom 13 on, the
-streets named exactly what was typed that are near the map); a place whose name is the
-typed address comes before the bare house. Address results carry the house's own locality and
-district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
+district (not just its county or state) gives it a bonus, and results of the same name in the
+named city share their importance, so the nearest branch of a chain wins, also over its head
+office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
+map). Sights, stops and roads share it only with their own kind (`sort_of`), so that a sight
+stays better known than the stops named after it. A place whose name is the typed address
+comes before the bare house. Address results carry the house's own locality and district
+(`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
 **Chains** (`brand.rs`, `/brand?q=&lat=&lon=&limit=`, our own endpoint; Photon answers it

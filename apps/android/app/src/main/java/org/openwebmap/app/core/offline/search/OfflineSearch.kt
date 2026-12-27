@@ -1274,6 +1274,8 @@ class OfflineSearch(val index: RegionIndex) {
         val sure: Double = rr,
         /** a street, and whether its whole name was typed */
         val street: Boolean? = null,
+        /** what it shares its importance with in the town typed */
+        val what: String = "",
     )
 
     private class Idf(val nameWord: DoubleArray, val namePrefix: DoubleArray, val ctxWord: DoubleArray, val ctxPrefix: DoubleArray) {
@@ -1549,6 +1551,17 @@ class OfflineSearch(val index: RegionIndex) {
      * away. Not so for what is in every town (a doctor, an office, a shop, a street).
      */
     private fun geographic(key: String): Boolean = key in GEOGRAPHIC
+
+    /**
+     * What may be one of many of the same name in a town is one sort: shops, banks, offices and
+     * their grounds. A sight and a stop are of the sort their tag says.
+     */
+    private fun sortOf(key: String, value: String): String {
+        // (highway: no road here, but a bus stop or a platform)
+        val stop = key == "highway" || key == "public_transport" || key == "aerialway" ||
+            key == "amenity" && (value == "ferry_terminal" || value == "bus_station" || value == "taxi")
+        return if (stop || geographic(key)) "$key=$value" else ""
+    }
 
     /** Feature class for "same feature" rules: ways/areas of linear or area features. */
     private fun featureClass(osm: String, key: String): String? {
@@ -1941,6 +1954,7 @@ class OfflineSearch(val index: RegionIndex) {
                 sure = sure,
                 // (F_STREET is also a bus stop's: everything OSM has as highway=*)
                 street = if (KINDS.getOrNull(index.kind(id)) == "street") wholeName(info.names, qq) else null,
+                what = if (KINDS.getOrNull(index.kind(id)) == "street") "street" else sortOf(k, v),
             )
         }
         for (c in cands) if (c.city) c.sel += W.SEL_CITY
@@ -1978,11 +1992,11 @@ class OfflineSearch(val index: RegionIndex) {
                 best[c.group.first]?.let { c.imp = it }
             }
         }
-        // same name in the named city: proximity decides
+        // same name and sort in the named city: proximity decides
         run {
-            val best = HashMap<String, Double>()
-            for (c in cands) if (c.city && !c.target.isHn && c.key.isNotEmpty()) best[c.key] = max(best[c.key] ?: 0.0, c.imp)
-            for (c in cands) if (c.city && !c.target.isHn) best[c.key]?.let { c.imp = it }
+            val best = HashMap<Pair<String, String>, Double>()
+            for (c in cands) if (c.city && !c.target.isHn && c.key.isNotEmpty()) best.merge(c.key to c.what, c.imp, ::max)
+            for (c in cands) if (c.city && !c.target.isHn) best[c.key to c.what]?.let { c.imp = it }
         }
         // a named place whose name is the address before the bare house at that address
         val shadowed = HashSet<Int>()

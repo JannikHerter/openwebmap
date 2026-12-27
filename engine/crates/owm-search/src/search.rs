@@ -1538,6 +1538,8 @@ fn score(
         city: bool,
         /// normalized name (documents) or "street number" (houses)
         key: String,
+        /// what it shares its importance with (`city_group`)
+        what: String,
         /// km from the map's centre, and whether it is in another country
         place: (f64, bool),
     }
@@ -1862,6 +1864,7 @@ fn score(
                             group: None,
                             city: hcity,
                             key: hkey,
+                            what: String::new(),
                             place: place(&d, hlon, hlat),
                         });
                     }
@@ -1931,6 +1934,7 @@ fn score(
         let begins = matches!(m.last(), Some(Match::NamePrefix));
         let geo = geographic(k) && !(called_near && begins);
         let far = far_typed(away.0, geo, there, rr, imp);
+        let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1951,8 +1955,13 @@ fn score(
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
+            city,
             key: name_n,
+            what: match (city, kind) {
+                (false, _) => String::new(),
+                (true, "street") => kind.to_string(),
+                _ => sort_of(&info.k, &info.v),
+            },
             place: away,
         });
     }
@@ -2053,15 +2062,16 @@ fn score(
             }
         }
     }
-    // same name in the named city: proximity decides, not importance or class
+    // same name and sort in the named city (a bank's branches and its head office): proximity
+    // decides, not importance. Not a sight and the stops named after it
     if w.city_group > 0.0 {
-        let mut best: HashMap<String, f64> = HashMap::new();
+        let mut best: HashMap<(String, String), f64> = HashMap::new();
         for c in cands.iter().filter(|c| c.city && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
-            let e = best.entry(c.key.clone()).or_insert(0.0);
+            let e = best.entry((c.key.clone(), c.what.clone())).or_insert(0.0);
             *e = e.max(c.imp);
         }
         for c in cands.iter_mut().filter(|c| c.city && matches!(c.target, Target::Doc(_))) {
-            if let Some(&m) = best.get(&c.key) {
+            if let Some(&m) = best.get(&(c.key.clone(), c.what.clone())) {
                 c.imp = m;
             }
         }
@@ -2396,6 +2406,16 @@ fn geographic(key: &str) -> bool {
             | "historic"
             | "man_made"
     )
+}
+
+/// What may be one of many of the same name in a town is one sort: shops, banks, offices and their
+/// grounds. A sight and a stop are of the sort their tag says: "Brandenburger Tor" is a monument,
+/// a station, its entrances and bus stops.
+fn sort_of(key: &str, value: &str) -> String {
+    // (highway: no road here, but a bus stop or a platform)
+    let stop = matches!(key, "highway" | "public_transport" | "aerialway")
+        || key == "amenity" && matches!(value, "ferry_terminal" | "bus_station" | "taxi");
+    if stop || geographic(key) { format!("{key}={value}") } else { String::new() }
 }
 
 /// The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m.
