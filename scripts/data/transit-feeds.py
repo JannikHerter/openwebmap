@@ -12,9 +12,10 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
-    transit-feeds.py trial FILE         a trial import's download: only the feeds that aren't in FILE (see
-                                        new) or have no stored file. The others' stored files are only
-                                        checked again
+    transit-feeds.py trial FILE DIR     a trial import's download: only the feeds that aren't in FILE (see
+                                        new) or have no stored file, unless the last daily import was
+                                        refused (see trial). The others' stored files are only
+                                        checked again. DIR is scripts/data of the branch before
     transit-feeds.py new FILE           a pull request's import: exit 1 when a feed that isn't in FILE
                                         (the "shell" output of the branch before), or has another
                                         address there, has no file, or when any feed's file loaded
@@ -42,7 +43,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   this file has their trips too. Once this one is missing, hasn't begun,
                   ends within REPLACES_DAYS or loses most of its trips within days, the
                   other feed's are back
-    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator
+    replaces_lines {feed id: ["LINE@operator"]}: the same for one line of an operator. If it has
+                  several with that number: "LINE LONG NAME@operator"
     only_agencies the only operators imported: a region's collection for the networks without a
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
@@ -67,6 +69,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   replace them (see replaces)
     not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
                   station is the same one at most this many metres away. Only its trains are compared
+    same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
+                  same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -84,8 +88,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   A feed with neither is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
-at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
-shared among the server's feeds, see apps/transit/src/realtime.ts).
+at once (2), `retries` of a failed one (3) and `rt_gap_s`, the seconds between two realtime requests
+(without it a minute shared among the server's feeds, see apps/transit/src/realtime.ts).
 
 Environment:
     TRANSIT_COUNTRIES         countries instead of TIMETABLES in regions.sh ("de nl")
@@ -96,6 +100,7 @@ Environment:
     TRANSIT_CONNECT_SECONDS   how long a server may take for a connection (30)
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
                               older file
+    TRANSIT_ASK_AGAIN         a trial asks also those who gave the last daily import no file
     FORCE=1                   downloads everything again and takes files that look too small
 
 data/transit/feeds holds one zip per feed and state.json: where each file came from, when the
@@ -221,6 +226,10 @@ class Waits(Bad):
     def __init__(self, stats, why):
         super().__init__(why)
         self.stats = stats
+
+
+class NoTime(Bad):
+    """The whole download's time is over (says nothing about the server)."""
 
 
 class Away(Bad):
@@ -356,7 +365,7 @@ def shell():
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
         if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
-            print("prepare", f"{f['id']}|--same-trips|merge")
+            print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
         if f.get("required"):
             print("keep", f["id"])
@@ -414,7 +423,7 @@ def timetable_year(day):
 def time_left(end):
     """The seconds until `end` (time.monotonic), for a subprocess. One slow portal mustn't take the others' time."""
     if (seconds := end - time.monotonic()) < 1:
-        raise Bad("download: no time left")
+        raise NoTime("download: no time left")
     return seconds
 
 
@@ -458,12 +467,13 @@ def curl(url, *args, end=math.inf):
     if silent[host] >= SILENT_FILES:
         raise Away(f"not tried, {host} doesn't answer today")
     wait = int(os.environ.get("TRANSIT_CONNECT_SECONDS") or 30)
+    retries = hosts().get(host, {}).get("retries", 3)
     try:
-        r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", str(min(wait, 10)),
-                            "--connect-timeout", str(wait), "-A", UA, *args, url],
+        r = subprocess.run(["curl", "-fsSL", "--proto", "=http,https", "--retry", str(retries), "--retry-delay",
+                            str(min(wait, 10)), "--connect-timeout", str(wait), "-A", UA, *args, url],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=None if end == math.inf else time_left(end))
     except subprocess.TimeoutExpired:
-        raise Bad("download: no time left") from None
+        raise NoTime("download: no time left") from None
     away = r.returncode == 28 and host and not connects(url, wait)  # (28: a timeout)
     with silent_lock:
         # (a file that was still loading may show that the server is back: then the others are tried again)
@@ -471,7 +481,9 @@ def curl(url, *args, end=math.inf):
         if silent[host] == SILENT_FILES:
             print(f"    {host} doesn't answer: its other files aren't tried", flush=True)
     if r.returncode:
-        raise Away(" ".join(r.stderr.decode(errors="replace").split())[-200:] or f"curl {r.returncode}")
+        said = " ".join(r.stderr.decode(errors="replace").split())
+        # (its last own line: others can stand before it, like the system's about a library)
+        raise Away(said[max(said.rfind("curl: ("), 0):][-200:] or f"curl {r.returncode}")
     return r.stdout
 
 
@@ -479,7 +491,7 @@ def get(url, accept="*/*", end=math.inf):
     try:
         return curl(url, "--max-time", "60", "-H", f"Accept: {accept}", end=end)
     except Away as e:
-        raise Bad(f"address: {e}") from e
+        raise Away(f"address: {e}") from e
 
 
 def server(url):
@@ -569,16 +581,16 @@ def resolve(url, end=math.inf):
             return address.replace("{}", max(now_in, key=lambda f: (f[1], f[2]))[0])
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
-            why = ""
+            why = None
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
                 folder = base.replace("{year}", f"{day:%Y}").replace("{month}", f"{day:%m}")
                 try:
                     names = re.findall(rf'href="({name})"', get(folder, end=end).decode(errors="replace"))
-                except Bad as e:  # (no folder yet on the first of the month)
-                    names, why = [], f" ({e})"
+                except Away as e:  # (no folder yet on the first of the month)
+                    names, why = [], e
                 if names:
                     return folder + max(names)
-            raise Bad(f"address: nothing named {name} in {base}{why}")
+            raise (Away if why else Bad)(f"address: nothing named {name} in {base}{f' ({why})' if why else ''}")
         else:
             return url.replace("{timetable_year}", str(timetable_year(now)))
         files = [r for r in files if (r.get("format") or "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
@@ -791,7 +803,7 @@ def romania(url, part, head, same, end):
         return subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-ro-gtfs.py"), part, *files],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=time_left(end))
     except subprocess.TimeoutExpired:
-        raise Bad("download: no time left") from None
+        raise NoTime("download: no time left") from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -815,8 +827,10 @@ def fetch(feed, old, seconds, checks):
         try:
             return fetch_from(address, feed, old, end - time.monotonic(), checks)
         except Away as e:
-            if i + 1 == len(tries) or end - time.monotonic() < 5:
+            if i + 1 == len(tries):
                 raise
+            if end - time.monotonic() < 5:  # (the publisher wasn't asked: nothing to note of it)
+                raise NoTime(f"{e}, then no time left for the publisher") from e
             print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
 
 
@@ -848,7 +862,7 @@ def fetch_from(address, feed, old, seconds, checks):
         if xml:
             r, status = romania(files, part, head, same, end), "?"
             if r.returncode:
-                raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'the converter ended with {r.returncode}'}")
+                raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'the converter ended with {r.returncode}'}")
             if not same:
                 lines = r.stdout.decode(errors="replace").splitlines()
                 said = "".join(f"\n        {line[:600]}" for line in lines)
@@ -879,7 +893,7 @@ def fetch_from(address, feed, old, seconds, checks):
             if xml and missing:
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
-        good = {k: v for k, v in old.items() if k not in ("error", "next")}
+        good = {k: v for k, v in old.items() if k not in ("error", "next", "away")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {status} without a file")
@@ -954,11 +968,15 @@ def download_feeds(feeds):
                 with slots:
                     left = end - time.monotonic()
                     if left < 5:
-                        raise Bad("download: no time left")
+                        raise NoTime("download: no time left")
                     new, line = fetch(feed, old, left, checks)
                     new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
+                if not isinstance(e, NoTime):
+                    new.pop("away", None)
+                if isinstance(e, Away):  # (for the trials of the next day)
+                    new["away"] = {"url": feed["url"], "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "why": new["error"]}
                 # (kept while the publisher is away, not when it has another file now: see follows)
                 if isinstance(e, Refused):
                     new.pop("next", None)
@@ -1182,9 +1200,10 @@ def broken(fid, why):
     state = load_state()
     st, path = state.get(fid, {}), zip_of(fid)
     mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
+    stays = {**noted(st), **({"away": st["away"]} if "away" in st else {})}
     if "prev" in st and os.path.exists(path + ".prev"):
         os.replace(path + ".prev", path)
-        state[fid] = {**noted(st), **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
+        state[fid] = {**stays, **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid}: the new file breaks the import ({mark['why']}): back to the file before")
     elif feed.get("required"):
         print(f"==> {fid} breaks the import ({mark['why']}), and there is no older file of it. It is required: import stopped",
@@ -1193,7 +1212,7 @@ def broken(fid, why):
     else:
         os.remove(path)
         # (its size stays, see watched)
-        state[fid] = {**noted(st), "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
+        state[fid] = {**stays, "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid} breaks the import ({mark['why']}): left out")
     save_state(state)
     return 0
@@ -1237,23 +1256,56 @@ def from_there(feed, st):
     return bool(resolved) or st.get("source") in (None, feed["url"])
 
 
-def trial(before):
+def store_format(folder):
+    with open(os.path.join(folder, "transit-store.py"), encoding="utf-8") as f:
+        found = re.search(r"^FORMAT\b.*", f.read(), re.M)
+    number = found and re.match(r"FORMAT\s*=\s*(\d+)\s*(#|$)", found[0])
+    if found and not number:
+        raise SystemExit(f"{folder}/transit-store.py: {found[0]!r} isn't FORMAT = a number")
+    return int(number[1]) if number else 1
+
+
+def trial(before, base):
     """The download of a trial import (a pull request's, a branch's). It starts from the files of the last
     daily import (transit-store.py) and asks no publisher about them: on 2026-12-26 some ten trials
     loaded all 473 feeds anew, and Serbia's portal answered 403 in the end. Our own check runs over
-    every stored file all the same, as a change of it can refuse files that were good before."""
+    every stored file all the same, as a change of it can refuse files that were good before.
+    A publisher who gave the daily import no file isn't asked for a day either: every push would knock
+    again at a door that was just closed. It is, also for a feed with a stored file, when the branch changes
+    the feed's line in the list (that may be the repair), or with TRANSIT_ASK_AGAIN."""
+    # (the files were restored with the script of `base`, main's: see transit-import.yml)
+    theirs, ours = store_format(base), store_format(HERE)
+    if theirs != ours:
+        raise SystemExit(f"this branch's scripts need format {ours} of the stored files, but a trial restores them with main's "
+                         f"transit-store.py, which makes format {theirs}. " + (
+                             "Merge main into this branch" if theirs > ours else
+                             "Bring the change of transit-store.py into main first, in a pull request of its own that can read both"))
     old, state = listed_in(before), load_state()
     if not state:
         raise SystemExit("the files of the last daily import aren't here, and a trial doesn't load every feed anew. Was the "
                          "daily import storing them just now? Then run the job again. A pull request of a fork "
                          "can't read them: start this workflow on a branch of the repository instead")
-    kept, load = [], set()
+    with open(os.path.join(base, "transit-feeds.jsonl"), encoding="utf-8") as f:
+        lines = {feed["id"]: feed for feed in map(json.loads, filter(str.strip, f))}
+    kept, load, refused = [], set(), {}
     for f in active():
+        fid, st, there = f["id"], state.get(f["id"], {}), os.path.exists(zip_of(f["id"]))
+        mains = (fid, f["url"]) in old
+        # (who gave the last daily import no file: download_feeds)
+        away = st.get("away") if mains and st.get("away", {}).get("url") == f["url"] else None
+        why = None
+        if away and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(away["at"]) < dt.timedelta(days=1):
+            why = f"noted by the import at {away['at'][:16].replace('T', ' ')} UTC: {away['why']}"
+        if away and (f != lines.get(fid) or os.environ.get("TRANSIT_ASK_AGAIN")):
+            load.add(fid)
         # (the stored file can be older than main's address)
-        if (f["id"], f["url"]) in old and from_there(f, state.get(f["id"], {})) and os.path.exists(zip_of(f["id"])):
-            kept.append(f["id"])
+        elif why or mains and there and from_there(f, st):
+            if there:
+                kept.append(fid)
+            if why:
+                refused[fid] = f"not asked, {why}"
         else:
-            load.add(f["id"])
+            load.add(fid)
 
     # (so nobody takes a green trial as proof that a publisher answers, or for its newest file. Before
     # anything can fail)
@@ -1262,11 +1314,19 @@ def trial(before):
     older = [f"{fid} ({day})" for fid, day in days.items() if day != newest]
     said = (f"This trial asks only for these feeds: {', '.join(f['id'] for f in active() if f['id'] in load) or 'none'}. "
             f"The other {len(kept)} are stored files of the daily import, last confirmed on {newest}"
-            + (f", but {', '.join(older)}" if older else "") + ".\n")
+            + (f", but {', '.join(older)}" if older else "") + ".\n"
+            + "".join(f"\n{fid}: {why}\n" for fid, why in refused.items()))
     print(f"==> {said}", flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(said + "\n")
+
+    was = {fid: state.get(fid, {}).get("sha256") for fid in load}
+    if load:  # (none would mean all)
+        download(load)
+        state = load_state()
+    # (one that was asked for can still have its stored file)
+    same = [fid for fid in load if os.path.exists(zip_of(fid)) and state[fid].get("sha256") == was[fid]]
 
     def again(fid):
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", zip_of(fid), today().isoformat()],
@@ -1274,16 +1334,16 @@ def trial(before):
         return ((c.stderr.strip().splitlines() or ["check failed"])[-1][:200]) if c.returncode else None
 
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
-        for fid, why in zip(kept, pool.map(again, kept)):
-            # (what went wrong in the daily import isn't this branch's fault)
+        for fid, why in zip(kept + same, pool.map(again, kept + same)):
             st = state.setdefault(fid, {})
-            st.pop("error", None)
+            if fid not in load:  # (what went wrong in the daily import isn't this branch's fault)
+                st.pop("error", None)
             if why:
                 st["error"] = f"import: the stored file doesn't pass our check any more: {why}"
                 print(f"    {fid}: {st['error']}")
+    for fid in refused.keys() - set(kept):  # (for the report)
+        state[fid]["error"] = refused[fid]
     save_state(state)
-    if load:  # (none would mean all)
-        download(load)
 
 
 def new(before):
@@ -1444,8 +1504,8 @@ def main(argv):
         imported()
     elif command == "required":
         return required()
-    elif command == "trial" and len(args) == 1:
-        trial(args[0])
+    elif command == "trial" and len(args) == 2:
+        trial(*args)
     elif command == "new" and len(args) == 1:
         return new(args[0])
     elif command == "report" and len(args) <= 1:

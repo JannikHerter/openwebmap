@@ -11,6 +11,7 @@ import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { FacilityStore } from "./facilities/store.ts";
 import { askIdle, type FeedReader, statusOf } from "./feeds.ts";
 import { ComplaintLog } from "./fuel/complaints.ts";
 import { FuelStore } from "./fuel/store.ts";
@@ -75,6 +76,11 @@ if (process.env.PLACES_CHARGING !== "0") {
     startFeed(
       new EcoMovementFeed(charging, ecoMovementToken, config.userAgent, fetch, config.cacheDir),
     );
+}
+const facilities = new FacilityStore();
+if (process.env.PLACES_FACILITIES !== "0") {
+  facilities.start(config.userAgent);
+  readers.push(facilities);
 }
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
@@ -225,6 +231,7 @@ const app = createApp({
   corridors: new OfflineCorridors(config.offlineDir),
   charging,
   parking,
+  facilities,
   occupancy,
   fuel,
   // "wrong data" reports at stations, kept with the cache (a volume in Docker)

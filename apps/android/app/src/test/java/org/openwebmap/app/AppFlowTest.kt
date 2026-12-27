@@ -3554,15 +3554,15 @@ open class AppFlowTest : AppTest() {
     @Test
     fun transitCoverageFollowsTheRequestedLocationAcrossTripsAndRefreshes() {
         val phone = app.container.location as FakeLocation
-        runBlocking { phone.moveTo(LngLat(4.3517, 50.8503)) } // Brussels
+        runBlocking { phone.moveTo(LngLat(19.2636, 42.4411)) } // Podgorica
         launch()
         val model = vm()
-        compose.runOnIdle { model.directionsTo(Place("atomium", "Atomium", LngLat(4.3415, 50.895))) }
+        compose.runOnIdle { model.directionsTo(Place("bridge", "Millennium Bridge", LngLat(19.2582, 42.4455))) }
         waitForTag("route-0")
         tap("mode-TRANSIT")
         waitForTag("transitPartlyUncovered")
 
-        // The last drive started in Belgium. The new transit trip stays in Liechtenstein.
+        // The last drive started in Montenegro. The new transit trip stays in Liechtenstein.
         runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
         compose.runOnIdle { model.directionsTo(Place("castle", "Schloss Vaduz", LngLat(9.524, 47.1395))) }
         waitForText("Schloss Vaduz")
