@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
+use crate::kinds;
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
 use crate::text;
@@ -1534,10 +1535,14 @@ fn score(
     let idf = Idf::new(e, &missing, &ctx.words)?;
     let all_words: f64 = idf.name_word.iter().sum();
     let home_cc = ctx.home;
-    // km from the map's centre, and whether it is in another country (nothing if we don't know ours)
+    // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
+    // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
+    let kind = w.far_kind > 0.0 && kinds::is_kind(&text::norm_phrase(&p.q));
+    // km from the map's centre, and whether it is in another country (nothing if we don't know
+    // ours, at sea: only a kind of place is one around there too)
     let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {
-        let (Some(home), Some((blon, blat))) = (home_cc, p.bias) else { return (0.0, false) };
-        (dist_km(blon, blat, lon, lat), e.country(d) != home)
+        let Some((blon, blat)) = p.bias.filter(|_| kind || home_cc.is_some()) else { return (0.0, false) };
+        (dist_km(blon, blat, lon, lat), home_cc.is_some_and(|home| e.country(d) != home))
     };
     // what a place abroad loses of its score
     let border = |(km, abroad): (f64, bool), lon: f64, lat: f64, imp: f64| -> f64 {
@@ -1557,7 +1562,17 @@ fn score(
     let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
     // what a little-known place loses for being far away while the word may go on, unless the
     // query names its city ("aok hof")
-    let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
+    let far_typed = |km: f64, town: Town, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
+        let unknown = 1.0 - ramp(imp, w.known, w.known_by);
+        if kind {
+            // (the national library is one of the kind, however well known)
+            let (from, less) = match town {
+                Town::Called => (w.far_km, unknown),
+                Town::Begun => (far_spot_km, unknown),
+                Town::No => (far_spot_km, 1.0),
+            };
+            return w.far_kind * ramp(km, from, w.kind_by) * less;
+        }
         // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
         // with the continent in view, nothing whose name isn't complete yet is too far away
         let begun = rr < 0.95 && (far_spot_km >= w.far_km || geo && qlen > w.short_len);
@@ -1565,7 +1580,7 @@ fn score(
             return 0.0;
         }
         let far_km = if geo { w.far_km } else { far_spot_km };
-        w.far_typed * ramp(km, far_km, 300.0) * short_name * (1.0 - ramp(imp, w.known, w.known_by))
+        w.far_typed * ramp(km, far_km, 300.0) * short_name * unknown
     };
     let sel = |text: f64, rr: f64, imp: f64, lon: f64, lat: f64, other: bool| {
         let mut s = w.sel_text * text + w.sel_rerank * rr + w.sel_factor * wimp * imp;
@@ -1831,7 +1846,7 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
+                            less: less + far_typed(place(&d, hlon, hlat).0, Town::No, true, hcity, rr, himp),
                             all: true,
                             other: false,
                             group: None,
@@ -1902,7 +1917,16 @@ fn score(
         // then a village or a sight whose name only begins so is as far away as a shop would be
         let begins = matches!(m.last(), Some(Match::NamePrefix));
         let geo = geographic(k) && !(called_near && begins);
-        let far = far_typed(away.0, geo, there, rr, imp);
+        // (not one a typo leads to, "parks" to Paris, nor by a name that isn't shown: Tübingen is a
+        // "Universitätsstadt")
+        let town = match (k, v) {
+            _ if fuzzy => Town::No,
+            ("place", "city" | "town") if rr >= 0.95 => Town::Called,
+            ("place", "village") if rr >= 0.95 && imp >= w.kind_town => Town::Called,
+            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
+            _ => Town::No,
+        };
+        let far = far_typed(away.0, town, geo, there, rr, imp);
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -2342,6 +2366,16 @@ fn feature_class(osm: &str, key: &str) -> Option<&'static str> {
         "leisure" => Some("leisure"),
         _ => None,
     }
+}
+
+/// Whether a town may be meant by the word for a kind of place.
+#[derive(Clone, Copy)]
+enum Town {
+    /// it is called so: Çeşme, "fountain"
+    Called,
+    /// its name begins so: Bergen, "berge"
+    Begun,
+    No,
 }
 
 /// Villages, mountains, rivers, stations and sights: whoever types their name often means one far

@@ -655,7 +655,7 @@ An address counts with whichever of its street's names explains the query best: 
 ("Gediminas-Prospekt"). A former name doesn't count. The answer has the street's other names
 (`street_names`): the apps put the address that was typed first, and compare it with them too.
 
-An index of many countries needs four more rules, none of them about single places or countries:
+An index of many countries needs five more rules, none of them about single places or countries:
 
 - **Importance is levelled between countries.** It comes from Wikipedia, and the median village has
   0.56 in France, 0.52 in Spain, 0.23 in Germany, because bots wrote articles about every French
@@ -676,6 +676,16 @@ An index of many countries needs four more rules, none of them about single plac
   villages and towns listed before no longer are (146 of 7,838); their full names find them as before. On a map wider than 30 km
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
+- **The word for a kind of place asks for one around the map.** When the whole search is one ("kino", "hastane":
+  `kinds.txt`, [the apps' table](development.md#the-kinds-of-place-the-search-knows)), whatever is far away loses up
+  to 1.0, from 30 km (on a wider map its radius, 600 km at most) and in full 300 km further, however well known it is.
+  With less, being called just "Kino" outweighs the distance: a memorial 477 km away came before the cinemas. A town of
+  exactly that name (Çeşme, "fountain"; also a village from importance 0.4) loses it from 600 km on, and a well-known town
+  whose shown name begins so (Bergen, "berge") nothing. On 4,644 such searches in 13 languages the first place is
+  within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
+  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey. It
+  looks at names and distance, not at the kind: "krankenhaus" may begin with Krankenhausweg. The apps offer the kind
+  itself first ("Hospitals nearby").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.

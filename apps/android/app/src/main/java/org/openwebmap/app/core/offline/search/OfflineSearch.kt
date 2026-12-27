@@ -489,7 +489,12 @@ internal object W {
     const val FAR_SPOT_KM = 30.0
     /** … also for a village whose name only begins with what a shop or a doctor this near is called (search.rs) */
     const val CALLED_KM = 75.0
-    /** none of the three for places this important, in part from KNOWN to KNOWN_BY above it */
+    /** the word for a kind of place asks for one around the map: this much less, in full KIND_BY km beyond FAR_SPOT_KM (search.rs) */
+    const val FAR_KIND = 1.0
+    const val KIND_BY = 300.0
+    /** … but from FAR_KM on for a town of exactly that name (Çeşme, "fountain") and a village this important (search.rs) */
+    const val KIND_TOWN = 0.4
+    /** none of these for places (of a kind asked for: towns) this important, in part from KNOWN to KNOWN_BY above it */
     const val KNOWN = 0.45
     const val KNOWN_BY = 0.15
     /** so many places of exactly that name are always ranked, the best known ones (search.rs) */
@@ -1524,6 +1529,9 @@ class OfflineSearch(val index: RegionIndex) {
         return info.parts.take(3).filter { it != 0 }.any { id -> namesInQuery(index.part(id)?.values.orEmpty(), q, own) }
     }
 
+    /** Whether a town may be meant by the word for a kind of place: Çeşme ("fountain"), Bergen ("berge"). */
+    private enum class Town { CALLED, BEGUN, NO }
+
     /**
      * Villages, mountains, rivers, stations and sights: whoever types their name often means one far
      * away. Not so for what is in every town (a doctor, an office, a shop, a street).
@@ -1679,9 +1687,12 @@ class OfflineSearch(val index: RegionIndex) {
             if (short && !other) s += W.SHORT
             return s
         }
+        // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
+        // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
+        val kind = isKind(normPhrase(p.q))
         // km from the map's centre, and whether it is in another country (nothing if we don't know
-        // ours)
-        fun km(lon: Double, lat: Double) = if (p.home == null || p.bias == null) 0.0 else distKm(p.bias.first, p.bias.second, lon, lat)
+        // ours, at sea: only a kind of place is one around there too)
+        fun km(lon: Double, lat: Double) = if (p.bias == null || !kind && p.home == null) 0.0 else distKm(p.bias.first, p.bias.second, lon, lat)
         fun abroad(info: DocInfo) = p.home != null && !info.countryCode.equals(p.home, ignoreCase = true)
         // what a place abroad loses of its score
         fun border(km: Double, abroad: Boolean, lon: Double, lat: Double, imp: Double): Double {
@@ -1698,9 +1709,17 @@ class OfflineSearch(val index: RegionIndex) {
         // query names its city ("aok hof"); three letters begin the names of countless villages
         // ("Hnojné"), "Drogh" those of few; with the continent in view, nothing whose name isn't
         // complete yet is too far away
-        fun farTyped(km: Double, geo: Boolean, city: Boolean, rr: Double, imp: Double): Double =
-            if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
-            else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY))
+        fun farTyped(km: Double, town: Town, geo: Boolean, city: Boolean, rr: Double, imp: Double): Double {
+            val unknown = 1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY)
+            // (the national library is one of the kind, however well known)
+            if (kind) return W.FAR_KIND * when (town) {
+                Town.CALLED -> ramp(km, W.FAR_KM, W.KIND_BY) * unknown
+                Town.BEGUN -> ramp(km, farSpotKm, W.KIND_BY) * unknown
+                Town.NO -> ramp(km, farSpotKm, W.KIND_BY)
+            }
+            return if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
+            else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * unknown
+        }
         // pre-selection from the records alone (they don't have the country: a region has few)
         val postcodesAt = index.rules.postcodes(ctx.query)
         val postcodes = postcodesAt.map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
@@ -1859,7 +1878,7 @@ class OfflineSearch(val index: RegionIndex) {
                         sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR + streetSel - W.SEL_RERANK * less -
                             W.SEL_FACTOR * border(away, abroad(info), h.lon, h.lat, himp),
                         all = true, other = false, group = null, city = hcity, key = hkey, km = away, abroad = abroad(info),
-                        less = less + farTyped(away, true, hcity, rr, himp),
+                        less = less + farTyped(away, Town.NO, true, hcity, rr, himp),
                     )
                 }
             }
@@ -1903,8 +1922,16 @@ class OfflineSearch(val index: RegionIndex) {
             val begins = !fuzzy && m.lastOrNull() == Match.NAME_PREFIX
             // (the city also when it is in its own name: "IHK Ulm")
             val there = cityNamed(info, q, "")
-            val asCalled = farTyped(away, geographic(k) && !begins, there, rr, imp)
-            val far = if (calledNear) asCalled else farTyped(away, geographic(k), there, rr, imp)
+            // (not one a typo leads to, "parks" to Paris, nor by a name that isn't shown: Tübingen is a
+            // "Universitätsstadt")
+            val town = when {
+                fuzzy || k != "place" -> Town.NO
+                rr >= 0.95 && (v == "city" || v == "town" || v == "village" && imp >= W.KIND_TOWN) -> Town.CALLED
+                (v == "city" || v == "town") && vw.name?.startsWith(q.norm) == true -> Town.BEGUN
+                else -> Town.NO
+            }
+            val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp)
+            val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp)
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
