@@ -54,7 +54,6 @@ struct Country {
     flats: Vec<String>,
     numbered: Vec<String>,
     quarters: Vec<String>,
-    #[serde(default)]
     letters: Vec<String>,
 }
 
@@ -74,6 +73,7 @@ impl Country {
             flats: list("flats"),
             numbered: list("numbered"),
             quarters: list("quarters"),
+            letters: list("letters"),
         }
     }
 }
