@@ -1162,9 +1162,10 @@ def broken(fid, why):
     state = load_state()
     st, path = state.get(fid, {}), zip_of(fid)
     mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
+    stays = {**noted(st), **({"away": st["away"]} if "away" in st else {})}
     if "prev" in st and os.path.exists(path + ".prev"):
         os.replace(path + ".prev", path)
-        state[fid] = {**noted(st), **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
+        state[fid] = {**stays, **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid}: the new file breaks the import ({mark['why']}): back to the file before")
     elif feed.get("required"):
         print(f"==> {fid} breaks the import ({mark['why']}), and there is no older file of it. It is required: import stopped",
@@ -1173,7 +1174,7 @@ def broken(fid, why):
     else:
         os.remove(path)
         # (its size stays, see watched)
-        state[fid] = {**noted(st), "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
+        state[fid] = {**stays, "busiest": busiest(st), "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid} breaks the import ({mark['why']}): left out")
     save_state(state)
     return 0
@@ -1237,8 +1238,8 @@ def trial(before, base):
     loaded all 473 feeds anew, and Serbia's portal answered 403 in the end. Our own check runs over
     every stored file all the same, as a change of it can refuse files that were good before.
     A publisher who gave the daily import no file isn't asked for a day either: every push would knock
-    again at a door that was just closed. It is when the branch changes the feed's line in the list
-    (that may be the repair), or with TRANSIT_ASK_AGAIN."""
+    again at a door that was just closed. It is, also for a feed with a stored file, when the branch changes
+    the feed's line in the list (that may be the repair), or with TRANSIT_ASK_AGAIN."""
     # (the files were restored with the script of `base`, main's: see transit-import.yml)
     theirs, ours = store_format(base), store_format(HERE)
     if theirs != ours:
@@ -1257,14 +1258,15 @@ def trial(before, base):
     for f in active():
         fid, st, there = f["id"], state.get(f["id"], {}), os.path.exists(zip_of(f["id"]))
         mains = (fid, f["url"]) in old
-        why = gave_nothing(f, st) if mains and f == lines.get(fid) and not os.environ.get("TRANSIT_ASK_AGAIN") else None
+        why = gave_nothing(f, st) if mains else None
+        if why and (f != lines.get(fid) or os.environ.get("TRANSIT_ASK_AGAIN")):
+            load.add(fid)
         # (the stored file can be older than main's address)
-        if mains and there and from_there(f, st):
-            kept.append(fid)
-        elif why:
-            refused[fid] = f"not asked, {why}"
+        elif why or mains and there and from_there(f, st):
             if there:
                 kept.append(fid)
+            if why:
+                refused[fid] = f"not asked, {why}"
         else:
             load.add(fid)
 
@@ -1282,9 +1284,6 @@ def trial(before, base):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(said + "\n")
 
-    for fid in refused:
-        state[fid].pop("error", None)
-
     def again(fid):
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", zip_of(fid), today().isoformat()],
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -1298,8 +1297,8 @@ def trial(before, base):
             if why:
                 st["error"] = f"import: the stored file doesn't pass our check any more: {why}"
                 print(f"    {fid}: {st['error']}")
-    for fid, why in refused.items():
-        state[fid].setdefault("error", why)
+    for fid in refused.keys() - set(kept):  # (for the report)
+        state[fid]["error"] = refused[fid]
     save_state(state)
     if load:  # (none would mean all)
         download(load)

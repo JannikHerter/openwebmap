@@ -1530,7 +1530,7 @@ the import scripts runs the import too, without the upload,
 once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
 from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
 ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. The daily import also notes who gave it no file
-(a refusal, no connection, nothing at the address), and for a day no trial asks there again, unless its branch changes that feed's line in
+(no connection, or an answer like 403, 404 or 500), and for a day no trial asks there again, unless its branch changes that feed's line in
 `transit-feeds.jsonl`, or you tick "ask again" when you start it from the Actions tab. A trial only reads the store: `transit-store.py`
 stops at any request that would change it, and it is main's copy of that script that runs, since the token could write (a draft can't be read
 with less). **So a change of `transit-store.py` is tried by its unit tests and not by its pull request's trial.** If a branch's scripts need the

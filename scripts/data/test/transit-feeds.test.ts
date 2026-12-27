@@ -1643,9 +1643,33 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     const moved = await run(["trial", before, main]);
     expect(moved.out).toMatch(/asks only for these feeds: none\. The other 1 .*\n\na: not asked, /);
     expect(asked).toEqual([]);
-    // it answers again: the note goes
+    // its own file is there, and the publisher refuses only the newer one
     files["/moved.zip"] = { body: gtfs(30), date: "2026-12-21" };
     await run(["download"]);
+    expect(state().a.away).toBeUndefined();
+    delete files["/moved.zip"];
+    await run(["download"]);
+    const stored = readFileSync(join(feedDir(), "state.json"), "utf8");
+    asked = [];
+    const kept = await run(["trial", before, main]);
+    expect(kept.out).toMatch(/asks only for these feeds: none\. The other 1 .*\n\na: not asked, /);
+    expect(asked).toEqual([]);
+    expect(state().a.error).toBeUndefined();
+    await run(["trial", before, main], { TRANSIT_ASK_AGAIN: "1" });
+    expect(asked.map((r) => r.path)).toEqual(["/moved.zip"]);
+    writeFileSync(join(feedDir(), "state.json"), stored);
+    list({ ...a, url: `${host}/moved.zip`, max_age_days: 3 });
+    asked = [];
+    await run(["trial", before, main]);
+    expect(asked.map((r) => r.path)).toEqual(["/moved.zip"]);
+    // the import can't take that stored file either: the note stays without it
+    await run(["broken", "a", "could not be unpacked"]);
+    expect(existsSync(zipPath("a"))).toBe(false);
+    expect(state().a.away.why).toContain("404");
+    // it answers again: the note goes
+    files["/moved.zip"] = { body: gtfs(31), date: "2026-12-22" };
+    await run(["download"]);
+    expect(state().a.error).toBeUndefined();
     expect(state().a.away).toBeUndefined();
   });
 
