@@ -1441,6 +1441,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun endAndBackReturnToTheChosenRouteAndItsSettings() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().trafficEvents = """{"type":"FeatureCollection","features":[{
+            "type":"Feature","geometry":{"type":"Point","coordinates":[6.9583,50.9413]},
+            "properties":{"id":"closure","source":"autobahn","kind":"closure","title":"Road closed"}}]}"""
+        val trip = "https://openwebmap.org/?dir=;6.775,51.225&names=|Düsseldorf&mode=auto&avoid=tolls"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-1")
+        val vm = vm()
+        val other = if (vm.ui.value.selectedRoute == 0) 1 else 0
+        tap("route-$other")
+        val plan = vm.ui.value
+        assertTrue(plan.linkOptions!!.avoidTolls)
+        tap("startButton")
+        waitForTag("navBanner")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom >= 16.9 } }
+
+        compose.onNodeWithTag("navStop").performClick()
+        waitForTag("directionsPanel")
+        assertNull(vm.nav.value)
+        compose.onNodeWithTag("route-$other").assertIsSelected()
+        assertSame(plan.route!!.shape, vm.ui.value.route!!.shape)
+        assertEquals(panelBesideMap(), vm.ui.value.sidePanel)
+        assertEquals(plan.linkOptions, vm.ui.value.linkOptions)
+        if (!panelBesideMap()) assertTrue(vm.ui.value.collapsed)
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom < 13 } }
+
+        tap("startButton")
+        waitForTag("navBanner")
+        compose.waitUntil(15_000) { vm.events.value.any { it.id == "closure" } }
+        compose.runOnIdle { vm.openEvent("closure") }
+        waitForTag("navEventCard")
+        pressBack()
+        compose.onNodeWithTag("navEventCard").assertDoesNotExist()
+        assertNotNull(vm.nav.value)
+        pressBack()
+        waitForTag("directionsPanel")
+        assertNull(vm.nav.value)
+        compose.onNodeWithTag("route-$other").assertIsSelected()
+        assertEquals(plan.linkOptions, vm.ui.value.linkOptions)
+        pressBack()
+        waitForTag("searchBar")
+    }
+
+    @Test
     fun directionsThenASimulatedDriveToArrival() {
         app.container.settings.update { it.copy(simulate = true) }
         launch()
@@ -1455,7 +1500,7 @@ open class AppFlowTest : AppTest() {
         assertTrue(app.container.navigation.state.value!!.arrived)
 
         compose.onNodeWithTag("navStop").performClick()
-        waitForTag("searchBar")
+        waitForTag("route-0")
         assertNull(app.container.navigation.state.value)
         assertKeyboardAllowed()
     }
