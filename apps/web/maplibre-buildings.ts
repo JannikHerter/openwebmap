@@ -47,7 +47,7 @@ export function roofWorker(code: string): string {
     // the z15 road mask on either side, within the tile vertex range.
     .replace(
       slice,
-      '$&,owmPad=$2.name==="roads"?Math.min($1-1,$1*$3/128):0,owmLabels=$3>=4,owmBuildings=$2.name==="buildings",owmPoints=arguments[3]&&(owmBuildings||($2.name==="pois"&&($2._values?.includes("christian")??true)))?arguments[3]:null',
+      '$&,owmPad=$2.name==="roads"?Math.min($1-1,$1*$3/128):0,owmLabels=$3>=8,owmBuildings=$2.name==="buildings",owmPoints=arguments[3]&&(owmBuildings||($2.name==="pois"&&($2._values?.includes("christian")??true)))?arguments[3]:null',
     )
     .replace(
       clip,

@@ -460,8 +460,11 @@ function groundLayers(o: BasemapOptions): LayerSpecification[] {
     fill(
       "landuse_pedestrian",
       ["pedestrian", "platform", "dam"],
-      ["match", KIND, "platform", a.platform, a.pedestrian],
+      ["match", KIND, "platform", a.platform, o.detailed3d && !o.dark ? "#c8c0b5" : a.pedestrian],
       14,
+      // Let the survey colour show through a paved square. Platforms and
+      // dams still cover water and tracks completely.
+      o.detailed3d ? { "fill-opacity": ["match", KIND, "pedestrian", 0.64, 1] } : {},
     ),
     fill("landuse_pier", ["pier"], p.earth),
   ];
@@ -949,7 +952,9 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       type: "symbol",
       source,
       "source-layer": "buildings",
-      minzoom: 17,
+      // At street scale fewer numbers project onto unrelated buildings
+      // in front of them, especially around a tall landmark.
+      minzoom: o.detailed3d ? 18 : 17,
       filter: ["has", "addr_housenumber"],
       layout: {
         // Sit just below the eaves. A number on the ground behind a house

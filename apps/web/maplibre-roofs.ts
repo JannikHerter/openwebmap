@@ -79,26 +79,15 @@ export function roof(
   feature: { properties: Building; index?: number; id?: number },
   polygon: Point[][],
   whole: Outline | undefined,
-  area: Neighbours | undefined,
+  nearby: Neighbours | undefined,
   estimates?: Uint8Array,
 ): boolean | number {
   if (tile.z < 15 || bucket.layerIds[0] !== "owm-buildings-3d") return false;
   const { kind, height, min_height: base = 0 } = feature.properties;
   const part = kind === "building_part";
-  if (part ? !area?.hasSteeples : kind !== "building" || base > 0) return false;
-  // A freestanding landmark in a church precinct may be its belfry.
-  // Match by source id and keep its flat top. No residential glass.
-  if (
-    !part &&
-    height !== undefined &&
-    height >= 32 &&
-    feature.id != null &&
-    area?.churches &&
-    area.attractions?.has(feature.id)
-  )
-    return 2048 + 16;
+  if (part ? !nearby?.hasSteeples : kind !== "building" || base > 0) return false;
   const tagged = height !== undefined;
-  if (tagged && (height > 24 || height < 2.2) && !area?.churches) return false;
+  if (tagged && (height > 24 || height < 2.2) && !nearby?.churches.length) return false;
   const ring = whole
     ? whole.ring.map((p) => ({
         x: Math.round(p.x * whole.factor),
@@ -107,10 +96,18 @@ export function roof(
     : polygon[0];
   if (!ring || ring.length < 4) return false;
   const church =
-    area?.church(ring, part, polygon.length > 1 ? polygon.slice(1) : undefined) ?? false;
+    nearby?.church(ring, part, polygon.length > 1 ? polygon.slice(1) : undefined) ?? false;
   let flat: false | number = church ? 16 : false;
   if (polygon.length !== 1 || ring.length < 5 || ring.length > 64) return flat;
-  if ((part || (height ?? 8) > 24) && !church) return flat;
+  // A detached belfry can be a landmark in its own right. Require the
+  // same source id, a tower-shaped footprint and a nearby church.
+  const landmark =
+    !part &&
+    height !== undefined &&
+    height >= 32 &&
+    feature.id != null &&
+    nearby?.attractions?.has(feature.id);
+  if ((part || (height ?? 8) > 24) && !church && !landmark) return flat;
   if (height !== undefined && height < base + 2.2) return flat;
 
   // Measure at the centre latitude of the original z15 tile. All pieces of the same
@@ -118,7 +115,6 @@ export function roof(
   const scale = 2 ** (tile.z - 15);
   const x = (tile.x % scale) * 8192,
     y = (tile.y % scale) * 8192;
-  const metres = area?.metres ?? unit(tile);
   const count = ring.length - 1;
   let sx = 0,
     sy = 0,
@@ -152,18 +148,39 @@ export function roof(
   }
   // The original outline must be intact and actually touch this tile. The packed
   // positions must also fit MapLibre's coordinate range at very high zooms.
-  if (minX + x <= 0 || minY + y <= 0 || maxX + x >= 8192 * scale || maxY + y >= 8192 * scale)
-    return flat;
   if (minX >= 8192 || minY >= 8192 || maxX <= 0 || maxY <= 0) return flat;
-  if (!whole && (minX < 0 || minY < 0 || maxX > 8192 || maxY > 8192)) return flat;
+  if (scale > 1 && !whole && (minX < 0 || minY < 0 || maxX > 8192 || maxY > 8192)) return flat;
+  // The basemap keeps 64 extra units per 4096 on each side (slim.rs).
+  // A building straddling a source edge is intact in BOTH tiles only
+  // if the whole footprint fits in their overlap. The neighbourhood
+  // statistics differ across that edge, so use the shape alone there.
+  const west = minX + x,
+    north = minY + y,
+    east = maxX + x,
+    south = maxY + y;
+  const extent = 8192 * scale,
+    pad = 128 * scale;
+  const shared = west < 0 || north < 0 || east > extent || south > extent;
+  if (
+    shared &&
+    (part ||
+      church ||
+      (west < 0 && (west <= -pad || east >= pad)) ||
+      (north < 0 && (north <= -pad || south >= pad)) ||
+      (east > extent && (east >= extent + pad || west <= extent - pad)) ||
+      (south > extent && (south >= extent + pad || north <= extent - pad)))
+  )
+    return flat;
+  const area = shared ? undefined : nearby;
+  const metres = area?.metres ?? unit(tile, north < 0 ? 0 : south > extent ? 1 : 0.5);
   // Every copy touching this tile must fit the signed 16-bit layout buffer.
   // A test on its span gives the same answer on both sides of a seam.
   if (maxX - minX >= 24576 || maxY - minY >= 24576) return flat;
 
   // Use the longest wall as the axis, so a rotated garage still has its true width.
   const norm = 1 / Math.sqrt(longest);
-  axisX *= norm;
-  axisY *= norm;
+  // Keep the projections integral through the split. Rounding a normalised
+  // axis first can put a corner on opposite sides of the ridge in two tiles.
   const cx = Math.round(sx / count),
     cy = Math.round(sy / count);
   let minV = Infinity,
@@ -188,7 +205,7 @@ export function roof(
     maxU = Math.max(maxU, u);
     const length = Math.sqrt(dx * dx + dy * dy);
     if (
-      Math.min(Math.abs(dx * axisX + dy * axisY), Math.abs(dx * axisY - dy * axisX)) >
+      Math.min(Math.abs(dx * axisX + dy * axisY), Math.abs(dx * axisY - dy * axisX)) * norm >
       0.24 * length
     )
       square = false;
@@ -198,8 +215,8 @@ export function roof(
       short = length;
     }
   }
-  const width = (maxV - minV) * metres,
-    length = (maxU - minU) * metres;
+  const width = (maxV - minV) * norm * metres,
+    length = (maxU - minU) * norm * metres;
   const size = twiceArea * 0.5 * metres * metres;
   if (size < 1.5 || !(width > 0 && length > 0)) return flat;
   const span = (height ?? 8) - base;
@@ -208,6 +225,13 @@ export function roof(
   const rib = part && base > 20 && width < 1.5 && length > 6 && span > 3 * length;
   const diameter = Math.max(width, length);
   const ratio = Math.min(width, length) / diameter;
+  if (landmark && !church)
+    return ratio > 0.65 &&
+      diameter < 25 &&
+      span > 2 * diameter &&
+      area?.churches.some((p) => ((p.x - cx) ** 2 + (p.y - cy) ** 2) * metres * metres < 125 ** 2)
+      ? 2048 + 16
+      : flat;
   const fullness = size / (width * length);
   // A squat square tower is a poor candidate for a spire. Give more
   // weight to tall sections that start well above a mapped lower tower.
@@ -224,6 +248,7 @@ export function roof(
   // Keep the entire crown, including its lantern, inside the mapped height.
   const dome =
     church &&
+    !spire &&
     centred &&
     count >= 8 &&
     diameter >= 22 &&
@@ -237,13 +262,31 @@ export function roof(
   // Prefer nearby observations. Bound both estimates, even in a tile
   // dominated by a high-rise estate.
   const town = area?.typical ? Math.min(17, area.typical + 2) : 13;
-  const house = height ?? Math.min(11, 6 + width * 0.34) + city * (town - 9.5);
+  // Even garages can have their own number. A very small footprint
+  // is weak evidence for several floors, including on a tall street.
+  const house =
+    height ??
+    Math.min(
+      Math.min(11, 6 + width * 0.34) + city * (town - 9.5),
+      4 + Math.max(0, size - 25) * 0.34,
+    );
   const address =
     !church &&
-    (tile.z >= 17 || !tagged || span <= 6 || (count === 4 && length <= 1.36 * width)) &&
-    area?.addressed(ring, minX, minY, maxX, maxY, tile.z >= 17 ? house : undefined);
+    (tile.z >= 18 || !tagged || span <= 6 || (count === 4 && length <= 1.36 * width)) &&
+    area?.addressed(ring, minX, minY, maxX, maxY, tile.z >= 18 ? house : undefined);
+  const bay =
+    !tagged &&
+    !church &&
+    !address &&
+    area &&
+    area.typical > 10 &&
+    width < 2.45 &&
+    length < 10 &&
+    size < 19 &&
+    area.adjoining(ring, cx, cy, longest, width);
   const shed =
     !church &&
+    !bay &&
     !address &&
     (height === undefined || span <= 6) &&
     (size < 29 ||
@@ -254,7 +297,9 @@ export function roof(
   const low = shed && size < 60;
   let decimetres = 0;
   if (height === undefined) {
-    if (shed)
+    // Let a projecting bay rise most of the way up the adjoining wall.
+    if (bay) decimetres = Math.round(10 * 0.84 * bay);
+    else if (shed)
       decimetres = Math.round(
         10 *
           (low
@@ -263,6 +308,9 @@ export function roof(
       );
     else if (church) decimetres = Math.round(10 * Math.min(16, 6 + width * 0.57));
     else if (address) decimetres = Math.round(10 * house);
+    // An unnumbered wing may still be habitable. Keep its windows,
+    // but give a small back building a single floor and loft.
+    else if (area?.numbered && size < 112) decimetres = Math.round(10 * (3 + 0.045 * size));
   }
   // The low three bits select a face. The next two carry its material.
   // Bit five selects a shallow roof over a small storage building.
@@ -291,7 +339,7 @@ export function roof(
   // front of a chapel and no mapped height or tower constrains the roof.
   const entrance =
     panels && church && !tagged && !part && width >= 4 && width <= 12 && length <= 26
-      ? chapelFront(ring, maxV - minV, maxU - minU)
+      ? chapelFront(ring, (maxV - minV) * norm, (maxU - minU) * norm)
       : undefined;
   if (entrance) {
     flags |= 256;
@@ -303,7 +351,7 @@ export function roof(
     estimates[feature.index] = decimetres;
     feature.properties = { ...feature.properties, owmHeight: decimetres / 10 };
   }
-  if (!spire && !shed && !church && (length < 6.4 || span < 5.5)) return flat;
+  if (bay || (!spire && !shed && !church && (length < 6.4 || span < 5.5))) return flat;
   const simple = compact && centred && (count === 4 || (length <= 24 && width <= 20));
   const hip =
     !panels &&
@@ -321,6 +369,8 @@ export function roof(
       ? setback(ring, Math.min(2.4, (size / (2 * (width + length))) * 0.63) / metres)
       : undefined;
   if (!panels && !simple && !hip && !spire && !dome) return flat;
+  axisX *= norm;
+  axisY *= norm;
   if (dome) flags |= 1024;
   if (hip) flags |= 64;
 

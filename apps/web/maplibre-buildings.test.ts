@@ -127,6 +127,40 @@ test("zooming in cuts the footprint but both halves keep the same ridge and colo
   }
 });
 
+test("a corner on the ridge stays there on both sides of a source tile seam", () => {
+  const outline = [
+    [32, 124],
+    [-24, 124],
+    [-24, 120],
+    [-80, 116],
+    [-76, 54],
+    [-2, 56],
+    [2, 0],
+    [34, 0],
+    [32, 124],
+  ] as const;
+  const side = (offset: number) => {
+    const f = building(outline.map(([x, y]) => [x + offset, y + 5314]));
+    const { vertices } = draw(f, { ...tile, x: tile.x - offset / 8192 });
+    return vertices.map((v) => ({ ...v, x: v.x - offset }));
+  };
+  const east = side(0);
+  expect(east.length).toBeGreaterThan(0);
+  expect(side(8192)).toEqual(east);
+  // A cut at the end of the buffer gives no reliable roof dimensions.
+  expect(
+    draw(
+      building([
+        [-128, 600],
+        [60, 600],
+        [60, 685],
+        [-128, 685],
+        [-128, 600],
+      ]),
+    ).fallback,
+  ).toBe(true);
+});
+
 test("courtyards, building parts and generalised shapes use the normal extrusion", () => {
   const buildingPart = building();
   buildingPart.properties.kind = "building_part";
@@ -215,6 +249,27 @@ test("a small outbuilding gets a gate and a lower roof without overriding measur
   expect(draw(measured).height).toBe(0);
 });
 
+test("a narrow bay follows the house only when the long wall meets it", () => {
+  const block = { ...building(), properties: { kind: "building", height: 14 } };
+  const parent = { ...sites(), buildings: 40, measured: 20, total: 240 };
+  const area = neighbours([{ feature: block }], undefined, parent, new WeakMap(), tile);
+  const top = (dx: number, dy: number) =>
+    draw(
+      building([
+        [4060, 1080],
+        [4060 + dx, 1080],
+        [4060 + dx, 1080 + dy],
+        [4060, 1080 + dy],
+        [4060, 1080],
+      ]),
+      tile,
+      undefined,
+      area,
+    ).height;
+  expect(top(50, 15)).toBeGreaterThan(100);
+  expect(top(15, 50)).toBeLessThan(50);
+});
+
 test("an address across a child tile edge is still inside the original building", () => {
   const address = {
     type: 1,
@@ -227,7 +282,7 @@ test("an address across a child tile edge is still inside the original building"
     length: 2,
     feature: (i: number) => (i === 0 ? building() : address),
   };
-  const child = { z: 17, x: 4 * tile.x + 1, y: 4 * tile.y };
+  const child = { z: 18, x: 8 * tile.x + 3, y: 8 * tile.y + 1 };
   const near = sites();
   const layer = sliceTile(source, tile, child, near);
   expect(layer.length).toBe(1);
@@ -401,7 +456,7 @@ test("a tile without a Christian place of worship doesn't decode POIs for buildi
     },
   };
   const area = neighbours([{ feature: building() }], pois, undefined, new WeakMap(), tile);
-  expect(area?.churches).toBe(false);
+  expect(area?.churches).toHaveLength(0);
   expect(neighbours([], pois, undefined, new WeakMap(), { ...tile, z: 14 })).toBeUndefined();
 });
 

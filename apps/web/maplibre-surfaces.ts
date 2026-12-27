@@ -42,13 +42,14 @@ export const surfaceFragment = `
     #ifdef OWM_GROUND
         // A mottled surface even without photos. Neutral in residential areas:
         // unclassified land could be a lawn, a courtyard or bare soil.
-        highp vec2 cell = grid * (px < .022 ? 32. : 12.);
+        highp vec2 cell = grid * 24.;
         highp vec3 p = fract(mod(floor(cell).xyx,256.) * vec3(.1031,.103,.0973));
         p += dot(p,p.yzx+33.33);
-        float grain = fract((p.x+p.y)*p.z) - .5;
+        vec2 fleck = fract(cell)-.5;
+        float grain = (fract((p.x+p.y)*p.z)-.5)*max(0.,1.-4.*dot(fleck,fleck));
         float slope = dot(abs(fract(pos*.0078125)-.5)-.25,vec2(.65,.35));
         float rows = abs(fract(grid.x*2. + .19*sin(grid.y*.19634954) + .36*sin(grid.y*.04908739))-.5)-.25;
-        float grass = 1.-smoothstep(.04,.16,px);
+        float grass = 1.-smoothstep(.026,.079,px);
         float wash = 1.-smoothstep(.24,1.3,px);
         bool night = color.r < .3;
         bool soil = night ? color.r < .125 : color.r > .94;
