@@ -177,6 +177,8 @@ import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.ageMs
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import org.openwebmap.app.core.model.calledBy
+import org.openwebmap.app.core.text.spokenNames
+import org.openwebmap.app.core.text.namesInBothScripts
 
 /** The panel's content for the current view; the same on a phone's sheet and a tablet's side panel. */
 @Composable
@@ -301,7 +303,8 @@ fun PlaceRow(
             place.address?.let { address ->
                 val language = LocalConfiguration.current.locales[0]
                 Text(
-                    remember(address, language) { shortAddress(address, language, language.country) },
+                    // (one line: names in other alphabets in Latin letters only)
+                    remember(address, language) { spokenNames(shortAddress(address, language, language.country), emptyList(), place.country) },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
@@ -696,7 +699,7 @@ private fun PlacePanel(
             val country = LocalConfiguration.current.locales[0].country
             val address = remember(place, contact, language, locale, country) {
                 cardAddress(place, contact, language)?.let {
-                    shortAddress(it.text, locale, country) + (it.source?.let { s -> " · ${s.name}" } ?: "")
+                    namesInBothScripts(shortAddress(it.text, locale, country), emptyList(), place.country) + (it.source?.let { s -> " · ${s.name}" } ?: "")
                 }
             }
             address?.let {

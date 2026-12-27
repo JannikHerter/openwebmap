@@ -93,8 +93,10 @@ fun listInBothScripts(names: List<String>, country: String? = null): List<String
     // (where the first of the two is: some views show only the start of the list)
     names.map { n -> bothScripts(names.firstOrNull { twin(it, listOf(n), country) != null } ?: n, country) }.distinct()
 
-/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". */
-private val WORDS = Regex("($FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)")
+private val NUMBER = Regex("^[0-9]+-?")
+
+/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". (A number's ending is one: "1η Κοινότητα".) */
+private val WORDS = Regex("((?:[0-9]+-?)?$FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)")
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both
@@ -102,9 +104,11 @@ private val WORDS = Regex("($FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=((?:, | ?/ ?)[
  * list every name it uses: the others are known by their letters ("Ниш/NIŠ" is one then).
  */
 private fun namesIn(text: String, names: List<String>, country: String?): List<MatchResult> {
-    val others = WORDS.findAll(text).map {
-        val (name, behind) = it.destructured
-        if (ownLatin(name + behind, country) != null) name + behind else name
+    val others = WORDS.findAll(text).toList().flatMap {
+        val (word, behind) = it.destructured
+        // (without the number too: that of "Е79-София" is the road's)
+        val either = listOf(word, word.replace(NUMBER, ""))
+        either.map { n -> n + behind }.firstOrNull { n -> ownLatin(n, country) != null }?.let(::listOf) ?: either
     }
     val found = (names + others).distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
     if (found.isEmpty()) return emptyList()
