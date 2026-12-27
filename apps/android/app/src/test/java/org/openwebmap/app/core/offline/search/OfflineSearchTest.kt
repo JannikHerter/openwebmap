@@ -274,6 +274,8 @@ class OfflineSearchTest {
             assertTrue("$lang: $without", without.containsAll(listOf("5", "9", "10", "11")))
             assertTrue("$lang: $found", listOf("9", "10", "11").none { it in found })
             assertEquals(lang, "6", ids("Street Coffee", lang).firstOrNull())
+            // the start of "Coffee", though "C" is short for "Calle" in Spain
+            assertEquals(lang, "6", ids("Adrianou C", lang).firstOrNull())
         }
     }
 

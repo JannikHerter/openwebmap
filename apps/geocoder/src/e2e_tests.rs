@@ -1186,6 +1186,8 @@ fn streets_by_their_names_abroad() {
         assert!([5, 9, 10, 11].iter().all(|id| without.contains(id)), "{lang}: {without:?}");
         assert!(![9, 10, 11].iter().any(|id| found.contains(id)), "{lang}: {found:?}");
         assert_eq!(ask("Street Coffee", lang).first(), Some(&6), "{lang}");
+        // the start of "Coffee", though "C" is short for "Calle" in Spain
+        assert_eq!(ask("Adrianou C", lang).first(), Some(&6), "{lang}");
     }
 }
 

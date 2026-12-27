@@ -917,8 +917,13 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     };
     let mut rewritten: Vec<Target> = Vec::new();
     // "Ermou Street" is Ερμού on the map: that a café on it is called "Street Coffee" is no reason
-    // not to look for a street here that is called just the rest
-    let missing_street = !house && has_bias && !first.street && words.iter().any(|x| e.rules().is_street_word(x));
+    // not to look for a street here that is called just the rest. (A letter or two may be an
+    // abbreviation, but also the start of "Coffee": "C" is "Calle")
+    let street_word = |(i, x): (usize, &String)| {
+        let least = if ctx.last_partial && i + 1 == words.len() { 4 } else { 2 };
+        x.chars().count() >= least && e.rules().is_street_word(x)
+    };
+    let missing_street = !house && has_bias && !first.street && words.iter().enumerate().any(street_word);
     let as_before = missing_house(&hits, strong);
     if as_before || missing_street {
         let mut others = e.rules().rewrites(&typed);

@@ -236,11 +236,12 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
         cc = match_country(&mut todo, c);
     }
     matches += 0.85 * cc;
+    let score = |matches: f64| if matches == 0.0 { 0.5 * r.importance } else { 0.8 * matches / qlen };
     let hn = match_address(&mut todo, r.housenumber.as_deref(), r.street.as_deref());
     if hn > 0.0 {
         matches += hn;
         let names = r.name.iter().chain(&r.secondary).map(String::as_str);
-        matches += match_terms(&mut todo, names.chain(r.terms.iter().map(String::as_str)));
+        score(matches + match_terms(&mut todo, names.chain(r.terms.iter().map(String::as_str))))
     } else {
         let terms = || r.street.iter().chain(&r.terms).map(String::as_str);
         let before = todo.clone();
@@ -251,22 +252,18 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
             }
             main = match_main(&mut todo, Some(n)) * 0.9;
         }
-        let mut best = main + match_terms(&mut todo, terms());
+        let mut best = score(matches + main + match_terms(&mut todo, terms()));
         // part of its name in another language, if that explains more of the query: "Rustaveli
         // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
         for n in &r.others {
             let mut rest = before.clone();
             let other = match_main(&mut rest, Some(n)) * 0.9;
             if other > 0.0 {
-                best = best.max(other + match_terms(&mut rest, terms()));
+                best = best.max(score(matches + other + match_terms(&mut rest, terms())));
             }
         }
-        matches += best;
+        best
     }
-    if matches == 0.0 {
-        return 0.5 * r.importance;
-    }
-    0.8 * matches / qlen
 }
 
 /// What the words left of the query are worth that are in the place's address: a whole part of it,
@@ -370,6 +367,10 @@ mod tests {
         let named = View { others: vec![norm_phrase("Berlin Hilton Hotel")], ..hotel() };
         let berlin = Query::new("Hilton Berlin");
         assert_eq!(rerank(&berlin, &named), rerank(&berlin, &hotel()));
+        // nor does it make a well-known place less that nothing else of the query matches
+        let museum = || View { importance: 0.6, ..view("Μουσείο") };
+        let named = View { others: vec![norm_phrase("Modern Art Museum")], ..museum() };
+        assert!(rerank(&Query::new("art museu"), &named) >= rerank(&Query::new("art museu"), &museum()));
         // the name shown keeps its score when it explains as much
         let both = View { others: vec![norm_phrase("Avenue Rustaveli Shota")], ..view("Shota Rustaveli Avenue") };
         assert_eq!(rerank(&q, &both), rerank(&q, &shown));

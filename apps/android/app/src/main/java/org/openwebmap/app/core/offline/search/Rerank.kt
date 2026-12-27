@@ -221,29 +221,25 @@ fun rerank(q: RerankQuery, r: View): Double {
         cc = matchCountry(todo, c)
     }
     matches += 0.85 * cc
+    fun score(matches: Double) = if (matches == 0.0) 0.5 * r.importance else 0.8 * matches / qlen
     val hn = matchAddress(todo, r.housenumber, r.street)
-    if (hn > 0.0) {
-        matches += hn + matchTerms(todo, listOfNotNull(r.name) + r.secondary + r.terms)
-    } else {
-        val terms = listOfNotNull(r.street) + r.terms
-        val before = todo.toString()
-        var main = matchMain(todo, r.name)
-        for (n in r.secondary) {
-            if (main > 0.0) break
-            main = matchMain(todo, n) * 0.9
-        }
-        var best = main + matchTerms(todo, terms)
-        // part of its name in another language, if that explains more of the query: "Rustaveli
-        // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
-        for (n in r.others) {
-            val rest = StringBuilder(before)
-            val other = matchMain(rest, n) * 0.9
-            if (other > 0.0) best = maxOf(best, other + matchTerms(rest, terms))
-        }
-        matches += best
+    if (hn > 0.0) return score(matches + hn + matchTerms(todo, listOfNotNull(r.name) + r.secondary + r.terms))
+    val terms = listOfNotNull(r.street) + r.terms
+    val before = todo.toString()
+    var main = matchMain(todo, r.name)
+    for (n in r.secondary) {
+        if (main > 0.0) break
+        main = matchMain(todo, n) * 0.9
     }
-    if (matches == 0.0) return 0.5 * r.importance
-    return 0.8 * matches / qlen
+    var best = score(matches + main + matchTerms(todo, terms))
+    // part of its name in another language, if that explains more of the query: "Rustaveli
+    // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
+    for (n in r.others) {
+        val rest = StringBuilder(before)
+        val other = matchMain(rest, n) * 0.9
+        if (other > 0.0) best = maxOf(best, score(matches + other + matchTerms(rest, terms)))
+    }
+    return best
 }
 
 /**

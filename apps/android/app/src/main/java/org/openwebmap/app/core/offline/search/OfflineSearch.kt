@@ -792,8 +792,12 @@ class OfflineSearch(val index: RegionIndex) {
         fun missing() = !strong || numbered || (house && hits0.none { it.target.isHn })
         val rewritten = HashSet<Target>()
         // "Ermou Street" is Ερμού on the map: that a café on it is called "Street Coffee" is no reason
-        // not to look for a street here that is called just the rest
-        val missingStreet = !house && hasBias && !first.street && words.any(index.rules::isStreetWord)
+        // not to look for a street here that is called just the rest. (A letter or two may be an
+        // abbreviation, but also the start of "Coffee": "C" is "Calle")
+        val streetWord = words.withIndex().any { (i, w) ->
+            w.length >= (if (lastPartial && i == words.lastIndex) 4 else 2) && index.rules.isStreetWord(w)
+        }
+        val missingStreet = !house && hasBias && !first.street && streetWord
         if (missing() || missingStreet) {
             val others = listOfNotNull(latin(raw)?.let { Rewrite(QueryWords.of(it), emptyMap()) }) + index.rules.rewrites(typed)
             // a house "11/3" somewhere doesn't end the search for number 11, flat 3 of the street
