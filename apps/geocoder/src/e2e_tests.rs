@@ -728,6 +728,9 @@ fn addresses_written_other_ways() {
         let street = format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}""#);
         place(cc, id, &street) + "\n" + &place(cc, id + 1, &house)
     };
+    let hotel = |id: u64, name: &str, importance: f64| {
+        place("de", id, &format!(r#""osm_key":"tourism","osm_value":"hotel","categories":["osm.tourism.hotel"],"address_type":"other","importance":{importance},"name":{{"name":"{name}"}}"#))
+    };
     let dump = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"de","name":{"name":"Deutschland","name:es":"Alemania"}},{"country_code":"es","name":{"name":"España"}},{"country_code":"sk","name":{"name":"Slovensko"}}]}"#.to_string(),
@@ -748,6 +751,8 @@ fn addresses_written_other_ways() {
         street("es", 120, "Carrer de Mercedes", "Barcelona", "08024").replace(r#""12""#, r#""16-14""#),
         street("es", 130, "Carrer de Mercedes Targa", "Barcelona", "08024").replace(r#""12""#, r#""16""#),
         street("es", 140, "Avinguda de Pedralbes", "Barcelona", "08034"),
+        hotel(170, "Hotel Rose", 0.0).replace("14.42,50.08", "11.6,50.08"),
+        hotel(180, "Hotel Tulpe", 0.4).replace("14.42,50.08", "7.0,50.08"),
     ]
     .join("\n")
         + "\n";
@@ -779,6 +784,8 @@ fn addresses_written_other_ways() {
     assert_eq!(first(&e, "q=Avenida+de+Pedralbes+12,+Barcelona", false)["street"], "Avinguda de Pedralbes");
     // a street called after a country, not one there
     assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
+    // a kind of place in a country asked for isn't too far away
+    assert_eq!(first(&e, "q=Hotel,+Alemania&lat=50.08&lon=14.42&zoom=14", false)["name"], "Hotel Tulpe");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
@@ -1713,6 +1720,19 @@ fn the_nearest_in_the_country() {
     // a village of two words, also called by one of them, and a stop in it
     places.push(dumped("mt", 303, "place=village", 0.3, "Il-Marsa", (14.49, 35.88)));
     places.push(with(dumped("mt", 304, "highway=bus_stop", 0.0, "Il-Marsa - Baċir", (14.5, 35.88)), r#"{"city":"Il-Marsa","city:en":"Marsa"}"#));
+    // cinemas around the map, and what is called just "Kino" far away: a sight and a suburb
+    places.push(dumped("de", 500, "amenity=cinema", 0.0, "Kino Saulgau", (9.5, 48.017)));
+    places.push(dumped("de", 501, "amenity=cinema", 0.0, "Central-Center Kino Ehingen", (9.726, 48.283)));
+    places.push(dumped("de", 502, "historic=memorial", 0.1, "Kino", (14.18, 51.12)));
+    places.push(dumped("sk", 503, "place=suburb", 0.2, "Kino", (17.11, 48.15)));
+    // a town called like a kind of place, farther than one of the kind, and a well-known one of a kind
+    places.push(dumped("cz", 504, "place=town", 0.3, "Radnice", (13.61, 49.86)));
+    places.push(dumped("de", 505, "amenity=townhall", 0.0, "Radnice", (8.4, 49.0)));
+    places.push(dumped("pl", 506, "amenity=library", 0.7, "Biblioteka Narodowa", (21.0, 52.21)));
+    places.push(dumped("de", 507, "amenity=library", 0.0, "Biblioteka Ulm", (9.99, 48.4)));
+    // a well-known town whose name begins so
+    places.push(dumped("be", 508, "place=city", 0.6, "Bergen", (3.95, 50.45)));
+    places.push(dumped("de", 509, "tourism=hotel", 0.0, "Berge Hotel", (8.0, 49.0)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -1724,6 +1744,15 @@ fn the_nearest_in_the_country() {
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
         assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
         assert_eq!(ids(&e, &format!("q=il-marsa{at}"))[0], 303);
+        // the word for a kind of place asks for one around the map
+        let mut cinemas = ids(&e, &format!("q=kino{at}"));
+        cinemas[..2].sort_unstable();
+        assert_eq!(cinemas[..2], [500, 501], "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=biblioteka{at}"))[0], 507, "zoom {zoom}");
+        // unless a town is called so
+        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 504, "zoom {zoom}");
+        // … or may still be being typed
+        assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
     }
 }
 

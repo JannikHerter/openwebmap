@@ -68,7 +68,7 @@ built with `geocoder build --out <dir> < hn-city.jsonl`, cut with `geocoder offl
 <dir> --bbox 6.09,49.72,6.19,49.75 --region hn-city` and stored with 4 KB pages (57 KB).
 
 `offline/country.search.sqlite` is made the same way from `offline/country.jsonl` (the places of the
-geocoder's test `the_nearest_in_the_country`), with `--bbox 8,35,25,55 --region country`.
+geocoder's test `the_nearest_in_the_country`), with `--bbox 3,35,25,55 --region country`.
 
 `offline/other-town.search.sqlite` is made the same way from `offline/other-town.jsonl` (the dump of
 the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen and a village of its

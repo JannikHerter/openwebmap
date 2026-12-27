@@ -152,6 +152,13 @@ class OfflineSearchTest {
         assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
         // the village, not the stop in it
         assertEquals("303", ids("il-marsa").first())
+        // the cinemas around the map, not the sight and the suburb called just "Kino" far away
+        assertEquals(setOf("500", "501"), ids("kino").take(2).toSet())
+        assertEquals("507", ids("biblioteka").first())
+        // unless a town is called so
+        assertEquals("504", ids("radnice").first())
+        // … or may still be being typed
+        assertEquals("508", ids("berge").first())
     }
 
     @Test
