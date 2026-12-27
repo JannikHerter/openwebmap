@@ -1950,7 +1950,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val found = c.geocoder.reverse(place.lngLat) ?: return null
         // (a house's name is its street and number, which the address begins with)
         val name = found.name.takeIf { it != "?" && it != place.name && found.address?.contains(it) != true }
-        return place.copy(address = listOfNotNull(name, found.address).joinToString(", "))
+        return place.copy(address = listOfNotNull(name, found.address).joinToString(", "), country = place.country ?: found.country)
     }
 
     private var extrasJob: Job? = null

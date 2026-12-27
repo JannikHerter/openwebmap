@@ -160,9 +160,12 @@ export function listInBothScripts(names: string[], country?: string): string[] {
   return [...new Set(names.map((n) => bothScripts(local(n), country)))];
 }
 
+/** No capital next: "Е79-София" is a road and a town. */
+const NO_CAPITAL = "(?![\\u0391-\\u03a9\\u0400-\\u042f\\u0531-\\u0556])";
+
 /** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". (A number's ending is one: "1η Κοινότητα".) */
 const words = new RegExp(
-  `((?:[0-9]+-?)?${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
+  `((?:[0-9]+-?${NO_CAPITAL})?${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
   "g",
 );
 

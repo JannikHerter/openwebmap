@@ -26,6 +26,7 @@ import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.oneLanguage
 import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.latinText
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.laneIcon
@@ -210,7 +211,7 @@ fun carTrip(carContext: CarContext, state: NavState, language: String, units: Di
     val destination = state.destination
     if (destination != null) {
         val place = Destination.Builder().setName(destination.name.forCar().ifEmpty { "?" })
-        destination.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
+        destination.address?.let { latinText(it, destination.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
         val estimate = when {
             state.arrived -> travelEstimate(0.0, 0.0, units)
             else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS, units, at = destination.lngLat, arrivesAt = state.arrivesAt(System.currentTimeMillis()))

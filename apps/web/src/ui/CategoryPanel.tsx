@@ -47,6 +47,7 @@ import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf, withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
+import { namesInBothScripts } from "../lib/latin.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
@@ -1531,7 +1532,7 @@ export function CategoryPanel() {
             p.addr?.city ??
             p.feedAddress ??
             (feedSourceOf(p.id) || isFeedStation(p.id) ? p.address : undefined);
-          const detail = [
+          const details = [
             // a chain's stores are all of one kind: where each one is tells them apart
             brand
               ? shortAddress(p.address)
@@ -1544,6 +1545,7 @@ export function CategoryPanel() {
           ]
             .filter(Boolean)
             .join(" · ");
+          const detail = namesInBothScripts(details, [], p.country);
           const extra = media.get(p.id);
           // "Castle" over "Castle · 7 km" says nothing
           const summary =
