@@ -111,7 +111,8 @@ const REACH_WAIT_MS = 15_000;
  */
 const PER_CLIENT = 2;
 const ownerOf = (client: string, kind: "area" | "hike"): Owner => ({
-  ...{ client, kind },
+  client,
+  kind,
   most: isPrivateAddress(client) && !limitsPrivateClients() ? undefined : PER_CLIENT,
 });
 
