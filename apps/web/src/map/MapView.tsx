@@ -108,12 +108,14 @@ function MapStyle({
   startRegion,
   directions,
   driving3d,
+  models,
 }: {
   map: MapLibreMap;
   /** The region of the map's first style: the server's may have come since. */
   startRegion: ServedRegion;
   directions: boolean;
   driving3d: boolean;
+  models: boolean;
 }) {
   const region = useSyncExternalStore(onRegionChange, servedRegion);
   // the world backdrop only while the view reaches beyond the region (see style.ts)
@@ -135,6 +137,7 @@ function MapStyle({
   applied.current ??= JSON.stringify([
     initialStyleOptions(map.getCanvas()),
     regionBoxes(startRegion),
+    true,
   ]);
 
   useEffect(() => {
@@ -169,15 +172,34 @@ function MapStyle({
       imageryYear: layers.imageryYear,
       globe: layers.globe,
     };
+    let disposed = false;
     const apply = () => {
-      const key = JSON.stringify([options, region.bounds]);
+      if (
+        models &&
+        options.tilted &&
+        !lite &&
+        !driving3d &&
+        layers.base === "map" &&
+        gl.shaded === undefined
+      ) {
+        void gl.loadShading().then(() => {
+          if (disposed || !options.tilted) return;
+          if (gl.shaded) map.triggerRepaint();
+          else {
+            // A missed chunk offline still leaves a usable map with plain buildings.
+            applied.current = undefined;
+            apply();
+          }
+        });
+      }
+      const key = JSON.stringify([options, regionBoxes(region), models]);
       if (key === applied.current) return;
       applied.current = key;
       // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
       // some filters of the backdrop, and in the satellite view the box of the photos' source: those
       // are asked for again, from the browser's cache. MapLibre can't change a source's box, and
       // without one phones and the globe would load photos beyond the region too.
-      map.setStyle(buildStyle(options), {
+      map.setStyle(buildStyle(options, models && gl.shaded), {
         transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
           carryOverOverlays(previous, next, driving3d),
       });
@@ -196,11 +218,13 @@ function MapStyle({
     };
     map.on(event, onPitch);
     return () => {
+      disposed = true;
       map.off(event, onPitch);
     };
   }, [
     map,
     driving3d,
+    models,
     dark,
     layers.base,
     layers.terrain,
@@ -428,6 +452,7 @@ export function MapView({
   }, [map, alwaysShowScale]);
   const [failed, setFailed] = useState(false);
   const [tilesFailed, setTilesFailed] = useState(false);
+  const [models, setModels] = useState(true);
   /** The basemap has drawn: until then (and after a second) say that it's coming. */
   const [tilesLoaded, setTilesLoaded] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -518,7 +543,7 @@ export function MapView({
       const options = initialStyleOptions(started.getCanvas());
       syncPixelRatio(started, !!options.lite);
       startRegion.current = servedRegion();
-      started.setStyle(buildStyle(options));
+      started.setStyle(buildStyle(options, gl.shaded));
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
       started?.remove();
@@ -541,6 +566,10 @@ export function MapView({
       // After a fast 503 MapLibre can still report the source as loaded when its
       // layers become visible. No data arrived to clear the error.
       if (e.sourceDataType === "visibility") return;
+      // The worker can be missing its own chunk offline even if the shader
+      // loaded. Restore platforms and railway markings with the flat style.
+      const index = e.tile?.latestFeatureIndex;
+      if (index && "owmMissingModels" in index) setModels(false);
       if (
         e.sourceId === IMAGERY_SOURCE &&
         e.sourceDataType === "metadata" &&
@@ -627,6 +656,7 @@ export function MapView({
       {map ? (
         <MapStyle
           map={map}
+          models={models}
           startRegion={startRegion.current}
           directions={directions}
           driving3d={driving3d}

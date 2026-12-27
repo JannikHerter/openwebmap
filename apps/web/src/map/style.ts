@@ -12,7 +12,7 @@ import { savesData, slowConnection } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
-import { basemapLayers } from "./basemap/layers.ts";
+import { basemapLayers, TRACKS } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
 import { NEUTRAL, shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
@@ -351,9 +351,11 @@ export function imageryPublishers(map: MapLibreMap, ground: boolean, tilted: boo
 // Sun from just north of west. buildingLayer shifts its ground shadows the opposite way.
 const SUN_AZIMUTH = 285;
 
-function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpecification {
+function buildings3d(
+  { dark, base, driving3d, tilted }: StyleOptions,
+  detailed: boolean,
+): LayerSpecification {
   const satellite = base === "satellite";
-  const detailed = tilted && !satellite && !driving3d;
   // owmHeight is the worker's local estimate. A mapped height always wins.
   const height: ExpressionSpecification = detailed
     ? ["coalesce", ["get", "height"], ["get", "owmHeight"], 8]
@@ -411,17 +413,52 @@ function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpec
       "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
       // At exactly 1 MapLibre can write depth and colour in a single pass. Keep the
       // translucent style for the native export (built flat), aerial photos and driving.
-      "fill-extrusion-opacity": driving3d ? 0.7 : satellite ? 0.75 : tilted ? 1 : 0.9,
+      "fill-extrusion-opacity": driving3d ? 0.7 : satellite ? 0.75 : detailed ? 1 : 0.9,
       ...(tilted && { "fill-extrusion-opacity-transition": { duration: 0 } }),
     },
   };
 }
 
-function woodland(dark: boolean, garden: boolean): LayerSpecification {
-  const trees: FilterSpecification = [
-    "in",
-    ["get", "kind"],
-    ["literal", ["wood", "forest", "scrub"]],
+/** Rails are pairs of steel strips on one continuous bed. Keep tunnels on the
+ * schematic line layer and never give abandoned or proposed ways a track. */
+function transport(dark: boolean, terrain: boolean): LayerSpecification {
+  return {
+    id: "owm-transport-3d",
+    type: "fill-extrusion",
+    source: BASEMAP_SOURCE,
+    "source-layer": "roads",
+    minzoom: 16,
+    filter: [
+      "all",
+      ["==", ["geometry-type"], "LineString"],
+      ["!", ["has", "is_tunnel"]],
+      [
+        "any",
+        terrain ? ["all", TRACKS, ["!=", ["get", "kind_detail"], "tram"]] : TRACKS,
+        ["==", ["get", "kind_detail"], "pier"],
+        [
+          "all",
+          ["has", "is_bridge"],
+          // On terrain we keep the guardrails from z17. Tying the filter
+          // to this state also rebuilds the track mesh on a terrain change.
+          ["any", [">=", ["zoom"], 17], ["!", ["boolean", ["global-state", "owmTerrain"], false]]],
+          ["in", ["get", "kind"], ["literal", ["path", "minor_road", "major_road", "highway"]]],
+        ],
+      ],
+    ],
+    paint: { "fill-extrusion-color": dark ? "#33475a" : "#827e78", "fill-extrusion-height": 1 },
+  };
+}
+
+function landscape(dark: boolean, garden: boolean): LayerSpecification {
+  const areas: FilterSpecification = [
+    "any",
+    ["in", ["get", "kind"], ["literal", ["wood", "forest", "scrub"]]],
+    [
+      "all",
+      [">=", ["zoom"], 16],
+      ["in", ["get", "kind"], ["literal", ["platform", "pitch", "pier"]]],
+    ],
   ];
   return {
     id: CANOPY_LAYER,
@@ -433,7 +470,7 @@ function woodland(dark: boolean, garden: boolean): LayerSpecification {
     filter: garden
       ? [
           "any",
-          trees,
+          areas,
           [
             "all",
             [">=", ["zoom"], 17],
@@ -447,7 +484,7 @@ function woodland(dark: boolean, garden: boolean): LayerSpecification {
             ],
           ],
         ]
-      : trees,
+      : areas,
     paint: {
       "fill-extrusion-color": dark ? "#2a5143" : "#689b55",
       "fill-extrusion-height": 8,
@@ -709,12 +746,12 @@ function lighten(layer: LayerSpecification): LayerSpecification {
 export const OVERLAY_ATTRIBUTION =
   '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>';
 
-export function buildStyle(options: StyleOptions): StyleSpecification {
+export function buildStyle(options: StyleOptions, shading = true): StyleSpecification {
   const { dark, base, terrain, tilted, contoursUrl, lite, hiking, cycling, indoor, transit } =
     options;
   const satellite = base === "satellite";
   const terrain3d = tilted && terrain;
-  const detailed3d = tilted && !lite && !satellite && !options.driving3d;
+  const detailed3d = shading && tilted && !lite && !satellite && !options.driving3d;
   const origin = options.origin ?? window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best; satellite
   // takes them from the imagery's zoom on, below it is the normal map (untilImagery)
@@ -732,6 +769,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
     detailed3d,
+    drapedRails: detailed3d && terrain,
     source: BASEMAP_SOURCE,
     palette: dark ? DARK : WARM_LIGHT,
     dark,
@@ -911,12 +949,14 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       lite
         ? overlays
         : [
-            ...(detailed3d ? [woodland(dark, groundPhotos)] : []),
-            buildings3d(options),
+            ...(detailed3d ? [landscape(dark, groundPhotos)] : []),
+            buildings3d(options, detailed3d),
+            ...(detailed3d ? [transport(dark, terrain)] : []),
             ...overlays,
           ],
     ).concat(aboveLabels),
   };
+  if (detailed3d) style.state = { owmTerrain: { default: terrain } };
   if (terrain && detailed3d)
     style.sky = {
       "sky-color": dark ? "#0a1a33" : "#81b5e8",

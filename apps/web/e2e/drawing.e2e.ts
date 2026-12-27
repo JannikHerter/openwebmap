@@ -123,14 +123,15 @@ test.describe(() => {
     expect(await pixelsOf(page, /^owm-hillshade$/)).toBeGreaterThan(10_000);
   });
 
-  test("the 3D view draws buildings, trees and water", {
+  test("the 3D view draws buildings, trees, water and railways", {
     tag: ["@desktop", "@draws"],
   }, async ({ page }) => {
-    // At the edge of Berlin's Tiergarten all three shaders are in view.
-    await page.goto("/#map=17.85/52.5149/13.343/10/64");
+    // The railway viaduct crosses the canal by Berlin Zoo.
+    await page.goto("/#map=17.57/52.5108/13.3351/22/55");
     await layerThere(page, "owm-buildings-3d");
     expect(await pixelsOf(page, /^owm-buildings-3d$/)).toBeGreaterThan(10_000);
     expect(await pixelsOf(page, /^owm-canopy$/)).toBeGreaterThan(5_000);
+    expect(await pixelsOf(page, /^owm-transport-3d$/)).toBeGreaterThan(1_000);
     expect(await pixelsOf(page, /^water$/)).toBeGreaterThan(1_000);
   });
 

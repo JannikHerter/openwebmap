@@ -5,7 +5,7 @@ export interface Paths {
     length: number;
     extent: number;
     feature(i: number): {
-      properties: { is_tunnel?: boolean; kind?: string };
+      properties: { is_tunnel?: boolean; is_bridge?: boolean; kind?: string; kind_detail?: string };
       pointsArray?: Point[][];
       loadGeometry(): Point[][];
     };
@@ -14,9 +14,9 @@ export interface Paths {
   clear?: Uint8Array;
 }
 
-/** Leave gaps through the canopy. Roads, rails and paths often run straight through
- * a wood polygon. Mark their cells once, only if the tile actually has trees. */
-function clearPaths(paths: Paths, size: number) {
+/** Rasterize the streets once per tile for the canopy or the tracks.
+ * The track mask extends beyond tile edges to cover wide bends. */
+export function clearPaths(paths: Paths, size: number, margin = 0) {
   const mask = new Uint8Array(size * size);
   const roads = paths.roads;
   // In a street tile the building rings are already clipped and decoded.
@@ -46,12 +46,20 @@ function clearPaths(paths: Paths, size: number) {
     }
   }
   if (!roads) return mask;
-  const scale = size / roads.extent;
+  const scale = (size - 2 * margin) / roads.extent;
   for (let i = 0; i < roads.length; i++) {
     const feature = roads.feature(i);
-    const { is_tunnel, kind } = feature.properties;
+    const { is_tunnel, is_bridge, kind, kind_detail } = feature.properties;
     if (is_tunnel) continue;
-    const pad = kind === "highway" || kind === "major_road" ? 2 : 1;
+    const major = kind === "highway" || kind === "major_road";
+    // Station corridors and steps can lie under the ballast. Only streets
+    // and overpasses interrupt the track.
+    if (margin && !major && kind !== "minor_road") {
+      const street =
+        kind_detail === "living_street" || kind_detail === "pedestrian" || kind_detail === "busway";
+      if (!street && !(kind === "path" && is_bridge)) continue;
+    }
+    const pad = major ? (margin ? 3 : 2) : 1;
     // At street zoom MapLibre has already decoded and clipped the line.
     for (const line of feature.pointsArray ?? feature.loadGeometry()) {
       for (let j = 1; j < line.length; j++) {
@@ -67,12 +75,20 @@ function clearPaths(paths: Paths, size: number) {
           const to = Math.floor(
             y === last ? b.x * scale : a.x * scale + (y + 1 - a.y * scale) * slope,
           );
-          const start = Math.max(0, Math.min(x, to) - pad),
-            end = Math.min(size, Math.max(x, to) + pad + 1);
+          const start = Math.max(0, margin + Math.min(x, to) - pad),
+            end = Math.min(size, margin + Math.max(x, to) + pad + 1);
           x = to;
           if (end <= start) continue;
-          for (let row = Math.max(0, y - pad); row <= Math.min(y + pad, size - 1); row++) {
-            mask.fill(1, row * size + start, row * size + end);
+          for (
+            let row = Math.max(0, margin + y - pad);
+            row <= Math.min(margin + y + pad, size - 1);
+            row++
+          ) {
+            // At a crossing a street below cannot cancel a bridge.
+            const offset = row * size;
+            if (margin && !is_bridge) {
+              for (let k = offset + start; k < offset + end; k++) mask[k] ||= 1;
+            } else mask.fill(margin ? 2 : 1, offset + start, offset + end);
           }
         }
       }

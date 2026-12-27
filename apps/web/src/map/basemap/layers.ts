@@ -19,6 +19,7 @@ export interface BasemapOptions {
   driving3d?: boolean;
   /** Full-detail, tilted map outside navigation and aerial imagery. */
   detailed3d?: boolean;
+  drapedRails?: boolean;
   /** Road number shields: from tiles on the web, from expressions on Android. */
   shields: LayerSpecification[];
   /** Label language (en, de, nl, fr). */
@@ -60,6 +61,8 @@ const KIND: E = ["get", "kind"];
 const DETAIL: E = ["get", "kind_detail"];
 const notTunnel: E = ["!", ["has", "is_tunnel"]];
 const notBridge: E = ["!", ["has", "is_bridge"]];
+const rails = ["rail", "light_rail", "subway", "narrow_gauge", "funicular", "tram"];
+export const TRACKS: E = ["all", ["==", KIND, "rail"], ["in", DETAIL, ["literal", rails]]];
 
 /**
  * Service roads the tiles file under `path` or `other` (by their `service` tag): drawn as
@@ -462,9 +465,19 @@ function groundLayers(o: BasemapOptions): LayerSpecification[] {
       ["pedestrian", "platform", "dam"],
       ["match", KIND, "platform", a.platform, o.detailed3d && !o.dark ? "#c8c0b5" : a.pedestrian],
       14,
-      // Let the survey colour show through a paved square. Platforms and
-      // dams still cover water and tracks completely.
-      o.detailed3d ? { "fill-opacity": ["match", KIND, "pedestrian", 0.64, 1] } : {},
+      // At street scale the 3D layer draws the above-ground platforms.
+      // Don't leave their underground counterparts across the plaza.
+      o.detailed3d
+        ? {
+            "fill-opacity": [
+              "step",
+              ["zoom"],
+              ["match", KIND, "pedestrian", 0.64, 1],
+              16,
+              ["match", KIND, "pedestrian", 0.64, "platform", 0, 1],
+            ],
+          }
+        : {},
     ),
     fill("landuse_pier", ["pier"], p.earth),
   ];
@@ -478,6 +491,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     paint: Record<string, unknown>,
     layout: Record<string, unknown> = {},
     minzoom?: number,
+    maxzoom?: number,
   ): LayerSpecification =>
     ({
       id,
@@ -485,6 +499,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       source,
       "source-layer": "roads",
       ...(minzoom !== undefined ? { minzoom } : {}),
+      ...(maxzoom !== undefined ? { maxzoom } : {}),
       filter,
       layout: { "line-join": "round", ...layout },
       paint,
@@ -502,6 +517,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       main,
     ] as E;
   const plain = [notTunnel, notBridge];
+  const surfaceTracks: E = ["all", TRACKS, notTunnel];
   const ground: E = ["all", ...plain];
   // The tiles group living streets with footways, but cars can use them.
   const living: E = ["==", DETAIL, "living_street"];
@@ -712,6 +728,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       [
         "all",
         ["==", KIND, "rail"],
+        ...(o.drapedRails ? [["any", ["<", ["zoom"], 16], ["!", surfaceTracks]] as E] : []),
         [
           "!",
           [
@@ -755,9 +772,14 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     line(
       "roads_rail_dash",
       ["all", ["==", KIND, "rail"], ["==", DETAIL, "rail"], notTunnel],
-      { "line-color": p.railDash, "line-width": width(13, 0.6, 18, 2), "line-dasharray": [4, 4] },
+      {
+        "line-color": p.railDash,
+        "line-width": width(13, 0.6, 18, 2),
+        "line-dasharray": [4, 4],
+      },
       {},
       13,
+      o.detailed3d ? 16 : undefined,
     ),
     line(
       "roads_ferry",
@@ -823,6 +845,22 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
           ],
     ),
   );
+  // The ballast gives way to pavement on shared streets. Continue the
+  // steel rails through the crossing in the same pass as the roadway.
+  if (o.drapedRails)
+    out.push(
+      line(
+        "owm-rails",
+        surfaceTracks,
+        {
+          "line-color": p.label.road,
+          "line-width": width(16, 0.6, 18, 1, 21, 6),
+          "line-gap-width": ["interpolate", ["exponential", 2], ["zoom"], 16, 1.6, 21, 51.2],
+        },
+        {},
+        16,
+      ),
+    );
   if (o.driving3d)
     out.push(
       line("roads_pedestrian_bridge", ["all", ["has", "is_bridge"], STREETLIKE, ["!", living]], {

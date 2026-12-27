@@ -3,7 +3,15 @@ import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 import { roofWorker, WORKER_FILE } from "./maplibre-buildings.ts";
 import { setback } from "./maplibre-gables.ts";
-import { type Neighbours, neighbours, sites } from "./maplibre-sites.ts";
+import {
+  finishSites,
+  type Neighbours,
+  neighbours,
+  type Sites,
+  sites,
+  unit,
+} from "./maplibre-sites.ts";
+import type { Paths } from "./maplibre-woods.ts";
 import * as models from "./models3d.ts";
 
 // Exercise the hooks together, including the actual clipping and feature objects in the
@@ -13,8 +21,8 @@ const [, bucket] = /\x60FillExtrusionBucket\x60,([\w$]+)/.exec(code) ?? [];
 const [, slice] =
   /function ([\w$]+)\([\w$,]+\)\{let\{extent:[\w$]+\}=[\w$]+,[\w$]+=2\*\*/.exec(code) ?? [];
 const script = code.replace(/\bexport ?\{[^{}]*\};/, "");
-const [addFeature, sliceTile, contexts] = runInNewContext(
-  `${script}\nowmModels=models;[${bucket}.prototype.addFeature, ${slice},owmContexts]`,
+const [addFeature, sliceTile, contexts, shapes] = runInNewContext(
+  `${script}\nowmModels=models;[${bucket}.prototype.addFeature, ${slice},owmContexts,owmShapes]`,
   {
     performance,
     TextDecoder,
@@ -51,14 +59,27 @@ function building(outline: readonly (readonly [number, number])[] = house) {
   };
 }
 
+function rectangle(x: number, y: number, right: number, bottom: number) {
+  return building([
+    [x, y],
+    [right, y],
+    [right, bottom],
+    [x, bottom],
+    [x, y],
+  ]);
+}
+
 function draw(
   feature = building(),
   at = tile,
-  id = "owm-buildings-3d",
-  nearby?: Neighbours,
-  mask?: unknown,
+  {
+    id = "owm-buildings-3d",
+    nearby,
+    paths,
+    parent,
+  }: { id?: string; nearby?: Neighbours | undefined; paths?: Paths; parent?: Sites } = {},
 ) {
-  const vertices: { x: number; y: number; nz: number; seed: number }[] = [];
+  const vertices: { x: number; y: number; nx: number; nz: number; seed: number }[] = [];
   const faces: number[][] = [];
   const segment = { vertexLength: 0, primitiveLength: 0 };
   let fallback = false;
@@ -71,19 +92,25 @@ function draw(
       get length() {
         return vertices.length;
       },
-      emplaceBack: (x: number, y: number, _nx: number, _ny: number, nz: number, seed: number) =>
-        vertices.push({ x, y, nz, seed }),
+      emplaceBack: (x: number, y: number, nx: number, _ny: number, nz: number, seed: number) =>
+        vertices.push({ x, y, nx, nz, seed }),
     },
     indexArray: { emplaceBack: (...indices: number[]) => faces.push(indices) },
     segments: { prepareSegment: () => segment },
     centroidVertexArray: { emplaceBack() {} },
     programConfigurations: { populatePaintArrays() {} },
   };
+  const info: { owmHeights?: Uint8Array } = {};
   const heights = new Uint8Array(1);
-  contexts.set(layer, { nearby, heights, ...(id === "owm-canopy" && { paths: mask ?? {} }) });
+  contexts.set(
+    layer,
+    parent
+      ? models.prepare(layer, [{ feature }], {}, info, at, parent, shapes)
+      : { nearby, heights, ...(id === "owm-canopy" && { paths: paths ?? {} }) },
+  );
   addFeature.call(layer, { ...feature, index: 0 }, feature.loadGeometry(), 0, at);
   expect(segment).toEqual({ vertexLength: vertices.length, primitiveLength: faces.length });
-  return { fallback, vertices, faces, height: heights[0] };
+  return { fallback, vertices, faces, height: (info.owmHeights ?? heights)[0] };
 }
 
 test.each([
@@ -127,6 +154,219 @@ test("zooming in cuts the footprint but both halves keep the same ridge and colo
   }
 });
 
+test("a corner on a tile edge has just one roof and no default-height buffer wall", () => {
+  // A row of kiosks in Reutlingen. At z20 the western corner of the first
+  // one lands exactly on a cut. Rotate it to cover all four neighbours.
+  let shape: [number, number][] = [
+    [1024, 3086],
+    [1060, 3082],
+    [1072, 3136],
+    [1034, 3142],
+    [1024, 3086],
+  ];
+  let x = 4,
+    y = 12,
+    dx = -1,
+    dy = 0;
+  for (let i = 0; i < 4; i++) {
+    const source = { extent: 8192, name: "buildings", length: 1, feature: () => building(shape) };
+    const part = (u: number, v: number) => {
+      const child = { z: 20, x: tile.x * 32 + u, y: tile.y * 32 + v };
+      return draw(sliceTile(source, tile, child).feature(0), child);
+    };
+    const owner = part(x, y);
+    expect(owner.vertices.length).toBeGreaterThan(0);
+    expect(owner.height).toBeGreaterThan(0);
+    expect(part(x + dx, y + dy)).toMatchObject({ fallback: false, vertices: [] });
+    shape = shape.map(([u, v]) => [8192 - v, u]);
+    [x, y, dx, dy] = [31 - y, x, -dy, dx];
+  }
+});
+
+test("a rail junction shares each bend but never connects independent ways", () => {
+  const junction = {
+    ...building(),
+    type: 2,
+    properties: { kind: "rail", kind_detail: "rail" },
+    loadGeometry: () => [
+      [new Point(30, 500), new Point(1400, 600), new Point(2100, 700)],
+      [new Point(30, 1500), new Point(2100, 1500)],
+    ],
+  };
+  const tracks = (z: number) =>
+    draw(
+      junction,
+      { z, x: tile.x * 2 ** (z - 15), y: tile.y * 2 ** (z - 15) },
+      { id: "owm-transport-3d" },
+    );
+  const near = tracks(19);
+  expect(near.vertices).toHaveLength(5 * 12);
+  expect(near.faces).toHaveLength(3 * 11 * 2);
+  expect(near.faces.every((face) => Math.max(...face) < 36 || Math.min(...face) >= 36)).toBe(true);
+  expect(Math.max(...near.vertices.map((v) => v.nx))).toBe(31);
+  expect(tracks(16).vertices).toHaveLength(5 * 4);
+});
+
+const stationTile = { z: 17, x: tile.x * 4, y: tile.y * 4 };
+
+function stationLayers(local: Sites) {
+  return (
+    name: string,
+    features: (ReturnType<typeof building> & { properties: { height?: number } })[],
+  ) =>
+    sliceTile(
+      { name, extent: 8192, length: features.length, feature: (i: number) => features[i] },
+      tile,
+      stationTile,
+      local,
+    );
+}
+
+test("only parallel tracks on a bridge rise onto the building they follow", () => {
+  function crossing(parallel: boolean, bridge: boolean) {
+    const local = sites();
+    const slice = stationLayers(local);
+    const tracks = slice(
+      "roads",
+      [440, 494].map((y) => ({
+        ...building(
+          parallel
+            ? [
+                [120, y],
+                [1720, y],
+              ]
+            : [
+                [y, 120],
+                [y, 1720],
+              ],
+        ),
+        type: 2,
+        properties: { kind: "rail", kind_detail: "rail", is_bridge: bridge },
+      })),
+    );
+    slice("buildings", [rectangle(250, 400, 1590, 535)]);
+    if (parallel && bridge) {
+      const strip = rectangle(330, 448, 1350, 486);
+      slice("landuse", [{ ...strip, properties: { kind: "platform" } }]);
+      const canopy = slice("buildings", [strip]);
+      const roof = draw(canopy.feature(0), stationTile, { parent: local });
+      expect(Math.min(...roof.vertices.map((v) => v.nx))).toBe(800);
+      expect(roof.height).toBe(119);
+    }
+    finishSites(local);
+    const { vertices } = draw(tracks.feature(0), stationTile, {
+      id: "owm-transport-3d",
+      parent: local,
+    });
+    return Math.max(...vertices.map((v) => v.nx));
+  }
+  expect(crossing(true, true)).toBeGreaterThan(800);
+  expect(crossing(false, true)).toBeLessThan(200);
+  expect(crossing(true, false)).toBe(15);
+});
+
+test("a train hall spans surface platforms, tunnel platforms stay underground", () => {
+  function render(tunnel: boolean) {
+    const local = sites();
+    const slice = stationLayers(local);
+    const platforms = slice(
+      "landuse",
+      [800, 960].map((y) => ({
+        ...rectangle(120, y, 1750, y + 60),
+        properties: { kind: "platform" },
+      })),
+    );
+    slice(
+      "roads",
+      [780, 1040].map((y) => ({
+        ...building([
+          [100, y],
+          [1790, y],
+        ]),
+        type: 2,
+        properties: { kind: "rail", kind_detail: "rail", is_tunnel: tunnel },
+      })),
+    );
+    const outline = slice("buildings", [
+      {
+        ...rectangle(130, 740, 1640, 1080),
+        properties: { kind: "building", height: 22 },
+      },
+    ]);
+    return {
+      hall: draw(outline.feature(0), stationTile, { parent: local }),
+      deck: draw(platforms.feature(0), stationTile, { id: "owm-canopy", parent: local }),
+    };
+  }
+  const visible = render(false);
+  expect(visible.hall.fallback).toBe(false);
+  expect(Math.max(...visible.hall.vertices.map((v) => v.nx))).toBe(2200);
+  expect(visible.deck.fallback).toBe(true); // Use the ordinary polygon for the slab.
+  expect(visible.deck.vertices).toHaveLength(4); // One strip along the side facing the rail.
+  const metro = render(true);
+  expect(metro.deck).toMatchObject({ fallback: false, vertices: [] });
+  expect(metro.hall.fallback).toBe(true);
+});
+
+test("a service building on the water keeps its height when a source tile cuts off a corner", () => {
+  // The same mapped outline in the two tiles on the harbour in Friedrichshafen.
+  const afloat = sites();
+  afloat.water = [
+    {
+      factor: 1,
+      rings: rectangle(-128, -128, 8320, 8320).loadGeometry(),
+    },
+  ];
+  for (const [row, shape] of [
+    [
+      11437,
+      [
+        [1849, 4014],
+        [1889, 4065],
+        [1800, 4135],
+        [1760, 4083],
+        [1849, 4014],
+      ],
+    ],
+    [
+      11438,
+      [
+        [1863, -64],
+        [1889, -31],
+        [1800, 39],
+        [1760, -13],
+        [1825, -64],
+        [1863, -64],
+      ],
+    ],
+  ] as const) {
+    const buildingOnWater = building(shape.map(([x, y]) => [x * 2, y * 2]));
+    const at = { ...tile, y: row };
+    const result = draw(buildingOnWater, at, { parent: afloat });
+    expect(result.height).toBe(50);
+    expect(draw(buildingOnWater, at).height).not.toBe(50);
+  }
+});
+
+test("a tennis net fits the full court and a conflicting sport rules it out", () => {
+  const child = { z: 18, x: tile.x * 8, y: tile.y * 8 };
+  const u = unit(child);
+  const x = 1000 + Math.round(23.77 / u),
+    y = 1000 + Math.round(10.97 / u);
+  const court = {
+    ...rectangle(1000, 1000, x, y),
+    properties: { kind: "pitch" },
+  };
+  const local = sites();
+  const surface = () => draw(court, child, { id: "owm-canopy", parent: local });
+  const net = surface();
+  expect(net.fallback).toBe(false);
+  expect(net.faces).toHaveLength(10);
+  expect(net.vertices.map((v) => v.nx)).toContain(115);
+  local.sports = [{ x: 1100, y: 1100, sport: "basketball" }];
+  expect(surface().vertices).toHaveLength(0);
+});
+
 test("a corner on the ridge stays there on both sides of a source tile seam", () => {
   const outline = [
     [32, 124],
@@ -148,17 +388,7 @@ test("a corner on the ridge stays there on both sides of a source tile seam", ()
   expect(east.length).toBeGreaterThan(0);
   expect(side(8192)).toEqual(east);
   // A cut at the end of the buffer gives no reliable roof dimensions.
-  expect(
-    draw(
-      building([
-        [-128, 600],
-        [60, 600],
-        [60, 685],
-        [-128, 685],
-        [-128, 600],
-      ]),
-    ).fallback,
-  ).toBe(true);
+  expect(draw(rectangle(-128, 600, 60, 685)).fallback).toBe(true);
 });
 
 test("courtyards, building parts and generalised shapes use the normal extrusion", () => {
@@ -186,7 +416,7 @@ test("the forest keeps its clearing, ignores tile buffers and stays put across z
     loadGeometry: () => [square(-256, 8448), square(2048, 6144).reverse()],
   };
   const parent = { ...tile, z: 16 };
-  const { vertices, faces } = draw(forest, parent, "owm-canopy");
+  const { vertices, faces } = draw(forest, parent, { id: "owm-canopy" });
   // One quad per cell in the 32×32 tile, except the 16×16 clearing.
   expect(faces).toHaveLength((32 * 32 - 16 * 16) * 2);
   expect(vertices.some((v) => v.x >= 2048 && v.x < 6144 && v.y >= 2048 && v.y < 6144)).toBe(false);
@@ -196,10 +426,10 @@ test("the forest keeps its clearing, ignores tile buffers and stays put across z
     parent,
     child,
   ).feature(0);
-  expect(draw(part, child, "owm-canopy").vertices).toEqual(
+  expect(draw(part, child, { id: "owm-canopy" }).vertices).toEqual(
     vertices
       .filter((v) => v.x >= 4096 && v.y < 4096)
-      .map((v) => ({ ...v, x: v.x * 2 - 8192, y: v.y * 2 })),
+      .map((v) => ({ ...v, x: v.x * 2 - 8192, y: v.y * 2, nx: v.nx * 2 })),
   );
 });
 
@@ -225,19 +455,13 @@ test("clear paths through the scrub, including across tiles, but leave cover abo
       loadGeometry: () => [[new Point(-128, (i + 1) * 1024), new Point(4224, (i + 1) * 1024)]],
     }),
   };
-  const { vertices } = draw(scrub, { ...tile, z: 16 }, "owm-canopy", undefined, { roads });
+  const { vertices } = draw(scrub, { ...tile, z: 16 }, { id: "owm-canopy", paths: { roads } });
   expect(vertices.some((v) => Math.abs(v.y - 2048) < 60)).toBe(false);
   expect(vertices.some((v) => Math.abs(v.y - 4096) < 60 && v.nz < 0)).toBe(true);
 });
 
 test("a small outbuilding gets a gate and a lower roof without overriding measured height", () => {
-  const shed = building([
-    [70, 70],
-    [128, 70],
-    [128, 110],
-    [70, 110],
-    [70, 70],
-  ]);
+  const shed = rectangle(70, 70, 128, 110);
   const { height, vertices } = draw(shed);
   const a = vertices.filter((v) => (-v.nz & 7) === 1);
   expect(height).toBeLessThan(50);
@@ -249,23 +473,33 @@ test("a small outbuilding gets a gate and a lower roof without overriding measur
   expect(draw(measured).height).toBe(0);
 });
 
+test("a café stays part of the terrace when a shared wall lies beyond the tile edge", () => {
+  const child = { z: 20, x: tile.x * 32, y: tile.y * 32 };
+  const counter = (gap: number) => {
+    const next = 288 + gap;
+    const parent = sites();
+    parent.shops = [new Point(240 * 32, 90 * 32)];
+    const source = {
+      name: "buildings",
+      extent: 8192,
+      length: 2,
+      feature: (i: number) =>
+        i ? rectangle(next, 70, next + 58, 110) : rectangle(230, 70, 288, 110),
+    };
+    const part = sliceTile(source, tile, child, parent);
+    expect(part.length).toBe(1);
+    return draw(part.feature(0), child, { parent: finishSites(parent) }).height;
+  };
+  expect(counter(20)).toBe(31);
+  expect(counter(0)).not.toBe(31);
+});
+
 test("a narrow bay follows the house only when the long wall meets it", () => {
   const block = { ...building(), properties: { kind: "building", height: 14 } };
   const parent = { ...sites(), buildings: 40, measured: 20, total: 240 };
   const area = neighbours([{ feature: block }], undefined, parent, new WeakMap(), tile);
   const top = (dx: number, dy: number) =>
-    draw(
-      building([
-        [4060, 1080],
-        [4060 + dx, 1080],
-        [4060 + dx, 1080 + dy],
-        [4060, 1080 + dy],
-        [4060, 1080],
-      ]),
-      tile,
-      undefined,
-      area,
-    ).height;
+    draw(rectangle(4060, 1080, 4060 + dx, 1080 + dy), tile, { nearby: area }).height;
   expect(top(50, 15)).toBeGreaterThan(100);
   expect(top(15, 50)).toBeLessThan(50);
 });
@@ -289,7 +523,7 @@ test("an address across a child tile edge is still inside the original building"
   expect(near.numbers).toBe(1);
   const area = neighbours([], undefined, near, new WeakMap(), child);
   const part = layer.feature(0);
-  const { vertices, height } = draw(part, child, undefined, area);
+  const { vertices, height } = draw(part, child, { nearby: area });
   expect(vertices.length).toBeGreaterThan(0);
   expect(height).toBeGreaterThan(80);
 
@@ -298,7 +532,7 @@ test("an address across a child tile edge is still inside the original building"
   const other = { ...child, x: child.x + 1 };
   const side = sites();
   const next = sliceTile(source, tile, other, side);
-  draw(next.feature(0), other, undefined, neighbours([], undefined, side, new WeakMap(), other));
+  draw(next.feature(0), other, { nearby: neighbours([], undefined, side, new WeakMap(), other) });
   expect(next.feature(1).properties.owmHeight).toBeCloseTo((height ?? 0) / 10, 0);
 });
 
@@ -316,7 +550,7 @@ test("only estimate a chapel turret above an identifiable entrance, within its e
   near.churches.push(new Point(355, 140));
   const area = neighbours([], undefined, near, new WeakMap(), tile);
   const peak = (f = building()) =>
-    draw(f, tile, undefined, area).vertices.filter((v) => (-v.nz & 512) !== 0);
+    draw(f, tile, { nearby: area }).vertices.filter((v) => (-v.nz & 512) !== 0);
   const turret = peak(nave);
   const tip = turret.filter((v) => v.seed >> 10 === 31);
   expect(tip.length).toBeGreaterThan(0);
@@ -361,11 +595,15 @@ test("a high, narrow part takes its steeple from the surrounding church, never a
   });
   const place = (faith: string, feature = church) =>
     neighbours([{ feature }], poi(faith), undefined, new WeakMap(), tile);
-  const { vertices } = draw(tower, tile, undefined, place("christian"));
+  const { vertices } = draw(tower, tile, { nearby: place("christian") });
   const peak = vertices.filter((v) => (-v.nz & 7) === 3);
   expect(peak).toHaveLength(4);
   expect(peak.every((v) => v.nz === -27 && v.x === 4055 && v.y === 1035)).toBe(true);
-  expect(draw(tower, tile, undefined, place("muslim")).fallback).toBe(true);
+  const separate = { ...tower, properties: { kind: "building", height: 56 } };
+  expect(
+    draw(separate, tile, { nearby: place("christian") }).vertices.some((v) => v.nz === -27),
+  ).toBe(true);
+  expect(draw(tower, tile, { nearby: place("muslim") }).fallback).toBe(true);
   const courtyard = building([
     [4120, 1010],
     [4120, 1070],
@@ -377,7 +615,7 @@ test("a high, narrow part takes its steeple from the surrounding church, never a
     ...church,
     loadGeometry: () => [...church.loadGeometry(), ...courtyard.loadGeometry()],
   };
-  expect(draw(tower, tile, undefined, place("christian", court)).fallback).toBe(true);
+  expect(draw(tower, tile, { nearby: place("christian", court) }).fallback).toBe(true);
 });
 
 test("the two roof panels of an L house leave the outside corner open", () => {
@@ -486,7 +724,7 @@ test("photo candidates avoid houses and overlapping land uses share one tree", (
     },
   };
   const drawLand = (kind: string) =>
-    draw({ ...lawn, properties: { kind } }, { ...tile, z: 17 }, "owm-canopy", undefined, mask)
+    draw({ ...lawn, properties: { kind } }, { ...tile, z: 17 }, { id: "owm-canopy", paths: mask })
       .vertices;
   const park = drawLand("park");
   expect(park.length).toBeGreaterThan(0);
