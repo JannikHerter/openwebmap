@@ -715,7 +715,10 @@ for i in range(4):
         print(e)`,
       join(SCRIPTS, "transit-feeds.py"),
     );
-    expect(out.match(/^curl: \(28\)/gm)).toHaveLength(4);
+    // curl's stderr can include a loader warning before the timeout under pnpm check.
+    const attempts = out.trim().split("\n");
+    expect(attempts).toHaveLength(4);
+    for (const attempt of attempts) expect(attempt).toContain("curl: (28)");
   });
 
   it("finds today's address: timetable year, a portal's newest file, a directory", async () => {
