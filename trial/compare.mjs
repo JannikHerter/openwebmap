@@ -15,7 +15,7 @@ const requests = [], per = {};
 const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
 const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]) }));
 await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
-  const named = new Map(), houses = new Map();
+  const named = new Map(), houses = new Map(), streets = new Map();
   for (const [x, y, l] of at) {
     if (named.size >= PLACES && houses.size >= PLACES) break;
     const lon = (w + x * (e - w)).toFixed(4), lat = (s + y * (n - s)).toFixed(4);
@@ -23,6 +23,8 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
       const [flon, flat] = f.geometry.coordinates, id = `${f.properties.osm_type}${f.properties.osm_id}`;
       if (named.size < PLACES && f.properties.name) named.set(id, f);
       for (const h of await props(`/reverse?lon=${flon}&lat=${flat}&limit=5`)) if (houses.size < PLACES && h.properties.housenumber && h.properties.street) houses.set(`${h.properties.street} ${h.properties.city}`, h);
+      // (many of them have no house number in the index: main's rule of 27 December)
+      if (streets.size < PLACES) for (const h of await props(`/reverse?lon=${flon}&lat=${flat}&limit=3&radius=5&layer=street`)) if (h.properties.name && h.properties.city) streets.set(`${h.properties.name} ${h.properties.city}`, h);
     }
   }
   per[cc] = [named.size, houses.size];
@@ -35,6 +37,11 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
     for (let k = 1; k < Math.min(p.name.length, 12); k += 2) add("typing", url({ q: p.name.slice(0, k), lang: "de", ...near }));
     if (p.name.length > 4) add("name, typo", url({ q: swap(p.name), lang: "de", ...near }));
     add("reverse", `/reverse?lon=${near.lon}&lat=${near.lat}&lang=de&limit=3`);
+  }
+  for (const f of streets.values()) {
+    const p = f.properties;
+    add("any street with a number", url({ q: `${p.name} 3, ${p.city}`, lang: "de" })); add("any street with a number", url({ q: `7 ${p.name} ${p.city}`, lang: "en" }));
+    if (/^(CH|LI)$/.test(p.countrycode) && p.state) for (const l of ["AG", "ZH", "BE", "VS", "FL"]) add("town and letters", url({ q: `${p.name} 3 ${p.city} ${l}`, lang: "de" }));
   }
   for (const f of houses.values()) {
     const p = f.properties, [lon, lat] = f.geometry.coordinates, near = { lon: (lon + 0.04).toFixed(3), lat: (lat + 0.02).toFixed(3), zoom: 13 };
