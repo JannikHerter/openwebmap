@@ -69,7 +69,9 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bFøroyakort terms\b""", I) to { m ->
         LicensePart.Licence(m.value, "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english")
     },
-    // Croatia's open licence: its address register
+    // Croatia asks for a link to the published data as well as its open licence.
+    Regex("""\bDOF5 2025/26\b""") to { m -> LicensePart.Licence(m.value, "https://geoportal.dgu.hr/cms/podaci-i-servisi/") },
+    // Croatia's address register and orthophotos
     Regex("""\bOtvorena dozvola\b""", I) to { m -> LicensePart.Licence(m.value, "https://data.gov.hr/otvorena-dozvola") },
     // Serbia's and Strætó's in Iceland (their timetables)
     Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/terms/") },
