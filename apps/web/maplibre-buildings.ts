@@ -1,12 +1,9 @@
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
-import { eaves, facadeFragment, facadeVertex } from "./maplibre-facades.ts";
 import { MAPLIBRE_FILE } from "./maplibre-label-direction.ts";
 import { keepOutline } from "./maplibre-roofs.ts";
-import { queryHeights, site, sites } from "./maplibre-sites.ts";
-import { streetFragment, streetVertex } from "./maplibre-streets.ts";
-import { surfaceFragment, surfaceVertex } from "./maplibre-surfaces.ts";
-import { canopyFragment, canopyVertex } from "./maplibre-woods.ts";
+import { finishSites, hasSites, queryHeights, site, sites, unit } from "./maplibre-sites.ts";
+import type { Part } from "./shading3d.ts";
 
 /**
  * The web map draws its detail in MapLibre's own fill, line and extrusion programs.
@@ -23,14 +20,18 @@ function changed(hook: string): never {
 
 // Match the minified variables by position and fail the build if any site changes.
 export function roofWorker(code: string): string {
-  const slice = /let\{extent:([\w$]+)\}=([\w$]+),([\w$]+)=2\*\*\([\w$]+\.z-[\w$]+\.z\)/g;
+  const slice = /let\{extent:([\w$]+)\}=([\w$]+),([\w$]+)=2\*\*\(([\w$]+)\.z-[\w$]+\.z\)/g;
   const overzoom =
-    /for\(let ([\w$]+) of Object\.values\(([\w$]+)\.layers\)\)\{let ([\w$]+)=[\w$]+\(\1,[\w$]+,[\w$]+\.canonical(?=\);\3\.length>0&&([\w$]+)\.addLayer\(\3\))/g;
+    /for\(let ([\w$]+) of Object\.values\(([\w$]+)\.layers\)\)\{let ([\w$]+)=[\w$]+\(\1,[\w$]+,[\w$]+\.canonical\);\3\.length>0&&([\w$]+)\.addLayer\(\3\)\}/g;
   const populate =
     /\(([\w$]+)\[([\w$]+)\.id\]=\2\.createBucket\(\{[^{}]+\}\)\)\.populate\(([\w$]+),([\w$]+),(this\.tileID\.canonical)(?=\))/g;
+  // classifyRings drops straight railway sections from a MultiLineString.
+  const rings =
+    /(for\(let [\w$]+ of )([\w$]+\(([\w$]+),500\))(?=\)\{let [\w$]+=\{x:0,y:0,sampleCount:0\})/g;
   const polygon = /this\.processPolygon\(([\w$]+),([\w$]+),([\w$]+),([\w$]+),[\w$]+\);/g;
   const clip =
     /([\w$]+)=([\w$]+\(\1,([\w$]+)\.type,-([\w$]+),-\4,([\w$]+)\+\4,\5\+\4\))(?=,\1\.length!==0)/g;
+  if ([...code.matchAll(rings)].length !== 1) changed("extrusion rings");
   if ([...code.matchAll(polygon)].length !== 1) changed("processPolygon");
   if ([...code.matchAll(slice)].length !== 1) changed("overzoom scale");
   if ([...code.matchAll(overzoom)].length !== 1) changed("overzoom layers");
@@ -39,46 +40,50 @@ export function roofWorker(code: string): string {
   const patched = code
     // Gather the points as the worker walks the source layers, before clipping.
     // Keep only coordinates, never the entire parent tile in the overzoom cache.
-    .replace(
-      overzoom,
-      "const owmNearby=$2.layers.buildings?owmNewSites():null;if(owmNearby)owmSites.set($4.layers,owmNearby);$&,owmNearby",
-    )
+    .replace(overzoom, (loop, _layer, source, _slice, target) => {
+      // Know the counters and rail bridges before measuring any buildings.
+      // MapLibre sorts the layer names for its feature index on both sides.
+      const layers = `Object.values(${source}.layers)`;
+      const walk = loop
+        .replace(layers, `${layers}.sort((a,b)=>(a.name==="buildings")-(b.name==="buildings"))`)
+        .replace(".canonical)", ".canonical,owmNearby)");
+      return `const owmNearby=(${source}.layers.buildings||${source}.layers.landuse)?owmNewSites(${source}.layers.landuse,${source}.layers.roads):null;${walk}if(owmNearby)owmSites.set(${target}.layers,owmFinish(owmNearby));`;
+    })
     // At z18+ the 16 px clip cuts through wide roads. Keep two cells of
     // the z15 road mask on either side, within the tile vertex range.
     .replace(
       slice,
-      '$&,owmPad=$2.name==="roads"?Math.min($1-1,$1*$3/128):0,owmLabels=$3>=8,owmBuildings=$2.name==="buildings",owmPoints=arguments[3]&&(owmBuildings||($2.name==="pois"&&($2._values?.includes("christian")??true)))?arguments[3]:null',
+      '$&,owmPad=$2.name==="roads"?Math.min($1-1,$1*$3/128):0,owmSpan=$1*$3/48,owmReach=$2.name==="buildings"||$2.name==="pois"?16/owmUnit($4):0,owmLabels=$3>=8,owmWater=$2.name==="water",owmOutlines=$2.name==="buildings"||$2.name==="landuse",owmPoints=arguments[3]&&owmHasSites($2,arguments[3])?arguments[3]:null',
     )
     .replace(
       clip,
-      "owmPoints&&owmSite(owmPoints,$3.properties,$1[0]?.[0],$5,owmLabels,$3.id),$4=Math.max($4,owmPad),$1=owmBuildings?owmKeep($1,$2,$3.properties,$5,owmShapes):$2",
+      "owmPoints&&owmSite(owmPoints,$3.properties,$1[0]?.[0],$5,owmLabels,$3.id,$1,owmWater&&$3.type===3,owmSpan,owmReach),$4=Math.max($4,owmPad),$1=owmOutlines?owmKeep($1,$2,$3.properties,$5,owmShapes):$2",
     )
     // Await the separate geometry chunk once per worker. If it is unavailable
     // (e.g. offline), normal buildings still draw. Never extrude a whole forest.
     .replace(populate, (call, buckets, layer, features, options, tile) => {
-      const prep = `owmModels&&owmContexts.set(${buckets}[${layer}.id],owmModels.prepare(${buckets}[${layer}.id],${features},this.data.layers,${options}.featureIndex,${tile},owmSites.get(this.data.layers),owmShapes,${layer}._globalState?.owmChurches))`;
-      const detailed = `(${layer}.id==="owm-canopy"||(${layer}.id==="owm-buildings-3d"&&${layer}.paint.get("fill-extrusion-opacity")===1))`;
+      const prep = `owmModels?owmContexts.set(${buckets}[${layer}.id],owmModels.prepare(${buckets}[${layer}.id],${features},this.data.layers,${options}.featureIndex,${tile},owmSites.get(this.data.layers),owmShapes,${layer}._globalState)):(${options}.featureIndex.owmMissingModels=true)`;
+      const detailed = `(${layer}.id==="owm-canopy"||${layer}.id==="owm-transport-3d"||(${layer}.id==="owm-buildings-3d"&&${layer}.paint.get("fill-extrusion-opacity")===1))`;
       const load = 'owmModels??=await(owmImport??=import("/models3d.ts").catch(()=>null))';
       return call.replace(
         ",this.tileID.canonical",
         `,(${tile}.z>=15&&${detailed}&&((${load}),${prep}),${tile})`,
       );
     })
+    .replace(rings, '$1(this.layerIds[0]==="owm-transport-3d"?[$3]:$2)')
     .replace(
       polygon,
-      'const owmModel=owmModels?.model(this,$1,$2,$3,$4,owmShapes.get($3.properties),owmContexts.get(this));if(owmModel!==true&&this.layerIds[0]!=="owm-canopy"){const owmFrom=this.layoutVertexArray.length;$&if(owmModel)owmModels.mark(this.layoutVertexArray,owmFrom,owmModel)}',
+      'const owmModel=owmModels?.model(this,$1,$2,$3,$4,owmShapes.get($3.properties),owmContexts.get(this));if(owmModel!==true&&(owmModel||(this.layerIds[0]!=="owm-canopy"&&this.layerIds[0]!=="owm-transport-3d"))){const owmFrom=this.layoutVertexArray.length;$&if(owmModel)owmModels.mark(this.layoutVertexArray,owmFrom,owmModel)}',
     );
-  return `${patched}\nlet owmModels,owmImport;const owmContexts=new WeakMap(),owmShapes=new WeakMap(),owmSites=new WeakMap(),owmNewSites=${sites},owmSite=${site},owmKeep=${keepOutline};\n`;
+  return `${patched}\nlet owmModels,owmImport;const owmContexts=new WeakMap(),owmShapes=new WeakMap(),owmSites=new WeakMap(),owmUnit=${unit},owmNewSites=${sites},owmHasSites=${hasSites},owmFinish=${finishSites},owmSite=${site},owmKeep=${keepOutline};\n`;
 }
+
+const part = (key: Part) => `/*owm:${key}*/`;
 
 function inject(shader: string, anchor: string, addition: string, before = false): string {
   if (!shader.includes(anchor) || shader.indexOf(anchor) !== shader.lastIndexOf(anchor))
     changed(anchor);
-  const compact = addition
-    .replace(/\/\/[^\n]*/g, "")
-    .replace(/ *\n[\n ]*/g, "\n")
-    .replace(/ *, /g, ",");
-  return shader.replace(anchor, before ? compact + anchor : anchor + compact);
+  return shader.replace(anchor, before ? addition + anchor : anchor + addition);
 }
 
 /** MapLibre packages each program as two shader strings, fragment first. Keep
@@ -99,9 +104,11 @@ function program(
   const [whole, originalFragment, originalVertex] = shaders;
   const frag = fragment(inject(originalFragment, "void main()", `in highp ${varying};\n`, true));
   const vert = vertex(inject(originalVertex, "void main()", `out highp ${varying};\n`, true));
-  return code.replace(whole, () =>
-    whole.replace(originalFragment, frag).replace(originalVertex, vert),
-  );
+  const prepared = whole
+    .slice(name.length + 1)
+    .replace(originalFragment, frag)
+    .replace(originalVertex, vert);
+  return code.replace(whole, () => `${name}:owmRegister(${prepared})`);
 }
 
 // Installed by value in the renderer. Only the full 3D style includes the
@@ -193,6 +200,9 @@ function shadeBuildings(code: string): string {
   if ([...code.matchAll(lines)].length !== 1) changed("drawLineTiles");
   if ([...code.matchAll(fills)].length !== 1) changed("drawFillTiles");
   const loadLayers = "this.sourceLayerCoder=new ";
+  // The workers can build meshes while their shaders download. Don't cache a
+  // plain program under a detailed variant's key or draw those packed vertices
+  // with the stock shader in the meantime.
   const variants = inject(
     code,
     loadLayers,
@@ -201,24 +211,25 @@ function shadeBuildings(code: string): string {
   )
     .replace(
       extrusions,
-      "$1const owmPhoto=owmColour($2,$3,$4,$5);$6,!1,owmPhoto)$7($8||owmPhoto)$9",
+      '$1const owmDetailed=$2.map.getLayer("owm-canopy");if(owmDetailed&&!owmReady)continue;const owmPhoto=owmColour($2,$3,$4,$5);$6,!1,owmPhoto||(owmDetailed?["#define OWM_3D"]:void 0))$7($8||owmPhoto)$9',
     )
-    .replace(lines, "$1const owm=owmSurface($2,$3);$4,!1,owm)")
-    .replace(fills, '$1const owm=owmSurface($2,$3);$4,!1,$5==="fill"?owm:void 0)');
+    .replace(lines, "$1const owm=owmReady?owmSurface($2,$3):void 0;$4,!1,owm)")
+    .replace(fills, '$1const owm=owmReady?owmSurface($2,$3):void 0;$4,!1,$5==="fill"?owm:void 0)');
 
   const streets = program(
     variants,
     "line",
     "vec2 v_street",
-    (v) => inject(v, "float halfwidth=width/2.0;", streetVertex),
-    (f) => inject(f, "fragColor=color*(alpha*opacity);", streetFragment),
+    (v) => inject(v, "float halfwidth=width/2.0;", part("streetVertex")),
+    (f) => inject(f, "fragColor=color*(alpha*opacity);", part("streetFragment")),
   );
   const surfaces = program(
     streets,
     "fill",
     "vec3 v_surface",
-    (v) => inject(v, "gl_Position=projectTile(a_pos+u_fill_translate,a_pos);", surfaceVertex),
-    (f) => inject(f, "fragColor=color*opacity;", surfaceFragment),
+    (v) =>
+      inject(v, "gl_Position=projectTile(a_pos+u_fill_translate,a_pos);", part("surfaceVertex")),
+    (f) => inject(f, "fragColor=color*opacity;", part("surfaceFragment")),
   );
   const buildings = program(
     surfaces,
@@ -231,13 +242,24 @@ function shadeBuildings(code: string): string {
         centroid,
         "#ifdef OWM_PHOTO\nuniform sampler2D u_owm_ground;\n#endif\n#if defined(TERRAIN3D) || defined(OWM_PHOTO)\nlayout(location=2) in vec2 a_centroid;",
       );
-      const trees = inject(source, "vec3 normal=vec3(a_normal_ed.xyz);", canopyVertex);
-      const heights = inject(trees, "float elevation=", eaves, true);
-      return inject(heights, "float colorvalue=", facadeVertex, true);
+      const trees = inject(source, "vec3 normal=vec3(a_normal_ed.xyz);", part("canopyVertex"));
+      const heights = inject(trees, "float elevation=", part("eaves"), true);
+      const structure = inject(heights, "vec2 posInTile=", part("structureHeight"), true);
+      return inject(
+        structure,
+        "float colorvalue=",
+        part("structureVertex") + part("facadeVertex"),
+        true,
+      );
     },
-    (f) => inject(f, "fragColor=v_color;", canopyFragment + facadeFragment),
+    (f) =>
+      inject(
+        f,
+        "fragColor=v_color;",
+        part("structureFragment") + part("canopyFragment") + part("facadeFragment"),
+      ),
   );
-  return `${buildings}\nconst owmSurface=${surfaceProgram},owmColour=${roofColour},owmQueryHeights=${queryHeights};\n`;
+  return `import { registerShader as owmRegister, shaded as owmReady } from "/src/map/shading.ts";\n${buildings}\nconst owmSurface=${surfaceProgram},owmColour=${roofColour},owmQueryHeights=${queryHeights};\n`;
 }
 
 export function maplibreBuildings(): Plugin {

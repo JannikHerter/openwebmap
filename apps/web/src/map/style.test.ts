@@ -47,6 +47,17 @@ describe("buildStyle", () => {
     expect(index(style, BUILDINGS_3D_LAYER)).toBeLessThan(index(style, LABELS_START_LAYER));
   });
 
+  it("keeps ordinary buildings when the 3D shader is unavailable offline", () => {
+    const style = buildStyle({ ...base, tilted: true }, false);
+    expect(ids(style)).not.toContain("owm-canopy");
+    expect(ids(style)).not.toContain("owm-transport-3d");
+    expect(style.sources[IMAGERY_SOURCE]).toBeUndefined();
+    expect(style.layers.find((l) => l.id === BUILDINGS_3D_LAYER)).toMatchObject({
+      layout: { visibility: "visible" },
+      paint: { "fill-extrusion-opacity": 0.9 },
+    });
+  });
+
   it("only requests ground colours for the full tilted map on a suitable connection", () => {
     const tilted = { ...base, tilted: true };
     const style = buildStyle(tilted);
@@ -188,7 +199,8 @@ describe("buildStyle", () => {
     const relief = tilted.layers.find((l) => l.type === "color-relief");
     expect(relief?.source).toBe(DEM_SOURCE);
     expect(index(tilted, relief?.id ?? "")).toBeLessThan(index(tilted, "water"));
-    // A ground layer between the two 3D layers costs a second terrain pass.
+    // A ground layer between the 3D layers costs a second terrain pass.
+    expect(index(tilted, "owm-transport-3d")).toBe(index(tilted, BUILDINGS_3D_LAYER) + 1);
     expect(index(tilted, "owm-canopy")).toBe(index(tilted, BUILDINGS_3D_LAYER) - 1);
     expect(flat.layers.some((l) => l.type === "color-relief")).toBe(false);
     expect(index(tilted, "water_river")).toBeLessThan(index(tilted, "water"));
@@ -200,6 +212,7 @@ describe("buildStyle", () => {
     ]) {
       const style = buildStyle({ ...base, tilted: true, ...options });
       expect(ids(style)).not.toContain("owm-canopy");
+      expect(ids(style)).not.toContain("owm-transport-3d");
       expect(ids(style)).not.toContain("owm-shore");
     }
   });

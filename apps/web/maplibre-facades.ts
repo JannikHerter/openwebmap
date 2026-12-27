@@ -46,6 +46,39 @@ export const facadeVertex = `
         float haze = smoothstep(1., 3.8, gl_Position.w / u_camera_to_center_distance);
         vec2 tile = fract(u_projection_tile_mercator_coords.xy * 32768.) * 256.;
         vec2 pos = tile + a_pos * (8388608. * u_projection_tile_mercator_coords.z);
+        // Sites with an ordinary footprint still use MapLibre's triangles.
+        // Match the metal seams to the direction of the longest wall.
+        if (code == 4099 || code >= 8192) {
+            pos = fract(u_projection_tile_mercator_coords.xy * 2048.) * 4096.
+                + a_pos * (8388608. * u_projection_tile_mercator_coords.z);
+            bool tank = code == 4099;
+            bool boat = code >= 10240;
+            float angle = float(code & 2047)*.00153398079;
+            vec2 dir = vec2(cos(angle),sin(angle));
+            float across = abs(normal.x - t) > abs(normal.y) ? pos.y : pos.x;
+            if (normal.z > 0.) {
+                vec2 uv = vec2(dot(pos,dir),dot(pos,vec2(-dir.y,dir)));
+                v_facade = vec4(uv,tank ? -35. : -38.,1.);
+            } else {
+                float v = (height-elevation)/max(.1,gradient_height-gradient_base);
+                v_facade = vec4(across,v,tank ? -34. : boat ? -36. : -37.,.51+.55*lit);
+            }
+            v_color = vec4(haze,night ? 1. : 0.,0.,1.);
+            return;
+        }
+        if (code == 4096 || code == 4098 || code == 4100) {
+            if (normal.z > 0.) {
+                v_facade = vec4(pos,code == 4100 ? -46. : -21.,1.);
+            } else {
+                float across = abs(normal.x - t) > abs(normal.y) ? pos.y : pos.x;
+                float span = max(.1,gradient_height-gradient_base);
+                float floors = code == 4098 ? max(1.,floor(.5+span/3.5)) : 1.;
+                v_facade = vec4(across * (code == 4100 ? .25 : .53),(height-elevation)*floors/span,
+                    code == 4100 ? -45. : code == 4098 ? -33. : -19., .53+.56*lit);
+            }
+            v_color = vec4(haze,night ? 1. : 0.,0.,1.);
+            return;
+        }
         float seed = pitched ? float(a_normal_ed.w & 1023)/1024. : fract(gradient_height*.273+.2);
         float weight = night ? haze-1. : 1.-haze;
         vec3 surface;

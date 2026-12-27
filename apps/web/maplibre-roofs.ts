@@ -10,15 +10,46 @@ export interface Point {
 
 interface Building {
   kind?: string;
+  kind_detail?: string;
   height?: number;
   min_height?: number;
   owmHeight?: number;
+}
+
+export interface Feature {
+  properties: Building;
+  index?: number;
+  id?: number;
+}
+
+/** One byte per feature for queries. Change the bucket copy only, since
+ * MapLibre can reuse the same source feature for the satellite view. */
+export function estimate(feature: Feature, estimates: Uint8Array | undefined, metres: number) {
+  if (!estimates || feature.index === undefined || feature.properties.height !== undefined) return;
+  const dm = Math.min(255, Math.round(metres * 10));
+  estimates[feature.index] = dm;
+  feature.properties = { ...feature.properties, owmHeight: dm / 10 };
 }
 
 export interface Outline {
   ring: Point[];
   factor: number;
   rings?: Point[][];
+}
+
+/** A clipped buffer can contain a roof that just touches the tile. The
+ * standard extrusion includes that copy even if only one corner touches.
+ * It mustn't add a second, default-height wall above the actual roof. */
+export function bufferOnly(ring: Point[], margin = 0) {
+  const first = ring[0],
+    end = 8192 + margin;
+  return (
+    !first ||
+    (first.x <= -margin && ring.every((p) => p.x <= -margin)) ||
+    (first.y <= -margin && ring.every((p) => p.y <= -margin)) ||
+    (first.x >= end && ring.every((p) => p.x >= end)) ||
+    (first.y >= end && ring.every((p) => p.y >= end))
+  );
 }
 
 /** The part of MapLibre's FillExtrusionBucket we write to, just like processPolygon. */
@@ -55,11 +86,17 @@ export function keepOutline(
   const ring = original[0];
   if (
     cut.length &&
-    (properties.kind === "building" || properties.kind === "building_part") &&
+    (properties.kind === "building" ||
+      properties.kind === "building_part" ||
+      properties.kind === "pitch" ||
+      properties.kind === "pier" ||
+      properties.kind === "platform") &&
     ring &&
     ring.length >= 4 &&
     ring.length <= 512 &&
-    ring.some((p) => p.x <= 0 || p.y <= 0 || p.x >= extent || p.y >= extent)
+    (properties.kind === "platform" ||
+      original.length > 1 ||
+      ring.some((p) => p.x <= 0 || p.y <= 0 || p.x >= extent || p.y >= extent))
   ) {
     // The clipped ring still shares most of its points with the original. Only
     // convert to MapLibre's internal extent if the 3D layer actually needs them.
@@ -76,7 +113,7 @@ export function roof(
   bucket: Bucket,
   center: Point & { sampleCount: number },
   tile: Point & { z: number },
-  feature: { properties: Building; index?: number; id?: number },
+  feature: Feature,
   polygon: Point[][],
   whole: Outline | undefined,
   nearby: Neighbours | undefined,
@@ -98,7 +135,13 @@ export function roof(
   // Test the courtyard and its surrounding walls against the same source
   // outline, even when the chapel sits in another child tile.
   const rings = whole?.rings ?? polygon;
-  const church = nearby?.church(ring, part, rings, whole?.factor) ?? false;
+  // A tower may also be mapped as a separate building inside the church.
+  // Using only the point of worship would put a second, glass office tower
+  // over the spire. Test the surrounding walls just as for a building part.
+  const nested = !part && (height ?? 0) >= 32 && ring.length <= 33 && nearby?.hasSteeples;
+  const church =
+    nearby?.church(ring, part, rings, whole?.factor) ||
+    (nested && nearby?.church(ring, true, rings, whole?.factor));
   let flat: false | number = church ? 16 : false;
   if (polygon.length !== 1 || rings.length !== 1 || ring.length < 5 || ring.length > 64)
     return flat;
@@ -149,9 +192,8 @@ export function roof(
       axisY = dx;
     }
   }
-  // The original outline must be intact and actually touch this tile. The packed
-  // positions must also fit MapLibre's coordinate range at very high zooms.
-  if (minX >= 8192 || minY >= 8192 || maxX <= 0 || maxY <= 0) return flat;
+  // The original outline must be intact. The packed positions must
+  // also fit MapLibre's coordinate range at very high zooms.
   if (scale > 1 && !whole && (minX < 0 || minY < 0 || maxX > 8192 || maxY > 8192)) return flat;
   // The basemap keeps 64 extra units per 4096 on each side (slim.rs).
   // A building straddling a source edge is intact in BOTH tiles only
@@ -348,12 +390,7 @@ export function roof(
     flags |= 256;
     decimetres = Math.round(decimetres / 0.69);
   }
-  if (decimetres && estimates && feature.index !== undefined) {
-    // Change the bucket copy only. An overzoomed feature can also feed other
-    // layers, or be reused later when switching to the satellite map.
-    estimates[feature.index] = decimetres;
-    feature.properties = { ...feature.properties, owmHeight: decimetres / 10 };
-  }
+  if (decimetres) estimate(feature, estimates, decimetres / 10);
   if (bay || (!spire && !shed && !church && (length < 6.4 || span < 5.5))) return flat;
   const simple = compact && centred && (count === 4 || (length <= 24 && width <= 20));
   const hip =

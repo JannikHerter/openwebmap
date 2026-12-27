@@ -333,8 +333,11 @@ the light map skips them.
 **What is measured and what is guessed.** The basemap supplies outlines, parts,
 some heights and addresses. At zoom 14 it merges many neighbours. Draw only the
 skyline (24 m and up) and parts there. At 15 and above the worker loads
-`models3d.ts` for the detailed view. The map can still draw the regular buildings
-if this chunk is unavailable.
+`models3d.ts` for the detailed view. The page loads the lighting and materials
+in `shading3d.ts` on the first tilt. Start the new style immediately so the workers
+can build the meshes while those shaders download. Wait to draw the meshes until
+the renderer understands their vertex format. If either download fails, fall
+back to plain buildings and the usual platform fills and railway markings.
 
 * Keep any mapped height, including the roof. Where it is absent, use the size of
   the outline, the addresses in it and the density and heights of the neighbourhood.
@@ -345,7 +348,8 @@ if this chunk is unavailable.
 * Fit gables, sloping sides or a recessed top to intact outlines. Keep a plain
   extrusion for courtyards, uncertain shapes and outlines cut by the source tile.
   When MapLibre cuts the tile again at higher zooms, retain the original ring
-  and neighbourhood so both sides agree, even without a building id.
+  and neighbourhood so both sides agree, even without a building id. A copy
+  that only touches the edge from the buffer must add no walls.
 * Parts replace an outline only if at least one reaches the ground and their
   combined area accounts for half the footprint. Areas can overlap. This protects
   the main building when only a porch or rooftop extension is mapped.
@@ -354,6 +358,16 @@ if this chunk is unavailable.
   recognisable entrance and apse can get a ridge turret when it has no height.
   These forms, the materials, windows and lighting are **illustrations**.
   The tiles do not carry the roof type, use or architectural details.
+* Use nearby tracks and platforms to tell a long platform roof from a station
+  building. A hall needs several crossings of rail platforms. Use the complete
+  footprint for the vault and cut its surface at the tile boundaries. Keep
+  unmeasured rooms under low vaults. Give smaller station buildings alongside
+  the tracks upper floors and a pitched roof. A station pin alone proves none
+  of these shapes.
+* A small outline containing a matching stop can become a shelter. A food
+  counter needs a detached outline for a kiosk. Check neighbouring walls
+  before cutting the tile. Industrial areas help identify round storage tanks and
+  broad warehouses. A building over water at a pier may be a boathouse.
 
 The window pattern is calculated in the building shader from the position on the wall.
 It fades before individual windows become too small to draw. There are no window meshes
@@ -387,6 +401,29 @@ Street names and one-way arrows draw above routes and traffic. With Terrain sele
 draw traffic lines before the canopy to keep them in the same pass as the road.
 Traffic report icons still draw above the buildings.
 
+From zoom 16 the tracks follow the rail lines, except in tunnels. The shader
+draws sleepers and rails on the ballast. At 19 the rails have their own profile
+too. Match each platform edge to a nearby parallel track on its outside, so
+an island served by underground tracks can stay below the square. A small grid
+keeps this search local even at a terminus. Some viaducts are mapped as
+buildings under the rails. Look for a pair of tracks running the length of a
+low structure, with bridge tags at multiple points. Show masonry arches
+under these tracks and carry them across gaps between supports. Raise
+adjoining platforms and their unmeasured shelters with the tracks.
+Bridge decks, ramps and guardrails follow the mapped lines. With Terrain on,
+sample heights along the tracks. Give viaducts, their rails, platforms and
+shelters a common slope sampled every 16 elevation pixels. At street crossings
+and along shared roads, recess the ballast and continue the rails on the
+pavement with the directions and traffic. A street passing below a railway
+bridge leaves that bridge intact. Embedded tram rails stay on the pavement.
+Heights, gauges, widths and clearances are approximate.
+
+Piers follow the shoreline polygons or lines. The map adds football goals and
+tennis nets on rectangular pitches whose dimensions fit, unless a mapped sport
+contradicts the estimate. The lines and surface patterns are calculated on the
+GPU. These features share the landscape and transport layers with platforms
+and rails and need no extra tiles.
+
 **Coverage.** The same rules apply everywhere the basemap has detailed tiles. A
 [coarser tile](#tiles-left-out) has no local streets or houses to draw. Terrain needs
 the elevation archive too. For a wider map without changing the countries in routing
@@ -408,9 +445,11 @@ below, it changes the installed code as Vite loads it. If a hook moves, compare 
 `fill`, `line` and `fill_extrusion` shaders, `drawFillTiles`, `drawLineTiles`,
 `drawExtrusionTiles`, `WorkerTile.parse`, `FeatureIndex.loadVTLayers`,
 `FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
-MapLibre's `src/`. Keep the extrusion vertex format in sync with `maplibre-roofs.ts`
-and `maplibre-woods.ts`. The renderer selects the extra surface and road shaders by
-layer id when the style includes `owm-canopy`.
+MapLibre's `src/`. Keep the extrusion vertex format in sync with `maplibre-roofs.ts`,
+`maplibre-woods.ts` and `maplibre-structures.ts`. The renderer selects the extra
+surface and road shaders by layer id when the style includes `owm-canopy`. Keep
+the shader import out of MapLibre's own dependencies. Otherwise the bundler
+can move its shared preload helper into MapLibre and delay the search box.
 `maplibre-buildings.test.ts` runs the installed worker's clipping and extrusion functions,
 and `e2e/drawing.e2e.ts` checks the pixels in a browser. Check both the dev server and a
 production build since Vite bundles the worker separately.
