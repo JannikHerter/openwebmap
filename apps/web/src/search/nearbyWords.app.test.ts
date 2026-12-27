@@ -173,31 +173,6 @@ test("results that come before the table of kinds wait for it, and so does Enter
   await waitFor(() => expect(pressed("Casino")).toBe("true"));
 });
 
-test("a kind of place is the ones around, also when the table comes after the results", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  onTestFinished(() => void vi.useRealTimers());
-  const table = lateTable();
-  const near = place(1, "Library Riedlingen", "amenity=library", [9.6, 48.3]);
-  const far = place(2, "Amerika-Gedenkbibliothek", "amenity=library", [13.4, 52.5], {
-    extra: { wikidata: "Q1" },
-  });
-  await openApp("/#map=14/48.155/9.473", {
-    position: null,
-    routes: {
-      "/api/search/api": (_, { searchParams: q }) =>
-        found(q.has("osm_tag") ? [] : [q.get("zoom") === "4" ? far : near]),
-    },
-  });
-  await search("library");
-  // longer than anything else that may hold up the results
-  await act(() => vi.advanceTimersByTimeAsync(2_000));
-  await table.resolve();
-  await option(/Riedlingen/);
-  expect(options().filter((o) => /Riedlingen|Gedenk/.test(o ?? ""))).toEqual([
-    expect.stringContaining("Riedlingen"),
-  ]);
-});
-
 test("a table of kinds that comes during the search: the results wait for the town it asks for", async () => {
   const table = lateTable();
   const [named, town] = [later(), later()];

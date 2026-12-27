@@ -239,6 +239,14 @@ class GeocoderTest {
         val suburb = at("suburb", "Hastane", 36.32, 41.29, "place=suburb", "Q1", kind = "district")
         assertEquals(listOf("street", "suburb"), ids("hastane", listOf(street), listOf(suburb), native = listOf(suburb)))
 
+        // … also when the geocoder's list for here has both
+        assertEquals(listOf("street", "suburb"), ids("hastane", listOf(street, suburb), listOf(suburb)))
+        assertEquals("suburb", ids("hastane", listOf(street, suburb), listOf(suburb), kind = false)[0])
+        // a well-known one around still comes before what is only named after it
+        val tavern = at("tavern", "Airport Tavern", 9.6, 48.2, "amenity=pub")
+        val stuttgart = at("stuttgart", "Stuttgart Airport", 9.22, 48.69, "aeroway=aerodrome", "Q1")
+        assertEquals(listOf("stuttgart", "tavern"), ids("airport", listOf(tavern, stuttgart), emptyList()))
+
         // an airport is one of them as well: the search for airports knows no position
         val heathrow = at("heathrow", "Flughafen Heathrow", -0.45, 51.47, "aeroway=aerodrome", "Q1")
         val field = at("field", "Flugplatz Mengen", 9.37, 48.05, "aeroway=aerodrome", "Q1")
@@ -954,6 +962,26 @@ class GeocoderTest {
         for (places in listOf(geocoder.preview(key), geocoder.searchPlaces(key.text))) {
             assertEquals(listOf("R958128" to LngLat(10.2774409, 47.4104347)), places.map { it.id to it.lngLat })
         }
+    }
+
+    @Test
+    fun `no far place comes first when the geocoder says the query is a kind of place`() = runTest {
+        fun library(id: Int, name: String, lon: Double, lat: Double, extra: String = "") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,$lat]},"properties":{"osm_type":"N","osm_id":$id,
+            "osm_key":"amenity","osm_value":"library","type":"house","name":"$name","countrycode":"DE","extra":{$extra}}}"""
+        val far = library(1, "Amerika-Gedenkbibliothek", 13.4, 52.5, """"wikidata":"Q1"""")
+        val near = library(2, "Stadtbibliothek", 9.18, 48.78)
+        suspend fun ids(kind: String): List<String> {
+            http.on("/api/search/api") { request ->
+                val asked = request.query.toMap()
+                val features = if ("osm_tag" in asked) "" else if (asked["zoom"] == "4") far else near
+                ok("""{"type":"FeatureCollection","features":[$features]$kind}""")
+            }
+            return geocoder.searchPlaces("bücherei", near = LngLat(9.18, 48.78), zoom = 14.0).map { it.id }
+        }
+        assertEquals(listOf("N2"), ids(""","kind_word":true"""))
+        // a geocoder that doesn't say so
+        assertEquals("N1", ids("").first())
     }
 
     @Test

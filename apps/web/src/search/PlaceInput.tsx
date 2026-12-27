@@ -374,11 +374,7 @@ export function PlaceInput({
           const [{ places: found, brand, stores: chainStores }, there] = await request.answer;
           // The kind of place comes before the results: they wait for its table, or the list
           // would jump. With the table this effect runs again, for what is typed then.
-          if (wantsIntent && !kinds) {
-            // (not with this answer: it may have been put in order without the table)
-            if (searches.get(key) === request) searches.delete(key);
-            if (await awaitPlaceKinds()) return;
-          }
+          if (wantsIntent && !kinds && (await awaitPlaceKinds())) return;
           // a later search's results are on screen already
           if (request.controller.signal.aborted || id < shown.current) return;
           shown.current = id;

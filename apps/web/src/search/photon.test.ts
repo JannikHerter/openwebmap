@@ -419,6 +419,19 @@ describe("mergeResults (search bias)", () => {
     });
     expect(ids("hastane", [street], [suburb], { native: [suburb] })).toEqual(["street", "suburb"]);
 
+    // … also when the geocoder's list for here has both
+    expect(ids("hastane", [street, suburb], [suburb])).toEqual(["street", "suburb"]);
+    expect(ids("hastane", [street, suburb], [suburb], { kind: false })[0]).toBe("suburb");
+    // a well-known one around still comes before what is only named after it
+    const tavern = at("tavern", "Airport Tavern", [9.6, 48.2], { category: "amenity=pub" });
+    const stuttgart = at(
+      "stuttgart",
+      "Stuttgart Airport",
+      [9.22, 48.69],
+      known("aeroway=aerodrome"),
+    );
+    expect(ids("airport", [tavern, stuttgart], [])).toEqual(["stuttgart", "tavern"]);
+
     // an airport is one of them as well: the search for airports knows no position
     const heathrow = at(
       "heathrow",
@@ -1082,25 +1095,28 @@ describe("search", () => {
     ).toEqual([["6.9", "50.9", "4"]]);
   });
 
-  it("knows the words for a kind of place, in any of the apps' languages", async () => {
-    const at = (id: number, name: string, coordinates: LngLat, extra = {}) => ({
-      ...feature(id, name, "amenity", "library", extra),
-      geometry: { type: "Point", coordinates },
-    });
-    const far = (name: string) => at(1, name, [13.4, 52.5], { wikidata: "Q1" });
-    const names = async (query: string, name: string) => {
+  it("puts no far place first when the geocoder says the query is a kind of place", async () => {
+    const far = feature(1, "Amerika-Gedenkbibliothek", "amenity", "library", { wikidata: "Q1" });
+    far.geometry.coordinates = [13.4, 52.5];
+    const near = feature(2, "Stadtbibliothek", "amenity", "library");
+    const answers = (kind: object) =>
       vi.stubGlobal("fetch", async (url: string) => {
-        const params = new URL(url, "http://x").searchParams;
-        if (params.has("osm_tag") || url.includes("/brand?")) return collection();
-        return collection(params.get("zoom") === "4" ? far(name) : at(2, "Stadt", [9.2, 48.8]));
+        const { zoom, osm_tag } = Object.fromEntries(new URL(url, "http://x").searchParams);
+        if (osm_tag) return collection();
+        const features = [zoom === "4" ? far : near];
+        return new Response(JSON.stringify({ type: "FeatureCollection", features, ...kind }));
       });
+    const ids = async (query: string) => {
       const { places } = await search(query, { near: [9.18, 48.78], zoom: 14 });
-      return places.map((p) => p.name);
+      return places.map((p) => p.id);
     };
-    for (const word of ["library", "Bibliothek", "kütüphane"])
-      expect(await names(word, "Amerika-Gedenkbibliothek")).toEqual(["Stadt"]);
-    // not a kind of place: the landmark leads
-    expect((await names("Gedenkbibl", "Amerika-Gedenkbibliothek"))[0]).toContain("Amerika");
+    answers({ kind_word: true });
+    expect(await ids("bücherei")).toEqual(["N2"]);
+    // (also when it is answered from the last searches)
+    expect(await ids("bücherei")).toEqual(["N2"]);
+    // any other word, or a geocoder that doesn't say so
+    answers({});
+    expect((await ids("büchere"))[0]).toBe("N1");
   });
 
   it("keeps the text search's results when /brand fails or is late", async () => {

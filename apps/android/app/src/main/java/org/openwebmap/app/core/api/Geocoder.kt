@@ -16,8 +16,6 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceAddr
 import org.openwebmap.app.core.model.isCarCharger
-import org.openwebmap.app.core.offline.search.isKind
-import org.openwebmap.app.core.offline.search.normPhrase
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.streetLine
 import org.openwebmap.app.core.text.townLine
@@ -69,6 +67,8 @@ internal data class PhotonFeature(val geometry: PhotonGeometry, val properties: 
 @Serializable
 internal data class PhotonResponse(
     val features: List<PhotonFeature> = emptyList(),
+    /** The query is the word for a kind of place ("museum", in any language): only when it is. */
+    val kind_word: Boolean? = null,
     // Optional on a nearby search. An unfamiliar value mustn't invalidate a custom server's places.
     val radius_km: JsonElement? = null,
     /** Of a search along a line: how many places there are, and whether all of it was searched. */
@@ -395,9 +395,9 @@ fun mergeResults(
     /** The nearest stores of the chain the query names (the geocoder's `/brand`, nearest first). */
     brand: List<Place> = emptyList(),
     /**
-     * The query is the word for a kind of place ("museum", "airport"): the ones around are meant,
-     * in the geocoder's order, not the best known one anywhere (the Louvre, Heathrow). Only a town
-     * of exactly that name still leads.
+     * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the
+     * ones around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
+     * exactly that name still leads.
      */
     kind: Boolean = false,
 ): List<Place> {
@@ -444,8 +444,9 @@ fun mergeResults(
     // A well-known place far away stays behind those around the map the geocoder ranked before it:
     // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
     val firstAround = biased.indexOfFirst { hasWord(it) && !isStreet(it) && around(it) }
+    // (of a kind of place only those around count as called so)
     fun score(p: Place, i: Int) = when {
-        !hasWord(p) -> 0
+        !hasWord(p) || (kind && !around(p)) -> 0
         wellKnown(p) && (firstAround < 0 || i < firstAround || around(p)) -> 3
         else -> 2
     }
@@ -587,6 +588,8 @@ class Found(
     val complete: Boolean = true,
     /** A nearby query filled its limit before deduplication and name filtering. */
     val nearbyLimitReached: Boolean = false,
+    /** The geocoder's `kind_word`. */
+    val kind: Boolean = false,
 )
 
 /** Most `osm_tag` values one nearby question takes (geocoder server.rs / OfflineGeocoder `MAX_LIST`). */
@@ -628,7 +631,8 @@ class Geocoder(
 
     private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api", via: Http = http): Found {
         val res = via.get(path, params)
-        return Found(res.checkedData().places(), res.local)
+        val data = res.checkedData()
+        return Found(data.places(), res.local, kind = data.kind_word == true)
     }
 
     /**
@@ -767,7 +771,7 @@ class Geocoder(
             val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
                 mine.places, all, q, limit, view,
-                native.await().matches(), airports.await().matches(), chain, isKind(normPhrase(q)),
+                native.await().matches(), airports.await().matches(), chain, mine.kind,
             )
             Found(places, brand = brandMatch(q, chain), complete = complete)
         }

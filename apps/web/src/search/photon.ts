@@ -5,7 +5,6 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
-import { isKindWord } from "./placeKinds.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -76,6 +75,8 @@ interface PhotonProperties {
 }
 
 interface PhotonResponse {
+  /** The query is the word for a kind of place ("museum", in any language): only when it is. */
+  kind_word?: boolean;
   features: Array<{ geometry: { coordinates: LngLat }; properties: PhotonProperties }>;
 }
 
@@ -543,9 +544,9 @@ export function mergeResults(
    */
   brand: Place[] = [],
   /**
-   * The query is the word for a kind of place ("museum", "airport"): the ones around are meant,
-   * in the geocoder's order, not the best known one anywhere (the Louvre, Heathrow). Only a town
-   * of exactly that name still leads.
+   * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
+   * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
+   * exactly that name still leads.
    */
   kind = false,
 ): Place[] {
@@ -611,7 +612,9 @@ export function mergeResults(
   const firstAround = biased.findIndex((p) => hasWord(p) && !isStreet(p) && around(p));
   const wellKnownHere = (p: Place, i: number) =>
     wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
-  const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
+  // (of a kind of place only those around count as called so)
+  const score = (p: Place, i: number) =>
+    hasWord(p) && (!kind || around(p)) ? (wellKnownHere(p, i) ? 3 : 2) : 0;
   const ranked = biased
     .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
@@ -756,7 +759,14 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
  * suggestions again at once, and the same query from the same spot isn't sent twice. Back from
  * a card to a nearby list shows its rows at once.
  */
-const recentSearches = new Map<string, { at: number; places: Place[]; radiusKm?: number }>();
+const recentSearches = new Map<string, KeptAnswer>();
+interface KeptAnswer {
+  at: number;
+  places: Place[];
+  radiusKm?: number;
+  /** `kind_word` */
+  kind?: boolean;
+}
 const RECENT_SEARCHES = 100;
 const RECENT_SEARCH_MS = 5 * 60_000;
 
@@ -765,8 +775,13 @@ function cachedAnswer(url: string) {
   return hit && Date.now() - hit.at < RECENT_SEARCH_MS ? hit : undefined;
 }
 
-function keepAnswer(url: string, places: Place[], radiusKm?: number) {
-  const answer = { at: Date.now(), places, ...(radiusKm === undefined ? {} : { radiusKm }) };
+function keepAnswer(url: string, places: Place[], radiusKm?: number, kind?: boolean): KeptAnswer {
+  const answer = {
+    at: Date.now(),
+    places,
+    ...(radiusKm === undefined ? {} : { radiusKm }),
+    ...(kind ? { kind } : {}),
+  };
   recentSearches.delete(url);
   recentSearches.set(url, answer);
   // the oldest first (a Map keeps insertion order)
@@ -779,14 +794,18 @@ function keepAnswer(url: string, places: Place[], radiusKm?: number) {
 
 /** The places a search endpoint answers, from `recentSearches` while recent. */
 async function recentPlaces(url: string, signal?: AbortSignal, brand = false): Promise<Place[]> {
+  return (await recentAnswer(url, signal, brand)).places;
+}
+
+async function recentAnswer(url: string, signal?: AbortSignal, brand = false): Promise<KeptAnswer> {
   const hit = cachedAnswer(url);
-  if (hit) return hit.places;
+  if (hit) return hit;
   const res = await fetch(url, { signal: withTimeout(signal) });
   checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
-  const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
-  return keepAnswer(url, places).places;
+  const data: PhotonResponse = res.ok ? await res.json() : { features: [] };
+  return keepAnswer(url, data.features.map(placeFromPhoton), undefined, data.kind_word);
 }
 
 const photonUrl = (params: URLSearchParams) => `/api/search/api?${params}`;
@@ -970,8 +989,8 @@ export async function search(
 
 async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
-  const nearby = recentPlaces(urls.local, opts.signal);
-  if (!opts.near) return { places: townCenters(await nearby) };
+  const nearby = recentAnswer(urls.local, opts.signal);
+  if (!opts.near) return { places: townCenters((await nearby).places) };
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -982,21 +1001,20 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     if (!url) return [];
     // Turkish and Arabic already search in the local language (lang=default).
     const request =
-      url === urls.local ? nearby : recentPlaces(url, opts.signal, url === urls.brand);
+      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand);
     try {
-      return await Promise.race([request, deadline]);
+      return await Promise.race([request.then((answer) => answer.places), deadline]);
     } catch (err) {
       if ((err as Error).name === "AbortError") throw err;
       return [];
     }
   };
-  const [local, global, native, airports, found, kind] = await Promise.all([
+  const [{ places: local, kind }, global, native, airports, found] = await Promise.all([
     nearby,
     optional(urls.global),
     optional(urls.native),
     optional(urls.airports),
     optional(urls.brand),
-    Promise.race([isKindWord(q), deadline.then(() => false)]),
   ]).finally(() => clearTimeout(timer));
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
