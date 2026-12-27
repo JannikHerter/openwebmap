@@ -175,7 +175,7 @@ async function promotePage(response) {
 }
 
 /**
- * The caches of the saved areas, without an update that isn't complete yet (updates.ts). Read them
+ * The caches of the saved areas, without a download that isn't complete yet (offline.ts). Read them
  * with `cacheName`: `caches.open` would bring back one that an update has just replaced.
  */
 async function savedAreas() {
@@ -391,8 +391,9 @@ async function tileRange(event, range) {
   const { origin, pathname, searchParams } = new URL(request.url);
   const archive = origin + pathname;
   // not the map (`r` or `s`, src/map/pmtiles.ts) but a download, or the look whether the server is
-  // back
-  if (!searchParams.has("r") && !searchParams.has("s")) return liveRange(request, range, archive);
+  // back. A download asks the server by the header whether what it has is still the same map.
+  if (!searchParams.has("r") && !searchParams.has("s"))
+    return range === HEADER ? fetch(request) : liveRange(request, range, archive);
   if (range !== HEADER) {
     const same = await sameRange(archive, range);
     if (same) return same;

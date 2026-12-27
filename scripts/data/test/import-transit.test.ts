@@ -157,6 +157,16 @@ describe("prepare_feeds", () => {
     expect(calls).toEqual(["broken long", "broken short", "long", "short"]);
   });
 
+  it("never takes a feed with options of its own from its zip as it is", () => {
+    // (they may leave out what we have no licence for)
+    files();
+    const calls = prepare(`
+        python3() { return 1; }
+        seated_transfers() { return 1; }
+        feed_broken() { echo "broken $1" >>"$T/calls"; rm "$T/feeds/$1.gtfs.zip"; }`);
+    expect(calls).toEqual(["broken short"]);
+  });
+
   it("makes the folder anew when the other file has changed", () => {
     files();
     const stub = `

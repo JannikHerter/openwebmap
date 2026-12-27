@@ -174,6 +174,10 @@ internal data class VResponse(
     val error_code: Int? = null,
 )
 
+private fun refuseClosed(stops: List<LngLat>) {
+    if (stops.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
+}
+
 /** Why no route came back. */
 class RoutingException(
     message: String,
@@ -1014,9 +1018,11 @@ class Router(
         bikeTab: BikeTab? = null,
         /** Seconds spent at each waypoint. */
         waitsS: List<Int> = emptyList(),
+        /** The first waypoint is where the user is on the way, not a stop: no reason to refuse. */
+        underway: Boolean = false,
     ): VResponse {
         currentCoroutineContext().ensureActive()
-        if (waypoints.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
+        refuseClosed(if (underway) waypoints.drop(1) else waypoints)
         val costing = costingFor(mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         // As on the web, keep the line and travel time but don't generate spoken directions
@@ -1142,7 +1148,7 @@ class Router(
                 request(
                     waypoints, mode, options, live, alternates, timed = withTime, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
                     planned = planned, weights = weights, elevation = elevation, nearby = stops, throughClosures = closures, retries = retry,
-                    waitsS = waitsS,
+                    waitsS = waitsS, underway = underway,
                 ).takeIf { it.trip != null }
             } catch (e: RoutingException) {
                 // only the router's "no path" is an answer to go on from: a lost connection says
@@ -1178,7 +1184,7 @@ class Router(
                 // never any way for a car: from and to a road nearby. Not round `exclude`: a stop
                 // behind a planned closure stays, and the route says the closure can't be avoided
                 if (costing != "truck" && nearby.isEmpty() && exclude.isEmpty()) {
-                    val stops = unreachableStops(waypoints, mode, options, headingDeg, purpose)
+                    val stops = unreachableStops(waypoints, mode, options, headingDeg, purpose, underway)
                     if (stops.isNotEmpty()) {
                         again(withTime = true, stops = stops, retry = true)?.let { return it.copy(nearby = stops) }
                     }
@@ -1203,7 +1209,7 @@ class Router(
                     request(
                         waypoints, mode, options, live, alternates, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
                         planned = planned, weights = weights, elevation = elevation, nearby = nearby, throughClosures = true, retries = false,
-                        waitsS = waitsS,
+                        waitsS = waitsS, underway = underway,
                     )
                 }
                 val reached = through?.takeIf { !it.local }?.trip?.let { missedBy(waypoints, it) }
@@ -1236,7 +1242,7 @@ class Router(
                 val next = routeDetail(res.local) {
                     try {
                         request(waypoints, mode, options, live, alternates, headingDeg = headingDeg,
-                            exclude = spots.take(MAX_EXCLUDED), planned = planned, elevation = elevation, maxBusyRoads = 0)
+                            exclude = spots.take(MAX_EXCLUDED), planned = planned, elevation = elevation, maxBusyRoads = 0, underway = underway)
                     } catch (e: RoutingException) {
                         // no way round is an answer too
                         if (e.noRoute) VResponse() else throw e
@@ -1333,12 +1339,20 @@ class Router(
      * without the time, so a stop that is only closed now counts as reachable and gets its note
      * (web: valhalla.ts `unreachableStops`).
      */
-    private suspend fun unreachableStops(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, headingDeg: Double?, purpose: Purpose): List<Int> {
+    private suspend fun unreachableStops(
+        waypoints: List<LngLat>,
+        mode: TravelMode,
+        options: RouteOptions,
+        headingDeg: Double?,
+        purpose: Purpose,
+        underway: Boolean,
+    ): List<Int> {
         suspend fun found(nearby: List<Int>) = try {
             request(
                 // (whether there is a route, not how long it takes)
                 waypoints, mode, options.copy(speeds = emptyMap()), live = false, alternates = 0, timed = false, headingDeg = headingDeg,
                 purpose = if (purpose.serverOnly) Purpose.COMPARISON else Purpose.MODE_TIME, nearby = nearby, retries = false,
+                underway = underway,
             ).trip != null
         } catch (e: RoutingException) {
             if (!e.noRoute) throw e
@@ -1359,7 +1373,7 @@ class Router(
      * around them, a few times. If there's no way round, the route keeps them and says so
      * (web: valhalla.ts `withoutSteps`).
      */
-    private suspend fun withoutSteps(first: VResponse, waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions): VResponse {
+    private suspend fun withoutSteps(first: VResponse, waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, underway: Boolean = false): VResponse {
         var best = first
         val avoided = ArrayList<ExcludedSpot>()
         repeat(3) {
@@ -1370,7 +1384,7 @@ class Router(
             avoided += spots.map { ExcludedSpot(it.lon, it.lat) }
             val next = try {
                 // the route shown instead: with its heights
-                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true)
+                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true, underway = underway)
             } catch (_: RoutingException) {
                 null
             }
@@ -1935,13 +1949,15 @@ class Router(
         reroute: Boolean = false,
         /** Seconds at each waypoint, for a drive's later legs. */
         waitsS: List<Int> = emptyList(),
+        /** From where the user is on the way, as in [request]. */
+        underway: Boolean = reroute,
     ): Route {
         var data = request(
             waypoints, mode, options, live = planned == null, alternates = 0, headingDeg = headingDeg, planned = planned, elevation = elevation,
-            purpose = if (reroute) Purpose.REROUTE else Purpose.DIRECTIONS, waitsS = waitsS,
+            purpose = if (reroute) Purpose.REROUTE else Purpose.DIRECTIONS, waitsS = waitsS, underway = underway,
         )
         // a reroute in a wheelchair goes round steps as the first route did
-        if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options)
+        if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options, underway)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
             .copy(timeRestricted = data.ignoredTime, passesClosure = data.passesClosure, nearbyStops = data.nearby, onPhone = data.local)
     }
@@ -2128,6 +2144,8 @@ class Router(
      * tracks are thinned for the request.
      */
     suspend fun trackRoute(track: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
+        // (in between it may lead through one)
+        refuseClosed(listOfNotNull(track.firstOrNull(), track.lastOrNull()))
         val step = maxOf(1, (track.size + MAX_TRACK_POINTS - 1) / MAX_TRACK_POINTS)
         val shape = track.filterIndexed { i, _ -> i % step == 0 || i == track.size - 1 }
         val costing = costingFor(mode, options)
