@@ -820,8 +820,8 @@ only in served countries. Check `air-no`, `air-si`, etc. in `/api/places/v1/sour
 A failed poll leaves the last successful readings to age out. Each dot shows one publisher
 and only the components at its latest usable hour. Times below are interval ends unless
 specified. Values are provisional µg/m³. The same rounding and thresholds apply as for E2a.
-For the same European station code use the newer hour, preferring the direct source on
-a tie. Cyprus, Finland and Slovenia use different identifiers and locations can differ by over
+For the same European station code use the newer hour. At the same hour prefer more
+components, then the direct source. Cyprus, Finland and Slovenia use different identifiers and locations can differ by over
 a kilometre. There the entire country falls back to E2a once no direct readings remain.
 
 - [Miljødirektoratet](https://data.norge.no/nb/data-services/839dd201-bf3f-3275-8845-ca9de645d008/luftkvalitetsmalinger-i-norge-api)
@@ -837,8 +837,9 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
 - [Department of Labour Inspection (Cyprus)](https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api)
   (CC BY-SA 4.0). Only the nine documented stations and listed pollutant IDs. The
   Nicosia traffic observation at 09:00 on 2026-12-27 matched E2a for 07:00 UTC
-  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). Treat the timestamp as the
-  hour ending in Nicosia civil time. As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
+  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). The API does not specify whether clocks
+  advance in summer. Use it only when Nicosia civil time agrees with UTC+2 throughout
+  the hour. During daylight saving time skip the poll and use E2a instead. As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
   when these observations are included, OpenWebMap's rights in the combined station
   database are under CC BY-SA 4.0 (`databaseLicense`). Each station's own licence remains.
 - [ČHMÚ](https://geoportal.gov.cz/php/micka/record/basic/673f1475-1bac-46d7-baea-10aa96c0a8017c)
@@ -866,10 +867,11 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
   permits [automatic downloads and publication with credit and a link](https://zrak.fhmzbih.gov.ba/export_service.htm).
   Federation of Bosnia and Herzegovina only. Discover fixed stations and type 0 series.
   Request at most two calendar days, one call per series, at least one second apart
-  (publisher minimum half a second). Use only Valid rows in Sarajevo time.
+  (publisher minimum half a second). Use only Valid rows in Sarajevo time. Skip an
+  unavailable station or series. Stop on a refusal or three consecutive failed calls.
 - [LCSQA / Geod’air](https://www.data.gouv.fr/datasets/donnees-temps-reel-de-mesure-des-concentrations-de-polluants-atmospheriques-reglementes-1)
-  (Licence Ouverte 2.0, update date from Last-Modified). Stream today's CSV, capped at
-  16 MiB. Mainland France including Corsica uses UTC. Match fixed measurements by
+  (Licence Ouverte 2.0, update date from Last-Modified). Stream today's CSV and, while its readings
+  can still be current after midnight UTC, yesterday's too. Cap each at 16 MiB. Mainland France including Corsica uses UTC. Match fixed measurements by
   site and pollutant, quality A, validity 1 or 4 for ozone only. Skip overseas local
   times and estimates. In the 2026-12-27 trial, 388 sites had recent observations,
   including 81 absent from E2a. All 1,107 comparable readings agreed within 0.1 µg/m³.

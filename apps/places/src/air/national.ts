@@ -5,7 +5,14 @@ import { type Bounds, inBounds, region, servedCountries } from "../region.ts";
 import { bosnia, serbia } from "./balkans.ts";
 import { france } from "./france.ts";
 import { MAX_AGE_MS, nearestAir, PHENOMENA, POLL_MS } from "./hourly.ts";
-import { cyprus, czechia, emiliaRomagna, madrid, slovenia } from "./networks.ts";
+import {
+  cyprus,
+  cyprusStandardTime,
+  czechia,
+  emiliaRomagna,
+  madrid,
+  slovenia,
+} from "./networks.ts";
 import { finland, norway, sweden } from "./nordic.ts";
 import { type Add, observations } from "./observations.ts";
 
@@ -160,17 +167,18 @@ export const NETWORKS: Network[] = [
     homepage: "https://www.geodair.fr/",
     bounds: bounds(-6, 41, 10, 52),
     read: async (_get, add, now, response) => {
-      const date = new Date(now).toISOString().slice(0, 10);
-      await france(
-        await response(
-          "https://files.data.gouv.fr/ineris/lcsqa/concentrations-de-polluants-atmospheriques-reglementes/temps-reel/" +
-            date.slice(0, 4) +
-            "/FR_E2_" +
-            date +
-            ".csv",
-        ),
-        add,
-      );
+      // Today's file can be missing or empty for the first hours of the day.
+      const today = utc(now).slice(0, 10);
+      // The hour ending at midnight belongs to the previous file.
+      const earliest = utc(now - MAX_AGE_MS - 1).slice(0, 10);
+      for (const date of new Set([earliest, today])) {
+        const url = `https://files.data.gouv.fr/ineris/lcsqa/concentrations-de-polluants-atmospheriques-reglementes/temps-reel/${date.slice(0, 4)}/FR_E2_${date}.csv`;
+        try {
+          await france(await response(url), add);
+        } catch (error) {
+          if (earliest === today || !(error instanceof Error && error.cause === 404)) throw error;
+        }
+      }
     },
   },
   {
@@ -201,7 +209,9 @@ export const NETWORKS: Network[] = [
 ];
 
 const prefix = (n: Network) => `air-${n.country.toLowerCase()}`;
-const enabled = (n: Network) => servedCountries().includes(n.country.toLowerCase());
+const enabled = (country: string, now: number) =>
+  servedCountries().includes(country.toLowerCase()) &&
+  (country !== "CY" || cyprusStandardTime(now));
 
 /** One poll per network, never from a map or place request. An outage only ages its own data. */
 export class NationalAir {
@@ -242,12 +252,12 @@ export class NationalAir {
   }
 
   feeds() {
-    return this.sources.filter((s) => enabled(s.network)).map((s) => s.feed);
+    return this.sources.filter((s) => enabled(s.network.country, this.now())).map((s) => s.feed);
   }
 
   async refresh(country: string) {
     const source = this.sources.find((s) => s.network.country === country);
-    if (!source || !enabled(source.network) || this.active.has(country)) return;
+    if (!source || !enabled(country, this.now()) || this.active.has(country)) return;
     this.active.add(country);
     const { network, feed } = source;
     try {
@@ -255,7 +265,6 @@ export class NationalAir {
         const now = this.now();
         const deadline = AbortSignal.timeout(10 * 60_000);
         const pending = new Map<string, string>();
-        let publisher = network.publisher;
         const response = async (url: string) => {
           const res = await this.fetch(url, {
             headers: { "user-agent": this.userAgent },
@@ -266,15 +275,7 @@ export class NationalAir {
           });
           if (res.status !== 200) {
             await res.body?.cancel();
-            throw new Error(`${network.publisher} HTTP ${res.status}`);
-          }
-          if (country === "FR") {
-            const updated = Date.parse(res.headers.get("last-modified") ?? "");
-            if (!Number.isFinite(updated)) {
-              await res.body?.cancel();
-              throw new Error("unknown LCSQA update date");
-            }
-            publisher += ` · ${new Date(updated).toISOString().slice(0, 10)}`;
+            throw new Error(`${network.publisher} HTTP ${res.status}`, { cause: res.status });
           }
           return res;
         };
@@ -292,7 +293,7 @@ export class NationalAir {
         };
         const stations = await observations(
           prefix(network),
-          publisher,
+          network.publisher,
           network.license,
           network.bounds,
           now,
@@ -302,7 +303,6 @@ export class NationalAir {
         for (const [url, text] of pending) this.metadata.set(url, { text, at: now });
         for (const [url, entry] of this.metadata)
           if (now - entry.at >= 24 * POLL_MS) this.metadata.delete(url);
-        if (publisher !== network.publisher) for (const s of stations) s.source = publisher;
         this.snapshots.set(country, stations);
         feed.ok(stations.length, {
           at: now,
@@ -345,7 +345,7 @@ export class NationalAir {
     const stations = new Map<string, AirStation>();
     const primary = new Set<string>();
     for (const [country, list] of this.snapshots) {
-      if (!servedCountries().includes(country.toLowerCase())) continue;
+      if (!enabled(country, now)) continue;
       for (const s of list) {
         const age = now - Date.parse(s.measuredAt);
         if (age < 0 || age > MAX_AGE_MS || !inBounds(bounds, s.lat, s.lon)) continue;
@@ -360,7 +360,12 @@ export class NationalAir {
       if (primary.has(id.slice(0, 2))) continue;
       const key = `${id.slice(0, 2)}:${id}`;
       const existing = stations.get(key);
-      if (!existing || existing.measuredAt < s.measuredAt) stations.set(key, s);
+      if (
+        !existing ||
+        existing.measuredAt < s.measuredAt ||
+        (existing.measuredAt === s.measuredAt && existing.components.length < s.components.length)
+      )
+        stations.set(key, s);
     }
     return [...stations.values()];
   }

@@ -244,12 +244,36 @@ describe("hourly network readings", () => {
       row.replace(";4", ";-1").replace("33.71", "81"),
       row,
     ].join("\n");
-    expect(await parse("FR", (add) => france(new Response(text), add))).toMatchObject([
+    expect(
+      await parse("FR", (add) =>
+        france(
+          new Response(text, { headers: { "last-modified": "Sun, 27 Dec 2026 08:30:03 GMT" } }),
+          add,
+        ),
+      ),
+    ).toMatchObject([
       {
         id: "air-fr:FR01011",
         measuredAt: "2026-12-27T07:00:00.000Z",
         components: [{ code: "O3", value: 33.7 }],
       },
+    ]);
+  });
+  it("uses yesterday's last hours before today's French file exists, even at New Year", async () => {
+    const csv =
+      ";;;;;code site;;;Polluant;;;;;;;;valeur brute;;;;;;validité\n2026/12/31 22:00:00;2026/12/31 23:00:00;;;;FR01011;Metz;;O3;;;;mesures fixes;;moyenne horaire brute;;33.71;µg-m3;;;;A;4";
+    const request = vi.fn<typeof fetch>(async (url) =>
+      String(url).endsWith("2026/FR_E2_2026-12-31.csv")
+        ? new Response(csv, { headers: { "last-modified": "Fri, 01 Jan 2027 00:30:03 GMT" } })
+        : new Response("", { status: 404 }),
+    );
+    const national = new NationalAir({ recent: () => [] }, "test", request, () =>
+      Date.parse("2027-01-01T01:00Z"),
+    );
+    await national.refresh("FR");
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(national.recent()).toMatchObject([
+      { source: "LCSQA / Geod’air · 2027-01-01", measuredAt: "2026-12-31T23:00:00.000Z" },
     ]);
   });
 });
@@ -314,11 +338,15 @@ it("paces FHMZ queries and uses only raw hourly data flagged Valid at fixed site
     if (url.endsWith("type1"))
       return JSON.stringify({
         data: [
+          [7, 379, 0],
+          [34, 287, 0],
           [34, 379, 0],
           [34, 379, 4],
           [34, 1, 0],
         ],
       });
+    if (url.endsWith("detail/7")) throw new Error("offline");
+    if (url.includes("pollutant=287")) return "{}";
     if (url.endsWith("detail/34"))
       return JSON.stringify({
         id: 34,
@@ -328,7 +356,7 @@ it("paces FHMZ queries and uses only raw hourly data flagged Valid at fixed site
         latitude: 43.837,
         longitude: 18.342,
         beginPosition: "2025-01-01",
-        pollutants: [{ id: 379 }],
+        pollutants: [{ id: 379 }, { id: 287 }],
       });
     return JSON.stringify([
       { time: "2026-12-27T10:00:00", validity: "Invalid", value: 90 },
@@ -351,7 +379,11 @@ it("paces FHMZ queries and uses only raw hourly data flagged Valid at fixed site
   expect(calls).toEqual([
     expect.stringContaining("type1"),
     "pace",
+    expect.stringContaining("detail/7"),
+    "pace",
     expect.stringContaining("detail/34"),
+    "pace",
+    expect.stringContaining("station=34&pollutant=287"),
     "pace",
     expect.stringContaining("station=34&pollutant=379&aqdata_type=0"),
   ]);
@@ -392,6 +424,12 @@ it("requires client support, replaces an EEA duplicate in both views and keeps a
     air: { source: "Miljødirektoratet", distanceM: 0 },
   });
   expect(national.at(5.34042, 60.52)).toBeUndefined();
+  // A tie with a missing pollutant can give a misleadingly good index.
+  fallback.components = [...site.components, { code: "O3", unit: "µg/m³", value: 150 }];
+  fallback.index = 3;
+  expect(national.at(5.34042, 60.37408)).toMatchObject({ source: "EEA", index: 3 });
+  fallback.components = site.components;
+  fallback.index = site.index;
   await expect(national.refresh("NO")).rejects.toThrow(/206/);
   expect(national.feeds().find((f) => f.status.country === "NO")?.status.lastError).toContain(
     "206",
@@ -420,6 +458,7 @@ it("takes only DLI's documented stations and components and keeps the combined l
       pollutant_8: { code: "38", value: "55.2" },
     },
   };
+  let clock = now;
   const data = { station_1: station, station_12: station };
   const eea = {
     recent: () => [
@@ -428,7 +467,7 @@ it("takes only DLI's documented stations and components and keeps the combined l
         name: "Nicosia",
         lat: 35.15194,
         lon: 33.34778,
-        measuredAt: "2026-12-27T06:00:00.000Z",
+        measuredAt: new Date(clock - 3600_000).toISOString(),
         components: [],
         source: "EEA",
         license: "CC BY 4.0",
@@ -436,12 +475,8 @@ it("takes only DLI's documented stations and components and keeps the combined l
       },
     ],
   };
-  const national = new NationalAir(
-    eea,
-    "test",
-    async () => new Response(JSON.stringify({ data })),
-    () => now,
-  );
+  const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data })));
+  const national = new NationalAir(eea, "test", request, () => clock);
   await national.refresh("CY");
   const app = createApp({
     images: {} as never,
@@ -465,4 +500,10 @@ it("takes only DLI's documented stations and components and keeps the combined l
       },
     ],
   });
+
+  clock = Date.parse("2027-07-01T08:30Z");
+  await national.refresh("CY");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(national.feeds().some((f) => f.status.country === "CY")).toBe(false);
+  expect(national.recent()).toEqual(eea.recent());
 });

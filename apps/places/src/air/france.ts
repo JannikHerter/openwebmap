@@ -19,6 +19,12 @@ function utc(t: string | undefined) {
 }
 
 export async function france(response: Response, add: Add) {
+  const lastModified = Date.parse(response.headers.get("last-modified") ?? "");
+  if (!Number.isFinite(lastModified)) {
+    await response.body?.cancel();
+    throw new Error("unknown LCSQA update date");
+  }
+  const updated = new Date(lastModified).toISOString().slice(0, 10);
   // The daily CSV grows past 10 MB. Discard each row as we go.
   let header = true;
   const csv = new CsvRows((row) => {
@@ -52,7 +58,7 @@ export async function france(response: Response, add: Add) {
     const start = utc(row[0]),
       end = utc(row[1]);
     if (start >= point.from && end - start === POLL_MS)
-      add({ id, name, lon: point.lon, lat: point.lat }, end, code, concentration(row[16]));
+      add({ id, name, updated, lon: point.lon, lat: point.lat }, end, code, concentration(row[16]));
   });
   const reader = response.body?.getReader();
   if (!reader) throw new Error("empty Geod'air file");

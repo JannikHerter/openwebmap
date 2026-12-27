@@ -4,6 +4,7 @@ import { levelOf, MAX_AGE_MS, POLL_MS } from "./hourly.ts";
 
 export interface Site {
   id: string;
+  updated?: string;
   name: string;
   lon: number;
   lat: number;
@@ -25,7 +26,7 @@ export async function observations(
   parse: (add: Add) => void | Promise<void>,
 ): Promise<AirStation[]> {
   const stations = new Map<string, AirStation>();
-  await parse(({ id, name, lon, lat }, end, code, value) => {
+  await parse(({ id, name, lon, lat, updated }, end, code, value) => {
     if (
       !id ||
       !name?.trim() ||
@@ -49,7 +50,7 @@ export async function observations(
         lat,
         measuredAt,
         index: 0,
-        source,
+        source: updated ? `${source} · ${updated}` : source,
         license,
         provisional: true,
         components: [],

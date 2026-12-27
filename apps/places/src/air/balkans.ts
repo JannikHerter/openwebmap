@@ -112,11 +112,30 @@ export async function bosnia(
   }
   if (series.size > 60) throw new Error("unexpected FHMZ network size");
   const dates = `&begin_date=${day(now - 4 * POLL_MS)}&end_date=${day(now)}`;
-  for (const [id, pollutants] of series) {
+  // An individual broken station or series must not discard the entire network.
+  // Stop on a publisher refusal or a sustained outage.
+  let failures = 0;
+  async function part<T>(url: string, metadata = false): Promise<T | undefined> {
     await pace();
-    const s = JSON.parse(await get(`${FHMZ}/station/detail/${id}`, true)) as BosnianStation;
+    try {
+      const result = JSON.parse(await get(url, metadata)) as T;
+      failures = 0;
+      return result;
+    } catch (error) {
+      if (
+        ++failures >= 3 ||
+        (error instanceof Error &&
+          (error.cause === 429 || error.cause === 403 || error.cause === 503))
+      )
+        throw error;
+      return undefined;
+    }
+  }
+  for (const [id, pollutants] of series) {
+    const s = await part<BosnianStation>(`${FHMZ}/station/detail/${id}`, true);
     if (
-      s.id !== id ||
+      s?.id !== id ||
+      !Array.isArray(s.pollutants) ||
       !/^STA-BA\d{4}[A-Z]$/.test(s.stationId) ||
       s.mobile !== false ||
       s.endPosition
@@ -125,10 +144,10 @@ export async function bosnia(
     const site = { id: s.stationId.slice(4), name: s.name, lon: s.longitude, lat: s.latitude };
     for (const p of pollutants) {
       if (!s.pollutants.some((x) => x.id === p)) continue;
-      await pace();
-      const values = JSON.parse(
-        await get(`${FHMZ}/export/json?station=${id}&pollutant=${p}&aqdata_type=0${dates}`),
-      ) as { time: string; validity: string; value: number }[];
+      const values = await part<{ time: string; validity: string; value: number }[]>(
+        `${FHMZ}/export/json?station=${id}&pollutant=${p}&aqdata_type=0${dates}`,
+      );
+      if (!Array.isArray(values)) continue;
       for (const row of values) {
         if (row.validity !== "Valid" || !/^\d{4}-\d\d-\d\dT\d\d:00:00$/.test(row.time)) continue;
         const end = hour(row.time.slice(0, 16).replace("T", " "));
