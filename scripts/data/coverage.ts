@@ -196,8 +196,8 @@ function regionLists(): { served: string[]; timetables: string[] } {
   return { served: served.split(" "), timetables: timetables.split(" ") };
 }
 
-/** Realtime feeds with the operators' notices only, no delays. */
-const ALERTS_ONLY = new Set(["de", "hu"]);
+/** Notices only or partial predictions even when the timetable covers the country. */
+const PARTIAL_REALTIME = new Set(["cz", "de", "hu", "lu", "no", "pt"]);
 
 interface Feed {
   country: string;
@@ -257,7 +257,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
     // where timetables are missing, the delays are too
-    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    return own.every(live) && !GAPS.has(c) && !PARTIAL_REALTIME.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {

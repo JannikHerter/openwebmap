@@ -72,7 +72,9 @@ The list is transit-feeds.jsonl, one feed per line:
                   station is the same one at most this many metres away. Only its trains are compared
     same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
                   same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
-    rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
+    rt            its realtime feeds, fetched by apps/transit/src/realtime.ts
+    rt_adapter    needs the relay (check against calls in the import, convert notices or add a header)
+    rt_credit     publisher of the realtime data where different from the timetable
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
     fetch         "server": the publisher's server doesn't answer GitHub's runners, which import the
@@ -333,9 +335,12 @@ def shell():
     for f in feeds:
         print("feed", "|".join((f["id"], f["url"], f.get("licence", ""), f.get("credit", ""))))
     for f in feeds:
-        for url in realtime(f):
+        for i, url in enumerate(realtime(f)):
             gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
-            print("rt", f"{f['id']}|{url}|{gap}")
+            adapter = f.get("rt_adapter")
+            if isinstance(adapter, list):
+                adapter = adapter[i]
+            print("rt", f"{f['id']}|{url}|{gap}" + (f"|{adapter}" if adapter else ""))
     for f in feeds:
         others = [name for g in stands for name in g.get("replaces", {}).get(f["id"], [])]
         for name in f.get("drop_agencies", []) + others:
@@ -366,7 +371,8 @@ def shell():
             if f.get("not_in_m"):
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
+        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts")
+                or f.get("rt_trips") is False and not names_trips(f, state)):
             print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
         if f.get("required"):
@@ -385,7 +391,8 @@ def publishers():
             positions.setdefault((p["credit"], name), {"name": p["credit"], "licence": name, "url": p["credit_url"]})
         if realtime(f):
             name, _ = LICENCES[f["rt_licence"]]
-            live.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("rt_licence_at") or f["licence_at"]})
+            credit = f.get("rt_credit") or f["credit"]
+            live.setdefault((credit, name), {"name": credit, "licence": name, "url": f.get("rt_licence_at") or f["licence_at"]})
     print(json.dumps({"timetables": list(timetables.values()), "realtime": list(live.values()),
                       "positions": list(positions.values())}, ensure_ascii=False))
 
@@ -1580,7 +1587,7 @@ def report(out):
                          "licenceUrl": licence_url, "positions": True})
         if there and realtime(f):
             name, licence_url = LICENCES[f["rt_licence"]]
-            live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
+            live.append({"id": fid, "country": f["country"], "credit": f.get("rt_credit") or f.get("credit") or fid,
                          "url": f.get("rt_licence_at") or f.get("licence_at"), "licence": name, "licenceUrl": licence_url,
                          "realtime": True})
     # (not a fault: many publishers renew their files days before the end)

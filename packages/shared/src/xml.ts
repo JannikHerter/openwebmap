@@ -1,5 +1,5 @@
 /**
- * A small XML reader for the warning feeds (Atom, CAP): elements by local name (prefixes
+ * A small XML reader for warning and transit feeds: elements by local name (prefixes
  * dropped), their attributes and text. No DTD, so no entities of a document's own.
  */
 export interface XmlNode {

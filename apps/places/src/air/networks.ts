@@ -1,5 +1,5 @@
+import { childrenOf, parseXml, textOf } from "@openwebmap/shared/xml";
 import { csvRows } from "../charging/parse.ts";
-import { childrenOf, parseXml, textOf } from "../weather/xml.ts";
 import { PHENOMENA, POLL_MS } from "./hourly.ts";
 import { type Add, concentration, localHour, type Site } from "./observations.ts";
 

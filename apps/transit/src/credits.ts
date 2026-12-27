@@ -8,6 +8,7 @@ import type { SharingPublisher } from "./sharing-credits.ts";
 
 /** A feed of the import, as scripts/data/transit-feeds.py `report` writes it (feeds.json). */
 export interface CreditedFeed {
+  id?: string;
   country?: string;
   credit: string;
   url?: string | null;
@@ -27,6 +28,7 @@ const TEXTS = {
     title: "Timetables",
     intro:
       "Public transport timetables in OpenWebMap come from these publishers. We join them into one timetable, leave out trips outside the next weeks, and add transfers between stops (changed data).",
+    live: "We filter live updates and match them to the timetable. Adapted live data retains its listed licence.",
     method: "How we make this timetable, and how to build the same",
     odbl: "The databases under the ODbL are available under that licence, and so are our changes to them.",
     ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
@@ -48,6 +50,7 @@ const TEXTS = {
     title: "Fahrpläne",
     intro:
       "Die Fahrpläne in OpenWebMap stammen von diesen Stellen. Wir fügen sie zu einem Fahrplan zusammen, lassen Fahrten außerhalb der nächsten Wochen weg und ergänzen Umstiege zwischen Haltestellen (veränderte Daten).",
+    live: "Wir filtern Echtzeitdaten und ordnen sie dem Fahrplan zu. Auch die bearbeiteten Echtzeitdaten stehen unter der jeweils angegebenen Lizenz.",
     method: "Wie wir diesen Fahrplan erstellen und wie man denselben baut",
     odbl: "Die Datenbanken unter der ODbL sind unter dieser Lizenz verfügbar, ebenso unsere Änderungen daran.",
     ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
@@ -69,6 +72,7 @@ const TEXTS = {
     title: "Dienstregelingen",
     intro:
       "De dienstregelingen in OpenWebMap komen van deze uitgevers. We voegen ze samen tot één dienstregeling, laten ritten buiten de komende weken weg en voegen overstappen tussen haltes toe (gewijzigde gegevens).",
+    live: "We filteren actuele gegevens en koppelen ze aan de dienstregeling. De vermelde licentie geldt ook voor de aangepaste actuele gegevens.",
     method: "Hoe we deze dienstregeling maken en hoe je dezelfde bouwt",
     odbl: "De databases onder de ODbL zijn onder die licentie beschikbaar, net als onze wijzigingen erin.",
     ours: "Onze eigen rechten op deze samengevoegde dienstregeling vallen onder CC BY-SA 4.0, de gegevens van de uitgevers daarin blijven onder de licentie die bij elk van hen staat.",
@@ -91,6 +95,7 @@ const TEXTS = {
     title: "Horaires",
     intro:
       "Les horaires des transports publics dans OpenWebMap viennent de ces producteurs. Nous les réunissons en un seul horaire, retirons les courses hors des prochaines semaines et ajoutons des correspondances entre arrêts (données modifiées).",
+    live: "Nous filtrons les données en temps réel et les associons aux horaires. Les données en temps réel adaptées restent sous la licence indiquée.",
     method: "Comment nous construisons cet horaire, et comment refaire le même",
     odbl: "Les bases de données sous ODbL sont disponibles sous cette licence, tout comme nos modifications.",
     ours: "Nos propres droits sur cet horaire réuni sont placés sous CC BY-SA 4.0, les données des producteurs qu'il contient restent sous la licence indiquée pour chacun.",
@@ -113,6 +118,7 @@ const TEXTS = {
     title: "Tarifeler",
     intro:
       "OpenWebMap'teki toplu taşıma tarifeleri bu yayıncılardan gelir. Onları tek bir tarifede birleştirir, önümüzdeki haftaların dışındaki seferleri çıkarır ve duraklar arası aktarmaları ekleriz (değiştirilmiş veriler).",
+    live: "Canlı verileri filtreleyip tarifeyle eşleştiriyoruz. Düzenlenmiş canlı veriler de belirtilen lisansa tabidir.",
     method: "Bu tarifeyi nasıl oluşturuyoruz ve aynısı nasıl oluşturulur",
     odbl: "ODbL kapsamındaki veritabanları ve bunlarda yaptığımız değişiklikler bu lisansla kullanılabilir.",
     ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
@@ -134,6 +140,7 @@ const TEXTS = {
     title: "جداول المواعيد",
     intro:
       "تأتي جداول مواعيد النقل العام في OpenWebMap من هذه الجهات الناشرة. نجمعها في جدول واحد، ونحذف الرحلات الواقعة خارج الأسابيع القادمة، ونضيف التنقلات بين المحطات (بيانات معدّلة).",
+    live: "نرشّح البيانات المباشرة ونطابقها مع الجداول. وتبقى البيانات المباشرة المعدّلة خاضعة للرخصة المذكورة.",
     method: "كيف نُعدّ هذا الجدول وكيف يمكن إنشاء الجدول نفسه",
     odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
     ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
@@ -213,6 +220,12 @@ export function creditsPage(
   feeds: CreditedFeed[],
   wanted: string,
   sharing: SharingPublisher[] = [],
+  realtime: {
+    id: string;
+    served: boolean;
+    feedAgeS: number | null;
+    confirmedAgeS: number | null;
+  }[] = [],
 ): string {
   const lang = wanted
     .toLowerCase()
@@ -223,6 +236,19 @@ export function creditsPage(
   const t = TEXTS[locale];
   const region = new Intl.DisplayNames([locale], { type: "region" });
   const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+  const latest = new Map<string, number>();
+  const now = Date.now();
+  for (const f of realtime) {
+    const age = f.feedAgeS ?? f.confirmedAgeS;
+    if (!f.served || age === null) continue;
+    const tag = f.id.replace(/-\d+$/, "");
+    latest.set(tag, Math.max(latest.get(tag) ?? 0, now - age * 1000));
+  }
+  const clock = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
   const groups = new Map<string, CreditedFeed[]>();
   const notices = new Set<string>();
   for (const f of feeds) {
@@ -256,10 +282,13 @@ export function creditsPage(
       list
         .sort((a, b) => compare(a.credit, b.credit))
         .map((f) => {
-          const when = f.updated && !Number.isNaN(Date.parse(f.updated));
+          const liveAt = f.realtime && f.id && latest.get(f.id);
+          const updated = liveAt ? new Date(liveAt).toISOString() : f.updated;
+          const when =
+            updated && !Number.isNaN(Date.parse(updated)) ? new Date(updated) : undefined;
           return (
             `<tr><td><bdi>${link(f.credit, f.url)}</bdi>${note(f)}</td><td>${link(f.licence ?? "", f.licenceUrl)}</td>` +
-            `<td>${when ? `<time datetime="${html(f.updated ?? "")}">${day.format(new Date(f.updated ?? ""))}</time>` : ""}</td></tr>`
+            `<td>${when ? `<time datetime="${html(updated ?? "")}">${liveAt ? `${clock.format(when)} UTC` : day.format(when)}</time>` : ""}</td></tr>`
           );
         }),
     );
@@ -299,7 +328,7 @@ export function creditsPage(
 <nav><a href="${t.legalPath}">${t.legal}</a></nav></header>
 <main>
 <h1>${t.title}</h1>
-<p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
+<p>${t.intro} ${t.live} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
 ${[...notices].map((notice) => `<p>${html(notice)}</p>`).join("\n")}
 ${sections.join("\n")}
 </main>

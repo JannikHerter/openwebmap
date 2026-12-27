@@ -1442,14 +1442,39 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://gtfs.openov.nl/LICENSE.TXT",
   },
   {
+    name: "Ville de Luxembourg, Service AVL",
+    licence: "CC0",
+    url: "https://data.public.lu/fr/datasets/mobilite-avl-autobus/",
+  },
+  {
     name: "Sofia Municipality",
     licence: "CC BY 4.0",
     url: "https://www.sofia.bg/bg/transport-data",
   },
   {
+    name: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportrealtime_gtfs_rt",
+  },
+  {
+    name: "Pražská integrovaná doprava (ROPID)",
+    licence: "CC BY 4.0",
+    url: "https://pid.cz/o-systemu/opendata/",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",
+  },
+  {
+    name: "Consorcio de Transportes de Bizkaia (CTB)",
+    licence: "CC BY 4.0",
+    url: "https://data.ctb.eus/dataset/metro-bilbao-online",
+  },
+  {
+    name: "Renfe Operadora (Alta Velocidad, Larga y Media Distancia)",
+    licence: "CC BY 4.0",
+    url: "https://data.renfe.com/dataset/horarios-viaje-alta-velocidad-larga-media-distancia",
   },
   {
     name: "Renfe Operadora",
@@ -1627,6 +1652,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-impulsyon-a-la-roche-sur-yon",
   },
   {
+    name: "Angers Loire Métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri",
+  },
+  {
     name: "Lorient Agglomération",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-izilo-format-gtfs-de-lorient-agglomeration",
@@ -1802,6 +1832,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-sncf",
   },
   {
+    name: "STAR",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-dans-les-formats-gtfs-et-netex-ainsi-que-les-urls-dacces-au-gtfs-rt-1",
+  },
+  {
     name: "Saint-Etienne Métropole",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-du-reseau-stas",
@@ -1820,6 +1855,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Transdev Var",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/le-taco-1",
+  },
+  {
+    name: "Montpellier Méditerranée Métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain",
   },
   {
     name: "Tango",
@@ -1887,9 +1927,24 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
   },
   {
+    name: "Entur AS",
+    licence: "NLOD 2.0",
+    url: "https://developer.entur.no/terms-of-service",
+  },
+  {
+    name: "ZTM Gdańsk",
+    licence: "CC BY 4.0",
+    url: "https://ckan.multimediagdansk.pl/dataset/tristar",
+  },
+  {
     name: "ZKM Gdynia",
     licence: "CC BY 4.0",
     url: "https://otwartedane.gdynia.pl/pl/dataset/aktualne-prognozy-przyjazdow",
+  },
+  {
+    name: "ZTP w Krakowie",
+    licence: "CC BY 4.0",
+    url: "https://gtfs.ztp.krakow.pl/",
   },
   {
     name: "Urząd Miasta Łodzi",
@@ -1897,9 +1952,19 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://otwarte.miasto.lodz.pl/",
   },
   {
+    name: "ZTM Poznań",
+    licence: "open data",
+    url: "https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/",
+  },
+  {
     name: "ZDiTM Szczecin",
     licence: "CC0",
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
+  },
+  {
+    name: "Transportes Metropolitanos de Lisboa (GO Hub)",
+    licence: "CC BY 4.0",
+    url: "https://go.tmlmobilidade.pt/hub/docs/api",
   },
 ];
 

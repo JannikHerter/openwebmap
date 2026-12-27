@@ -1,7 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import type { WarningSeverity } from "@openwebmap/shared";
+import { childrenOf, parseXml, textOf, type XmlNode } from "@openwebmap/shared/xml";
 import { type Alert, type DirectCap, readCap, type Warned } from "./meteoalarm.ts";
-import { childrenOf, parseXml, textOf, type XmlNode } from "./xml.ts";
 
 export const AEMET =
   "https://www.aemet.es/documentos_d/eltiempo/prediccion/avisos/rss/CAP_AFAE_ATOM.xml";

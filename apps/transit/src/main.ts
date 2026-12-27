@@ -23,6 +23,7 @@ import { CarParks } from "./parkride.ts";
 import { timetableRange } from "./reach.ts";
 import { copiesDir, loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
+import { prepareInWorker } from "./rt-worker.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { sharingCredits, sharingPublishers } from "./sharing-credits.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
@@ -76,6 +77,8 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
   const feeds = await loadRtFeedList(config.rtFeeds);
   if (feeds.length) {
     realtime = new RtRelay({
+      prepare: prepareInWorker(join(dirname(config.rtFeeds), "gtfsrt.sqlite")),
+      enturClient: config.gbfsHeaders["ET-Client-Name"].value || "openwebmap-transit",
       feeds,
       userAgent: config.userAgent,
       // (the fallback: in the container the same after every restart, nothing piles up)

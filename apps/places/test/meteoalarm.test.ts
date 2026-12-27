@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseXml } from "@openwebmap/shared/xml";
 import { describe, expect, it, vi } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
 import {
@@ -11,7 +12,6 @@ import {
 } from "../src/weather/meteoalarm.ts";
 import { ALIASES_URL, OUTLINES_URL, streamFeatures } from "../src/weather/meteoalarm-areas.ts";
 import { inShape, shapeOf, simplifyRing } from "../src/weather/shapes.ts";
-import { parseXml } from "../src/weather/xml.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 const CAP = fixture("meteoalarm-cap.xml");

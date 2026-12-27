@@ -1,4 +1,4 @@
-import { parseXml, textOf, type XmlNode } from "../weather/xml.ts";
+import { parseXml, textOf, type XmlNode } from "@openwebmap/shared/xml";
 import { PHENOMENA, POLL_MS } from "./hourly.ts";
 import { type Add, concentration, type Site } from "./observations.ts";
 
