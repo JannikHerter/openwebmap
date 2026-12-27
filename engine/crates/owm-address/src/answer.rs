@@ -75,6 +75,8 @@ pub struct Rules {
     pub asked: usize,
     /// How much a metre to the road counts, compared to a metre to a house that names it.
     pub road_weight: f64,
+    /// The same for a house with a number of its own: a shop is in somebody else's house, a house at its own street.
+    pub house_road: f64,
     /// What a road costs that no house nearby names, in metres: if no house stands along it, if those that do have only a
     /// number, and if they name other streets.
     pub unknown: f64,
@@ -82,6 +84,8 @@ pub struct Rules {
     pub denied: f64,
     /// What a street gains, in metres, if the houses beside this one have the numbers next to its own (4 between 2 and 6).
     pub next: f64,
+    /// What a street costs more, in metres, if another house on it has this one's number already.
+    pub taken: f64,
     /// How many houses are asked for that.
     pub along: usize,
     /// How far a settlement reaches, compared to others: from [`Size::City`] to [`Size::Neighbourhood`].
@@ -95,10 +99,12 @@ impl Default for Rules {
         Rules {
             asked: 5,
             road_weight: 0.6,
+            house_road: 1.0,
             unknown: 35.0,
             silent: 10.0,
             denied: 50.0,
             next: 15.0,
+            taken: 30.0,
             radius: [6.0, 3.0, 1.0, 0.7, 1.5, 0.8, 0.5],
             along: 20,
             path_farther: 5.0,
@@ -114,6 +120,22 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
         return Vec::new();
     };
     split_numbers(written)
+}
+
+/// Those that no other house on the street has. In Czechia and Slovakia "123/5" is number 123 of the village and 5 of the street
+/// (https://wiki.openstreetmap.org/wiki/Key:addr:streetnumber).
+pub(crate) const STREET_NUMBER: [&str; 2] = ["addr:streetnumber", "addr:housenumber"];
+
+fn street_numbers(tags: &Tags) -> Vec<String> {
+    tags.first(&STREET_NUMBER).map_or(Vec::new(), split_numbers)
+}
+
+/// Whether a number is among the written ones: 5A is in "5 a;7".
+pub(crate) fn is_one_of(number: &str, written: &str) -> bool {
+    let letters =
+        |n: &str| n.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_lowercase).collect::<String>();
+    let number = letters(number);
+    written.split([';', ',']).any(|n| letters(n) == number)
 }
 
 /// The number in a house number: 14 of "14a".
@@ -190,6 +212,9 @@ const LONG: f64 = 10_000.0;
 
 /// Metres. How far apart the walls that a shop and its house share can be drawn.
 const WALL: f64 = 1.0;
+
+/// Metres between the middles of two things that can still be one house: a shop or an entrance has its address too.
+const SAME_HOUSE: f64 = 20.0;
 
 /// Metres. Most questions are answered by the first houses around.
 const STEPS: [f64; 3] = [60.0, 200.0, 500.0];
@@ -354,6 +379,7 @@ impl<'a> Case<'a> {
             road: Option<(f64, Id)>,
             unnamed: Option<f64>,
             next: bool,
+            taken: bool,
         }
         let mut all: Vec<Candidate> = Vec::new();
         for (d, w) in self.near(step) {
@@ -361,12 +387,21 @@ impl<'a> Case<'a> {
             let Some(key) = w.street_key.or(w.place_key) else { continue };
             // sorted by distance: the first is the nearest
             if !all.iter().any(|c| c.key == key) {
-                all.push(Candidate { key, name, house: Some(*d), road: None, unnamed: None, next: false });
+                all.push(Candidate {
+                    key,
+                    name,
+                    house: Some(*d),
+                    road: None,
+                    unnamed: None,
+                    next: false,
+                    taken: false,
+                });
             }
         }
-        let own = numbers(&self.thing.tags).first().and_then(|n| count(n));
-        if let Some(own) = own {
-            all.iter_mut().for_each(|c| c.next = self.continues(own, c.key));
+        let on_street = street_numbers(&self.thing.tags);
+        let counts: Vec<u32> = on_street.iter().filter_map(|n| count(n)).collect();
+        if !counts.is_empty() {
+            all.iter_mut().for_each(|c| c.next = self.continues(&counts, c.key));
         }
         let near = self.e.roads_near(self.at, reach);
         let mut roads: Vec<(f64, &Road)> =
@@ -395,14 +430,21 @@ impl<'a> Case<'a> {
                     road: Some((*far, r.id)),
                     unnamed: None,
                     next: false,
+                    taken: false,
                 });
             }
         }
         // what only the houses across the road have
         all.retain(|c| c.road.is_some() || !opposite.contains(&c.key));
+        if !on_street.is_empty() {
+            all.iter_mut().for_each(|c| c.taken = self.taken(&on_street, c.key));
+        }
+        let is_house = !numbers(&self.thing.tags).is_empty();
+        let road_weight = if is_house { self.rules.house_road } else { self.rules.road_weight };
         let cost = |c: &Candidate| {
             c.house.or(c.unnamed).unwrap_or(self.rules.silent) - if c.next { self.rules.next } else { 0.0 }
-                + self.rules.road_weight * c.road.map_or(reach, |r| r.0.min(reach))
+                + if c.taken { self.rules.taken } else { 0.0 }
+                + road_weight * c.road.map_or(reach, |r| r.0.min(reach))
         };
         let best = loop {
             let best = all.iter_mut().min_by(|a, b| cost(a).total_cmp(&cost(b)))?;
@@ -429,14 +471,33 @@ impl<'a> Case<'a> {
         }
     }
 
-    /// Whether the houses beside this one that are on `street` have the numbers next to `own`.
-    fn continues(&self, own: u32, street: Word) -> bool {
+    /// Whether the houses beside this one that are on `street` have the numbers next to one of its `own`.
+    fn continues(&self, own: &[u32], street: Word) -> bool {
         let near = self.near(0).iter().take_while(|(metres, _)| *metres < 40.0);
         let mut on_street = near.filter(|(_, w)| w.street_key.or(w.place_key) == Some(street));
         on_street.any(|(_, w)| {
-            let n = w.number.and_then(|n| count(self.e.words.text(n)));
-            n.is_some_and(|n| n != own && n % 2 == own % 2 && n.abs_diff(own) <= 4)
+            let next = |n: u32| own.iter().any(|own| n != *own && n % 2 == own % 2 && n.abs_diff(*own) <= 4);
+            w.street_number.is_some_and(|n| {
+                split_numbers(self.e.words.text(n)).iter().filter_map(|n| count(n)).any(next)
+            })
         })
+    }
+
+    /// Whether another house on `street` has one of these numbers. Shops and entrances of the same house have it too, and the
+    /// next village can have a street of the same name.
+    fn taken(&self, numbers: &[String], street: Word) -> bool {
+        let same = |n: Word| numbers.iter().any(|own| is_one_of(own, self.e.words.text(n)));
+        let other =
+            |far: f64, w: &Witness| far > SAME_HOUSE && !self.is_on_the_wall(w.at) && self.is_here(w.at);
+        let named =
+            |w: &Witness| w.street_key.or(w.place_key) == Some(street) && w.street_number.is_some_and(same);
+        self.near(1).iter().any(|(far, w)| named(w) && other(*far, w))
+    }
+
+    /// Entrances are drawn on the outline of their building.
+    fn is_on_the_wall(&self, p: Spot) -> bool {
+        let Shape::Area(rings) = &self.thing.shape else { return false };
+        lines_distance2(p, rings).sqrt() * self.metres <= WALL
     }
 
     /// What it costs a road that no house names it. That depends on the houses along it, nearer to it than to any other:

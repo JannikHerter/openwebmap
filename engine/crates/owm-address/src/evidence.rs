@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::answer::STREET_NUMBER;
 use crate::country::{self, Role};
 use crate::geo::{Bounds, Grid, Outline, Spot, distance2, inside, lines_distance2, units};
 use crate::names::key;
@@ -54,6 +55,8 @@ pub struct Area {
     /// Keys of those that are shown, in any language: "Katastralgemeinde Kamegg", not its `official_name` "Kamegg".
     pub shown: Vec<Word>,
     pub country: Option<Box<str>>,
+    /// The country that a state or province is in.
+    state_of: Option<Box<str>>,
 }
 
 /// How large a kind of settlement is (https://wiki.openstreetmap.org/wiki/Key:place).
@@ -105,6 +108,8 @@ pub struct Witness {
     pub rings: Vec<Vec<Spot>>,
     pub bounds: Bounds,
     pub number: Option<Word>,
+    /// The one that no other house on the street has.
+    pub street_number: Option<Word>,
     pub street: Option<Word>,
     pub street_key: Option<Word>,
     /// The place that takes the street's part where streets have no names (`addr:place`).
@@ -489,6 +494,9 @@ impl Evidence {
         }
         let postcode = area_postcode(&t.tags).map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
+        let state = t.tags.get("ISO3166-2").filter(|_| !postal).and_then(|code| code.split_once('-'));
+        let state_of =
+            state.map(|s| s.0).filter(|c| c.len() == 2 && c.bytes().all(|b| b.is_ascii_alphabetic()));
         let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
         let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
@@ -504,6 +512,7 @@ impl Evidence {
             keys,
             shown,
             country: country.map(|c| c.to_lowercase().into()),
+            state_of: state_of.map(|c| c.to_lowercase().into()),
         });
     }
 
@@ -540,6 +549,7 @@ impl Evidence {
         let Some(at) = centre(t) else { return };
         let mut word = |keys: &[&str]| t.tags.first(keys).map(|v| self.words.number(v));
         let number = word(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]);
+        let street_number = word(&STREET_NUMBER);
         let street = word(&["addr:street"]);
         let place = word(&["addr:place"]);
         let town = word(&TOWN);
@@ -562,6 +572,7 @@ impl Evidence {
             rings,
             bounds,
             number,
+            street_number,
             street,
             street_key,
             place,
@@ -660,9 +671,11 @@ impl Evidence {
         kinds
     }
 
-    /// The country a point is in, by its border.
+    /// The country a point is in, by its border. Without one (a file seldom has all of a country with land overseas) by the code of its
+    /// state or province: "NL-UT" is in the Netherlands (https://wiki.openstreetmap.org/wiki/Key:ISO3166-2).
     pub fn country(&self, around: &[&Area]) -> Option<Box<str>> {
-        around.iter().find_map(|a| a.country.clone())
+        let state = || around.iter().find_map(|a| a.state_of.clone());
+        around.iter().find_map(|a| a.country.clone()).or_else(state)
     }
 
     /// The borders that are part of an address, with their role.
