@@ -245,6 +245,8 @@ private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
+/** Dots from where the route ends to the place itself, where no way of the trip leads there. */
+private const val SRC_ROUTE_GAP = "owm-route-gap"
 private const val SRC_ROUTE_PREFIX = "owm-route-prefix"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
@@ -425,6 +427,7 @@ class MapController(
     private var flow: List<FlowSegment> = emptyList()
     private var events: List<TrafficEvent> = emptyList()
     private var routes: List<Route> = emptyList()
+    private var routeGaps: List<List<LngLat>> = emptyList()
     private var transitLegs: List<TransitLeg> = emptyList()
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
@@ -1226,6 +1229,19 @@ class MapController(
             ).apply { minZoom = 9f },
         )
 
+        // Round, zero-length dashes make dots, the same distance apart in widths of each line.
+        // Below the routes, so they seem to go on from where a route ends.
+        val gap = overlay(SRC_ROUTE_GAP, gapFeatures())
+        for (casing in listOf(true, false)) {
+            gap.below(
+                LineLayer(if (casing) "$SRC_ROUTE_GAP-casing" else SRC_ROUTE_GAP, SRC_ROUTE_GAP).withProperties(
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineColor(if (casing) "#ffffff" else "#475569"),
+                    lineWidth(if (casing) 7f else 4f),
+                    lineDasharray(arrayOf(0f, if (casing) 12 / 7f else 3f)),
+                ),
+            )
+        }
         val route = overlay(SRC_ROUTES, routeFeatures())
         route.below(
             LineLayer(LAYER_ROUTE_ALT, SRC_ROUTES).withProperties(
@@ -1615,6 +1631,8 @@ class MapController(
         },
     )
 
+    private fun gapFeatures() = FeatureCollection.fromFeatures(routeGaps.map { Feature.fromGeometry(line(it)) })
+
     private fun transitFeatures(): FeatureCollection {
         val features = ArrayList<Feature>()
         for (leg in transitLegs) {
@@ -1820,6 +1838,13 @@ class MapController(
         routes = list
         selectedRoute = selected
         if (!same) overlays[SRC_ROUTES]?.setGeoJson(routeFeatures())
+    }
+
+    /** What is left from where the route ends to its places, in straight lines (`missedStops`). */
+    fun setRouteGaps(gaps: List<List<LngLat>>) {
+        if (gaps == routeGaps) return
+        routeGaps = gaps
+        overlays[SRC_ROUTE_GAP]?.setGeoJson(gapFeatures())
     }
 
     /** The legs of a public transport connection (none: nothing drawn). */

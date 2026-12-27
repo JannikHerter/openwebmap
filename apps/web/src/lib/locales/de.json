@@ -801,6 +801,7 @@
   "routeEndsShort": "Die Route endet {distance} vor dem Ziel.",
   "routeStartsFar": "Die Route beginnt {distance} von deinem Start entfernt.",
   "routeMissesStop": "Die Route kommt nur bis {distance} an Zwischenziel {n} heran.",
+  "routeGapNotInTime": "Dieses Stück ist in der Zeit nicht enthalten.",
   "routeShortHike": "Der Weg dorthin ist vielleicht schwieriger als deine Wandergrenze erlaubt.",
   "hikeDifficultyParts": "Schwierigkeit (SAC-Skala)",
   "optimizeStops": "Reihenfolge der Stopps optimieren",

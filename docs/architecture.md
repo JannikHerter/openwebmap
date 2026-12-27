@@ -92,12 +92,17 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   So when a drive misses its start, a stop or its destination by 500 m or more, the app asks
   once more with `ignore_closures`. If that comes at least twice as near, the closure is why: the
   route goes through it and says that there is no way round, as after "no path"
-  (`passesClosure`). Otherwise the route stays, without a note: the rest is a walk. Why 500 m: of
+  (`passesClosure`). Otherwise the route stays: the rest is a walk, and the apps say so (below). Why 500 m: of
   1,500 trips to random spots within 2 km of a real closure (2026-12-24), 167 ended 200 m or
   more away and 21 ended 500 m or more away. Those that a closure had moved by 200 to 500 m
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
+  that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
+  directions say how far, and that the time doesn't include it, and the map dots the rest in a
+  straight line, also during navigation and on Android Auto (`missedStops`). A round trip's
+  points are left out: they are points on a circle, any way near them will do.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for

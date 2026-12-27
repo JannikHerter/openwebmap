@@ -2861,7 +2861,7 @@ open class AppFlowTest : AppTest() {
 
     @Test
     @RecordedOnly("needs the recorded route from the cathedral to Rudolfplatz")
-    fun walkingAndCyclingCheckTheRequestedLocationAgainstTheRouteStart() {
+    fun everyModeChecksTheRequestedLocationAgainstTheRouteStart() {
         val trip = "http://localhost:8080/?dir=;6.940605,50.936596&names=|Rudolfplatz&mode=pedestrian"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
         val model = vm()
@@ -2878,7 +2878,13 @@ open class AppFlowTest : AppTest() {
         runBlocking { (app.container.location as FakeLocation).moveTo(LngLat(6.9531, COLOGNE.lat)) }
         compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute)).performClick()
         waitForTag("routeEndsShort")
-        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"))
+        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"), substring = true)
+
+        // a drive too: the rest is on foot, and not in the time
+        tap("mode-CAR")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.CAR }
+        waitForTag("routeEndsShort")
+        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeGapNotInTime), substring = true)
     }
 
     @Test

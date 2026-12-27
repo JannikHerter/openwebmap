@@ -873,6 +873,7 @@
   "routeEndsShort": "ينتهي المسار على بعد {distance} من الوجهة.",
   "routeStartsFar": "يبدأ المسار على بعد {distance} من نقطة انطلاقك.",
   "routeMissesStop": "يمر المسار على بعد {distance} من التوقف {n}.",
+  "routeGapNotInTime": "هذا الجزء غير محسوب في الوقت.",
   "routeShortHike": "قد يكون الطريق إلى هناك أصعب مما يسمح به حدّك للمشي.",
   "hikeDifficultyParts": "الصعوبة (مقياس SAC)",
   "optimizeStops": "تحسين ترتيب محطات التوقف",
