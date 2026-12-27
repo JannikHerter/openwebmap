@@ -170,7 +170,9 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin".split(" "),
       ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
-      ..."pt-tamega-e-sousa rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(" "),
+      ..."pt-tamega-e-sousa ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(
+        " ",
+      ),
       ..."si-nap sk-bratislava sk-zsr".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),

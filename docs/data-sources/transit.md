@@ -757,9 +757,9 @@ Read, counted and prepared as the import does on 2026-12-25 (Tuesday, 12 January
 
 ### Romania (RO)
 
-**Not in the timetables yet.** On 2026-12-25 every connection from GitHub's runners, where the import runs, to data.gov.ro timed out (30 s): no refusal, no answer at all. On
-2026-12-26 it answered our server at once (HTTP 200 in 0.4 s, no bot check). So [our server fetches the files](#feeds) and makes the GTFS (0.9 s, 140 MB of memory, 0.28 MB), and the import takes that.
-Both feeds are `off` in `transit-feeds.jsonl` until our server has its first file and a trial import has worked with it, and `ro` isn't in `TIMETABLES`.
+All trains, no city's buses, trams or metro: the apps say so (`noCities`). GitHub's runners, where the import runs, can't download the files: on 2026-12-25 every connection to data.gov.ro
+timed out (30 s), no refusal, no answer at all. On 2026-12-26 it answered our server at once (HTTP 200 in 0.4 s, no bot check). So [our server fetches them](#feeds) and makes the GTFS (0.9 s, 140 MB
+of memory, 0.28 MB), and the import takes that. Neither feed is `required`: without them the import goes on.
 
 - **What it asks for:** seven catalogue entries a day (CFR's has 50 KB), and the XML files (19 MB together) only when one has changed, usually once a year.
   All of it together, the conversion included, ends with the time of the daily fetch (5 min), so a slow portal doesn't hold up the other files.

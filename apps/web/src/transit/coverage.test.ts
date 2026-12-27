@@ -45,6 +45,9 @@ describe("outsideTransitCoverage", () => {
     const kosice: LngLat = [21.2611, 48.7164];
     const reykjavik: LngLat = [-21.9426, 64.1466];
     expect(partialTransitCoverage([kosice])).toEqual({ country: "sk", gap: "noCities" }); // all trains, buses only in Bratislava
+    const cluj: LngLat = [23.5899, 46.7712];
+    expect(outsideTransitCoverage([cluj])).toBeUndefined();
+    expect(partialTransitCoverage([cluj])).toEqual({ country: "ro", gap: "noCities" }); // all trains, no city's buses
     const ljubljana: LngLat = [14.5058, 46.0569];
     expect(partialTransitCoverage([ljubljana])?.country).toBe("si"); // not the city's own buses
     expect(outsideTransitCoverage([reykjavik])).toBeUndefined();
