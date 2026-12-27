@@ -19,7 +19,7 @@ async function savedRanges(url: string, offset: number, length: number): Promise
   const areas = (await caches.keys()).filter((name) => name.startsWith("owm-area-")).reverse();
   const copies = await Promise.all(
     areas.map(async (cacheName) => {
-      // an update that is still downloading (updates.ts), as in the service worker's savedAreas
+      // one that is still downloading (newCacheId), as in the service worker's savedAreas
       const partial =
         cacheName.startsWith("owm-area-update-") &&
         !(await caches.match("/__owm/complete", { cacheName }));
