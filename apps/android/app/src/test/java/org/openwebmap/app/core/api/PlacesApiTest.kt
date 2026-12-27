@@ -177,7 +177,11 @@ class PlacesApiTest {
         assertEquals("Severe gusts", swiss.textIn("fr")?.headline)
         assertEquals("Drinnen bleiben", swiss.textIn("de")?.instruction)
         assertEquals("Zware windstoten", swiss.copy(translations = emptyMap()).textIn("fr")?.headline)
-        assertTrue(http.to("/api/places/v1/warnings").single().param("sources")!!.split(",").contains("meteoalarm"))
+        val sources = http.to("/api/places/v1/warnings").single().param("sources")!!.split(",")
+        for (source in listOf("meteoalarm", "aemet", "fmi", "dhmz", "anm")) {
+            assertTrue(source in sources)
+            assertEquals("Severe gusts", swiss.copy(source = source).textIn("fr")?.headline)
+        }
         // no points, no question; no answer, no warnings
         http.requests.clear()
         assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))

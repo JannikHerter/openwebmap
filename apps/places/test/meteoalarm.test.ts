@@ -86,7 +86,7 @@ describe("MeteoAlarm feeds", () => {
   it("asks only for the region's countries without a feed of their own, Liechtenstein's once", () => {
     const slugs = (...codes: string[]) => membersOf(codes).map((m) => m.slug);
     expect(slugs("de", "nl", "be", "lu", "at", "ch", "li")).toEqual(["belgium", "switzerland"]);
-    expect(slugs("xk", "es")).toEqual(["spain"]);
+    expect(slugs("xk", "es", "fi")).toEqual([]);
   });
 });
 
@@ -417,4 +417,27 @@ describe("warnings next to the countries with their own feed", () => {
     expect(ids([9.535, 47.1])).toEqual(["meteoalarm:ice:0"]);
     expect(ids([9.56, 47.1], VADUZ, [8, 47])).toEqual(["meteoalarm:ice:0"]);
   });
+});
+
+it("reads Iceland's linked polygon even without one in Atom and honours only public, actual cancellations", async () => {
+  const atom = (id: string) =>
+    `<entry>${id === "end" ? "<message_type>Cancel</message_type><expires>2026-12-21T22:00:00Z</expires>" : ""}<geocode><valueName>EMMA_ID</valueName><value>IS007</value></geocode><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-iceland/${id}"/></entry>`;
+  const feed = "meteoalarm-legacy-atom-iceland";
+  const cancel = (status: string) =>
+    `<alert><identifier>stop</identifier><sent>2026-12-21T22:00:00Z</sent><scope>Public</scope><status>${status}</status><msgType>Cancel</msgType><references>sender,original,2026-12-21T19:52:13Z</references></alert>`;
+  const { answers, impl } = server({
+    [feed]: `<feed>${atom("wind")}${atom("test")}</feed>`,
+    wind: CAP.replace(/<identifier>.*?<\/identifier>/, "<identifier>original</identifier>"),
+    test: cancel("Test"),
+    end: cancel("Actual"),
+  });
+  const store = new MeteoAlarm(["is"], "test", impl);
+  await store.poll(DURING);
+  expect([...store.warnings(DURING)]).toHaveLength(1);
+  answers[feed] = `<feed>${atom("wind")}${atom("end")}</feed>`;
+  await store.poll(DURING + 240_000);
+  expect([...store.warnings(DURING + 240_000)]).toHaveLength(0);
+  const restarted = new MeteoAlarm(["is"], "test", impl);
+  await restarted.poll(DURING);
+  expect([...restarted.warnings(DURING)]).toHaveLength(0);
 });

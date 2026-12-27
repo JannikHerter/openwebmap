@@ -98,6 +98,11 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     // not licences: the publishers of charging data who ask for a link to the source
     Regex("""\bdigitraffic\.fi\b""") to { m -> LicensePart.Licence(m.value, "https://www.digitraffic.fi/en/") },
     Regex("""\bev\.vialietuva\.lt\b""") to { m -> LicensePart.Licence(m.value, "https://ev.vialietuva.lt/en/data-provision") },
+    // Weather publishers and the terms for their maps.
+    Regex("""\balerts\.fmi\.fi\b""") to { m -> LicensePart.Licence(m.value, "https://alerts.fmi.fi/cap/feed/atom_fi-FI.xml") },
+    Regex("""\bDHMZ\b""") to { m -> LicensePart.Licence(m.value, "https://meteo.hr/upozorenja/Croatia_Sea_Regions.tar") },
+    Regex("""\bopendata\.geo\.meteoromania\.ro\b""") to { m -> LicensePart.Licence(m.value, "https://opendata.geo.meteoromania.ro/catalog/ro.anm.warnings/") },
+    Regex("""\bFuente: AEMET\b""") to { m -> LicensePart.Licence(m.value, "https://www.aemet.es/es/nota_legal") },
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings
     Regex("""\bwww\.meteoalarm\.org\b""") to { m -> LicensePart.Licence(m.value, "https://meteoalarm.org/en/live/") },
 )

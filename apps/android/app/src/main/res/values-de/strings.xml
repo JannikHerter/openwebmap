@@ -737,6 +737,14 @@
     <string name="wxOsmArea">Vom Dienst genanntes Gebiet: %1$s.</string>
     <string name="wxOsmOutline">Der Umriss stammt aus Verwaltungsgrenzen in OpenStreetMap.</string>
     <string name="wxAreasMissing">Nicht alle Gebiete dieser Warnung sind auf der Karte eingezeichnet, sie gilt aber für alle.</string>
+    <string name="wxRoad">gefährliche Straßenverhältnisse</string>
+    <string name="wxPedestrian">glatte Gehwege</string>
+    <string name="wxDust">Staub in der Luft</string>
+    <string name="wxMelt">Schneeschmelze</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Bearbeitet nach · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0) · Seegebiete bearbeitet nach DHMZ (Otvorena dozvola, 27. Dezember 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Bearbeitet nach ANM. Nur zur Information. Amtliche Warnungen beachten.</string>
     <string name="wxSourceMeteoalarm">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)</string>
     <string name="wxWarnings">Wetterwarnungen</string>
     <string name="wxMapTime">Zeitraum der Warnungen</string>

@@ -737,6 +737,14 @@
     <string name="wxOsmArea">Door de dienst genoemd gebied: %1$s.</string>
     <string name="wxOsmOutline">De omtrek komt van bestuurlijke grenzen in OpenStreetMap.</string>
     <string name="wxAreasMissing">Niet alle gebieden van deze waarschuwing staan op de kaart, maar ze geldt voor allemaal.</string>
+    <string name="wxRoad">gevaarlijke rijomstandigheden</string>
+    <string name="wxPedestrian">gladde voetpaden</string>
+    <string name="wxDust">stof in de lucht</string>
+    <string name="wxMelt">smeltende sneeuw</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Bewerkt naar · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0) · Zeegebieden bewerkt naar DHMZ (Otvorena dozvola, 27 december 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Bewerkt naar ANM. Alleen ter informatie. Raadpleeg de officiële waarschuwingen.</string>
     <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
     <string name="wxWarnings">Weerwaarschuwingen</string>
     <string name="wxMapTime">Tijd van de waarschuwingen</string>

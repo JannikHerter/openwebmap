@@ -737,6 +737,14 @@
     <string name="wxOsmArea">Zone nommée par le service : %1$s.</string>
     <string name="wxOsmOutline">Le contour vient des limites administratives d’OpenStreetMap.</string>
     <string name="wxAreasMissing">Certaines zones de cette alerte ne sont pas dessinées sur la carte, mais elle les concerne toutes.</string>
+    <string name="wxRoad">conditions de conduite dangereuses</string>
+    <string name="wxPedestrian">trottoirs glissants</string>
+    <string name="wxDust">poussières en suspension</string>
+    <string name="wxMelt">fonte des neiges</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Adapté de · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0) · Zones maritimes adaptées de DHMZ (Otvorena dozvola, 27 décembre 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapté de ANM. À titre indicatif. Consultez les alertes officielles.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>
     <string name="wxMapTime">Moment des alertes</string>
