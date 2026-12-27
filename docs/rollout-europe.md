@@ -181,7 +181,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
     ones would replace the server's.
 
     ```bash
-    STEPS="download tiles terrain overture worship search routing overlays" \
+    STEPS="download tiles terrain overture worship facilities search routing overlays" \
       scripts/data/remote-build.sh local $box fetch swap
     OFFLINE_SEARCH= scripts/data/monthly-update.sh $box offline
     ```
@@ -307,7 +307,7 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    includes the new country's shops and church names.
 
    ```bash
-   UPDATE_SERIAL=1 STEPS="download tiles terrain overture worship search routing overlays venues" \
+   UPDATE_SERIAL=1 STEPS="download tiles terrain overture worship facilities search routing overlays venues" \
      OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org
    ```
 
@@ -455,8 +455,10 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
    This needs the server's scripts to know the setting `OFFLINE_SEARCH`: deploy them first. The step finds the release by the live index, whichever release is
    under way, and stops before any change if it is missing or was cut from another index. [More on it](hosting.md#offline-search-files). It needs ~27 GB free
-   right before it e, the 10 GB reserve included. The service's 2 GB of memory should do: the first tenth of packing an 8 GB graph with 4 processes took up to
-   0.5 GB besides the page cache m, the map and routing of a region of Germany's size 0.13 GB m. A whole run in the service isn't measured yet.
+   right before it e, the 10 GB reserve included. With the 51 countries (2026-12-27, on
+   openwebmap.org) it took 27 minutes for all 122 regions m, and the service's 2 GB of memory were enough. Its peak was the whole limit m, but that counts the
+   page cache, which the kernel gives back when it needs the room. The same step on a GitHub runner, with the real graph and a small stand-in for the map, peaked at 0.68 GB
+   m. If it is ever killed for memory, give it `MemoryMax=3G` in `quiet` and run it again.
 
    To cut the files on the server instead, without `quiet` (its containers aren't in the service anyway): 3 h 40 min for 48 countries, and searches are slow
    meanwhile.
@@ -589,7 +591,7 @@ What is different from the update to 49:
   | `terrain` | 63 e | 27 GB whole m (`--dry-run`), 85 % more while it is rewritten, 5 % reserve |
   | `graph`, plain | 72 e | the 49's is 58.0 m, the two add 0.34 m |
   | `basemap` | 63 e, the previous graph (55 m) counted as free | 50 GB before slimming m, 5 % reserve |
-  | `offline` | 27 e | as for the 49 |
+  | `offline` | 27 e | as for the 49; it took 27 min m |
 
   On 2026-12-26 87 GB were free on openwebmap.org. That leaves 10 to 14 GB e to spare before `graph`, the tightest place, ~28 e after it, and ~82 e after `basemap`, which deletes the
   previous graph and replaces the 49's map. `offline` then writes a new packed graph (~14 e) and frees the 48's (13.6 m).
