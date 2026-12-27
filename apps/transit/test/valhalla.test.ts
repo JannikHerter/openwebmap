@@ -88,3 +88,40 @@ describe("streetDistances", () => {
     expect(far[1]).toBeUndefined();
   });
 });
+
+describe("where a walk begins", () => {
+  // Asks for every kind of way and returns the locations sent, by request.
+  async function locations(costing: "pedestrian" | "wheelchair" | "bicycle") {
+    const asked: Record<string, Record<string, unknown>[]> = {};
+    const valhalla = new Valhalla({
+      baseUrl: "http://valhalla",
+      walkSpeed: 1.2,
+      bikeSpeed: 4.2,
+      fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        asked[new URL(String(url)).pathname] = body.locations ?? [...body.sources, ...body.targets];
+        return new Response("{}", { status: 400 });
+      },
+    });
+    const a = { lat: 44.5715, lon: 26.0775 };
+    const b = { lat: 44.5707, lon: 26.0803 };
+    await valhalla.expansion(a, costing, 900);
+    await valhalla.route(a, b, costing);
+    await valhalla.matrix([a], [b], costing);
+    return ["/expansion", "/route", "/sources_to_targets"].map((path) => asked[path]);
+  }
+
+  it.each(["pedestrian", "wheelchair"] as const)(
+    "is not on footways cut off from the others (%s)",
+    async (costing) => {
+      const all = await locations(costing);
+      expect(all.map((l) => l?.length)).toEqual([1, 2, 2]);
+      for (const l of all.flat()) expect(l).toMatchObject({ minimum_reachability: 100 });
+    },
+  );
+
+  it("leaves a ride as it was", async () => {
+    for (const l of (await locations("bicycle")).flat())
+      expect(l).toEqual({ lat: expect.any(Number), lon: expect.any(Number) });
+  });
+});
