@@ -9,30 +9,14 @@ defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 5, minutes: 70 }
-  # every live feed once, for all runs
-  live:
-    needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions: { contents: write, actions: read }
-    env: { GH_TOKEN: "${{ github.token }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - run: |
-          from=$(cat trial/measure.run 2>/dev/null || true); [[ $GITHUB_WORKFLOW == "Trial - measure on the switch image" ]] || from=$GITHUB_RUN_ID
-          gh run download "$from" -R "$GITHUB_REPOSITORY" -n pz-set-all5 -D s; date -u
-          python3 -I trial/rt.py fetch s/gtfsrt-feeds.json rt | cut -c1-200 | head -150
-          tar -I 'zstd -10' -cf pz-rt.tar.zst rt; ls -la pz-rt.tar.zst; gh release upload trial-transit-countries pz-rt.tar.zst --clobber
+    with: { jobs: 2, minutes: 45 }
   ask:
-    needs: [slots, live]
+    needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[strategy.job-index] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 110
     permissions: { contents: write, actions: read }
-    strategy: { fail-fast: false, matrix: { run: [speed1, speed2, speed3, today, files] } }
+    strategy: { fail-fast: false, matrix: { run: [today, files] } }
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
