@@ -936,8 +936,8 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider. In
   Switzerland, Liechtenstein and Austria the places service draws MeteoSwiss's radar and
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
-  Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
-  forecast.
+  Europe uses EUMETNET OPERA's composite in a second, coarser image around DWD's. Radar-DPC
+  adds rain in gaps over Italy and Vatican City. Neither source supplies a forecast.
 - **Wind and temperature**: DWD's weather model ICON-EU for five days, read and drawn by the
   places service (`/v1/weather-map/…`, `data-sources/weather.md`). The pictures' palette indices
   are the values, so the apps read the numbers from what they draw.

@@ -935,8 +935,9 @@ export function createApp(
   app.get("/v1/radar/:frame{[0-9]{12}|forecast}/around", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
     const id = c.req.param("frame");
+    const sources = new Set((c.req.query("sources") ?? "").split(","));
     const result = await deps.radar
-      .around(id)
+      .around(id, true, sources.has(RADAR_OPERA_SOURCE) && sources.has("dpc"))
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);

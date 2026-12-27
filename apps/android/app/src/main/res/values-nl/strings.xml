@@ -798,6 +798,7 @@
     <string name="radarHeavy">zwaar</string>
     <string name="radarLegend">Regen van licht tot zwaar</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">opnieuw geprojecteerd en ingekleurd</string>
     <string name="chargingLive">Laadpunten</string>
     <string name="chargingPoints">Laadpunten</string>
     <string name="plugType2">Type 2</string>

@@ -543,7 +543,7 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
   grey, its coverage line and the corners beyond DWD's own grid. Around it lies a second,
   coarser image (`GET /v1/radar/<frame>/around`, its area is `around` in the frame list): as far
   around the region as the region is wide and high, where OPERA measures
-  (`radar/area.ts`; today 1522 × 1596 px, 12° W–32° E, 37–64° N). DWD's part of it is left
+  (`radar/area.ts`; for 51 countries, 1985 × 1991 px, about 30° W–45° E, 32–73° N). DWD's part of it is left
   out, so no rain is drawn twice. Both images' edges lie where MapLibre draws them (it rounds
   corners to 1/8192 of a map tile), or a line would show between them. A small region
   with everything around it in DWD's area (Luxembourg) has no second image.
@@ -566,6 +566,39 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
   the other, in steps, so other requests get their turn.
 - **Memory:** see [hosting.md](../hosting.md#places-memory).
 - **Off switch:** `PLACES_RADAR_OPERA=0`. Off in `compose.8gb.yml`.
+
+### Rain in gaps in Italy and Vatican City (Radar-DPC)
+
+The [Dipartimento della Protezione Civile](https://dpc-radar.readthedocs.io/it/latest/)
+combines Italian radar and gauges into Surface Rainfall Intensity (SRI), an estimate in mm/h
+every five minutes. It adds rain in central and southern Italy and over Vatican City.
+Coverage remains partial. On 2026-12-27 the station status files for two different days
+contained timestamps from November 2025, so a zero cannot establish that a site was up.
+
+- **Where drawn.** Only in the outer image and only where OPERA has no value. A rate below
+  0.1 mm/h or a missing cell (−9999) leaves the grey in place. If OPERA is unavailable,
+  there is no mask to fill. No changes inside DWD's frame or to forecasts.
+- **Access.** [REST API](https://dpc-radar.readthedocs.io/it/latest/api.html),
+  `POST /downloadProduct` with Origin, productType SRI and the UTC frame time in milliseconds.
+  Follow only the expected signed S3 object. Check the observation time in the TIFF's
+  DocumentName too. The file's creation time was about seven minutes later in our samples.
+  The newest frame uses the latest five-minute slot at least eight minutes old, never newer
+  than the frame and at most ten minutes earlier. One download at a time, retry after five
+  minutes, with the usual hourly check when idle. A late file can join the next rendering.
+  A 404 allows an earlier slot within the same ten-minute limit. After 45 minutes a missing
+  file is treated as a gap. On other failures only cached grids can stand in.
+- **Grid.** 1200 × 1400 cells of 1 km, WGS84 transverse Mercator centred at 42° N, 12.5° E,
+  upper left (−600 km, 650 km). Read one LZW strip per row. Keep at most eight grids of
+  colour classes (13.44 MB), dropped on idle. Disabled with OPERA.
+- **Reuse.** Radar-DPC permits commercial use, copying, modification and redistribution
+  under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The reprojected,
+  recoloured OPERA + Radar-DPC image is shared under that licence. EUMETNET OPERA's input
+  remains CC BY 4.0. Web and Android name both sources, the adaptation and the licences.
+  Only `/around?sources=opera,dpc` gets this version, cached separately.
+- **Check.** At 03:50 UTC on 19 December and 10:50 UTC on 22 December 2026 the four SRI cells
+  around Vatican City reported 20.845–27.705 and 0.315–0.465 mm/h respectively. Both Rome
+  airports reported rain at both times (METAR, LIRA and LIRF). The coarser map samples the
+  centre of each pixel, so a small shower can fall between samples.
 
 ## Air quality
 

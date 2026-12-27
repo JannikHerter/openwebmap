@@ -68,6 +68,7 @@
   "attrImagery": "Photos aériennes : instituts géographiques nationaux et régionaux ; images satellite : Union européenne, contient des données Copernicus Sentinel modifiées",
   "attrSources": "sources",
   "attrRadar": "Radar :",
+  "attrRadarAdapted": "reprojeté et recoloré",
   "noLocalVoice": "Aucune voix hors ligne pour le guidage vocal.",
   "guidanceVoice": "Voix de guidage",
   "voiceAutomatic": "Automatique · {name}",

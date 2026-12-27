@@ -415,6 +415,16 @@ const INFO = {
     provides: ["radar"],
     pollIntervalS: IDLE,
   },
+  "radar-it": {
+    name: "Radar-DPC surface rainfall intensity",
+    country: "IT",
+    publisher: "Dipartimento della Protezione Civile",
+    license: "CC BY-SA 4.0",
+    attribution: "Radar-DPC",
+    homepage: "https://dpc-radar.readthedocs.io/it/latest/",
+    provides: ["radar"],
+    pollIntervalS: IDLE,
+  },
   "forecast-dwd": {
     ...DWD,
     name: "DWD MOSMIX forecasts",

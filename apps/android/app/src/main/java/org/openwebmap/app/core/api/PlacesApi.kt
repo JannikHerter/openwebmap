@@ -308,7 +308,7 @@ fun radarImageUrl(serverUrl: String, frame: RadarFrame): String =
 
 /** The rest of Europe's rain around that image; the same grey around every forecast frame: nobody forecasts there. */
 fun radarAroundUrl(serverUrl: String, frame: RadarFrame): String =
-    "$serverUrl/api/places/v1/radar/${if (frame.forecast) "forecast" else frame.id}/around?sources=opera"
+    "$serverUrl/api/places/v1/radar/${if (frame.forecast) "forecast" else frame.id}/around?sources=opera${if (frame.forecast) "" else ",dpc"}"
 
 /** Where the image around DWD's is: `[west, south, east, north]`. */
 @Serializable

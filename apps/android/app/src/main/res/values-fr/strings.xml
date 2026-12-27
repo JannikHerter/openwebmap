@@ -798,6 +798,7 @@
     <string name="radarHeavy">forte</string>
     <string name="radarLegend">Pluie de faible à forte</string>
     <string name="attrRadar">Radar :</string>
+    <string name="attrRadarAdapted">reprojeté et recoloré</string>
     <string name="chargingLive">Points de recharge</string>
     <string name="chargingPoints">Points de charge</string>
     <string name="plugType2">Type 2</string>

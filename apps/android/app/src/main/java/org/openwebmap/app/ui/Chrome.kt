@@ -743,7 +743,8 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, w
                 val inView = imageryText(imagery).takeIf { satellite && !imagery?.credits.isNullOrEmpty() }
                 if (inView != null) Text(inView, Modifier.testTag("imageryCreditInView"))
                 MapCredits(satellite)
-                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)"))
+                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)") +
+                    licensed(" · OPERA + Radar-DPC (${stringResource(R.string.attrRadarAdapted)}, CC BY-SA 4.0)", "https://dpc-radar.readthedocs.io/it/latest/"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0), ${stringResource(R.string.airAttributionEea)} (CC BY 4.0)"))
                 if (warnings) Text(licensed("${stringResource(R.string.wxWarnings)}: Deutscher Wetterdienst (CC BY 4.0), KNMI (CC BY 4.0), GeoSphere Austria (CC BY 4.0), MeteoLux (CC0), EUMETNET – MeteoAlarm (www.meteoalarm.org)"))
                 if (forecast) Text(licensed("${stringResource(R.string.layerTemperature)}, ${stringResource(R.string.layerWind)}: ${stringResource(R.string.wxModelSource)} Deutscher Wetterdienst (CC BY 4.0)"))

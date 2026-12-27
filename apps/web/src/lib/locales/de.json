@@ -68,6 +68,7 @@
   "attrImagery": "Luftbilder: staatliche Vermessungsverwaltungen; Satellitenbilder: Europäische Union, enthält veränderte Copernicus-Sentinel-Daten",
   "attrSources": "Quellen",
   "attrRadar": "Radar:",
+  "attrRadarAdapted": "umprojiziert und neu eingefärbt",
   "noLocalVoice": "Keine Offline-Stimme für Sprachansagen verfügbar.",
   "guidanceVoice": "Navigationsstimme",
   "voiceAutomatic": "Automatisch · {name}",

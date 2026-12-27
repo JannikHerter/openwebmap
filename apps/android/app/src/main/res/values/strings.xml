@@ -813,6 +813,7 @@
     <string name="radarHeavy">heavy</string>
     <string name="radarLegend">Rain from light to heavy</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">reprojected and recoloured</string>
     <string name="chargingLive">Charging points</string>
     <string name="chargingPoints">Charge points</string>
     <string name="plugType2">Type 2</string>
