@@ -188,6 +188,7 @@
   "photoNearby": "Yakında çekildi",
   "softwareRendering": "Tarayıcınız haritayı ekran kartı yerine işlemcide çiziyor, bu yüzden daha hafif bir harita gösteriliyor. Donanım hızlandırmasını ve ekran kartı sürücüsünü kontrol edin.",
   "mapDetail": "Harita ayrıntısı",
+  "localNames": "Adlar tabelalardaki gibi yerel yazıyla da gösterilsin (Atina, Αθήνα)",
   "mapScale": "Harita ölçeği",
   "mapScaleAlways": "Her zaman",
   "mapScaleZoom": "Yalnızca yakınlaştırırken veya uzaklaştırırken",

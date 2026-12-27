@@ -274,6 +274,9 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         tap("alwaysShowScale")
         assertTrue(Settings(app).prefs.value.alwaysShowScale)
+        assertTrue(Settings(app).prefs.value.layers.localNames)
+        tap("localNames")
+        assertFalse(Settings(app).prefs.value.layers.localNames)
         pressBack()
         waitForTag("mapScale")
 

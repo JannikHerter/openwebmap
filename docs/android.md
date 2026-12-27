@@ -200,8 +200,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test
     in `pnpm test` fails while they are stale). The app replaces `https://owm.invalid` with its
-    server, `name:xx` with the label language, and `"owm:region"` and `"owm:camera"` with the
-    server's region (`core/geo/ServedRegion.kt`, [the region](architecture.md#the-region)).
+    server, `name:xx` with the label language, `"owm:local-names"` with that setting
+    (`StyleLayers.kt`), and `"owm:region"` and `"owm:camera"` with the server's region
+    (`core/geo/ServedRegion.kt`, [the region](architecture.md#the-region)).
   - `pnpm --filter @openwebmap/web export-native-icons` → `app/src/main/res/drawable/ic_*.xml`
     (the list of icons is in the script).
 - **Texts** are Android string resources in English, German, Dutch and French

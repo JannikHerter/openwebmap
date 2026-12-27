@@ -6,8 +6,9 @@
  *   pnpm --filter @openwebmap/web export-native-style --check  # fail if the files are stale
  *
  * Run it after changing map/style.ts or map/basemap/. The app replaces
- * `https://owm.invalid` with its server, `name:xx` with the label language and `"owm:region"` and
- * `"owm:camera"` with the server's region at runtime (core/geo/ServedRegion.kt).
+ * `https://owm.invalid` with its server, `name:xx` with the label language, `"owm:local-names"`
+ * with true or false (StyleLayers.kt) and `"owm:region"` and `"owm:camera"` with the server's
+ * region at runtime (core/geo/ServedRegion.kt).
  *
  * Leave out the web app's feature-state rule for the labels behind 3D buildings (the app
  * doesn't look for them) and the HTML of the attributions (the app shows credits in its own
@@ -142,6 +143,7 @@ const base: StyleOptions = {
   terrain3d: false,
   origin: ORIGIN,
   lang: LANG,
+  localNames: "owm:local-names",
 };
 
 export const STYLES: Record<string, StyleOptions> = {

@@ -143,7 +143,9 @@ function styles() {
   for (const [name, json] of Object.entries(nativeAssets())) readJson(json, `android ${name}`);
 }
 function readJson(json: string, name: string) {
-  read(layersOf(json.replaceAll(`name:${LANG}`, "name:de")), name);
+  // as the app fills them in (export-native-style.ts)
+  const filled = json.replaceAll(`name:${LANG}`, "name:de").replaceAll('"owm:local-names"', "true");
+  read(layersOf(filled), name);
 }
 
 const subject = (f: VectorTileFeature): Subject =>

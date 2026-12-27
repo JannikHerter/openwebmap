@@ -93,6 +93,8 @@ export interface StyleOptions {
   imageryYear?: number;
   /** Globe projection: zoomed out, the world beyond the region is drawn too. */
   globe?: boolean;
+  /** Towns and stations: the local name under the translated one, unless false (basemap/layers.ts). */
+  localNames?: boolean | string;
   /**
    * Where tiles, fonts and sprites are fetched from, and the language of the labels. The web
    * app leaves both out (its own origin and language); the export for the Android app
@@ -588,6 +590,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     },
   };
   const lang = options.lang ?? language;
+  const localNames = options.localNames ?? true;
   const shields = shieldTileLayers(SHIELD_TILES_SOURCE);
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
@@ -595,6 +598,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     palette: dark ? DARK : WARM_LIGHT,
     dark,
     lang,
+    localNames,
     shields,
     extraPoiSource: OVERLAY_SOURCE,
   });
@@ -626,6 +630,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       palette: DARK,
       dark: true,
       lang,
+      localNames,
       shields,
       extraPoiSource: OVERLAY_SOURCE,
     });

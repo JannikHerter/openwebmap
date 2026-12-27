@@ -7,7 +7,7 @@
  */
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
 import type { Palette } from "./palette.ts";
-import { poiLayer } from "./pois.ts";
+import { poiLayer, STATIONS } from "./pois.ts";
 
 type E = ExpressionSpecification;
 type F = FilterSpecification;
@@ -23,6 +23,8 @@ export interface BasemapOptions {
   lang: string;
   /** The source of the extra POI layer (pois.ts EXTRA_POI_LAYER); none without it. */
   extraPoiSource?: string;
+  /** The local name under the translated one (`withLocalName`). A string: the Android app fills it in. */
+  localNames: boolean | string;
 }
 
 /** The label of a feature: its name in the app's language, else its own name. */
@@ -34,6 +36,37 @@ export function labelText(lang: string): E {
     ["coalesce", ["get", `name:${lang}`], ["get", "name:en"], ["get", "name"]],
     ["coalesce", ["get", `name:${lang}`], ["get", "name"]],
   ];
+}
+
+/** From here on towns have their local name too. Further out there is no room, and no road sign. */
+const LOCAL_NAMES_FROM = 8;
+
+/**
+ * A label with the feature's own name below it, smaller, where the app's language has another
+ * one in other letters: "Athens" and "Αθήνα", as the road sign and the station spell it. The
+ * tiles mark the names that aren't in Latin letters (`script`); in Arabic every other name is
+ * foreign. `shown` is read into `n`, for the size.
+ */
+function withLocalName(o: BasemapOptions, shown: E, wrap = (both: E) => both, only: E[] = []): E {
+  if (o.localNames === false) return shown;
+  const local: E = ["get", "name"];
+  return [
+    "let",
+    "n",
+    shown,
+    wrap([
+      "case",
+      [
+        "all",
+        ...(o.localNames === true ? [] : [o.localNames]),
+        ["has", o.lang === "ar" ? "name" : "script"],
+        ...only,
+        ["!=", ["var", "n"], local],
+      ],
+      ["format", ["var", "n"], {}, ["concat", "\n", local], { "font-scale": 0.8 }],
+      ["var", "n"],
+    ] as unknown as E),
+  ] as unknown as E;
 }
 
 /** Line width over zoom, exponential like the map scale. */
@@ -960,8 +993,15 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       paint: { "text-color": p.label.subplace, ...halo },
     },
     // below the basemap's POIs: those are placed first
-    ...(o.extraPoiSource ? [poiLayer(o.extraPoiSource, p, dark, text, true)] : []),
-    poiLayer(source, p, dark, text),
+    ...(o.extraPoiSource
+      ? [poiLayer(o.extraPoiSource, p, dark, ["coalesce", text, ""], true)]
+      : []),
+    poiLayer(
+      source,
+      p,
+      dark,
+      withLocalName(o, ["coalesce", text, ""], undefined, [["in", KIND, ["literal", STATIONS]]]),
+    ),
     ...o.shields,
     {
       id: "places_subplace",
@@ -1010,7 +1050,14 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
           "",
         ],
         "icon-size": 0.8,
-        "text-field": text,
+        // (the zoom has to be outside the `case`)
+        "text-field": withLocalName(o, text, (both) => [
+          "step",
+          ["zoom"],
+          ["var", "n"],
+          LOCAL_NAMES_FROM,
+          both,
+        ]),
         // cities, towns and villages bold; hamlets and the like regular
         "text-font": [
           "match",

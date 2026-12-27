@@ -15,6 +15,9 @@ import org.openwebmap.app.core.shields.withLocalShields
 /** Language placeholder in the exported styles (apps/web/scripts/export-native-style.ts). */
 internal const val STYLE_LANG = "name:xx"
 
+/** The switch of the local names under the translated ones in the exported styles, with its quotes. */
+private const val STYLE_LOCAL_NAMES = "\"owm:local-names\""
+
 /**
  * Sources only the optional layers use: left out with them (nothing is fetched for them). Not
  * `owm-overlays`: the extra POIs (`pois_extra`) are always drawn from it.
@@ -63,8 +66,8 @@ internal class StyleTemplates {
 /**
  * The exported style (all optional layers in, each tagged with its group, see the web app's
  * scripts/export-native-style.ts) with the groups that are off taken out, the POI filter of the
- * public transport map when that is on, and the aerial photos of the chosen year. With
- * `shields`, those draw the road numbers instead of the tiles of the shields (ShieldTemplate.kt).
+ * public transport map when that is on, local names if wanted, and the aerial photos of the
+ * chosen year. With `shields`, those draw the road numbers instead of the tiles of the shields (ShieldTemplate.kt).
  */
 fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null): String {
     val groups = layers.styleGroups
@@ -84,6 +87,7 @@ fun styleWithLayers(json: String, layers: MapLayers, shields: JsonArray? = null)
     val used = kept.mapNotNull { it.jsonObject["source"]?.jsonPrimitive?.contentOrNull }.toSet()
     val sources = style.getValue("sources").jsonObject.filterKeys { it !in OPTIONAL_SOURCES || it in used }
     var out = JsonObject(style + mapOf("layers" to JsonArray(kept), "sources" to JsonObject(sources))).toString()
+    out = out.replace(STYLE_LOCAL_NAMES, layers.localNames.toString())
     if (layers.imageryYear != 0) out = out.replace("/api/places/v1/imagery/{z}/", "/api/places/v1/imagery/history/${layers.imageryYear}/{z}/")
     return out
 }

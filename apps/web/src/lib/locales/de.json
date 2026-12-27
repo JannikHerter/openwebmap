@@ -188,6 +188,7 @@
   "photoNearby": "In der Nähe aufgenommen",
   "softwareRendering": "Ihr Browser zeichnet die Karte auf dem Prozessor statt auf der Grafikkarte, daher wird eine leichtere Karte angezeigt. Prüfen Sie Hardwarebeschleunigung und Grafiktreiber.",
   "mapDetail": "Kartendetails",
+  "localNames": "Namen auch in der örtlichen Schrift, wie auf Schildern (Athen, Αθήνα)",
   "mapScale": "Kartenmaßstab",
   "mapScaleAlways": "Immer",
   "mapScaleZoom": "Nur beim Zoomen",

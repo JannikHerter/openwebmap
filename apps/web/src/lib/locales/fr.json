@@ -188,6 +188,7 @@
   "photoNearby": "Prise à proximité",
   "softwareRendering": "Votre navigateur dessine la carte avec le processeur au lieu de la carte graphique : une carte allégée est affichée. Vérifiez son accélération matérielle et le pilote graphique.",
   "mapDetail": "Détail de la carte",
+  "localNames": "Noms aussi dans l’écriture locale, comme sur les panneaux (Athènes, Αθήνα)",
   "mapScale": "Échelle de la carte",
   "mapScaleAlways": "Toujours",
   "mapScaleZoom": "Uniquement lors du zoom",

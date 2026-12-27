@@ -140,7 +140,7 @@ class CarMap(
         applyStyle()
     }
 
-    /** The server or the language changed on the phone. */
+    /** The server, the language or how names are shown changed on the phone. */
     fun applyStyle() {
         if (ready) renderer.setStyle(dark, settings.serverUrl, language(), offlineMap(), offlineActive())
     }
