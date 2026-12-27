@@ -345,6 +345,7 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
+import org.openwebmap.app.nav.PhonePlan
 import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
 import kotlin.math.abs
@@ -1388,7 +1389,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
             UiState(
-                following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
+                sidePanel = it.sidePanel, following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
                 offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
                 trafficCountries = it.trafficCountries,
@@ -5364,9 +5365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // ask again from
         val start = s.from
             ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = s.routesFrom ?: route.shape.first(), isMyLocation = true)
-        // Keep the link's route options before clearing the preview. Its requests
-        // can stop now, and ending guidance from the car or notification won't
-        // bring back a panel waiting for those cancelled requests.
+        // Cancel the preview's requests. Keep only the plan, never panels waiting for those requests.
         val options = routing
         val fastest = if (route.mode == TravelMode.CAR) s.routes.fastestRouteIndex() else 0
         home()
@@ -5378,12 +5377,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // an alternative chosen on purpose is only left for a route that beats the fastest
             fastestTimeS = s.routes[fastest].timeS.takeIf { s.selectedRoute != fastest },
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
+            phonePlan = PhonePlan(
+                s.from, s.via, to, s.routes, s.selectedRoute, s.routesFrom, s.routeServer,
+                s.linkOptions, s.tripOnly, s.track, s.tripTime, s.arriveBy, s.outing,
+            ),
         )
     }
 
     fun stopNavigation() {
+        val plan = c.navigation.phonePlan
         c.navigation.stop()
         home()
+        if (plan == null) return
+        val server = plan.routeServer?.takeIf { it == c.settings.serverUrl }
+        val route = plan.routes[plan.selectedRoute]
+        _ui.update {
+            it.copy(
+                stack = listOf(Panel.HOME, Panel.DIRECTIONS), following = false,
+                from = plan.from, via = plan.via, to = plan.to,
+                routes = plan.routes, selectedRoute = plan.selectedRoute, routesFrom = plan.routesFrom,
+                routeServer = server, routeLoad = RouteLoad.READY,
+                linkOptions = plan.linkOptions, tripOnly = plan.tripOnly, track = plan.track,
+                tripTime = plan.tripTime, arriveBy = plan.arriveBy, outing = plan.outing,
+            )
+        }
+        // Refresh the details without asking for a new route from the current GPS position.
+        if (server != null) {
+            loadModeTimes(tripPoints(), _ui.value, route.mode.name, routing, server)
+            _ui.update { it.copy(modeTimes = it.modeTimes + (route.mode.name to route.timeS)) }
+        }
+        loadIncidents()
+        planEv()
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
@@ -5483,7 +5507,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openNextTrip(trip: Incoming.Directions) {
         if (nav.value?.arrived != true || _ui.value.nextTrip != trip) return
-        stopNavigation()
+        c.navigation.stop()
+        home()
         openTrip(trip)
     }
 
