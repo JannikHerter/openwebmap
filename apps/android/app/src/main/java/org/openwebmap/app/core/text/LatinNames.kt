@@ -40,7 +40,7 @@ fun latinText(text: String, country: String? = null): String {
         val georgian = word[0] in '\u10D0'..'\u10F0'
         when {
             !georgian && word.length > 1 && word.all { it.isUpperCase() } -> low.uppercase(Locale.ROOT)
-            if (georgian) before != '-' else word[0].isUpperCase() -> low.replaceFirstChar { it.uppercase(Locale.ROOT) }
+            if (georgian) !(before == '-' && text.getOrNull(match.range.first - 2)?.isDigit() == true) else word[0].isUpperCase() -> low.replaceFirstChar { it.uppercase(Locale.ROOT) }
             else -> low
         }
     }

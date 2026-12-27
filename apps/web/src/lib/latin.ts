@@ -109,7 +109,7 @@ export function latin(text: string, country = ""): string {
     // (Georgian has no capitals: every word of a name gets one, but not the end of "1-ლი")
     const georgian = /^[\u10d0-\u10f0]/.test(word);
     if (!georgian && word.length > 1 && word === word.toUpperCase()) return out.toUpperCase();
-    const capital = georgian ? all[at - 1] !== "-" : word[0] !== low[0];
+    const capital = georgian ? !/\d-$/.test(all.slice(0, at)) : word[0] !== low[0];
     return capital ? out.charAt(0).toUpperCase() + out.slice(1) : out;
   });
 }

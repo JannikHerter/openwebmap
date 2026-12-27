@@ -23,6 +23,8 @@ class LatinNamesTest {
             Triple("mk", "Ѓорче Петров", "Gjorche Petrov"),
             Triple("ge", "შოთა რუსთაველის გამზირი", "Shota Rustavelis Gamziri"),
             Triple("ge", "მე-17 ქუჩა", "Me-17 Kucha"),
+            Triple("ge", "1-ლი ქუჩა", "1-li Kucha"),
+            Triple("ge", "ვაჟა-ფშაველას გამზირი", "Vazha-Pshavelas Gamziri"),
             Triple("ge", "ს 1", "S 1"),
             Triple("am", "Չարենցի փողոց", "Charentsi poghots"),
             Triple("am", "Երևան-Գյումրի մայրուղի", "Yerevan-Gyumri mayrughi"),

@@ -19,6 +19,8 @@ describe("latin", () => {
     ["mk", "Ѓорче Петров", "Gjorche Petrov"],
     ["ge", "შოთა რუსთაველის გამზირი", "Shota Rustavelis Gamziri"],
     ["ge", "მე-17 ქუჩა", "Me-17 Kucha"],
+    ["ge", "1-ლი ქუჩა", "1-li Kucha"],
+    ["ge", "ვაჟა-ფშაველას გამზირი", "Vazha-Pshavelas Gamziri"],
     ["ge", "ს 1", "S 1"],
     ["am", "Չարենցի փողոց", "Charentsi poghots"],
     ["am", "Երևան-Գյումրի մայրուղի", "Yerevan-Gyumri mayrughi"],
