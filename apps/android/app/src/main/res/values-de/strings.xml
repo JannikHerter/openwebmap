@@ -809,8 +809,10 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>
     <string name="airLegend">Luftqualitätsindex, von sehr gut bis sehr schlecht</string>
-    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. EEA-Daten sind vorläufig.</string>
+    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. Aktuelle Messwerte sind vorläufig.</string>
     <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap rundet die Messwerte und berechnet den Index.</string>
+    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
     <string name="airProvisional">Vorläufig</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>

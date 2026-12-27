@@ -186,7 +186,7 @@ private fun airSource(source: String, license: String): String {
         "Umweltbundesamt" -> stringResource(R.string.airAttribution)
         "IRCEL-CELINE" -> stringResource(R.string.airAttributionBe)
         "EEA" -> stringResource(R.string.airAttributionEea)
-        else -> source
+        else -> "$source · ${stringResource(R.string.airProcessed)}"
     }
     return "$credit ($license)"
 }

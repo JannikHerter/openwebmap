@@ -11,6 +11,20 @@ class LicensesTest {
     private fun urls(text: String) = licenseParts(text).filterIsInstance<LicensePart.Licence>().map { it.text to it.url }
 
     @Test
+    fun `links air network credits and their licences`() {
+        assertEquals(
+            listOf(
+                "Miljødirektoratet" to "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html",
+                "NLOD 2.0" to "https://data.norge.no/nlod/en/2.0",
+                "FMI / mittausverkot" to "https://www.ilmatieteenlaitos.fi/liite-2",
+                "CC BY 4.0" to by4,
+                "zrak.fhmzbih.gov.ba" to "https://zrak.fhmzbih.gov.ba/",
+            ),
+            urls("Miljødirektoratet (NLOD 2.0), FMI / mittausverkot (CC BY 4.0), FHMZ (zrak.fhmzbih.gov.ba)"),
+        )
+    }
+
+    @Test
     fun `links the licence in an attribution line`() {
         assertEquals(
             listOf(plain("Bundesnetzagentur ("), lic("CC BY 4.0", by4), plain(")")),

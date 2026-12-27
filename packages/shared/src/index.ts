@@ -848,7 +848,7 @@ export interface AirComponent {
 }
 
 export interface AirQuality {
-  /** Near-real-time E2a data, subject to revision. */
+  /** Near-real-time air quality data, subject to revision. */
   provisional?: true;
   /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
   index: number;
@@ -866,7 +866,7 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
-  /** Near-real-time E2a data, subject to revision. */
+  /** Near-real-time air quality data, subject to revision. */
   provisional?: true;
   /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
   id: string;
@@ -882,6 +882,8 @@ export interface AirStation {
 }
 
 export interface AirStationsResponse {
+  /** OpenWebMap's rights in the combined database only. Each station keeps its own licence. */
+  databaseLicense?: "CC BY-SA 4.0";
   /** Stations whose latest reading is at most four hours old (measured values, not a model). */
   stations: AirStation[];
 }

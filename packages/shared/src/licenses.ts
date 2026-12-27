@@ -238,6 +238,29 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     re: /\bFuente: AEMET\b/g,
     url: (m) => ({ text: m[0], url: "https://www.aemet.es/es/nota_legal" }),
   },
+  // The air networks’ source links, including FMI’s list of licensors.
+  {
+    re: /Department of Labour Inspection \(Cyprus\)/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api",
+    }),
+  },
+  {
+    re: /Miljødirektoratet/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html",
+    }),
+  },
+  {
+    re: /FMI \/ mittausverkot/g,
+    url: (m) => ({ text: m[0], url: "https://www.ilmatieteenlaitos.fi/liite-2" }),
+  },
+  {
+    re: /zrak\.fhmzbih\.gov\.ba/g,
+    url: (m) => ({ text: m[0], url: "https://zrak.fhmzbih.gov.ba/" }),
+  },
   {
     re: /\bElektro Ladestandorte Hamburg/g,
     url: (m) => ({

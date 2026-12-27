@@ -809,8 +809,10 @@
     <string name="airAttributionBe">IRCEL-CELINE (Cellule interrégionale de l\'Environnement)</string>
     <string name="attrAir">Qualité de l\'air :</string>
     <string name="airLegend">Indice de qualité de l\'air, de très bonne à très mauvaise</string>
-    <string name="airHourlyNote">Mesures horaires des stations. Rien n’est estimé entre elles. Les données de l’EEA sont provisoires.</string>
+    <string name="airHourlyNote">Mesures horaires des stations. Rien n’est estimé entre elles. Les mesures récentes sont provisoires.</string>
     <string name="airAttributionEea">Mesures © Agence européenne pour l’environnement (EEA), stations © Commission européenne. Indice calculé par OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap arrondit les mesures et calcule l’indice.</string>
+    <string name="airDatabase">Si la liste comprend des mesures de Chypre, les droits d’OpenWebMap sur la base de données des stations réunies sont sous licence CC BY-SA 4.0. Les données de chaque fournisseur conservent leur propre licence.</string>
     <string name="airProvisional">Provisoire</string>
     <string name="airMeasuredAt">Mesuré à %1$s</string>
     <string name="airLatest">Dernière mesure à %1$s</string>
