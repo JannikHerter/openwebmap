@@ -63,7 +63,7 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrainsOrMetros"],
   ["it", "noTrainsOrMetros"],
   ["pl", "noTrainsOrWarsawMetro"],
-  ["hr", "noTrains"],
+  ["hr", "noCities"],
   ["rs", "noTrains"],
   ["bg", "noTrains"],
   ["hu", "noTrains"],

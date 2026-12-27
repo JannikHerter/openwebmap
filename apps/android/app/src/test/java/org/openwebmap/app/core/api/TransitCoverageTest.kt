@@ -25,7 +25,7 @@ class TransitCoverageTest {
         // Wien, Salzburg, Innsbruck, Bregenz, Graz
         val austrian = listOf(LngLat(16.3725, 48.2083), LngLat(13.055, 47.8095), LngLat(11.3933, 47.2692), LngLat(9.7471, 47.5031), LngLat(15.4395, 47.0707))
         for (p in austrian) {
-            assertEquals("$p", "at", partialTransitCoverage(listOf(p))?.first) // ÖBB's trains only
+            assertEquals("$p", "at", partialTransitCoverage(listOf(p))?.first) // ÖBB and Wiener Linien
             assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
         }
         // a trip from München to Salzburg: the Austrian end counts
@@ -50,6 +50,7 @@ class TransitCoverageTest {
         val reykjavik = LngLat(-21.9426, 64.1466)
         assertEquals(null, outsideTransitCoverage(listOf(reykjavik)))
         assertEquals("is", partialTransitCoverage(listOf(reykjavik))?.first) // Strætó's buses only
+        assertEquals("hr" to TransitGap.NO_CITIES, partialTransitCoverage(listOf(LngLat(15.98, 45.81))))
         val sofia = LngLat(23.3219, 42.6977)
         assertEquals(null, outsideTransitCoverage(listOf(sofia)))
         assertEquals("bg" to TransitGap.NO_TRAINS, partialTransitCoverage(listOf(sofia)))

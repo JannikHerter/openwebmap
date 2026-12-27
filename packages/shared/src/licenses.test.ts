@@ -161,6 +161,7 @@ describe("licenseParts", () => {
 
   it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
     expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("POLREGIO open data")).toBe("https://polregio.pl/pl/bip/rozklad-jazdy/");
     expect(licenseUrl("ZTM open data")).toBe(
       "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
     );

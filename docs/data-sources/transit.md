@@ -50,7 +50,7 @@ the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)
 because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
-Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb).
+Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb) and [Vienna](#regional-and-city-timetables).
 
 **France**: 376 feeds are on (Monaco's buses are `mc`'s feed), and 33 more once [a question about their
 transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
@@ -203,16 +203,20 @@ import would never run.
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
 | `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#seven-small-countries) | Croatian Open Licence | when it changes | not used |
+| `hr-hz` | [HŽ Passenger Transport Ltd.](https://www.hzpp.hr/api/v1/repository/download/a3696d1c-bca3-4116-afc1-9ffd3d2974ad) | [Croatia’s passenger trains](#regional-and-city-timetables) | Croatian Open Licence | checked daily | not used |
 | `rs-beograd`, `rs-beograd-suburban`, `rs-nis`, `rs-kragujevac` | [Belgrade](https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/), [Niš](https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/), [Kragujevac](https://data.gov.rs/sr/datasets/gtfs-kragujevats/) | [Belgrade with its suburbs, Niš](#seven-small-countries), [Kragujevac](#portugals-cities-kragujevac-and-monaco) | Serbian Open Data Licence | when it changes | not used |
 | `al-tirana` | [Municipality of Tirana](https://urbani.tirana.al) | [Tirana's buses](#seven-small-countries) | CC BY-SA 4.0 | when it changes | not used |
 | `lv-vivi` | [Autotransporta direkcija](https://data.gov.lv/dati/lv/dataset?q=gtfs) | [Latvia's trains](#seven-small-countries) | CC0 1.0 | when it changes | not used |
+| `lv-riga` | [Rīgas satiksme](https://data.gov.lv/dati/lv/dataset/marsrutu-saraksti-rigas-satiksme-sabiedriskajam-transportam) | [Rīga’s buses, trams and trolleybuses](#regional-and-city-timetables) | CC0 1.0 | checked daily | not used |
 | `is` | [Strætó](https://www.straeto.is/en/open-data) | [Iceland](#seven-small-countries): Strætó's buses in Reykjavik and the country | its own terms: free, "Based on data from ASHB" | when it changes | not used |
 | `fi` | [Fintraffic](https://www.digitraffic.fi/en/terms-of-service/) | [Finland](#finland-norway-sweden-ireland-and-öbb): everything, 192 operators | CC BY 4.0 | daily | none open |
 | `no` | [Entur](https://developer.entur.org/stops-and-timetable-data) | [Norway](#finland-norway-sweden-ireland-and-öbb): everything | NLOD 2.0 | daily | not used |
 | `se` | [Trafiklab](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) (GTFS Sverige 2, the archive that needs no key) | [Sweden](#finland-norway-sweden-ireland-and-öbb): everything, on to Copenhagen and Oslo | CC0 1.0 | daily | needs a key |
 | `ie`, `ie-ferries` | [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) | [Ireland](#finland-norway-sweden-ireland-and-öbb): everything, trains to Belfast | CC BY 4.0 | when it changes | needs a key |
-| `at-oebb` | [ÖBB-Personenverkehr](https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~) | [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb), no city transport | CC BY 4.0 | a file a year | not used |
+| `at-oebb` | [ÖBB-Personenverkehr](https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~) | [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb) | CC BY 4.0 | a file a year | not used |
+| `at-wiener-linien` | [Stadt Wien – Wiener Linien](https://www.data.gv.at/datasets/ab4a73b6-1c2d-42e1-b4d9-049e04889cf0) | [Vienna’s U-Bahn, trams and buses, Wiener Lokalbahnen](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `es-renfe`, `es-renfe-cercanias` | [Renfe](https://data.renfe.com/dataset/horarios-de-alta-velocidad-larga-distancia-y-media-distancia) | [Spain](#spain-portugal-italy-and-poland): Renfe's trains, long-distance to suburban | CC BY 4.0 | daily | not used |
+| `es-generalitat-valenciana` | [Generalitat Valenciana](https://dadesobertes.gva.es/va/dataset/tra-hyr-atmv-horaris-i-rutes) | [Regional and local buses in the Valencian Community](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `es-fgc` | [Ferrocarrils de la Generalitat de Catalunya](https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/) | Barcelona's FGC: metro and suburban lines, mountain railways | CC BY 4.0 | when it changes | delays |
 | `es-madrid-bus`, `es-madrid-interurban`, `es-madrid-rail` | [CRTM](https://www.crtm.es/licencia-de-uso) | Madrid's buses, the region's, light rail; no metro | [its own terms](https://www.crtm.es/licencia-de-uso) | when it changes | none open |
 | `es-valencia`, `es-malaga`, `es-mallorca`, `es-metro-bilbao` | [València](https://opendata.vlci.valencia.es/dataset/google-transit-lines-stops-bus-schedules), [Málaga](https://datosabiertos.malaga.eu/dataset/lineas-y-horarios-bus-google-transit), [Mallorca](https://www.tib.org/en/sobre-ctm/portal-de-transparencia/dades-obertes), [Bizkaia](https://data.ctb.eus/en/pages/legal-notice) | city buses; Mallorca's buses, metro and trains; Bilbao's metro | CC BY 4.0 | some days to weeks | not used |
@@ -220,9 +224,13 @@ import would never run.
 | `pt-carris`, `pt-fertagus`, `pt-tamega-e-sousa`, `pt-madeira-siga` | [Carris](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10217), [Fertagus](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/185), [CIM do Tâmega e Sousa](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/195), [Rede SIGA](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10228) | [Lisbon's city buses and trams, the trains to Setúbal, buses east of Porto, Madeira](#portugals-cities-kragujevac-and-monaco) | CC BY 4.0 | daily to yearly | not used |
 | `mc-horaires-reseau-urbain` | [Compagnie des Autobus de Monaco](https://transport.data.gouv.fr/datasets/gtfs-3), from transport.data.gouv.fr | [Monaco's buses](#portugals-cities-kragujevac-and-monaco) | Licence Ouverte 2.0 | daily | none |
 | `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0, Rome CC BY-SA 4.0 | daily to twice a year | not used |
+| `it-toscana-autolinee` | [Regione Toscana, Autolinee Toscane S.p.A.](https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371) | [Buses in Tuscany](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
+| `it-trento-extraurbano` | [Trentino trasporti S.p.A.](https://www.trentinotrasporti.it/it/opendata-it) | [Trentino’s regional buses and R35](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | Szczecin's |
 | `pl-lodz`, `pl-gdynia` | [Łódź](https://otwarte.miasto.lodz.pl/transport_komunikacja/), [Gdynia](https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow) | [City transport](#łódź-gdynia-budapest-and-estonia) | [Łódź's own terms](https://otwarte.miasto.lodz.pl/), Gdynia CC BY 4.0 | daily to weekly | Łódź: delays, alerts; Gdynia: delays |
 | `pl-poznan` | [ZTM Poznań](https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/) | [Poznań](#poznań): trams and buses | [its own terms](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/) | every few days | not used |
+| `pl-polregio` | [POLREGIO S.A.](https://polregio.pl/pl/bip/rozklad-jazdy/) | [Part of POLREGIO’s trains and replacement buses](#regional-and-city-timetables) | POLREGIO open data | checked daily | not used |
+| `pl-transportgzm` | [GZM ZTM](https://otwartedane.metropoliagzm.pl/dataset/rozklady-jazdy-gtfs-wersja-tymczasowa) | [Buses, trams and trolleybuses in Upper Silesia](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#łódź-gdynia-budapest-and-estonia): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
 | `hu-mor` | [M-BUSSAL](https://helyi.morikozlekedes.hu/fejlesztoknek.html) | The town of [Mór](#łódź-gdynia-budapest-and-estonia): buses | CC BY 4.0 | every two months | alerts |
 | `ee` | [Ministry of Regional Affairs and Agriculture](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed) | [Estonia](#łódź-gdynia-budapest-and-estonia): everything | [CC BY-SA 3.0](https://andmed.eesti.ee/datasets/uhistranspordiregistri-avaandmed) | daily | none |
@@ -234,6 +242,7 @@ import would never run.
 | `ro-rail`, `ro-ferotrafic` | [S.C. Informatică Feroviară](https://data.gov.ro/organization/sc-informatica-feroviara-sa) | [Romania's trains](#romania-ro), all seven companies | [OGL-ROU-1.0](https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf), Ferotrafic's CC BY 4.0 | about once a year | none |
 | `lt` | [Lithuanian Transport Safety Administration](https://data.gov.lt/datasets/1929/) | [Lithuania](#denmark-lithuania-sofia-and-cyprus): everything | CC BY 4.0 | daily | none |
 | `bg-sofia` | [Sofia Municipality](https://www.sofia.bg/bg/transport-data) | [Sofia](#denmark-lithuania-sofia-and-cyprus): city transport with the metro | CC BY 4.0 | daily | delays, alerts |
+| `bg-aytos` | [Айтос Автотранспорт ЕООД](https://transport.aytos.bg/20260301-20281231/opendata.html) | [Aytos, including buses to Burgas](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `cy-…` (7) | [CYNAP](https://www.traffic4cyprus.org.cy/dataset/publictransportstatic), Cyprus' access point | [Cyprus](#denmark-lithuania-sofia-and-cyprus): every bus company | CC BY 4.0, and its logo | when it changes | not used |
 | `eu-flixbus` | [FlixBus](https://transport.data.gouv.fr/datasets/flixbus-horaires-theoriques-du-reseau-europeen-1), from transport.data.gouv.fr | FlixBus in all of Europe, FlixTrain: [coaches across borders](transit-timetable.md#coaches-across-borders) | ODbL 1.0 | when it changes | published, not used yet |
 | `eu-blablacar-bus` | [BlaBlaCar Bus](https://transport.data.gouv.fr/datasets/blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen), from transport.data.gouv.fr | Its coaches in all of Europe | ODbL 1.0 | daily, with the rides on sale | published, not used yet |
@@ -701,7 +710,7 @@ only the trains', and the apps say so under a result (`GAPS` in the coverage lis
   and `names.ts` the number of its long-distance trains and of regional ones with three digits or more, so that the boards of Ljubljana and Jesenice list those once that Germany's or Austria's file has too.
   If both files' trips end at the border, the board has Slovenia's destination: "Jesenice" for EC 114, which goes on to München.
 - **None is `required`:** if one can't be loaded, the import goes on without it.
-- **Off:** Latvia's buses: the server answers GitHub's runners, where the import runs, with 403.
+- **Off:** Latvia's intercity buses: the server answers GitHub's runners, where the import runs, with 403.
 
 ### Finland, Norway, Sweden, Ireland and ÖBB
 
@@ -740,14 +749,14 @@ Only what is open, read on 2026-12-24:
 
 | | There | Missing |
 |---|---|---|
-| ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses of Madrid and its region, Valencia, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro; [the Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | Madrid's metro, Barcelona's metro and buses, most cities; Iryo and Ouigo |
+| ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses of Madrid and its region, the Valencian Community, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro; [the Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | Madrid's metro, Barcelona's metro and buses, most cities; Iryo and Ouigo |
 | PT | Lisbon's region (Carris Metropolitana), Cascais; [later](#portugals-cities-kragujevac-and-monaco) Lisbon's city buses and trams, Fertagus' trains, Tâmega e Sousa, Madeira | **CP's trains**, Lisbon's metro, Porto and the other cities |
-| IT | Rome, Milan, Genoa, Calabria, Lecce, Trento's city, Arezzo; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
-| PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań) | **all trains** but those in the neighbours' files; [Warsaw](#warsaw), the other cities |
+| IT | Rome, Milan, Genoa, Calabria, Lecce, Trentino including R35, Tuscany’s buses, Arezzo; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
+| PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań), GZM, some POLREGIO services | other trains except those in the neighbours' files; [Warsaw](#warsaw), the other cities |
 
-- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Croatia, Serbia, Bulgaria and Hungary says that most
+- **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Serbia, Bulgaria and Hungary says that most
   trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal and Italy that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
-  (`noTrainsOrWarsawMetro`). In Spain, Austria and Slovakia it's the other way round: trains, but few cities and regions (`noCities`).
+  (`noTrainsOrWarsawMetro`). Austria, Croatia, Romania, Slovakia and Spain have trains but little local coverage (`noCities`).
 - **Renfe's trains in two files.** Its regional trains are in the file of the suburban ones too, some of them only as far as that network goes.
   Trips that the regional file has whole, on all their days and for all their passengers, are left out of the suburban one (`not_in`).
   Many stay: in the regional file one often can't board or leave between the stations of a city's suburban network, so those rides are only in the other file.
@@ -789,7 +798,7 @@ City transport is there for Bratislava only, and no regional buses: `noCities`.
   | Prague | EC 120 and rj 270 | they were regional trains on "R18" and "R19" there. With `"rail_class": "numbers"` they are "EC 120" and "rj 270", long-distance, and the boards list them once |
   | Switzerland | 5, Zürich to Feldkirch | the same numbers |
 
-  Poland's files have no trains.
+  This comparison predates [POLREGIO](#regional-and-city-timetables).
 - **Twice on a board:** the part between Veselí nad Moravou and Myjava of trains that go on in Brno's file (to Hodonín, Břeclav or Zaječí): one on a weekday, eight on a Saturday, nine on a Sunday.
   ŽSR has only that part, and without Brno's the ride on would need a change.
 - **Trial import** (2026-12-25, whole-day boards of 13 and 16 January and 17 February at 20 stations): on the boards of Bratislava, Petržalka, Žilina, Košice, Kúty and Štúrovo every
@@ -1027,6 +1036,33 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027; Cagliari: 29 De
   Thessaloniki: "Creative Commons Attribution 4.0 International".
 - **None is `required`:** if one can't be loaded, the import goes on without it.
 
+### Regional and city timetables
+
+Checked on 27 December 2026. Trips for Monday 28 December count calendar exceptions and the
+[exclusions at download](transit-timetable.md#what-we-change), before the import joins identical trips.
+These are the ends of the files we checked, not promises of future service.
+
+| Publisher | Monday trips | Last service | What to watch |
+|---|---:|---|---|
+| Wiener Linien | 31,919 | 11 Dec 2027 | Direct HTTPS download, including holiday exceptions. The other Austrian transport associations still need an account. |
+| Aytos | 57 | 31 Dec 2028 | 15 bus routes. Bulgaria still lacks most trains. |
+| Generalitat Valenciana | 3,363 | 9 Jan 2027 | 43 on-demand trips excluded. Keep the scheduled stops of 160 trips with optional detours. 270 stops within 250 m of EMT, 112 within 250 m of Renfe Cercanías. |
+| HŽ Passenger Transport | 757 | 12 Dec 2027 | The [timetable](https://www.hzpp.hr/en/timetable) distinguishes express and local trains. GTFS gives only numbers, so the class is an estimate. Check again at the timetable change. |
+| Autolinee Toscane | 24,212 | 16 Jan 2027 | The region’s resource above names this exact download and licence (`A21_CCBY40`). Rolling dates, 24,014 trips on 11 January. The separate Trenitalia file ended on 12 December. |
+| Trentino trasporti | 1,505 | 25 Jun 2027 | 120 bus routes and R35 (48 trains on Monday, 16 Sunday). Check for the summer file in early June. |
+| Rīgas satiksme | 7,122 | 1 Dec 2027 | The latest CKAN ZIP has a folder around the tables and 1,202 non-passenger trips. |
+| POLREGIO | 2,185 | 11 Dec 2027 | 367 of Monday’s trips left out for bad positions, impossible timings or stations without known platforms. This also excludes the border trips found in DELFI (RB26, RB66, RE4). |
+| GZM | 21,505 | 14 Jan 2027 | Use the combined CKAN resource while available. The publisher marks it temporary. The newest of its other files alone misses the first days. |
+
+Trentino’s urban and regional archives share four route IDs for different lines. Keep them separate.
+In MOTIS the 12:30 R35 from Mezzana arrived in Trento at 14:34, with a three-minute walk to the
+14:59 urban bus 5 for Povo. Zagreb to Split on train 521 came back as long-distance.
+On 22 March the file already has 1,933 usable POLREGIO trips. 578 of them have at least one
+platform still to be assigned at a station whose platforms are known.
+The credits page linked by both apps gives HŽ’s independence and contact notice and POLREGIO’s
+liability notice with the source links, licence, file date and description of changes. The import
+includes both notices in English for older servers. Updated servers show the translated notices.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
@@ -1061,7 +1097,7 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
 | **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
-| **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb) and those of the DE feed |
+| **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); Austria already has [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb), those of the DE feed and [Vienna](#regional-and-city-timetables) |
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
 

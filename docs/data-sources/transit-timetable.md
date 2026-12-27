@@ -19,6 +19,15 @@ The files come from the publishers' own addresses every day. Nothing is added to
 
 ## What we change
 
+At download, [transit-feeds.py](../../scripts/data/transit-feeds.py) flattens Rīga’s single folder
+and keeps trips marked `non_revenue_trip=0`. In the Generalitat Valenciana file it omits stops marked
+“demanda” and keeps trips with at least two scheduled calls. It checks the line name for
+“demanda” only if no stops on that line are marked. POLREGIO gives 25 stations one fallback position. We leave
+out trips with any such shared position, a stop outside Poland and its border region, a station with
+no known platforms at its position (an individual trip may lack the platform code), fewer than two calls, repeated sequence numbers, backwards
+times or a straight-line speed over 200 km/h even with a minute for rounding. Unused POLREGIO
+stops go too. A trip left out loses all its calls.
+
 Before the import, per file
 ([`transit-prepare-feed.py`](../../scripts/data/transit-prepare-feed.py)):
 
@@ -29,9 +38,10 @@ Before the import, per file
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
-   the class of a long-distance train. Three more ways (`rail_class`): all plain rail in the file of an operator
+   the class of a long-distance train. Four more ways (`rail_class`): all plain rail in the file of an operator
    that has only such trains, in SNCF's file the class of the product that the stop ids name, and in ÖBB's
    the class before the train's number ("RJX 662", which becomes the line's name).
+   For HŽ we treat train numbers 10–899 and 1000–1999 as long-distance (`hzpp`).
    There a line with trains of two classes, or trains and coaches, becomes two lines. Where a file says it by
    line, the list names the lines and their class, with a name if theirs says nothing (`rail_lines`: Norway's
    F4 to F7, Ireland's "rail"). Eurostar's and
@@ -40,7 +50,8 @@ Before the import, per file
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
-   column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
+   column gets a name that MOTIS doesn't read (`headsigns`). GZM gives the line number as the
+   direction. We use it as the trip name instead of the run code, and the last stop as direction. In every file, a direction that is a code
    by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
    One that names places stays as it is ("7h05 NIORT - LA ROCHELLE"). One that is only blanks counts as none, also
    where a stop has one of its own: Rome's metro then shows the direction of the train.

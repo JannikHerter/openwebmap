@@ -35,7 +35,7 @@ test("a trip in Warsaw says that the metro is missing", async () => {
   const { $ } = await openApp(WARSAW, { routes: { ...driveRoutes, [PLAN]: connections } });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(
-    await screen.findByText(/Poland: most trains and Warsaw's metro are missing here/),
+    await screen.findByText(/Poland: Many trains and Warsaw's metro are missing here/),
   ).toBeTruthy();
 });
 

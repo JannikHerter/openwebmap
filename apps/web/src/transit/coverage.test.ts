@@ -49,6 +49,7 @@ describe("outsideTransitCoverage", () => {
     expect(partialTransitCoverage([ljubljana])?.country).toBe("si"); // not the city's own buses
     expect(outsideTransitCoverage([reykjavik])).toBeUndefined();
     expect(partialTransitCoverage([reykjavik])?.country).toBe("is"); // Strætó's buses only
+    expect(partialTransitCoverage([[15.98, 45.81]])).toEqual({ country: "hr", gap: "noCities" });
     const sofia: LngLat = [23.3219, 42.6977];
     expect(outsideTransitCoverage([sofia])).toBeUndefined();
     expect(partialTransitCoverage([sofia])).toEqual({ country: "bg", gap: "noTrains" });
@@ -105,7 +106,7 @@ describe("outsideTransitCoverage", () => {
       [9.7471, 47.5031], // Bregenz
       [15.4395, 47.0707], // Graz
     ] as const) {
-      // ÖBB's trains only
+      // ÖBB and Wiener Linien
       expect(partialTransitCoverage([[p[0], p[1]]])?.country).toBe("at");
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
     }
