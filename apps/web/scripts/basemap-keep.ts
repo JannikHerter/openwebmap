@@ -139,18 +139,19 @@ function legacy(f: unknown): boolean {
 }
 
 /**
- * `within` needs the outlines of countries, and the tool doesn't count a road's numbers (`split`,
- * for its second and third shield): left out, it keeps what they might take.
+ * The converter can't see the map's live settings, country outlines (`within`) or
+ * individual road numbers (`split`). Keep whatever those tests might select.
  */
 function decidable(e: unknown): unknown {
   if (!Array.isArray(e)) return e;
   if (e[0] === "literal") return e;
-  if (e[0] === "within" || e[0] === "split") return ["maybe"];
+  if (["within", "split", "global-state"].includes(e[0])) return ["maybe"];
   const out = e.map(decidable);
   const args = out.slice(1);
   const open = args.filter((v) => Array.isArray(v) && v[0] === "maybe").length;
-  // a number worked out from an unknown one is as unknown, and so is a test of unknowns only
-  const unknown = ["length", "+", "<"].includes(e[0])
+  // A fallback for a missing boolean can't tell us the value of a live setting.
+  // Calculations with unknown inputs and tests of unknowns only are unknown too.
+  const unknown = ["length", "+", "<", "boolean"].includes(e[0])
     ? open > 0
     : ["all", "any", "!"].includes(e[0]) && open > 0 && open === args.length;
   return unknown ? ["maybe"] : out;
