@@ -6,6 +6,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import "./trackDialog.css";
 
 /** Valhalla's limit for matching a track to the roads (service_limits.trace). */
 export const MAX_TRACK_M = 195_000;
