@@ -679,6 +679,7 @@ mod tests {
             "flats",
             "numbered",
             "quarters",
+            "letters",
         ];
         let table: BTreeMap<String, BTreeMap<String, Value>> = serde_json::from_str(TABLE).unwrap();
         assert_eq!(table.len(), super::table().len());
