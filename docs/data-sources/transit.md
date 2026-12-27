@@ -1301,7 +1301,7 @@ midnight with the calendar's date) need a fix in MOTIS, which knows the timetabl
 `GET :8096/health` lists each feed (`realtime`: served, bytes, age of the last answer and of
 the copy, ok/failed counts, last error).
 
-**After a restart** (the daily import restarts the service, an update makes a new container) the
+<a id="after-a-restart"></a>**After a restart** (the daily import restarts the service, an update makes a new container) the
 service goes on with the copies of before, in the volume `transit-realtime`
 (`TRANSIT_RT_DIR`). Asking 250 feeds again takes about a minute, and a feed that MOTIS gets a
 503 for has no delays until the next minute: on 2026-12-24 that hit 82 feeds after the import,
@@ -1311,6 +1311,12 @@ again; the rest is deleted at the start. A feed whose own timestamp is older (11
 day, some by weeks) misses that first minute as before. The service must stay up for the 10 s
 Docker gives it on a restart (it ignores SIGTERM): MOTIS is back after a second, and asks for
 its feeds at once.
+
+Then the new process has to load its files, and until it opens its port the gateway answers 502:
+11 s on the server on 2026-12-27, 6 of them for Europe's 82,862 hiking routes. So those load after
+the port is open, and only hikes wait for them. What is left are mostly the airports (2.3 s, for plans)
+and the start of Node itself. It needs the restart: the lists of shared vehicles and realtime feeds, the
+station exits, the occupancy and the credits belong to one import, and are read once.
 
 `TRANSIT_RT_RELAY=0` (import) makes MOTIS fetch the feeds itself again, as does
 `TRANSIT_STREET_GRAPH=1`. Only the container relays (compose sets `TRANSIT_RT_FEEDS_FILE`):

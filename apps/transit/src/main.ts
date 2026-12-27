@@ -69,14 +69,6 @@ log(
     : `airports: no outlines at ${config.venues}`,
 );
 
-// Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh)
-const hikingRoutes = await HikingRoutes.load(config.hikingRoutes, log);
-log(
-  hikingRoutes.size
-    ? `hikes: ${hikingRoutes.size} hiking routes`
-    : `hikes: no hiking routes at ${config.hikingRoutes}`,
-);
-
 // Realtime feeds for MOTIS, fetched one after another per publisher (realtime.ts)
 let realtime: RtRelay | undefined;
 if (config.rtFeeds && existsSync(config.rtFeeds)) {
@@ -133,7 +125,6 @@ const deps: AppDeps = {
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
   airports,
-  ...(hikingRoutes.size ? { hikingRoutes } : {}),
   hikeTimetable: config.hikeTimetable,
   // the hiking Stages' climb: the terrain archive, Valhalla's /height where it has none
   heights: groundHeights(terrainHeight(config.terrainFile), valhalla),
@@ -170,3 +161,14 @@ serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
     `transit service on :${info.port} (MOTIS ${config.motisUrl}, Valhalla ${config.valhallaUrl})`,
   ),
 );
+
+// Hikes by public transport: the waymarked hiking routes (scripts/data/build-overlays.sh). Europe's
+// take 6 s, and each import restarts this service: only hikes wait for them, plans go on meanwhile.
+deps.hikingRoutes = HikingRoutes.load(config.hikingRoutes, log).then((routes) => {
+  log(
+    routes.size
+      ? `hikes: ${routes.size} hiking routes`
+      : `hikes: no hiking routes at ${config.hikingRoutes}`,
+  );
+  return routes;
+});
