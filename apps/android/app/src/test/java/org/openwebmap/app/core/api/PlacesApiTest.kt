@@ -193,8 +193,20 @@ class PlacesApiTest {
         assertEquals("Köln Turiner Straße", air.station)
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
+        assertEquals("1", http.to("/api/places/v1/air").single().param("eea"))
         http.on("/api/places/v1/air") { ok("{}") }
         assertEquals(null, api.air(dom.lngLat))
+    }
+
+    @Test
+    fun `EEA observations keep their provisional flag on the card and the map`() = runTest {
+        val at = LngLat(5.97694, 49.50504)
+        http.on("/api/places/v1/air") { ok("""{"air":{"source":"EEA","provisional":true}}""") }
+        http.on("/api/places/v1/air/stations") {
+            ok("""{"stations":[{"id":"eea:LU0102A","lon":5.97694,"lat":49.50504,"index":1,"source":"EEA","provisional":true}]}""")
+        }
+        assertTrue(api.air(at)!!.provisional)
+        assertTrue(api.airStations()!!.single().provisional)
     }
 
     @Test
@@ -245,6 +257,7 @@ class PlacesApiTest {
         assertEquals(1, cottbus.index)
         assertEquals("NO2", cottbus.components.last().code)
         assertEquals("IRCEL-CELINE", stations.last().source)
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("eea"))
         // no answer: nothing to show, not an empty map
         http.on("/api/places/v1/air/stations") { HttpResponse(502, "") }
         assertNull(api.airStations())

@@ -818,6 +818,8 @@ export interface AirComponent {
 }
 
 export interface AirQuality {
+  /** Near-real-time E2a data, subject to revision. */
+  provisional?: true;
   /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
   index: number;
   measuredAt: string;
@@ -834,6 +836,8 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
+  /** Near-real-time E2a data, subject to revision. */
+  provisional?: true;
   /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
   id: string;
   name: string;

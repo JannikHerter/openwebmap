@@ -582,25 +582,136 @@ where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/oper
   requests an hour). Licence CC BY 4.0 ("All data on this website is published via open
   data endpoints under the Creative Commons Attribution 4.0 license",
   irceline.be/en/documentation/open-data). IRCEL's own index (BelAQI) has ten levels;
-  we compute UBA's five levels from the same thresholds so the card reads the same on both
-  sides of the border (UBA applies the PM limits to 24 h means, we to the hourly value).
-- The nearest station of either country within 15 km wins.
-- **Not included:** Netherlands — Luchtmeetnet's API works (`api.luchtmeetnet.nl/open_api`,
-  fair use 100 requests / 5 min), but neither the API docs nor luchtmeetnet.nl state a
-  licence (checked 2026-11-25; RIVM's StatLine tables of the same network are CC BY 4.0).
-  Ask RIVM before adding it (asked 2026-12-05, licence-requests.md). Luxembourg: see below.
+  for Belgium and EEA stations we apply [UBA's hourly thresholds](https://luftdaten.umweltbundesamt.de/api/air-data/v4/thresholds/json?use=airquality)
+  to concentrations rounded to whole µg/m³. The highest component level sets the colour.
+  This matched all 5,335 published component levels for the four pollutants in the German trial.
+- The nearest station across all three feeds within 15 km wins. On both the place card
+  (`/api/places/v1/air`) and the map, the apps send `eea=1`. Without it the service only
+  returns UBA and IRCEL. Older clients would credit other measurements to UBA.
+- The Dutch Luchtmeetnet API itself still lacks an explicit licence (asked RIVM on
+  2026-12-05, [licence requests](licence-requests.md)). Dutch and Luxembourg stations
+  come through the EEA.
+
+### European Environment Agency (EEA)
+
+**Credits.** [E2a measurements](https://sdi.eea.europa.eu/catalogue/datahub/api/records/fe809728-9cec-41c0-a9be-3a8f04600974/formatters/xsl-view?approved=true&language=eng&output=pdf)
+© European Environment Agency and [station metadata, data flow D](https://sdi.eea.europa.eu/catalogue/datahub/api/records/83eb503b-d132-4bf4-8f63-df56b7a80370/formatters/xsl-view?approved=true&language=eng&output=pdf)
+© European Commission, both [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The apps mark E2a as provisional. OpenWebMap selects, groups and rounds the measurements
+and calculates the same five levels as for Belgium, using hourly values for particles too.
+The colours are ours. The European Air Quality Index, forecasts and gap-filled data play no part.
+
+**Polling.** One POST per hour to [the download API](https://eeadmz1-downloads-api-appservice.azurewebsites.net/swagger/index.html),
+`/ParquetFile/dynamic`, dataset 1, hourly, four pollutants, five hours to include the
+four-hour boundary. Only countries in both the [tested list](../../apps/places/src/air/eea-stations.ts)
+and the served region. An empty list means all countries to the API, so skip the poll then.
+No per-station downloads. The [API guide](https://eeadmz1-downloads-webapp.azurewebsites.net/content/documentation/How_To_Downloads.pdf)
+documents a 600 MB limit and HTTP 206 for partial results. We found no published hourly
+quota or confirmation from the operator. Keep one poller per server. The service stops
+at 210 seconds or 4 MiB compressed. A short-lived worker checks the ZIP and decodes
+the Snappy Parquet with `hyparquet` (pure JS, no native library or subprocess).
+Limits are 8 MiB of Parquet, 32 MiB declared row groups, 60,000 rows and 30 seconds in the
+worker. A failed, partial or empty download leaves the last good snapshot to age out.
+Check `eea` in `/api/places/v1/sources`. Set `PLACES_AIR_EEA=0` to disable just this feed.
+
+**Which values count.** The [download service](https://eeadmz1-downloads-webapp.azurewebsites.net/)
+uses fixed UTC+1 for hourly start and end, including summer. Its filters use the same
+clock with a literal Z. Subtract one hour from the decoded end to get UTC. Reject future
+ends, incomplete hours and readings older than four hours, including at serving time.
+Use NO₂ (8), O₃ (7), PM10 (5) and PM2.5 (6001) in `ug.m-3` (µg/m³) only.
+Use [EEA validity code 1 or, for ozone only, 4](https://eeadata.github.io/AQ.Documentation.AggregationGuide/chapters/02_raw_data.html)
+(CCQM.O3.2019). Codes 2 and 3 indicate values below detection, which we omit because
+the apps display numeric concentrations. Require a finite nonnegative concentration
+even for valid rows, which can contain negative sentinels. [Verification](https://eeadata.github.io/AQ.Documentation.AggregationGuide/chapters/03_preprocessing.html#application-of-validity-and-verification-flags)
+is separate (1 verified, 2 preliminarily verified, 3 unverified).
+E2a can carry all three. Use one value per pollutant at the newest usable hour of each station.
+
+**Locations.** The [official register](https://discomap.eea.europa.eu/App/AQViewer/download?fqn=Airquality_Dissem.b2g.measurements&f=csv)
+returned HTTP 403 on 2026-12-27. We extracted the EEA columns from
+[EEAaq's 2025-11-25 snapshot](https://github.com/PaoloMaranzano/EEAaq_R/blob/521f1f8bfe7ec7864af632638383419d1251bfaf/Support_files/stations.rds)
+(2024 reports, 2025 for Austria). Its [conversion](https://github.com/PaoloMaranzano/EEAaq_R/blob/main/R/get_stations.R)
+keeps the original coordinates and adds a municipality prefix to each local ID. We use the
+reporting country from the station's EoI code instead. The snapshot contains 6,761 selected sampling
+points at 2,554 stations. Keep fixed points with a known
+opening date, no closure and unambiguous coordinates inside our region. The [EEA reporting guide](https://eeadata.github.io/AQ.Documentation.ReportingGuide/tables/SamplingPoint.html)
+requires ending a point on relocation. Demand an exact match on country, sampling point
+and pollutant after the opening day. Never infer a site from a station name or a nearby
+coordinate. New or renamed points have to wait for a new register. Check for corrections
+and regenerate after the annual September reporting round or when the viewer recovers.
+
+To reproduce the checked-in catalogue from the pinned extract (Python is only needed
+to read this R file), run from the project root:
+
+```sh
+mkdir -p data/eea
+curl -fL https://raw.githubusercontent.com/PaoloMaranzano/EEAaq_R/521f1f8bfe7ec7864af632638383419d1251bfaf/Support_files/stations.rds -o data/eea/stations.rds
+python -m venv data/eea/venv
+data/eea/venv/bin/pip install pyreadr==0.5.9 pandas==3.1.2
+data/eea/venv/bin/python -c 'import pyreadr; pyreadr.read_r("data/eea/stations.rds")[None].to_csv("data/eea/stations.csv", index=False)'
+node scripts/data/eea-stations.ts data/eea/stations.csv > apps/places/src/air/eea-stations.jsonl
+```
+
+**Live check, 2026-12-27 07:54 UTC.** For the 49 countries served at the time, 03:00–09:00 on the
+download clock gave 603,351 bytes, 20,816 rows and 5,060 sampling points across 25
+countries. After the join and filters, excluding DE and BE, **1,308 additional stations**
+(2,808 measurements) were current. Of these, 10 ended at 07:00 UTC, 454 at 06:00, 500 at 05:00
+and 344 at 04:00. Without new data the last group expired just after 08:00, including all
+twelve in Croatia. Coverage is partial and varies by hour. The other 24 countries and the two
+added since the trial (Armenia and Georgia) stay disabled until we verify usable observations.
+
+| Additional stations by country | Count |
+|---|---:|
+| FR | 373 |
+| IT | 275 |
+| PL | 106 |
+| AT | 83 |
+| NL | 77 |
+| IE | 67 |
+| SK | 52 |
+| FI | 39 |
+| SE | 35 |
+| BG | 31 |
+| PT | 27 |
+| HU | 26 |
+| NO | 19 |
+| MK | 17 |
+| CH, SI | 16 each |
+| HR | 12 |
+| IS | 11 |
+| LU | 9 |
+| LV | 7 |
+| MT | 5 |
+| CY | 3 |
+| AD | 2 |
+
+For comparison, running the same join for DE and BE gave 330 and 77 stations. Within
+100 m of a current national station were 329 and 72 respectively. All 514 comparable
+German NO₂ and O₃ values matched UBA within 1 µg/m³ at the same UTC end. IRCEL was an
+hour ahead at 70 of the 72 sites and two hours ahead at one. UBA and IRCEL supplied
+415 and 91 stations respectively. Keep those feeds exclusively in DE and BE to avoid
+duplicates.
+
+To measure the current gain on a running places service, compare the two cached
+responses. This makes no requests to the publishers.
+
+```sh
+for suffix in '' '?eea=1'; do
+  curl -fsS "http://localhost:8091/v1/air/stations$suffix" |
+    jq '.stations | group_by(.source) | map({source: .[0].source, stations: length, latest: map(.measuredAt) | max})'
+done
+```
 
 ### Map layer ("Air quality" in the layer picker)
 
 A dot per measuring station in the index colour, the five levels as a legend
 ([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
-/api/places/v1/air/stations` lists every station with a reading of at most 4 h (DE + BE,
-~540 stations, 180 kB or 20 kB gzipped, `max-age=600`). It comes from the hourly polls above, so
+/api/places/v1/air/stations?eea=1` lists every station with a reading of at most 4 h
+(1,814 stations and 66 kB gzipped in the trial, `max-age=600`). It comes from the hourly polls above, so
 the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
 while the layer is on and the tab is visible (the Android app: every 15 minutes while it is
 on, not offline). A reading older than 2 hours is drawn faded, and the legend then says
-so: IRCEL-CELINE's readings come about two hours after UBA's.
+so. Publishers report at different times.
 
 **Measured, not modelled.** Nothing is drawn between stations, and the legend says so
 ("Nothing is estimated between them"). Google's layer is a coloured surface everywhere; a
@@ -612,8 +723,6 @@ to be a separate, labelled mode. Options checked on 2026-12-06:
 |---|---|---|---|
 | **CAMS European air quality** (Copernicus, ECMWF) | Ensemble median, 0.1° (~10 km), hourly, analysis (assimilates the station data) + 4-day forecast; NO2, O3, PM10, PM2.5, … | The ADS dataset page says CC BY; numerical data from the **Atmosphere Data Store needs a free account** and API key. ECMWF's WMS (`eccharts.ecmwf.int/wms/?token=public`) has `composition_europe_{no2,o3,pm10,pm2p5}_{analysis,forecast}_surface`, but its capabilities say "Registered users only": don't build on the public token | The only surface covering all four countries. Needs a daily ADS download (region subset, a few MB) rendered to images by the places service like the radar. Phase 2, after registration |
 | **IRCEL-CELINE RIO** | Interpolated 4 × 4 km, hourly (`https://geo.irceline.be/rio/wms`, layers `no2_hmean`, `o3_hmean`, `pm10_hmean`, `pm25_hmean`, `*_belaqi_rio_value`) | CC BY 4.0 (WMS AccessConstraints) | Belgium only: a surface that stops at the border |
-| **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". Left out (decided 2026-12-09) until there is a live feed |
+| **Luxembourg** (Administration de l'environnement, data.public.lu) | "Air Quality – Telemetric network": 8 stations, hourly values, its own index; "Geostatistical interpolation": 1 km grid | CC0 | Uploaded **once a day** (~22:00 UTC; monthly JSON whose URL changes with each upload, coordinates in LUREF/EPSG:2169), so up to a day old: not "now". The live stations come from E2a |
 | **UBA maps** | Assessment maps (optimal interpolation of RCG model + stations) on umweltbundesamt.de | No live open service found | — |
-| **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | No stated licence; asked 2026-12-05 | Add as stations once the licence is clear |
-| **EEA up-to-date data / European AQ Index** | All EU stations incl. NL and LU, hourly (E2a, unvalidated) | Parquet download API; no licence statement found for E2a; EEA's map services were down on 2026-12-06 | A possible route to NL/LU stations: check the terms |
-
+| **Luchtmeetnet** (NL) | Stations, hourly; also Luchtmeetnet's own model maps | No stated licence; asked 2026-12-05 | Compare with E2a once the licence is clear |

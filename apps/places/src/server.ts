@@ -176,6 +176,7 @@ export function createApp(
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
+    eea?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -840,13 +841,17 @@ export function createApp(
     });
   }
 
-  /** Air quality at the nearest measuring station (DE, BE; hourly), or `{}` if none is close. */
+  // Older apps would credit every source but IRCEL to the Umweltbundesamt.
+  const airProviders = (eea?: string) =>
+    eea === "1" && deps.eea ? [...(deps.air ?? []), deps.eea] : (deps.air ?? []);
+
+  /** Air quality at the nearest measuring station, or `{}` if none is close. */
   app.get("/v1/air", (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = (deps.air ?? [])
+    const air = airProviders(c.req.query("eea"))
       .map((store) => store.at(lon, lat))
       .reduce<AirQuality | undefined>(
         (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
@@ -856,13 +861,11 @@ export function createApp(
     return c.json(air ? { air } : {});
   });
 
-  /**
-   * Every station with a reading from the last four hours (DE, BE), for the map layer. From
-   * the hourly polls above: no request to the publishers. Small (~540 stations, ~20 kB
-   * compressed), so the whole region in one answer the HTTP caches can share.
-   */
+  /** The hourly polls supply the map layer too. The whole region shares one cache entry. */
   app.get("/v1/air/stations", (c) => {
-    const body: AirStationsResponse = { stations: (deps.air ?? []).flatMap((s) => s.recent()) };
+    const body: AirStationsResponse = {
+      stations: airProviders(c.req.query("eea")).flatMap((s) => s.recent()),
+    };
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
   });

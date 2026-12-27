@@ -231,6 +231,8 @@ services:
       PLACES_PUBLIC_ORIGIN: "${PLACES_PUBLIC_ORIGIN:-}"
       # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
+      # Hourly EEA observations. 0 keeps just the German and Belgian air quality feeds.
+      PLACES_AIR_EEA: "${PLACES_AIR_EEA:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-1}"
       # weather warnings of the countries without a feed of their own here, from MeteoAlarm
