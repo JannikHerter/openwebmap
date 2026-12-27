@@ -85,6 +85,17 @@ const SOURCE_NAMES: Record<string, string> = {
   sct: "Servei Català de Trànsit",
   saxony: "Baustelleninformationssystem Sachsen",
   brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  bologna: "Comune di Bologna, Settore Mobilità",
+  copenhagen: "Københavns Kommune",
+  dortmund: "Stadt Dortmund",
+  "madrid-works": "Ayuntamiento de Madrid",
+  paris: "Ville de Paris",
+  pch: "Administration des ponts et chaussées",
+  salzburg: "Stadt Salzburg",
+  "south-tyrol": "Provincia autonoma di Bolzano / Autonome Provinz Bozen",
+  vegvesen: "Statens vegvesen",
+  wales: "Traffic Wales © Crown copyright",
+  zurich: "Tiefbauamt Kanton Zürich",
   "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 

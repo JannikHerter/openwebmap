@@ -53,6 +53,17 @@ export type SourceId =
   | "sct"
   | "saxony"
   | "brandenburg"
+  | "bologna"
+  | "copenhagen"
+  | "dortmund"
+  | "madrid-works"
+  | "paris"
+  | "pch"
+  | "salzburg"
+  | "south-tyrol"
+  | "vegvesen"
+  | "wales"
+  | "zurich"
   | "schleswig-holstein";
 
 export type TrafficEventKind =
