@@ -136,7 +136,12 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
-    // Croatia's open licence: its address register
+    // Croatia asks for a link to the published data as well as its open licence.
+    re: /\bDOF5 2025\/26\b/g,
+    url: (m) => ({ text: m[0], url: "https://geoportal.dgu.hr/cms/podaci-i-servisi/" }),
+  },
+  {
+    // Croatia's address register and orthophotos
     re: /\bOtvorena dozvola\b/gi,
     url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
   },

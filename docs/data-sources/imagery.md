@@ -9,12 +9,12 @@ Code: `apps/places/src/imagery.ts` (source list, tile → source, URL building),
 `apps/places/src/imagery-cache.ts` (disk cache), `apps/places/src/imagery-queue.ts` (the queue
 and rate limits per publisher), `apps/places/src/jpeg-crop.ts` (cuts an image of several tiles),
 `apps/web/src/map/style.ts` (hybrid style), `apps/web/src/ui/LayersPanel.tsx` (picker, credit line).
-Zoom 11–19 shows the orthophotos (see Sources), zoom 5–10 a Sentinel-2 mosaic of Europe
+Zoom 11–19 shows the orthophotos (see Sources), zoom 5–10 the Sentinel-2 mosaics
 (next section).
 
 ## Further out: Sentinel-2 (zoom 5–10)
 
-Below zoom 11 the tiles come from one source for the whole region: the **Federal Agency for
+Below zoom 11 the main source is the **Federal Agency for
 Cartography and Geodesy's (BKG) Sen2Europe**, a cloud-free mosaic of Europe from Copernicus
 Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-s2`).
 
@@ -32,8 +32,8 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   `BGCOLOR=0x1C404E`, the colour of the mosaic's own sea at its edge, instead of white.
 - Tile zooms 6–11 (map zoom 5 to 10.5; 256 px tiles are drawn a zoom further in), inside the
   box around all coverage polygons plus 1° (the desktop camera's range, `CAMERA_BOUNDS`).
-  So there is nothing north of about 63.4° N (Iceland, the north of Norway, Sweden and Finland),
-  and nothing for Cyprus.
+  The eastern Iceland surveys bring this box up to about 67.4° N and west to 18° W.
+  It still misses Reykjavík, the far north and Cyprus.
   Below map zoom 5 the satellite map shows the normal map (the credit line says "zoom in").
 - Credit: the apps send `tilted=1` with `/v1/imagery/sources` when the map is pitched or a
   globe below zoom 12 (MapLibre's globe is flat from there). MapLibre then draws lower-zoom tiles towards the horizon and higher ones towards
@@ -51,6 +51,25 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
 - Tile zoom 11 showed photos before this overview: the apps' tile URLs carry `?v=2`, so
   browsers don't keep showing photos they cached (for up to 7 days, history 30). Bump it
   whenever what a tile URL returns changes.
+
+### Türkiye
+
+The [ESA WorldCover annual composite](https://esa-worldcover.org/en/data-access) fills the
+gaps in BKG along the Aegean and farther east. It is the **2021 median true-colour image**,
+so recent changes on the ground will be missing. It is used only for the overview. At tile
+zooms 8–11, tiles touching 26–45° E, 35.8–42.2° N get WorldCover below BKG, with both
+requested as transparent PNGs where they overlap. A tile may extend beyond Türkiye.
+Colours can change at the seam and a few missing pixels show the map beneath.
+On 2026-12-27 BKG had no pixels over İzmir or Ankara at z10 and filled the Istanbul tile.
+The composite also covers Van. The year picker uses the same overview.
+
+[Terrascope](https://docs.terrascope.be/Developers/WebServices/OGC/WMTSv2.html) serves the
+true-colour layer directly. Its EPSG:3857 WMTS starts at 8. At 6 and 7 the separate WMS
+timed out over Ankara or showed seams, so those levels keep BKG alone with transparency over Türkiye. The WMTS takes
+the date even though the layer has one year. Its KVP endpoint worked, the advertised
+REST template returned HTTP 400. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+allows caching, modification and commercial redistribution. The credit below includes
+ESA's requested source note for maps.
 
 ## Sources
 
@@ -87,11 +106,17 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
-| `it-2024` | Italy: Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria | AGEA (Agenzia per le Erogazioni in Agricoltura) | WMTS `geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_2024/ImageServer/WMTS`, `GoogleMapsCompatible` (row before column), JPEG inside, transparent PNG at the edges, z0–18 | CC BY 4.0 (see below) | Ortofoto 2024: AGEA (CC BY 4.0) | 20 cm |
-| `it-2023` | Italy: Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio with the Vatican, Campania, Basilicata | AGEA | the same with `2023` | CC BY 4.0 (see below) | Ortofoto 2023: AGEA (CC BY 4.0) | 20 cm |
-| `it-2022` | Italy: Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna | AGEA | the same with `2022` | CC BY 4.0 (see below) | Ortofoto 2022: AGEA (CC BY 4.0) | 20 cm |
+| `fi-hel-2026` | Helsinki | City of Helsinki | WMS `kartta.hel.fi/ws/geoserver/avoindata/wms`, `Ortoilmakuva_2026_5cm` | [CC BY 4.0](https://kartta.hel.fi/avoindata/dokumentit/HKI_wms-avoin-data-kuvaus.pdf) | © Helsingin kaupunki, kaupunkimittauspalvelut 2026 (tiled, CC BY 4.0) | 5 cm |
+| `se-gbg-2025` | Gothenburg | Göteborgs Stad | WMS `opengeodata.goteborg.se/services/ortofoto/wms/v1`, `orto_2025` | [CC0](https://catalog.goteborg.se/store/6/resource/2689) | Ortofoto 2025, Göteborgs Stad (CC0) | 25 cm |
+| `is-2025` | Eastern Iceland and Öræfi | Náttúrufræðistofnun | WMS `gis.natt.is/mapcache/web-mercator/wms`, `grunnkort-loftmynd` | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/bd0e7245-2f62-4b2a-82c3-3e6e10b7f9ee?language=eng) | Náttúrufræðistofnun 2025, Grunnkort – Loftmynd, 17–22 Aug 2025, Kort.gis.is (tiled, CC BY 4.0) | 25 cm or finer |
+| `hr-2025` | Eastern and southern Croatia | Državna geodetska uprava | [DOF5 WMS](https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities), `OI.OrthoimageCoverage` | [Otvorena dozvola](https://data.gov.hr/otvorena-dozvola) | Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola) | DOF5, 1:5,000 |
+| `md-2021` | Southern Moldova | AGCC | WMS `geodata.gov.md/geoserver/ows`, `orthophoto:2021_ortofoto_moldova_sud` | No conditions on access and use (see below) | Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled) | 20 cm |
+| `s2-2021` | Türkiye overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
+| `it-2024` | Italy: Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria | AGEA (Agenzia per le Erogazioni in Agricoltura) | WMTS `geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_2024/ImageServer/WMTS`, `GoogleMapsCompatible` (row before column), JPEG inside, transparent PNG at the edges, z0–18 | CC BY 4.0 (see below) | Ortofoto 2024: AGEA (tiled, CC BY 4.0) | 20 cm |
+| `it-2023` | Italy: Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio with the Vatican, Campania, Basilicata and San Marino | AGEA | the same with `2023` | CC BY 4.0 (see below) | Ortofoto 2023: AGEA (tiled, CC BY 4.0) | 20 cm |
+| `it-2022` | Italy: Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna | AGEA | the same with `2022` | CC BY 4.0 (see below) | Ortofoto 2022: AGEA (tiled, CC BY 4.0) | 20 cm |
 | `pt-2025` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2025`, `Ortos2025-RGB` | CC BY 4.0 (see below) | Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0) | 25 cm, flown 2025 |
-| `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
+| `es` | Spain with the Balearics, Ceuta, Melilla and northern Gibraltar | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | Obra derivada de PNOA MA (consulta {year}) CC BY 4.0 scne.es | 25–50 cm |
 | `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
 
 ### Whole countries: what their licences say
@@ -167,6 +192,43 @@ A country we don't serve yet stays harmless: the apps ask for satellite tiles on
 served region plus 1° (the source's `bounds`), so its photos appear when `scripts/data/regions.sh`
 grows. Estonia's service is slow at times (a border tile took up to 11 s).
 
+### Partial surveys
+
+Checked 2026-12-27. Each new service has at most three requests in flight, four per
+second on average and no batching. The photos stay in the shared bounded disk cache.
+The maps credit the survey year even when a newer edition is on sale elsewhere.
+
+- **Helsinki**. The city's [open WMS list](https://kartta.hel.fi/avoindata/dokumentit/Aineistolista_wms_avoindata.html)
+  names the [14–17 April 2026 survey](https://kartta.hel.fi/paikkatietohakemisto/metadata?id=690).
+  The open service has its own licence, separate from custom orders. The photos cover land
+  and part of the sea. Some of the transparent PNG contains opaque black padding, cleared as in Spain.
+- **Gothenburg**. The [city WMS](https://opengeodata.goteborg.se/services/ortofoto/wms/v1?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)
+  is CC0. We pin 2025. The western islands are only partly covered. Here and in Iceland we
+  stop upstream at z18 (about 32 and 25 cm per pixel respectively) and crop for z19.
+- **Iceland**. All 17,211 records in the [download index](https://gis.natt.is/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=loftmyndir:grunnkort_loftmynd_nidurhal&propertyName=dags&outputFormat=csv)
+  date from 17, 20, 21 or 22 August 2025. The [open data terms](https://www.natt.is/en/resources/open-data)
+  apply. The WMS accepts 1.3.0 and sends PNG even for a JPEG request. Check the index, credit
+  and footprint again when the rolling layer grows, and change the cache id.
+- **Croatia**. The [agency](https://geoportal.dgu.hr/cms/podaci-i-servisi/) lists a separate
+  anonymous service. Its capabilities explicitly apply the [open licence](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html)
+  to both data and service. It allows commercial redistribution and changes. The credit links the
+  survey and licence and marks processing. The 2025/26 layer currently contains the 2025 flight
+  over about half the country. Osijek and Split showed photographs, Zagreb was transparent.
+- **Moldova**. Both the [April 2021 dataset](https://geoportalinds.gov.md/geonetwork/srv/api/records/565c9d43-8d87-4ebc-b885-39fe02e9c384/formatters/xml)
+  and its [view service](https://geoportalinds.gov.md/geonetwork/srv/api/records/48697d41-7710-4a58-b975-10a877a1d8ac/formatters/xml)
+  explicitly declare `noConditionsApply` for use and `noLimitations` for access. The 2020
+  central and newer national satellite datasets say `conditionsUnknown` and are excluded.
+- **Gibraltar**. The [PNOA mosaic index](https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.MosaicElement&STYLES=&CRS=EPSG:3857&BBOX=-598008,4314666,-593556,4322660&WIDTH=320&HEIGHT=576&FORMAT=image/png)
+  identifies July 2025 at 15 cm in the north. The MA credit dates the service lookup because
+  flights vary across Spain. At roughly 36.134° N the photographs end in black padding.
+  The southern tip stays on the map.
+
+To refresh these outlines, run `python3 scripts/data/imagery-coverage-wms.py` in a Python
+environment with rasterio and shapely 2. Optionally supply a fresh directory to save the six
+PNG responses for a repeat run. The script traces valid image pixels and splits around
+larger holes so the proxy can use transparent tiles there. Verify the edges against close-ups
+and update ids and dates before publishing a new edition.
+
 ### Italy
 
 - **One source per year**, the newest on top. Each year's service has other regions and is transparent
@@ -183,9 +245,9 @@ grows. Estonia's service is slow at times (a border tile took up to 11 s).
 - They also answer 400 outside a box around each year's photos. All regions listed here lie inside it.
 - **Borders**: the photos of two years overlap, without a gap in the tiles looked at. Towards Switzerland and Austria they end a little beyond the border, by Menton
   they go on for a few kilometres into France, over the French ones in the tiles at the border.
-- **San Marino**: 2023's photos have it too, though AGEA's portal doesn't list it. It has no outline of
-  its own, so only tiles that touch Emilia-Romagna or Marche show it: all of it at zoom 12 and 13, three
-  quarters at 14, about 40 % from 17 on, a strip along the border. Further inside is the normal map.
+- **San Marino**. AGEA's 2023 service covers the republic even though the portal omits it.
+  The surrounding and interior WMTS tiles showed continuous photos at z12–14 and both interior
+  samples at z18 had detail. The republic's OSM outline selects the same service through z19.
 - The three services share one server, and so one queue and one limit (next section).
 
 ### Portugal and the Faroe Islands
@@ -209,7 +271,7 @@ grows. Estonia's service is slow at times (a border tile took up to 11 s).
 ### Collars
 
 Some services paint a line of white or black around their photos, even in a transparent PNG:
-Saxony and Slovenia white, Spain near-black (Portugal's 2018 photos too), and France white all over where it
+Saxony and Slovenia white, Spain and Helsinki near-black (Portugal's 2018 photos too), and France white all over where it
 has no photos. At a border that is a line across the map, or hides the neighbour. `collar` in
 `IMAGERY_SOURCES` names the colour, and the cache makes it transparent before it stores a border
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
@@ -274,18 +336,17 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 
   | Country | Why not |
   |---|---|
-  | Croatia | Licence fine (Otvorena dozvola, [NN 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html)), but the open WMS prints a large "GEOPORTAL" on every tile; without it only for registered users |
+  | Rest of Croatia | The 2021/22 and 2023/24 services still print a large GEOPORTAL watermark in Zagreb. The older 2019/20 photos are visibly softer. |
   | Poland | The [WMS](https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?SERVICE=WMS&REQUEST=GetCapabilities) excludes "automatycznego pobierania i kolekcjonowania obrazów (tzw. harvesting)", which our cache may be |
   | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
   | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
   | Slovakia | Its [service](https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&REQUEST=GetCapabilities) was down for maintenance (503) and the terms page unreachable; said to be CC BY 4.0, not confirmed |
-  | San Marino | AGEA's portal doesn't list it ([Italy](#italy)). Services of its own weren't looked for |
   | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
-  | Sweden | The current photos' [view service](https://www.lantmateriet.se/en/geodata/our-products/product-list/orthophoto-view-service/) needs an account; terms not clear |
+  | Sweden outside Gothenburg | The current photos' [view service](https://www.lantmateriet.se/en/geodata/our-products/product-list/orthophoto-view-service/) needs an account; terms not clear |
   | Ireland | [Tailte Éireann](https://tailte.ie/en/surveying/products/professional-mapping/licences-and-copyright): "must obtain prior permission" |
   | United Kingdom | No open photos of the whole country; the Environment Agency's are patches, without a mosaic service |
   | Greece | The [cadastre's WMS](http://gis.ktimanet.gr/wms/wmsopen/wmsserver.aspx) states no licence |
-  | Denmark, Finland | Open, but only with a (free) API key |
+  | Denmark, Finland outside Helsinki | Open, but only with a (free) API key |
 
 - Over sea and outside every area: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
 
@@ -296,7 +357,7 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 - **Tile → source**: the first source whose coverage contains the tile centre. Coverage =
   simplified OSM admin boundaries (`apps/places/src/imagery-coverage.json`, © OpenStreetMap
   contributors, ODbL; ~300 m tolerance, holes dropped — so city states are listed before the
-  state around them). The first seven countries' are from
+  state around them). The [partial surveys](#partial-surveys) use image pixels instead. The first seven countries' are from
   `scripts/data/build-imagery-coverage.sh`, the others' from
   `scripts/data/imagery-coverage-land.ts`: those are cut at the coast. A border reaches 12
   nautical miles out to sea, where a JPEG tile is white; now a tile at the coast is a border
@@ -407,8 +468,8 @@ where the larger image shows the same photo in the same place:
 | de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
-| cz, si, ee, es, pt-2025, fo, fr, de-sl | never | not compared yet |
-| nl, be-vlg, lu, ch, at, it-… | never | WMTS: fixed tiles |
+| cz, si, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
+| nl, be-vlg, lu, ch, at, it-…, s2-2021 | never | WMTS: fixed tiles |
 
 ## New photos of a source
 

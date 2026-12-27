@@ -131,6 +131,17 @@ class LicensesTest {
     }
 
     @Test
+    fun `links both the Croatian survey and its licence`() {
+        assertEquals(
+            listOf(
+                "DOF5 2025/26" to "https://geoportal.dgu.hr/cms/podaci-i-servisi/",
+                "Otvorena dozvola" to "https://data.gov.hr/otvorena-dozvola",
+            ),
+            urls("Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola)"),
+        )
+    }
+
+    @Test
     fun `knows the address registers' licences`() {
         val ouverte = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
         assertEquals(listOf("Licence Ouverte 2.0" to ouverte), urls("adresse.data.gouv.fr (Licence Ouverte 2.0)"))

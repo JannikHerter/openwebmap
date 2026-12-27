@@ -15,7 +15,7 @@ import type { ImagerySourceInfo } from "@openwebmap/shared";
 
 /**
  * The orthophotos start here (map zoom 10.5–11, as before). Further out the tiles come from
- * one Sentinel-2 mosaic of Europe (OVERVIEW_SOURCE): state-sized tiles of 16 state services
+ * Sentinel-2 mosaics: state-sized tiles of 16 state services
  * would show white gaps at every border, and some services draw nothing that far out.
  */
 export const ORTHO_MIN_ZOOM = 12;
@@ -89,9 +89,9 @@ const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
  */
 const agea = (year: number, record: string, regions: string[]): ImagerySource => ({
   id: `it-${year}`,
-  regions: regions.map((code) => `IT-${code}`),
+  regions: regions.map((code) => (code === "SM" ? code : `IT-${code}`)),
   name: "AGEA (Agenzia per le Erogazioni in Agricoltura)",
-  attribution: `Ortofoto ${year}: AGEA (CC BY 4.0)`,
+  attribution: `Ortofoto ${year}: AGEA (tiled, CC BY 4.0)`,
   license: "CC BY 4.0",
   licenseUrl: CC_BY,
   url: `https://data.europa.eu/data/datasets/${record}`,
@@ -449,6 +449,86 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
+  // The surveys' footprints, including islands (scripts/data/imagery-coverage-wms.py).
+  {
+    id: "fi-hel-2026",
+    regions: ["FI-HEL"],
+    name: "Helsingin kaupunki",
+    attribution: "© Helsingin kaupunki, kaupunkimittauspalvelut 2026 (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://kartta.hel.fi/paikkatietohakemisto/metadata?id=690",
+    upstream: {
+      kind: "wms",
+      url: "https://kartta.hel.fi/ws/geoserver/avoindata/wms",
+      layers: "Ortoilmakuva_2026_5cm",
+      collar: "black",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "se-gbg-2025",
+    regions: ["SE-GBG"],
+    name: "Göteborgs Stad",
+    attribution: "Ortofoto 2025, Göteborgs Stad (CC0)",
+    license: "CC0",
+    licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+    url: "https://catalog.goteborg.se/store/6/resource/2689",
+    upstream: {
+      kind: "wms",
+      url: "https://opengeodata.goteborg.se/services/ortofoto/wms/v1",
+      layers: "orto_2025",
+    },
+    maxZoom: 18,
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "is-2025",
+    regions: ["IS"],
+    name: "Náttúrufræðistofnun",
+    attribution:
+      "Náttúrufræðistofnun 2025, Grunnkort – Loftmynd, 17–22 Aug 2025, Kort.gis.is (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://gatt.natt.is/geonetwork/srv/api/records/bd0e7245-2f62-4b2a-82c3-3e6e10b7f9ee?language=eng",
+    upstream: {
+      kind: "wms",
+      url: "https://gis.natt.is/mapcache/web-mercator/wms",
+      layers: "grunnkort-loftmynd",
+      format: "image/png",
+    },
+    maxZoom: 18,
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "hr-2025",
+    regions: ["HR"],
+    name: "Državna geodetska uprava",
+    attribution: "Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola)",
+    license: "Otvorena dozvola",
+    licenseUrl: "https://data.gov.hr/otvorena-dozvola",
+    url: "https://geoportal.dgu.hr/cms/podaci-i-servisi/",
+    upstream: {
+      kind: "wms",
+      url: "https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms",
+      layers: "OI.OrthoimageCoverage",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "md-2021",
+    regions: ["MD"],
+    name: "Agenția Geodezie, Cartografie și Cadastru",
+    attribution: "Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled)",
+    license: "No conditions on access and use",
+    url: "https://geoportalinds.gov.md/geonetwork/srv/api/records/565c9d43-8d87-4ebc-b885-39fe02e9c384",
+    upstream: {
+      kind: "wms",
+      url: "https://geodata.gov.md/geoserver/ows",
+      layers: "orthophoto:2021_ortofoto_moldova_sud",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
   // Whole countries, their coverage cut at the coast (scripts/data/imagery-coverage-land.ts).
   // None has blocksFrom yet: larger images weren't compared with single tiles.
   {
@@ -523,8 +603,8 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
   // Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria
   agea(2024, "agea-oi-ortoimmagini-m006", ["21", "23", "25", "34", "67", "78"]),
   // Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio (with the Vatican),
-  // Campania, Basilicata
-  agea(2023, "agea-oi-ortoimmagini-m005", ["32", "36", "45", "55", "62", "72", "77"]),
+  // Campania, Basilicata and San Marino
+  agea(2023, "agea-oi-ortoimmagini-m005", ["32", "36", "45", "55", "62", "72", "77", "SM"]),
   // Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna
   agea(2022, "agea-oi-ortoimmagini-m004", ["42", "52", "57", "65", "75", "82", "88"]),
   // The photos of the next three go on beyond the border to the end of their sheets, so they
@@ -546,10 +626,9 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
   },
   {
     id: "es",
-    regions: ["ES"],
+    regions: ["ES", "GI"],
     name: "Instituto Geográfico Nacional (PNOA)",
-    // "CC BY 4.0 scne.es" is the wording the service asks for
-    attribution: "PNOA CC BY 4.0 scne.es",
+    attribution: "Obra derivada de PNOA MA (consulta {year}) CC BY 4.0 scne.es",
     license: "CC BY 4.0",
     licenseUrl: CC_BY,
     url: "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
@@ -602,6 +681,33 @@ export const OVERVIEW_SOURCE: ImagerySource = {
     bgcolor: "0x1C404E",
   },
 };
+
+/** The true-colour composite, not WorldCover's land-cover classification. */
+export const WORLDCOVER: ImagerySource = {
+  id: "s2-2021",
+  regions: [],
+  name: "ESA WorldCover (Sentinel-2)",
+  attribution:
+    "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0)",
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: "https://esa-worldcover.org/en/data-access",
+  upstream: {
+    kind: "wmts",
+    template:
+      "https://wmts.terrascope.be/?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=esa-worldcover-s2rgbnir-10m-2021-v2_tcc&STYLE=default&TIME=2021-01-01&TILEMATRIXSET=EPSG:3857&TILEMATRIX={z}&TILECOL={x}&TILEROW={y}&FORMAT=image%2Fpng",
+    contentType: "image/png",
+  },
+  limits: { concurrency: 3, ratePerSecond: 4 },
+};
+
+/** Terrascope's Web Mercator matrix starts here. */
+const WORLDCOVER_MIN_ZOOM = 8;
+
+/** The gap starts along the Aegean coast. BKG has Istanbul and some islands, but not İzmir. */
+function inWorldCover([w, s, e, n]: Box): boolean {
+  return e >= 26 && w <= 45 && n >= 35.8 && s <= 42.2;
+}
 
 // --- geometry ------------------------------------------------------------------------------
 
@@ -743,8 +849,7 @@ export function selectSource(
   y: number,
 ): ImagerySource | undefined {
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return undefined;
-  if (z < ORTHO_MIN_ZOOM)
-    return inOverview(sources, tileBounds(z, x, y)) ? OVERVIEW_SOURCE : undefined;
+  if (z < ORTHO_MIN_ZOOM) return overviewLayers(sources, z, x, y).at(-1)?.source;
   const center = tileCenter(z, x, y);
   return sources.find((s) => covers(s, center))?.source;
 }
@@ -758,6 +863,17 @@ export function canBeTransparent(source: ImagerySource): boolean {
 export interface TileLayer {
   source: ImagerySource;
   transparent: boolean;
+}
+
+/** Bottom first. Keep BKG wherever it has pixels, including on tiles that straddle the mosaics. */
+function overviewLayers(sources: ResolvedSource[], z: number, x: number, y: number): TileLayer[] {
+  const box = tileBounds(z, x, y);
+  const layers: TileLayer[] = [];
+  // At z6–7 WorldCover has no tiles, so BKG's gaps must let the map show through.
+  const edge = inWorldCover(box);
+  if (edge && z >= WORLDCOVER_MIN_ZOOM) layers.push({ source: WORLDCOVER, transparent: true });
+  if (inOverview(sources, box)) layers.push({ source: OVERVIEW_SOURCE, transparent: edge });
+  return layers;
 }
 
 /**
@@ -784,9 +900,9 @@ export function tileLayers(
   x: number,
   y: number,
 ): TileLayer[] {
+  if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return [];
+  if (z < ORTHO_MIN_ZOOM) return overviewLayers(sources, z, x, y);
   const centre = selectSource(sources, z, x, y);
-  if (z < ORTHO_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y))
-    return centre ? [{ source: centre, transparent: false }] : [];
   const [w, s, e, n] = tileBounds(z, x, y);
   const mLat = BORDER_MARGIN_DEG;
   const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
@@ -951,6 +1067,13 @@ export function sourcesInView(
     lo < ORTHO_MIN_ZOOM && inOverview(sources, [w - pad, s - pad, e + pad, n + pad])
       ? [OVERVIEW_SOURCE]
       : [];
+  const worldPad = 360 / 2 ** Math.max(lo, WORLDCOVER_MIN_ZOOM);
+  if (
+    lo < ORTHO_MIN_ZOOM &&
+    hi >= WORLDCOVER_MIN_ZOOM &&
+    inWorldCover([w - worldPad, s - worldPad, e + worldPad, n + worldPad])
+  )
+    overview.push(WORLDCOVER);
   // the photos' tiles also reach up to their width beyond the view
   const photos =
     hi >= ORTHO_MIN_ZOOM
