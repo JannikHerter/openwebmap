@@ -588,6 +588,65 @@ describe("fetchRoutes: national borders", () => {
     }
   });
 
+  it("shows names in both scripts and says them in Latin letters, as the country writes them", async () => {
+    // Niš to Sofia: "ц" is c in Serbia, ts in Bulgaria
+    const points: [number, number][] = [
+      [21.9, 43.32],
+      [22.7, 43],
+      [22.8, 43],
+      [23.32, 42.69],
+    ];
+    const turn = (name: string, at: number) => ({
+      ...{ type: 10, length: 1, time: 60, begin_shape_index: at, end_shape_index: at + 1 },
+      instruction: `Rechts auf ${name} abbiegen.`,
+      verbal_pre_transition_instruction: `Rechts auf ${name} abbiegen.`,
+      verbal_transition_alert_instruction: `Rechts auf ${name} abbiegen.`,
+      street_names: [name],
+      sign: { exit_branch_elements: [{ text: "А1" }], exit_toward_elements: [{ text: name }] },
+    });
+    const leg = {
+      shape: encodePolyline(points, 6),
+      maneuvers: [turn("Цара Душана", 0), turn("Царица Йоанна", 2)],
+      summary: {
+        admins: [{ country_code: "RS" }, { country_code: "BG" }],
+        admin_crossings: [
+          { from_admin_index: 0, to_admin_index: 1, begin_shape_index: 1, end_shape_index: 2 },
+        ],
+      },
+    };
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ trip: { legs: [leg], summary: { length: 160, time: 7200 } } }),
+    );
+    const [nis, , , sofia] = points;
+    if (!nis || !sofia) throw new Error("two ends");
+    const [route] = await fetchRoutes([nis, sofia], "auto", DEFAULT_ROUTE_OPTIONS);
+    const [serbia, bulgaria] = route?.maneuvers ?? [];
+    expect(serbia?.instruction).toBe("Rechts auf Цара Душана (Cara Dušana) abbiegen.");
+    expect(serbia?.streetNames).toEqual(["Цара Душана (Cara Dušana)"]);
+    expect(serbia?.sign).toEqual({ branch: ["А1"], toward: ["Цара Душана (Cara Dušana)"] });
+    expect(serbia?.verbalPre).toBe("Rechts auf Cara Dušana abbiegen.");
+    expect(bulgaria?.instruction).toBe("Rechts auf Царица Йоанна (Tsaritsa Yoanna) abbiegen.");
+    expect(bulgaria?.verbalAlert).toBe("Rechts auf Tsaritsa Yoanna abbiegen.");
+    expect(route?.roadCountries).toEqual({ "Цара Душана": "rs", "Царица Йоанна": "bg" });
+
+    // the router names the street that begins at the turn, and the next one, and may leave out the
+    // voice's text
+    const first = {
+      ...{ type: 10, length: 2, time: 60, begin_shape_index: 0, end_shape_index: 1 },
+      instruction: "Rechts auf Ниш/Леофорос abbiegen. Dann auf Царица Йоанна.",
+      ...{ street_names: ["А1"], begin_street_names: ["Ниш"] },
+      sign: { exit_branch_elements: [{ text: "Леофорос" }] },
+    };
+    leg.maneuvers.splice(0, 1, first as unknown as (typeof leg.maneuvers)[0]);
+    const [again] = await fetchRoutes([nis, sofia], "auto", DEFAULT_ROUTE_OPTIONS);
+    const [m] = again?.maneuvers ?? [];
+    expect(m?.instruction).toBe(
+      "Rechts auf Ниш (Niš)/Леофорос (Leoforos) abbiegen. Dann auf Царица Йоанна (Carica Yoanna).",
+    );
+    expect(m?.verbalPre).toBe("Rechts auf Niš/Leoforos abbiegen. Dann auf Carica Yoanna.");
+    expect(m?.sign?.branch).toEqual(["Леофорос (Leoforos)"]);
+  });
+
   it("keeps to the side of the road where nobody knows the country", async () => {
     // Limassol to Akrotiri: a British base, blank in the graph and in no country's borders
     const points: [number, number][] = [

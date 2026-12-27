@@ -659,6 +659,40 @@ class RouterTest {
     }
 
     @Test
+    fun `names are shown in both scripts and said in Latin letters, as the country writes them`() {
+        // Niš to Sofia: "ц" is c in Serbia, ts in Bulgaria (web: valhalla.test.ts)
+        val points = listOf(LngLat(21.9, 43.32), LngLat(22.7, 43.0), LngLat(22.8, 43.0), LngLat(23.32, 42.69))
+        fun turn(name: String, at: Int): VManeuver {
+            val text = "Rechts auf $name abbiegen."
+            val sign = VSign(exit_branch_elements = listOf(VSignElement("А1")), exit_toward_elements = listOf(VSignElement(name)))
+            return VManeuver(10, text, text, text, listOf(name), begin_shape_index = at, end_shape_index = at + 1, sign = sign)
+        }
+        val summary = VSummary(admins = listOf(VAdmin("RS"), VAdmin("BG")), admin_crossings = listOf(VCrossing(0, 1, 1, 2)))
+        val leg = VLeg(org.openwebmap.app.core.geo.encodePolyline(points, 6), listOf(turn("Цара Душана", 0), turn("Царица Йоанна", 2)), summary)
+        val (serbia, bulgaria) = toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }.maneuvers
+        assertEquals("Rechts auf Цара Душана (Cara Dušana) abbiegen.", serbia.instruction)
+        assertEquals(listOf("Цара Душана (Cara Dušana)"), serbia.streetNames)
+        assertEquals(listOf("А1"), serbia.sign?.branch)
+        assertEquals(listOf("Цара Душана (Cara Dušana)"), serbia.sign?.toward)
+        assertEquals("Rechts auf Cara Dušana abbiegen.", serbia.verbalPre)
+        assertEquals("Rechts auf Царица Йоанна (Tsaritsa Yoanna) abbiegen.", bulgaria.instruction)
+        assertEquals("Rechts auf Tsaritsa Yoanna abbiegen.", bulgaria.verbalAlert)
+        // the router names the street that begins at the turn, and the next one, and may leave out the voice's text
+        val first = VManeuver(
+            10, "Rechts auf Ниш/Леофорос abbiegen. Dann auf Царица Йоанна.", street_names = listOf("А1"),
+            begin_street_names = listOf("Ниш"), end_shape_index = 1, length = 2.0,
+            sign = VSign(exit_branch_elements = listOf(VSignElement("Леофорос"))),
+        )
+        val next = turn("Царица Йоанна", 2).copy(length = 5.0)
+        val route = toRoute(VTrip(listOf(leg.copy(maneuvers = listOf(turn("Цара Душана", 0).copy(length = 9.0), first, next)))), "r", TravelMode.CAR) { "" }
+        val m = route.maneuvers[1]
+        assertEquals("Rechts auf Ниш (Niš)/Леофорос (Leoforos) abbiegen. Dann auf Царица Йоанна (Carica Yoanna).", m.instruction)
+        assertEquals("Rechts auf Niš/Leoforos abbiegen. Dann auf Carica Yoanna.", m.verbalPre)
+        assertEquals(listOf("Леофорос (Leoforos)"), m.sign?.branch)
+        assertEquals("Цара Душана (Cara Dušana), Царица Йоанна (Tsaritsa Yoanna)", org.openwebmap.app.core.text.viaNames(route))
+    }
+
+    @Test
     fun `retrying without the time of day keeps a comparison a summary and directions navigable`() = runTest {
         http.on("/api/route/route") { request ->
             if (request.json["date_time"] != null) error(442)
