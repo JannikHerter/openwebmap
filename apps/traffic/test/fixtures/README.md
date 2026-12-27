@@ -7,6 +7,8 @@ texts, coordinates and location codes, so the repo doesn't republish their data.
 
 | File | Source | Licence |
 |---|---|---|
+| `attiki-sites.json`, `attiki-speeds.xml` | [Attiki Odos via Greece’s National Access Point](https://data.nap.gov.gr/dataset/traffic-data-from-vehicle-detection-sensors-in-attiki-odos), ten detectors and readings, 2026-12-27 09:08 UTC, subset with the catalogue total adjusted | Attiki Odos, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+| `vegvesen-times.json` | [Reisetider](https://dataut.vegvesen.no/dataset/reisetider), 2026-12-27 09:15 UTC. Three sections, lines thinned by OpenWebMap | Contains data under [NLOD 2.0](https://data.norge.no/nlod/en/2.0) distributed by Statens vegvesen |
 | `autobahn-sample.json` | **Hand-written** in the structure of verkehr.autobahn.de's JSON (`warning`, `closure`, `roadworks`); place names are invented. | The feed states no licence, and its warnings come from INRIX ([ADR 0010](../../../../docs/decisions/0010-autobahn-traffic-feed.md)) |
 | `verkeerscentrum-situations.xml` | **Hand-written** in the structure of the Verkeerscentrum Vlaanderen DATEX II v3 feed (Lambert 72, ALERT-C table 601), written before AWV confirmed the licence | Modellicentie Gratis Hergebruik v1.0, © Vlaams Verkeerscentrum (a real sample may replace it) |
 | `cita-situations.xml` | CITA (LU), DATEX II v3.6 situation records | [CC0](https://data.public.lu/en/datasets/cita-evenements-trafic-en-datex-ii-v3-6/) |

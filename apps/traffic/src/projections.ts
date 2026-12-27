@@ -107,3 +107,33 @@ export const isn93ToWgs84 = lambertConic({
   x0: 500_000,
   y0: 500_000,
 });
+
+export function toEcef(lon: number, lat: number, a: number, e2: number): [number, number, number] {
+  const n = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+  return [
+    n * Math.cos(lat) * Math.cos(lon),
+    n * Math.cos(lat) * Math.sin(lon),
+    n * (1 - e2) * Math.sin(lat),
+  ];
+}
+
+export function fromEcef(x: number, y: number, z: number, a: number, e2: number): [number, number] {
+  const lon = Math.atan2(y, x);
+  const p = Math.hypot(x, y);
+  let lat = Math.atan2(z, p * (1 - e2));
+  for (let i = 0; i < 10; i++) {
+    const n = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+    lat = Math.atan2(z + e2 * n * Math.sin(lat), p);
+  }
+  return [lon, lat];
+}
+
+const greekGrid = transverseMercator({ lon0: 24, k0: 0.9996, x0: 500_000, y0: 0 });
+
+/** Greek Grid (EPSG:2100) with the GGRS87 → WGS84 geocentric translation (EPSG:1272). */
+export function greekGridToWgs84(x: number, y: number): Position {
+  const [lon, lat] = greekGrid(x, y);
+  const [X, Y, Z] = toEcef(lon * DEG, lat * DEG, A, E2);
+  const [lambda, phi] = fromEcef(X - 199.87, Y + 74.79, Z + 246.62, A, E2);
+  return [lambda / DEG, phi / DEG];
+}
