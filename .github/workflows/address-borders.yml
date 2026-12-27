@@ -1,0 +1,44 @@
+name: Trial - are the countries' borders whole in the file of all twelve?
+# Takes the store of a run over twelve countries: for each country's border, how many of its lines are there and whether it closes.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-borders.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  STORE_RUN: 52020745889
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 40 }
+  borders:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with:
+          ref: t3/own-addresses-rules-astra
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-large-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p address-lab
+        working-directory: engine
+      - run: gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n store-twelve -D store; du -sh store
+      - run: |
+          set -o pipefail; mkdir -p out
+          /usr/bin/time -f "%E, %M KB" engine/target/release/address-lab borders store | tee out/borders.txt
+          { echo '```'; cat out/borders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: address-borders, path: out/, retention-days: 30 }
