@@ -738,7 +738,7 @@
     <string name="wxMelt">fonte des neiges</string>
     <string name="wxSourceAemet">Fuente: AEMET</string>
     <string name="wxSourceFmi">Adapté de · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
-    <string name="wxSourceDhmz">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0) · Zones maritimes adaptées de DHMZ (Otvorena dozvola, 2026-12-27)</string>
+    <string name="wxSourceDhmz">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0) · Zones maritimes adaptées de DHMZ (Otvorena dozvola, 27 décembre 2026)</string>
     <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapté de ANM. À titre indicatif. Consultez les alertes officielles.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>

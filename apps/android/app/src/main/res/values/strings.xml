@@ -752,7 +752,7 @@
     <string name="wxMelt">snowmelt</string>
     <string name="wxSourceAemet">Fuente: AEMET</string>
     <string name="wxSourceFmi">Adapted from · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
-    <string name="wxSourceDhmz">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0) · Sea areas adapted from DHMZ (Otvorena dozvola, 2026-12-27)</string>
+    <string name="wxSourceDhmz">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0) · Sea areas adapted from DHMZ (Otvorena dozvola, 27 December 2026)</string>
     <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapted from ANM. For information only. Check official warnings.</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
