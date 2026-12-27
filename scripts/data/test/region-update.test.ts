@@ -442,6 +442,16 @@ it("leaves a basemap that was cut short for download.sh to go on with", async ()
   expectInService();
 });
 
+it("drops the shields' tiles of a basemap that was cut short with that basemap", async () => {
+  publish();
+  const left = [data("tiles/.next/basemap.slim.pmtiles"), data("tiles/.next/.shields-built/from")];
+  mkdirSync(data("tiles/.next/.shields-built"), { recursive: true });
+  for (const f of left) writeFileSync(f, "x");
+  const r = await run(["wait", "terrain"], { GENERATION });
+  expect(r.code, r.out).toBe(0);
+  expect(left.filter((f) => existsSync(f))).toEqual([]);
+});
+
 it("does a swap again that was cut before its health check passed", async () => {
   publish();
   // killed (a reboot) at the check, with the new data in place and unverified

@@ -736,12 +736,14 @@
     <string name="wxMapExtreme">Extrême</string>
     <string name="wxMapNone">Non disponible</string>
     <string name="wxMapGaps">Ici, alertes absentes ou incomplètes : %1$s.</string>
+    <string name="wxMapCoast">Alertes pour la côte ou la mer, absentes de la carte : %1$s.</string>
     <string name="wxMapNote">Touchez une zone pour voir ses alertes. Les alertes mineures ne sont pas affichées. Les zones sont simplifiées.</string>
     <string name="wxMapSources">Sources et ancienneté</string>
     <string name="wxMapChecked">vérifié %1$s</string>
     <string name="wxMapTextsFailed">Les textes ne peuvent pas être chargés pour le moment.</string>
     <string name="wxGapNone">Nous n\'avons pas d\'alertes météo pour ce pays : %1$s.</string>
     <string name="wxGapAreas">%1$s : il y a des alertes que nous ne pouvons pas montrer sur la carte.</string>
+    <string name="wxGapCoast">%1$s : il y a des alertes pour la côte ou la mer, que la carte ne montre pas.</string>
     <string name="wxGapOld">%1$s : les alertes ne peuvent pas être chargées pour le moment.</string>
     <string name="wxGapNote">Une carte vide ici ne veut pas dire qu\'il n\'y a pas d\'alerte.</string>
     <string name="wxMapToday">Aujourd\'hui</string>
@@ -987,6 +989,7 @@
     <string name="transitModes">Modes</string>
     <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
     <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
+    <string name="transitModesUnshared">Aucun des trajets sans véhicule partagé n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Train de banlieue</string>
     <string name="ptSubway">Métro</string>
@@ -1207,6 +1210,16 @@
     <string name="licAutobahn">Information publique du gestionnaire routier, sans licence formelle</string>
     <string name="licNdw">Conditions open data de NDW (réutilisation libre avec attribution)</string>
     <string name="useSharing">Vélos et trottinettes partagés</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d trajet, %2$s</item>
+        <item quantity="many">%1$d trajets à partir de %2$s</item>
+        <item quantity="other">%1$d trajets à partir de %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Recherche de trajets…</string>
+    <string name="sharingSooner">arrivée %1$s plus tôt</string>
+    <string name="sharingNone">Aucun trajet trouvé</string>
+    <string name="sharingUnknown">Vérification impossible pour le moment</string>
+    <string name="sharingGone">Ce n’est plus possible</string>
     <string name="directRentals">Louer un vélo ou une trottinette</string>
     <string name="noDirectRentals">Aucun trajet direct de moins d\'une heure en location trouvé. La couverture varie selon le lieu.</string>
     <string name="rentalAvailability">Départ immédiat, marche comprise. Vérifiez la disponibilité et les tarifs auprès de l\'opérateur avant de partir.</string>

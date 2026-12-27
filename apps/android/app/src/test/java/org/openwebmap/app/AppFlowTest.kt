@@ -3595,6 +3595,110 @@ open class AppFlowTest : AppTest() {
         waitForTag("transitWalk")
     }
 
+    /** The connections of a trip looked for with shared bikes; their answer waits for the returned one. */
+    private fun openTripWithSharing(): kotlinx.coroutines.CompletableDeferred<Boolean> {
+        val held = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        fakeHttp().sharingHeld = held
+        clock("17:45")
+        app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(sharing = true)) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        return held
+    }
+
+    /** The plans for the lists, not those for the time on the tab. */
+    private fun listed() = fakeHttp().planQueries.filter { "missedChanges" in it }.map { it["directModes"] }
+
+    private fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun tripsWithSharedBikesComeLaterInAListOfTheirOwn() {
+        val held = openTripWithSharing()
+        val line = compose.onNodeWithTag("sharingLine")
+        scrollToInSheet("sharingLine").assertTextContains(app.getString(R.string.sharingSearching))
+        assertEquals(0, shown("shared-0"))
+        saveScreen("transit-sharing-searching")
+        // (also where it is below the fold)
+        val pin = { compose.onNodeWithTag("pinRoute").fetchSemanticsNode().positionInRoot.y }
+        val pinned = pin()
+        val before = listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1"))
+        held.complete(true)
+        waitForTag("shared-0")
+        // three trips, the shortest 25 minutes; none is there sooner than the first list's
+        line.assertTextContains(app.resources.getQuantityString(R.plurals.sharingTrips, 3, 3, "25 min"))
+        assertEquals("nothing in the first list moves", before, listOf(top("sharingLine"), top("itinerary-0"), top("itinerary-1")))
+        assertEquals("nor does the button below it", pinned, pin())
+        saveScreen("transit-sharing-found")
+        assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
+        // to the second list, to one of its trips, back to that list, and back to where it began,
+        // also when what is above the line got shorter meanwhile: a card open then is closed after a trip
+        tap("optionsChip")
+        waitForTag("regionalOnly")
+        scrollToInSheet("sharingLine").performClick()
+        compose.waitUntil(5_000) { compose.onNodeWithTag("sharingTitle").isDisplayed() && vm().ui.value.transitSearch?.sharing?.from != null }
+        saveScreen("transit-sharing-list")
+        tap("shared-0")
+        waitForTag("transitTripPanel")
+        pressBack()
+        compose.waitUntil(5_000) { shown("sharingTitle") > 0 && compose.onNodeWithTag("sharingTitle").isDisplayed() }
+        assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+        assertEquals(0, shown("regionalOnly"))
+        pressBack()
+        compose.waitUntil(5_000) { line.isDisplayed() }
+        assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+        // each list has pages of its own
+        tap("shared-later")
+        waitForTag("shared-3")
+        assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
+        // one search without shared vehicles, then one with them, and its page
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK,RENTAL"), listed())
+        pressBack()
+        assertNotEquals(Panel.DIRECTIONS, vm().ui.value.panel)
+    }
+
+    @Test
+    fun aShortListStaysInPlaceWhenTripsWithSharedBikesCome() {
+        // one card, all of it on the screen
+        fakeHttp().transitPlan = "transit-berlin.json"
+        val held = openTripWithSharing()
+        val tops = { listOf("panel", "sharingLine", "itinerary-0").map(::top) }
+        compose.waitForIdle()
+        val before = tops()
+        saveScreen("transit-sharing-short")
+        held.complete(true)
+        waitForTag("sharingTitle")
+        compose.waitForIdle()
+        assertEquals(before, tops())
+    }
+
+    @Test
+    fun withoutTripsWithSharedBikesTheFirstListLooksForThemOnItsPages() {
+        fakeHttp().sharedTrips = false
+        val held = openTripWithSharing()
+        // asked for before the first answer about shared bikes is there: looked at after it
+        tap("itinerary-later")
+        compose.waitUntil(5_000) { !vm().ui.value.transitPaging }
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK"), listed())
+        held.complete(true)
+        waitForTag("shared-0")
+        assertEquals("LATER|1795201800", fakeHttp().planQueries.last()["pageCursor"])
+        assertEquals("WALK,RENTAL", fakeHttp().planQueries.last()["directModes"])
+    }
+
+    @Test
+    fun aFailedSearchForSharedBikesLeavesTheConnections() {
+        val held = openTripWithSharing()
+        held.complete(false)
+        compose.waitUntil(10_000) { vm().ui.value.transitSearch?.sharing?.load == org.openwebmap.app.core.api.SharingLoad.ERROR }
+        scrollToInSheet("sharingLine").assertTextContains(app.getString(R.string.sharingUnknown))
+        assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
+        assertEquals(0, shown("sharingTitle"))
+    }
+
     @Test
     fun anOpenConnectionFollowsItsTrains() {
         val rb = "20261120_18:52_de_3485890759"
@@ -4009,7 +4113,8 @@ open class AppFlowTest : AppTest() {
         val now = warning("a", "moderate", "2026-11-20T09:00:00Z", "2026-11-20T19:00:00Z")
         val tomorrow = warning("b", "extreme", "2026-11-21T06:00:00Z", "2026-11-21T19:00:00Z")
         val map = """{"shapes":[${box(6.0, 50.0, 8.0, 52.0)}],"warnings":[$now},$tomorrow}],
-            "gaps":[{"country":"be","why":"areas","shape":${box(3.0, 50.0, 6.0, 51.4)}}],"checked":{"meteoalarm":"2026-11-20T17:42:00Z"}}"""
+            "gaps":[{"country":"be","why":"areas","shape":${box(3.0, 50.0, 6.0, 51.4)}},
+            {"country":"nl","why":"coast","shape":${box(4.0, 52.1, 6.0, 53.0)}}],"checked":{"meteoalarm":"2026-11-20T17:42:00Z"}}"""
         // (zoomed out: closer in, a tap opens the place there)
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 6.0)) }
         launch()
@@ -4033,8 +4138,10 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText(app.getString(R.string.tryAgain)).scrollIntoView().performClick()
         waitForTag("warningsTime-0")
         compose.waitUntil(5_000) { levels() == listOf(0) }
+        // (only some for the coast are missing: named, not hatched)
         assertEquals(1, shapes("owm-warnings-gaps")!!.size)
         waitForText(app.getString(R.string.wxMapGaps, "Belgium"))
+        waitForText(app.getString(R.string.wxMapCoast, "Netherlands"))
         tap("warningsSources")
         waitForText(app.getString(R.string.wxMapChecked, app.getString(R.string.minutesAgo, "3")))
         saveScreen("warnings-legend")
@@ -4061,6 +4168,9 @@ open class AppFlowTest : AppTest() {
         waitForTag("warningsGap")
         waitForText(app.getString(R.string.wxGapAreas, "Belgium"))
         compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.isEmpty() }
+        compose.onNodeWithText(app.getString(R.string.close)).performClick()
+        tapMap(LngLat(5.0, 52.5))
+        waitForText(app.getString(R.string.wxGapCoast, "Netherlands"))
         compose.onNodeWithText(app.getString(R.string.close)).performClick()
 
         toggle()

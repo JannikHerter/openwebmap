@@ -446,7 +446,7 @@ fn add_short_and_official(names: &mut Names, src: Option<&Texts>, extra: &Extra,
     }
 }
 
-/// Adds the Latin spelling of a name in Greek, Cyrillic or Georgian letters, as `latn`: a name
+/// Adds the Latin spelling of a name in Greek, Cyrillic, Georgian or Armenian letters, as `latn`: a name
 /// to find the place by (never shown: no language of its own, `search::localized`).
 fn add_latin(names: &mut Names, own: Option<&str>, cc: &str) {
     let Some(latin) = names.get("default").and_then(|n| translit::latin(n, cc)) else { return };

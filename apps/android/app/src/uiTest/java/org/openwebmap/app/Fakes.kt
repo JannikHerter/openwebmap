@@ -133,6 +133,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
+        if (path == "/api/transit/v6/plan" && sharesVehicles(query) && sharingHeld?.await() == false) return HttpResponse(503, "")
         if (path == "/api/transit/v6/stoptimes") {
             boardAsked += query.toMap()
             if (boardDown) return HttpResponse(503, "")
@@ -219,6 +220,8 @@ class FakeHttp(private val context: Context) : Http {
                     trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
+            path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
+            path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withSharedBikes(fixture(transitPlan))
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
@@ -325,6 +328,28 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    /** Whether a plan with shared vehicles has any; its earlier and later pages always have some. */
+    @Volatile
+    var sharedTrips = true
+
+    /** While set, plans with shared vehicles wait for it; false: they fail. */
+    @Volatile
+    var sharingHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    private fun sharesVehicles(query: List<Pair<String, String>>) = ("directModes" to "WALK,RENTAL") in query
+
+    /** The recorded connections as the service answers with shared bikes: the last walk is a ride. */
+    private fun withSharedBikes(plan: String): String {
+        val answer = org.json.JSONObject(plan)
+        val trips = answer.getJSONArray("itineraries")
+        for (i in 0 until trips.length()) {
+            val legs = trips.getJSONObject(i).getJSONArray("legs")
+            legs.getJSONObject(legs.length() - 1).put("mode", "RENTAL")
+                .put("rental", org.json.JSONObject().put("providerId", "demo").put("systemName", "DemoRad").put("formFactor", "BICYCLE"))
+        }
+        return answer.toString()
+    }
 
     /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
     @Volatile
