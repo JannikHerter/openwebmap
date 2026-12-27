@@ -183,7 +183,8 @@ test("the parked car shows on the home screen and can be forgotten", async () =>
   const app = await openApp("/", {
     stored: { parking: { lngLat: [6.9578, 50.9405], at: "2026-05-04T12:00:00Z" } },
   });
-  const car = () => screen.queryByRole("button", { name: /Parked car/ });
+  // (its marker on the map has the plain name)
+  const car = () => screen.queryByRole("button", { name: /Parked car.+/ });
   await click(car());
   await waitFor(() => expect(app.$(".place-card h2")?.textContent).toBe("Parked car"));
   await click(button("Back"));

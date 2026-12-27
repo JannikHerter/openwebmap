@@ -1,5 +1,5 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import type { LatLon } from "./geo.ts";
+import { type LatLon, nearDistanceM } from "./geo.ts";
 import { ExpansionTree, parseExpansion } from "./tree.ts";
 
 /**
@@ -42,13 +42,16 @@ export class Limiter {
     this.max = max;
   }
   async run<T>(f: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) await new Promise<void>((resolve) => this.queue.push(resolve));
-    this.active++;
+    if (this.active < this.max) this.active++;
+    else await new Promise<void>((resolve) => this.queue.push(resolve));
     try {
       return await f();
     } finally {
-      this.active--;
-      this.queue.shift()?.();
+      // The next one waiting takes over this place. Were it free until that one goes on, a call
+      // that comes in between would take it too, and one too many would run.
+      const next = this.queue.shift();
+      if (next) next();
+      else this.active--;
     }
   }
 }
@@ -292,6 +295,24 @@ export class Valhalla {
       if (e instanceof ValhallaError && e.status === 400) return [false];
       throw e;
     }
+  }
+
+  /** Metres from each point to the nearest street one can walk on, undefined where none is near. */
+  async streetDistances(
+    points: LatLon[],
+    signal?: AbortSignal,
+  ): Promise<Array<number | undefined>> {
+    // (0: the nearest place on the street, not a junction up to 5 m from it)
+    const locations = points.map(({ lat, lon }) => ({ lat, lon, node_snap_tolerance: 0 }));
+    const res = (await this.post(
+      "/locate",
+      { locations, costing: "pedestrian", verbose: false },
+      signal,
+    )) as Array<{ edges?: Array<{ correlated_lat: number; correlated_lon: number }> | null }>;
+    return points.map((p, i) => {
+      const e = res[i]?.edges?.[0];
+      return e && nearDistanceM(p, { lat: e.correlated_lat, lon: e.correlated_lon });
+    });
   }
 
   /**

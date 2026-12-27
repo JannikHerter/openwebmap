@@ -2660,10 +2660,14 @@ details[open] > summary:not(.plain)::after {
   overflow-wrap: anywhere;
 }
 
-.location-dialog > .primary {
+.location-dialog > .action {
   width: 100%;
   justify-content: center;
   white-space: normal;
+}
+
+.location-dialog > .action + .action {
+  margin-block-start: 8px;
 }
 
 .marker {

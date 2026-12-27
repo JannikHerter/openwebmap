@@ -6,7 +6,7 @@ import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { extraParams, parseQuery } from "../search/intent.ts";
 import type { AlongQuery } from "../search/photon.ts";
-import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
+import { type CategoryId, type ListedId, useAppState, useDispatch } from "../state.tsx";
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -31,7 +31,7 @@ const BY_MODE: Record<StreetMode, CategoryId[]> = {
   pedestrian: ["cafe", "restaurant", "supermarket", "toilets", "pharmacy", "hotel", "sights"],
 };
 
-const tagsOf = (id: CategoryId) => CATEGORIES.find((c) => c.id === id)?.osmTags ?? [];
+const tagsOf = (id: ListedId) => CATEGORIES.find((c) => c.id === id)?.osmTags ?? [];
 
 /** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name. */
 export function alongQuery(text: string): AlongQuery {

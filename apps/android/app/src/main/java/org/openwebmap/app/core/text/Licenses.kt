@@ -49,6 +49,10 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
     },
+    // its first version (JCDecaux's bikes)
+    Regex("""\bLicence Ouverte (?:v(?:ersion )?)?1\.0(?![\w.])""", I) to { m ->
+        LicensePart.Licence(m.value, "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf")
+    },
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
     Regex("""\bLicence Ouverte(?: / Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])""", I) to { m ->
@@ -71,6 +75,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/terms/") },
     // Madrid's (its timetables)
     Regex("""\bCRTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.crtm.es/licencia-de-uso") },
+    // Warsaw's (its timetables)
+    Regex("""\bZTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/") },
     Regex("""\bStrætó open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.straeto.is/en/open-data") },
     // the Italian state's (its fuel prices)
     Regex("""\bIODL 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.dati.gov.it/iodl/2.0/") },
@@ -80,8 +86,11 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     },
     // opendata.swiss's terms (the Swiss charging data, BFE)
     Regex("""\bOpendata BY ASK\b""", I) to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/terms-of-use#terms_by_ask") },
+    Regex("""\bOpendata BY\b(?! ASK)""", I) to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/terms-of-use#terms_by") },
     // not a licence: a dataset whose terms ask for its title linked (BFE)
     Regex("""\bLadestationen für Elektroautos\b""") to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos") },
+    // the same for Switzerland's shared bikes and scooters
+    Regex("""\bLocations and availability of shared mobility services in real time\b""") to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten") },
     // not licences: the publishers of charging data who ask for a link to the source
     Regex("""\bdigitraffic\.fi\b""") to { m -> LicensePart.Licence(m.value, "https://www.digitraffic.fi/en/") },
     Regex("""\bev\.vialietuva\.lt\b""") to { m -> LicensePart.Licence(m.value, "https://ev.vialietuva.lt/en/data-provision") },

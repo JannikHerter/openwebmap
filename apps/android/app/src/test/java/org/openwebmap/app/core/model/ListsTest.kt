@@ -7,11 +7,11 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.importer.parsePlaces
 import org.openwebmap.app.core.text.SharedList
 import org.openwebmap.app.core.text.decodeList
 import org.openwebmap.app.core.text.encodeList
 import org.openwebmap.app.core.text.mergePlaces
-import org.openwebmap.app.core.text.parsePlaces
 import org.openwebmap.app.core.text.shareablePlaces
 import org.openwebmap.app.core.text.toGeoJSON
 import org.openwebmap.app.core.text.withSavedCopy
@@ -46,6 +46,8 @@ class ListsTest {
         assertEquals("🍕", listNamed(listOf("🍕"), "🍕"))
         assertEquals("🍷", listNamed(listOf("🍕"), "🍷"))
         assertNull(listNamed(names, "  "))
+        val finder = ListFinder(names)
+        assertEquals(listOf("Trip", "Trip", "🏖️ Holiday", "Trip"), listOf("Trip", "🎿 trip", "holiday", "🍷 Trip").map(finder::find))
     }
 
     @Test
@@ -151,11 +153,17 @@ class ListsTest {
 
     @Test
     fun `lists are imported whole, also places that are saved already go on them`() {
-        val imported = listOf(place("b", "holiday").copy(note = "theirs"), place("d", "holiday"), place("d", "New"), place("e", "new"))
+        val imported = listOf(
+            place("b", "holiday").copy(note = "theirs"),
+            place("d", "holiday"),
+            place("d", "New").copy(note = "of the second copy", label = PlaceLabel.WORK),
+            place("e", "new"),
+        )
         val merged = mergePlaces(saved, imported)
         assertEquals(Triple(2, 1, 0), Triple(merged.added, merged.updated, merged.skipped))
         assertEquals(listOf("a 🏖️ Holiday Food", "b Food 🏖️ Holiday", "c", "d 🏖️ Holiday New", "e New"), byId(merged.saved))
         assertNull(merged.saved[1].note)
+        assertEquals("of the second copy" to PlaceLabel.WORK, merged.saved[3].note to merged.saved[3].label)
         // a second time there is nothing to do
         assertSame(merged.saved, mergePlaces(merged.saved, imported).saved)
         // a full list takes no new place, but those it has go on the lists

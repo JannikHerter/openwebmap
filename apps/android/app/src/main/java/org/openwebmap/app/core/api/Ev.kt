@@ -18,8 +18,8 @@ import kotlin.math.roundToInt
 
 /*
  * Charging stops for an electric car on a long trip: a port of the web app's directions/ev.ts.
- * A simple plan (the same use everywhere): stop at a fast charger with the car's plug before the
- * charge goes below the reserve.
+ * Stop at a fast charger with the car's plug before the charge goes below the reserve. What the
+ * car uses on the way: EvUse.kt.
  */
 
 /** A charger to stop at, and where it lies along the route. */
@@ -68,7 +68,7 @@ private fun allTaken(loc: ChargeLocation, plugs: Set<EvPlug>): Boolean {
 /** The charging API didn't answer for a stretch of the route (not: no charger there). */
 class ChargersUnavailableException : Exception("chargers unavailable")
 
-/** The battery on this trip, in metres of range. */
+/** The battery on this trip, in metres of range (see [Use]). */
 data class Battery(
     val fullM: Double,
     /** What is in it at the start. */
@@ -99,7 +99,8 @@ val RouteOptions.battery: Battery
     get() = (evRangeKm * 1000.0).let {
         Battery(
             fullM = it, startM = it * evStartPct / 100, reserveM = it * evReservePct / 100,
-            kwh = evBatteryKwh.known ?: (evRangeKm * KWH_PER_KM),
+            // (without its size: a mid-size car's)
+            kwh = evBatteryKwh.known ?: (evRangeKm * RANGE_KWH_PER_KM),
             // (alternating current doesn't slow down)
             chargeKw = if (chargesFast(evPlugs)) (evMaxKw * AVERAGE_SHARE).known ?: USUAL_KW else evMaxKw.known ?: MIN_AC_KW,
             plugs = evPlugs,
@@ -107,9 +108,6 @@ val RouteOptions.battery: Battery
     }
 
 private val Double.known get() = takeIf { it > 0 }
-
-/** Without the size of the battery: the use of a mid-size car on a motorway (kWh per km). */
-private const val KWH_PER_KM = 0.2
 
 /** Few cars charge faster on average. */
 private const val USUAL_KW = 150.0
@@ -124,45 +122,61 @@ private const val SLOW_KW = 50.0
 /** A stop already on the route may be a bit further than the range: driving to it is a small detour. */
 private const val SLACK = 1.15
 
-/** Shares of a full battery on arrival and when driving on. */
-data class Charge(val arrive: Double, val leave: Double, val minutes: Int?)
+/**
+ * Shares of a full battery on arrival (after a drive that used much and one that used little) and
+ * to charge to; `minutes` in steps of five, null when the charger's power isn't known.
+ */
+data class Charge(val arrive: Span<Double>, val leave: Double, val minutes: Span<Int>?)
 
 /** A charging station that is a stop of the trip already; `minutes`: what the planner gave it, if it did. */
 data class ChargingPlace(val alongM: Double, val minutes: Int?)
 
 /** `stops`: the planned ones; `others`: at the stations that were stops already. */
-data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arrive: Double) {
-    val minutes: List<Int> get() = stops.map { it.minutes ?: 0 }
+data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arrive: Span<Double>) {
+    /** One time each, for the clock during guidance: the middle. */
+    val minutes: List<Int> get() = stops.map { s -> s.minutes?.let { (it.low + it.high) / 2 } ?: 0 }
 
-    /** Whether less is left somewhere than should be, in the steps of five the plan shows. */
-    fun below(reservePct: Int) = ((stops + others).map { it.arrive } + arrive).any { (it * 20).roundToInt() * 5 < reservePct }
+    /** Whether less can be left somewhere than should be, in the steps of five the plan shows. */
+    fun below(reservePct: Int) = ((stops + others).map { it.arrive } + arrive).any { (it.low * 20).roundToInt() * 5 < reservePct }
 }
 
 /**
  * The battery at each stop and at the destination, charging what the next leg needs and the
  * reserve: the last stop before the destination is often a short top-up. At the power that both
  * the charger and the car manage (much less near the top) and 85 % efficiency.
+ * Every stop charges enough for a drive that uses much, so that the reserve is kept then too.
  */
-fun chargePlan(stops: List<ChargingStop>, totalM: Double, battery: Battery, others: List<ChargingPlace> = emptyList()): ChargePlan {
+fun chargePlan(stops: List<ChargingStop>, use: Use, battery: Battery, others: List<ChargingPlace> = emptyList()): ChargePlan {
     val full = battery.fullM
-    var left = battery.startM
+    val totalM = use.cum.lastOrNull() ?: 0.0
+    fun used(values: DoubleArray, fromM: Double, toM: Double) = valueAt(use.cum, values, toM) - valueAt(use.cum, values, fromM)
+    // what is left when the drive so far used much, and when it used little
+    var least = battery.startM
+    var most = battery.startM
     var at = 0.0
-    fun driveTo(m: Double): Double {
-        left = max(0.0, left - (m - at))
+    fun driveTo(m: Double): Span<Double> {
+        least = max(0.0, least - used(use.high, at, m))
+        most = max(0.0, most - used(use.low, at, m))
         at = m
-        return left / full
+        return Span(least / full, most / full)
     }
     fun charge(alongM: Double, nextM: Double, planned: ChargingStop?, known: Int?): Charge {
         val arrive = driveTo(alongM)
-        val from = left
-        val next = nextM - alongM
-        left = max(from, min(full, next + battery.reserveM))
-        val slowM = max(0.0, left - max(from, full * FAST_SHARE))
-        val minutes = planned?.powerKw?.let { power ->
+        val low = least
+        val high = most
+        val to = max(low, min(full, used(use.high, alongM, nextM) + battery.reserveM))
+        least = to
+        most = max(high, to)
+        fun minutes(from: Double, power: Double): Int {
+            if (from >= to) return 0
             fun hours(m: Double, kw: Double) = m / full * battery.kwh / (minOf(power, battery.chargeKw, kw) * 0.85)
-            max(5, ((hours(left - from - slowM, battery.chargeKw) + hours(slowM, SLOW_KW)) * 60).roundToInt())
+            val slowM = max(0.0, to - max(from, full * FAST_SHARE))
+            return max(5, ((hours(to - from - slowM, battery.chargeKw) + hours(slowM, SLOW_KW)) * 60 / 5).roundToInt() * 5)
         }
-        return Charge(arrive, left / full, if (left == from) 0 else minutes ?: known)
+        return Charge(
+            arrive, to / full,
+            if (to == low) Span(0, 0) else planned?.let { Span(minutes(high, it.powerKw), minutes(low, it.powerKw)) } ?: known?.let { Span(it, it) },
+        )
     }
     val all = (stops.map { it.alongM to it } + others.map { it.alongM to it }).sortedBy { it.first }
     val charges = all.mapIndexed { i, (at, stop) ->
@@ -258,16 +272,18 @@ private class Window(val from: Double, val to: Double, val middle: Boolean = fal
  * Charging stops for an electric car. Empty if the battery covers the trip, null if no fast
  * charger could be found for a stretch; throws ChargersUnavailableException when the service
  * didn't answer for one.
+ * `use`: planned for a drive that uses much.
  * `chargedAt`: charging stations already on the route (metres along it): the car charges there.
  */
 suspend fun planChargingStops(
-    charging: ChargingApi, shape: List<LngLat>, battery: Battery,
+    charging: ChargingApi, shape: List<LngLat>, use: Use, battery: Battery,
     chargedAt: List<Double> = emptyList(), server: String? = null,
 ): List<ChargingStop>? {
-    val cum = cumulative(shape)
-    val total = cum.lastOrNull() ?: 0.0
+    // everything below is in metres of range used so far, but for where to look for chargers
+    val cum = use.cum
+    val total = use.high.lastOrNull() ?: 0.0
     val stops = ArrayList<ChargingStop>()
-    val charged = chargedAt.sorted()
+    val charged = chargedAt.map(use::usedAt).sorted()
     var from = 0.0
     if (total <= battery.coverReach) return emptyList()
     var usual = battery.startReach
@@ -291,9 +307,11 @@ suspend fun planChargingStops(
             val windows = listOf(Window(best, from + usual, middle = last)) +
                 if (first) listOf(earlier, further) else listOf(further, earlier)
             val stop = windows.firstNotNullOfOrNull { w ->
-                if (w.to <= w.from) return@firstNotNullOfOrNull null
+                val fromM = valueAt(use.high, cum, w.from)
+                val toM = valueAt(use.high, cum, w.to)
+                if (toM <= fromM) return@firstNotNullOfOrNull null
                 val answers = coroutineScope {
-                    linesAlong(shape, cum, w.from, w.to).map { line ->
+                    linesAlong(shape, cum, fromM, toM).map { line ->
                         async {
                             try {
                                 charging.along(line, minPowerKw(battery.plugs), ALONG_M, server)
@@ -306,12 +324,12 @@ suspend fun planChargingStops(
                     }.awaitAll()
                 }
                 val found = answers.flatMap { it?.locations.orEmpty() }
-                pickCharger(found, shape, cum, w.from, w.to, w.middle, battery.plugs)
+                pickCharger(found, shape, cum, fromM, toM, w.middle, battery.plugs)
                     // nothing found because the service didn't answer is not "no charger there"
                     ?: if (null in answers) throw ChargersUnavailableException() else null
             } ?: return null
             stops.add(stop)
-            from = stop.alongM
+            from = use.usedAt(stop.alongM)
         }
         usual = battery.fastReach
         most = battery.fullReach
@@ -326,9 +344,13 @@ suspend fun planChargingStops(
  * car to its end, going from one to the next as [planChargingStops] does (with the same slack).
  * The car's route preview checks the route through the chargers it added with it: the detour to
  * one can make a leg longer than the range, and then it plans again from there (as the web app's
- * EvStops.tsx plans again for the route with the stops).
+ * EvStops.tsx plans again for the route with the stops). On a drive that uses much.
  */
-fun rangeCovers(totalM: Double, battery: Battery, chargedAt: List<Double> = emptyList()): Boolean {
+fun Use.coveredBy(battery: Battery, chargedAt: List<Double> = emptyList()): Boolean =
+    rangeCovers(high.lastOrNull() ?: 0.0, battery, chargedAt.map(::usedAt))
+
+/** All in metres of range used. */
+internal fun rangeCovers(totalM: Double, battery: Battery, chargedAt: List<Double> = emptyList()): Boolean {
     val charged = chargedAt.sorted()
     var from = 0.0
     var enough = battery.coverReach

@@ -202,7 +202,15 @@ function waits(car: Car, why: string): void {
 
 function takeOff(car: Car, why: string, url = runUrl): void {
   setStatus(car, "failure", why, url);
-  api(`issues/${car.number}/labels/${LABEL}`, "-X", "DELETE");
+  try {
+    api(`issues/${car.number}/labels/${LABEL}`, "-X", "DELETE");
+  } catch (error) {
+    // (a missing pull request or permission is a 404 too: "Not Found")
+    if (refusal(error) !== "Label does not exist (HTTP 404)") throw error;
+    // somebody took it off since this step listed the pull requests, and needs no comment on how to go on
+    say(`#${car.number} has lost its label meanwhile: ${why}`);
+    return;
+  }
   const body = `Off the merge train: ${why} (${url}). Set the label \`${LABEL}\` again when that is solved.`;
   api(`issues/${car.number}/comments`, "-f", `body=${body}`);
   say(`#${car.number} is off the train: ${why}`);

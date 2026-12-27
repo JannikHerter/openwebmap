@@ -25,7 +25,18 @@ test("a trip in Italy says that a train may exist though none is shown", async (
   const MILAN_ROME = "/?dir=9.19,45.4642;12.4964,41.9028&names=Milano|Roma&mode=transit";
   const { $ } = await openApp(MILAN_ROME, { routes: { ...driveRoutes, [PLAN]: connections } });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
-  expect(await screen.findByText(/Italy: most trains are missing here/)).toBeTruthy();
+  expect(
+    await screen.findByText(/Italy: most trains and some cities' metros are missing here/),
+  ).toBeTruthy();
+});
+
+test("a trip in Warsaw says that the metro is missing", async () => {
+  const WARSAW = "/?dir=21.0653,52.1318;21.0106,52.2305&names=Kabaty|Centrum&mode=transit";
+  const { $ } = await openApp(WARSAW, { routes: { ...driveRoutes, [PLAN]: connections } });
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(
+    await screen.findByText(/Poland: most trains and Warsaw's metro are missing here/),
+  ).toBeTruthy();
 });
 
 test("public transport in Czechia says that many timetables are missing", async () => {

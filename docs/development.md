@@ -711,6 +711,20 @@ node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es
   --out data/geocoder-eval/far.jsonl
 ```
 
+Many districts are called like their biggest town. When the town's street lacks the house number
+typed, a village's house with it mustn't come first ("Gartenstraße 17 Tübingen" is no house in
+Ammerbuch, Landkreis Tübingen; `town.rs`). `gen-other-town.ts` finds such addresses with a running
+geocoder (category `missing_number`), and those where the village's house is meant, by its postcode, the
+district's whole name or because the town has no such street (`district_house`). `--bbox` keeps
+to a region, for comparing the phone's search with the server's (docs/android.md#offline):
+
+```bash
+node apps/geocoder/eval/gen-other-town.ts --url http://localhost:2322 --countries de,it,pl,se \
+  --out data/geocoder-eval/other-town.jsonl
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/other-town.jsonl \
+  --engine old=http://localhost:2322 --engine new=http://localhost:2325 --by-variant
+```
+
 Before expanding the region, sample the local Photon dumps with `zstd` installed.
 The sampler reads each configured file once and samples Switzerland and
 Liechtenstein separately from their shared dump. Compare both indexes on the
@@ -753,6 +767,26 @@ container's environment (names in `engine/crates/owm-search/src/weights.rs`).
 A geocoder of your own (a test index served next to the stack, on its own port) can answer
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
+
+### The kinds of place the search knows
+
+"Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
+kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
+`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`) and to the
+Android app's `KindData.kt`; a test fails when the two differ.
+
+- The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
+  says how to get its package.
+- Which kinds, our own words for them, and words that must not name one are in
+  `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
+  `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
+  `NEVER_KINDS` (never: "Massa").
+- After a change run `intent.test.ts` and Android's `QueryIntentTest`: `intent-cases.json` has the names
+  that must stay names.
+
+A kind only finds places that the index has, and that has only places with a name
+([gaps](research/2026-12-natural-language-search.md#gaps-and-next-steps)).
 
 ### Public transport
 

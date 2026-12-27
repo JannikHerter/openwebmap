@@ -187,6 +187,16 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
   );
 }
 
+/** Where a warning's outline is from, and whether the map misses some of its areas. */
+export function WarningNotes({ warning: w }: { warning: WeatherWarning }) {
+  const notes = [
+    ...(w.osmArea ? [t("wxOsmArea", { area: w.osmArea })] : []),
+    ...(w.osmArea === undefined ? [] : [t("wxOsmOutline")]),
+    ...(w.areasMissing ? [t("wxAreasMissing")] : []),
+  ];
+  return notes.length ? <p className="muted">{notes.join(" ")}</p> : null;
+}
+
 /** One warning: what, when and by whom, and opened its texts and source. */
 export function WarningDetails({
   warning: w,
@@ -208,6 +218,7 @@ export function WarningDetails({
         </span>
       </summary>
       <WarningText warning={w} />
+      <WarningNotes warning={w} />
       <WarningCredits warnings={[w]} />
     </details>
   );

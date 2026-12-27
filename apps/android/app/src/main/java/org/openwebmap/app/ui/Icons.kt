@@ -2,11 +2,17 @@ package org.openwebmap.app.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.Note
 import org.openwebmap.app.core.model.Lane
+import org.openwebmap.app.core.model.ListedKind
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.PlaceKind
 import org.openwebmap.app.core.model.TravelMode
 
 /**
@@ -73,6 +79,20 @@ val Category.icon: Int
         Category.MUSEUM -> R.drawable.ic_camera
         Category.BAR -> R.drawable.ic_food
     }
+
+/** A kind of place without a category: its places' icon. */
+@get:DrawableRes
+val ListedKind.icon: Int
+    get() = when (this) {
+        is Category -> icon
+        is PlaceKind -> placeIcon(Place(id = id, name = id, lngLat = LngLat(0.0, 0.0), category = id))
+    }
+
+@Composable
+fun label(kind: ListedKind): String = when (kind) {
+    is Category -> stringResource(kind.label)
+    is PlaceKind -> kind.name(stringResource(R.string.languageCode))
+}
 
 @get:StringRes
 val Category.label: Int

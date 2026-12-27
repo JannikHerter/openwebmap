@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
+import { editParked, PARKED_ID, useMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { fitPadding, fitWhenTaller, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
@@ -27,6 +28,7 @@ export function Markers() {
   const { view, place, pendingLabel, waypoints, anchor, addPlace, overTrip } = state;
   const panelView = usePanelView();
   const dispatch = useDispatch();
+  const movingParked = useMovingParked() && place?.id === PARKED_ID;
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const lastFlown = useRef<string | undefined>(undefined);
   // the form of "Add a missing place" the map last flew to (each opening has its own id)
@@ -96,13 +98,19 @@ export function Markers() {
     if (view !== "place") return;
     const selected = place ?? pendingLabel;
     if (!selected) return;
-    placeMarker.current = new gl.Marker({
+    const marker = new gl.Marker({
       // (another colour than the destination's pin beside it)
       element: markerElement(overTrip ? "pin over-trip" : "pin"),
       anchor: "bottom",
+      draggable: movingParked,
     })
       .setLngLat(selected.lngLat)
       .addTo(map);
+    placeMarker.current = marker;
+    marker.on("dragend", () => {
+      const { lng, lat } = marker.getLngLat();
+      editParked({ lngLat: [lng, lat] });
+    });
     if (!place) return;
     if (lastFlown.current !== place.id) {
       const duration = lastFlown.current === undefined && linked === place.id ? 0 : 800;
@@ -121,7 +129,7 @@ export function Markers() {
         map.flyTo({ center: place.lngLat, zoom, padding: mapPadding(40), duration }, TO_PIN);
       }
     }
-  }, [map, view, place, pendingLabel, anchor, linked, addPlace, overTrip, dispatch]);
+  }, [map, view, place, pendingLabel, anchor, linked, addPlace, overTrip, movingParked, dispatch]);
 
   // On phones the sheet grows to its height after the camera moved: if it now covers the
   // place's pin (or the pin of "Add a missing place"), bring the pin back into the part of

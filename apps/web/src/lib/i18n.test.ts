@@ -189,6 +189,13 @@ describe("t, tn", () => {
     expect(tSpeech("arrived")).toBe("You have arrived");
   });
 
+  it("isolates Latin names in Arabic sentences, or a bracket at their end jumps to the other side", () => {
+    // (U+2068 and U+2069 show nothing, so a new translation easily loses them)
+    const ar = read("ar");
+    expect(ar.wxOsmArea).toContain("\u2068{area}\u2069");
+    expect(ar.forecastSource).toContain("\u2068{station}\u2069");
+  });
+
   it("covers every Arabic form in the Arabic dictionary", () => {
     const ar = read("ar");
     const rules = new Intl.PluralRules("ar");

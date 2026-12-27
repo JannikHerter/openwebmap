@@ -1,0 +1,36 @@
+{
+  "ttl": 60,
+  "last_updated": "2026-12-25T08:22:26Z",
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "bike",
+        "form_factor": "bicycle",
+        "propulsion_type": "human",
+        "name": [
+          {
+            "language": "en",
+            "text": "Bike"
+          }
+        ],
+        "default_pricing_plan_id": "29",
+        "pricing_plan_ids": ["29"]
+      },
+      {
+        "vehicle_type_id": "ebike",
+        "form_factor": "bicycle",
+        "propulsion_type": "electric_assist",
+        "max_range_meters": 50000,
+        "name": [
+          {
+            "language": "en",
+            "text": "Ebike"
+          }
+        ],
+        "default_pricing_plan_id": "254",
+        "pricing_plan_ids": ["254"]
+      }
+    ]
+  },
+  "version": "3.0"
+}

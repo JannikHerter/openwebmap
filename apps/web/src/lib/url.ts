@@ -15,6 +15,7 @@ import {
 } from "../directions/valhalla.ts";
 import { anyVehicle } from "../directions/vehicles.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
+import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
@@ -34,6 +35,7 @@ import { incomingFromSearch } from "./incoming.ts";
  *                                       index in `dir`: minutes to stay, not leaving before, to be
  *                                       there by)
  *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within")
+ *   ?parked=1                                       (the car parked on this device)
  * From other apps (read once, then replaced by the above): ?geo=<geo: URI>, ?q=<search>, and
  * ?view=directions|traffic. A share target's share is made one of these at startup
  * (`addressForShare` in incoming.ts).
@@ -96,6 +98,10 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
     };
     if (!incoming.name) p.isPin = true;
     return { ...initialState, view: "place", place: p };
+  }
+  if (params.get("parked")) {
+    const spot = readParked();
+    return spot ? { ...initialState, view: "place", place: parkedPlace(spot) } : initialState;
   }
   // the manifest's shortcuts
   const view = params.get("view");
@@ -331,6 +337,7 @@ function tripOf(state: AppState): AppState["waypoints"] {
 export function urlFromState(state: AppState): string {
   const params = new URLSearchParams(window.location.search);
   for (const key of [
+    "parked",
     "place",
     "name",
     "osm",
@@ -364,7 +371,10 @@ export function urlFromState(state: AppState): string {
 
 /** A pinned trip starts with empty parameters so it never copies a live share or map position. */
 export function queryFromState(state: AppState, params = new URLSearchParams()): string {
-  if ((state.view === "place" || state.view === "reach") && state.place) {
+  // the parked car is read from this device again: where it is isn't in the address, which a
+  // reload would send to the server
+  if (state.view === "place" && state.place?.id === PARKED_ID) params.set("parked", "1");
+  else if ((state.view === "place" || state.view === "reach") && state.place) {
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
     if (!state.place.isPin) params.set("name", state.place.name);
@@ -451,6 +461,7 @@ export interface HistorySnapshot {
   /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
   beforeTour?: AppState["beforeTour"];
   addPlace?: AppState["addPlace"];
+  atSharing?: number;
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -481,6 +492,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
+  if (state.atSharing !== undefined) snap.atSharing = state.atSharing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
     // a note on its way: back here later, its answer went to the page of then
@@ -489,6 +501,9 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   }
   return snap;
 }
+
+/** The page of the trip at its list with shared vehicles (`pageKey`). */
+export const SHARING_PAGE = "directions:sharing";
 
 /**
  * Identifies a "page" for browser history: a new entry when this changes (open a place,
@@ -505,6 +520,7 @@ export function pageKey(state: AppState): string {
   if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
+  if (state.view === "directions" && state.atSharing !== undefined) return SHARING_PAGE;
   return state.view;
 }
 

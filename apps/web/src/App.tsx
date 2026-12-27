@@ -12,6 +12,7 @@ import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
+  SHARING_PAGE,
   snapshotOf,
   stateFromUrl,
   urlFromState,
@@ -27,6 +28,7 @@ import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
@@ -48,6 +50,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { usesSharing } from "./transit/preferences.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -73,6 +76,7 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
+const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
@@ -83,6 +87,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -130,6 +135,8 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
+  /** The number of the entry shown, one more for each page: whether a popstate went forward. */
+  const nth = useRef((window.history.state as { nth?: number } | null)?.nth ?? 0);
   const stateRef = useRef(state);
   stateRef.current = state;
   // beside a small card the page is still the trip's, for the address and the title
@@ -189,13 +196,16 @@ function UrlSync() {
       distanceM(lastPlace.current, state.place.lngLat) < 60;
     const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !resolved && !replacesCopy;
+    // The list with shared vehicles is gone (another question, a refresh): its page is the trip's.
+    const leftSharing = lastPage.current === SHARING_PAGE && page === "directions";
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy && !leftSharing;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
         ? lastPage.current
         : lastPage.current && (window.history.state as { under?: string } | null)?.under;
-    const entry = { owm: snapshotOf(state), ...(under ? { under } : {}) };
+    if (pushes) nth.current++;
+    const entry = { owm: snapshotOf(state), nth: nth.current, ...(under ? { under } : {}) };
     if (pushes) {
       window.history.pushState(entry, "", url);
     } else {
@@ -221,25 +231,37 @@ function UrlSync() {
         return;
       }
       onCopy.current = false;
-      const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
+      const entry = e.state as { owm?: HistorySnapshot; nth?: number; under?: string } | null;
+      const forward = (entry?.nth ?? 0) > nth.current;
+      nth.current = entry?.nth ?? 0;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them.)
+      // opened after the card go too: that entry is the one under them. Likewise the list with
+      // shared vehicles.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
-        (!now.rentals || entry?.under === "directions:rentals")
+        (!now.rentals || entry?.under === "directions:rentals") &&
+        (now.atSharing === undefined || before.atSharing !== undefined)
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        lastPage.current = pageKey({ ...now, view: "directions" });
+        // (forward to the list with shared vehicles, if the trip still has it; not back to it:
+        // it may have been left beside the card)
+        const from =
+          forward && now.sharing && now.itineraries.some(usesSharing)
+            ? before.atSharing
+            : undefined;
+        lastPage.current =
+          from === undefined ? pageKey({ ...now, view: "directions" }) : SHARING_PAGE;
         dispatch({ type: "closePlace" });
+        if (from !== undefined) dispatch({ type: "showSharing", from });
         return;
       }
       // Likewise among the pages over one trip (a whole card, a list around it): the trip as it
@@ -573,7 +595,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals, atSharing } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -610,7 +632,14 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+              onClick={() => {
+                const { under } = (window.history.state ?? {}) as { under?: string };
+                // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
+                const trip = under === "directions" || under === TRIP_CARD;
+                const sharing = atSharing !== undefined;
+                if (rentals || (sharing && trip)) window.history.back();
+                else dispatch({ type: sharing ? "leaveSharing" : "home" });
+              }}
             >
               <Icon name="back" />
             </button>
@@ -643,6 +672,8 @@ function Panel({
   const body =
     view === "place" && pendingLabel ? (
       <LabelCard label={pendingLabel} />
+    ) : view === "place" && place?.id === PARKED_ID ? (
+      <ParkedCard place={place} />
     ) : view === "place" && place ? (
       <PlaceView place={place} />
     ) : view === "reach" ? (
@@ -689,6 +720,16 @@ function Panel({
 function StyleLegends() {
   const [{ transit, hiking, cycling, contours, indoor }] = useMapLayers();
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
+}
+
+/** The parked car on the map: its code and style are loaded when there is one. */
+function ParkedOnMap() {
+  const [spot] = useParked();
+  return spot ? (
+    <ErrorBoundary>
+      <ParkedMarker />
+    </ErrorBoundary>
+  ) : null;
 }
 
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
@@ -758,6 +799,7 @@ export function App() {
           <PlaceOutline />
           <SavedLayer />
           <SharedListMarkers />
+          <ParkedOnMap />
           <Markers />
           <QuietPois />
           <MapInteractions />

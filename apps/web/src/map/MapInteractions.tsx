@@ -3,6 +3,7 @@ import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
+import { editParked, isMovingParked, parkHere } from "../parking/parked.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
 import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
@@ -304,10 +305,14 @@ export function MapInteractions() {
           close();
           dispatch({ type: "startMeasure", at: lngLat });
         }),
-        // (not while driving: the form would end the navigation)
+        // (not while driving: a card or the form would end the navigation)
         ...(v === "navigating"
           ? []
           : [
+              menuButton(t("parkedHere"), () => {
+                close();
+                dispatch({ type: "showPlace", place: parkHere(lngLat) });
+              }),
               menuButton(t("addPlaceMapMenu"), () => {
                 close();
                 dispatch({ type: "openAddPlace", lngLat });
@@ -341,6 +346,11 @@ export function MapInteractions() {
       // "Add a missing place": a tap puts its pin there (on a shop's label too)
       if (stateRef.current.view === "addPlace") {
         dispatch({ type: "moveAddPlace", lngLat });
+        return;
+      }
+      // "Move" on the parked car's card: its pin goes there
+      if (isMovingParked()) {
+        editParked({ lngLat });
         return;
       }
       const pick = activePick.current;
@@ -518,7 +528,7 @@ export function MapInteractions() {
     // mouse move. One query covers all the clickable layers, including overlaps.
     const canvas = map.getCanvas();
     const onMove = ({ point }: MapMouseEvent) => {
-      if (activePick.current || stateRef.current.measure) return;
+      if (activePick.current || stateRef.current.measure || isMovingParked()) return;
       const layers = POINTER_LAYERS.filter((id) => map.getLayer(id));
       const hits = map.queryRenderedFeatures(point, { layers });
       const clickable = hits.some((f) => !POI_LAYERS.includes(f.layer.id) || !occluded(f));

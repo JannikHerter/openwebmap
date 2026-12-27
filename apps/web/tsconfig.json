@@ -14,6 +14,7 @@
     "dev-server.ts",
     "dev-server.test.ts",
     "dictionaries.ts",
+    "first-texts.ts",
     "dictionaries.test.ts",
     "security-txt.ts",
     "security-txt.test.ts",
