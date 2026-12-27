@@ -28,6 +28,8 @@ pub const FAILED: i32 = 2;
 type AnyJob = Box<dyn Job<Out = Vec<u8>>>;
 
 struct Running {
+    /// the host's name for it
+    name: u32,
     job: AnyJob,
     /// from `Store::begin`
     id: u64,
@@ -37,7 +39,8 @@ struct Running {
 pub struct Engine {
     store: Store,
     data: BTreeMap<String, Dataset>,
-    jobs: BTreeMap<u32, Running>,
+    /// (a list: a handful at a time, and 6 kB less code than a map)
+    jobs: Vec<Running>,
     last: u32,
     /// what `owm_wants` returned last
     wants: Vec<u8>,
@@ -70,7 +73,7 @@ impl Engine {
         Engine {
             store: Store::new(budget),
             data: BTreeMap::new(),
-            jobs: BTreeMap::new(),
+            jobs: Vec::new(),
             last: 0,
             wants: Vec::new(),
             #[cfg(feature = "route")]
@@ -106,7 +109,7 @@ impl Engine {
     pub fn start(&mut self, kind: &str, request: &[u8]) -> u32 {
         let Some(job) = self.job(kind, request) else { return 0 };
         self.last += 1;
-        self.jobs.insert(self.last, Running { job, id: self.store.begin(), out: Vec::new() });
+        self.jobs.push(Running { name: self.last, job, id: self.store.begin(), out: Vec::new() });
         self.last
     }
 
@@ -137,7 +140,7 @@ impl Engine {
     }
 
     pub fn step(&mut self, job: u32) -> i32 {
-        let Some(r) = self.jobs.get_mut(&job) else { return FAILED };
+        let Some(r) = self.jobs.iter_mut().find(|r| r.name == job) else { return FAILED };
         match r.job.step(&self.store) {
             Step::Load => LOAD,
             Step::Failed => FAILED,
@@ -149,7 +152,7 @@ impl Engine {
     }
 
     pub fn output(&self, job: u32) -> &[u8] {
-        self.jobs.get(&job).map(|r| &r.out[..]).unwrap_or_default()
+        self.jobs.iter().find(|r| r.name == job).map(|r| &r.out[..]).unwrap_or_default()
     }
 
     /// The ranges to load, 16 bytes each: u32 pack, u32 length, u64 offset.
@@ -168,7 +171,8 @@ impl Engine {
     }
 
     pub fn close(&mut self, job: u32) {
-        if let Some(r) = self.jobs.remove(&job) {
+        if let Some(i) = self.jobs.iter().position(|r| r.name == job) {
+            let r = self.jobs.swap_remove(i);
             self.store.end(r.id);
         }
     }
