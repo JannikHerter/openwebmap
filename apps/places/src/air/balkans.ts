@@ -114,18 +114,18 @@ export async function bosnia(
   const dates = `&begin_date=${day(now - 4 * POLL_MS)}&end_date=${day(now)}`;
   // An individual broken station or series must not discard the entire network.
   // Stop on a publisher refusal or a sustained outage.
-  let failures = 0;
+  let failedStations = 0;
+  function unavailable() {
+    if (++failedStations >= 3) throw new Error("three FHMZ stations unavailable");
+  }
   async function part<T>(url: string, metadata = false): Promise<T | undefined> {
     await pace();
     try {
-      const result = JSON.parse(await get(url, metadata)) as T;
-      failures = 0;
-      return result;
+      return JSON.parse(await get(url, metadata)) as T;
     } catch (error) {
       if (
-        ++failures >= 3 ||
-        (error instanceof Error &&
-          (error.cause === 429 || error.cause === 403 || error.cause === 503))
+        error instanceof Error &&
+        (error.cause === 429 || error.cause === 403 || error.cause === 503)
       )
         throw error;
       return undefined;
@@ -133,8 +133,12 @@ export async function bosnia(
   }
   for (const [id, pollutants] of series) {
     const s = await part<BosnianStation>(`${FHMZ}/station/detail/${id}`, true);
+    if (!s) {
+      unavailable();
+      continue;
+    }
     if (
-      s?.id !== id ||
+      s.id !== id ||
       !Array.isArray(s.pollutants) ||
       !/^STA-BA\d{4}[A-Z]$/.test(s.stationId) ||
       s.mobile !== false ||
@@ -142,12 +146,18 @@ export async function bosnia(
     )
       continue;
     const site = { id: s.stationId.slice(4), name: s.name, lon: s.longitude, lat: s.latitude };
+    let missing = false;
+    let received = false;
     for (const p of pollutants) {
       if (!s.pollutants.some((x) => x.id === p)) continue;
       const values = await part<{ time: string; validity: string; value: number }[]>(
         `${FHMZ}/export/json?station=${id}&pollutant=${p}&aqdata_type=0${dates}`,
       );
-      if (!Array.isArray(values)) continue;
+      if (!Array.isArray(values)) {
+        missing = true;
+        continue;
+      }
+      received = true;
       for (const row of values) {
         if (row.validity !== "Valid" || !/^\d{4}-\d\d-\d\dT\d\d:00:00$/.test(row.time)) continue;
         const end = hour(row.time.slice(0, 16).replace("T", " "));
@@ -155,5 +165,7 @@ export async function bosnia(
           add(site, end, codes[p] as string, row.value);
       }
     }
+    if (received) failedStations = 0;
+    else if (missing) unavailable();
   }
 }

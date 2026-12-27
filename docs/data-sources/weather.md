@@ -868,7 +868,7 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
   Federation of Bosnia and Herzegovina only. Discover fixed stations and type 0 series.
   Request at most two calendar days, one call per series, at least one second apart
   (publisher minimum half a second). Use only Valid rows in Sarajevo time. Skip an
-  unavailable station or series. Stop on a refusal or three consecutive failed calls.
+  unavailable station or series. Stop on a refusal or if three consecutive stations are unavailable.
 - [LCSQA / Geod’air](https://www.data.gouv.fr/datasets/donnees-temps-reel-de-mesure-des-concentrations-de-polluants-atmospheriques-reglementes-1)
   (Licence Ouverte 2.0, update date from Last-Modified). Stream today's CSV and, while its readings
   can still be current after midnight UTC, yesterday's too. Cap each at 16 MiB. Mainland France including Corsica uses UTC. Match fixed measurements by

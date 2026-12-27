@@ -339,6 +339,9 @@ it("paces FHMZ queries and uses only raw hourly data flagged Valid at fixed site
       return JSON.stringify({
         data: [
           [7, 379, 0],
+          [12, 379, 0],
+          [12, 287, 0],
+          [12, 499, 0],
           [34, 287, 0],
           [34, 379, 0],
           [34, 379, 4],
@@ -346,7 +349,15 @@ it("paces FHMZ queries and uses only raw hourly data flagged Valid at fixed site
         ],
       });
     if (url.endsWith("detail/7")) throw new Error("offline");
+    if (url.includes("station=12&")) throw new Error("station offline");
     if (url.includes("pollutant=287")) return "{}";
+    if (url.endsWith("detail/12"))
+      return JSON.stringify({
+        id: 12,
+        stationId: "STA-BA0012A",
+        mobile: false,
+        pollutants: [{ id: 379 }, { id: 287 }, { id: 499 }],
+      });
     if (url.endsWith("detail/34"))
       return JSON.stringify({
         id: 34,
@@ -380,6 +391,14 @@ it("paces FHMZ queries and uses only raw hourly data flagged Valid at fixed site
     expect.stringContaining("type1"),
     "pace",
     expect.stringContaining("detail/7"),
+    "pace",
+    expect.stringContaining("detail/12"),
+    "pace",
+    expect.stringContaining("station=12&pollutant=379"),
+    "pace",
+    expect.stringContaining("station=12&pollutant=287"),
+    "pace",
+    expect.stringContaining("station=12&pollutant=499"),
     "pace",
     expect.stringContaining("detail/34"),
     "pace",
