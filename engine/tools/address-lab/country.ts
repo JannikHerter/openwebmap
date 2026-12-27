@@ -21,11 +21,9 @@ type Box = { w: number; s: number; e: number; n: number };
 /**
  * How far around a piece things are needed, in degrees that are at least so long up to 60° north. Houses and roads: 500 m, and a road's
  * up to 5 km from its middle on both sides, 6 km. Settlements: 40 km for a city, and the borders that far, since a settlement may have one.
- * The register: 500 m around an address 150 m away, and that around every row about an object, 0.01 apart at most (see `APART`).
  */
 const HOUSES = { lon: 0.13, lat: 0.065 };
 const PLACES = { lon: 0.78, lat: 0.39 };
-const REGISTER = { lon: 0.024, lat: 0.017 };
 /** As many addresses as a piece may have. */
 const MOST = Number(process.env.MOST ?? 350_000);
 
@@ -51,6 +49,8 @@ export function split(box: Box, spots: [number, number][], most: number): Box[] 
  * places as near to a cut as this, in degrees; in six regions two rows are at most 0.0084 apart.
  */
 const APART = 0.02;
+/** The register is needed 500 m around an address 150 m away, and that around every row about an object. */
+const REGISTER = { lon: APART + 0.012, lat: APART + 0.006 };
 
 /** In which piece the rows of an object belong, once all are noted; -1 for one that lies in none. */
 export function together(boxes: Box[]) {

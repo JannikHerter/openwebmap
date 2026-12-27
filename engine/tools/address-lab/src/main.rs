@@ -237,7 +237,8 @@ fn towns(store: &str, country: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Of the register's addresses in a border of this level, how many are in a place of its name? By what else has the name.
+/// Of the register's addresses in a border of this level, how many are in a place of its name? By what else has the name: a settlement
+/// in it at most 7.5 km from its middle, or the houses in it. Whether it lies in a border of the next level is asked at its middle.
 fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
     let level: u8 = level.parse().map_err(|_| io::Error::other("a level is a number"))?;
     let register = Register::read(open(register)?)?;
@@ -253,13 +254,14 @@ fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
     // how many houses in each border have an address with a place, and how many of those name the border
     let mut written: BTreeMap<Id, (u64, u64)> = BTreeMap::new();
     for w in &evidence.witnesses {
-        let texts = [w.town, w.part, w.place];
-        let keys: Vec<_> = texts
-            .into_iter()
-            .flatten()
-            .filter_map(|t| evidence.words.find(&key(evidence.words.text(t))))
-            .collect();
-        for a in if keys.is_empty() { Vec::new() } else { of(w.at) } {
+        let texts: Vec<_> = [w.town, w.part, w.place].into_iter().flatten().collect();
+        if texts.is_empty() {
+            continue;
+        }
+        // (a name that nothing on the map has isn't in the list of words)
+        let keys: Vec<_> =
+            texts.iter().filter_map(|t| evidence.words.find(&key(evidence.words.text(*t)))).collect();
+        for a in of(w.at) {
             let n = written.entry(a.id).or_default();
             n.0 += 1;
             n.1 += u64::from(keys.iter().any(|k| a.keys.contains(k)));
