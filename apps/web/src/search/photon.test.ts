@@ -445,6 +445,15 @@ describe("mergeResults (search bias)", () => {
       known("aeroway=aerodrome"),
     );
     expect(ids("airport", [tavern, stuttgart], [])).toEqual(["stuttgart", "tavern"]);
+    // … also when only the search for airports has it, but after a nearer one
+    const only = { airports: [stuttgart] };
+    expect(ids("airport", [tavern], [stuttgart], only)).toEqual(["stuttgart", "tavern"]);
+    const laupheim = at("laupheim", "Laupheim Airport", [9.91, 48.22], known("aeroway=aerodrome"));
+    expect(ids("airport", [tavern, laupheim], [stuttgart], only)).toEqual([
+      "laupheim",
+      "stuttgart",
+      "tavern",
+    ]);
 
     // an airport is one of them as well: the search for airports knows no position
     const heathrow = at(

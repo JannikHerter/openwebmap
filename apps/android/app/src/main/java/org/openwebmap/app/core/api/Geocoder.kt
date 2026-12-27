@@ -451,7 +451,10 @@ fun mergeResults(
         wellKnown(p) && (firstAround < 0 || i < firstAround || around(p)) -> 3
         else -> 2
     }
-    val ranked = biased
+    // an airport around but outside the view, of the search without a position, is one of them:
+    // from the middle of London "airport" is Heathrow too
+    val beyondView = if (kind) airports.filter { hasWord(it) && !near(it) && around(it) }.take(1) else emptyList()
+    val ranked = (biased + beyondView)
         .mapIndexed { i, p -> Triple(p, i, score(p, i) - part(p) * 2) }
         .sortedWith(
             compareByDescending<Triple<Place, Int, Int>> { it.third }

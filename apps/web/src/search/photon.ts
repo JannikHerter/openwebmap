@@ -613,7 +613,10 @@ export function mergeResults(
   const wellKnownHere = (p: Place, i: number) =>
     wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
   const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
-  const ranked = biased
+  // an airport around but outside the view, of the search without a position, is one of them:
+  // from the middle of London "airport" is Heathrow too
+  const beyondView = kind ? airports.filter((p) => hasWord(p) && !near(p) && around(p)) : [];
+  const ranked = [...biased, ...beyondView.slice(0, 1)]
     .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
     .map(({ p }) => p);
