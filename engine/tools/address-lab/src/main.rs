@@ -266,8 +266,8 @@ fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
         }
     }
     // each border with a name: what kind it is
-    let mut kinds: BTreeMap<Id, (&str, &str)> = BTreeMap::new();
-    let mut sums: BTreeMap<(&str, &str), [u64; 4]> = BTreeMap::new();
+    let mut kinds: BTreeMap<Id, (&str, &str, &str)> = BTreeMap::new();
+    let mut sums: BTreeMap<(&str, &str, &str), [u64; 4]> = BTreeMap::new();
     for a in evidence.areas.iter().filter(|a| a.level == level && a.postcode.is_none() && a.name.is_some()) {
         let inside = |s: &Settlement| {
             s.id != a.id && evidence.is_in(s.at, a) && s.keys.iter().any(|k| a.keys.contains(k))
@@ -280,7 +280,9 @@ fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
             5..50 => "5 to 50 % name it",
             _ => "most name it",
         };
-        let kind = (if place { "place inside" } else { "no place" }, named);
+        let larger = evidence.around(a.middle).iter().any(|b| b.level == level - 1 && b.postcode.is_none());
+        let within = if larger { "in one of the next level" } else { "in none of the next level" };
+        let kind = (if place { "place inside" } else { "no place" }, within, named);
         kinds.insert(a.id, kind);
         let sum = sums.entry(kind).or_default();
         sum[0] += 1;
@@ -297,9 +299,9 @@ fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
     println!(
         "borders  houses that name a place  the register's addresses  in its place of the border's name"
     );
-    for ((place, named), [borders, houses, all, right]) in sums {
+    for ((place, within, named), [borders, houses, all, right]) in sums {
         let share = 100.0 * right as f64 / all.max(1) as f64;
-        println!("{borders:7}  {houses:24}  {all:24}  {share:6.2} %  {place}, {named}");
+        println!("{borders:7}  {houses:24}  {all:24}  {share:6.2} %  {place}, {within}, {named}");
     }
     Ok(())
 }
