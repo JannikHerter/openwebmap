@@ -1758,6 +1758,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .route-distance {
+  white-space: nowrap;
   color: var(--fg-muted);
 }
 
@@ -4243,7 +4244,8 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (width < 768px) {
-  .radar-bar {
+  .radar-bar,
+  .layer-stack {
     inset-inline-start: 8px;
     inset-inline-end: var(--controls-space);
     width: auto;
@@ -4252,12 +4254,19 @@ details[open] > summary:not(.plain)::after {
   }
 
   .layer-stack {
-    inset-inline-start: 8px;
-    inset-inline-end: var(--controls-space);
-    width: auto;
-    transform: none;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
-    max-height: calc(100dvh - var(--sheet-h, 0px) - var(--attrib-h, 34px) - 40px - 136px);
+    max-height: calc(
+      100dvh -
+      var(--sheet-h, 0px) -
+      var(--attrib-h, 34px) -
+      40px -
+      var(--legend-top, 136px)
+    );
+  }
+
+  /* Directions puts the search fields in the sheet, leaving the top of the map free. */
+  .view-directions .layer-stack {
+    --legend-top: max(8px, env(safe-area-inset-top));
+    scrollbar-width: thin;
   }
 
   .view-navigating:has(.nav-speed) {
