@@ -1,0 +1,77 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { bothScripts, latin, namesInBothScripts } from "./latin.ts";
+
+describe("latin", () => {
+  it.each([
+    ["gr", "Ερμού", "Ermou"],
+    ["gr", "Λεωφόρος Βασιλίσσης Σοφίας 52", "Leoforos Vasilissis Sofias 52"],
+    ["gr", "Αγίου Παύλου", "Agiou Pavlou"],
+    ["gr", "ΑΓΓΕΛΟΥ", "ANGELOU"],
+    ["gr", "ΕΟ56", "EO56"],
+    ["cy", "Μπότσαρη", "Botsari"],
+    ["gr", "Πλατεία Καραϊσκάκη", "Plateia Karaiskaki"],
+    ["bg", "бул. Княгиня Мария Луиза", "bul. Knyaginya Mariya Luiza"],
+    ["bg", "Щипка", "Shtipka"],
+    ["rs", "Његошева", "Njegoševa"],
+    ["rs", "Кнеза Милоша", "Kneza Miloša"],
+    ["me", "Ђорђа Вашингтона", "Đorđa Vašingtona"],
+    ["mk", "Ѓорче Петров", "Gjorche Petrov"],
+    ["ge", "შოთა რუსთაველის გამზირი", "Shota Rustavelis Gamziri"],
+    ["ge", "მე-17 ქუჩა", "Me-17 Kucha"],
+    ["ge", "ს 1", "S 1"],
+    ["am", "Չարենցի փողոց", "Charentsi poghots"],
+    ["am", "Երևան-Գյումրի մայրուղի", "Yerevan-Gyumri mayrughi"],
+    ["am", "Ոսկեվազ", "Voskevaz"],
+    ["am", "Թումանյան փողոց 3Ե", "Tumanyan poghots 3E"],
+  ])("writes names of %s as the signs there: %s", (country, name, want) => {
+    expect(latin(name, country)).toBe(want);
+  });
+
+  it("spells as the search does (engine/crates/owm-search/src/translit.rs)", () => {
+    const file = new URL(
+      "../../../../engine/crates/owm-search/testdata/text-vectors.json",
+      import.meta.url,
+    );
+    const vectors: { in: string; latin: string | null }[] = JSON.parse(readFileSync(file, "utf8"));
+    const plain = (s: string) =>
+      s.toLowerCase().replaceAll("đ", "d").normalize("NFD").replace(/\p{M}/gu, "");
+    const known = vectors.filter((v) => v.latin !== null);
+    expect(known.length).toBeGreaterThan(10);
+    for (const v of known) expect(plain(latin(v.in)), v.in).toBe(plain(v.latin ?? ""));
+  });
+
+  it("leaves everything else alone", () => {
+    for (const s of ["Łódź", "Straße des 17. Juni", "شارع", "東京"]) expect(latin(s)).toBe(s);
+  });
+
+  it("knows Serbian by its letters where the country isn't known", () => {
+    expect(latin("Хаџи-Рувимова")).toBe("Hadži-Ruvimova");
+  });
+});
+
+describe("bothScripts", () => {
+  it("adds the Latin spelling", () => {
+    expect(bothScripts("Ερμού", "gr")).toBe("Ερμού (Ermou)");
+    expect(bothScripts("Ниш (југ)", "rs")).toBe("Ниш (југ) / Niš (jug)");
+  });
+  it("leaves road numbers and names in both scripts", () => {
+    for (const n of ["ΕΟ56", "ს 1", "А2", "მცხეთა MTSKHETA", "Софија / Sofija", "Hauptstraße"])
+      expect(bothScripts(n, "gr")).toBe(n);
+  });
+});
+
+describe("namesInBothScripts", () => {
+  it("adds it once to each name of an instruction", () => {
+    const names = ["Αθήνα", "Πάτρα", "Αθήνα - Πάτρα", "Α8"];
+    expect(namesInBothScripts("Weiter auf Α8, Αθήνα - Πάτρα, Αθήνα.", names, "gr")).toBe(
+      "Weiter auf Α8, Αθήνα - Πάτρα (Athina - Patra), Αθήνα (Athina).",
+    );
+  });
+  it("doesn't take a name for the start of another, nor its characters for a pattern", () => {
+    expect(namesInBothScripts("Auf Нишка abbiegen.", ["Ниш"], "rs")).toBe("Auf Нишка abbiegen.");
+    expect(namesInBothScripts("Auf бул. (Нов) abbiegen.", ["бул. (Нов)"], "bg")).toBe(
+      "Auf бул. (Нов) / bul. (Nov) abbiegen.",
+    );
+  });
+});

@@ -163,6 +163,7 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.model.trafficSummary
+import org.openwebmap.app.core.text.viaNames
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
@@ -1511,7 +1512,7 @@ private fun RouteCard(
             val notes = buildList {
                 if (stayS >= 60) add(stringResource(R.string.atStops, formatDuration(stayS.toDouble(), strings)))
                 if (estimate != null) add(estimate)
-                if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+                if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${viaNames(route)}")
                 if (route.hasToll) add(stringResource(R.string.routeHasToll))
                 if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
                 if (route.crossesBorder) add(stringResource(R.string.routeCrossesBorder))

@@ -1,0 +1,136 @@
+/**
+ * Names in Greek, Cyrillic, Georgian and Armenian letters for people who don't read them: with the
+ * Latin spelling beside them on the screen, and only that for the voice, which would skip or spell
+ * them. No language of the app is written in these letters; one that is keeps its own names alone.
+ *
+ * The spellings are the ones on the countries' road signs, as in the search (`translit.rs`): ELOT
+ * 743 (Greek), the national systems of Bulgaria, North Macedonia, Georgia and Armenia, and Serbian
+ * Latin, here with its diacritics. OSM's own Latin names wouldn't do: few streets of Athens and
+ * Belgrade have one.
+ */
+
+const FOREIGN = "[\\u0370-\\u03ff\\u0400-\\u052f\\u0531-\\u0587\\u10d0-\\u10f0]";
+const foreign = new RegExp(FOREIGN);
+/** More than the letters of a road number ("ΕΟ56", "Мо"). */
+const foreignWord = new RegExp(`${FOREIGN}{3}`);
+const latinWord = /[a-z\u00c0-\u017f]{3}/i;
+
+const table = (letters: string, latin: string) => {
+  const spellings = latin.split(" ");
+  return Object.fromEntries([...letters].map((c, i) => [c, spellings[i] as string]));
+};
+
+const CYRILLIC: Record<string, string> = {
+  ...table(
+    "абвгґдеэёєжзиіїйыклмнопрстуўфхцчшщюяђјљњћџѓќѕ",
+    "a b v g g d e e e ie zh z i i i y y k l m n o p r s t u u f kh ts ch sh shch yu ya đ j lj nj ć dž gj kj dz",
+  ),
+  ъ: "",
+  ь: "",
+};
+const SERBIAN = table("жчцшх", "ž č c š h");
+const COUNTRIES: Record<string, Record<string, string> | undefined> = {
+  bg: table("хщъь", "h sht a y"),
+  mk: table("хцџ", "h c dzh"),
+  rs: SERBIAN,
+  me: SERBIAN,
+  ba: SERBIAN,
+  xk: SERBIAN,
+  hr: SERBIAN,
+};
+const GEORGIAN = table(
+  "აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ",
+  "a b g d e v z t i k l m n o p zh r s t u p k gh q sh ch ts dz ts ch kh j h",
+);
+const ARMENIAN = table(
+  "աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆև",
+  "a b g d e z e y t zh i l kh ts k h dz gh ch m y n sh o ch p j r s v t r ts v p k o f ev",
+);
+const GREEK = table(
+  "αβγδεζηιθκλμνξοωπρστυφχψ",
+  "a v g d e z i i th k l m n x o o p r s t y f ch ps",
+);
+const DIPHTHONGS: Record<string, string | undefined> = {
+  ου: "ou",
+  γγ: "ng",
+  γξ: "nx",
+  γχ: "nch",
+};
+
+/** A Greek letter without its accent. */
+const base = (c = "") => (c === "ς" ? "σ" : (c.normalize("NFD")[0] ?? ""));
+
+/** The letters of a word from `i` on: their Latin letters and how many they are. */
+function letters(
+  w: string,
+  i: number,
+  country: Record<string, string>,
+  afterDigit: boolean,
+): [string, number] {
+  const c = w[i] as string;
+  const next = w[i + 1];
+  if (c === "ո" && next === "ւ") return ["u", 2];
+  // "Եղեգնաձոր" is Yeghegnadzor, "Ոսկեվազ" Voskevaz, but "Ով" has no v
+  // (the letter of a house number starts no word: "3Ե" is "3e")
+  if (i === 0 && !afterDigit) {
+    if (c === "ե") return ["ye", 1];
+    if (c === "և") return ["yev", 1];
+    if (c === "ո" && next !== "վ") return ["vo", 1];
+  }
+  const greek = GREEK[base(c)];
+  if (greek !== undefined) {
+    // (a letter with a diaeresis is no part of a diphthong)
+    if (next && !/[ϊΐϋΰ]/.test(c + next)) {
+      const two = base(c) + base(next);
+      // αυ, ευ, ηυ: "f" before a voiceless letter and at the end, else "v"
+      if (/^[αεη]υ/.test(c + base(next)))
+        return [greek + (/^[θκξπστφχψ]?$/.test(base(w[i + 2])) ? "f" : "v"), 2];
+      const pair = two === "μπ" && (i === 0 || i + 2 === w.length) ? "b" : DIPHTHONGS[two];
+      if (pair) return [pair, 2];
+    }
+    return [greek, 1];
+  }
+  return [country[c] ?? CYRILLIC[c] ?? GEORGIAN[c] ?? ARMENIAN[c] ?? c, 1];
+}
+
+/** `text` with its Greek, Cyrillic, Georgian and Armenian words in Latin letters, as `country` writes them. */
+export function latin(text: string, country = ""): string {
+  if (!foreign.test(text)) return text;
+  const own = COUNTRIES[country] ?? (!country && /[ђјљњћџ]/i.test(text) ? SERBIAN : {});
+  return text.normalize("NFC").replace(/\p{L}+/gu, (word, at: number, all: string) => {
+    if (!foreign.test(word)) return word;
+    const low = word.toLowerCase();
+    let out = "";
+    for (let i = 0; i < low.length; ) {
+      const [l, n] = letters(low, i, own, /\d/.test(all[at - 1] ?? ""));
+      out += l;
+      i += n;
+    }
+    // (Georgian has no capitals: every word of a name gets one, but not the end of "1-ლი")
+    const georgian = /^[\u10d0-\u10f0]/.test(word);
+    if (!georgian && word.length > 1 && word === word.toUpperCase()) return out.toUpperCase();
+    const capital = georgian ? all[at - 1] !== "-" : word[0] !== low[0];
+    return capital ? out.charAt(0).toUpperCase() + out.slice(1) : out;
+  });
+}
+
+/** "Ερμού (Ermou)". Road numbers and names that have a Latin spelling already stay as they are. */
+export function bothScripts(name: string, country?: string): string {
+  if (!foreignWord.test(name) || latinWord.test(name)) return name;
+  const spelled = latin(name, country);
+  return name.includes("(") ? `${name} / ${spelled}` : `${name} (${spelled})`;
+}
+
+/** Valhalla's instruction with `bothScripts` for each of the names in it. */
+export function namesInBothScripts(text: string, names: string[], country?: string): string {
+  // the longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both be names of the road
+  const found = [...new Set(names)]
+    .filter((n) => bothScripts(n, country) !== n)
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
+  if (!found.length) return text;
+  return text.replace(
+    new RegExp(`(^|[^\\p{L}])(${found.join("|")})(?!\\p{L})`, "gu"),
+    (_, before: string, name: string) => before + bothScripts(name, country),
+  );
+}

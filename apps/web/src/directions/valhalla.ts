@@ -16,6 +16,7 @@ import {
   withTimeout,
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
+import { bothScripts, latin, namesInBothScripts } from "../lib/latin.ts";
 import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
@@ -533,6 +534,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
   const mph: MphStretches = [];
   // All areas visited, including trips that leave a country and come back; the start's first.
   const countries = new Set<string>();
+  const byName = new Map<string, number>();
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
@@ -547,10 +549,19 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (country_code) countries.add(country_code.toLowerCase());
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
+      // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
+      const { country } = along.findLast((s) => s.country && s.start <= m.begin_shape_index) ?? {};
+      const names = m.street_names ?? [];
+      const sign = toSign(m.sign);
+      const { branch = [], toward = [], name } = sign ?? {};
       const maneuver: Maneuver = {
         type: m.type,
-        instruction: m.instruction,
-        streetNames: m.street_names ?? [],
+        instruction: namesInBothScripts(
+          m.instruction,
+          [...names, ...branch, ...toward, name ?? ""],
+          country,
+        ),
+        streetNames: names.map((n) => bothScripts(n, country)),
         lengthM: m.length * 1000,
         timeS: m.time,
         beginShapeIndex: m.begin_shape_index + offset,
@@ -558,17 +569,14 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       };
       if (m.highway) maneuver.highway = true;
       if (m.verbal_pre_transition_instruction)
-        maneuver.verbalPre = m.verbal_pre_transition_instruction;
+        maneuver.verbalPre = latin(m.verbal_pre_transition_instruction, country);
       if (m.verbal_transition_alert_instruction)
-        maneuver.verbalAlert = m.verbal_transition_alert_instruction;
+        maneuver.verbalAlert = latin(m.verbal_transition_alert_instruction, country);
       if (m.verbal_post_transition_instruction)
-        maneuver.verbalPost = m.verbal_post_transition_instruction;
+        maneuver.verbalPost = latin(m.verbal_post_transition_instruction, country);
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
-      // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
-      if (drivesOnLeft(along.findLast((s) => s.country && s.start <= m.begin_shape_index)?.country))
-        maneuver.driveOnLeft = true;
-      const sign = toSign(m.sign);
-      if (sign) maneuver.sign = sign;
+      if (drivesOnLeft(country)) maneuver.driveOnLeft = true;
+      if (sign) maneuver.sign = { ...sign, toward: toward.map((n) => bothScripts(n, country)) };
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)
       if (!lastLeg && isArrival(m.type)) {
@@ -579,15 +587,12 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
         maneuver.stop = legIndex + 1;
       }
       maneuvers.push(maneuver);
+      const [road] = names;
+      if (road) byName.set(road, (byName.get(road) ?? 0) + maneuver.lengthM);
     }
   });
 
   // "via" = names of the longest stretches
-  const byName = new Map<string, number>();
-  for (const m of maneuvers) {
-    const name = m.streetNames[0];
-    if (name) byName.set(name, (byName.get(name) ?? 0) + m.lengthM);
-  }
   const roads: Record<string, number> = {};
   for (const [name, m] of byName) roads[labelName(name)] = (roads[labelName(name)] ?? 0) + m;
   const via = Object.entries(roads)

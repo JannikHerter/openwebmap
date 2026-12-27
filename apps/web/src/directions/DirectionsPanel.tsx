@@ -23,6 +23,7 @@ import {
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { direction, locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { bothScripts } from "../lib/latin.ts";
 import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -1277,7 +1278,7 @@ export function DirectionsPanel() {
                         })
                       : null}
                     {energy?.tenths[i] && r.via.length ? " · " : null}
-                    {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
+                    {r.via.length ? t("viaRoads", { roads: viaNames(r) }) : null}
                   </span>
                 ) : null}
                 {sunAlong.sun[i] ? (
@@ -1350,7 +1351,7 @@ export function DirectionsPanel() {
               ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
-                  {t("viaRoads", { roads: route.via.join(", ") })}
+                  {t("viaRoads", { roads: viaNames(route) })}
                 </span>
               ) : null}
               {routes.length === 1 && sunAlong.sun[0] ? (
@@ -1551,6 +1552,12 @@ function Arrival({ leg }: { leg: LegLabel | undefined }) {
       {leg.durationFrom ? <span className="leg-duration">{leg.durationFrom}</span> : null}
     </span>
   );
+}
+
+/** "A2, Ерменски пат (Ermenski pat)" */
+function viaNames({ via, countries }: Pick<Route, "via" | "countries">) {
+  const country = countries?.length === 1 ? countries[0] : undefined;
+  return via.map((name) => bothScripts(name, country)).join(", ");
 }
 
 // Road labels, traffic and mode times update separately. The instructions stay the same.
