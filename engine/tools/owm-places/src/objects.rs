@@ -10,7 +10,7 @@ use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
 
-use crate::extract::{is_ring, is_whole, joined, line, rings, without_loose_ends};
+use crate::extract::{is_ring, is_whole, joined, line, rings, whole_rings};
 use crate::postcodes::{is_area, position};
 use crate::{middle, tags};
 
@@ -24,13 +24,24 @@ fn spots(lines: &[Vec<Pos>]) -> Vec<Vec<Spot>> {
 }
 
 /// The rings of an area that lacks some of its lines. No extract of Europe has all of France's border: some of it is on
-/// other continents. But the mainland is an area. A hole counts only with what is around it: else it would be the area.
-fn rings_there(outer: Vec<Vec<Pos>>, holes: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
-    let mut all = rings(without_loose_ends(outer))?;
+/// other continents. But the mainland is an area. A hole counts only with what is around it, else it would be the area.
+/// `broken`: what is there of holes' lines that aren't whole.
+fn rings_there(outer: Vec<Vec<Pos>>, holes: Vec<Vec<Pos>>, broken: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
+    let (mut all, _) = whole_rings(outer);
     let around = spots(&all);
-    let holes = rings(without_loose_ends(holes)).unwrap_or_default();
-    all.extend(holes.into_iter().filter(|hole| inside(&around, spot(&hole[0]))));
-    Some(all)
+    // how many of these points are in one of them (not in all together: a hole can be in a part that is in a hole)
+    let within = |points: &[Pos]| {
+        let count = |ring| points.iter().filter(|p| inside(std::slice::from_ref(ring), spot(p))).count();
+        around.iter().map(count).max().unwrap_or(0)
+    };
+    let (holes, open) = whole_rings(holes);
+    // who knows what an open hole takes away: rather no area than a neighbour's places in it
+    if open.iter().chain(&broken).any(|line| 2 * within(line) >= line.len()) {
+        return None;
+    }
+    // (most points, as one can touch the border. The last is the first again)
+    all.extend(holes.into_iter().filter(|hole| 2 * within(&hole[1..]) > hole.len() - 1));
+    (!all.is_empty()).then_some(all)
 }
 
 pub fn id_of(o: ObjId) -> Id {
@@ -71,20 +82,24 @@ impl Raw {
             return Ok(None);
         };
         // what is whole, the holes apart
-        let (mut lines, mut missing, mut outer, mut holes) = (vec![], false, vec![], vec![]);
+        let (mut lines, mut missing) = (vec![], false);
+        let (mut outer, mut holes, mut broken) = (vec![], vec![], vec![]);
         for member in r.members.iter().filter(|m| m.object.kind == Kind::Way) {
             let way = way(member.object.id)?;
-            let line = way.as_ref().and_then(line);
-            match line.clone().filter(|_| way.as_ref().is_some_and(is_whole)) {
-                Some(line) if member.role == "inner" => holes.push(line),
-                Some(line) => outer.push(line),
-                None => missing = true,
+            let whole = way.as_ref().is_some_and(is_whole);
+            missing |= !whole;
+            let Some(line) = way.as_ref().and_then(line) else { continue };
+            match (member.role.as_str(), whole) {
+                ("inner", true) => holes.push(line.clone()),
+                ("inner", false) => broken.push(line.clone()),
+                (_, true) => outer.push(line.clone()),
+                (_, false) => {}
             }
-            lines.extend(line);
+            lines.push(line);
         }
         let rings = match kind {
             "waterway" => None,
-            _ if missing => rings_there(outer, holes),
+            _ if missing => rings_there(outer, holes, broken),
             _ => rings(lines.clone()),
         };
         let (lines, area) = match rings {
@@ -197,38 +212,96 @@ mod tests {
         assert_eq!(alt(&[("shop", "bakery"), ("name", "Krone"), ("name:suffix", "am Markt")]), None);
     }
 
+    /// Whether each place is in a border of these lines, one of which (0) isn't there. A letter before the points: `i` for a hole.
+    fn has(lines: &[(char, &[(i32, i32)])], places: &[(i32, i32)]) -> Vec<bool> {
+        let way = |id: i64| {
+            let (_, points) = lines.get(id as usize - 1)?;
+            let nodes = points.iter().map(|&(lon, lat)| (0, Some(Pos { lon, lat }))).collect();
+            Some(Way { id, version: 1, tags: Tags::default(), nodes })
+        };
+        let role = |id: usize| if id > 0 && lines[id - 1].0 == 'i' { "inner" } else { "outer" };
+        let member = |id| Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role(id).into() };
+        let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
+        let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        let members: Vec<Member> = (0..=lines.len()).map(member).collect();
+        let answers = |members: Vec<Member>| {
+            let border = Relation { id: 1, version: 1, tags: tags.clone(), members };
+            let raw =
+                Raw::of_relation(&border, |id| Ok(if id > 0 { way(id) } else { None })).unwrap().unwrap();
+            let rings = spots(&raw.lines);
+            let at = |&(lon, lat): &(i32, i32)| raw.area && inside(&rings, spot(&Pos { lon, lat }));
+            places.iter().map(at).collect::<Vec<bool>>()
+        };
+        let (all, turned) = (answers(members.clone()), answers(members.into_iter().rev().collect()));
+        assert_eq!(all, turned, "the order of the lines says nothing");
+        all
+    }
+
+    const LAND: [(char, &[(i32, i32)]); 2] =
+        [('o', &[(0, 0), (9000, 0), (9000, 9000)]), ('o', &[(9000, 9000), (0, 9000), (0, 0)])];
+
+    fn square<const N: i32>() -> [(i32, i32); 5] {
+        let (a, b) = (N, 9000 - N);
+        [(a, a), (b, a), (b, b), (a, b), (a, a)]
+    }
+
     #[test]
     fn a_border_that_lacks_lines_is_the_area_of_its_whole_rings() {
         // a mainland of two lines with a hole, an island, and one line of an island that isn't there otherwise
-        let line = |id, all: &[(i32, i32)]| {
-            let nodes = all.iter().map(|&(lon, lat)| (0, Some(Pos { lon, lat }))).collect();
-            (id, Way { id, version: 1, tags: Tags::default(), nodes })
-        };
-        let mut ways = std::collections::HashMap::from([
-            line(1, &[(0, 0), (9000, 0), (9000, 9000)]),
-            line(2, &[(9000, 9000), (0, 9000), (0, 0)]),
-            line(3, &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 3000)]),
-            line(4, &[(20000, 0), (21000, 0), (21000, 1000), (20000, 0)]),
-            line(5, &[(50000, 0), (51000, 0)]),
-        ]);
-        let member = |id| Member {
-            object: ObjId { kind: Kind::Way, id },
-            role: if id == 3 { "inner" } else { "outer" }.into(),
-        };
-        let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
-        let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-        let border = Relation { id: 1, version: 1, tags, members: (1..=6).map(member).collect() };
-        let has = |ways: &std::collections::HashMap<i64, Way>| {
-            let raw = Raw::of_relation(&border, |id| Ok(ways.get(&id).cloned())).unwrap().unwrap();
-            let rings = spots(&raw.lines);
-            let at = |lon, lat| raw.area && inside(&rings, spot(&Pos { lon, lat }));
-            [at(1000, 5000), at(3700, 3300), at(20800, 300), at(50500, 10)]
-        };
-        assert_eq!(has(&ways), [true, false, true, false]);
-        ways.remove(&2);
-        assert_eq!(has(&ways), [false, false, true, false], "a hole alone is no area");
-        ways.remove(&4);
-        assert_eq!(has(&ways), [false; 4]);
+        let hole = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 3000)][..]);
+        let island = ('o', &[(20000, 0), (21000, 0), (21000, 1000), (20000, 0)][..]);
+        let piece = ('o', &[(50000, 0), (51000, 0)][..]);
+        let places = [(1000, 5000), (3700, 3300), (20800, 300), (50500, 10)];
+        assert_eq!(has(&[LAND[0], LAND[1], hole, island, piece], &places), [true, false, true, false]);
+        assert_eq!(
+            has(&[LAND[0], hole, island, piece], &places),
+            [false, false, true, false],
+            "a hole alone"
+        );
+        assert_eq!(has(&[LAND[0], hole, piece], &places), [false; 4]);
+    }
+
+    #[test]
+    fn an_open_hole_says_that_nothing_is_known() {
+        // half of an enclave's border: what is in it would be in the wrong country
+        let half = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000)][..]);
+        assert_eq!(has(&[LAND[0], LAND[1], half], &[(1000, 5000), (3700, 3300)]), [false; 2]);
+        // on another continent it doesn't matter
+        let far = ('i', &[(53000, 3000), (54000, 3000), (54000, 4000)][..]);
+        assert_eq!(has(&[LAND[0], LAND[1], far], &[(1000, 5000), (3700, 3300)]), [true; 2]);
+    }
+
+    #[test]
+    fn a_line_between_two_rings_takes_nothing_else_away() {
+        let (a, b) =
+            (('o', &[(0, 0), (9, 0), (9, 9), (0, 0)][..]), ('o', &[(90, 0), (99, 0), (99, 9), (90, 0)][..]));
+        let between = ('o', &[(0, 0), (90, 0)][..]);
+        let island = [('o', &[(200, 0), (290, 0), (290, 90)][..]), ('o', &[(290, 90), (200, 0)][..])];
+        assert_eq!(has(&[a, between, b, island[0], island[1]], &[(8, 4), (98, 4), (280, 40)]), [true; 3]);
+        // a mainland that hangs on another ring by a line: the island stays
+        let hanging = [
+            ('o', &[(0, 0), (90, 0)][..]),
+            ('o', &[(90, 0), (99, 0), (99, 9)][..]),
+            ('o', &[(99, 9), (90, 0)][..]),
+        ];
+        assert!(has(&[a, hanging[0], hanging[1], hanging[2], island[0], island[1]], &[(280, 40)])[0]);
+    }
+
+    #[test]
+    fn a_hole_in_a_part_within_a_hole_stays_one() {
+        let (one, two, three) = (square::<1000>(), square::<2000>(), square::<3000>());
+        let lines = [LAND[0], LAND[1], ('i', &one[..]), ('o', &two[..]), ('i', &three[..])];
+        let places = [(500, 4500), (1500, 4500), (2500, 4500), (4500, 4500)];
+        assert_eq!(has(&lines, &places), [true, false, true, false]);
+    }
+
+    #[test]
+    fn a_hole_that_touches_the_border_is_one() {
+        let hole = [
+            ('i', &[(9000, 5000), (6000, 3000)][..]),
+            ('i', &[(6000, 3000), (6000, 7000), (9000, 5000)][..]),
+        ];
+        assert_eq!(has(&[LAND[0], LAND[1], hole[0], hole[1]], &[(1000, 5000), (7000, 5000)]), [true, false]);
     }
 
     #[test]
