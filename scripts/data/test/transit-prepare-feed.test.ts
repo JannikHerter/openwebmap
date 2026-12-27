@@ -516,12 +516,28 @@ describe("transit-prepare-feed.py", () => {
       "no agency is named D",
     );
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
+    const fails = (file: string, name: string) =>
+      expect(() =>
+        execFileSync("python3", ["-I", SCRIPT, file, join(dir, "o2"), "--only-agency", name], {
+          stdio: "pipe",
+        }),
+      ).toThrow();
     // none is there: a broken feed, not an empty one
-    expect(() =>
-      execFileSync("python3", ["-I", SCRIPT, zip, join(dir, "o2"), "--only-agency", "D"], {
-        stdio: "pipe",
-      }),
-    ).toThrow();
+    fails(zip, "D");
+    // two agencies with one id: nobody knows whose the routes are, so none may come in
+    const routes = "route_id,agency_id,route_type\nr1,a,3\nr2,a,2\n";
+    for (const names of ["a,A\na,CP", "a,CP\na,A"]) {
+      const agencies = `agency_id,agency_name\n${names}\n`;
+      fails(feed({ ...FILES, "agency.txt": agencies, "routes.txt": routes }, names.slice(-2)), "A");
+    }
+    // an id with a space in one of the files, and one that no route has
+    const padded = { ...FILES, "agency.txt": "agency_id,agency_name\na,A\nb,B\n" };
+    const file = feed(
+      { ...padded, "routes.txt": "route_id,agency_id,route_type\nr1, a,3\n" },
+      "padded",
+    );
+    expect(run(file, "--only-agency", "A")).not.toContain("no agency");
+    fails(file, "B");
   });
 
   it("classes all the plain rail of an operator with only such trains", () => {
@@ -587,6 +603,23 @@ describe("transit-prepare-feed.py", () => {
       "route_id,service_id,trip_id,trip_headsign\n" +
         'r1,now,t1,"Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3,-> Hel\n',
     );
+  });
+
+  it("gives the trams of a file of buses their class", () => {
+    const routes = (types: number[]) =>
+      "route_id,route_short_name,route_type\n" +
+      ["28E", "53E", "728", "28E"].map((name, i) => `r${i + 1},${name},${types[i]}\n`).join("");
+    const zip = feed({ ...FILES, "routes.txt": routes([3, 3, 3, 700]) });
+    run(zip, "--bus-lines", "28E=0,53E=7");
+    // (only plain buses: if the file has a class itself one day, that one stays)
+    expect(out("routes.txt")).toBe(routes([0, 7, 3, 700]));
+    // spaces are fine, and the log names a line that is gone
+    const spaced = routes([3, 3, 3, 700]).replace(",3\n", ", 3\n");
+    const spaces = feed({ ...FILES, "routes.txt": spaced }, "spaces");
+    const log = run(spaces, "--bus-lines", "28E=0, 53E=7, 54E=7");
+    expect(out("routes.txt")).toBe(routes([0, 7, 3, 700]));
+    expect(log).toContain("no line is 54E any more");
+    expect(log).not.toContain("53E any more");
   });
 
   it("classes trains whose line has the train's number in its name", () => {

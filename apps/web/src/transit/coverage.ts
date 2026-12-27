@@ -33,6 +33,7 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "hu",
   "ee",
   "gr",
+  "mc",
 ]);
 
 /**

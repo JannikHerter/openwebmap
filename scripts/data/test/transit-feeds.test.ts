@@ -48,6 +48,7 @@ interface Feed {
   trip_transfers?: "drop";
   filler_transfer?: number;
   bus_class?: string;
+  bus_lines?: string;
   headsigns?: string;
   rt?: string[];
   rt_licence?: string;
@@ -113,6 +114,14 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
+  it("takes only the bus companies from the file that has a copy of CP's trains", () => {
+    // (CP gives no licence for its timetable)
+    const only = feeds.find((f) => f.id === "pt-tamega-e-sousa")?.only_agencies ?? [];
+    expect(only).toHaveLength(4);
+    for (const name of only) expect(name).toMatch(/Transporte/);
+    expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
+  });
+
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of [
@@ -156,17 +165,18 @@ describe("transit-feeds.jsonl", () => {
       ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
       ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
       ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi no pl-gdansk pl-gdynia".split(
+      ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
         " ",
       ),
       ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-szczecin".split(" "),
-      ..."pt-carris-metropolitana pt-cascais rs-beograd rs-beograd-suburban rs-nis se".split(" "),
+      ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
+      ..."pt-tamega-e-sousa rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(" "),
       ..."si-nap sk-bratislava sk-zsr".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 327",
-      "prepare 392",
+      "merged 333",
+      "prepare 403",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
