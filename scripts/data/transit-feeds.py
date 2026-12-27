@@ -153,6 +153,8 @@ LICENCES = {
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
     # "an open licence, for commercial use too, if the source is named", without a name of its own
     "Lodz-open-data": ("open data", "https://otwarte.miasto.lodz.pl/"),
+    # the same, and the day of the file and that we processed it: both on the credits page
+    "ZTM-Poznan-open-data": ("open data", "https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
@@ -488,7 +490,7 @@ def get(url, accept="*/*", end=math.inf):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|page|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|days|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
 
 
 def addresses(feed):
@@ -513,6 +515,9 @@ def resolve(url, end=math.inf):
                                         one (only the first has to be there; romania makes GTFS of them)
     page:https://PAGE#RE#ADDRESS        ADDRESS with the last (…) of RE in a web page, in the order of the
                                         alphabet, at its {}: for files with a date in the address
+    days:https://PAGE#RE#ADDRESS        the same for files with their first and last day in the name, each a
+                                        (YYYYMMDD) of RE: the last to start of those with today in them. For a
+                                        publisher who puts the next file there days before it begins
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
                                         resource ID (it looks for a new file four times a day):
                                         for a publisher whose server doesn't answer GitHub's
@@ -561,6 +566,13 @@ def resolve(url, end=math.inf):
             if not versions:
                 raise Bad(f"address: nothing like {version} in {page}")
             return address.replace("{}", max(versions))
+        elif url.startswith("days:"):
+            page, name, address = url[5:].split("#", 2)
+            files, day = {f[0]: f for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values(), f"{today():%Y%m%d}"
+            now_in = [f for f in files if f[1] <= day <= f[2]]
+            if not now_in:
+                raise Bad(f"address: none of the {len(files)} files in {page} has {today()} in it")
+            return address.replace("{}", max(now_in, key=lambda f: (f[1], f[2]))[0])
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             why = None
@@ -748,6 +760,17 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def packed_on(path):
+    """The day the newest table of a zip was written, by the zip itself. None if it doesn't say (some tools
+    write 1980 or nothing)."""
+    with zipfile.ZipFile(path) as z:
+        day = max((i.date_time[:3] for i in z.infolist()), default=(0, 0, 0))
+    try:
+        return dt.date(*day) if day[0] > 2000 else None
+    except ValueError:
+        return None
+
+
 def romania(url, part, head, same, end):
     """Romania's XML files (the addresses resolve found) as GTFS in `part`; nothing when they are the same.
     What the converter prints is in the result's stdout; a line with "LOOK:" needs somebody."""
@@ -888,8 +911,10 @@ def fetch_from(address, feed, old, seconds, checks):
         if why:
             raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
         size = os.path.getsize(part)
-        new = {**stats, **where, "sha256": digest, "bytes": size,
-               "date": dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date().isoformat()}
+        date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
+        if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
+            date = min(date, packed_on(part) or date)
+        new = {**stats, **where, "sha256": digest, "bytes": size, "date": date.isoformat()}
         # the file of the last import stays until the next one has worked (broken, imported)
         # (a file without a state is one from before state.json)
         if os.path.exists(path) and (old.get("imported") or not old):
@@ -1221,7 +1246,7 @@ def from_there(feed, st):
     if "listed" in st:
         return st["listed"] == feed["url"]
     # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
-    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|ckan|udata|saved|dcat|ro-xml):", feed["url"])
+    resolved = feed.get("fetch") or "{" in feed["url"] or re.match(r"(index|page|days|ckan|udata|saved|dcat|ro-xml):", feed["url"])
     return bool(resolved) or st.get("source") in (None, feed["url"])
 
 
@@ -1383,9 +1408,12 @@ def report(out):
         last = st.get("last_day", "9999") if there else "9999"
         ended = last < day.isoformat()
         renewed = follows(f, st, day)
-        ending = not ended and not renewed and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
+        # (files for a few days by plan: Poznań's next one often comes on the evening of the last day, so
+        # only one that has ended is a reason to look)
+        quiet = renewed or f["url"].startswith("days:")
+        ending = not ended and not quiet and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         notes = st.get("notes", []) if there else []
-        fading = there and not ended and not renewed and runs_out(st, day) is not None
+        fading = there and not ended and not quiet and runs_out(st, day) is not None
         look_at = watched(f, feeds, st)
         # (a next file that came lately says as much as this one confirmed again)
         heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
