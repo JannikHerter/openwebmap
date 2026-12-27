@@ -319,7 +319,17 @@ export class ExpansionTree extends TreePaths {
   /** Walking speed for the snap distance (m/s). */
   private readonly snapSpeed: number;
 
-  constructor(x: CompactExpansion, origin: LatLon, reverse: boolean, snapSpeed: number) {
+  /**
+   * `countGaps`: the origin was also placed on ways far from it (`Valhalla.expansion`). Those
+   * begin with the way there from the origin, as much of it as it is longer than the shortest.
+   */
+  constructor(
+    x: CompactExpansion,
+    origin: LatLon,
+    reverse: boolean,
+    snapSpeed: number,
+    countGaps = false,
+  ) {
     super(origin, reverse, x.off, x.coords);
     this.snapSpeed = snapSpeed;
     const n = x.n;
@@ -372,6 +382,7 @@ export class ExpansionTree extends TreePaths {
         this.dA[i] = Math.max(0, d - len);
       }
     }
+    if (countGaps) this.addGaps();
     // the grid: for every cell the (segment, edge) pairs in it, in flat arrays, cell after cell
     // (a Map per cell costs more than the tree itself)
     const counts: number[] = [];
@@ -416,6 +427,45 @@ export class ExpansionTree extends TreePaths {
           this.cellEdge[k] = i;
           fill[cell] = k + 1;
         }
+  }
+
+  private addGaps(): void {
+    const { lat, lon } = this.origin;
+    const gap = new Float64Array(this.n).fill(Number.NaN);
+    let least = Number.POSITIVE_INFINITY;
+    let most = 0;
+    for (let i = 0; i < this.n; i++) {
+      if ((this.originFrac[i] as number) < 0) continue;
+      gap[i] = this.closestOnEdge(i, lat, lon).distM;
+      least = Math.min(least, gap[i] as number);
+      most = Math.max(most, gap[i] as number);
+    }
+    const chain: number[] = [];
+    for (let i = 0; i < this.n; i++) {
+      let e = i;
+      while (e >= 0 && Number.isNaN(gap[e]) && chain.length <= this.n) {
+        chain.push(e);
+        e = this.pred[e] as number;
+      }
+      // (a predecessor that isn't listed: the longest, so that no way seems shorter than it is)
+      const m = e >= 0 && !Number.isNaN(gap[e]) ? (gap[e] as number) : most;
+      while (chain.length) gap[chain.pop() as number] = m;
+      const extra = (gap[i] as number) - least;
+      this.dA[i] = (this.dA[i] as number) + extra;
+      this.dB[i] = (this.dB[i] as number) + extra;
+      this.tA[i] = (this.tA[i] as number) + extra / this.snapSpeed;
+      this.tB[i] = (this.tB[i] as number) + extra / this.snapSpeed;
+    }
+  }
+
+  /** Whether fewer than `n` different nodes were reached. */
+  fewerNodesThan(n: number): boolean {
+    const seen = new Set<string>();
+    for (let i = 0; i < this.n && seen.size < n; i++) {
+      const k = 2 * ((this.off[i + 1] as number) - 1);
+      seen.add(`${this.coords[k]},${this.coords[k + 1]}`);
+    }
+    return seen.size < n;
   }
 
   /** Cell key → its index in cellStart. */
@@ -539,17 +589,17 @@ export class ExpansionTree extends TreePaths {
     if (of >= 0) {
       // the origin lies on this edge: time grows with the distance from it
       const len = this.edgeLength(i);
-      const partT = this.tB[i] as number;
-      const partD = this.dB[i] as number;
+      const partT = (this.tB[i] as number) - (this.tA[i] as number);
+      const partD = (this.dB[i] as number) - (this.dA[i] as number);
       const speed = partT > 0 && partD > 0 ? partD / partT : this.snapSpeed;
-      return (Math.abs(f - of) * len) / speed;
+      return (this.tA[i] as number) + (Math.abs(f - of) * len) / speed;
     }
     return (this.tA[i] as number) + f * ((this.tB[i] as number) - (this.tA[i] as number));
   }
 
   distAt(i: number, f: number): number {
     const of = this.originFrac[i] as number;
-    if (of >= 0) return Math.abs(f - of) * this.edgeLength(i);
+    if (of >= 0) return (this.dA[i] as number) + Math.abs(f - of) * this.edgeLength(i);
     return (this.dA[i] as number) + f * ((this.dB[i] as number) - (this.dA[i] as number));
   }
 

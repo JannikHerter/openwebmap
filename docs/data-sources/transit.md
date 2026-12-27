@@ -1946,9 +1946,9 @@ parameters and answer format, so the app didn't change.
   walk legs' geometry is read from the same tree; a direct walk too when it fits in it, else
   one `/route`. Start and destination points that land on a road tunnel or a ferry line
   are placed off it first (a point next to the Reichstag landed on a supply tunnel).
-  All walks ask with `minimum_reachability: 100` (Valhalla's highest, default 50): two terminals of Bucharest's airport
-  lie on 63 edges of footway that nothing joins to the rest, and no walk left them. Of 354 places in
-  about 45 towns those two changed, of 1,557 stops on coasts and islands none (2026-12-27).
+  A tree with fewer than 100 nodes may be a piece of footways that nothing joins to the rest (two terminals
+  of Bucharest's airport). It is asked for again, up to 300 m around and without ferries: where Valhalla
+  finds a joined way too, the walk goes on from there, with the straight way to it counted.
   A tree takes 15–50 ms, placing ~150 stops on it ~10 ms; both sides in parallel, cached
   for a minute (the app asks for a quick and a full plan of the same trip). Valhalla sends trees as
   protocol buffers (`format: "pbf"`): the same edges, times and coordinates (to 0.1 m) as GeoJSON in a fifth of
