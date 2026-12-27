@@ -833,6 +833,46 @@ Rules (`src/sources/eismoinfo.ts`, `src/sources/eismoinfo-flow.ts`):
 - The feed's limits are the road class's, not the place's (90 at a counter in a village). Slow is
   below 85 % of the lowest limit there is: the feed's two and OSM's along the stretch.
 
+### Attiki Odos motorway detectors around Athens (GR) — `attiki-odos`
+
+[Attiki Odos via Greece’s National Access Point](https://data.nap.gov.gr/dataset/traffic-data-from-vehicle-detection-sensors-in-attiki-odos)
+publishes a minute of loop readings as XML and a table of 590 detectors (CKAN, refreshed daily).
+The readings, the table and the matched data are under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+As for Rennes above, the API identifies the matched data by source, the apps credit and link
+the licence, and the conversion is public in `src/sources/attiki-odos.ts` and `src/projections.ts`.
+
+- Join `unitID` to `Device ID`. The table’s X/Y are consistent with Greek Grid (EPSG:2100),
+  including the datum shift. The direction comes from adjacent kilometre posts in the same
+  carriageway series, including where the eastbound motorway goes south. Leave out ramps,
+  unnumbered points and EWPM, whose post order disagrees with the road.
+- The closest drivable edge must be a motorway mainline within 10 m, at least 3 m closer than
+  any other edge, heading within 30° of the series. On 2026-12-27, 219 of 408 numbered positions
+  passed. All 219 matched the nearest way in a separate OSM extract of motorways and ramps.
+- Use only working detectors with plausible speed (km/h), occupancy and flow. A minute can
+  represent just 20 seconds, so require at least 540 vehicles/h (three in 20 seconds). The
+  minute ends in Athens local time. Drop future, ambiguous and over-three-minute-old values.
+  At 09:08 UTC 144 readings passed on the graph. As for NDW, combine their paces per edge and
+  only slow edges covering at most 3 km per reading.
+
+### Statens vegvesen travel times (NO) — `vegvesen-flow`
+
+[Reisetider](https://dataut.vegvesen.no/dataset/reisetider) covers selected Norwegian main roads.
+Statens vegvesen publishes the directed lines and times every five minutes via public WFS
+(`TravelTimeSimple_v2` GeoJSON), under [NLOD 2.0](https://data.norge.no/nlod/en/2.0).
+The agency is [retiring the antennas through 2027](https://www.vegvesen.no/fag/teknologi/apne-data/et-utvalg-apne-data/datex/informasjon-og-nyheter/planlagt-sanering-av-reisetidsdata/).
+
+- Use the stable `REFERENCE_ID`, not the changing feature id. Reject missing data, unknown
+  status, inconsistent seconds or implausible speeds, and publications older than ten minutes.
+  Publication time advances for every section together. After the first observation require
+  a change within 15 minutes. Never slow a road before its first change.
+- A free-flow report can take nearly twice the expected time. Require the status and the ratio
+  to agree before showing a speed. A slow or queuing report below 80% of expected speed scales
+  the router’s own speeds by expected / actual travel time, excluding both partial end edges.
+- Follow the directed line, up to 20 km, within 5% of its length and 20 m of its course.
+  From 2026-12-27 09:05 to 09:15 UTC the three publications each had 202 sections. The replay
+  placed 161, 162 and 161. The single slow report had no confirmed change. Its trace would
+  also have been 31% too short.
+
 ### Vegagerðin road conditions (IS) — `vegagerdin`
 
 | | |
@@ -1255,6 +1295,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |
 | LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ live (`eismoinfo`, `eismoinfo-flow`) |
+| GR | Attiki Odos | Motorway detector speeds around Athens | ✅ live (`attiki-odos`) |
 | IS | Vegagerðin | Road conditions, incidents | ✅ live (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
 | IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ live (`a22`) |
@@ -1264,6 +1305,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | No registration, OGL, credit asked; 1 incident and 1 roadwork on 2026-12-23: display at best |
 | UK (Northern Ireland) | TrafficwatchNI RSS (`rss.trafficwatchni.com`) | 1,610 roadworks, incidents as text (2026-12-23) | No registration, OGL; **no coordinates**, not usable |
 | SK, RO | National access points | — | No open live feed found (2026-12-23). The EU's monitoring page has Slovakia's with "no operations running" |
+| NO | Statens vegvesen | Travel times on selected main roads | ✅ live (`vegvesen-flow`) |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
 
 The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.

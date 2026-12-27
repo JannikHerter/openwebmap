@@ -23,6 +23,11 @@ The list is sharing-feeds.jsonl, one system per line:
                   some hundred stations' numbers with their capacity first
     every, every_at    seconds between two requests for its live files, where the publisher promises
                   another pace than the files' ttl, and the page that says so
+    systemId      check this GBFS system_id and use the list's name, require current reports
+                  on individual stations and only take docked bikes from station status
+    freeBikes     also read free-standing bikes (MEVO)
+    dublinRacks   public racks inside the operator's parking zones take returns
+    opensAt, closesAt, timeZone  daily service hours spanning midnight (local)
     off           why it isn't used (empty, a copy of another one, cars that must go back …)
 """
 
@@ -76,7 +81,9 @@ def entry(s):
     """A system as the service reads it (apps/transit/src/gbfs/poller.ts, validateFeedList)."""
     credit = {"name": s["credit"], "licence": LICENCES[s["licence"]], "url": s["credit_url"]}
     return {"id": s["id"], "url": s["url"], "country": s["country"], "credit": credit,
-            **{k: s[k] for k in ("docks", "every", "header") if s.get(k)}}
+            **({"name": s["name"]} if s.get("systemId") else {}),
+            **{k: s[k] for k in ("docks", "every", "header", "systemId", "freeBikes",
+                                "dublinRacks", "opensAt", "closesAt", "timeZone") if k in s}}
 
 
 def write(needs_header):

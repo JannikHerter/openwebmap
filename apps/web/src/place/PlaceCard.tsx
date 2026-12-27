@@ -33,6 +33,7 @@ import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
+import { facilityLine } from "./facilities.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
@@ -434,6 +435,22 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <Forecast lngLat={place.lngLat} />
       <AirQualityInfo lngLat={place.lngLat} />
       <SunOutside place={place} />
+      {place.facility ? (
+        <div className="place-facility">
+          <p>
+            {[
+              place.facility.kind === "drinking_water" ? t("facilityWater") : t("toilets"),
+              place.name !== place.facility.location && place.facility.location,
+              facilityLine(place.facility),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          <p className="muted small">
+            {t("facilityCheck")} · <LicensedText text={place.facility.credit} />
+          </p>
+        </div>
+      ) : null}
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {venue ? (
@@ -515,7 +532,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <li>
             <Icon name="clock" />
             <div>
-              {opening ? (
+              {opening && place.facility?.report?.working !== false ? (
                 <>
                   <span className={`oh-state ${opening.state}`}>
                     {opening.state === "open"

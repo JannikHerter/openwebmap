@@ -11,6 +11,7 @@
     "./closed-boxes": "./src/closed-boxes.ts",
     "./coarser-tile": "./src/coarser-tile.ts",
     "./countries": "./src/countries.ts",
+    "./ecef": "./src/ecef.ts",
     "./errors": "./src/errors.ts",
     "./feeds": "./src/feeds.ts",
     "./geo": "./src/geo.ts",

@@ -1,4 +1,5 @@
 import { createA22Source } from "./a22.ts";
+import { createAttikiOdosSource } from "./attiki-odos.ts";
 import { createAutobahnSource } from "./autobahn.ts";
 import { createBarcelonaFlowSource } from "./barcelona-flow.ts";
 import { createBerlinSource } from "./berlin.ts";
@@ -32,10 +33,13 @@ import { createSchleswigHolsteinSource } from "./schleswig-holstein.ts";
 import { createSctSource } from "./sct.ts";
 import type { TrafficSource } from "./types.ts";
 import { createVegagerdinSource } from "./vegagerdin.ts";
+import { createVegvesenFlowSource } from "./vegvesen-flow.ts";
 import { createVerkeerscentrumSource } from "./verkeerscentrum.ts";
 
 /** Every source there is, whichever run (`enabled.ts`). A new one goes in here. */
 export const createSources = (): TrafficSource[] => [
+  createAttikiOdosSource(),
+  createVegvesenFlowSource(),
   createAutobahnSource(),
   createNdwSpeedSource(),
   createNdwTravelTimeSource(),

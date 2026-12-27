@@ -50,8 +50,11 @@ export interface AppDeps extends PlanDeps {
   servedDir?: string;
   /** Per client: downloads of those files. */
   fileLimit?: RateLimiter;
-  /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
-  hikingRoutes?: HikingRoutes;
+  /**
+   * The waymarked hiking routes (hikes.ts); none: no hikes by public transport. A promise while they
+   * load: hikes wait for them, everything else doesn't.
+   */
+  hikingRoutes?: HikingRoutes | Promise<HikingRoutes>;
   /** MOTIS' timetable file when the two services share it. */
   hikeTimetable?: string;
   /** Ground heights along a hiking Stage (heights.ts); none: Valhalla's `/height`. */
@@ -339,7 +342,8 @@ export function createApp(deps: AppDeps): Hono {
     return min >= STAGE_MIN_S && min < max && max <= STAGE_MAX_S ? { min, max } : undefined;
   };
   const hikesCall = async (c: Context, run: (routes: HikingRoutes) => Promise<Response>) => {
-    const routes = deps.hikingRoutes;
+    const routes = await deps.hikingRoutes;
+    if (c.req.raw.signal.aborted) return c.body(null, 499 as 400); // (gone while they loaded)
     if (!routes?.size) return c.json({ error: "no hiking routes" }, 503);
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
     if (!limits.plans.take(client) || !limits.sharing.take(client))

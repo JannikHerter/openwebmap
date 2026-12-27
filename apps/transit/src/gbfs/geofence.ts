@@ -17,6 +17,7 @@
 // (vehicle_is_rentable) with a slightly different loop that also checks world-covering zones
 // in list order; we use the resolution above everywhere, so start/end/through always agree.
 
+import { distanceLonLatM } from "@openwebmap/shared/geo";
 import type {
   BBox,
   GeofencingRule,
@@ -336,6 +337,23 @@ export class Geofence {
     }
     cells.set(key, zones);
     this.smallEntries += n;
+  }
+
+  /** A city-wide riding area (even one allowing returns) is not a designated
+   * parking pin. Bleeper lists a broad permission before the actual pins.
+   * Require both and never override a prohibition with a smaller zone. */
+  permitsRack(lat: number, lon: number, type: string): boolean {
+    let pin = false;
+    for (const { zone, polygons } of this.zonesNear(lat, lon)) {
+      if (polygons !== "all" && !polygons.some((c) => polygonContains(c.polygon, lat, lon)))
+        continue;
+      const rule = zone.rules.find((r) => ruleApplies(r, type));
+      if (!rule) continue;
+      const [x, y, X, Y] = zone.geometry.bbox;
+      if (!rule.rideEndAllowed || !rule.rideThroughAllowed || rule.stationParking) return false;
+      if (distanceLonLatM(x, y, X, Y) <= 100) pin = true;
+    }
+    return pin;
   }
 
   /** Restrictions at a point for a vehicle type. */

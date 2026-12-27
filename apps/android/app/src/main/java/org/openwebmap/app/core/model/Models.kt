@@ -42,6 +42,8 @@ data class Place(
     @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Dated register details stay with the nearby list and card only. */
+    @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
     @Transient val visit: Visit? = null,
 ) {
