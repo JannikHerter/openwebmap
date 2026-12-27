@@ -200,7 +200,7 @@ it("the endpoint refuses what it can't answer, and too much of it", async () => 
   expect((await ask("max=1800")).status).toBe(429);
 });
 
-it("the endpoint keeps two areas per client, and a hike of somebody else doesn't wait for both", async () => {
+it("the endpoints keep two areas and two hikes per client, and a hike of somebody else waits for one area", async () => {
   const held: Array<() => void> = [];
   class Held extends Trains {
     override async stopsNear(p: LatLon, radiusM: number) {
@@ -229,14 +229,16 @@ it("the endpoint keeps two areas per client, and a hike of somebody else doesn't
   await settled();
   ask("second", area(2400), "2001:db8:1:2::2");
   ask("third", area(3000), "2001:db8:1:2::3");
-  ask("hike", "hikes/route?id=r9&lat=48&lon=10", "198.51.100.7");
+  // (there is no such route: it is enough to see that they had their turn)
+  const hike = "hikes/route?id=r9&lat=48&lon=10";
+  for (const name of ["hike 1", "hike 2", "hike 3"]) ask(name, hike, "198.51.100.7");
   await settled();
-  expect(done).toEqual(["second 503"]);
+  // (503 for a hike would tell the apps that there are none here)
+  expect(done).toEqual(["second 503", "hike 1 429"]);
   held.shift()?.();
   await settled();
-  // (there is no such route: it is enough to see that it had its turn)
-  expect(done.slice(1).sort()).toEqual(["first 200", "hike 404"]);
+  expect(done.slice(2).sort()).toEqual(["first 200", "hike 2 404"]);
   held.shift()?.();
   await settled();
-  expect(done.at(-1)).toBe("third 200");
+  expect(done.slice(4).sort()).toEqual(["hike 3 404", "third 200"]);
 });

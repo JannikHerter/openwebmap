@@ -2766,7 +2766,9 @@ Berlin Hbf (4 MB of answer for 90 min, read as a stream). All of it, on the deve
 - The searches stand in the same line as those of plans ([How many searches at once](#how-many-searches-at-once)).
 - One area at a time, and hikes in the same row. Who waited 15 s for it gets 503, and the apps say that much is going on.
 - A client has at most two areas in that row, being computed or waiting: a third takes the place of its oldest waiting one, which gets
-  the 503. When one is done, another client's area or hike goes first. So one client can hold others up for one area, not for ten.
+  the 503. The same goes for hikes, counted by themselves, because somebody can have an area on the map and look for a hike; a hike
+  that loses its place gets 429, as 503 tells the apps that there are no hikes here. When one is done, another client's area or hike
+  goes first. So one client can hold others up for one area, not for ten.
 - After 6 s no further searches start (8 are always done), and nothing goes on for a client that has left.
 - It counts as a plan and as walks for the limits per client. The last 20 answers are kept for
   10 min, under a salted hash instead of the place.

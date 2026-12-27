@@ -98,12 +98,12 @@ describe("Line", () => {
 
   it("lets a client have so many: a new one takes the place of its oldest waiting", async () => {
     const line = new Line(1, 1, 3);
-    const ask = (client: string, most?: number) =>
-      line.enter("near", NEVER, undefined, { client, most });
-    const working = await ask("a", 2);
-    const oldest = ask("a", 2);
-    const others = [ask("b", 2), ask("a")]; // (a's hike, without a limit, doesn't count)
-    const newest = ask("a", 2); // (there is no fourth place to wait: it gets the oldest's)
+    const ask = (client: string, kind = "area") =>
+      line.enter("near", NEVER, undefined, { client, kind, most: 2 });
+    const working = await ask("a");
+    const oldest = ask("a");
+    const others = [ask("b"), ask("a", "hike")]; // (each kind is counted by itself)
+    const newest = ask("a"); // (there is no fourth place to wait: it gets the oldest's)
     await expect(oldest).rejects.toMatchObject({ status: 503, message: "busy" });
     expect(line.status()).toEqual({ active: 1, waiting: 3 });
     working();

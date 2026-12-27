@@ -24,9 +24,10 @@ const FAR_M = 50_000;
 export const reachOf = (from: LatLon, to: LatLon): Reach =>
   distanceM(from, to) < FAR_M ? "near" : "far";
 
-/** Whose work it is, and how much with such a limit this client may have in the line, working or waiting. */
+/** Whose work it is, and how much of this kind the client may have in the line, working or waiting. */
 export interface Owner {
   client: string;
+  kind?: string;
   most?: number | undefined;
 }
 
@@ -68,8 +69,8 @@ export class Line {
   /**
    * Resolves with the function that leaves the place again, once there is one. Fails with "busy"
    * (503) when too many wait or it is `until` (epoch ms, or Infinity), and with the signal's reason when that
-   * ends: who has gone away doesn't stay in line. Who has `owner.most` in the line already gets this one in
-   * for the oldest one waiting, which is refused.
+   * ends: who has gone away doesn't stay in line. Who has `owner.most` of the kind in the line already gets
+   * this one in for the oldest of them waiting, which is refused.
    */
   async enter(
     reach: Reach,
@@ -78,7 +79,7 @@ export class Line {
     owner?: Owner,
   ): Promise<() => void> {
     signal?.throwIfAborted();
-    if (owner?.most) this.makeRoomFor(owner.client, owner.most);
+    if (owner?.most) this.makeRoomFor(owner, owner.most);
     const work = this.hasRoom(reach)
       ? this.begin({ reach, owner })
       : await this.wait(reach, until, signal, owner);
@@ -95,10 +96,10 @@ export class Line {
     return work;
   }
 
-  private makeRoomFor(client: string, most: number): void {
-    const limited = (w: Work) => w.owner?.client === client && w.owner.most;
-    const waiting = this.waiting.filter(limited);
-    if (waiting.length + [...this.working].filter(limited).length < most) return;
+  private makeRoomFor({ client, kind }: Owner, most: number): void {
+    const same = (w: Work) => w.owner?.client === client && w.owner.kind === kind;
+    const waiting = this.waiting.filter(same);
+    if (waiting.length + [...this.working].filter(same).length < most) return;
     if (!waiting[0]) throw new PlanError(503, "busy");
     waiting[0].refuse();
   }
