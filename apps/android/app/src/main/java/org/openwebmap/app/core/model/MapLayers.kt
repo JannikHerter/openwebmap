@@ -38,6 +38,8 @@ data class MapLayers(
     val streetPhotos: Boolean = false,
     /** Air quality measured at stations (Germany, Belgium): a dot per station. */
     val air: Boolean = false,
+    /** Official weather warnings as areas in the colour of their severity. */
+    val warnings: Boolean = false,
 ) {
     /** A stored choice made sound (an older or garbled value). */
     fun checked(): MapLayers = if (imageryYear == 0 || imageryYear in IMAGERY_YEARS) this else copy(imageryYear = 0)

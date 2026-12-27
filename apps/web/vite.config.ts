@@ -12,7 +12,10 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
+import { firstMap } from "./first-plugin.ts";
+import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
+import { securityContact } from "./security-txt.ts";
 import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
@@ -133,6 +136,24 @@ function coveredCountries(): Plugin {
     name: "owm-covered-countries",
     transformIndexHtml: (html) =>
       html.replace("<!--countries-->", new Intl.ListFormat("en").format(names)),
+  };
+}
+
+/**
+ * Lucide gives every part of an icon a random `key`, and random text hardly compresses. It only
+ * tells React the parts of one icon apart, as a number does.
+ */
+function shortIconKeys(): Plugin {
+  return {
+    name: "owm-short-icon-keys",
+    apply: "build",
+    transform: {
+      filter: { id: /[\\/]lucide-react[\\/].*[\\/]icons[\\/]/ },
+      handler(code) {
+        let part = 0;
+        return { code: code.replace(/\bkey: "\w+"/g, () => `key: ${part++}`), map: null };
+      },
+    },
   };
 }
 
@@ -283,11 +304,15 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    maplibreLabelDirection(),
     compactDictionaries(),
+    shortIconKeys(),
     coveredCountries(),
     parallelDownloads(),
     listAppFiles(),
+    firstMap(),
     thirdPartyLicenses(),
+    securityContact(),
     precompress(),
     checkoutEndpoint(),
     localTiles(process.env.OWM_TILES),
@@ -404,11 +429,14 @@ export default defineConfig({
             { name: "shell", test: /src[\\/]App\.tsx$/ },
             // The area card, nearby results and traffic list load after the map. They share a
             // file with their helpers (outlines, opening hours, weather): ten small files
-            // compress 5 kB worse.
+            // compress 5 kB worse. The air quality levels and the places along a route are in it
+            // because whatever uses them (cards, directions, a map layer) comes with it or after.
             {
               name: "panels",
-              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)|traffic[\\/]TrafficPanel)\.tsx$/,
+              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)\.tsx|traffic[\\/]TrafficPanel\.tsx|weather[\\/]air\.ts|directions[\\/]alongRoute\.ts)$/,
             },
+            // the photo viewer with the ways to the next photos, which its 360° view asks for too
+            { name: "street", test: /src[\\/]street[\\/](StreetViewer\.tsx|walk\.ts)$/ },
           ],
         },
       },

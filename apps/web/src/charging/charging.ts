@@ -4,28 +4,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
-
-/**
- * The publishers this build credits (ChargingInfo.tsx `SOURCES`): the service sends only
- * theirs, so a publisher added later never shows up without its credit line.
- */
-const CREDITED: Record<ChargeLocation["source"], true> = {
-  ndw: true,
-  chargy: true,
-  ocpdb: true,
-  bnetza: true,
-  bfe: true,
-  ecomovement: true,
-  irve: true,
-  fintraffic: true,
-  vialietuva: true,
-  tii: true,
-  yme: true,
-};
-export function isChargingSource(source: string): source is ChargeLocation["source"] {
-  return Object.hasOwn(CREDITED, source);
-}
-const SOURCES_PARAM = Object.keys(CREDITED).join(",");
+import { SOURCES_PARAM } from "./sources.ts";
 
 /** Live charging locations in a bbox (our places service: docs/data-sources/charging.md). */
 export async function fetchCharging(

@@ -52,7 +52,7 @@ Before the import, per file
    MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
    stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
-5. In files without realtime data, trips that are the same in everything but their days become one trip that
+5. In files whose trips no realtime data names, trips that are the same in everything but their days become one trip that
    runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
    no trip uses, or that are another one's copy, are left out
    ([details](transit.md#import-memory)).
@@ -169,12 +169,16 @@ pairs of stops, without a time. The list is fixed: a file that gets a `transfers
 
 ## What CC BY-SA asks
 
-Two timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
-(`si-nap`) and Tirana's (`al-tirana`). Section 4 b makes a database with a substantial part of theirs
+Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): Slovenia's
+(`si-nap`), Tirana's (`al-tirana`) and Rome's (`it-roma`). Section 4 b makes a database with a substantial part of theirs
 "Adapted Material" as far as our own rights in it go, "but not its individual contents". So the credits page
 says that our own rights in the merged timetable are under CC BY-SA 4.0, and that the publishers' data
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
 DELFI's service alerts are under it too, but come in while the server runs and aren't part of that database.
+
+Estonia's (`ee`) is under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/legalcode.en). Its section 4 (read on 2026-12-25) allows an adaptation "only under: (i) the terms of this License; (ii) a
+later version of this License with the same License Elements as this License", so the same sentence about CC BY-SA 4.0 covers it. For a collection it "does not require the Collection apart from the
+Work itself to be made subject to the terms of this License": the other publishers' data stays as it is. Estonia's own row on the credits page names and links 3.0.
 
 ## Coaches across borders
 

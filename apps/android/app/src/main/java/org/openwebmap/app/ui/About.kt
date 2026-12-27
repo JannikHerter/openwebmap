@@ -28,6 +28,9 @@ import java.time.Year
 
 private const val REPOSITORY = "https://github.com/JannikHerter/openwebmap"
 
+/** Names every publisher of the aerial photos with the licence (the legal notice doesn't). */
+internal const val IMAGERY_SOURCES = "$REPOSITORY/blob/main/docs/data-sources/imagery.md"
+
 @Composable
 internal fun About() {
     Title(stringResource(R.string.about))
@@ -70,7 +73,7 @@ internal fun MapCredits(satellite: Boolean) {
     if (satellite) {
         Topic(R.string.aboutImageryTitle)
         Credits(arrayOf(stringResource(R.string.attrAerial), stringResource(R.string.attrImagery, Year.now().value)))
-        AboutLink(R.string.attrImagerySources, "$REPOSITORY/blob/main/docs/data-sources/imagery.md")
+        AboutLink(R.string.attrImagerySources, IMAGERY_SOURCES)
     }
     Topic(R.string.layerTraffic)
     Text(stringResource(R.string.aboutTraffic))

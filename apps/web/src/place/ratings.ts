@@ -89,6 +89,8 @@ export const askAfterArrival = (place: Place | null | undefined): place is Place
 /** Answers already had, by place id: panning a list doesn't ask again. */
 const known = new Map<string, ReviewSummary | null>();
 const MAX_KNOWN = 2000;
+/** After a review of the place was written, edited or deleted here: the next list asks again. */
+export const forgetSummary = (place: Place): void => void known.delete(place.id);
 const BATCH = 50;
 
 export async function fetchReviewSummaries(

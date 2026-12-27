@@ -49,6 +49,8 @@ export interface SourceSnapshot {
   matchedCount: number;
   /** Ids of routing-relevant items that could not be matched (see SourceStatus). */
   unmatched: string[];
+  /** The newest time in the data (epoch ms), if the publisher keeps it up to date. */
+  dataAt?: number;
 }
 
 export interface SourceContext {

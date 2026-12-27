@@ -24,7 +24,10 @@ export type Category =
   | "typo"
   | "reverse"
   | "common_near"
-  | "landmark";
+  | "landmark"
+  | "abbreviation"
+  | "missing_number"
+  | "district_house";
 
 export type OsmType = "N" | "W" | "R";
 

@@ -73,6 +73,7 @@ it("every workflow is a known one or takes experiment slots", () => {
     "quickstart.yml",
     "region-data.yml",
     "security-scan.yml",
+    "street-weather-record.yml",
     "transit-import.yml",
     "web-e2e.yml",
     "web-perf.yml",

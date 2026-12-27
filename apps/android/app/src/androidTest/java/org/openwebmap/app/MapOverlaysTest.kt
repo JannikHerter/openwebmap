@@ -1,5 +1,6 @@
 package org.openwebmap.app
 
+import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.InputDevice
@@ -19,6 +20,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationIndicatorLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyValue
@@ -31,12 +33,15 @@ import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.map.LAYER_EVENT_LINES
 import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import org.openwebmap.app.map.LAYER_MARKERS
+import org.openwebmap.app.map.LAYER_SAVED
+import org.openwebmap.app.map.LAYER_SAVED_NAMES
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
@@ -44,6 +49,7 @@ import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.NavigationIcon
 import org.openwebmap.app.ui.MapEvents
 import org.openwebmap.app.ui.MapSurface
+import java.io.File
 
 /** Exercise real MapLibre sources. The app's own overlays work without a gateway. */
 @RunWith(AndroidJUnit4::class)
@@ -63,6 +69,16 @@ class MapOverlaysTest {
     private fun MapController.drawn(id: String): Boolean {
         val area = RectF(0f, 0f, map.width, map.height)
         return map.queryRenderedFeatures(area, id).isNotEmpty()
+    }
+
+    /** What the map draws, as a picture among the test's output (as CarMapSurfaceTest's). */
+    private fun savePicture(name: String) {
+        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        var picture: Bitmap? = null
+        compose.runOnUiThread { checkNotNull(controller).map.snapshot { picture = it } }
+        compose.waitUntil(20_000) { picture != null }
+        File(dir).mkdirs()
+        File(dir, "$name.png").outputStream().use { checkNotNull(picture).compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun MapController.expect(value: String, vararg layers: String) {
@@ -366,5 +382,34 @@ class MapOverlaysTest {
             }
         }
         waitFor { drawn(LAYER_EVENT_LINES) && !drawn(LAYER_MARKERS) && !drawn("owm-route") }
+        // the user's saved places: an emoji each, also in the next style, and a tap finds them
+        val dom = LngLat(COLOGNE.lon, COLOGNE.lat + 0.004)
+        val places = listOf(
+            ShownPlace(Place("node/1", "Kölner Dom", dom), "🏛️", "Dom"),
+            ShownPlace(Place("node/2", "Brauhaus", LngLat(COLOGNE.lon + 0.004, COLOGNE.lat + 0.002)), "🍽️", "Brauhaus"),
+        )
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                expect(Property.NONE, LAYER_SAVED, LAYER_SAVED_NAMES)
+                setSaved(places, anyZoom = false)
+            }
+        }
+        waitFor { drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
+        val dark = compose.runOnUiThread { checkNotNull(controller).map.style }
+        compose.runOnUiThread { checkNotNull(controller).setStyle(MapStyleKind.LIGHT, "", "en") }
+        waitFor { map.style != null && map.style !== dark && map.style?.isFullyLoaded == true && drawn(LAYER_SAVED) && drawn(LAYER_SAVED_NAMES) }
+        savePicture("saved-places")
+        compose.runOnUiThread {
+            with(checkNotNull(controller)) {
+                assertEquals(MapTap.Saved("node/1"), hitTest(map.projection.toScreenLocation(LatLng(dom.lat, dom.lon))))
+                // farther out only while its list is open
+                jumpTo(COLOGNE, 7.0)
+            }
+        }
+        waitFor { zoom < 8 && !drawn(LAYER_SAVED) }
+        compose.runOnUiThread {
+            checkNotNull(controller).setSaved(places, anyZoom = true)
+        }
+        waitFor { drawn(LAYER_SAVED) && !drawn(LAYER_SAVED_NAMES) }
     }
 }

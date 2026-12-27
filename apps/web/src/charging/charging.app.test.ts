@@ -109,7 +109,14 @@ test("the charging list filters by plug", async () => {
       extra,
     },
   });
+  const battery = { batteryKwh: 7, maxKw: 0, plugs: ["type2"], heightM: 4, weightT: 18 };
   const { $$ } = await openApp(AT, {
+    stored: {
+      vehicles: [
+        { id: "v1", name: "Twizy", kind: "car", fuel: "electric", rangeKm: 80, ...battery },
+      ],
+      "route-options": { ownVehicle: "v1", evRangeKm: 80, evBatteryKwh: 7, evPlugs: ["type2"] },
+    },
     routes: {
       "/api/search/reverse": {
         type: "FeatureCollection",
@@ -129,5 +136,10 @@ test("the charging list filters by plug", async () => {
   await click(button("CCS"));
   expect(names()).toEqual(["Fast CCS"]);
   await click(button("CCS"));
+  expect(names()).toEqual(["Fast CCS", "Slow AC"]);
+  // one's own electric car, the chosen vehicle
+  await click(button("Fits Twizy"));
+  expect(names()).toEqual(["Slow AC"]);
+  await click(button("Fits Twizy"));
   expect(names()).toEqual(["Fast CCS", "Slow AC"]);
 });

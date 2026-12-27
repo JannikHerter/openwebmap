@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { validateReviewJwt } from "../../../places/src/reviews.ts";
-import { geoSubject, ratingToStars, signReview, starsToRating } from "./mangrove.ts";
+import {
+  editPayload,
+  geoSubject,
+  ratingToStars,
+  signPayload,
+  signReview,
+  starsToRating,
+} from "./mangrove.ts";
 
 const keys = () =>
   crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
@@ -60,6 +67,52 @@ describe("Mangrove reviews", () => {
       now,
     );
     expect(validateReviewJwt(empty, now)).toBe("rating or opinion required");
+  });
+
+  it("an edit repeats what the form doesn't show, and is one the places service accepts", async () => {
+    const now = 1_790_000_000_000;
+    const id = "a".repeat(86);
+    const original = {
+      iat: now / 1000 - 3600,
+      rating: 90,
+      opinion: "Worth\nthe climb.",
+      images: [{ src: `https://files.mangrove.reviews/${"b".repeat(43)}`, label: "Nave" }],
+      metadata: {
+        client_id: "https://mangrove.reviews",
+        nickname: "Ann",
+        osm_id: "way/4532022",
+        is_personal_experience: true,
+        age: 40,
+      },
+    };
+    const same = { stars: 5, opinion: "Worth\nthe climb. ", nickname: "Ann" };
+    // (Mangrove refuses an edit that changes nothing)
+    expect(editPayload(id, original, same, "https://openwebmap.example", now)).toBeUndefined();
+
+    const words = { ...same, opinion: "Worth\nthe queue." };
+    const edit = editPayload(id, original, words, "https://openwebmap.example", now);
+    expect(edit).toEqual({
+      sub: `urn:maresi:${id}`,
+      action: "edit",
+      iat: now / 1000,
+      // five stars on the form, but not touched: the finer rating stays
+      rating: 90,
+      opinion: "Worth\nthe queue.",
+      images: original.images,
+      metadata: { ...original.metadata, client_id: "https://openwebmap.example" },
+    });
+    expect(
+      validateReviewJwt(await signPayload(edit as Record<string, unknown>, await keys()), now),
+    ).toMatchObject({ action: "edit", id });
+
+    // other stars, and the name taken off
+    const stars = editPayload(id, original, { ...same, stars: 2, nickname: " " }, "x", now);
+    expect(stars).toMatchObject({ rating: 25, opinion: "Worth\nthe climb." });
+    expect(stars?.metadata).not.toHaveProperty("nickname");
+    // the newest edit counts at Mangrove, also when this device's clock is behind
+    expect(editPayload(id, { ...original, iat: now / 1000 + 60 }, words, "x", now)?.iat).toBe(
+      now / 1000 + 61,
+    );
   });
 
   it("says a rating at the end of a trip was a visit", async () => {

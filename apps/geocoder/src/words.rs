@@ -9,10 +9,12 @@ use tantivy::index::{SegmentComponent, SegmentId, SegmentReader};
 use tantivy::postings::TermInfo;
 use tantivy::query::{ConstScorer, EnableScoring, Explanation, FuzzyTermQuery, Query, Scorer, Weight};
 use tantivy::schema::{Field, IndexRecordOption};
-use tantivy::{DocId, DocSet, Index, Score, TERMINATED, TantivyError, Term};
+use tantivy::{DocId, DocSet, HasLen, Index, Score, TERMINATED, TantivyError, Term};
 use tantivy_fst::Automaton;
-use tantivy_fst::raw::Fst;
+use tantivy_fst::raw::{CompiledAddr, Fst};
 
+use crate::ahead::{self, side_by_side, want_all};
+use crate::engine::postings_start;
 use crate::query::{Docs, Union};
 use crate::text;
 
@@ -22,7 +24,10 @@ use crate::text;
 /// letter before it asks the automaton whether a word can go on that way. Most can't: on an index
 /// of Europe that was most of the typo search's work.
 pub struct WordLists {
-    lists: Vec<(SegmentId, Field, Fst<OwnedBytes>)>,
+    /// (and the bytes of each)
+    lists: Vec<(SegmentId, Field, Fst<OwnedBytes>, OwnedBytes)>,
+    /// per segment and field: the documents of all its words
+    documents: Vec<(SegmentId, Field, OwnedBytes)>,
     /// the last words looked up, the newest last: a search asks for the same ones again (for a
     /// house, then for any place), and so does the next letter's
     recent: Mutex<VecDeque<(Key, Arc<Found>)>>,
@@ -37,8 +42,15 @@ const RECENT_DOCS: usize = 250_000;
 
 impl WordLists {
     pub fn open(index: &Index, fields: &[Field]) -> tantivy::Result<WordLists> {
-        let mut lists = Vec::new();
+        let (mut lists, mut documents) = (Vec::new(), Vec::new());
         for segment in index.searchable_segments()? {
+            let file = CompositeFile::open(&segment.open_read(SegmentComponent::Postings)?)?;
+            for (field, _) in index.schema().fields() {
+                // (after the number of words in all documents)
+                if let Some(all) = file.open_read(field).filter(|all| all.len() >= size_of::<u64>()) {
+                    documents.push((segment.id(), field, all.split(size_of::<u64>()).1.read_bytes()?));
+                }
+            }
             let file = CompositeFile::open(&segment.open_read(SegmentComponent::Terms)?)?;
             for &field in fields {
                 let Some(file) = file.open_read(field) else { continue };
@@ -48,10 +60,15 @@ impl WordLists {
                 let end = end.read_bytes()?;
                 let places = end.first_chunk().map_or(0, |n| u64::from_le_bytes(*n)) as usize;
                 let list = rest.split_from_end(places).0.read_bytes()?;
-                lists.push((segment.id(), field, Fst::new(list).map_err(io::Error::other)?));
+                lists.push((segment.id(), field, Fst::new(list.clone()).map_err(io::Error::other)?, list));
             }
         }
-        Ok(WordLists { lists, recent: Default::default() })
+        Ok(WordLists { lists, documents, recent: Default::default() })
+    }
+
+    /// The documents of all words of a field: a word's are at its `TermInfo.postings_range`.
+    pub fn documents(&self, segment: SegmentId, field: Field) -> Option<&OwnedBytes> {
+        self.documents.iter().find(|d| (d.0, d.1) == (segment, field)).map(|d| &d.2)
     }
 }
 
@@ -63,37 +80,65 @@ struct Accepted {
     starts: Vec<Vec<u8>>,
 }
 
+/// A node of a word list that `walk` still has to read.
+struct Open<S> {
+    node: CompiledAddr,
+    /// its letter and the one before, in `walk`'s `letters`
+    letter: usize,
+    /// so many letters are the typed word's, if all are
+    typed: Option<usize>,
+    state: S,
+}
+
 /// The words that `automaton` accepts, without those that start with `typed`. Reads only nodes that
-/// can still lead to one.
-fn walk<A: Automaton>(list: &Fst<OwnedBytes>, automaton: &A, typed: &[u8]) -> Accepted
+/// can still lead to one, all of a length at once: they are spread over the list, and from the disk
+/// each on its own would be a wait, thousands for a word.
+fn walk<A: Automaton>(list: &Fst<OwnedBytes>, bytes: &[u8], automaton: &A, typed: &[u8]) -> Accepted
 where
     A::State: Clone + PartialEq,
 {
+    /// A node ends at its address. Most have a few transitions of some bytes.
+    const NODE: usize = 64;
     let mut accepted = Accepted::default();
-    let mut word = Vec::new();
-    // the nodes to read: where, the letters before it and its own, the automaton's state
-    let mut open = vec![(list.root().addr(), 0, None, automaton.start())];
-    while let Some((node, before, letter, state)) = open.pop() {
-        word.truncate(before);
-        word.extend(letter);
-        if word == typed {
-            continue;
+    // the letters so far, each with the place of the one before (0: none)
+    let mut letters = vec![(0, 0)];
+    let word = |letters: &[(usize, u8)], mut at: usize| {
+        let mut word = Vec::new();
+        while at > 0 {
+            word.push(letters[at].1);
+            at = letters[at].0;
         }
-        let node = list.node(node);
-        if automaton.is_match(&state) {
-            // whatever comes next
-            if (0..128).all(|b| automaton.accept(&state, b) == state) {
-                accepted.starts.push(word.clone());
+        word.reverse();
+        word
+    };
+    let mut open =
+        vec![Open { node: list.root().addr(), letter: 0, typed: Some(0), state: automaton.start() }];
+    let mut now = Vec::new();
+    while !open.is_empty() {
+        want_all(&open, |o| bytes.get((o.node + 1).saturating_sub(NODE)..=o.node).unwrap_or(&[]));
+        std::mem::swap(&mut open, &mut now);
+        for Open { node, letter, typed: same, state } in now.drain(..) {
+            if same == Some(typed.len()) {
                 continue;
             }
-            if node.is_final() {
-                accepted.words.push(word.clone());
+            let node = list.node(node);
+            if automaton.is_match(&state) {
+                // whatever comes next
+                if (0..128).all(|b| automaton.accept(&state, b) == state) {
+                    accepted.starts.push(word(&letters, letter));
+                    continue;
+                }
+                if node.is_final() {
+                    accepted.words.push(word(&letters, letter));
+                }
             }
-        }
-        for next in node.transitions() {
-            let state = automaton.accept(&state, next.inp);
-            if automaton.can_match(&state) {
-                open.push((next.addr, word.len(), Some(next.inp), state));
+            for next in node.transitions() {
+                let state = automaton.accept(&state, next.inp);
+                if automaton.can_match(&state) {
+                    letters.push((letter, next.inp));
+                    let typed = same.filter(|n| typed[*n] == next.inp).map(|n| n + 1);
+                    open.push(Open { node: next.addr, letter: letters.len() - 1, typed, state });
+                }
             }
         }
     }
@@ -167,13 +212,20 @@ impl Fuzzy {
         let typed = text::prefix_term(&self.word).as_bytes();
         let place = (segment.segment_id(), self.field);
         let accepted = match self.lists.lists.iter().find(|l| (l.0, l.1) == place) {
-            Some((.., list)) => walk(list, &query.automaton()?, typed),
+            Some((.., list, bytes)) => walk(list, bytes, &query.automaton()?, typed),
             None => Accepted::default(),
         };
         let postings = segment.inverted_index(self.field)?;
+        // where the documents of each word are: hundreds of places too
+        let words = |some: &&[Vec<u8>]| -> tantivy::Result<Vec<TermInfo>> {
+            let found = some.iter().map(|word| postings.terms().get(word)).collect::<io::Result<Vec<_>>>()?;
+            Ok(found.into_iter().flatten().collect())
+        };
+        let some: Vec<&[Vec<u8>]> = accepted.words.chunks(16).collect();
+        let found = if ahead::cold() { side_by_side(&some, words) } else { some.iter().map(words).collect() };
         let mut terms: Vec<TermInfo> = Vec::with_capacity(accepted.words.len());
-        for word in &accepted.words {
-            terms.extend(postings.terms().get(word)?);
+        for some in found {
+            terms.extend(some?);
         }
         for start in &accepted.starts {
             // (no byte of a letter is 255)
@@ -190,6 +242,10 @@ impl Fuzzy {
         let rare = terms.split_off(n);
         // (kept in `WordLists::recent`, without the room for the others)
         terms.shrink_to_fit();
+        // hundreds of words, each with a few documents somewhere else
+        if let Some(all) = self.lists.documents(place.0, place.1) {
+            want_all(&terms.iter().chain(&rare).collect::<Vec<_>>(), |t| postings_start(all, t));
+        }
         let docs = merged(segment.max_doc(), rare.iter().map(|t| t.doc_freq as usize).sum(), |add| {
             for t in &rare {
                 let mut block = postings.read_block_postings_from_terminfo(t, IndexRecordOption::Basic)?;
@@ -350,7 +406,8 @@ mod tests {
         let (index, field) = index();
         let lists = WordLists::open(&index, &[field]).unwrap();
         let query = FuzzyTermQuery::new(Term::from_field_text(field, "abжb"), 1, true);
-        let accepted = walk(&lists.lists[0].2, &Watched(query.automaton().unwrap()), b"ab\xd0\xb6b");
+        let accepted =
+            walk(&lists.lists[0].2, &lists.lists[0].3, &Watched(query.automaton().unwrap()), b"ab\xd0\xb6b");
         assert!(!accepted.words.is_empty());
     }
 

@@ -11,11 +11,11 @@
 
 export class JpegError extends Error {}
 
-const fail = (msg: string): never => {
+export const fail = (msg: string): never => {
   throw new JpegError(msg);
 };
 
-interface Component {
+export interface Component {
   id: number;
   /** Sampling factors (blocks per MCU) and quantisation table. */
   h: number;
@@ -27,7 +27,7 @@ interface Component {
 }
 
 /** A Huffman table: for the next 16 bits, the code's length << 8 | its symbol (0: no code). */
-type Lookup = Uint16Array;
+export type Lookup = Uint16Array;
 
 /**
  * The DC tables of T.81 K.3.1 (luminance, chrominance): counts of codes per length, then the
@@ -55,7 +55,7 @@ function eachCode(
   }
 }
 
-function lookup(table: Uint8Array): Lookup {
+export function lookup(table: Uint8Array): Lookup {
   const out = new Uint16Array(1 << 16);
   eachCode(table, (symbol, code, length) => {
     const from = code << (16 - length);
@@ -75,6 +75,10 @@ function encoder(table: Uint8Array): Uint32Array {
 
 const DC_CODES = DC_TABLES.map(encoder);
 
+/** More before the image data isn't a map tile, and every tile cut from it would carry it along. */
+const MAX_HEADER_BYTES = 256 * 1024;
+const MAX_SEGMENTS = 100;
+
 interface Parsed {
   width: number;
   height: number;
@@ -88,7 +92,7 @@ interface Parsed {
   scan: Uint8Array;
 }
 
-function parse(jpeg: Uint8Array): Parsed {
+export function parse(jpeg: Uint8Array): Parsed {
   const u16 = (at: number) => ((jpeg[at] as number) << 8) | (jpeg[at + 1] as number);
   if (jpeg.length < 4 || u16(0) !== 0xffd8) fail("not a JPEG");
   const keep: Uint8Array[] = [];
@@ -96,13 +100,16 @@ function parse(jpeg: Uint8Array): Parsed {
   const dc = new Map<number, Uint8Array>();
   let frame: Pick<Parsed, "width" | "height" | "components"> | undefined;
   let restartInterval = 0;
+  let segments = 0;
   for (let at = 2; at + 4 <= jpeg.length; ) {
+    if (at > MAX_HEADER_BYTES) fail("header too long");
     if (jpeg[at] !== 0xff) fail("marker expected");
     const marker = jpeg[at + 1] as number;
     if (marker === 0xff) {
       at += 1; // a fill byte
       continue;
     }
+    if (++segments > MAX_SEGMENTS) fail("too many segments");
     const end = at + 2 + u16(at + 2);
     if (end > jpeg.length || end < at + 4) fail("truncated");
     const data = jpeg.subarray(at + 4, end);
@@ -150,7 +157,7 @@ function parse(jpeg: Uint8Array): Parsed {
  * The scan's bits without the stuffed zero bytes after 0xFF, and where each restart interval
  * begins in them. Eight zero bytes follow, so reading ahead stays inside the array.
  */
-function unstuff(scan: Uint8Array): { bits: Uint8Array; starts: number[] } {
+export function unstuff(scan: Uint8Array): { bits: Uint8Array; starts: number[] } {
   const bits = new Uint8Array(scan.length + 8);
   const starts = [0];
   let n = 0;

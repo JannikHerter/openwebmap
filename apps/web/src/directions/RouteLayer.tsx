@@ -10,8 +10,9 @@ import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
+import { isMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { fitTrip, useTripRefit } from "../ui/layout.ts";
+import { fitTrip, fitWhenTaller, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
@@ -308,9 +309,12 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const endsKey = JSON.stringify(ends);
   useEffect(() => {
     if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
+    // not back to the route before when the sheet changes (useTripRefit)
+    fittedFor.current = undefined;
+    fittedBounds.current = undefined;
     const pts = JSON.parse(endsKey) as LngLat[];
     if (pts.length < 2) return;
-    fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 });
+    fitWhenTaller(map, () => fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 }));
   }, [map, routeStatus, endsKey]);
 
   useEffect(() => {
@@ -319,6 +323,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
+      if (isMovingParked()) return; // the car goes there (MapInteractions)
       const index = e.features?.[0]?.properties?.index;
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };

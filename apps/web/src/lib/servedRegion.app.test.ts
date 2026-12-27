@@ -110,6 +110,31 @@ test("too far is what the server's limit says, not the app's", async () => {
   }
 });
 
+test("a stop in a closed area gets a sentence, without asking the router", async () => {
+  const SUKHUMI: [number, number] = [41.023, 43.001];
+  const TBILISI: [number, number] = [44.793, 41.715];
+  const BATUMI: [number, number] = [41.636, 41.646];
+  const routes = { ...straightRoutes(), ...served(EUROPE) };
+  const there = { stored: { region: EUROPE }, routes };
+  for (const url of [
+    trip(TBILISI, SUKHUMI),
+    trip(SUKHUMI, TBILISI),
+    `/?dir=${TBILISI};${SUKHUMI};${BATUMI}&names=Start|Via|End&mode=auto`,
+  ]) {
+    const app = await openApp(url, there);
+    await screen.findByText("A stop is outside the area where OpenWebMap can plan routes.");
+    expect(app.asked("/api/route/route")).toHaveLength(0);
+  }
+  const app = await openApp(trip(BATUMI, TBILISI), there);
+  await waitFor(() => expect(app.asked("/api/route/route")).not.toHaveLength(0));
+  expect(screen.queryByText(/outside the area/)).toBeNull();
+
+  // (an answer without a promise: nothing was loaded for it)
+  const { inClosedArea } = await import("./region.ts");
+  expect(inClosedArea([BATUMI, BERLIN])).toBe(false);
+  expect(inClosedArea([BATUMI, SUKHUMI])).toBeInstanceOf(Promise);
+});
+
 test("without a route, only a country the server doesn't have is the reason", async () => {
   const routes = straightRoutes((body) =>
     body.locations[1].lon > 20 ? noPath() : { trip: straightTrip([BERLIN, BERLIN]) },

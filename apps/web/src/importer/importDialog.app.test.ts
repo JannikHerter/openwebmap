@@ -1,0 +1,135 @@
+// @vitest-environment page
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import {
+  type AppOptions,
+  act,
+  button,
+  click,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+
+const fixture = (name: string) =>
+  new File([readFileSync(`${import.meta.dirname}/fixtures/${name}`)], name);
+const saved = () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as { name: string }[];
+
+/** Opens the settings and picks these files for the import. */
+async function pick(files: File[], options: AppOptions = {}) {
+  const app = await openApp("/", options);
+  await click(button("Settings"));
+  const input = screen.getByLabelText<HTMLInputElement>("Import places");
+  Object.defineProperty(input, "files", { configurable: true, value: files });
+  await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  return app;
+}
+const review = () => screen.findByRole("dialog", { name: "Import places" });
+const heading = (dialog: HTMLElement) =>
+  within(dialog)
+    .queryAllByRole("heading", { level: 3 })
+    .map((h) => h.textContent);
+
+const hit = (name: string, coordinates: [number, number], osm_id: number, more = {}) => ({
+  geometry: { type: "Point", coordinates },
+  properties: { name, osm_type: "N", osm_id, osm_key: "amenity", osm_value: "cafe", ...more },
+});
+const CAFE = hit("Café Beispiel, West", [-8.485, 39.012], 7, { extra: { opening_hours: "24/7" } });
+
+test("a Google list is reviewed, and looked up only when the user says so", async () => {
+  const app = await pick([fixture("Lisbon trip.csv")], {
+    routes: {
+      "/api/search/api": (_: Request, url: URL) => ({
+        features: url.searchParams.get("q")?.startsWith("Café") ? [CAFE] : [],
+      }),
+    },
+  });
+  const dialog = await review();
+  expect(heading(dialog)).toEqual([
+    "1 place ready",
+    "1 place only roughly known",
+    "2 places without a position",
+  ]);
+  expect(dialog.textContent).toContain("Google is not asked");
+  expect(app.asked("/api/search/*")).toEqual([]);
+
+  await click(within(dialog).getByRole("button", { name: "Look up positions" }));
+  await waitFor(() => expect(heading(dialog)[0]).toBe("2 places ready"));
+  // the name and the rough area: no note, no list
+  expect(app.asked("/api/search/*").map((url) => url.searchParams.get("q"))).toEqual([
+    "Café Beispiel, West",
+  ]);
+  expect(saved()).toEqual([]);
+  await click(within(dialog).getByRole("button", { name: "Import 2 places" }));
+  await screen.findByText("2 places imported.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(saved()).toMatchObject([
+    { id: "N7", list: "Lisbon trip", note: expect.stringContaining("window seat") },
+    { name: "Dropped pin", lngLat: [-9.1, 38.7], list: "Lisbon trip" },
+  ]);
+});
+
+test("rough places are imported only if ticked, and lists can be left out", async () => {
+  await pick([fixture("Lisbon trip.csv"), fixture("my-maps.kml")]);
+  const dialog = await review();
+  const tick = (name: string) => click(within(dialog).getByRole("checkbox", { name }));
+  expect(dialog.textContent).toContain("Lines, tracks and areas in the file can’t be saved");
+  expect(button("Import 3 places")).not.toBeNull();
+  await tick("Lisbon trip");
+  await tick("Road trip");
+  await tick("Café Beispiel, West");
+  await click(button("Import 2 places"));
+  await screen.findByText("2 places imported.");
+  expect(saved()).toMatchObject([
+    { name: "Bistro Muster", list: "Food & drink" },
+    { name: "Café Beispiel, West", address: "Approximate position" },
+  ]);
+});
+
+test("cancelling saves nothing, and a file without places says so", async () => {
+  await pick([fixture("osmand.gpx")]);
+  await click(within(await review()).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(saved()).toEqual([]);
+  await pick([new File(["%PDF-1.7"], "places.pdf")]);
+  await screen.findByText("No new places found in this file.");
+});
+
+test("says when the search can't be reached, and imports what there is", async () => {
+  const file = "Title,Note,URL\n".concat(
+    ...Array.from(
+      { length: 5 },
+      (_, i) =>
+        `P${i},,https://www.google.com/maps/place/P${i}/data=!1s0xd19000000000001:0x${i + 1}\n`,
+    ),
+  );
+  await pick([new File([file], "Food.csv")], {
+    routes: { "/api/search/*": () => new Response("", { status: 503 }) },
+  });
+  const dialog = await review();
+  await click(within(dialog).getByRole("button", { name: "Look up positions" }));
+  await screen.findByText("The search can’t be reached at the moment.");
+  await click(within(dialog).getByRole("checkbox", { name: "Select all" }));
+  expect(button("Import 5 places")).not.toBeNull();
+});
+
+test("an imported place becomes the one of the index when its card opens", async () => {
+  const pin = { id: "pin:6.500000,50.500000", name: "Café Muster", lngLat: [6.5, 50.5] };
+  const other = { id: "pin:6.600000,50.600000", name: "Granny", lngLat: [6.6, 50.6] };
+  const cafe = hit("Café Muster", [6.5001, 50.5], 9, { extra: { opening_hours: "24/7" } });
+  await openApp("/", {
+    stored: { saved: [{ ...pin, note: "nice", list: "Food" }, other] },
+    routes: { "/api/search/api": { features: [cafe] } },
+  });
+  await click(screen.getAllByRole("button", { name: "Saved places" })[0]);
+  await click(await screen.findByRole("button", { name: /^Food/ }));
+  await click(await screen.findByRole("button", { name: /^Café Muster/ }));
+  await waitFor(() =>
+    expect(saved()).toMatchObject([{ id: "N9", note: "nice", list: "Food" }, other]),
+  );
+  await screen.findByRole("button", { name: "Saved" });
+  // the same card: closed, it leads back to the list
+  await click(screen.getAllByRole("button", { name: "Back" })[0]);
+  await screen.findByRole("button", { name: "Rename" });
+});

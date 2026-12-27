@@ -5,6 +5,7 @@ import { cumulative, pointAlong } from "../lib/geo.ts";
 import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import type { Height } from "./evUse.ts";
 import { type Breakdown, fetchRoadBreakdown, type RoadBreakdown } from "./routeDetails.ts";
 import { coversRoute, isMotorised, type Route, recentRoute } from "./valhalla.ts";
 
@@ -98,10 +99,13 @@ const breakdowns = new WeakMap<
 export function RoadBreakdownChart({
   route,
   hikeDifficulty,
+  onHeights,
 }: {
   route: Route;
   /** Set on a hike: its SAC limit. */
   hikeDifficulty?: number;
+  /** Told the heights along the route once they are known, or none when they won't be. */
+  onHeights?: (shape: Route["shape"], heights: Height[]) => void;
 }) {
   const [data, setData] = useState<RoadBreakdown | undefined>();
   const { id, shape, costing, maneuvers, lengthM } = route;
@@ -118,6 +122,7 @@ export function RoadBreakdownChart({
     fetchRoadBreakdown({ shape, costing, maneuvers }, controller.signal, hikeDifficulty)
       .then((data) => {
         if (controller.signal.aborted) return;
+        onHeights?.(shape, data?.heights ?? []);
         if (remember && data) {
           const tracedM = data.roads.reduce((sum, part) => sum + part.meters, 0);
           if (coversRoute(lengthM, tracedM))
@@ -125,9 +130,11 @@ export function RoadBreakdownChart({
         }
         setData(data);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!controller.signal.aborted) onHeights?.(shape, []);
+      });
     return () => controller.abort();
-  }, [id, shape, costing, maneuvers, lengthM, hikeDifficulty]);
+  }, [id, shape, costing, maneuvers, lengthM, hikeDifficulty, onHeights]);
   useRouteSignals(route, data?.signals);
   if (!data) return null;
   const motorised = isMotorised(route.costing);

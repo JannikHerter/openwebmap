@@ -419,6 +419,11 @@ impl Table {
         })
     }
 
+    /// Where record `i` is, in the .idx file.
+    pub fn place(&self, i: usize) -> Option<&[u8]> {
+        self.idx.as_ref()?.get(i * 8..i * 8 + 16)
+    }
+
     pub fn get(&self, i: usize) -> Option<&[u8]> {
         let idx = self.idx.as_ref()?;
         let data = self.data.as_ref()?;

@@ -14,6 +14,7 @@ import {
   type TrafficEvent,
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
+import { countryBox } from "@openwebmap/shared/countries";
 import { describeError } from "@openwebmap/shared/errors";
 import type { LineIndex } from "./along.ts";
 import {
@@ -39,6 +40,8 @@ interface SourceState {
   source: TrafficSource;
   status: SourceStatus;
   snapshotAt?: number;
+  /** Its first poll since the start is over, with data or with an error. */
+  polled: boolean;
   events: StoredEvent[];
   eventBoxes: Boxes;
   flow: SnapshotFlow[];
@@ -278,6 +281,7 @@ export class TrafficState {
     this.sources.set(source.info.id, {
       source,
       status: { ...source.info, itemCount: 0, matchedCount: 0 },
+      polled: false,
       events: [],
       eventBoxes: NO_BOXES,
       flow: [],
@@ -292,7 +296,23 @@ export class TrafficState {
 
   markError(id: string, error: unknown): void {
     const s = this.sources.get(id);
-    if (s) s.status.lastError = describeError(error);
+    if (!s) return;
+    s.polled = true;
+    s.status.lastError = describeError(error);
+  }
+
+  /**
+   * Whether we can't tell yet all there is in a view: after a start, until the first poll of
+   * every source of a country in it is over. A source that is down doesn't count from then on,
+   * or its country would be "loading" for as long as it is.
+   */
+  loading(what: "flow" | "events", bbox?: BBox): boolean {
+    for (const { polled, status } of this.sources.values()) {
+      if (polled || !status.provides?.some((p) => (p === "flow") === (what === "flow"))) continue;
+      const box = bbox && countryBox(status.country.toLowerCase());
+      if (!bbox || !box || bboxIntersects(bbox, box)) return true;
+    }
+    return false;
   }
 
   update(id: string, snapshot: SourceSnapshot, at: number): void {
@@ -318,6 +338,7 @@ export class TrafficState {
     }
     // the snapshot itself is not kept: its events hold their geometry as Position[]
     s.snapshotAt = at;
+    s.polled = true;
     s.events = events;
     s.eventBoxes = boxesOf(events, s.eventBoxes);
     if (s.flow.length || snapshot.flow.length) this.flowVersion++;
@@ -328,6 +349,8 @@ export class TrafficState {
       this.shapesVersion++;
       this.checkSegmentIds();
     }
+    if (snapshot.dataAt !== undefined)
+      s.status.dataAt = new Date(Math.min(snapshot.dataAt, at)).toISOString();
     this.noteNews(s, at);
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;

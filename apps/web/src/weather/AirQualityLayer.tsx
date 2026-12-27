@@ -14,7 +14,16 @@ import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
-import { AIR_COLORS, AIR_LEVELS, isOldReading, newestReading, stationsToGeoJson } from "./air.ts";
+import { useSettledView } from "../ui/AreaCard.tsx";
+import { LayerLegend, LegendScale } from "../ui/LayerLegend.tsx";
+import {
+  AIR_COLORS,
+  AIR_LEVELS,
+  airState,
+  isOldReading,
+  newestReading,
+  stationsToGeoJson,
+} from "./air.ts";
 
 const SOURCE = "owm-air";
 const AIR_LAYER = "owm-air-stations";
@@ -197,8 +206,7 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
-    keepPopupInView(popup, map);
+    let popup: maplibregl.Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
@@ -210,6 +218,10 @@ export function AirQualityLayer() {
       } catch {
         return;
       }
+      // MapLibre still calls the previous popup's close listener on this click.
+      popup?.remove();
+      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+      keepPopupInView(popup, map);
       popup
         .setLngLat(f.geometry.coordinates as [number, number])
         .setDOMContent(stationPopup(station))
@@ -217,7 +229,7 @@ export function AirQualityLayer() {
     };
     map.on("click", AIR_LAYER, onClick);
     return () => {
-      popup.remove();
+      popup?.remove();
       map.off("click", AIR_LAYER, onClick);
     };
   }, [map, on]);
@@ -229,29 +241,30 @@ export function AirQualityLayer() {
     if (map.getSource(SOURCE)) map.removeSource(SOURCE);
   }, [map, on]);
 
+  // (the camera hardly rests while navigating, and stations are kilometres apart)
+  const settled = useSettledView(map, on && view !== "navigating");
   if (!on) return null;
-  const className = `radar-bar air-legend${layers.radar ? " above-radar" : ""}`;
-  if (failed && !stations)
-    return (
-      <div className={className} role="alert">
-        <span>{t("airUnavailable")}</span>{" "}
-        <button type="button" className="link-button" onClick={load}>
-          {t("tryAgain")}
-        </button>
-      </div>
-    );
+  const state = !stations
+    ? failed
+      ? "failed"
+      : "loading"
+    : settled && airState(stations, settled, checkedAt);
   const newest = newestReading(stations ?? []);
   const someOld = (stations ?? []).some((s) => isOldReading(s, checkedAt));
   return (
-    <section className={className} aria-label={t("airQuality")}>
-      <ol className="air-scale" aria-label={t("airLegend")}>
-        {AIR_LEVELS.map((key, i) => (
-          <li key={key}>
-            <span className={`air-swatch air-${i}`} aria-hidden />
-            {t(key)}
-          </li>
-        ))}
-      </ol>
+    <LayerLegend
+      id="air"
+      icon="air"
+      title={t("airQuality")}
+      state={state}
+      onRetry={load}
+      className={`air-legend${layers.radar ? " above-radar" : ""}`}
+    >
+      <LegendScale
+        label={t("airLegend")}
+        colors={AIR_COLORS}
+        steps={AIR_LEVELS.map((key) => t(key))}
+      />
       <p className="air-note">
         {t("airLayerNote")}
         {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
@@ -262,6 +275,6 @@ export function AirQualityLayer() {
           {t("airOld")}
         </p>
       )}
-    </section>
+    </LayerLegend>
   );
 }

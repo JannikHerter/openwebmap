@@ -1,4 +1,5 @@
 import { findTile, PMTiles, type RangeResponse, type Source, zxyToTileId } from "pmtiles";
+import { fetchPatiently } from "../lib/http.ts";
 
 export const rangeKey = (url: string, range: string) =>
   `${url}?owm-range=${encodeURIComponent(range)}`;
@@ -100,7 +101,7 @@ export class SavingSource implements Source {
 
   private async read(range: Range): Promise<DownloadedRange> {
     this.signal.throwIfAborted();
-    const res = await fetch(this.url, {
+    const res = await fetchPatiently(this.url, {
       headers: { range: rangeHeader(range) },
       cache: "no-store",
       signal: this.signal,

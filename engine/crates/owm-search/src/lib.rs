@@ -17,6 +17,7 @@ pub mod model;
 pub mod rerank;
 pub mod search;
 pub mod text;
+mod town;
 pub mod translit;
 pub mod weights;
 

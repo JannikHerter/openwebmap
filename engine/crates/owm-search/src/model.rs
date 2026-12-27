@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
-/// ("alt", "int", "loc", "old", "reg", "housename").
+/// ("alt", "int", "loc", "old", "reg", "housename"), or one of ours that are never shown ("short",
+/// "official", "latn", "iata", "icao", "joined").
 pub type Names = BTreeMap<String, String>;
 
 /// What is known about a document without reading its details.

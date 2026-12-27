@@ -15,6 +15,10 @@ import org.openwebmap.app.core.model.MAX_NOTE
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.listNamed
+import org.openwebmap.app.core.model.listNames
+import org.openwebmap.app.core.model.lists
+import org.openwebmap.app.core.model.withLists
 import org.openwebmap.app.core.place.OVERTURE_ID
 import org.openwebmap.app.core.place.overtureId
 import org.openwebmap.app.core.place.overtureRef
@@ -74,7 +78,7 @@ fun placeKey(p: Place): String = when {
  * The places of a list as they are shared: never home or work (that's where someone lives),
  * also not a copy of them saved under another id (`saved`: all the user's saved places),
  * notes only when the user says so (they are written as private), nothing else of what the
- * user added.
+ * user added: not their own label for a place ("Mum"), nor its other lists.
  */
 fun shareablePlaces(places: List<SavedPlace>, withNotes: Boolean, saved: List<SavedPlace> = places): List<SavedPlace> {
     // (by coordinates too: a copy of home saved as a place there)
@@ -168,19 +172,31 @@ private val LIST_IN_LINK = Regex("\\bhttps?://[^\\s#]*#(?:[^\\s]*&)?$LIST_PARAM=
  */
 fun sharedListIn(text: String): String? = LIST_IN_LINK.find(text)?.groupValues?.get(1)
 
-/** What "Save a copy" did: the saved places after it, how many were new, how many didn't fit. */
-data class SavedCopy(val saved: List<SavedPlace>, val added: Int, val skipped: Int)
+/**
+ * What "Save a copy" did: the saved places after it, how many were new, how many didn't fit, and
+ * the list they are on.
+ */
+data class SavedCopy(val saved: List<SavedPlace>, val added: Int, val skipped: Int, val name: String)
 
 /**
  * A shared list saved as a copy: its places go into the user's list of its name (`fallbackName`
  * for a list without one), with the sharer's notes, first (the newest). Places already saved
- * stay as they are. Only as many as fit into the saved places (MAX_SAVED).
+ * stay as they are, and are on that list too. Only as many new ones as fit into the saved places
+ * (MAX_SAVED). `saved` itself when there is nothing to do.
  */
 fun withSavedCopy(saved: List<SavedPlace>, list: SharedList, fallbackName: String): SavedCopy {
-    val keys = saved.map { placeKey(it.place) }.toSet()
-    val fresh = list.places.filter { placeKey(it.place) !in keys }
+    val name = listNamed(listNames(saved), list.name.ifEmpty { fallbackName }) ?: fallbackName
+    val own = saved.mapTo(HashSet()) { placeKey(it.place) }
+    val shared = list.places.mapTo(HashSet()) { placeKey(it.place) }
+    val fresh = list.places.filter { placeKey(it.place) !in own }
     val room = (MAX_SAVED - saved.size).coerceAtLeast(0)
-    val name = list.name.ifEmpty { fallbackName }
     val added = fresh.take(room).map { it.copy(list = name) }
-    return SavedCopy(added + saved, added.size, fresh.size - added.size)
+    var changed = added.isNotEmpty()
+    val kept = saved.map { p ->
+        // (never home or work: they aren't in the list, a hand-made link may say otherwise)
+        if (p.label != null || placeKey(p.place) !in shared || name in p.lists) return@map p
+        changed = true
+        p.withLists(p.lists + name)
+    }
+    return SavedCopy(if (changed) added + kept else saved, added.size, fresh.size - added.size, name)
 }

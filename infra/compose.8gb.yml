@@ -7,7 +7,7 @@
 #     --profile traffic --profile apps up -d
 #
 # Same rules as compose.16gb.yml (hard limits, no swap; a limit covers the process and the
-# page cache it brought in). Together 7.4 GiB: an "8 GB" VPS shows ~7.6–7.8 GiB, so this
+# page cache it brought in). Together 7.5 GiB: an "8 GB" VPS shows ~7.6–7.8 GiB, so this
 # leaves only ~0.3 GiB for the OS, Docker and sshd. Measured with these limits on a bigger
 # host, not on a real 8 GB box.
 # Every limit can be changed in the environment.
@@ -60,3 +60,7 @@ services:
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-64m}"
     memswap_limit: "${GATEWAY_MEMORY:-64m}"
+  # what each client may ask of the gateway: 3 MB, 11 MB with 100,000 of them at once
+  limits:
+    mem_limit: "${LIMITS_MEMORY:-32m}"
+    memswap_limit: "${LIMITS_MEMORY:-32m}"

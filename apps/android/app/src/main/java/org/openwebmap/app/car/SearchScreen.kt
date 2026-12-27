@@ -20,6 +20,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.plusCodeSpot
+import org.openwebmap.app.core.api.tooManyRequests
 import kotlin.math.min
 
 /** Search results are asked for around the car as if looking at its town. */
@@ -31,7 +32,7 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
         data object Idle : State
         data object Loading : State
         data class Found(val places: List<Place>) : State
-        data object Failed : State
+        data class Failed(val message: Int) : State
     }
 
     private var state: State = State.Idle
@@ -103,8 +104,8 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
                     State.Found(places)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
-                    State.Failed
+                } catch (e: Exception) {
+                    State.Failed(if (e.tooManyRequests) R.string.tooManyRequests else R.string.searchError)
                 },
             )
         }
@@ -142,8 +143,8 @@ class SearchScreen(private val env: CarEnv) : Screen(env.carContext) {
                 }
                 template.setItemList(list.build())
             }
-            State.Failed -> template.setItemList(
-                ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.searchError)).build(),
+            is State.Failed -> template.setItemList(
+                ItemList.Builder().setNoItemsMessage(carContext.getString(s.message)).build(),
             )
         }
         return template.build()

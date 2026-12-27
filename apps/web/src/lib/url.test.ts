@@ -28,6 +28,14 @@ describe("stateFromUrl (public transport)", () => {
     expect(stateFromUrl("?place=6.95,50.94&name=X&cat=<b>").place?.category).toBeUndefined();
   });
 
+  it("knows all of a town chosen in the start page's search", () => {
+    const place = "?place=9.74,52.37&name=Hannover&osm=r59418";
+    expect(stateFromUrl(`${place}&extent=9.6,52.45,9.92,52.3`).place?.bbox).toEqual([
+      9.6, 52.3, 9.92, 52.45,
+    ]);
+    expect(stateFromUrl(`${place}&extent=9.6,152.45,9.92`).place?.bbox).toBeUndefined();
+  });
+
   it("keeps a place from Overture Maps one (its source for the card, its id)", () => {
     const search =
       "?place=7.050000,50.880000&name=Praxis Mehring&ov=BrightQuery&ovid=1b7f0a4e-5c3d";
@@ -196,6 +204,13 @@ describe("charging stops in shared links", () => {
     expect(s.waypoints[1]?.charger).toBeUndefined();
     expect(s.waypoints[2]?.charger).toEqual({ source: "bnetza", powerKw: 200 });
     expect(s.waypoints[3]?.charger).toBeUndefined();
+  });
+
+  it("keep the charge they were planned with, or the usual one", () => {
+    const options = (query: string) => stateFromUrl(`?dir=6,51;7,51&ev=250${query}`).options;
+    expect(options("&evs=45&evr=10")).toMatchObject({ evStartPct: 45, evReservePct: 10 });
+    expect(options("")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
+    expect(options("&evs=0&evr=abc")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
   });
 
   it("keep being charging stations", async () => {

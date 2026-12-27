@@ -37,6 +37,16 @@ it("names every publisher once, by country, with licence and date, and trusts no
   expect(page).not.toContain("javascript:");
 });
 
+it("names who the stations' positions are from, and that we changed them", () => {
+  const era = { country: "ro", credit: "ERA", licence: "CC BY 4.0", positions: true };
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage([era], lang), lang).toMatch(
+      /<bdi>ERA<\/bdi> \([^)]{20,}\)<\/td><td>CC BY 4\.0/,
+    );
+  }
+  expect(creditsPage([era], "de")).toContain("(Lage der Bahnhöfe, teils von uns korrigiert)");
+});
+
 it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
   const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
   for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
@@ -54,6 +64,20 @@ it("puts our own rights under CC BY-SA once a timetable under it is loaded, not 
     expect(creditsPage(FEEDS, lang), lang).not.toContain(bySa);
     expect(creditsPage([...FEEDS, slovenia], lang), lang).toContain(bySa);
   }
+});
+
+it("shows the logo a publisher asks for, from our own server, while its timetable is loaded", () => {
+  const cyprus = {
+    country: "cy",
+    credit: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+  };
+  const logo = /<a class="logo"[^>]*><img src="\/cynap-logo\.png" alt="CYNAP"/g;
+  expect(creditsPage(FEEDS, "en")).not.toMatch(logo);
+  // (once for its seven files, and before the long lists)
+  const page = creditsPage([...FEEDS, cyprus, cyprus], "en");
+  expect(page.match(logo)).toHaveLength(1);
+  expect(page.search(logo)).toBeLessThan(page.indexOf("<table>"));
 });
 
 it("speaks the language asked for, then the browser's", async () => {

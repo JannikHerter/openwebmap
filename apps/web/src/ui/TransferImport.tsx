@@ -45,7 +45,7 @@ export function TransferImport() {
 
   if (!places.length) return null;
   // what doesn't fit into the saved places stays out
-  const { added, skipped } = mergePlaces(saved, places);
+  const { added, updated, skipped } = mergePlaces(saved, places);
   const close = () => {
     ref.current?.close();
     setPlaces([]);
@@ -70,7 +70,7 @@ export function TransferImport() {
         <button
           type="button"
           className="action primary"
-          disabled={added === 0 && skipped > 0}
+          disabled={added === 0 && updated === 0 && skipped > 0}
           onClick={() => {
             setSaved((prev) => mergePlaces(prev, places).saved);
             close();

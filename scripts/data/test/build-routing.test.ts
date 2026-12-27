@@ -34,7 +34,7 @@ beforeEach(() => {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
-    `GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nCLOSED_FERRY_PAIRS=(\${PAIRS:-})\nOVERTURE_COUNTRIES=(DE NL)\n`,
+    `GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nCLOSED_STAMP=\${PAIRS:-}\nOVERTURE_COUNTRIES=(DE NL)\n`,
   );
   writeFileSync(
     join(root, "scripts/data/download.sh"),
@@ -42,6 +42,11 @@ beforeEach(() => {
     {
       mode: 0o755,
     },
+  );
+  mkdirSync(join(root, "scripts/data/default-speeds"));
+  copyFileSync(
+    join(SCRIPTS, "default-speeds/default_speeds.json.gz"),
+    join(root, "scripts/data/default-speeds/default_speeds.json.gz"),
   );
   // compiles the patched image, prints its name
   writeFileSync(
@@ -107,6 +112,16 @@ exit 0
 `,
   );
   chmodSync(join(root, "bin/docker"), 0o755);
+  // the download of default_speeds.json: STUB_SPEEDS, or a server that fails if that is empty
+  writeFileSync(
+    join(root, "bin/curl"),
+    `#!/bin/sh
+[ -n "$STUB_SPEEDS" ] || exit 22
+while [ "$1" != -o ]; do shift; done
+echo "$STUB_SPEEDS" >"$2"
+`,
+    { mode: 0o755 },
+  );
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -125,6 +140,7 @@ function buildRouting(
           STUB_CODES: "DE NL",
           STUB_BOUNDARIES_EXIT: "0",
           STUB_ADMINS_EXIT: "0",
+          STUB_SPEEDS: '["new"]',
           VALHALLA_IMAGE: "example/our-valhalla:1",
           ...env,
         },
@@ -167,8 +183,12 @@ describe("build-routing.sh", () => {
     const same = await buildRouting({ PAIRS: "cy-tr" });
     expect(same.code, same.out).toBe(0);
     expect(readFileSync(join(root, "data/valhalla-next", list), "utf8")).toBe("cy-tr\n");
-    // opened again
+    // opened again: neither a new build nor the one that is ready
     expect((await buildRouting()).code).toBe(1);
+    const swap = await buildRouting({}, "swap");
+    expect(swap.code).toBe(1);
+    expect(swap.out).toContain('was built with "cy-tr" closed, but regions.sh has ""');
+    expect(calls()).not.toContain("docker compose");
   });
 
   it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {
@@ -397,6 +417,20 @@ describe("build-routing.sh", () => {
     expect(rebuilt.code, rebuilt.out).toBe(0);
     expect(rebuilt.out).toContain("cannot check admins.sqlite");
     expect(rebuilt.out).toContain("building admins.sqlite");
+  });
+
+  it("gets default_speeds.json before the build, or takes the kept copy", async () => {
+    const speeds = () =>
+      JSON.parse(readFileSync(join(root, "data/valhalla-next/default_speeds.json"), "utf8"));
+    expect((await buildRouting()).code).toBe(0);
+    expect(speeds()).toEqual(["new"]);
+    // a failed download, an error page
+    for (const answer of ["", "<html>"]) {
+      const r = await buildRouting({ STUB_SPEEDS: answer });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("using the copy in scripts/data/default-speeds");
+      expect(speeds()).toContainEqual(expect.objectContaining({ "iso3166-1": "LU" }));
+    }
   });
 
   it("only compresses build scratch and removes the loose tiles after a successful extract", async () => {

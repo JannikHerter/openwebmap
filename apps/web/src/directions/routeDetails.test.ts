@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
-  chunkShape,
   fetchRouteDetails,
   laneIcon,
-  MISSED_STOP_M,
   missedStop,
   type SpeedLimitSpan,
   signalPositions,
@@ -12,6 +10,7 @@ import {
   speedLimitSpans,
   traceDistances,
 } from "./routeDetails.ts";
+import { chunkShape, MISSED_STOP_M } from "./trace.ts";
 import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
 describe("chunkShape", () => {

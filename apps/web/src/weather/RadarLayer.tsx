@@ -7,13 +7,35 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
+import { useAppState } from "../state.tsx";
+import { useSettledView } from "../ui/AreaCard.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import {
+  InLayerStack,
+  LayerLegend,
+  type LayerState,
+  LegendScale,
+  stateText,
+} from "../ui/LayerLegend.tsx";
 import { AGAIN_MS, asksAgain } from "./radar-again.ts";
 
 const SOURCE = "owm-radar";
 /** Europe's rain around DWD's image, a source and a layer of its own. */
 const AROUND = "owm-radar-around";
 const REFRESH_MS = 5 * 60_000;
+/** DWD measures every five minutes: a newest frame older than this says so. */
+const OLD_MS = 30 * 60_000;
+/** Its rain colours, light to heavy. */
+const COLORS = [
+  "#b4f0fa",
+  "#5ac8fa",
+  "#2878d2",
+  "#32b432",
+  "#f0e628",
+  "#f08c14",
+  "#e61e1e",
+  "#b414c8",
+];
 /** Shortest time a frame stays on screen while playing. */
 const PLAY_STEP_MS = 1000;
 /** A frame DWD hasn't rendered for us yet takes seconds; playing waits, but not forever. */
@@ -74,6 +96,23 @@ function remove(map: MapLibreMap, id: string) {
 /** Whether the map shows (or loads) these images. One asked for again keeps its address. */
 const shows = (map: MapLibreMap, pictures: Picture[]) =>
   pictures.every((p) => sourceOf(map, p.id)?.url?.startsWith(p.url));
+
+/** Why a view shows no radar, or an old one. */
+function stateOf(
+  frames: RadarFramesResponse | undefined,
+  failed: boolean,
+  view: ReturnType<typeof useSettledView>,
+): LayerState | undefined {
+  if (!frames) return failed ? "failed" : "loading";
+  if (view) {
+    if (view.zoom < frames.minZoom) return "zoom";
+    const [w, s, e, n] = frames.around?.bounds ?? frames.bounds;
+    const [west, south, east, north] = view.bounds;
+    if (west > e || east < w || south > n || north < s) return "notHere";
+  }
+  const now = frames.frames.find((f) => f.id === frames.now)?.time;
+  return now && Date.now() - Date.parse(now) > OLD_MS ? { old: now } : undefined;
+}
 
 /** Image corners: top left, top right, bottom right, bottom left. */
 const cornersOf = ([w, s, e, n]: [number, number, number, number]) =>
@@ -269,23 +308,23 @@ export function RadarLayer() {
   }, [playing, map, list, frame, frames?.now]);
 
   const index = useMemo(() => list.findIndex((f) => f.id === frame), [list, frame]);
-  if (layers.radar && framesFailed && !frames)
+  const navigating = useAppState().view === "navigating";
+  // (while navigating the camera is the drive's: its zoom says nothing about the radar)
+  const view = useSettledView(map, layers.radar && !navigating);
+  if (!layers.radar) return null;
+  const state = stateOf(frames, framesFailed, view);
+  // (DWD's frame list can take seconds: "loading" instead of an empty map)
+  if (typeof state === "string")
     return (
-      <div className="radar-bar" role="alert">
-        <span>{t("radarUnavailable")}</span>{" "}
-        <button type="button" className="link-button" onClick={reload}>
-          {t("tryAgain")}
-        </button>
-      </div>
+      <LayerLegend
+        icon="rain"
+        title={t("layerRadar")}
+        state={state}
+        onRetry={reload}
+        className="radar-state"
+      />
     );
-  // DWD's frame list can take seconds: say that it's coming instead of an empty map
-  if (layers.radar && !frames && !framesFailed)
-    return (
-      <div className="radar-bar" role="status">
-        <span className="muted">{t("radarFramesLoading")}</span>
-      </div>
-    );
-  if (!layers.radar || !frames || index < 0) return null;
+  if (!frames || index < 0) return null;
   const current = list[index];
   const label = current
     ? current.id === frames.now
@@ -296,40 +335,43 @@ export function RadarLayer() {
   const area = current?.forecast && frames.around ? t("radarForecastArea") : "";
 
   return (
-    <div className="radar-bar" aria-busy={loading}>
-      <button
-        type="button"
-        className="icon-button small"
-        aria-label={playing ? t("radarPause") : t("radarPlay")}
-        aria-pressed={playing}
-        onClick={() => setPlaying((p) => !p)}
-      >
-        <Icon name={playing ? "pause" : "play"} size={16} />
-      </button>
-      <div className="radar-scale">
-        <input
-          type="range"
-          min={0}
-          max={list.length - 1}
-          value={index}
-          aria-label={t("radarTime")}
-          aria-valuetext={area ? `${label}, ${area}` : label}
-          onChange={(e) => {
-            setPlaying(false);
-            setSelected(list[Number(e.target.value)]?.id);
-          }}
-        />
-        <div className="radar-legend" role="img" aria-label={t("radarLegend")}>
-          <span>{t("radarLight")}</span>
-          <span className="radar-gradient" aria-hidden />
-          <span>{t("radarHeavy")}</span>
+    <InLayerStack>
+      <div className="radar-bar" aria-busy={loading}>
+        <button
+          type="button"
+          className="icon-button small"
+          aria-label={playing ? t("radarPause") : t("radarPlay")}
+          aria-pressed={playing}
+          onClick={() => setPlaying((p) => !p)}
+        >
+          <Icon name={playing ? "pause" : "play"} size={16} />
+        </button>
+        <div className="radar-scale">
+          <input
+            type="range"
+            min={0}
+            max={list.length - 1}
+            value={index}
+            aria-label={t("radarTime")}
+            aria-valuetext={area ? `${label}, ${area}` : label}
+            onChange={(e) => {
+              setPlaying(false);
+              setSelected(list[Number(e.target.value)]?.id);
+            }}
+          />
+          <LegendScale
+            label={t("radarLegend")}
+            colors={COLORS}
+            ends={[t("radarLight"), t("radarHeavy")]}
+          />
         </div>
+        <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>
+          {label}
+          {loading ? <span className="radar-loading"> · {t("radarLoading")}</span> : null}
+          {area && !loading ? <span className="radar-area">{area}</span> : null}
+          {state ? <span className="radar-area">{stateText(state)}</span> : null}
+        </span>
       </div>
-      <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>
-        {label}
-        {loading ? <span className="radar-loading"> · {t("radarLoading")}</span> : null}
-        {area && !loading ? <span className="radar-area">{area}</span> : null}
-      </span>
-    </div>
+    </InLayerStack>
   );
 }

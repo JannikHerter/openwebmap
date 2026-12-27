@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tantivy::index::SegmentReader;
 use tantivy::query::{ConstScorer, EmptyScorer, EnableScoring, Explanation, Query, Scorer, Weight};
-use tantivy::{DocId, DocSet, Score, TERMINATED, TantivyError};
+use tantivy::{DocId, DocSet, Score, TERMINATED, TantivyError, Term};
 
 /// Documents that match any of some queries, like a boolean query of `Should` clauses.
 ///
@@ -25,6 +25,10 @@ impl Clone for Any {
 impl Query for Any {
     fn weight(&self, scoring: EnableScoring<'_>) -> tantivy::Result<Box<dyn Weight>> {
         Ok(Box::new(AnyWeight(self.0.iter().map(|q| q.weight(scoring)).collect::<tantivy::Result<_>>()?)))
+    }
+
+    fn query_terms<'a>(&'a self, visitor: &mut dyn FnMut(&'a Term, bool)) {
+        self.0.iter().for_each(|q| q.query_terms(visitor));
     }
 }
 

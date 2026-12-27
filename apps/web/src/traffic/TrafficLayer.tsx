@@ -16,6 +16,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { compactTransfer, packedFlow } from "./flowTransfer.ts";
@@ -59,6 +60,7 @@ const SOURCE_NAMES: Record<string, string> = {
   gipod: "Digitaal Vlaanderen (GIPOD)",
   "bw-roadworks": "Verkehrsministerium Baden-Württemberg (MobiData BW)",
   "bw-incidents": "Landesmeldestelle Baden-Württemberg (MobiData BW)",
+  berlin: "Verkehrsinformationszentrale Berlin",
   hamburg: "Polizei Hamburg",
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
@@ -69,6 +71,8 @@ const SOURCE_NAMES: Record<string, string> = {
   "bordeaux-flow": "Bordeaux Métropole",
   "rennes-flow": "Rennes Métropole",
   "strasbourg-flow": "Ville et Eurométropole de Strasbourg",
+  "charente-maritime": "Département de la Charente-Maritime",
+  zagreb: "Grad Zagreb",
   digitraffic: "Fintraffic (Digitraffic)",
   "digitraffic-tms": "Fintraffic (Digitraffic)",
   eismoinfo: "Via Lietuva (eismoinfo.lt)",
@@ -77,6 +81,9 @@ const SOURCE_NAMES: Record<string, string> = {
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
   sct: "Servei Català de Trànsit",
+  saxony: "Baustelleninformationssystem Sachsen",
+  brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
@@ -382,10 +389,7 @@ function eventPopup(
   return root;
 }
 
-/**
- * MapLibre names a popup's × only when the popup first opens: new content (another report
- * clicked while one is open) brings a new × without a name, read as "times" by screen readers.
- */
+/** Give the × a name in the app's language. */
 function labelClose(popup: maplibregl.Popup) {
   popup
     .getElement()
@@ -726,28 +730,31 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     map.on("moveend", schedule);
     refreshRef.current = () => refresh("force");
 
-    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(320) });
-    keepPopupInView(popup, map);
+    let currentPopup: maplibregl.Popup | undefined;
+    const openPopup = (at: maplibregl.LngLatLike, body: HTMLElement) => {
+      // MapLibre still runs the old popup's close listener for this click.
+      currentPopup?.remove();
+      const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(320) });
+      currentPopup = popup;
+      keepPopupInView(popup, map);
+      popup.setLngLat(at).setDOMContent(body).addTo(map);
+      labelClose(popup);
+      return popup;
+    };
     // the layer has brief events (no texts): the popup loads the one clicked
-    let popupRequest: AbortController | undefined;
     const onEventClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
       const id = f?.properties?.id;
       if (!f || typeof id !== "string") return;
-      popupRequest?.abort();
-      const request = new AbortController();
-      popupRequest = request;
       // the loaded report replaces what's inside `body`, not the popup's content: new content
       // would bring a new × and move focus into the popup, from wherever the user has gone
       // meanwhile ("/" to the search, typing: the blur would reset the field)
       const body = document.createElement("div");
       body.append(el("div", "traffic-popup muted", t("loading")));
-      popup
-        .setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number])
-        .setDOMContent(body)
-        .addTo(map);
-      labelClose(popup);
       const at = (f.geometry as GeoJSON.Point).coordinates as [number, number];
+      const popup = openPopup(at, body);
+      const request = new AbortController();
+      popup.on("close", () => request.abort());
       Promise.all([fetchEvent(id, request.signal), loadZones([at])])
         .then(([full, zoneAt]) => {
           if (request.signal.aborted) return;
@@ -768,8 +775,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     const onFlowClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
       if (!f || map.queryRenderedFeatures(e.point, { layers: ["owm-events-icon"] }).length) return;
-      popup.setLngLat(e.lngLat).setDOMContent(flowPopup(f.properties)).addTo(map);
-      labelClose(popup);
+      openPopup(e.lngLat, flowPopup(f.properties));
     };
     map.on("click", "owm-events-icon", onEventClick);
     map.on("click", "owm-flow-line", onFlowClick);
@@ -785,8 +791,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
       map.off("style.load", onStyle);
       map.off("click", "owm-events-icon", onEventClick);
       map.off("click", "owm-flow-line", onFlowClick);
-      popupRequest?.abort();
-      popup.remove();
+      currentPopup?.remove();
       removeIcons();
     };
   }, [map]);
@@ -809,11 +814,13 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
 
   if (!visible || !failed) return null;
   return (
-    <div className="radar-bar traffic-alert" role="status">
-      <span>{t("trafficUnavailable")}</span>{" "}
-      <button type="button" className="link-button" onClick={() => refreshRef.current()}>
-        {t("tryAgain")}
-      </button>
-    </div>
+    <LayerLegend
+      icon="traffic"
+      title={t("layerTraffic")}
+      state="failed"
+      onRetry={() => refreshRef.current()}
+      className="traffic-alert"
+      alert
+    />
   );
 }

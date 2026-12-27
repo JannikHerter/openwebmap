@@ -173,6 +173,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
                     true
                 }
                 map.addOnCameraMoveStartedListener { reason ->
+                    controller.onMoveStarted()
                     if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                         controller.onUserMoved()
                         current.value.onMovedByUser()
@@ -180,6 +181,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
                 }
                 map.addOnCameraIdleListener { if (controller.rested) current.value.onIdle(controller) }
                 addOnDidBecomeIdleListener { controller.onMapIdle() }
+                addOnTileActionListener { op, x, y, z, _, _, source -> controller.onTileAction(op, x, y, z, source) }
                 addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { fully, _, _ -> controller.onMapFrame(fully) })
                 addOnWillStartRenderingMapListener { controller.onNewRenderer() }
                 current.value.onReady(controller)

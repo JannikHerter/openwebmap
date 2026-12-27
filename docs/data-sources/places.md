@@ -22,8 +22,9 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
 - **A copy of the region** (`ReviewMirror`, `apps/places/src/reviews.ts`): every Mangrove
   review of a place in the region's box (`/reviews?bbox=2.3,45.6,17.4,55.3`: the region of `region.ts` plus 0.2°, pages of 1000,
   about 7,000 reviews in December 2026) at start and once a day, the new ones every 10 minutes
-  (`gt_iat`), and a review written through us at once. The daily reload brings deletions,
-  edits and imports of old reviews. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name
+  (`gt_iat`), and what is written, edited or deleted through us at once. The daily reload brings
+  imports of old reviews and the edits and deletions made elsewhere: Mangrove never lists those in
+  a `bbox` query for new ones. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name
   per place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded. It
   is the default of `pnpm dev:places`, which restarts on every saved file and would download
   the region each time; `PLACES_REVIEWS_MIRROR=1 pnpm dev:places` to work on the copy.
@@ -41,6 +42,12 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   within 150 m that has no object id can match the full article title after normalising case, accents and
   punctuation. This uses the tag already on the search result and makes no extra requests.
   The service also recognises Mangrove's `type/id/version` as `type/id`.
+- **Photos** a review carries go through the image proxy (`photos` in the answer), at most five and
+  only from Mangrove's own store (`files.mangrove.reviews/<hash>`; anything else a review names is
+  never fetched). In the dump of 2026-12-24, 643 of the 16,911 current reviews between Portugal and
+  Finland had photos: 1,159 in that store and 3 on a host that no longer exists. They have the
+  review's licence and stand next to its credit. Adding photos to a review isn't possible here (a
+  decision about moderation comes first).
 - Left out: reviews written by a program (`metadata.is_generated`, e.g. the "Review
   Summarizer" bot's summaries in Brussels), and records that aren't reviews (claims, reports,
   deletions). An edit replaces the review it names. Reviews by the owner or staff
@@ -86,8 +93,8 @@ The place card's "Write a review" form publishes to Mangrove **without an accoun
 [Mangrove Review Standard](https://open-reviews.net/standard) intends:
 
 1. On first use the browser makes a P-256 key pair (WebCrypto) and keeps it in
-   `localStorage` (`owm:mangrove-key`): the device's reviewer identity. It never leaves the
-   device; clearing site data makes a new one.
+   `localStorage` (`owm:mangrove-key`): the device's reviewer identity. It leaves the device
+   only as a [backup](#the-key-and-its-backup); without one, clearing site data loses it.
 2. The review is signed on the device as an ES256 JWT (`apps/web/src/place/mangrove.ts`):
    header `{alg, typ, kid: public key PEM, jwk}`, payload `{sub: "geo:lat,lon?q=<local
    name>&u=30", rating 0–100 (1★ = 0, 5★ = 100), opinion ≤ 500 chars, iat, metadata:
@@ -101,6 +108,48 @@ The place card's "Write a review" form publishes to Mangrove **without an accoun
    are dropped.
 
 The form says that the review is public (CC BY 4.0) and can't be taken back completely.
+
+### Editing and deleting
+
+Whoever has the key that signed a review can edit and delete it. The answer of `/v1/reviews` has
+each review's `kid` (the public key, which Mangrove publishes with it) and `id`; the card shows
+"Edit your review" and "Delete your review" under those signed with a key of this device. That
+also works for reviews written before this existed, and the server isn't told whose device asks.
+
+Both are JWTs like a review, sent to the same `POST /v1/reviews`: `sub: urn:maresi:<id>`,
+`action: "edit"` or `"delete"`. The rules, from the standard and Mangrove's source (December 2026):
+
+- `id` is always the signature of the review's **first** version. Naming an edit is refused.
+- An edit **replaces the whole review**; what it leaves out is gone. So the form starts from
+  `GET /v1/reviews/original/:id`, the latest version as it was signed, asked of Mangrove and not
+  of our copy (`editPayload` in `mangrove.ts`). The card's text won't do: it has lost its line
+  breaks. Photos, the OSM id and the other metadata are repeated.
+- An edit must change something, and the one with the latest `iat` counts.
+- Mangrove checks that the same key signed it, and deletes a deleted review's photos.
+
+`validateReviewJwt` accepts for an edit what another app may have written (1,000 characters,
+photos, longer metadata), and for a new review still no photos. Our copy of a deleted review and of
+its photos goes at once, and a reload that was under way brings back neither the review nor the
+version before an edit. (Without the copy, with `PLACES_REVIEWS_MIRROR=0` or before it has loaded,
+the photos stay in the image cache until it needs the space.)
+
+Never test this on Mangrove itself: `apps/places/test/mangrove-stand-in.ts` has its rules, and the
+tests of the service and of the web app run against it.
+
+### The key and its backup
+
+Settings → "Your reviews" saves the key as a file, after a warning, and restores it. It is a file
+of its own and not part of the export of saved places: people pass that one on, and whoever has the
+key can write and delete as its owner. The file is a JWK as mangrove.reviews saves it (so a key also
+works there), or a JWK Set for several keys. Web and Android read each other's.
+
+A device can have several keys. Its own signs new reviews; restored ones stay beside it (web:
+`owm:mangrove-other-keys`) and change the reviews they signed. So restoring never costs anyone the
+key they have.
+
+Android made its key in the Android keystore until December 2026, which never gives a key out. Such
+a key still edits and deletes what it signed, on that phone; new reviews are signed with a key
+that can be backed up (`data/ReviewKeys.kt`).
 
 Asking at the right moment: when navigation arrives at a place of OSM, the banner asks "How
 was …?" with five stars (web: `place/ArrivalRating.tsx`; Android: `ArrivalRating` in

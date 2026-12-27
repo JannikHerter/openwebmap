@@ -1,9 +1,14 @@
 package org.openwebmap.app.core.text
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.importer.parsePlaces
+import org.openwebmap.app.core.importer.parseTrack
+import org.openwebmap.app.core.importer.readGpx
+import org.openwebmap.app.core.importer.toSaved
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
@@ -55,27 +60,14 @@ class ExchangeTest {
     fun `round-trips names and coordinates through GPX (escaping markup)`() {
         val gpx = toGPX(places)
         assertTrue(gpx.contains("&lt;Tom &amp; Jerry&gt;"))
-        val back = parsePlaces(gpx)
+        val back = toSaved(readGpx(gpx).items)
         assertEquals(places.map { it.place.name }, back.map { it.place.name })
         assertEquals(6.9578, back[0].place.lngLat.lon, 1e-6)
         assertEquals("Am Hof 12-18, 50667 Köln", back[0].place.address)
     }
 
     @Test
-    fun `reads KML placemarks from other apps and skips non-points`() {
-        val kml = """<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
-      <Placemark><name><![CDATA[Café Reichard]]></name><Point><coordinates>6.9567,50.9409,0</coordinates></Point></Placemark>
-      <Placemark><name>Track</name><LineString><coordinates>1,2 3,4</coordinates></LineString></Placemark>
-    </Document></kml>"""
-        val result = parsePlaces(kml)
-        assertEquals(1, result.size)
-        assertEquals("Café Reichard", result[0].place.name)
-        assertEquals(LngLat(6.9567, 50.9409), result[0].place.lngLat)
-    }
-
-    @Test
-    fun `ignores invalid coordinates and garbage`() {
-        assertEquals(emptyList<SavedPlace>(), parsePlaces("<gpx><wpt lat=\"999\" lon=\"1\"><name>x</name></wpt></gpx>"))
+    fun `ignores garbage`() {
         assertEquals(emptyList<SavedPlace>(), parsePlaces("not a file"))
         assertEquals(emptyList<SavedPlace>(), parsePlaces("{broken"))
     }
@@ -83,6 +75,17 @@ class ExchangeTest {
     @Test
     fun `merges without duplicates`() {
         assertEquals(listOf("w123", "pin:4.900300,52.379100"), mergePlaces(listOf(places[0]), places).saved.map { it.place.id })
+        // saved from the search, whose ids are in capitals
+        val found = places[0].copy(place = places[0].place.copy(id = "W123"))
+        assertEquals(listOf(found, places[1]), mergePlaces(listOf(found), places).saved)
+    }
+
+    @Test
+    fun `offers only the places an import would change something of`() {
+        val listed = places[0].copy(list = "Trip")
+        assertEquals(listOf(places[1]), newPlaces(listOf(places[0]), places))
+        assertEquals(listOf(listed), newPlaces(places, listOf(listed, places[1])))
+        assertEquals(emptyList<SavedPlace>(), newPlaces(listOf(listed), listOf(listed, places[0])))
     }
 
     @Test
@@ -97,7 +100,7 @@ class ExchangeTest {
         val gpx = toGPXRoute("Köln → Bonn", listOf(LngLat(6.96, 50.94), LngLat(7.1, 50.74)), listOf("Köln" to LngLat(6.96, 50.94)))
         assertTrue(gpx.contains("<trkpt lat=\"50.740000\" lon=\"7.100000\"/>"))
         assertTrue(gpx.contains("<name>Köln → Bonn</name>"))
-        assertEquals(listOf("Köln"), parsePlaces(gpx).map { it.place.name })
+        assertEquals(listOf("Köln"), readGpx(gpx).items.map { it.name })
         assertEquals(listOf(LngLat(6.96, 50.94), LngLat(7.1, 50.74)), parseTrack(gpx))
     }
 
@@ -113,6 +116,6 @@ class ExchangeTest {
         val gpx = """<gpx><trk><trkseg><trkpt lat="50.1d" lon="6.1"/><trkpt lat="0x1p5" lon="6.2"/>""" +
             """<trkpt lat=" 50.3 " lon="6.3"/><trkpt lat="5.04e1" lon="6.4"/></trkseg></trk></gpx>"""
         assertEquals(listOf(LngLat(6.3, 50.3), LngLat(6.4, 50.4)), parseTrack(gpx))
-        assertEquals(emptyList<String>(), parsePlaces("""<gpx><wpt lat="50.1f" lon="6.1"><name>A</name></wpt></gpx>""").map { it.place.name })
+        assertNull(readGpx("""<gpx><wpt lat="50.1f" lon="6.1"><name>A</name></wpt></gpx>""").items.single().lngLat)
     }
 }

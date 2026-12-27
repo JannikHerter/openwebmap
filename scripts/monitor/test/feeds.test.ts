@@ -50,7 +50,7 @@ function run(sources: Record<string, Array<Partial<FeedStatus>> | undefined>) {
 function wait(s: number) {
   const feeds = JSON.parse(readFileSync(state, "utf8")) as Record<string, Record<string, unknown>>;
   for (const f of Object.values(feeds))
-    for (const key of ["seen", "news", "old"])
+    for (const key of ["seen", "news", "data", "old"])
       if (typeof f[key] === "number") f[key] = (f[key] as number) - s;
   writeFileSync(state, JSON.stringify(feeds));
 }
@@ -86,6 +86,32 @@ describe("feeds.py", () => {
     run({ places });
     wait(HOUR);
     expect(run({ places }).lines[1]).toContain("places/fuel-it: no news for 2 d (limit 24 h)");
+  });
+
+  it("gives data that changes seldom a limit of its own, and its server still a day", () => {
+    const DAY = 24 * HOUR;
+    const status = (success: number, data: number) => [
+      feed("saxony", { lastSuccessAt: ago(success), dataAt: ago(data), maxDataAgeS: 20 * DAY }),
+    ];
+    // (each twice, half an hour apart)
+    const settled = (success: number, data: number) => {
+      rmSync(state, { force: true });
+      run({ traffic: status(success, data) });
+      wait(HOUR);
+      return run({ traffic: status(success, data) });
+    };
+    expect(settled(60, 19 * DAY).status).toBe(0);
+    expect(settled(60, 21 * DAY).lines[1]).toContain("no news for 21 d (limit 20 d)");
+    expect(settled(26 * HOUR, 3 * DAY).lines[1]).toContain("no news for 26 h (limit 24 h)");
+    expect(settled(26 * HOUR, 21 * DAY).lines[1]).toContain("no news for 26 h (limit 24 h)");
+    // the service has restarted and the server doesn't answer: both times are kept
+    settled(60, 19 * DAY);
+    wait(2 * DAY);
+    const silent = [feed("saxony", { maxDataAgeS: 20 * DAY })];
+    run({ traffic: silent });
+    wait(HOUR);
+    expect(run({ traffic: silent }).status).toBe(3);
+    expect(run({ traffic: status(60, HOUR) }).status).toBe(0);
   });
 
   it("remembers the last success over restarts of the service", () => {

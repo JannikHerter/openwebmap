@@ -260,7 +260,7 @@ test("a traffic report shows before flow lines arrive and stays if they fail", a
     visibility(app, "owm-flow-line"),
   ];
   await waitFor(() => expect(geometries()).toEqual(["LineString", "Point"]));
-  const alert = () => screen.queryByText(/Live traffic can't be loaded/);
+  const alert = () => screen.queryByRole("region", { name: "Live traffic" });
   expect(alert()).toBeNull();
   await failing.resolve(new Response("", { status: 503 }));
   await waitFor(() => expect(alert()).not.toBeNull());
@@ -292,7 +292,7 @@ test("while the service is down a moving map asks less and less often, a new vie
     },
   });
   const rounds = () => app.asked(EVENTS).length;
-  const alert = () => screen.queryByText(/Live traffic can't be loaded/);
+  const alert = () => screen.queryByRole("region", { name: "Live traffic" });
   /** The camera follows a car for so long, a move a second, up and down one street. */
   const drive = async (seconds: number) => {
     for (let s = 0; s < seconds; s++) {
