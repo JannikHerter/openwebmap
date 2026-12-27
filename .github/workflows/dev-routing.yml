@@ -32,19 +32,55 @@ on:
         description: "How long it takes, roughly"
         type: number
         default: 75
+      night:
+        description: "start: wait here until 23:00 and start both trials then. test: only try that starting works. Empty: build"
+        type: choice
+        options: ["", start, test, nothing]
+        default: ""
 permissions:
   contents: read
   actions: read
 
 jobs:
   slots:
+    if: ${{ inputs.night != 'nothing' }}
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
     with:
       jobs: 1
-      minutes: ${{ fromJSON(inputs.minutes) }}
+      minutes: ${{ inputs.night == 'test' && 5 || inputs.night && 100 || fromJSON(inputs.minutes) }}
+
+  # The computer that starts the trials is off at night, and long ones only start after 23:00.
+  night:
+    needs: slots
+    if: ${{ inputs.night == 'start' || inputs.night == 'test' }}
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TZ: Europe/Berlin
+    steps:
+      - if: ${{ inputs.night == 'test' }}
+        run: gh workflow run dev-routing.yml --ref t3/routing-europe-trial -f night=nothing
+      - if: ${{ inputs.night == 'start' }}
+        run: |
+          hour=$((10#$(date +%H)))
+          if ((hour >= 7 && hour < 23)); then
+            seconds=$(($(date -d 23:02 +%s) - $(date +%s)))
+            ((seconds < 9000)) || { echo "too early: start this after 20:35" >&2; exit 1; }
+            sleep "$seconds"
+          fi
+          date
+          gh workflow run dev-routing.yml --ref t3/routing-long-fast
+          gh workflow run dev-routing.yml --ref t3/routing-europe-trial -f graph=pack-graph-europe-14g:51581679421 \
+            -f box=-25,34,45,72 -f fast=262144 -f minutes=350 -f kilometres="5 50 500 1500"
 
   long-routes:
     needs: slots
+    if: ${{ !inputs.night }}
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 355
