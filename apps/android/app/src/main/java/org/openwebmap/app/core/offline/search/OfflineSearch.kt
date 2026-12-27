@@ -2190,7 +2190,7 @@ class OfflineSearch(val index: RegionIndex) {
         for (id in 0 until nDocs) {
             if (n >= MAX_TAG_MATCHES) break
             if (!inBlock(id, block)) continue
-            if (index.flags(id) and F_HIDDEN != 0) continue
+            if (index.flags(id) and (F_HIDDEN or F_NO_NEARBY) != 0) continue
             if (kvs != null && !kvs[index.kv(id)]) continue
             if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
             n++

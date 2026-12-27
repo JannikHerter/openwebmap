@@ -1062,6 +1062,8 @@ After a change: `docker compose … up -d limits`. All clients then start with f
 
 For openwebmap.org's European region, use [region data from GitHub Actions](#region-data-from-github-actions).
 The server runs `scripts/data/region-update.sh` to fetch and swap one part at a time.
+Deploy a geocoder with `build --facilities` before the first update with [Nearby facilities](research/2026-12-nearby-facilities.md).
+The workflow builds the search index with the image running on the server.
 The older `monthly-update.sh` process needs [more disk space than the server has](rollout-europe.md#disk).
 
 #### Building a smaller region on your own machine
@@ -1077,7 +1079,7 @@ scripts/data/monthly-update.sh owm@maps.example.org
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
-   tiles terrain overture worship search routing overlays"`: the box starts downloading the basemap, the
+   tiles terrain overture worship facilities search routing overlays"`: the box starts downloading the basemap, the
    world overview and the terrain (the `tiles` phase, [below](#the-tiles-phase)) and
    building the search index (the `search` phase, [below](#the-search-phase)) while this
    machine builds the rest (~12 GB RAM at the peak with Valhalla's default tile cache, the
@@ -1374,13 +1376,13 @@ read-only checks on the box. Remove `DRY_RUN=1` to run it.
 
 ```bash
 UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
-  STEPS='download tiles terrain overture worship search routing overlays venues' \
+  STEPS='download tiles terrain overture worship facilities search routing overlays venues' \
   DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
 ```
 
 - `UPDATE_SERIAL=1` runs one step at a time. Here the builder finishes first. The box
-  receives and verifies the Overture places and church names in `places`, imports search,
-  downloads tiles and receives the rest. A failed `overture` or `worship` step stops the
+  receives and verifies the Overture places, facilities and church names in `places`, imports search,
+  downloads tiles and receives the rest. A failed `overture`, `facilities` or `worship` step stops the
   update. Leave it out of `STEPS` to go on with its last result. Include `venues` for
   fresh outlines at geocoder restart.
 - The cleanup switches release new country extracts in `data/osm/.merge` after merging
@@ -1411,7 +1413,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Traffic | continuous | traffic service |
 | Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-worship-names.sh` (names for churches without one: [worship-names.md](data-sources/worship-names.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
 | Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section, and trips to an airport go to the middle of its area; the transit service reads the file too and takes a new one by itself). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
-| Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
+| Search index | monthly | the search import script (atomic swap), after `scripts/data/build-facilities.sh` for [Nearby](research/2026-12-nearby-facilities.md) and `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs all three; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
 | Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 answers 404 for the unpacked `.routing.tar` and offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=cached` takes only the cached ones, `OFFLINE_WIKI=0` leaves them out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
@@ -1988,7 +1990,7 @@ terrain and elevation tiles already in your `data/`.
   reboot (`update-region.sh` keeps the machine from suspending while it builds; the
   transfer doesn't). An interrupted build has to run again (`... local <serve-host>`); after
   a finished build, start at the transfer, and rsync resumes where it stopped:
-  `STEPS='download tiles terrain overture worship search routing overlays'
+  `STEPS='download tiles terrain overture worship facilities search routing overlays'
   scripts/data/remote-build.sh local <serve-host> fetch swap`. The `STEPS` are
   `monthly-update.sh`'s: without them `transit` is in it too, and an old import on this
   machine would replace the box's daily timetables.
