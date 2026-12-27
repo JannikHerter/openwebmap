@@ -19,7 +19,9 @@ function translations(row: XmlNode, key: string, pid: boolean) {
   const langs = pid ? ["cs"] : ["fr", "de", "en"];
   return langs.flatMap((lang) => {
     const text = textOf(row, key + (pid || lang === "fr" ? "" : lang.toUpperCase()));
-    return text ? [field(1, [field(1, text), field(2, lang)])] : [];
+    return text
+      ? [field(1, [field(1, pid ? text.replaceAll("&nbsp;", " ") : text), field(2, lang)])]
+      : [];
   });
 }
 
@@ -42,16 +44,15 @@ export function notices(
   for (const row of childrenOf(list, pid ? "item" : "Message")) {
     const id = textOf(row, pid ? "guid" : "MessageID");
     const start = pid ? Number(textOf(row, "dateFrom")) : localTime(textOf(row, "DateDebut"));
-    const end = pid ? Number(textOf(row, "dateTo")) : localTime(textOf(row, "DateFin"));
+    // PID explicitly leaves dateTo empty for "until further notice".
+    const until = pid ? childrenOf(row, "dateTo")[0]?.text.trim() : textOf(row, "DateFin");
+    const end = pid ? (until === "" ? undefined : Number(until)) : localTime(until);
     const title = translations(row, pid ? "title" : "Titre", pid);
     if (
       !id ||
       !start ||
-      !end ||
       !Number.isSafeInteger(start) ||
-      !Number.isSafeInteger(end) ||
-      start >= end ||
-      end <= now ||
+      (end === undefined ? !pid : !Number.isSafeInteger(end) || start >= end || end <= now) ||
       !title.length
     )
       continue;
@@ -67,7 +68,7 @@ export function notices(
     const targets = new Set(names.map(route).filter((value): value is string => !!value));
     if (!targets.size) continue;
     const alert = [
-      field(1, [field(1, start), field(2, end)]),
+      field(1, end === undefined ? field(1, start) : [field(1, start), field(2, end)]),
       ...Array.from(targets, (r) => field(5, field(2, r))),
       field(10, title),
     ];

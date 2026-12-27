@@ -1358,13 +1358,15 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   Angers and Rennes, check the trip, route when supplied, service date and ordered calls.
   If a stop ID alone could mean two visits, skip the update. Angers numbers calls differently,
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
-  to 04:00 UTC. Inconsistent times and forecasts whose last call is long past are discarded.
+  to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
+  counting the last delay through to the terminus even if the feed reports only one call.
 - [Entur](https://developer.entur.no/open-data/realtime) supplies national updates including
   Agder, and separate alerts, under NLOD 2.0. Use dated delays in seconds and cancellations.
   Send `ET-Client-Name` (`TRANSIT_ENTUR_CLIENT_NAME`, default `openwebmap-transit`) only to
   api.entur.io. The GBFS feeds still need explicit configuration.
 - For [Prague](https://pid.cz/o-systemu/opendata/) and [Luxembourg](https://data.public.lu/fr/datasets/mobilite-avl-autobus/)
-  convert notices to GTFS-RT only for unique line numbers and a stated validity period.
+  convert notices to GTFS-RT only for unique line numbers and a valid start time.
+  Prague can leave the end date empty for notices that apply until further notice.
   Luxembourg's local times are converted in Europe/Luxembourg, its lines scoped to AVL
   (agency 6). For Lisbon use Carris Metropolitana's [GO Hub alerts](https://go.tmlmobilidade.pt/hub/docs/api/v1/alerts)
   with route or stop selectors. No cancellations inferred from text.

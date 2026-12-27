@@ -110,7 +110,7 @@ function checkedTrip(
   if (relation === 3) return field(3, parts);
   if (timestamp !== undefined && (timestamp < at - 300 || timestamp > at + 60)) return;
   let previous = -1,
-    latest = 0;
+    lastDelay = 0;
   for (const u of updates) {
     // Irigo numbers calls from 1, its timetable from 0. Match by unambiguous id
     // there. Else require both references to agree whenever both are present.
@@ -140,12 +140,15 @@ function checkedTrip(
           (ev.delay !== undefined && Math.abs(ev.delay - diff) > 60)
         )
           return;
-        latest = Math.max(latest, planned + diff);
+        lastDelay = diff;
         out.push(field(n, field(1, diff)));
       }
     if (out.length > 2) parts.push(field(2, out));
   }
-  if (parts.length < 2 || (latest && latest < at - 600)) return;
+  // Renfe can report a single call, long before the next station. Its delay
+  // still applies downstream until the trip ends or the feed goes stale.
+  const last = trip.calls.at(-1);
+  if (parts.length < 2 || !last || midnight + last[3] + lastDelay < at - 600) return;
   return field(3, parts);
 }
 

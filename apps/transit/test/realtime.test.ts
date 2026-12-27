@@ -902,11 +902,25 @@ describe("feeds that need a timetable match", FILES, () => {
       cancel("20261204"),
       cancel("20261205"),
     );
-    const out = Buffer.from(prepareRt(cfg, raw, epoch * 1000, index).body);
+    const train: RtIndex = {
+      ...index,
+      trip: () => ({
+        route: "r",
+        days: { "20261204": epoch - 8 * 3600 },
+        calls: [
+          [1, "stop", 27000, 27000],
+          [2, "terminus", 30600, 30600],
+        ],
+      }),
+    };
+    const out = Buffer.from(prepareRt(cfg, raw, epoch * 1000, train).body);
     expect(out.includes(pb(3, [pb(1, 120)]))).toBe(true);
     expect(out.includes(pb(2, epoch - 43200))).toBe(false);
     expect(out.toString()).toContain("cancel");
     expect(out.toString()).not.toContain("20261205");
+    const later = "2026-12-04T09:00:00Z";
+    const ended = feedAt(later, update("es", "20261204", 1, 120));
+    expect(prepareRt(cfg, ended, Date.parse(later), train).body).toEqual(feedAt(later));
     const night = "2026-12-04T00:30:00Z";
     expect(prepareRt(cfg, feedAt(night, cancel("")), Date.parse(night), index).body).toEqual(
       feedAt(night),
@@ -953,17 +967,19 @@ describe("feeds that need a timetable match", FILES, () => {
   });
 
   it("scopes notices to unique lines and their validity window, including Luxembourg's local time", () => {
-    const pid = (line: string, end: number) =>
-      `<item><guid>n${line}</guid><title>Line ${line}</title><dateFrom>${epoch - 100}</dateFrom><dateTo>${end}</dateTo><lines><line>${line}</line></lines></item>`;
+    const pid = (line: string, end: number | string) =>
+      `<item><guid>n${line}-${end}</guid><description><![CDATA[do&nbsp;odvolání]]></description><title>Line ${line}</title><dateFrom>${epoch - 100}</dateFrom><dateTo>${end}</dateTo><lines><line>${line}</line></lines></item>`;
     const body = notices(
       Buffer.from(
-        `<rss><channel>${pid("6", epoch + 60)}${pid("8", epoch + 60)}${pid("6", epoch)}</channel></rss>`,
+        `<rss><channel>${pid("6", epoch + 60)}${pid("8", epoch + 60)}${pid("6", epoch)}${pid("6", "")}${pid("6", "broken")}</channel></rss>`,
       ),
       true,
       epoch,
       (name) => index.route("cz", name),
     );
-    expect(body.toString().match(/own-6/g)).toHaveLength(1);
+    expect(body.toString().match(/own-6/g)).toHaveLength(2);
+    expect(body.includes(pb(1, [pb(1, epoch - 100)]))).toBe(true);
+    expect(body.toString()).toContain("do odvolání");
     expect(body.toString()).not.toContain("Line 8");
     const lu = notices(
       Buffer.from(
