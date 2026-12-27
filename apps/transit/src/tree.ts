@@ -151,6 +151,55 @@ export function parseExpansion(buf: Uint8Array): CompactExpansion {
 /** Valhalla's invalid GraphId (2^46 − 1): the predecessor of edges at the origin. */
 const INVALID_EDGE = 70368744177663;
 
+/**
+ * Two expansions of one point as one: all of `x`, then the ways of `y` that `x` doesn't have and
+ * that don't lead over one it has. Undefined when there are none.
+ */
+export function withNewWays(x: CompactExpansion, y: CompactExpansion) {
+  const known = new Set(x.edgeId);
+  const index = new Map<number, number>();
+  for (let i = 0; i < y.n; i++) index.set(y.edgeId[i] as number, i);
+  /** Per edge of `y`: whether it is new, all the way from the origin. */
+  const isNew = new Map<number, boolean>([[INVALID_EDGE, true]]);
+  const chain: number[] = [];
+  const added: number[] = [];
+  for (let i = 0; i < y.n; i++) {
+    let id = y.edgeId[i] as number;
+    while (!isNew.has(id)) {
+      const e = index.get(id);
+      // (a predecessor that isn't listed: nobody knows where it begins)
+      if (known.has(id) || e === undefined || chain.length > y.n) isNew.set(id, false);
+      else {
+        chain.push(id);
+        id = y.predId[e] as number;
+      }
+    }
+    const all = isNew.get(id) as boolean;
+    while (chain.length) isNew.set(chain.pop() as number, all);
+    const own = y.edgeId[i] as number;
+    if (isNew.get(own) && index.get(own) === i) added.push(i);
+  }
+  if (!added.length) return undefined;
+  const join = (a: Float64Array, b: Float64Array) =>
+    Float64Array.from([...a, ...added.map((i) => b[i] as number)]);
+  const coords = [...x.coords];
+  const off = [...x.off];
+  for (const i of added) {
+    for (let k = 2 * (y.off[i] as number); k < 2 * (y.off[i + 1] as number); k++)
+      coords.push(y.coords[k] as number);
+    off.push(coords.length / 2);
+  }
+  return {
+    n: x.n + added.length,
+    off: Int32Array.from(off),
+    coords: Float64Array.from(coords),
+    duration: join(x.duration, y.duration),
+    distance: join(x.distance, y.distance),
+    edgeId: join(x.edgeId, y.edgeId),
+    predId: join(x.predId, y.predId),
+  } satisfies CompactExpansion;
+}
+
 /** Width of the rings of `leastTimeS`. */
 const RING_M = 25;
 /** A point farther from every street reached than this can't be reached. */
@@ -319,9 +368,20 @@ export class ExpansionTree extends TreePaths {
   /** Walking speed for the snap distance (m/s). */
   private readonly snapSpeed: number;
 
-  constructor(x: CompactExpansion, origin: LatLon, reverse: boolean, snapSpeed: number) {
+  /** The edges from this one on are the new ways of `withNewWays`. */
+  private readonly added: number;
+
+  /** `added`: the first of the edges to which the way from the origin counts too. */
+  constructor(
+    x: CompactExpansion,
+    origin: LatLon,
+    reverse: boolean,
+    snapSpeed: number,
+    added = x.n,
+  ) {
     super(origin, reverse, x.off, x.coords);
     this.snapSpeed = snapSpeed;
+    this.added = added;
     const n = x.n;
     this.n = n;
     this.tA = new Float32Array(n);
@@ -350,7 +410,8 @@ export class ExpansionTree extends TreePaths {
     // first coordinate is where its predecessor ends): times grow along the geometry.
     for (let i = 0; i < n; i++) {
       const predId = x.predId[i] as number;
-      const pi = index.get(predId);
+      let pi = index.get(predId);
+      if (pi !== undefined && i < added && pi >= added) pi = undefined; // not its own answer's
       this.pred[i] = pi ?? -1;
       const t = x.duration[i] as number;
       const d = x.distance[i] as number;
@@ -372,6 +433,7 @@ export class ExpansionTree extends TreePaths {
         this.dA[i] = Math.max(0, d - len);
       }
     }
+    this.addGaps();
     // the grid: for every cell the (segment, edge) pairs in it, in flat arrays, cell after cell
     // (a Map per cell costs more than the tree itself)
     const counts: number[] = [];
@@ -416,6 +478,37 @@ export class ExpansionTree extends TreePaths {
           this.cellEdge[k] = i;
           fill[cell] = k + 1;
         }
+  }
+
+  /** The straight way from the origin to the added ways, for all of them. */
+  private addGaps(): void {
+    const { lat, lon } = this.origin;
+    const gap = new Map<number, number>();
+    const chain: number[] = [];
+    for (let i = this.added; i < this.n; i++) {
+      let e = i;
+      while (!gap.has(e) && (this.pred[e] as number) >= 0) {
+        chain.push(e);
+        e = this.pred[e] as number;
+      }
+      const m = gap.get(e) ?? this.closestOnEdge(e, lat, lon).distM;
+      gap.set(e, m);
+      while (chain.length) gap.set(chain.pop() as number, m);
+      this.dA[i] = (this.dA[i] as number) + m;
+      this.dB[i] = (this.dB[i] as number) + m;
+      this.tA[i] = (this.tA[i] as number) + m / this.snapSpeed;
+      this.tB[i] = (this.tB[i] as number) + m / this.snapSpeed;
+    }
+  }
+
+  /** Whether fewer than `n` different nodes were reached. */
+  fewerNodesThan(n: number): boolean {
+    const seen = new Set<string>();
+    for (let i = 0; i < this.n && seen.size < n; i++) {
+      const k = 2 * ((this.off[i + 1] as number) - 1);
+      seen.add(`${this.coords[k]},${this.coords[k + 1]}`);
+    }
+    return seen.size < n;
   }
 
   /** Cell key → its index in cellStart. */
@@ -539,24 +632,25 @@ export class ExpansionTree extends TreePaths {
     if (of >= 0) {
       // the origin lies on this edge: time grows with the distance from it
       const len = this.edgeLength(i);
-      const partT = this.tB[i] as number;
-      const partD = this.dB[i] as number;
+      const partT = (this.tB[i] as number) - (this.tA[i] as number);
+      const partD = (this.dB[i] as number) - (this.dA[i] as number);
       const speed = partT > 0 && partD > 0 ? partD / partT : this.snapSpeed;
-      return (Math.abs(f - of) * len) / speed;
+      return (this.tA[i] as number) + (Math.abs(f - of) * len) / speed;
     }
     return (this.tA[i] as number) + f * ((this.tB[i] as number) - (this.tA[i] as number));
   }
 
   distAt(i: number, f: number): number {
     const of = this.originFrac[i] as number;
-    if (of >= 0) return Math.abs(f - of) * this.edgeLength(i);
+    if (of >= 0) return (this.dA[i] as number) + Math.abs(f - of) * this.edgeLength(i);
     return (this.dA[i] as number) + f * ((this.dB[i] as number) - (this.dA[i] as number));
   }
 
   /**
    * The best way to reach a point: among the reached edges within `maxSnapM`, those at most
    * `slackM` farther than the nearest one, the one with the least time (incl. walking the
-   * snap distance). Undefined if no reached edge is that close.
+   * snap distance). Undefined if no reached edge is that close. The added ways are looked at by
+   * themselves: a stop beside one keeps the walk it had, if that is shorter.
    */
   snap(lat: number, lon: number, maxSnapM = MAX_SNAP_M, slackM = SNAP_SLACK_M): Reach | undefined {
     const kx = metresPerDegLon(lat);
@@ -599,11 +693,12 @@ export class ExpansionTree extends TreePaths {
         }
       }
     if (cand.size === 0) return undefined;
-    let nearest = Number.POSITIVE_INFINITY;
-    for (const v of cand.values()) nearest = Math.min(nearest, v.segDist);
+    const nearest = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+    const part = (e: number) => (e < this.added ? 0 : 1);
+    for (const [e, v] of cand) nearest[part(e)] = Math.min(nearest[part(e)] as number, v.segDist);
     let best: Reach | undefined;
     for (const [e, v] of cand) {
-      if (v.segDist > nearest + slackM) continue;
+      if (v.segDist > (nearest[part(e)] as number) + slackM) continue;
       const frac = this.fracAlong(e, v.seg, v.t);
       const timeS = this.timeAt(e, frac) + v.segDist / this.snapSpeed;
       if (!best || timeS < best.timeS)

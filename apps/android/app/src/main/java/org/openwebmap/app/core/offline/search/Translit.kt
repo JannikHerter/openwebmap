@@ -4,8 +4,8 @@ import java.util.Locale
 
 /*
  * Port of engine/crates/owm-search/src/translit.rs for what is typed: Greek, Cyrillic, Georgian and
- * Armenian letters in Latin ones. The names' Latin spellings, which differ by country, are in the region's
- * index already (`latn`). Both are checked against engine/crates/owm-search/testdata/text-vectors.json.
+ * Armenian letters in Latin ones. The names' Latin spellings are in the region's index already (`latn`);
+ * the country is for the names on the screen and for the voice (core/text/LatinNames.kt). Both are checked against engine/crates/owm-search/testdata/text-vectors.json.
  */
 
 /** Cyrillic letters' usual spelling; Serbian's own letters make it a Serbian text (`SERBIAN`). */
@@ -18,6 +18,16 @@ private val CYRILLIC: Map<Char, String> = mapOf(
     'ќ' to "kj", 'ѕ' to "dz",
 )
 private val SERBIAN: Map<Char, String> = mapOf('ж' to "z", 'ч' to "c", 'ц' to "c", 'ш' to "s", 'х' to "h")
+
+/** Where the letters are written differently (translit.rs has Ukraine and Belarus too, no country of ours). */
+private val BY_COUNTRY: Map<String, Map<Char, String>> = mapOf(
+    "bg" to mapOf('х' to "h", 'щ' to "sht", 'ъ' to "a", 'ь' to "y"),
+    "mk" to mapOf('х' to "h", 'ц' to "c", 'џ' to "dzh"),
+) + listOf("rs", "me", "ba", "xk", "hr").associateWith { SERBIAN }
+
+/** Whether a text is Serbian: by its country, or by the letters that only Serbian and its neighbours have. */
+internal fun isSerbian(s: String, country: String): Boolean =
+    if (country.isEmpty()) s.any { it.lowercaseChar() in "ђјљњћџ" } else BY_COUNTRY[country] === SERBIAN
 
 private val GEORGIAN = listOf(
     "a", "b", "g", "d", "e", "v", "z", "t", "i", "k", "l", "m", "n", "o", "p", "zh", "r", "s", "t", "u",
@@ -89,14 +99,18 @@ private fun armenian(s: String, i: Int): Pair<String, Int>? {
     }
 }
 
-/** `s` in Latin letters, in lower case, or null if it has no Greek, Cyrillic, Georgian or Armenian letters. */
-fun latin(s: String): String? {
-    val foreign = { c: Char ->
-        c in '\u0370'..'\u03FF' || c in '\u0400'..'\u052F' || c in '\u0531'..'\u0587' || c in '\u10D0'..'\u10F0'
-    }
-    if (s.none(foreign)) return null
+/** Greek, Cyrillic, Georgian and Armenian letters. */
+internal fun isForeign(c: Char): Boolean =
+    c in '\u0370'..'\u03FF' || c in '\u0400'..'\u052F' || c in '\u0531'..'\u0587' || c in '\u10D0'..'\u10F0'
+
+/**
+ * `s` in Latin letters as written in the country (lower case code; "" if it isn't known), in lower
+ * case, or null if it has no Greek, Cyrillic, Georgian or Armenian letters.
+ */
+fun latin(s: String, country: String = ""): String? {
+    if (s.none(::isForeign)) return null
     val low = s.lowercase(Locale.ROOT)
-    val serbian = low.any { it in "ђјљњћџ" }
+    val own = BY_COUNTRY[country] ?: if (isSerbian(low, country)) SERBIAN else emptyMap()
     return buildString {
         var i = 0
         while (i < low.length) {
@@ -107,7 +121,7 @@ fun latin(s: String): String? {
                 i += g.second
                 continue
             }
-            append((if (serbian) SERBIAN[c] else null) ?: CYRILLIC[c] ?: GEORGIAN.getOrNull(c - '\u10D0') ?: c)
+            append(own[c] ?: CYRILLIC[c] ?: GEORGIAN.getOrNull(c - '\u10D0') ?: c)
             i++
         }
     }

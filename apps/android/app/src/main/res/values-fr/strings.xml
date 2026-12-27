@@ -651,6 +651,22 @@
     <string name="truckWeight">Poids (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyLitres">≈ %1$s l</string>
+    <string name="tripCost">≈ %1$s hors péages</string>
+    <string name="tripCostEach">%1$s par personne</string>
+    <string name="tripCostOld">prix de %1$s</string>
+    <string name="tripCostEnter">Calculer le coût</string>
+    <string name="tripCostTitle">Coût de ce trajet</string>
+    <string name="tripCostWithout">Une estimation, sans les péages, vignettes, ferries et parkings.</string>
+    <string name="tripCostPower">Chaque kWh est compté à votre prix unique. Recharger en route coûte en général plus cher qu’à la maison, et les pertes de la recharge s’y ajoutent.</string>
+    <string name="tripCostBorder">Le même prix est compté à l’étranger, où il peut être différent.</string>
+    <string name="tripCostAround">le prix médian des stations autour du départ, relevé le %1$s.</string>
+    <string name="tripCostSnapshot">le prix médian des stations autour du départ. Relevé du %1$s.</string>
+    <string name="tripCostYours">Votre prix par %1$s</string>
+    <string name="tripCostCurrency">Devise</string>
+    <string name="tripCostPeople">Personnes dans la voiture</string>
+    <string name="tripCostSaved">Votre prix date du %1$s.</string>
+    <string name="tripCostOnDevice">Votre prix reste sur cet appareil.</string>
+    <string name="tripCostHint">Laissez vide pour utiliser le prix publié autour du départ, s’il y en a un.</string>
     <string name="switchToRoute">Choisir le trajet de %1$s</string>
     <string name="lessLitres">≈ %1$s l de moins</string>
     <string name="lessKwh">≈ %1$s kWh de moins</string>
@@ -794,8 +810,10 @@
     <string name="airAttributionBe">IRCEL-CELINE (Cellule interrégionale de l\'Environnement)</string>
     <string name="attrAir">Qualité de l\'air :</string>
     <string name="airLegend">Indice de qualité de l\'air, de très bonne à très mauvaise</string>
-    <string name="airHourlyNote">Mesures horaires des stations. Rien n’est estimé entre elles. Les données de l’EEA sont provisoires.</string>
+    <string name="airHourlyNote">Mesures horaires des stations. Rien n’est estimé entre elles. Les mesures récentes sont provisoires.</string>
     <string name="airAttributionEea">Mesures © Agence européenne pour l’environnement (EEA), stations © Commission européenne. Indice calculé par OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap arrondit les mesures et calcule l’indice.</string>
+    <string name="airDatabase">Si la liste comprend des mesures de Chypre, les droits d’OpenWebMap sur la base de données des stations réunies sont sous licence CC BY-SA 4.0. Les données de chaque fournisseur conservent leur propre licence.</string>
     <string name="airProvisional">Provisoire</string>
     <string name="airMeasuredAt">Mesuré à %1$s</string>
     <string name="airLatest">Dernière mesure à %1$s</string>
@@ -1315,7 +1333,7 @@
     <string name="transitIncomplete">%1$s : seuls certains horaires sont inclus pour l\'instant, souvent ceux de quelques régions et villes ou des trains seulement, parfois seulement pour les deux prochaines semaines. Des trajets peuvent manquer.</string>
     <string name="transitNoTrains">%1$s : la plupart des trains manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
     <string name="transitNoTrainsOrMetros">%1$s : la plupart des trains et le métro de certaines villes manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
-    <string name="transitNoTrainsOrWarsawMetro">%1$s : la plupart des trains et le métro de Varsovie manquent ici, car nous n\'avons pas leurs horaires. Il peut y avoir un train ou un métro même si aucun n\'est affiché. Seuls les transports locaux de quelques villes et régions sont inclus pour l\'instant, parfois seulement pour les prochains jours.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s : De nombreux trains et le métro de Varsovie manquent ici. Nous couvrons une partie des trajets de POLREGIO et les transports locaux de quelques villes et régions, parfois seulement pour les prochains jours.</string>
     <string name="transitNoCities">%1$s : la plupart des trains sont inclus, mais les bus, trams et métros de nombreuses villes et régions manquent encore. Il peut exister de meilleurs trajets que ceux affichés.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
@@ -1395,6 +1413,7 @@
         <item quantity="other">%d lieux</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Relevé du %1$s</string>
     <string name="fuelPrices">Prix des carburants</string>
     <string name="fuelMaxPrices">Prix maximums</string>
     <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s – les stations peuvent vendre moins cher.</string>

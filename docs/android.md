@@ -397,7 +397,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   around it, with a time bar to pick or play the frames; asked again every five minutes (web:
   `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (UBA,
-  IRCEL and provisional EEA data, `/api/places/v1/air/stations?eea=1`), faded where the reading is over two hours old, a
+  IRCEL, EEA and [other networks](data-sources/weather.md#national-and-local-air-measurements), `/api/places/v1/air/stations?eea=1&national=1`), faded where the reading is over two hours old, a
   legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
 - **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
@@ -694,6 +694,8 @@ range when set, and its charge at the start. Electric takes precedence over the 
 charging stops also count the climbs and the temperature on the selected route, as a range
 ([what a trip uses](data-sources/charging.md#what-a-trip-uses), `core/api/EvUse.kt`). The heights are from the same
 answer as the road types (`AppViewModel.roadBreakdown` asks once for both).
+
+A car's litres or kWh are also shown as [money](data-sources/fuel.md#trip-cost) (`core/api/TripCost.kt`).
 
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
 distance and time to look up consumption at its average speed, then sum the amounts.

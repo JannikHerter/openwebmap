@@ -143,3 +143,26 @@ test("the charging list filters by plug", async () => {
   await click(button("Fits Twizy"));
   expect(names()).toEqual(["Fast CCS", "Slow AC"]);
 });
+
+test("the list and card credit both the national register and Hamburg's live reports", async () => {
+  const { $ } = await openList(
+    location({
+      source: "hamburg",
+      updated: JUST_NOW(),
+      connectors: [{ plug: "type2", powerKw: 22, dc: false, total: 2, available: 1 }],
+    }),
+  );
+  await waitFor(() => expect($(".charging-source")?.textContent).toContain("Bundesnetzagentur"));
+  expect($(".charging-source")?.textContent).toContain("Freie und Hansestadt Hamburg");
+  await click($(".category .list-item"));
+  const card = await screen.findByRole("region", { name: "Charging points" });
+  expect(card.textContent).toContain("1 of 2 free");
+  expect(
+    card.querySelector(
+      'a[href="https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40"]',
+    )?.textContent,
+  ).toBe("Elektro Ladestandorte Hamburg");
+  expect(card.querySelector('a[href="https://www.govdata.de/dl-de/by-2-0"]')?.textContent).toBe(
+    "dl-de/by-2-0",
+  );
+});

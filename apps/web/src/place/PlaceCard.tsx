@@ -481,7 +481,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <li>
             <Icon name="pin" />
             <span className="detail-text">
-              <AddressText text={address.text} />
+              <AddressText text={address.text} country={place.country} />
               <ContactSource source={address.source} />
             </span>
             <CopyButton text={address.text} label={t("copyAddress")} />

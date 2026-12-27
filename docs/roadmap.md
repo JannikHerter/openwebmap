@@ -39,6 +39,8 @@ below mark milestones, so earlier entries describe a smaller region.
 - Public transport: Dutch delays no longer drop out (realtime fetched by the transit service,
   one feed at a time; timetables refreshed daily), "local and regional transport only"
   (Deutschlandticket) on the web and Android (2026-12-04)
+- What a trip costs next to its litres or kWh, with the own price or a published one, per person if wanted
+  ([data-sources/fuel.md](data-sources/fuel.md#trip-cost)) (2026-12)
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
   ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
@@ -112,7 +114,7 @@ Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
+- **Public transport for Austria** beyond Vienna and ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
   feed once the new year's file is out (until the change, days after the old file's end have

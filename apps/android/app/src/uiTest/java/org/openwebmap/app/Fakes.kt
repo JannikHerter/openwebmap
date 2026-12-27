@@ -423,6 +423,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routeFixture = "route-car.json"
 
+    /** The country the router names for the route ("DE"), where its recording has none. */
+    @Volatile
+    var routeCountry: String? = null
+
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
@@ -476,6 +480,22 @@ class FakeHttp(private val context: Context) : Http {
     /** The OpenStreetMap notes sent, in order (the JSON bodies): answered here, never sent to OSM. */
     val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** The recording, with `routeCountry` in the summary of each leg (a trip of one leg: the trip's own). */
+    private fun recordedRoute(): String {
+        val recorded = fixture(routeFixture)
+        val country = routeCountry ?: return recorded
+        val answer = org.json.JSONObject(recorded)
+        val others = answer.optJSONArray("alternates")
+        val trips = listOf(answer) + List(others?.length() ?: 0) { others!!.getJSONObject(it) }
+        for (trip in trips.map { it.getJSONObject("trip") }) {
+            val summary = org.json.JSONObject(trip.getJSONObject("summary").toString())
+                .put("admins", org.json.JSONArray().put(org.json.JSONObject().put("country_code", country)))
+            val legs = trip.getJSONArray("legs")
+            for (i in 0 until legs.length()) legs.getJSONObject(i).put("summary", summary)
+        }
+        return answer.toString()
+    }
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/route/route") routeRequests += body
         if (path == "/api/places/v1/fuel/complaints") fuelReports += body
@@ -503,7 +523,7 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> {
                 val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
-                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: fixture(routeFixture))
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute())
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))

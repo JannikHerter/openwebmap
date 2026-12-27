@@ -85,9 +85,21 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://www.data.gv.at/datasets/oeffentliche-wc-anlagen-graz",
     }),
   },
+  {
+    re: /\bMIT\b/g,
+    url: (m) => ({ text: m[0], url: "https://opensource.org/license/mit" }),
+  },
+  {
+    re: /\bCeCarburant\b/g,
+    url: (m) => ({ text: m[0], url: "https://cecarburant.ro" }),
+  },
+  {
+    re: /\bwww\.cyfuel\.online\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.cyfuel.online/data/prices.json" }),
+  },
   // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
   {
-    re: /\bOGL 3\.0(?![\w.])/g,
+    re: /\b(?:OGL 3\.0(?![\w.])|Open Government Licence v3\.0\b)/g,
     url: (m) => ({
       text: m[0],
       url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -154,6 +166,10 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     // Madrid's (its timetables)
     re: /\bCRTM open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
+  },
+  {
+    re: /\bPOLREGIO open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://polregio.pl/pl/bip/rozklad-jazdy/" }),
   },
   {
     // Warsaw's (its timetables)
@@ -233,6 +249,50 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     re: /\bFuente: AEMET\b/g,
     url: (m) => ({ text: m[0], url: "https://www.aemet.es/es/nota_legal" }),
+  },
+  // The air networks’ source links, including FMI’s list of licensors.
+  {
+    re: /Department of Labour Inspection \(Cyprus\)/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api",
+    }),
+  },
+  {
+    re: /Miljødirektoratet/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html",
+    }),
+  },
+  {
+    re: /FMI \/ mittausverkot/g,
+    url: (m) => ({ text: m[0], url: "https://www.ilmatieteenlaitos.fi/liite-2" }),
+  },
+  {
+    re: /zrak\.fhmzbih\.gov\.ba/g,
+    url: (m) => ({ text: m[0], url: "https://zrak.fhmzbih.gov.ba/" }),
+  },
+  {
+    re: /\bElektro Ladestandorte Hamburg/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40",
+    }),
+  },
+  {
+    re: /\bBelib’/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#belib",
+    }),
+  },
+  {
+    re: /\bLetEl/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314",
+    }),
   },
   {
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings

@@ -518,11 +518,11 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The air quality at the nearest measuring station; null without one. */
     suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "eea" to "1"))?.air
+        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "eea" to "1", "national" to "1"))?.air
 
     /** The stations with a recent reading; null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1"))?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1"))?.stations
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

@@ -651,6 +651,22 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyLitres">≈ %1$s l</string>
+    <string name="tripCost">≈ %1$s ohne Maut</string>
+    <string name="tripCostEach">%1$s pro Person</string>
+    <string name="tripCostOld">Preis von %1$s</string>
+    <string name="tripCostEnter">Kosten berechnen</string>
+    <string name="tripCostTitle">Kosten dieser Fahrt</string>
+    <string name="tripCostWithout">Eine Schätzung, ohne Maut, Vignetten, Fähren und Parken.</string>
+    <string name="tripCostPower">Jede kWh zählt mit Ihrem einen Preis. Unterwegs laden kostet meist mehr als zu Hause, und die Ladeverluste kommen hinzu.</string>
+    <string name="tripCostBorder">Der Preis gilt hier auch für das Ausland, wo er anders sein kann.</string>
+    <string name="tripCostAround">der mittlere Preis der Tankstellen rund um den Start, gemeldet am %1$s.</string>
+    <string name="tripCostSnapshot">der mittlere Preis der Tankstellen rund um den Start. Stand %1$s.</string>
+    <string name="tripCostYours">Ihr Preis pro %1$s</string>
+    <string name="tripCostCurrency">Währung</string>
+    <string name="tripCostPeople">Personen im Auto</string>
+    <string name="tripCostSaved">Ihr Preis ist vom %1$s.</string>
+    <string name="tripCostOnDevice">Ihr Preis bleibt auf diesem Gerät.</string>
+    <string name="tripCostHint">Leer lassen, um den veröffentlichten Preis rund um den Start zu verwenden, wo es einen gibt.</string>
     <string name="switchToRoute">Zur Route mit %1$s wechseln</string>
     <string name="lessLitres">≈ %1$s l weniger</string>
     <string name="lessKwh">≈ %1$s kWh weniger</string>
@@ -794,8 +810,10 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgische Interregionale Umweltagentur)</string>
     <string name="attrAir">Luftqualität:</string>
     <string name="airLegend">Luftqualitätsindex, von sehr gut bis sehr schlecht</string>
-    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. EEA-Daten sind vorläufig.</string>
+    <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. Aktuelle Messwerte sind vorläufig.</string>
     <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap rundet die Messwerte und berechnet den Index.</string>
+    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
     <string name="airProvisional">Vorläufig</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
@@ -1307,7 +1325,7 @@
     <string name="transitIncomplete">%1$s: Bisher sind nur einige Fahrpläne enthalten, oft nur die einzelner Regionen und Städte oder nur die der Züge, manche nur für die nächsten zwei Wochen. Verbindungen können fehlen.</string>
     <string name="transitNoTrains">%1$s: Hier fehlen die meisten Züge, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug geben, auch wenn keiner angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
     <string name="transitNoTrainsOrMetros">%1$s: Hier fehlen die meisten Züge und die U-Bahnen einiger Städte, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine U-Bahn geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
-    <string name="transitNoTrainsOrWarsawMetro">%1$s: Hier fehlen die meisten Züge und die Metro in Warschau, weil wir ihre Fahrpläne nicht haben. Es kann einen Zug oder eine Metro geben, auch wenn keine angezeigt wird. Bisher ist nur der Nahverkehr einiger Städte und Regionen enthalten, teils nur für die nächsten Tage.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: Viele Züge und die Metro in Warschau fehlen hier. Wir haben einen Teil der POLREGIO-Verbindungen und den Nahverkehr einiger Städte und Regionen, teils nur für die nächsten Tage.</string>
     <string name="transitNoCities">%1$s: Die meisten Züge sind enthalten, aber in vielen Städten und Regionen fehlen noch Busse, Straßen- und U-Bahnen. Es kann bessere Verbindungen geben als die angezeigten.</string>
     <string name="networkInternational">Internationale Route</string>
     <string name="networkNational">Nationale Route</string>
@@ -1386,6 +1404,7 @@
         <item quantity="other">%d Orte</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Stand %1$s</string>
     <string name="fuelPrices">Spritpreise</string>
     <string name="fuelMaxPrices">Höchstpreise</string>
     <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s – Tankstellen dürfen weniger verlangen.</string>

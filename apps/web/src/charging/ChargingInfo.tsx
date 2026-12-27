@@ -17,6 +17,16 @@ const PLUGS: Record<PlugType, MessageKey> = {
 };
 
 const SOURCES: Record<ChargeLocation["source"], string> = {
+  hamburg:
+    "Bundesnetzagentur (CC BY 4.0), Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation, Elektro Ladestandorte Hamburg (dl-de/by-2-0), modified",
+  belib:
+    "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0), Ville de Paris / Total Marketing France, Belib’ (ODbL 1.0), modified",
+  letel: "LetEl / SoftControl A/S (CC BY 4.0), modified",
+  greenmobility: "Route220 / STA Green Mobility / NOI Open Data Hub (CC0)",
+  evolt:
+    "Evolt Network, modified. Contains public sector information licensed under the Open Government Licence v3.0.",
+  chargyuk:
+    "char.gy, modified. Contains public sector information licensed under the Open Government Licence v3.0.",
   ndw: "NDW (DOT-NL)",
   chargy: "Chargy",
   ocpdb: "MobiData BW (OCPDB)",
@@ -32,7 +42,10 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
 
 /** "Source: …" for the lists and the EV planner, each publisher once (the terms ask for it). */
 export function chargingSourcesLine(sources: Iterable<ChargeLocation["source"]>): string {
-  return `${t("chargingSource")}: ${[...new Set(sources)].map((s) => SOURCES[s] ?? s).join("; ")}`;
+  const shown = new Set(sources);
+  if (shown.has("hamburg")) shown.delete("bnetza");
+  if (shown.has("belib")) shown.delete("irve");
+  return `${t("chargingSource")}: ${[...shown].map((s) => SOURCES[s] ?? s).join("; ")}`;
 }
 
 export function isChargingStation(place: Place): boolean {

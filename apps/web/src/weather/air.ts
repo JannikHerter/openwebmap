@@ -91,6 +91,6 @@ export function airCredit(source: string): string {
     case "EEA":
       return t("airAttributionEea");
     default:
-      return source;
+      return `${source} · ${t("airProcessed")}`;
   }
 }

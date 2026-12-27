@@ -179,6 +179,7 @@ export function createApp(
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     eea?: Pick<AirQualityStore, "at" | "recent">;
+    national?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -575,7 +576,7 @@ export function createApp(
     return c.json(deps.facilities?.paris() ?? []);
   });
 
-  /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
+  /** Live free spaces in car parks in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
     // Wide Nearby searches use stored counts only. A separate parameter means an
     // older server rejects the request instead of fetching every Dutch site's count.
@@ -593,11 +594,11 @@ export function createApp(
 
   /**
    * How full a car park usually is per hour of the week, learnt from the operator's live
-   * counts (`?id=rdw:…`, `mobidata-bw:…` or `gent:…`); 404 while too few days were counted.
+   * counts (`?id=rdw:…`, `mobidata-bw:…`, `gent:…` or `vdl:…`); 404 while too few days were counted.
    */
   app.get("/v1/parking/typical", (c) => {
     const id = c.req.query("id") ?? "";
-    if (!/^(rdw|mobidata-bw|gent):[\w.-]{1,80}$/.test(id))
+    if (!/^(rdw|mobidata-bw|gent|vdl):[\w.-]{1,80}$/.test(id))
       return c.json({ error: "id required" }, 400);
     const typical = deps.parking?.typical(id);
     if (!typical) return c.json({ error: "not enough counts yet" }, 404);
@@ -606,10 +607,9 @@ export function createApp(
   });
 
   /**
-   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K; with
-   * `&credits=1`, for clients that credit the publishers in the answer's `sources`, also FR, IT
-   * and PT) and every country's official maximum prices (BE, LU). Answered from memory: no
-   * outside request.
+   * From memory: MTS-K prices and national caps, plus open feeds for clients that
+   * credit their publishers (`credits=1`). Local currencies and dated snapshots require
+   * `currencies=1` too. Older clients would label all amounts as euros.
    */
   app.get("/v1/fuel", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -620,7 +620,16 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.fuel) return c.json({ stations: [], max: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.fuel.inBbox(W, S, E, N, c.req.query("credits") === "1"));
+    return c.json(
+      deps.fuel.inBbox(
+        W,
+        S,
+        E,
+        N,
+        c.req.query("credits") === "1",
+        c.req.query("currencies") === "1",
+      ),
+    );
   });
 
   /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */
@@ -870,8 +879,10 @@ export function createApp(
   }
 
   // Older apps would credit every source but IRCEL to the Umweltbundesamt.
-  const airProviders = (eea?: string) =>
-    eea === "1" && deps.eea ? [...(deps.air ?? []), deps.eea] : (deps.air ?? []);
+  const airProviders = (eea?: string, national?: string) => {
+    const extra = national === "1" && deps.national ? deps.national : deps.eea;
+    return eea === "1" && extra ? [...(deps.air ?? []), extra] : (deps.air ?? []);
+  };
 
   /** Air quality at the nearest measuring station, or `{}` if none is close. */
   app.get("/v1/air", (c) => {
@@ -879,7 +890,7 @@ export function createApp(
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = airProviders(c.req.query("eea"))
+    const air = airProviders(c.req.query("eea"), c.req.query("national"))
       .map((store) => store.at(lon, lat))
       .reduce<AirQuality | undefined>(
         (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
@@ -892,8 +903,12 @@ export function createApp(
   /** The hourly polls supply the map layer too. The whole region shares one cache entry. */
   app.get("/v1/air/stations", (c) => {
     const body: AirStationsResponse = {
-      stations: airProviders(c.req.query("eea")).flatMap((s) => s.recent()),
+      stations: airProviders(c.req.query("eea"), c.req.query("national")).flatMap((s) =>
+        s.recent(),
+      ),
     };
+    if (body.stations.some((s) => s.license === "CC BY-SA 4.0"))
+      body.databaseLicense = "CC BY-SA 4.0";
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
   });

@@ -668,6 +668,33 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("uses GZM's line number in place of its run code", () => {
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign,trip_short_name\nr3,now,t1,67,67:203\n",
+    });
+    run(zip, "--headsigns", "line");
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_short_name,trip_code\nr3,now,t1,67,67:203\n",
+    );
+  });
+
+  it("separates HŽ intercity trains from local ones on the same line", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr,A,,Zagreb,2\nb,A,Bus,,3\n",
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_short_name\nr,now,t1,520\nr,now,t2,900\nr,now,t3,1414\nr,now,t4,8020\nr,now,t6,3000\nb,now,t5,520\n",
+    });
+    run(zip, "--rail-class", "hzpp");
+    expect(out("routes.txt")).toContain("r,A,,Zagreb,2\nr:102,A,,Zagreb,102\nb,A,Bus,,3");
+    expect(out("trips.txt")).toContain(
+      "r:102,now,t1,520\nr,now,t2,900\nr:102,now,t3,1414\nr,now,t4,8020\nr,now,t6,3000\nb,now,t5,520",
+    );
+  });
+
   it("classes trains by their numbers, and names the long-distance ones after them", () => {
     const numbers = {
       ...{ t1: "RJX 662", t2: "RJ 110", t3: "NJ 40420", t4: "EC 85", t5: "D 733" }, // one line's

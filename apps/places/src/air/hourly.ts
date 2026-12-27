@@ -1,3 +1,6 @@
+import type { AirQuality, AirStation } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
+
 export const MAX_STATION_DISTANCE_M = 15_000;
 export const POLL_MS = 60 * 60_000;
 export const MAX_AGE_MS = 4 * 3600_000;
@@ -17,4 +20,32 @@ export function levelOf(code: string, value: number): number | undefined {
   if (!p || !Number.isFinite(value) || value < 0) return undefined;
   const i = p.bounds.findIndex((b) => Math.round(value) <= b);
   return i === -1 ? 4 : i;
+}
+
+export function nearestAir(
+  stations: AirStation[],
+  lon: number,
+  lat: number,
+): AirQuality | undefined {
+  let best: AirQuality | undefined;
+  let nearest = MAX_STATION_DISTANCE_M;
+  for (const s of stations) {
+    // One degree of latitude is over 110 km.
+    if (Math.abs(s.lat - lat) * 110_000 > MAX_STATION_DISTANCE_M) continue;
+    const distance = distanceM([lon, lat], [s.lon, s.lat]);
+    if (distance <= nearest) {
+      nearest = distance;
+      best = {
+        station: s.name,
+        distanceM: Math.round(distance),
+        measuredAt: s.measuredAt,
+        index: s.index,
+        components: s.components,
+        source: s.source,
+        license: s.license,
+        provisional: true,
+      };
+    }
+  }
+  return best;
 }

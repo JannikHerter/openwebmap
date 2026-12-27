@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SourceId } from "@openwebmap/shared";
 import { EEA_COUNTRIES } from "../../apps/places/src/air/eea-stations.ts";
+import { NETWORKS } from "../../apps/places/src/air/national.ts";
 import { FUEL_FEEDS } from "../../apps/places/src/fuel/feeds.ts";
 import { type Coverage, IMAGERY_SOURCES, resolveSources } from "../../apps/places/src/imagery.ts";
 import { METEOALARM_MEMBERS, OWN_FEEDS } from "../../apps/places/src/weather/meteoalarm.ts";
@@ -50,6 +51,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   gipod: "Flanders",
   hamburg: "Hamburg",
   "hamburg-flow": "Hamburg",
+  "madrid-flow": "Madrid M-30",
   "madrid-works": "Madrid",
   miv: "Flanders",
   paris: "Paris",
@@ -72,7 +74,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
 /**
  * What only the services' own code knows. A country that isn't named has nothing.
  * charging: `part` = only some of the chargers say whether they are free, or none does.
- * fuel: `part` = the state's maximum prices.
+ * fuel: `part` = national caps or partial station coverage.
  * parking: `part` = some cities, or only some of the car parks of a national source.
  */
 const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
@@ -80,10 +82,13 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
     be: "part",
     ch: "whole",
     de: "part",
+    dk: "part",
     fi: "whole",
     fr: "part",
+    gb: "part",
     gr: "whole",
     ie: "whole",
+    it: "part",
     li: "whole",
     lt: "whole",
     lu: "whole",
@@ -91,14 +96,19 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
   },
   fuel: {
     be: "part",
+    cy: "part",
+    is: "part",
     lu: "part",
+    ro: "part",
   },
   parking: {
     be: "part",
     de: "part",
+    lu: "part",
     nl: "part",
   },
   air: {
+    ...Object.fromEntries(NETWORKS.map((n) => [n.country.toLowerCase(), "part" as const])),
     ...Object.fromEntries(EEA_COUNTRIES.map((c) => [c, "part" as const])),
     be: "whole",
     de: "whole",
@@ -186,8 +196,8 @@ function regionLists(): { served: string[]; timetables: string[] } {
   return { served: served.split(" "), timetables: timetables.split(" ") };
 }
 
-/** Realtime feeds with the operators' notices only, no delays. */
-const ALERTS_ONLY = new Set(["de", "hu"]);
+/** Notices only or partial predictions even when the timetable covers the country. */
+const PARTIAL_REALTIME = new Set(["cz", "de", "hu", "lu", "no", "pt"]);
 
 interface Feed {
   country: string;
@@ -246,8 +256,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
-    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too
+    return own.every(live) && !GAPS.has(c) && !PARTIAL_REALTIME.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
@@ -279,7 +289,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
       traffic(c, "flow"),
       photos(c),
       NOTED.charging[c],
-      FUEL_FEEDS.some((f) => f.country === c) ? "whole" : NOTED.fuel[c],
+      NOTED.fuel[c] ?? (FUEL_FEEDS.some((f) => f.country === c) ? "whole" : undefined),
       NOTED.parking[c],
       NOTED.air[c],
       OWN_FEEDS.includes(c) ? "whole" : METEOALARM_MEMBERS[c] && WARNING_OUTLINES[c],

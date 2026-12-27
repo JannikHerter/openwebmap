@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { FuelMaxPrices, FuelResponse, FuelSource, FuelStation } from "@openwebmap/shared";
 import type { Feed } from "@openwebmap/shared/feeds";
 import { feedOf } from "../feeds.ts";
+import { readCapped } from "../proxy.ts";
 import { FUEL_FEEDS, type FuelFeed } from "./feeds.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "./mtsk.ts";
 import {
@@ -23,9 +24,8 @@ const RETRY_MS = 10 * 60_000;
 const LOOK_EVERY_MS = 60_000;
 
 /**
- * Fuel prices: official maximum prices (BE, LU), every station's own prices where the state
- * publishes them (feeds.ts) and, once we are an approved MTS-K consumer information service,
- * every German station's.
+ * Fuel prices: official maximum prices (BE, LU), stations' own prices where published openly
+ * (feeds.ts) and, once approved for MTS-K, every German station's.
  */
 export class FuelStore {
   private readonly userAgent: string;
@@ -38,7 +38,7 @@ export class FuelStore {
   private max: FuelMaxPrices[] = [];
   private stations: FuelStation[] = [];
   /** The open feeds of the countries we serve, and when each is asked next. */
-  private readonly packed = new Map<string, PackedStations>();
+  private readonly packed = new Map<string, { stations: PackedStations; expires: number }>();
   private readonly due = new Map<string, number>();
   private readonly caps = { be: feedOf("fuel-be"), lu: feedOf("fuel-lu") };
   private readonly openStatus: ReadonlyMap<string, Feed>;
@@ -102,31 +102,44 @@ export class FuelStore {
    * time. A country that has left the region is dropped, a new one loaded. A failed feed keeps
    * its last prices.
    */
-  async refreshFeeds(log: (msg: string) => void, now = Date.now()): Promise<void> {
+  async refreshFeeds(log: (msg: string) => void, at?: number): Promise<void> {
     for (const feed of this.openFeeds) {
       if (!this.served().includes(feed.country)) {
         this.packed.delete(feed.id);
         this.due.delete(feed.id);
         continue;
       }
-      if (now < (this.due.get(feed.id) ?? 0)) continue;
+      if ((at ?? Date.now()) < (this.due.get(feed.id) ?? 0)) continue;
       const status = this.openStatus.get(feed.id);
       try {
         const files: Buffer[] = [];
-        for (const url of feed.urls)
-          files.push(
-            Buffer.from(await (await this.get(url, { accept: "*/*" }, 120_000)).arrayBuffer()),
+        for (const request of feed.urls) {
+          const url = typeof request === "string" ? request : request(files);
+          const file = await readCapped(
+            await this.get(url, { accept: "*/*" }, 120_000),
+            20 * 1024 * 1024,
           );
-        const packed = new PackedStations(feed, feed.read(files));
-        // a maintenance page, half a file: not a country with hardly any stations
-        if (packed.count < (this.packed.get(feed.id)?.count ?? 2) / 2)
+          if (!file) throw new Error("fuel file too large");
+          files.push(file);
+        }
+        // An earlier feed can have taken minutes. Date this reply after its download.
+        const now = at ?? Date.now();
+        const packed = new PackedStations(feed, feed.read(files, now));
+        // Guard against truncated files, but a supplier's expired prices mustn't
+        // prevent the remaining suppliers' new quotes from ever reaching the map.
+        const previous = this.packed.get(feed.id);
+        const live = previous && previous.expires > now ? previous.stations.freshCount(now) : 0;
+        if (!packed.count || packed.count < live / 2)
           throw new Error(`only ${packed.count} stations with prices`);
-        this.packed.set(feed.id, packed);
-        this.due.set(feed.id, now + feed.everyMs);
-        status?.ok(packed.count, { dataAt: packed.newest() });
+        const dataAt = packed.newest(now);
+        const expires = dataAt + (feed.maxFeedAgeMs ?? Infinity);
+        if (expires <= now) throw new Error("stale fuel feed");
+        this.packed.set(feed.id, { stations: packed, expires });
+        this.due.set(feed.id, feed.nextPoll?.(now, dataAt) ?? now + feed.everyMs);
+        status?.ok(packed.count, { dataAt });
         log(`fuel ${feed.id}: ${packed.count} stations, ${Math.round(packed.bytes / 1024)} kB`);
       } catch (err) {
-        this.due.set(feed.id, now + RETRY_MS);
+        this.due.set(feed.id, (at ?? Date.now()) + (feed.retryMs ?? feed.everyMs));
         status?.fail(err);
         log(`fuel ${feed.id} failed: ${String(err)}`);
       }
@@ -178,15 +191,25 @@ export class FuelStore {
   }
 
   /** `credits`: the open feeds' stations too, with their publishers in `sources`. */
-  inBbox(w: number, s: number, e: number, n: number, credits = false): FuelResponse {
+  inBbox(
+    w: number,
+    s: number,
+    e: number,
+    n: number,
+    credits = false,
+    currencies = false,
+  ): FuelResponse {
     const stations = this.stations.filter(
       ({ lngLat: [x, y] }) => x >= w && x <= e && y >= s && y <= n,
     );
     if (!credits) return { stations, max: this.maxPrices() };
     const sources: Record<string, FuelSource> = {};
     for (const feed of this.openFeeds) {
-      const found = this.packed.get(feed.id)?.inBbox(w, s, e, n);
-      if (!found?.length) continue;
+      if (feed.currency && !currencies) continue;
+      const packed = this.packed.get(feed.id);
+      if (!packed || packed.expires <= Date.now()) continue;
+      const found = packed.stations.inBbox(w, s, e, n);
+      if (!found.length) continue;
       stations.push(...found);
       sources[feed.id] = feed.source;
     }

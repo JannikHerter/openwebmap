@@ -31,6 +31,7 @@ The list is transit-feeds.jsonl, one feed per line:
     licence, licence_at    its licence, and the publisher's page where it was read
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
                   run transit-credits.ts after a change)
+    notice        required text alongside the credit, also on servers that predate its translations
     positions     who the stops' positions are from when it isn't the publisher: [{credit, credit_url,
                   licence}], named on the credits page too
     required      a country's main file. The import doesn't run without it, and is reported as failed
@@ -49,7 +50,7 @@ The list is transit-feeds.jsonl, one feed per line:
                   feed of their own. A network it names otherwise one day is missing then
     rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
                   route_type for all of it ("101": high-speed), "sncf": by the product in
-                  SNCF's stop ids, or "numbers": by the trains' numbers, "RJX 662"
+                  SNCF's stop ids, "hzpp": by Croatia's number ranges, or "numbers": by "RJX 662"
                   (transit-prepare-feed.py, 3.)
     rail_lines    the class of single lines, and a better name for one: "F4=102,rail=2 Irish Rail", or of
                   all that are a class and a train's number: "Ex #=102"
@@ -59,7 +60,7 @@ The list is transit-feeds.jsonl, one feed per line:
                   otherwise local transport
     bus_lines     the class of single lines that are plain buses in the file: "28E=0" (a tram), "53E=7"
                   (a funicular)
-    headsigns     "none": they are codes, MOTIS shows the last stop instead
+    headsigns     "none": they are codes, MOTIS shows the last stop instead. "line": they are the line numbers
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
@@ -71,7 +72,9 @@ The list is transit-feeds.jsonl, one feed per line:
                   station is the same one at most this many metres away. Only its trains are compared
     same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
                   same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
-    rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
+    rt            its realtime feeds, fetched by apps/transit/src/realtime.ts
+    rt_adapter    needs the relay (check against calls in the import, convert notices or add a header)
+    rt_credit     publisher of the realtime data where different from the timetable
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
     fetch         "server": the publisher's server doesn't answer GitHub's runners, which import the
@@ -152,6 +155,7 @@ LICENCES = {
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
+    "POLREGIO-open-data": ("POLREGIO open data", "https://polregio.pl/pl/bip/rozklad-jazdy/"),
     # the city's transport authority allows every use, changes and showing it to others included
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
     # "an open licence, for commercial use too, if the source is named", without a name of its own
@@ -331,9 +335,12 @@ def shell():
     for f in feeds:
         print("feed", "|".join((f["id"], f["url"], f.get("licence", ""), f.get("credit", ""))))
     for f in feeds:
-        for url in realtime(f):
+        for i, url in enumerate(realtime(f)):
             gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
-            print("rt", f"{f['id']}|{url}|{gap}")
+            adapter = f.get("rt_adapter")
+            if isinstance(adapter, list):
+                adapter = adapter[i]
+            print("rt", f"{f['id']}|{url}|{gap}" + (f"|{adapter}" if adapter else ""))
     for f in feeds:
         others = [name for g in stands for name in g.get("replaces", {}).get(f["id"], [])]
         for name in f.get("drop_agencies", []) + others:
@@ -364,7 +371,8 @@ def shell():
             if f.get("not_in_m"):
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if not f.get("rt") or f.get("rt_trips") is False and not names_trips(f, state):
+        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts")
+                or f.get("rt_trips") is False and not names_trips(f, state)):
             print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
         if f.get("required"):
@@ -383,7 +391,8 @@ def publishers():
             positions.setdefault((p["credit"], name), {"name": p["credit"], "licence": name, "url": p["credit_url"]})
         if realtime(f):
             name, _ = LICENCES[f["rt_licence"]]
-            live.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("rt_licence_at") or f["licence_at"]})
+            credit = f.get("rt_credit") or f["credit"]
+            live.setdefault((credit, name), {"name": credit, "licence": name, "url": f.get("rt_licence_at") or f["licence_at"]})
     print(json.dumps({"timetables": list(timetables.values()), "realtime": list(live.values()),
                       "positions": list(positions.values())}, ensure_ascii=False))
 
@@ -808,6 +817,122 @@ def romania(url, part, head, same, end):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+# The stored zip is already filtered. Bump when changing a filter so even an unchanged
+# source is downloaded again, including in the trial import.
+PASSENGER_FILTERS = {"lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1}
+
+
+def polregio_trips(z, files):
+    """Only stations with known platforms (including BUS), even before a trip gets its
+    platform. The German stations of border services in DELFI have none. Some unrelated
+    stations share a fallback position, others are hundreds of kilometres away."""
+    stops, names, platforms = {}, collections.defaultdict(set), set()
+    for r in rows(z, files["stops.txt"]):
+        pos = float(r["stop_lat"]), float(r["stop_lon"])
+        names[pos].add(r["stop_name"].strip())
+        if r["platform_code"].strip():
+            platforms.add(pos)
+        if 48 < pos[0] < 56 and 13 < pos[1] < 25:
+            stops[r["stop_id"]] = pos
+    stops = {k: pos for k, pos in stops.items() if pos in platforms and len(names[pos]) == 1}
+
+    def seconds(s):
+        h, m, sec = map(int, s.split(":"))
+        return h * 3600 + m * 60 + sec
+
+    trips = collections.defaultdict(list)
+    for r in rows(z, files["stop_times.txt"]):
+        trips[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"],
+                                    seconds(r["arrival_time"]), seconds(r["departure_time"])))
+
+    def usable(calls):
+        if len(calls) < 2:
+            return False
+        previous = None
+        for seq, stop, arrival, departure in sorted(calls):
+            if stop not in stops or departure < arrival:
+                return False
+            lat, lon = stops[stop]
+            if previous:
+                y, x, left, last = previous
+                # Straight line even at 200 km/h, allowing one minute for rounded times.
+                km = 111 * math.hypot(lat - y, (lon - x) * math.cos(math.radians(lat)))
+                if seq == last or arrival < left or km > (arrival - left + 60) * 200 / 3600:
+                    return False
+            previous = lat, lon, departure, seq
+        return True
+
+    keep = {t for t, calls in trips.items() if usable(calls)}
+    return keep, {stop for t in keep for _, stop, _, _ in trips[t]}
+
+
+def passenger_trips(z, files, fid):
+    """Trips we can show as scheduled public transport, and optionally only their stops."""
+    if fid == "pl-polregio":
+        return polregio_trips(z, files)
+    if fid == "lv-riga":
+        # Depot trips can allow boarding at every stop even though they are marked non-revenue.
+        return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["non_revenue_trip"] == "0"}, None
+    # Generalitat Valenciana marks on-demand services in line and stop names, not pickup_type.
+    # Some lines have optional detours. Only fall back to the line name when none
+    # of its calls are marked. A scheduled trip must still have at least two calls.
+    demand = {r["route_id"] for r in rows(z, files["routes.txt"]) if "demanda" in r["route_long_name"].lower()}
+    scheduled = {r["stop_id"]: "demanda" not in r["stop_name"].lower() for r in rows(z, files["stops.txt"])}
+    routes = {r["trip_id"]: r["route_id"] for r in rows(z, files["trips.txt"])}
+    calls = collections.Counter()
+    for r in rows(z, files["stop_times.txt"]):
+        trip = r["trip_id"]
+        if scheduled[r["stop_id"]]:
+            calls[trip] += 1
+        else:
+            demand.discard(routes[trip])
+    keep = {t for t, route in routes.items() if route not in demand and calls[t] >= 2}
+    return keep, {stop for stop, regular in scheduled.items() if regular}
+
+
+def filter_passengers(path, fid):
+    """Filter before checking and storing the file so the counts, MOTIS and the fallback import
+    straight from the zip agree. Rīga puts its tables in a single folder whose name changes."""
+    flat = path + ".flat"
+    try:
+        with zipfile.ZipFile(path) as src, zipfile.ZipFile(flat, "w") as dst:
+            files, folders = {}, set()
+            for info in src.infolist():
+                if info.is_dir():
+                    continue
+                folder, _, name = info.filename.rpartition("/")
+                folders.add(folder)
+                if (len(folders) != 1 or name in files or "/" in folder or info.filename.startswith("/")
+                        or "\\" in info.filename or ".." in (folder, name)):
+                    raise Refused("file: expected one set of GTFS tables")
+                files[name] = info
+            trips, stops = passenger_trips(src, files, fid)
+            for name, info in files.items():
+                out = zipfile.ZipInfo(name, info.date_time)
+                out.compress_type = zipfile.ZIP_DEFLATED
+                with src.open(info) as raw, dst.open(out, "w") as target:
+                    if name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
+                        key, keep = "trip_id", trips
+                    elif name == "stops.txt" and stops is not None:
+                        key, keep = "stop_id", stops
+                    else:
+                        shutil.copyfileobj(raw, target)
+                        continue
+                    lines = csv.reader(io.TextIOWrapper(raw, encoding="utf-8-sig"))
+                    with io.TextIOWrapper(target, encoding="utf-8") as text:
+                        writer = csv.writer(text)
+                        header = next(lines)
+                        writer.writerow(header)
+                        col = header.index(key)
+                        stop = header.index("stop_id") if stops is not None and name == "stop_times.txt" else None
+                        writer.writerows(r for r in lines if r and r[col] in keep and (stop is None or r[stop] in stops))
+        shutil.copystat(path, flat)
+        os.replace(flat, path)
+    finally:
+        if os.path.exists(flat):
+            os.remove(flat)
+
+
 def handed_on(headers):
     """The notes in our server's answer (x-notes): short texts, or nothing."""
     try:
@@ -847,7 +972,8 @@ def fetch_from(address, feed, old, seconds, checks):
     # Whether to ask only for a newer file: only at the address the file came from. A new one
     # (the next timetable year, a newer resource) is a new file, whatever its date: on
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
-    same = os.path.exists(path) and old.get("source") == url and not force
+    version = PASSENGER_FILTERS.get(feed["id"])
+    same = os.path.exists(path) and old.get("source") == url and old.get("filtered") == version and not force
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
     args = ["--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
@@ -900,6 +1026,12 @@ def fetch_from(address, feed, old, seconds, checks):
             return {**good, "checked": now, **notes}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now, **notes}
+        if version:
+            try:
+                filter_passengers(part, feed["id"])
+            except (zipfile.BadZipFile, KeyError, ValueError, IndexError, StopIteration, csv.Error) as e:
+                raise Refused(f"file: unreadable: {e!r}") from e
+            where["filtered"] = version
         digest = sha256(part)
         if os.path.exists(path) and digest == old.get("sha256"):
             return {**good, **where}, "the same file again" + said
@@ -1249,6 +1381,8 @@ def listed_in(before):
 
 def from_there(feed, st):
     """Whether a stored file came from the address the list has now."""
+    if st.get("filtered") != PASSENGER_FILTERS.get(feed["id"]):
+        return False
     if "listed" in st:
         return st["listed"] == feed["url"]
     # (stored before that was noted, 2026-12-26: `source` is the address after resolve, or our server's)
@@ -1440,7 +1574,12 @@ def report(out):
             table.append(f"| {fid} | {uses} | {why.replace('|', '/')} |")
         if there:
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
-            credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
+            # Tomorrow's timetable may go live before the transit service is updated. An older
+            # credits page only knows "credit", newer ones show a translated notice separately.
+            credit = f.get("credit") or fid
+            if f.get("notice"):
+                credit += " — " + f["notice"]
+            credits.append({"id": fid, "country": f["country"], "credit": credit, "url": f.get("credit_url"),
                             "licence": name, "licenceUrl": licence_url, "updated": st.get("date") or confirmed})
         for p in f.get("positions", []) if there else []:
             name, licence_url = LICENCES[p["licence"]]
@@ -1448,7 +1587,7 @@ def report(out):
                          "licenceUrl": licence_url, "positions": True})
         if there and realtime(f):
             name, licence_url = LICENCES[f["rt_licence"]]
-            live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
+            live.append({"id": fid, "country": f["country"], "credit": f.get("rt_credit") or f.get("credit") or fid,
                          "url": f.get("rt_licence_at") or f.get("licence_at"), "licence": name, "licenceUrl": licence_url,
                          "realtime": True})
     # (not a fault: many publishers renew their files days before the end)

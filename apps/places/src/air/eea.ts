@@ -1,11 +1,10 @@
 import { Worker } from "node:worker_threads";
 import type { AirQuality, AirStation } from "@openwebmap/shared";
-import { distanceM } from "@openwebmap/shared/geo";
 import { feedOf } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
 import { inBounds, region, servedCountries } from "../region.ts";
 import { EEA_COUNTRIES } from "./eea-stations.ts";
-import { MAX_AGE_MS, MAX_STATION_DISTANCE_M, PHENOMENA, POLL_MS } from "./hourly.ts";
+import { MAX_AGE_MS, nearestAir, PHENOMENA, POLL_MS } from "./hourly.ts";
 
 const API = "https://eeadmz1-downloads-api-appservice.azurewebsites.net/ParquetFile/dynamic";
 
@@ -120,26 +119,6 @@ export class EeaStore {
   }
 
   at(lon: number, lat: number): AirQuality | undefined {
-    let best: AirQuality | undefined;
-    let nearest = MAX_STATION_DISTANCE_M;
-    for (const s of this.recent()) {
-      // One degree of latitude is over 110 km.
-      if (Math.abs(s.lat - lat) * 110_000 > MAX_STATION_DISTANCE_M) continue;
-      const distance = distanceM([lon, lat], [s.lon, s.lat]);
-      if (distance <= nearest) {
-        nearest = distance;
-        best = {
-          station: s.name,
-          distanceM: Math.round(distance),
-          measuredAt: s.measuredAt,
-          index: s.index,
-          components: s.components,
-          source: s.source,
-          license: s.license,
-          provisional: true,
-        };
-      }
-    }
-    return best;
+    return nearestAir(this.recent(), lon, lat);
   }
 }

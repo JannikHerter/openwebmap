@@ -262,6 +262,7 @@ export function validateFeedList(
     }
     const feed: FeedConfig = { id, url: u.href };
     if (o?.systemId !== undefined) feed.bikes = bikeSettings(o);
+    if (o?.ownName === true && typeof o.name === "string" && o.name) feed.name = o.name;
     if (o?.docks === true) feed.docks = true;
     if (typeof o?.every === "number" && o.every >= 60) feed.everyS = o.every;
     if (o?.header !== undefined) {
