@@ -204,6 +204,15 @@ describe("GbfsPoller", () => {
     expect((at.at(-1) as number) - start).toBeGreaterThanOrEqual(16 * 40 - 5);
   });
 
+  it("calls a system by the list's name only where the list says so", async () => {
+    const list = FEEDS.slice(1, 3).map((f, i) => ({ ...f, name: `Ours ${i}`, ownName: i === 0 }));
+    const { poller, store } = setup(validateFeedList(list));
+    await poller.pollDue();
+    const names = store.status().map((s) => s.systemName);
+    expect(names[0]).toBe("Ours 0");
+    expect(names[1]).toMatch(/esel/);
+  });
+
   it("sends a feed's header with every request, and to nobody else", async () => {
     const list = [
       { ...(FEEDS[2] as FeedConfig), header: "X-Client" },

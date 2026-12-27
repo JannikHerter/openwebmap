@@ -1821,14 +1821,43 @@ The Swiss Federal Office of Energy publishes 46 systems (an operator can have se
 - **GBFS 2.0** without a key, all operators in one system. It has no vehicle types and calls the scooters of Voi and Lime
   "E-Bike", so people would be sent to a bike where a scooter stands. Not used.
 
-No operator's file of the first feed was opened so far. **After setting the address:**
+The address was set on 2026-12-27, and all 13 systems load. **Their data is often too old to use.** On that day (a Sunday,
+40 samples from 08:42 to 17:03, `free_bike_status`):
+
+| System | Within 15 minutes | Age, middle | Oldest |
+| --- | ---: | ---: | ---: |
+| Pick-e-Bike Basel | 31 of 40 | 7 min | 45 min |
+| LIEmobil | 29 | 2 min | 44 min |
+| Bolt Basel, Dott St. Gallen | 21 | 12, 14 min | 7 h, 2 h |
+| Dott Rorschach | 18 | 19 min | 1.8 h |
+| Dott Zürich | 14 | 33 min | 4 h |
+| Bolt Zürich | 9 | 1.7 h | 7 h |
+| Pick-e-Bike Fribourg | 7 | 2.3 h | 7 h |
+| Dott Basel | 5 | 3.7 h | 7 h |
+| Velospot (its stations: 5) | 2 | 2 h | 7 h |
+| Dott Romanshorn | 1 | 5 h | 7 h |
+| Voi (standing since 02:13) | 0 | 10 h | 15 h |
+| Pick-e-Bike Aubonne (since 1 February) | 0 | 330 days | 330 days |
+
+- **`last_updated` is the age of the data**, not only an old stamp: 398 times it was the same as in the sample before, and
+  the file was the same each time.
+- **The platform stands still, not the operator**, at least for nextbike Switzerland, whose own feed we use: that was
+  never older than a minute, while the platform's copy was up to 2.6 hours old. Then 90 of 398 stations had another number of bikes.
+- So the 15 minutes stay as they are for these systems too. Each goes on by itself after a gap, and is offered again then.
+- The publisher says "near real-time" and names no interval. Its [issues](https://github.com/SFOE/sharedmobility/issues) have
+  older gaps (#22, #40) and slow answers (#49).
+
+What the files say (2026-12-27): all 13 have `vehicle_types`, none names a licence of its own, all zones could be read, and no
+file was on another server. Pick-e-Bike's and LIEmobil's call themselves "Basel" or "Liechtenstein": the list has `ownName` for them.
+
+**When a system of this feed is missing or new:**
 
 - `/health` has the number of vehicles and stations of each system, and its errors. A system that lists its zones
   on another server shows one, and nothing of it is offered until its zones could be read once: the address goes only to `https://sharedmobility.ch`. (The zones of
   the 2.0 feed are at `uvek-gis.admin.ch`.)
-- In the files themselves, asked for with the address: whether each system has `vehicle_types`, whether its
-  `system_information` names a licence of its own, and whether Bolt's `last_updated` says how old Bolt's data is. A
-  status is deleted 15 minutes after that time, also when newer requests fail, as Bolt's licence wants it.
+- In the files themselves, asked for with the address: whether it has `vehicle_types`, and whether its
+  `system_information` names a licence of its own. A status is deleted 15 minutes after its `last_updated`, also when newer
+  requests fail, as Bolt's licence wants it.
 
 The other 33 are `off` in the list: Donkey Republic and nextbike come from their own feeds, Lime has terms of its own,
 and cars and cargo bikes that go back to where they were taken are of no use to a trip.

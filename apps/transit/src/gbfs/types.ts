@@ -109,6 +109,8 @@ export interface FeedConfig {
   credit?: Credit;
   /** Where it is, a lower case ISO code. */
   country?: string;
+  /** What the apps call it, where the feed only says its town. */
+  name?: string;
   /** Its stations' num_docks_available is right: 0 means nothing can be returned there. */
   docks?: true;
   /** How often its publisher says the live files are made (s), where their ttl says something else. */
