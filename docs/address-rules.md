@@ -215,7 +215,7 @@ register's place in 0 of 63 cases (Belgium's level 9: 94 %). Without it "no fals
 Germany's level 11 counts only if a place with its name lies inside the border. The wiki's [German page](https://wiki.openstreetmap.org/wiki/DE:Grenze) calls the level a
 statistical division (which should be `boundary=statistical`), its table of levels a part of a Gemarkung, and nobody writes those. That is so in Münster, where 8 of 76 such borders have a place of
 their name, and mostly in Cologne (9 of 29). But in Sachsen-Anhalt 74 of 161 have one, villages among them. (A border that is tagged as a place itself isn't counted here; its addresses have it as a settlement.) What it is worth was measured only on the sums of Sachsen, a state
-held back: the register's place is right for 95.40 % of the houses with all borders of this level, 89.27 % without. Around Dessau, in the Mark, Cottbus, the Harz and Anhalt nothing changes.
+held back: the register's place is right for 95.40 % of the houses with all borders of this level, 89.27 % without, and only 91.75 % with this condition. So it is too strict there. Around Dessau, in the Mark, Cottbus, the Harz and Anhalt nothing changes.
 
 ### Postcode shapes
 
@@ -311,13 +311,15 @@ the same day.
 - **Held back**: a third of the map (cells of about 10 km, chosen by a hash) is only counted, never looked at while
   looking for rules. Whole countries are held back too: Flanders, the Netherlands, Denmark, Switzerland, Liechtenstein, Slovenia, Berlin,
   Sachsen, Baden-Württemberg, Alsace and Auvergne. Only their sums are looked at. The first time was
-  [blind](#countries-nobody-had-looked-at). The rules changed after it, so later numbers aren't.
+  blind. The rules changed after it, so later numbers aren't. So six regions more were measured only once,
+  [after the rules were done](#regions-nobody-had-looked-at): Hessen, Schleswig-Holstein, Thüringen, Niedersachsen, Pays de la Loire and Bourgogne.
 
 A whole country is judged in pieces (`country.ts`). Each has the names of all places in the register, the register's addresses 1.7 km around it, houses
 and roads 7 km around, settlements and borders 40 km around, and all borders of level 7 and larger. So the size of the pieces shouldn't matter. No margin can
 guarantee that: osmium takes what has a point in a box, so a road without a point for 14 km, or a village 80 km wide, could be missing in a piece, and
-so could a road's neighbours if the dump had the road 0.7 km from where the map has it. `score.txt` says how close the largest ones come: in five
-regions 7 km (Tirol), 40 km (Cottbus) and 0.3 km. That finds what is in some piece, not a road that no piece has. The proof is
+so could a road's neighbours if the dump had the road 0.7 km from where the map has it. `score.txt` says how close the largest ones come: in the
+26 regions 7 km, 70 km and 0.6 km, but for four regions with something 0.8 to 5.4 km away (the 5.4 is one POI around Liège; six smaller
+areas have no other one). That finds what is in some piece, not a road that no piece has. The proof is
 to cut the same region into other sizes:
 
 | region | pieces | scores | misses |
@@ -329,8 +331,7 @@ to cut the same region into other sizes:
 Brandenburg counts as "land and water" in one piece and as "not in the extract" in 8 and in 32. Probably a forest or lake so large that none of its
 corners is near its piece. Such objects aren't asked about.)
 
-It was not so until 26 December 2026: a piece knew only the places in it, and a wrong village from the next piece didn't count as wrong. The tables under
-"Results" are from before that until all regions are measured again. The extract has only what has a name or an address:
+It was not so until 26 December 2026: a piece knew only the places in it, and a wrong village from the next piece didn't count as wrong. The extract has only what has a name or an address:
 
 ```bash
 osmium tags-filter country.osm.pbf -o osm.pbf 'nwr/name,name:*,alt_name,old_name,loc_name,official_name,short_name,int_name' \
@@ -357,7 +358,7 @@ where answers can really differ. An answer reads three things of a border beside
 - whether the object is inside: only in the strip between the old and the new line;
 - whether a house or a village near the object is inside: only within the reach of the houses and villages in the strip;
 - its middle, for finding the town it is the border of. The middle would move with every corner, so `centre()` rounds it to about 50 m, or
-  to a 64th of the outline's size if that is more (**assumed**; the scores of the eleven regions are the table's in "Results" with it too).
+  to a 64th of the outline's size if that is more (**assumed**; it changed no score in eleven regions).
   If it moves all the same: 15 km around it.
 
 An outline of a settlement works alike, but if its rounded middle moves, its whole reach is felt. Changed tags also mean the whole reach.
@@ -418,129 +419,85 @@ neighbours with another spelling or town still knew the hidden name.
 
 ## Results
 
-Percent right, dump → ours, bold where the dump is better, empty where the register doesn't say it.
+Percent right, dump → ours, **bold** where the dump is better, empty where the register doesn't say it. All 26 regions were measured in the night to
+27 December 2026 with one version of rules and judge (commit `87761fe5d`), the map of 21 December and the dump of 20 December. Rules that came later aren't in it.
 
-### Whole countries and states
+The dump is better in 39 of 416 numbers. All of them are named below the tables, also those that round to the same.
 
-Measured on the night to 25 December 2026, with the map of 19 December and the dump of 20 December. As in the samples below, only the third
-of each map counts that nobody looked at while finding rules (Brussels has no such cell, so all of it is shown): 4.5 million houses.
+### Regions nobody had looked at
 
-| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
-|---|---|---|---|---|---|---|---|
-| Wallonia | 88.8 → 95.4 | 94.4 → 96.2 | 96.8 → 97.4 | 96.2 → 99.0 | 94.5 → 98.0 | **98.4 → 96.9** | 94.4 → 95.5 |
-| Brussels | 88.3 → 97.6 | | | 98.0 → 99.9 | 97.6 → 97.8 | | |
-| Czechia | 56.4 → 97.3 | 79.6 → 92.7 | 91.2 → 97.9 | 99.9 → 99.9 | 66.9 → 99.7 | 99.6 → 99.9 | 84.5 → 98.5 |
-| Austria | 75.9 → 94.3 | 91.8 → 94.2 | 92.8 → 93.3 | 99.9 → 99.9 | 96.4 → 99.6 | **99.7 → 99.3** | 72.6 → 92.5 |
-| Nordrhein-Westfalen | 89.1 → 96.8 | | | | | | |
-| Rheinland-Pfalz | 86.9 → 96.6 | | | | | | |
-| Bretagne | 70.0 → 78.5 | 98.6 → 99.8 | 99.4 → 99.9 | 99.4 → 99.7 | 99.1 → 99.7 | 99.3 → 99.8 | 37.4 → 99.8 |
+Measured once, after the rules were done, so this is the fairest table: 6.6 million houses. Only the sums were looked at.
 
-The table shows the most telling of 93 numbers. The dump is better in six of the 93:
+| | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, post's town | House, no false place |
+|---|---|---|---|---|---|---|---|---|---|
+| Hessen | 87.9 → 96.3 | 49.9 → 67.8 |  |  |  |  |  |  |  |
+| Schleswig-Holstein | 86.1 → 93.5 | 41.7 → 63.4 |  |  | **99.8 → 99.8** | 99.1 → 99.2 |  |  |  |
+| Thüringen | 86.1 → 93.9 | 32.7 → 44.1 |  |  |  |  |  |  |  |
+| Niedersachsen | 84.6 → 94.9 | 48.0 → 67.5 |  |  |  |  |  |  |  |
+| Pays de la Loire | 78.7 → 85.4 | 1.4 → 1.7 | 99.4 → 99.9 | 99.7 → 99.98 | 99.3 → 99.7 | 96.2 → 99.5 | **99.5 → 99.5** | 96.5 → 96.7 | 39.4 → 99.0 |
+| Bourgogne | 80.9 → 88.2 | 0.9 → 1.0 | 99.3 → 99.8 | 99.4 → 99.95 | 99.6 → 99.9 | 99.7 → 99.7 | 99.3 → 99.9 | 98.7 → 99.1 | 16.3 → 98.5 |
 
-- Wallonia: the town shown for houses, POIs (97.35 → 96.66) and roads (96.73 → 95.42), on purpose (see below).
-- Austria: the town shown for houses. In many of the misses OSM names another town than the register.
-- Brussels: the municipality of roads, 98.25 → 98.22, and the street of houses, by less than 0.01.
+The dump is better in 4 of 69 numbers, by 0.04 points at most: the street of houses in Thüringen (99.03 → 98.99) and Schleswig-Holstein (99.16 → 99.15), the postcode of
+houses in Schleswig-Holstein (99.81 → 99.80), and the town shown for houses in Pays de la Loire (99.50 → 99.49).
 
-In the other two thirds of the maps it is also better in Austria for the place of houses (92.58 → 92.43), and in Bretagne for the town
-shown of houses (99.70 → 99.61) and the municipality and the place of roads (99.76 → 99.73).
+### Countries held back
 
-Brandenburg came later, with the map of 21 December and the rules made after the blind test below (but before a hamlet could be the nearest place in a section with a village), so it isn't one of the 93. It was opened for the villages that Sachsen
-showed were missing: 276,814 houses in the third nobody looked at. The dump is better there in three of 18 numbers, by 0.02 points at most:
-the postcode of houses and roads and the town shown for houses.
+Only their sums were looked at, never a miss or the map. But the rules changed because of the sums, so this isn't blind any more: 20.8 million houses.
 
-| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
-|---|---|---|---|---|---|---|---|
-| Brandenburg | 88.9 → 96.6 | 97.7 → 99.1 | 99.6 → 99.8 | **99.97 → 99.95** | **99.4 → 99.4** | **99.97 → 99.95** | 92.4 → 99.2 |
+| | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, post's town | House, no false place |
+|---|---|---|---|---|---|---|---|---|---|
+| Liechtenstein | 83.3 → 95.2 | 44.7 → 70.2 | 96.1 → 99.8 | 99.9 → 99.99 | 99.9 → 99.95 | 85.1 → 99.5 | **99.98 → 99.9** | **91.5 → 91.5** | 89.0 → 99.9 |
+| Switzerland | 77.7 → 93.5 | 26.2 → 47.1 | 94.4 → 99.4 | 99.6 → 99.7 | 98.3 → 99.3 | 83.6 → 98.3 | **99.7 → 99.6** | 97.9 → 98.7 | 84.6 → 94.9 |
+| Netherlands | 75.0 → 96.5 | 0.2 → 2.4 | 94.5 → 99.9 | 100 → 100 | 99.8 → 99.9 | 57.5 → 97.6 | 100 → 100 | 100 → 100 | 68.1 → 98.9 |
+| Denmark | 80.8 → 98.8 |  | 70.4 → 99.98 | 100 → 100 | 100 → 100 | 75.1 → 99.9 | 100 → 100 | 100 → 100 | 63.6 → 91.1 |
+| Slovenia | 77.4 → 92.3 | 29.3 → 46.9 | 91.6 → 94.1 | 87.3 → 89.4 | 99.2 → 99.2 | 84.8 → 97.5 | **99.8 → 99.6** | 98.1 → 98.5 | 68.2 → 86.2 |
+| Flanders | 88.6 → 95.6 | 46.5 → 66.9 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 81.0 → 87.8 | 92.3 → 98.5 |
+| Berlin | 90.9 → 97.2 | 11.1 → 13.7 | 98.2 → 99.6 | 99.8 → 99.99 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 |  | 58.3 → 59.0 |
+| Sachsen | 88.3 → 97.7 | 39.3 → 61.8 | **93.2 → 88.1** | **95.5 → 91.8** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.3** |  | 71.5 → 87.4 |
+| Baden-Württemberg | 81.9 → 94.2 | 36.7 → 69.1 |  |  |  |  |  |  |  |
+| Alsace | 78.9 → 90.1 | 0.5 → 0.5 | 99.5 → 99.9 | 99.8 → 99.98 | 99.6 → 99.7 | 99.3 → 99.3 | 99.8 → 99.96 | 99.4 → 99.7 | 53.6 → 99.9 |
+| Auvergne | 78.3 → 85.7 | 2.4 → 4.0 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.5** | 99.2 → 99.5 | 98.6 → 99.1 | 22.4 → 97.9 |
 
-### Countries nobody had looked at
+The dump is better in 19 of 206 numbers:
 
-The countries held back, measured blind in the night to 25 December 2026 with the rules of commit 874f6d6be: 20.8 million houses, only the sums looked
-at. The dump is better in 33 of 183 numbers.
+- **Sachsen**, the place: POIs (93.18 → 88.07), houses (95.46 → 91.75) and roads (92.87 → 90.61). Since the last version a border of level 11 counts only with a
+  settlement of its name inside (see [Borders](#borders)). Before that it was 94.7, 95.4 and 94.2 %. Also the municipality (99.12 → 98.85) and the town shown (98.52 → 98.34) of houses.
+- Berlin, no false place: roads (62.71 → 61.86) and POIs (72.34 → 72.25).
+- Flanders, town shown: roads (98.55 → 98.27) and houses (98.48 → 98.37), mostly where a house names no town itself.
+- Town shown for houses in Slovenia (99.79 → 99.58), Switzerland (99.74 → 99.57), Liechtenstein (99.98 → 99.92; the post's town 91.49 → 91.47) and Denmark (less than 0.01).
+- Roads in Alsace (municipality and place 99.56 → 99.51, town shown 99.53 → 99.51, post's town 99.34 → 99.33) and Auvergne (postcode 99.56 → 99.55).
 
-| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
-|---|---|---|---|---|---|---|---|
-| Liechtenstein | 83.3 → 95.2 | 96.1 → 96.8 | **99.9 → 95.6** | 99.9 → 99.9 | 85.1 → 99.5 | **99.9 → 99.9** | 89.0 → 99.9 |
-| Switzerland | 77.7 → 93.4 | **94.4 → 93.2** | **99.6 → 98.7** | 98.3 → 99.2 | 83.6 → 98.3 | **99.7 → 99.5** | 88.4 → 98.3 |
-| Netherlands | 74.5 → 94.7 | 94.4 → 99.8 | **100 → 99.8** | 99.8 → 99.9 | 57.6 → 97.6 | **100 → 99.8** | 98.7 → 99.9 |
-| Denmark | 80.8 → 98.7 | **70.3 → 62.5** | **100 → 98.1** | 100 → 100 | 75.1 → 99.9 | **100 → 70.0** | 66.2 → 97.2 |
-| Slovenia | 77.4 → 92.3 | 91.5 → 92.4 | **87.3 → 73.3** | 99.2 → 99.2 | 84.8 → 97.5 | **92.0 → 78.1** | 64.5 → 70.6 |
-| Flanders | 88.5 → 95.4 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 94.7 → 99.7 |
-| Berlin | 91.0 → 96.0 | 98.2 → 99.6 | 99.8 → 99.9 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 | 58.3 → 59.0 |
-| Sachsen | 88.4 → 97.3 | **93.2 → 83.5** | **95.5 → 88.6** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.5** | 77.2 → 90.6 |
-| Baden-Württemberg | 81.9 → 94.1 | | | | | | |
-| Alsace | 78.8 → 89.7 | 99.5 → 99.9 | 99.8 → 99.9 | 99.6 → 99.7 | **99.3 → 99.3** | 99.8 → 99.9 | 53.8 → 99.9 |
-| Auvergne | 78.2 → 85.5 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.6** | 99.2 → 99.5 | 35.6 → 99.3 |
+The first time, in the night to 25 December, was blind, and the dump was better in 33 of 183 numbers. That showed what no other region could: in Denmark, Slovenia, Switzerland and
+Liechtenstein the town is the post's, not the municipality (see [Town](#town); POIs in Denmark had 3.6 % right), and in Sachsen and Slovenia villages were missing.
 
-What this found that the other countries couldn't show:
+### Regions used for the rules
 
-- **Denmark, Slovenia, Switzerland, Liechtenstein**: the town is the post's, not the municipality (POIs, town shown: Denmark 64.8 → 3.6).
-  See [Town](#town).
-- **Sachsen**, also Slovenia: the village is missing or another one. Neither German state in the table above has villages in its register.
-- The rest is small: up to 0.3 points for the town in Flanders and the Netherlands, less than 0.05 for roads in Alsace and Auvergne, 0.9 for
-  the places of roads in Berlin.
+Only the third of each map counts that nobody looked at while finding rules (Brussels has no such cell, so all of it): 4.8 million houses.
 
-#### The second time
+| | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, post's town | House, no false place |
+|---|---|---|---|---|---|---|---|---|---|
+| Wallonia | 88.8 → 95.4 | 46.6 → 68.5 | 94.5 → 97.0 | 96.8 → 97.6 | 96.2 → 99.0 | 94.5 → 98.0 | **98.4 → 96.9** | 76.7 → 85.2 | 93.2 → 95.0 |
+| Brussels | 88.2 → 97.6 | 22.2 → 28.1 |  |  | 98.0 → 99.97 | 97.6 → 97.8 |  |  |  |
+| Luxembourg | 83.3 → 93.4 | 31.0 → 37.0 | 94.1 → 97.3 | **98.3 → 98.3** | 99.4 → 99.5 | 67.6 → 98.3 | **98.8 → 98.3** | 98.2 → 98.3 | 87.4 → 98.5 |
+| Czechia | 56.5 → 97.5 | 2.5 → 3.6 | 79.6 → 92.7 | 91.2 → 97.9 | 99.9 → 99.97 | 66.8 → 99.7 | 99.6 → 99.97 |  | 81.7 → 98.2 |
+| Austria | 75.7 → 94.3 | 29.5 → 43.1 | 91.8 → 94.3 | 92.8 → 93.3 | 99.9 → 99.99 | 96.4 → 99.5 | **99.7 → 99.4** |  | 66.9 → 87.7 |
+| Brandenburg | 88.8 → 96.9 | 54.7 → 59.8 | 97.7 → 99.0 | 99.6 → 99.8 | **99.96 → 99.95** | **99.4 → 99.3** | **99.97 → 99.95** | **77.8 → 77.8** | 91.3 → 97.9 |
+| Nordrhein-Westfalen | 89.0 → 96.9 | 57.7 → 71.2 |  |  |  |  |  |  |  |
+| Rheinland-Pfalz | 87.0 → 96.8 | 39.3 → 73.1 |  |  |  |  |  |  |  |
+| Bretagne | 70.2 → 78.8 | 1.0 → 2.1 | 98.7 → 99.8 | 99.4 → 99.95 | 99.4 → 99.7 | 99.1 → 99.7 | 99.3 → 99.8 | 98.5 → 98.7 | 34.7 → 98.7 |
 
-In the night to 26 December 2026, with the same map and the same dumps. This is **not blind any more**: the rules changed because of the first
-time, and again in this night because of the sums and because of counts of what kind the losses are ("the name is on a border of level 11 around the
-house"). Nobody looked at a single miss or at the map there.
+The dump is better in 16 of 141 numbers:
 
-The dump is better in 15 of 183 numbers, by 0.9 points at most. The regions were measured one after the other while the last rules were made; each has a score with
-all rules that concern it (commit 31b389e58). A review then changed four things that these numbers don't have yet: borders of level 11 count only with a place of their name; the
-judge takes the post's town only as the town, not as a part of it; a place that has the written name only under another key is no part of the address any more, which can cost
-"place"; and a farther place that shows the written name no longer wins over one here that has it.
+- Wallonia, the town shown, on purpose (see below): houses (98.39 → 96.89), roads (96.74 → 95.38) and POIs (97.34 → 96.63).
+- Luxembourg, the town shown for the same reason: houses (98.82 → 98.28), POIs (97.46 → 97.23) and roads (97.02 → 96.92). By 0.01: street and place of houses, municipality of roads.
+- Austria: the town shown for houses (99.73 → 99.38). In many of the misses OSM names another town than the register.
+- Brussels: the municipality of roads (98.24 → 98.19), and the street of houses by less than 0.01.
+- Brandenburg: the postcode (99.96 → 99.95), the town shown (99.97 → 99.95) and the post's town (77.83 → 77.79) of houses, and the postcode of roads (99.37 → 99.35).
 
-| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
-|---|---|---|---|---|---|---|---|
-| Liechtenstein | 83.3 → 95.2 | 96.1 → 99.8 | 99.9 → 99.9 | 99.9 → 99.9 | 85.1 → 99.5 | **99.9 → 99.9** | 89.0 → 99.9 |
-| Switzerland | 77.7 → 93.4 | 94.4 → 99.4 | 99.6 → 99.7 | 98.3 → 99.3 | 83.6 → 98.3 | **99.7 → 99.6** | 88.4 → 96.7 |
-| Netherlands | 74.5 → 94.7 | 94.4 → 99.9 | 100 → 100 | 99.8 → 99.9 | 57.6 → 97.6 | 100 → 100 | 98.7 → 99.9 |
-| Denmark | 80.8 → 98.7 | 70.4 → 99.9 | 100 → 100 | 100 → 100 | 75.1 → 99.9 | 100 → 100 | 66.2 → 92.6 |
-| Slovenia | 77.4 → 92.3 | 91.5 → 94.0 | 87.3 → 89.4 | 99.2 → 99.2 | 84.8 → 97.5 | **99.8 → 99.6** | 70.7 → 87.3 |
-| Flanders | 88.5 → 95.4 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 94.7 → 99.7 |
-| Berlin | 91.0 → 96.0 | 98.2 → 99.6 | 99.8 → 99.9 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 | 58.3 → 59.0 |
-| Sachsen | 88.4 → 97.3 | 93.2 → 94.7 | **95.5 → 95.4** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.3** | 77.2 → 90.5 |
-| Baden-Württemberg | 81.9 → 94.1 | | | | | | |
-| Alsace | 78.8 → 89.7 | 99.5 → 99.9 | 99.8 → 99.9 | 99.6 → 99.7 | **99.3 → 99.3** | 99.8 → 99.9 | 53.8 → 99.9 |
-| Auvergne | 78.2 → 85.5 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.6** | 99.2 → 99.5 | 35.6 → 99.3 |
+In the other two thirds of these maps it is also better in Bretagne: the town shown (99.70 → 99.62) and the post's town (99.52 → 99.41) of houses, municipality and place of roads (99.76 → 99.73);
+and in Austria for the place of houses (92.57 → 92.50).
 
-What changed in the rules between the two: the town of the post, villages in a part of a municipality, hamlets, the town as people write it, and level 11 in Germany.
-
-**The judge changed too**, for both sides: it knows Slovenia's post towns now, and takes "Aaby" for "Åby". Slovenia's register names the post's
-town beside the village, and the judge had left it out, so that it counted the right town as wrong. With the old judge our
-second score there was 73.7 % (dump 92.0 %). It also raised "no false place" there: the dump's from 64.5 to 70.7 %, ours from 69.4 to 87.3 % (with the written names, which came at the same time).
-
-The 15 are:
-
-- Berlin, no false place: roads (62.72 → 61.87) and POIs (72.22 → 72.12).
-- Sachsen, houses: the municipality (99.12 → 98.85), the town shown (98.52 → 98.34) and the place (95.47 → 95.40). Most of the lost places are suburbs that
-  the map has only as a point: the dump names the nearest, we don't always.
-- Flanders, town shown: roads (98.55 → 98.26) and houses (98.48 → 98.37), mostly where a house names no town itself.
-- Town shown of houses in Slovenia (99.79 → 99.58), Switzerland (99.74 → 99.58) and Liechtenstein (99.98 → 99.92).
-- Roads in Alsace (municipality, place, town shown, postcode) and Auvergne (postcode), by 0.04 at most.
-
-What got worse since the first time: in Sachsen the town shown for houses (98.47 → 98.34, dump 98.52) and no false place (90.57 → 90.48, dump 77.24). And fewer houses are free of a false place in Denmark (97.2 → 92.6, dump 66.2) and Switzerland (98.3 → 96.7, dump 88.4), since the nearest village is
-named there. It is the price for the places that were missing.
-
-### Samples
-
-24 December 2026, only from the third of each map that nobody looked at while finding rules. No rule was
-fitted to the Eifel or Finistère before their first score, except who names the town.
-
-| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
-|---|---|---|---|---|---|---|---|
-| Luxembourg | 83.3 → 93.4 | 94.1 → 97.3 | 98.3 → 98.3 | 99.4 → 99.5 | 67.5 → 98.3 | **98.8 → 98.3** | 87.4 → 98.5 |
-| Liège | 89.4 → 96.2 | 96.2 → 96.8 | 96.1 → 96.9 | 85.8 → 98.4 | 84.8 → 98.4 | **97.7 → 97.0** | 94.4 → 96.7 |
-| Namur | 86.1 → 92.0 | 94.8 → 96.4 | **85.0 → 84.6** | 95.3 → 96.4 | 92.0 → 98.2 | **89.2 → 87.9** | **91.8 → 84.5** |
-| Vysočina | 44.1 → 98.6 | 96.1 → 100 | 99.3 → 99.9 | 100 → 100 | 81.2 → 100 | 98.4 → 100 | 91.6 → 99.9 |
-| Prague | 84.7 → 96.5 | 60.3 → 77.5 | 66.0 → 88.4 | 99.1 → 99.9 | 42.5 → 99.1 | **99.9 → 99.9** | 82.2 → 91.4 |
-| Vienna | 92.1 → 94.0 | 98.1 → 99.0 | 97.5 → 99.9 | 100 → 100 | **99.2 → 99.2** | **100 → 100** | 91.3 → 99.3 |
-| Tirol | 85.3 → 96.2 | 96.8 → 98.5 | **99.3 → 99.0** | 100 → 100 | 99.5 → 99.5 | 100 → 100 | 91.9 → 99.0 |
-| Waldviertel | 48.1 → 96.4 | 92.6 → 97.4 | 96.4 → 97.8 | 100 → 100 | 99.5 → 99.8 | **99.9 → 99.8** | 75.0 → 98.9 |
-| Eifel | 84.9 → 95.6 | | | | | | |
-| Finistère | 67.1 → 76.6 | 99.1 → 100 | 99.7 → 100 | 99.7 → 99.9 | 99.8 → 99.8 | 99.7 → 99.8 | 12.1 → 99.9 |
-
-Bold: the dump is better. What those are:
+Why:
 
 - **Town shown**: right is the register's village or its municipality. The dump always shows the municipality, which is right by
   definition. In Belgium and Luxembourg we show the village as people there do, and sometimes the wrong one of two.
