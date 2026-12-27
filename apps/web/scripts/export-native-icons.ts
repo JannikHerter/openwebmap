@@ -20,6 +20,7 @@ const ICONS: Record<string, string> = {
   directions: "route",
   car: "car",
   bike: "bike",
+  scooter: "scooter",
   walk: "footprints",
   swap: "arrow-down-up",
   refresh: "rotate-cw",
@@ -80,8 +81,6 @@ const ICONS: Record<string, string> = {
   wifi: "wifi",
   card: "credit-card",
   edit: "pencil",
-  // the route's traffic lights (RoadBreakdown.tsx)
-  traffic_light: "traffic-cone",
   download: "download",
   // the reachable area and distance measuring (reach/ReachPanel.tsx, measure/MeasureTool.tsx)
   timer: "timer",
