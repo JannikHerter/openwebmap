@@ -425,7 +425,7 @@ mod tests {
         within: Option<usize>,
     }
 
-    /// One ring in this box (west, north, width, height) and those in it: holes in parts and parts in holes, four deep, two
+    /// One ring in this box (west, north, width, height) and those in it: holes in parts and parts in holes, six deep, two
     /// next to each other. `tip`: a triangle whose tip is on the west side of its box.
     fn make(
         all: &mut Vec<Made>,
