@@ -40,6 +40,10 @@ class LatinNamesTest {
         assertEquals("Ερμού (Ermou)", bothScripts("Ερμού", "gr"))
         assertEquals("Ниш (југ) / Niš (jug)", bothScripts("Ниш (југ)", "rs"))
         for (n in listOf("ΕΟ56", "ს 1", "А2", "მცხეთა MTSKHETA", "Софија / Sofija", "Hauptstraße")) assertEquals(n, bothScripts(n, "gr"))
+        // only partly in Latin letters
+        assertEquals("Скопје Airport (Skopje Airport)", bothScripts("Скопје Airport", "mk"))
+        assertEquals("Блок 45/Blok 70 (Blok 45/Blok 70)", bothScripts("Блок 45/Blok 70", "rs"))
+        assertEquals("Блок 45/Blok 45", bothScripts("Блок 45/Blok 45", "rs"))
     }
 
     @Test
@@ -57,12 +61,17 @@ class LatinNamesTest {
         val sign = listOf("Ниш", "Niš")
         assertEquals(sign, sign.map { bothScripts(it, "rs", sign) })
         assertEquals("Richtung Ниш/Niš.", namesInBothScripts("Richtung Ниш/Niš.", sign, "rs"))
+        // the Latin one is on the next turn's sign, not in this instruction
+        assertEquals("Auf Ниш (Niš) abbiegen.", namesInBothScripts("Auf Ниш abbiegen.", sign, "rs"))
         fun say(text: String, names: List<String>, country: String) = spokenNames("Richtung $text.", names, country)
         assertEquals("Richtung Niš.", say("Ниш, Niš", sign, "rs"))
         assertEquals("Richtung Niš.", say("Niš/Ниш", sign, "rs"))
         assertEquals("Richtung Sofija.", say("Софија / Sofija", listOf("Софија / Sofija"), "rs"))
         assertEquals("Richtung MTSKHETA.", say("მცხეთა MTSKHETA", listOf("მცხეთა MTSKHETA"), "ge"))
+        assertEquals("Richtung Blok 45.", say("Блок 45/Blok 45", listOf("Блок 45/Blok 45"), "rs"))
         // two different names, one in each script
+        assertEquals("Richtung Blok 45/Blok 70.", say("Блок 45/Blok 70", listOf("Блок 45/Blok 70"), "rs"))
+        assertEquals("Richtung Blok 45/Blok 70.", say("Блок 45/Blok 70", listOf("Блок 45", "Blok 70"), "rs"))
         assertEquals("Richtung Niš, Beograd.", say("Ниш, Beograd", listOf("Ниш", "Beograd"), "rs"))
         assertEquals("Richtung Skopje Airport.", say("Скопје Airport", listOf("Скопје Airport"), "mk"))
     }

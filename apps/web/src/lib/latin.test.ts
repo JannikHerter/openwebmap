@@ -61,6 +61,11 @@ describe("bothScripts", () => {
     for (const n of ["ΕΟ56", "ს 1", "А2", "მცხეთა MTSKHETA", "Софија / Sofija", "Hauptstraße"])
       expect(bothScripts(n, "gr")).toBe(n);
   });
+  it("adds it to a name that is only partly in Latin letters", () => {
+    expect(bothScripts("Скопје Airport", "mk")).toBe("Скопје Airport (Skopje Airport)");
+    expect(bothScripts("Блок 45/Blok 70", "rs")).toBe("Блок 45/Blok 70 (Blok 45/Blok 70)");
+    expect(bothScripts("Блок 45/Blok 45", "rs")).toBe("Блок 45/Blok 45");
+  });
 });
 
 describe("namesInBothScripts", () => {
@@ -85,6 +90,8 @@ describe("names on a sign in both scripts", () => {
     expect(namesInBothScripts("Abfahrt Richtung Ниш/Niš nehmen.", sign, "rs")).toBe(
       "Abfahrt Richtung Ниш/Niš nehmen.",
     );
+    // the Latin one is on the next turn's sign, not in this instruction
+    expect(namesInBothScripts("Auf Ниш abbiegen.", sign, "rs")).toBe("Auf Ниш (Niš) abbiegen.");
   });
   it("says them once", () => {
     const say = (text: string, names: string[], country: string) =>
@@ -93,7 +100,10 @@ describe("names on a sign in both scripts", () => {
     expect(say("Niš/Ниш", sign, "rs")).toBe("Richtung Niš.");
     expect(say("Софија / Sofija", ["Софија / Sofija"], "rs")).toBe("Richtung Sofija.");
     expect(say("მცხეთა MTSKHETA", ["მცხეთა MTSKHETA"], "ge")).toBe("Richtung MTSKHETA.");
+    expect(say("Блок 45/Blok 45", ["Блок 45/Blok 45"], "rs")).toBe("Richtung Blok 45.");
     // two different names, one in each script
+    expect(say("Блок 45/Blok 70", ["Блок 45/Blok 70"], "rs")).toBe("Richtung Blok 45/Blok 70.");
+    expect(say("Блок 45/Blok 70", ["Блок 45", "Blok 70"], "rs")).toBe("Richtung Blok 45/Blok 70.");
     expect(say("Ниш, Beograd", ["Ниш", "Beograd"], "rs")).toBe("Richtung Niš, Beograd.");
     expect(say("Скопје Airport", ["Скопје Airport"], "mk")).toBe("Richtung Skopje Airport.");
   });

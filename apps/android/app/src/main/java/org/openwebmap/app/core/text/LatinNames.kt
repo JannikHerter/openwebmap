@@ -19,7 +19,7 @@ private val DIACRITICS = mapOf(
     'Ж' to "Ž", 'Ч' to "Č", 'Ш' to "Š", 'Ћ' to "Ć", 'Ђ' to "Đ", 'Џ' to "Dž",
 )
 private val WORD = Regex("\\p{L}+")
-private val LATIN_WORD = Regex("[A-Za-z\u00C0-\u017F]{3}")
+private val LATIN_LETTER = Regex("[A-Za-z\u00C0-\u017F]")
 
 /** More than the letters of a road number ("ΕΟ56", "Мо"). */
 private val FOREIGN_WORD = Regex("[\u0370-\u03FF\u0400-\u052F\u0531-\u0587\u10D0-\u10F0]{3}")
@@ -47,10 +47,10 @@ fun latinText(text: String, country: String? = null): String {
     }
 }
 
-private val MARKS = Regex("\\P{L}")
-private val PIECES = Regex("[\\p{L}\\p{M}\\p{N}.'-]+")
+private val MARKS = Regex("[^\\p{L}\\p{N}]")
+private val PIECES = Regex("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}.'-]*")
 
-/** To compare spellings: "NIŠ" is "nis". */
+/** To compare spellings: "NIŠ" is "nis", "Блок 45" isn't "Blok 70". */
 private fun plain(s: String): String =
     Normalizer.normalize(s.lowercase(Locale.ROOT).replace("đ", "d"), Normalizer.Form.NFD).replace(MARKS, "")
 
@@ -58,9 +58,12 @@ private fun isLatin(s: String) = s.none(::isForeign)
 
 /** The Latin spelling a name brings itself: "Sofija" of "Софија / Sofija". */
 private fun ownLatin(name: String, country: String?): String? {
-    if (!FOREIGN_WORD.containsMatchIn(name) || !LATIN_WORD.containsMatchIn(name)) return null
-    val (latinPart, rest) = PIECES.findAll(name).map { it.value }.partition(::isLatin)
-    return latinPart.joinToString(" ").takeIf { plain(latinText(rest.joinToString(" "), country)) == plain(it) }
+    if (!FOREIGN_WORD.containsMatchIn(name) || !LATIN_LETTER.containsMatchIn(name)) return null
+    val words = PIECES.findAll(name).map { it.value }.toList()
+    return (1 until words.size).firstNotNullOfOrNull { i ->
+        val halves = listOf(words.take(i).joinToString(" "), words.drop(i).joinToString(" "))
+        halves.firstOrNull(::isLatin)?.takeIf { own -> halves.all { plain(latinText(it, country)) == plain(own) } }
+    }
 }
 
 /** Another of the names that is this one in Latin letters: a sign with "Ниш" and "Niš". */
@@ -73,7 +76,7 @@ private fun twin(name: String, names: List<String>, country: String?): String? =
  * `names` shown with them, stay as they are.
  */
 fun bothScripts(name: String, country: String? = null, names: List<String> = emptyList()): String {
-    if (!FOREIGN_WORD.containsMatchIn(name) || LATIN_WORD.containsMatchIn(name) || twin(name, names, country) != null) return name
+    if (!FOREIGN_WORD.containsMatchIn(name) || ownLatin(name, country) != null || twin(name, names, country) != null) return name
     val spelled = latinText(name, country)
     return if ('(' in name) "$name / $spelled" else "$name ($spelled)"
 }
@@ -81,15 +84,20 @@ fun bothScripts(name: String, country: String? = null, names: List<String> = emp
 /** `text` with `change` made to each of the names in it. */
 private fun replaceNames(text: String, names: List<String>, change: (String) -> String): String {
     // the longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both be names of the road
-    val found = names.distinct().filter { change(it) != it }.sortedByDescending { it.length }
+    val changed = names.distinct().filter { it in text }.associateWith(change)
+    val found = changed.keys.filter { changed[it] != it }.sortedByDescending { it.length }
     if (found.isEmpty()) return text
     val pattern = Regex("(?<!\\p{L})(?:${found.joinToString("|") { Regex.escape(it) }})(?!\\p{L})")
-    return pattern.replace(text) { change(it.value) }
+    return pattern.replace(text) { changed[it.value] ?: it.value }
 }
 
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
-fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String =
-    replaceNames(text, names) { bothScripts(it, country, names) }
+fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String {
+    if (isLatin(text)) return text
+    // (the next turn's names may not be in it)
+    val shown = names.filter { it in text }
+    return replaceNames(text, shown) { bothScripts(it, country, shown) }
+}
 
 /** What the voice says for it: Latin letters only, and a name in both scripts once. */
 fun spokenNames(text: String, names: List<String>, country: String? = null): String {
