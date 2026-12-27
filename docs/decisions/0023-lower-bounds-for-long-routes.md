@@ -80,9 +80,13 @@ Options looked at:
   makes the kernel drop these pages before all others when memory is short, however often they are read: with 48
   countries the cars' bounds were hardly ever in memory. The blocks cost memory too: the first drive from Vienna to
   Hamburg reads 50 MB of the bounds instead of 23 (the figures above are from before).
-- **Packed files** (`lower_bounds_format.h`): the same numbers in fewer bits, 64 junctions at a time, about 15 GB instead of 21.2 for
-  the 48 countries _(estimate from samples)_. `valhalla_pack_lower_bounds` makes one of a plain file and compares every number. The router reads
+- **Packed files** (`lower_bounds_format.h`): the same numbers in fewer bits, 64 junctions at a time, 13.8 GB instead of 22.1 for
+  49 countries. `valhalla_pack_lower_bounds` makes one of a plain file and compares every number. The router reads
   both. Graph builds still write plain ones: a server whose router is older refuses packed ones, and long routes with them. So the
   router goes out first, then `LOWER_BOUNDS_PACKED=1` in the build. Not taken: a length per number instead of per 64 (1 GB less, but
   a junction's numbers can then only be read one after the other) and packed turns (0.6 GB). In an EROFS image
   ([ADR 0022](0022-packed-data-files.md)) they save little.
+  They are for a server that is short of disk, not a faster format. Measured with 49 countries on one GitHub runner (router limited to 9 GB, both kinds in
+  turn, twice): all answers of 210 long trips the same, 13–18 % less read from the disk, but 13–17 % more time for long trips by car and
+  truck once the files are in memory (cars: 0.19 → 0.21 s on average). Bikes about the same. Under the load test's
+  usual load and five times that the times were about the same, at ten times p95 was worse (drives of 600–1,400 km 1.4 → 1.7 s, bikes 0.29 → 0.37 s; one run each).
