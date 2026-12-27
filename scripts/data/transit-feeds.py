@@ -798,8 +798,10 @@ def fetch(feed, old, seconds, checks):
         try:
             return fetch_from(address, feed, old, end - time.monotonic(), checks)
         except Away as e:
-            if i + 1 == len(tries) or end - time.monotonic() < 5:
+            if i + 1 == len(tries):
                 raise
+            if end - time.monotonic() < 5:  # (the publisher wasn't asked: nothing to note of it)
+                raise NoTime(f"{e}, then no time left for the publisher") from e
             print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
 
 
