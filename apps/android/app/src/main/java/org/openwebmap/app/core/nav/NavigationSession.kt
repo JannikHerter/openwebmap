@@ -1065,7 +1065,7 @@ class NavigationSession(
         val route = try {
             router.liveRoute(
                 waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", s.fix?.let(::heading),
-                waitsS = staysS(s.visitsAt(waypoints)),
+                waitsS = staysS(s.visitsAt(waypoints)), underway = true,
             )
         } catch (e: CancellationException) {
             throw e
@@ -1145,7 +1145,7 @@ class NavigationSession(
                     // in the direction the route runs here: a way that starts by turning round
                     // is not one for a moving car
                     val fresh = async {
-                        router.liveRoute(rest.map { it.lngLat }, route.mode, s.options, "live-${++routeCounter}", p.bearingDeg, waitsS = waitsS)
+                        router.liveRoute(rest.map { it.lngLat }, route.mode, s.options, "live-${++routeCounter}", p.bearingDeg, waitsS = waitsS, underway = true)
                     }
                     val left = async {
                         try {
