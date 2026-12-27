@@ -53,6 +53,13 @@ fn weigh(ring: &[Pos]) -> Option<(f64, f64, f64)> {
     (area != 0.0).then(|| (area.abs(), from.lon as f64 + x / area / 3.0, from.lat as f64 + y / area / 3.0))
 }
 
+/// How large a ring is, to compare it with others.
+pub fn size(ring: &[Pos]) -> i128 {
+    let cross =
+        |a: Pos, b: Pos| i128::from(a.lon) * i128::from(b.lat) - i128::from(b.lon) * i128::from(a.lat);
+    ring.windows(2).map(|s| cross(s[0], s[1])).sum::<i128>().abs()
+}
+
 /// The center of gravity of the largest ring. If that isn't on the area (a bend, a yard), the middle of the widest
 /// piece of the area to its west and east.
 pub fn of_area(rings: &[Vec<Pos>]) -> Option<Pos> {

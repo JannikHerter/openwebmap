@@ -45,7 +45,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 16;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
@@ -1160,7 +1160,8 @@ pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
             let blocks: Vec<u64> = store.kv.numbers(Section::Relations, 0, u64::MAX).into_iter().collect();
             let mut all = named_countries(store, &blocks)?;
             all.retain(|code, _| codes.contains(code));
-            all.into_iter().for_each(|(code, lines)| note(&mut changes, format!("country {code}"), side, &lines));
+            all.into_iter()
+                .for_each(|(code, lines)| note(&mut changes, format!("country {code}"), side, &lines));
         }
     }
     // (something moved from one piece to another, and is else as it was)
@@ -1317,7 +1318,8 @@ mod tests {
                     let members = (0..1 + self.below(3)).map(|_| {
                         let way = ObjId { kind: Kind::Way, id: 1 + self.below(25) as i64 * 700 };
                         let object = if self.below(2) == 0 { way } else { self.id() };
-                        Member { object, role: "house".into() }
+                        let role = if self.below(3) == 0 { "inner" } else { "house" };
+                        Member { object, role: role.into() }
                     });
                     let members = members.collect();
                     Osm::Relation(Relation { id: id.id, version: 1, tags: self.tags(&RELATIONS), members })
@@ -1651,7 +1653,10 @@ mod tests {
             let lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
             let records = lines.flat_map(|l| dump::records(&l).cloned().collect::<Vec<_>>());
             let ours = records.filter(|r| dump::id(r) == "W1").map(|r| {
-                assert_eq!([&r["osm_key"], &r["osm_value"], &r["on_line"]], [&json!("place"), &json!("house"), &json!(true)]);
+                assert_eq!(
+                    [&r["osm_key"], &r["osm_value"], &r["on_line"]],
+                    [&json!("place"), &json!("house"), &json!(true)]
+                );
                 let text = |v: &Value| v.as_str().unwrap().to_string();
                 let house = text(&r["address"]["street"]) + " " + &text(&r["housenumber"]);
                 (house, r["centroid"][0].as_f64().unwrap())
@@ -1687,6 +1692,74 @@ mod tests {
     }
 
     /// The houses' answers are the same after it, and only the name of what they point to is another one.
+    #[test]
+    fn half_a_hole_in_a_border_that_lacks_lines_goes_and_comes_back() {
+        let tags =
+            |t: &[(&str, &str)]| Tags::new(t.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        let node = |id, (lon, lat): (i32, i32), t: &[(&str, &str)]| {
+            Osm::Node(Node {
+                id,
+                version: 1,
+                pos: Pos { lon: 61_000_000 + lon, lat: 496_000_000 + lat },
+                tags: tags(t),
+            })
+        };
+        let way = |id, nodes: &[i64]| {
+            let nodes = nodes.iter().map(|n| (*n, None)).collect();
+            Osm::Way(Way { id, version: 1, tags: Tags::default(), nodes })
+        };
+        let house = [("addr:housenumber", "7"), ("addr:street", "Weg"), ("addr:postcode", "4790")];
+        // a country with an enclave whose border has two halves, and a line (4) that isn't there: an island far away
+        let corners = [(0, 0), (900_000, 0), (900_000, 900_000), (0, 900_000)];
+        let hole = [(300_000, 300_000), (600_000, 300_000), (600_000, 600_000), (300_000, 600_000)];
+        let mut all: Vec<Osm> =
+            corners.iter().chain(&hole).zip(1..).map(|(at, id)| node(id, *at, &[])).collect();
+        all.extend([node(20, (100_000, 100_000), &house), node(21, (450_000, 450_000), &house)]);
+        all.extend([way(1, &[1, 2, 3, 4, 1]), way(2, &[5, 6, 7]), way(3, &[7, 8, 5])]);
+        let member = |id| {
+            let role = if id == 2 || id == 3 { "inner" } else { "outer" };
+            Member { object: ObjId { kind: Kind::Way, id }, role: role.into() }
+        };
+        let border = [
+            ("type", "boundary"),
+            ("boundary", "administrative"),
+            ("admin_level", "2"),
+            ("ISO3166-1", "FR"),
+            ("name", "France"),
+        ];
+        let members = (1..=4).map(member).collect();
+        all.push(Osm::Relation(Relation { id: 1, version: 1, tags: tags(&border), members }));
+        let mut state: BTreeMap<ObjId, Osm> = all.into_iter().map(|o| (o.id(), o)).collect();
+        let (settings, at, clean) =
+            (Settings { home: "" }, folder("half-a-hole".into()), folder("half-a-hole-clean".into()));
+        let mut store = built(&state, &at, &settings);
+        let countries = |store: &Store| {
+            let mut out = vec![];
+            export(store, "", &mut out).unwrap();
+            let lines: Vec<Value> =
+                String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+            [20, 21].map(|id| {
+                let house = lines.iter().find(|l| dump::id(&l["content"][0]) == format!("N{id}"));
+                house.unwrap()["content"][0]["country_code"].as_str().map(String::from)
+            })
+        };
+        let fr = Some("fr".to_string());
+        assert_eq!(countries(&store), [fr.clone(), None]);
+        let half = state[&ObjId { kind: Kind::Way, id: 3 }].clone();
+        for there in [false, true] {
+            let one = if there { Change::Set(half.clone()) } else { Change::Delete(half.id()) };
+            if there {
+                state.insert(half.id(), half.clone())
+            } else {
+                state.remove(&half.id())
+            };
+            change(&mut store, vec![vec![one]], &settings);
+            assert_eq!(countries(&store), [fr.clone().filter(|_| there), None], "{there}");
+            assert!(compare(&store, &built(&state, &clean, &settings)).unwrap().different.is_empty());
+        }
+        let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
     #[test]
     fn a_postcode_has_the_new_name_of_its_town() {
         let node = |id, x: i32, tags: &[(&str, &str)]| {
@@ -1808,7 +1881,8 @@ mod tests {
     #[test]
     fn a_mark_remembers_the_store_until_the_next_one_is_there() {
         let settings = Settings { home: "lu" };
-        let [at, other, dir, results] = ["marked", "not-a-mark", "mark-of", "handed-out"].map(|n| folder(n.into()));
+        let [at, other, dir, results] =
+            ["marked", "not-a-mark", "mark-of", "handed-out"].map(|n| folder(n.into()));
         std::fs::create_dir(&results).unwrap();
         let state = country("Land");
         let mut store = built(&state, &at, &settings);
@@ -1846,11 +1920,11 @@ mod tests {
         assert!(since(&mark.last().unwrap(), &now).unwrap().is_empty());
         assert!(complete(&inside).is_ok() && dir.join("20261223").is_dir());
 
-
         // the program's `since`: a file that nobody has taken yet stays, and so does the mark
         drop(store);
         let set = |one| change(&mut Store::open(&at).unwrap(), vec![vec![Change::Set(one)]], &settings);
-        let (out, read) = (results.join("out"), |file: &std::path::Path| std::fs::read_to_string(file).unwrap());
+        let (out, read) =
+            (results.join("out"), |file: &std::path::Path| std::fs::read_to_string(file).unwrap());
         set(named("Paese"));
         assert!(mark.since(&at, &dir.join(format!("changes-{}", 1 + last_number(&dir)))).is_err());
         mark.since(&at, &out).unwrap();
@@ -1900,16 +1974,20 @@ mod tests {
             Osm::Relation(r) => Osm::Relation(Relation { id: 9_000_000, ..r }),
             other => other,
         };
-        for (n, (one, names)) in
-            [(second("Zwei"), ["Maa", "Zwei"]), (named("Eins"), ["Eins", "Zwei"]), (second("Drei"), ["Eins", "Drei"])]
-                .into_iter()
-                .enumerate()
+        for (n, (one, names)) in [
+            (second("Zwei"), ["Maa", "Zwei"]),
+            (named("Eins"), ["Eins", "Zwei"]),
+            (second("Drei"), ["Eins", "Drei"]),
+        ]
+        .into_iter()
+        .enumerate()
         {
             set(one);
             let out = results.join(format!("out-{n}"));
             mark.since(&at, &out).unwrap();
             let line: Value = serde_json::from_str(&read(&out)).unwrap();
-            let found: Vec<_> = line["records"].as_array().unwrap().iter().map(|r| &r["name"]["name"]).collect();
+            let found: Vec<_> =
+                line["records"].as_array().unwrap().iter().map(|r| &r["name"]["name"]).collect();
             assert_eq!(found, names);
         }
 
