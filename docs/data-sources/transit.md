@@ -1647,7 +1647,9 @@ conditions particulières susmentionnées". By these, data has to be shared alik
 "de même nature, de même granularité, de même conditions temporelles et de même emprise
 géographique". We show the data and answer questions with it, and name the source with a link to
 the licence. Each system stays a data set of its own in memory, never merged into a table with others. We
-make no corrected copy: a value that is wrong stays as it is or is left out. A new ODbL system
+make no corrected copy: a value that is wrong stays as it is or is left out. The name from our own list that the apps show for
+some systems (`ownName`: "Vélib’ Paris", where the feed calls itself "Paris") is a label next to the unchanged data, no
+corrected copy, and the credit names the publisher as before. A new ODbL system
 outside France needs a decision of its own (a test holds the list to that).
 
 **Credits.** An answer names only the publishers of the vehicles in it: the service puts
