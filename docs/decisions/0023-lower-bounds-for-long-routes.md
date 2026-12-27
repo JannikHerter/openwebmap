@@ -107,6 +107,6 @@ Options looked at:
   a junction's numbers can then only be read one after the other) and packed turns (0.6 GB). In an EROFS image
   ([ADR 0022](0022-packed-data-files.md)) they save little.
   They are for a server that is short of disk, not a faster format. Measured with 49 countries on one GitHub runner (router limited to 9 GB, both kinds in
-  turn, twice): all answers of 210 long trips the same, 13–18 % less read from the disk, but 13–17 % more time for long trips by car and
-  truck once the files are in memory (cars: 0.19 → 0.21 s on average). Bikes about the same. Under the load test's
+  turn, twice): all answers of 210 long trips the same, 13–18 % less read from the disk, but more time for long trips
+  once the files are in memory: cars 16 % (0.19 → 0.22 s on average), trucks 17 %, bikes 4 %. Under the load test's
   usual load and five times that the times were about the same, at ten times p95 was worse (drives of 600–1,400 km 1.4 → 1.7 s, bikes 0.29 → 0.37 s; one run each).
