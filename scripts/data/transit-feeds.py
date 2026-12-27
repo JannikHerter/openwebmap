@@ -802,7 +802,7 @@ def fetch_from(address, feed, old, seconds, checks):
                 if missing := [line for line in notes["notes"] if line.startswith("left out ")]:
                     # a company fewer: the older file is better while it lasts. Tried again tomorrow
                     if os.path.exists(path) and not old.get("incomplete") and old.get("last_day", "") >= today().isoformat() and not force:
-                        raise Bad(f"incomplete: {'; '.join(missing)}")
+                        raise Refused(f"incomplete: {'; '.join(missing)}")
                     url += " incomplete"
                 notes["incomplete"] = bool(missing)
         else:
