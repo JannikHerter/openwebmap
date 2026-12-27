@@ -101,6 +101,8 @@ class LatinNamesTest {
         assertEquals("Turn toward SOFIA.", say("Turn toward София/SOFIA."))
         assertEquals("Turn toward София/SOFIA.", show("Turn toward София/SOFIA."))
         assertEquals("Turn toward Е79-София (Sofia).", show("Turn toward Е79-София."))
+        assertEquals("Turn toward E79-Sofia.", say("Turn toward Е79-София/Sofia."))
+        assertEquals("Bear left to ΕΟ1-Άργος (Argos), ს1-თბილისი (Tbilisi).", show("Bear left to ΕΟ1-Άργος, ს1-თბილისი."))
         // an address: its numbers stay out, but not a number's own ending
         assertEquals(
             "бул. Витоша (bul. Vitosha) 5, 1000 София (Sofia), 1ва Поликлиника (1va Poliklinika)",

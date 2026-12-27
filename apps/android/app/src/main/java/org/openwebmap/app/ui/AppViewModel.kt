@@ -299,6 +299,7 @@ import org.openwebmap.app.core.importer.locate
 import org.openwebmap.app.core.importer.readFiles
 import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
+import org.openwebmap.app.core.text.namesInBothScripts
 import org.openwebmap.app.core.text.readTransfer
 import org.openwebmap.app.core.text.SavedCopy
 import org.openwebmap.app.core.text.SharedList
@@ -1242,7 +1243,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else c.computeForServer(server) { c.serverGeocoder.reverse(at) }
         // formatAddress omits the result's own name. Restore a street, never a business.
         val street = found?.name?.takeIf { found.kind == "street" && it != "?" && found.address?.contains(it) != true }
-        listOfNotNull(street, found?.address).joinToString(", ").ifEmpty { null }
+        namesInBothScripts(listOfNotNull(street, found?.address).joinToString(", "), emptyList(), found?.country).ifEmpty { null }
     } catch (_: ApiException) {
         null
     }
@@ -3526,7 +3527,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 null
             } ?: return@launch
             if (distanceM(nearest.lngLat, to) >= 60) return@launch
-            val named = place.copy(name = nearest.name, address = nearest.address)
+            val named = place.copy(name = nearest.name, address = nearest.address, country = nearest.country)
             _ui.update { s ->
                 s.copy(
                     from = if (s.from?.id == place.id) named else s.from,

@@ -492,7 +492,6 @@ export function MapInteractions() {
               lngLat: coords,
               ...(kind ? { category: `amenity=${kind}` } : {}),
               ...(p.address ? { address: p.address } : !p.isPin ? { address: p.name } : {}),
-              ...(p.country ? { country: p.country } : {}),
             }));
         // The user may have clicked another POI (or closed the card) in the meantime:
         // only replace the place this lookup was started for.

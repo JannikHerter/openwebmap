@@ -160,12 +160,9 @@ export function listInBothScripts(names: string[], country?: string): string[] {
   return [...new Set(names.map((n) => bothScripts(local(n), country)))];
 }
 
-/** No capital next: "Е79-София" is a road and a town. */
-const NO_CAPITAL = "(?![\\u0391-\\u03a9\\u0400-\\u042f\\u0531-\\u0556])";
-
 /** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". (A number's ending is one: "1η Κοινότητα".) */
 const words = new RegExp(
-  `((?:[0-9]+-?${NO_CAPITAL})?${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
+  `((?:[0-9]+-?)?${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
   "g",
 );
 
@@ -175,8 +172,11 @@ const words = new RegExp(
  * doesn't list every name it uses: the others are known by their letters ("Ниш/NIŠ" is one then).
  */
 function namesIn(text: string, names: string[], country?: string): { name: string; at: number }[] {
-  const others = [...text.matchAll(words)].map(([, name = "", behind = ""]) =>
-    ownLatin(name + behind, country) ? name + behind : name,
+  const others = [...text.matchAll(words)].flatMap(([, word = "", behind = ""]) =>
+    // (without the number too: that of "Е79-София" is the road's)
+    [word, word.replace(/^[0-9]+-?/, "")].map((n) =>
+      ownLatin(n + behind, country) ? n + behind : n,
+    ),
   );
   const found = [...new Set([...names, ...others])]
     .filter((n) => n && text.includes(n))
