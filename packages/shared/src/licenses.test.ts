@@ -119,6 +119,9 @@ describe("licenseParts", () => {
       ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
       ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
     ]);
+    expect(urls("Open Government Licence v3.0.")[0]?.[1]).toBe(
+      "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    );
     expect(urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified")[0]).toEqual([
       "ev.vialietuva.lt",
       "https://ev.vialietuva.lt/en/data-provision",

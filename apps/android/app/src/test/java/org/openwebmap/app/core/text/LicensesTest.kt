@@ -92,6 +92,8 @@ class LicensesTest {
             listOf("digitraffic.fi" to "https://www.digitraffic.fi/en/", "CC BY 4.0" to "https://creativecommons.org/licenses/by/4.0/"),
             urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified"),
         )
+        assertEquals("https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40", urls("Elektro Ladestandorte Hamburg (dl-de/by-2-0)").first().second)
+        assertEquals("https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/", urls("Open Government Licence v3.0.").single().second)
         assertEquals("https://ev.vialietuva.lt/en/data-provision", urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified").first().second)
     }
 
