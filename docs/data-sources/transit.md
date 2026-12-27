@@ -1591,7 +1591,7 @@ makes of it.
 | Donkey Republic | 37 | FI 11, CH 6, DE 6, NL 5, BE 3, DK 3, GB 2, FR 1 |
 | MobiData BW (Call a Bike, Dott, Bolt, Lime, Voi and others, cars) | 47 | DE |
 | Entur (Ryde, Voi, Bolt, Kolumbus; [off](#entur-norway)) | 36 | NO |
-| sharedmobility.ch (Velospot, Voi, Dott, Bolt, Pick-e-Bike, LIEmobil; [off](#sharedmobilitych-switzerland)) | 13 | CH 12, LI 1 |
+| sharedmobility.ch (Velospot, Voi, Dott, Bolt, Pick-e-Bike, LIEmobil; [needs a contact address](#sharedmobilitych-switzerland)) | 13 | CH 12, LI 1 |
 | Ecovelo | 27 | FR |
 | JCDecaux | 17 | FR 6, BE 2, ES 2, SI 2, IE, LT, LU, NO, SE 1 each |
 | Beryl | 16 | GB |

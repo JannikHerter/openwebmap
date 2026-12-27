@@ -211,6 +211,12 @@ describe("GbfsPoller", () => {
     const names = store.status().map((s) => s.systemName);
     expect(names[0]).toBe("Ours 0");
     expect(names[1]).toMatch(/esel/);
+    const [bike] = await pickups(store, 51.34, 12.37, 20_000);
+    expect(bike?.rental).toMatchObject({
+      providerId: "nextbikele",
+      providerGroupId: "Ours 0",
+      systemName: "Ours 0",
+    });
   });
 
   it("sends a feed's header with every request, and to nobody else", async () => {

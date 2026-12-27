@@ -24,7 +24,8 @@ The list is sharing-feeds.jsonl, one system per line:
     every, every_at    seconds between two requests for its live files, where the publisher promises
                   another pace than the files' ttl, and the page that says so
     ownName       true: the apps show the list's name. For a feed that calls itself by its town only
-                  ("Basel"), so that nobody could tell which operator's app opens the bike
+                  ("Basel"), so that nobody could tell which operator's app opens the bike.
+                  The API's systemName and providerGroupId both have it
     systemId      check this GBFS system_id and use the list's name, require current reports
                   on individual stations and only take docked bikes from station status
     freeBikes     also read free-standing bikes (MEVO)
