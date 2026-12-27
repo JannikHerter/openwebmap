@@ -13,8 +13,8 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 5
-  STORE_RUN: ''
+  asked: 6
+  STORE_RUN: '52020745889'
   DATE: 261225
   REFERENCE_RUN: 52020717586
   REFERENCE: reference-belgium-261225
@@ -104,12 +104,21 @@ jobs:
           gh run download "${STORE_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n store-twelve -D store
           gh run download "${STORE_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n store-times -D out
           du -sh store; df -h /
+      # page views (CC0), one download for all runs: without them sights and small places are not important (27 December)
+      - uses: actions/cache@v6
+        id: qrank
+        with:
+          path: qrank.csv.gz
+          key: qrank-2026-12
+      - if: steps.qrank.outputs.cache-hit != 'true'
+        run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
       - name: All records
         run: |
           set -o pipefail
           mkdir -p out ours; b=engine/target/release; free -g; nproc
           timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
-          timed "all records" $b/owm-places records store 2>&1 | tail -20 | tee out/records.txt
+          gzip -dc qrank.csv.gz > qrank.csv; wc -l qrank.csv
+          timed "all records" $b/owm-places records --views qrank.csv store 2>&1 | tail -20 | tee out/records.txt
           $b/owm-living info store | tee out/store.txt; du -sh store; df -h /
           timed "writing them out" $b/owm-places records store - | tee >(zstd -q -T2 -o ours/all.jsonl.zst) | grep -aoE '"country_code":"[a-z]{2}"' | sort | uniq -c | sort -rn > out/countries.txt
           sleep 5; ls -l ours; head -30 out/countries.txt
@@ -140,9 +149,20 @@ jobs:
           name: address-twelve
           path: out/
           retention-days: 30
+      # a run without an error can still be wrong: on 27 December France and the Netherlands had one line each
+      - name: Every country has its records
+        if: always()
+        run: |
+          for c in de nl be lu at ch li fr mc dk cz si; do
+            n=$(awk -v c="\"country_code\":\"$c\"" '$2 == c { print $1 }' out/countries.txt); echo "$c ${n:-0}"
+            [ "${n:-0}" -gt 1000 ] || bad=1
+          done; grep -am1 '"object_id":251508700,' ours/be.jsonl | grep -o '"importance":[0-9.]*' # Pairi Daiza, a zoo: 0.0 without page views
+          [ -z "${bad:-}" ]
       # for the search comparison: the next run builds an index of them
-      - run: zstd -10 -q -T0 ours/be.jsonl -o belgium.jsonl.zst; ls -l belgium.jsonl.zst
+      - if: always()
+        run: zstd -10 -q -T0 ours/be.jsonl -o belgium.jsonl.zst; ls -l belgium.jsonl.zst
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: own-belgium-261225
           path: belgium.jsonl.zst
