@@ -3,10 +3,11 @@
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 //! OSM's objects with their shapes, as the records are made of them.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::io;
 
-use owm_address::geo::{Spot, inside};
+use owm_address::geo::{Bounds, Outline, Spot};
 use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
@@ -24,33 +25,78 @@ fn spots(lines: &[Vec<Pos>]) -> Vec<Vec<Spot>> {
     lines.iter().map(|l| l.iter().map(spot).collect()).collect()
 }
 
+/// One ring of an area: a part of it, or a hole.
+struct Ring {
+    line: Vec<Pos>,
+    hole: bool,
+    spots: Vec<Spot>,
+    outline: Outline,
+    bounds: Bounds,
+}
+
+impl Ring {
+    fn new(line: Vec<Pos>, hole: bool) -> Option<Ring> {
+        let spots: Vec<Spot> = line.iter().map(spot).collect();
+        let outline = Outline::new(std::slice::from_ref(&spots));
+        Some(Ring { bounds: Bounds::of(&spots)?, line, hole, spots, outline })
+    }
+
+    fn has(&self, p: Spot) -> bool {
+        self.bounds.has(p) && self.outline.has(p)
+    }
+
+    /// Whether most of these points are in it. Not all: something in it can touch it.
+    fn has_most(&self, points: &[Spot]) -> bool {
+        2 * points.iter().filter(|p| self.has(**p)).count() > points.len()
+    }
+
+    /// Whether it is in it or on its line.
+    fn touches(&self, p: Spot) -> bool {
+        let d = |a: u32, b: u32| i128::from(a) - i128::from(b);
+        let on = |a: Spot, b: Spot| {
+            d(b.x, a.x) * d(p.y, a.y) == d(b.y, a.y) * d(p.x, a.x)
+                && Bounds::of([&a, &b]).is_some_and(|line| line.has(p))
+        };
+        self.has(p) || self.bounds.has(p) && self.spots.windows(2).any(|w| on(w[0], w[1]))
+    }
+}
+
+/// Those that change something, of rings from the largest to the smallest: a hole where there is land, a part where there
+/// is none. A hole in an island that is in a hole counts with the island, and changes nothing without it.
+fn that_count(rings: Vec<Ring>) -> Vec<Ring> {
+    let mut all: Vec<Ring> = vec![];
+    for ring in rings {
+        // (the last point is the first again)
+        let around = all.iter().filter(|other| other.has_most(&ring.spots[1..])).count();
+        if ring.hole == (around % 2 == 1) {
+            all.push(ring);
+        }
+    }
+    all
+}
+
 /// The rings of an area that lacks some of its lines. No extract of Europe has all of France's border: some of it is on
-/// other continents. But the mainland is an area. A hole counts only with what is around it, else it would be the area.
+/// other continents. But the mainland is an area.
 /// `broken`: the points that are there of holes' lines that aren't whole.
 fn rings_there(outer: Vec<Vec<Pos>>, holes: Vec<Vec<Pos>>, broken: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
-    let (mut all, _) = whole_rings(outer);
+    let (parts, _) = whole_rings(outer);
     let (holes, mut open) = whole_rings(holes);
     open.extend(broken);
-    let (parts, taken) = (spots(&all), spots(&holes));
-    let points_in = |ring: &Vec<Spot>, points: &[Pos]| {
-        points.iter().filter(|p| inside(std::slice::from_ref(ring), spot(p))).count()
+    let all =
+        parts.into_iter().map(|l| Ring::new(l, false)).chain(holes.into_iter().map(|l| Ring::new(l, true)));
+    let mut all: Vec<Ring> = all.flatten().collect();
+    all.sort_by_cached_key(|r| (Reverse(middle::size(&r.line)), r.hole));
+    let all = that_count(all);
+    // who knows what an open hole takes away from the part it is in: rather no area than a neighbour's places in it
+    let open = spots(&open);
+    let unknown = |part: &Ring| {
+        let holes = || all.iter().filter(|h| h.hole && part.has_most(&h.spots[1..]));
+        open.iter().any(|line| line.iter().any(|p| part.touches(*p)) && !holes().any(|h| h.has_most(line)))
     };
-    // who knows what an open hole takes away: rather no area than a neighbour's places in it
-    if open.iter().any(|line| parts.iter().any(|part| 2 * points_in(part, line) >= line.len())) {
-        return None;
-    }
-    // A hole takes something away only where the area is: in one part more than in other holes. So one in an island that
-    // is in a hole counts with the island, and doesn't without it. (Most points, as one can touch the border. The last is
-    // the first again.)
-    let is_in = |hole: &[Pos], ring| 2 * points_in(ring, &hole[1..]) > hole.len() - 1;
-    let counts = |n: usize| {
-        let others = taken.iter().enumerate().filter(|(other, _)| *other != n);
-        let around = others.filter(|(_, ring)| is_in(&holes[n], ring)).count();
-        parts.iter().filter(|part| is_in(&holes[n], part)).count() > around
-    };
-    let counted: Vec<_> = (0..holes.len()).filter(|&n| counts(n)).collect();
-    all.extend(counted.into_iter().map(|n| holes[n].clone()));
-    (!all.is_empty()).then_some(all)
+    let known: Vec<bool> = all.iter().map(|r| r.hole || !unknown(r)).collect();
+    let all = all.into_iter().zip(known).filter(|(_, known)| *known).map(|(ring, _)| ring).collect();
+    let rings: Vec<_> = that_count(all).into_iter().map(|r| r.line).collect();
+    (!rings.is_empty()).then_some(rings)
 }
 
 pub fn id_of(o: ObjId) -> Id {
@@ -203,6 +249,7 @@ pub fn group(r: &Relation) -> Option<Group> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use owm_address::geo::inside;
     use owm_living::model::Member;
 
     #[test]
@@ -293,12 +340,21 @@ mod tests {
             [false; 2],
             "listed twice"
         );
+        let island = ('o', &[(20000, 0), (29000, 0), (29000, 9000), (20000, 9000), (20000, 0)][..]);
+        let places = [(1000, 5000), (3700, 3300), (24000, 4500)];
+        assert_eq!(
+            has(&[LAND[0], LAND[1], half, island], &places),
+            [false, false, true],
+            "the island is known"
+        );
         // on another continent it doesn't matter
         let far = ('i', &[(53000, 3000), (54000, 3000), (54000, 4000)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], far], &[(1000, 5000), (3700, 3300)]), [true; 2]);
         // one known point is enough to know that there is one
         let point = ('i', &[(3000, 3000), (UNKNOWN, 0), (UNKNOWN, 0), (3000, 3000)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], point], &[(1000, 5000)]), [false]);
+        let edge = ('i', &[(9000, 5000), (UNKNOWN, 0), (UNKNOWN, 0), (9000, 5000)][..]);
+        assert_eq!(has(&[LAND[0], LAND[1], edge], &[(7000, 5000)]), [false]);
         let nowhere = ('i', &[(UNKNOWN, 0), (UNKNOWN, 0)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], nowhere], &[(1000, 5000)]), [true]);
     }
@@ -327,6 +383,12 @@ mod tests {
         assert_eq!(has(&lines, &places), [true, false, true, false]);
         // and if that part is open, its hole doesn't become land
         let lines = [LAND[0], LAND[1], ('i', &one[..]), ('o', &two[..3]), ('i', &three[..])];
+        assert_eq!(has(&lines, &places), [true, false, false, false]);
+        // without the land around it the part is an island with a hole
+        let lines = [LAND[0], ('i', &one[..]), ('o', &two[..]), ('i', &three[..])];
+        assert_eq!(has(&lines, &places), [false, false, true, false]);
+        // half a hole in that part says nothing about the land
+        let lines = [LAND[0], LAND[1], ('i', &one[..]), ('o', &two[..]), ('i', &three[..3])];
         assert_eq!(has(&lines, &places), [true, false, false, false]);
     }
 
