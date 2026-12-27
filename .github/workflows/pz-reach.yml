@@ -2,18 +2,18 @@ name: Trial - travel-time area around Paris
 on:
   push:
     branches: [t3/transit-paris-speed]
-    paths: [trial/reach.ts, .github/workflows/pz-reach.yml]
+    paths: [trial/reach.mjs, .github/workflows/pz-reach.yml]
 permissions: { contents: read, actions: read }
 defaults: { run: { shell: bash } }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 15 }
+    with: { jobs: 1, minutes: 35 }
   reach:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     # (a draft release can't be read with less)
     permissions: { contents: write, actions: read }
     env: { GH_TOKEN: "${{ github.token }}" }
@@ -21,14 +21,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, ref: main, path: main, sparse-checkout: "apps/transit\npackages/shared" }
+        with: { persist-credentials: false, ref: main, path: main }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
-      - run: |
-          mkdir -p w main/node_modules/@openwebmap; ln -s ../../packages/shared main/node_modules/@openwebmap/shared
-          (gh run download 52025495331 -R "$GITHUB_REPOSITORY" -n pz-image -D i; zstd -dcq i/motis-given.tar.zst | docker load -q) &
-          gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p "set-pz-all5.tar.zst.0" -O - | tar -C w --zstd -x; wait
-          grep -n "onetoall" w/pz-all5/config.yml || true
-          docker run -d --name m --cpus 3 --memory 2560m --memory-swap 2560m -v "$PWD/w/pz-all5:/data" -p 127.0.0.1:18203:8080 localhost/openwebmap-motis:given /motis server -d /data >/dev/null
-          scripts/dev/wait-http.sh http://127.0.0.1:18203/api/v1/health --timeout 300 >/dev/null || { docker logs --tail 30 m; exit 1; }
-          node trial/reach.ts "$PWD/main" http://127.0.0.1:18203 | tee -a "$GITHUB_STEP_SUMMARY"; docker stats --no-stream m
+      - name: Timetable, images and a small router
+        run: |
+          mkdir -p w v; V=ghcr.io/valhalla/valhalla-scripted:3.9.3
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          (gh run download 52025495331 -R "$GITHUB_REPOSITORY" -n pz-image -D i; zstd -dcq i/motis-given.tar.zst | docker load -q) & a=$!
+          (gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p "set-pz-all5.tar.zst.0" -O - | tar -C w --zstd -x) & b=$!
+          (docker build -q -t transit -f main/infra/transit/Dockerfile main) & c=$!
+          (for x in Paris Berlin Zuerich; do curl -fsSL --retry 2 -A timetable-check/1.0 -o v/$x.osm.pbf https://download.bbbike.org/osm/bbbike/$x/$x.osm.pbf; done; ls -la v
+           docker run --rm -u 0 -v "$PWD/v:/v" --entrypoint bash $V -c 'valhalla_build_config --mjolnir-tile-dir /v/tiles --mjolnir-concurrency 4 >/v/valhalla.json && valhalla_build_tiles -c /v/valhalla.json /v/*.osm.pbf' >v.log 2>&1 || { tail -30 v.log; exit 1; }) & d=$!
+          for p in $a $b $c $d; do wait $p || { echo "::error::a part failed"; exit 1; }; done
+          grep -cE '^    [a-z0-9-]+:$' w/pz-all5/config.yml; grep -n "onetoall\|first_day\|num_days" w/pz-all5/config.yml; ls -la w/pz-all5/tt.bin; lscpu | grep Model
+          docker network create n >/dev/null
+          docker run -d --name valhalla --network n -u 0 -v "$PWD/v:/v" --entrypoint valhalla_service $V /v/valhalla.json 4 >/dev/null
+          docker run -d --name motis --network n --memory 2560m --memory-swap 2560m -v "$PWD/w/pz-all5:/data" -p 127.0.0.1:18203:8080 localhost/openwebmap-motis:given /motis server -d /data >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:18203/api/v1/health --timeout 300 >/dev/null || { docker logs --tail 30 motis; exit 1; }
+          # (as in compose, without the shared vehicles and the live feeds)
+          docker run -d --name transit --network n --memory 768m --memory-swap 768m -v "$PWD/w/pz-all5:/transit/live:ro" -p 127.0.0.1:18096:8096 -e TRANSIT_HOST=0.0.0.0 -e TRANSIT_MOTIS_URL=http://motis:8080 -e TRANSIT_VALHALLA_URL=http://valhalla:8002 \
+            -e TRANSIT_GBFS_FEEDS_FILE=/none -e TRANSIT_CREDITS_FILE=/transit/live/feeds.json -e TRANSIT_OCCUPANCY_FILE=/transit/live/occupancy.sqlite -e TRANSIT_STATION_EXITS_FILE=/transit/live/station-exits.json transit >/dev/null
+          scripts/dev/wait-http.sh http://127.0.0.1:18096/health --timeout 60 >/dev/null || { docker logs --tail 30 transit; exit 1; }
+          curl -s "http://127.0.0.1:18096/api/v6/plan?fromPlace=52.4811,13.4354&toPlace=52.5251,13.3694&time=2027-01-05T07:00:00Z" | cut -c1-300; echo
+          curl -s "http://127.0.0.1:18096/api/v1/reach?lat=48.8586&lon=2.3472&time=1799132400000&contours=30" | cut -c1-200; echo
+      - name: Measure
+        run: |
+          cg() { echo "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"; }
+          node trial/reach.mjs http://127.0.0.1:18096 "$(cg motis)" "$(cg transit)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() }}
+        run: docker logs --tail 15 transit; docker logs --tail 5 valhalla; docker logs --tail 5 motis
