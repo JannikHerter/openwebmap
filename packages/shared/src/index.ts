@@ -18,6 +18,8 @@ export interface PointGeometry {
 }
 
 export type SourceId =
+  | "attiki-odos"
+  | "vegvesen-flow"
   | "autobahn"
   | "ndw-speed"
   | "ndw-traveltime"

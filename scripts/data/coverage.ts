@@ -31,6 +31,7 @@ type Cell = "whole" | "part" | undefined;
 /** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
 const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
+  "attiki-odos": "Attiki Odos motorways around Athens",
   autobahn: "motorways",
   "barcelona-flow": "Barcelona",
   berlin: "Berlin",
@@ -52,6 +53,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   "schleswig-holstein": "Schleswig-Holstein",
   sct: "Catalonia",
   "strasbourg-flow": "Strasbourg",
+  "vegvesen-flow": "selected main roads",
   verkeerscentrum: "Flanders",
   zagreb: "Zagreb",
 };

@@ -1571,6 +1571,8 @@ private fun eventTime(iso: String, locale: Locale, zone: ZoneId): String = runCa
 
 /** The publisher behind a traffic source id (docs/data-sources/traffic.md). */
 private fun sourceName(id: String): String = when (id) {
+    "attiki-odos" -> "Attiki Odos"
+    "vegvesen-flow" -> "Statens vegvesen"
     "autobahn" -> "Autobahn GmbH"
     "ndw-speed", "ndw-traveltime", "ndw-closures", "ndw-bridges" -> "NDW"
     "cita", "cita-flow" -> "CITA"
