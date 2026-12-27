@@ -1149,6 +1149,7 @@
   "chargingSource": "المصدر",
   "chargingAdHoc": "بدون عقد",
   "chargingPerSession": "{price} لكل جلسة شحن",
+  "fuelSnapshot": "لقطة بتاريخ {date}",
   "fuelPrices": "أسعار الوقود",
   "fuelMaxPrices": "الأسعار القصوى",
   "fuelMaxNote": "{country}: الأسعار القصوى الرسمية اعتبارًا من {date}. قد تتقاضى المحطات سعرًا أقل.",

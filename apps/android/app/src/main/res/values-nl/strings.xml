@@ -1401,6 +1401,7 @@
         <item quantity="other">%d plaatsen</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Momentopname %1$s</string>
     <string name="fuelPrices">Brandstofprijzen</string>
     <string name="fuelMaxPrices">Maximumprijzen</string>
     <string name="fuelMaxNote">%1$s: officiële maximumprijzen vanaf %2$s. Tankstations mogen minder vragen.</string>

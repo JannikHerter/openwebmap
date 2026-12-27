@@ -41,10 +41,10 @@ function PriceRows({
           <span>
             {fuelLabel(kind, station, source)}
             {station && source ? (
-              <span className="muted small"> {reportedAt(station, kind)}</span>
+              <span className="muted small"> {reportedAt(station, kind, source)}</span>
             ) : null}
           </span>
-          <strong>{formatFuelPrice(prices[kind] as number)}</strong>
+          <strong>{formatFuelPrice(prices[kind] as number, station?.currency)}</strong>
         </li>
       ))}
     </ul>
@@ -52,7 +52,7 @@ function PriceRows({
 }
 
 /**
- * A fuel station's prices (ES, FR, IT, PT; DE: MTS-K, once approved) or, in Belgium and
+ * A fuel station's prices or, in Belgium and
  * Luxembourg, the official maximum prices. Refreshed every 2 minutes while the card is open.
  */
 export function FuelInfo({ place }: { place: Place }) {

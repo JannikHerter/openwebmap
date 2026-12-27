@@ -1971,6 +1971,22 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFuelSnapshotShowsItsCurrencyAndTimeOnTheCard() {
+        launch()
+        fakeHttp().fuelPrices = """{"stations":[{"id":"fuel:is:ao_000","name":"Baldursnes","country":"is","lngLat":[-18.13523,65.69913],
+            "prices":{"petrol":232.1},"currency":"ISK","updated":"2026-12-25T18:30+00:00","source":"is"}],
+            "sources":{"is":{"name":"Gasvaktin (MIT)","url":"https://github.com/gasvaktin/gasvaktin","snapshot":true,"names":{"petrol":"Bensín 95"}}},"max":[]}"""
+        val station = Place("fuel:is:ao_000", "Baldursnes", LngLat(-18.13523, 65.69913), category = "amenity=fuel", country = "is")
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station) }
+        waitForTag("fuelInfo")
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        compose.onNodeWithText(String.format(locale, "%.2f ISK", 232.1)).assertExists()
+        compose.onNodeWithText("18:30", substring = true).assertExists()
+        compose.onNodeWithText("Bensín 95").assertExists()
+    }
+
+    @Test
     fun fuelReportKeepsThePriceInView() {
         launch()
         val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")

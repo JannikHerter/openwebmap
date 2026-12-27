@@ -606,10 +606,9 @@ export function createApp(
   });
 
   /**
-   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K; with
-   * `&credits=1`, for clients that credit the publishers in the answer's `sources`, also FR, IT
-   * and PT) and every country's official maximum prices (BE, LU). Answered from memory: no
-   * outside request.
+   * From memory: MTS-K prices and national caps, plus open feeds for clients that
+   * credit their publishers (`credits=1`). Local currencies and dated snapshots require
+   * `currencies=1` too. Older clients would label all amounts as euros.
    */
   app.get("/v1/fuel", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -620,7 +619,16 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.fuel) return c.json({ stations: [], max: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.fuel.inBbox(W, S, E, N, c.req.query("credits") === "1"));
+    return c.json(
+      deps.fuel.inBbox(
+        W,
+        S,
+        E,
+        N,
+        c.req.query("credits") === "1",
+        c.req.query("currencies") === "1",
+      ),
+    );
   });
 
   /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */

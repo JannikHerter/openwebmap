@@ -13,6 +13,9 @@ describe("licenseParts", () => {
   });
 
   it("knows the fuel prices' licences", () => {
+    expect(licenseUrl("MIT")).toBe("https://opensource.org/license/mit");
+    expect(licenseUrl("CeCarburant")).toBe("https://cecarburant.ro");
+    expect(licenseUrl("www.cyfuel.online")).toBe("https://www.cyfuel.online/data/prices.json");
     expect(licenseUrl("Licence Ouverte 2.0")).toBe(
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
     );

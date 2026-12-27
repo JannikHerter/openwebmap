@@ -29,6 +29,7 @@ import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
 import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
+  canSortByPrice,
   FUEL_KINDS,
   FUEL_LABELS,
   fetchFuel,
@@ -1457,7 +1458,7 @@ export function CategoryPanel() {
               {fuelLabel(k, undefined, listSource)}
             </button>
           ))}
-          {visible.some((p) => fuel.byId.has(p.id)) ? (
+          {canSortByPrice(visible, fuel.byId, kind) ? (
             <button
               type="button"
               className={`chip-button${cheapestFirst ? " active" : ""}`}
@@ -1590,9 +1591,9 @@ export function CategoryPanel() {
                   ) : null}
                   {own !== undefined && kind ? (
                     <span className="charging-badge fuel-price">
-                      {fuelLabel(kind, station, source)} {formatFuelPrice(own)}
+                      {fuelLabel(kind, station, source)} {formatFuelPrice(own, station?.currency)}
                       {station && source ? (
-                        <span className="muted"> {reportedAt(station, kind)}</span>
+                        <span className="muted"> {reportedAt(station, kind, source)}</span>
                       ) : null}
                     </span>
                   ) : null}

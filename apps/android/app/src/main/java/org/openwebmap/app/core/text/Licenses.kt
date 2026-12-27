@@ -60,6 +60,9 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bLicence Ouverte(?: / Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf")
     },
+    Regex("""\bMIT\b""") to { m -> LicensePart.Licence(m.value, "https://opensource.org/license/mit") },
+    Regex("""\bCeCarburant\b""") to { m -> LicensePart.Licence(m.value, "https://cecarburant.ro") },
+    Regex("""\bwww\.cyfuel\.online\b""") to { m -> LicensePart.Licence(m.value, "https://www.cyfuel.online/data/prices.json") },
     // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
     Regex("""\b(?:OGL 3\.0(?![\w.])|Open Government Licence v3\.0\b)""") to { m -> LicensePart.Licence(m.value, "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/") },
     Regex("""\bNLOD 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://data.norge.no/nlod/en/2.0") },

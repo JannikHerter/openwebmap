@@ -1045,6 +1045,7 @@
   "chargingSource": "Source",
   "chargingAdHoc": "Sans abonnement",
   "chargingPerSession": "{price} par session",
+  "fuelSnapshot": "Relevé du {date}",
   "fuelPrices": "Prix des carburants",
   "fuelMaxPrices": "Prix maximums",
   "fuelMaxNote": "{country} : prix maximums officiels à partir du {date} – les stations peuvent vendre moins cher.",

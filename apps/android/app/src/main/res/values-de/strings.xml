@@ -1401,6 +1401,7 @@
         <item quantity="other">%d Orte</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Stand %1$s</string>
     <string name="fuelPrices">Spritpreise</string>
     <string name="fuelMaxPrices">Höchstpreise</string>
     <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s – Tankstellen dürfen weniger verlangen.</string>

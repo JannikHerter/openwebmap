@@ -85,6 +85,18 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://www.data.gv.at/datasets/oeffentliche-wc-anlagen-graz",
     }),
   },
+  {
+    re: /\bMIT\b/g,
+    url: (m) => ({ text: m[0], url: "https://opensource.org/license/mit" }),
+  },
+  {
+    re: /\bCeCarburant\b/g,
+    url: (m) => ({ text: m[0], url: "https://cecarburant.ro" }),
+  },
+  {
+    re: /\bwww\.cyfuel\.online\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.cyfuel.online/data/prices.json" }),
+  },
   // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
   {
     re: /\b(?:OGL 3\.0(?![\w.])|Open Government Licence v3\.0\b)/g,

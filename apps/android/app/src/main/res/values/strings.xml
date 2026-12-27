@@ -1417,6 +1417,7 @@
         <item quantity="other">%d places</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Snapshot %1$s</string>
     <string name="fuelPrices">Fuel prices</string>
     <string name="fuelMaxPrices">Maximum prices</string>
     <string name="fuelMaxNote">%1$s: official maximum prices from %2$s. Stations may charge less.</string>

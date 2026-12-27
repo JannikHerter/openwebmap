@@ -1045,6 +1045,7 @@
   "chargingSource": "Bron",
   "chargingAdHoc": "Zonder abonnement",
   "chargingPerSession": "{price} per laadsessie",
+  "fuelSnapshot": "Momentopname {date}",
   "fuelPrices": "Brandstofprijzen",
   "fuelMaxPrices": "Maximumprijzen",
   "fuelMaxNote": "{country}: officiële maximumprijzen vanaf {date}. Tankstations mogen minder vragen.",

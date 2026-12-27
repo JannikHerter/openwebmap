@@ -1045,6 +1045,7 @@
   "chargingSource": "Quelle",
   "chargingAdHoc": "Ohne Vertrag",
   "chargingPerSession": "{price} pro Ladevorgang",
+  "fuelSnapshot": "Stand {date}",
   "fuelPrices": "Spritpreise",
   "fuelMaxPrices": "Höchstpreise",
   "fuelMaxNote": "{country}: amtliche Höchstpreise ab {date} – Tankstellen dürfen weniger verlangen.",

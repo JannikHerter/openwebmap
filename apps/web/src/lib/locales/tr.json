@@ -1045,6 +1045,7 @@
   "chargingSource": "Kaynak",
   "chargingAdHoc": "Sözleşmesiz",
   "chargingPerSession": "Şarj oturumu başına {price}",
+  "fuelSnapshot": "Veri tarihi {date}",
   "fuelPrices": "Akaryakıt fiyatları",
   "fuelMaxPrices": "Azami fiyatlar",
   "fuelMaxNote": "{country}: {date} tarihinden itibaren geçerli resmî azami fiyatlar. İstasyonlar daha az alabilir.",
