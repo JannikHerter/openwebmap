@@ -1,6 +1,6 @@
 import type { AirStation } from "@openwebmap/shared";
 import { distanceM } from "../lib/geo.ts";
-import type { MessageKey } from "../lib/i18n.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
 import type { View } from "../ui/AreaCard.tsx";
 import type { LayerState } from "../ui/LayerLegend.tsx";
 
@@ -79,4 +79,18 @@ export function airState(
   }
   const newest = newestReading(stations);
   return newest && now - Date.parse(newest) > AIR_OLD_MS ? { old: newest } : undefined;
+}
+
+/** Keep an unfamiliar publisher's name instead of attributing its values to another network. */
+export function airCredit(source: string): string {
+  switch (source) {
+    case "Umweltbundesamt":
+      return t("airAttribution");
+    case "IRCEL-CELINE":
+      return t("airAttributionBe");
+    case "EEA":
+      return t("airAttributionEea");
+    default:
+      return source;
+  }
 }

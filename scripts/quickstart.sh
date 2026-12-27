@@ -362,7 +362,10 @@ mapfile -t towns <"$DATA/quickstart/towns.tsv"
 export HEALTH_QUERY="${towns[0]%%$'\t'*}" HEALTH_FROM="${towns[0]#*$'\t'}"
 export HEALTH_REVERSE="lat=${HEALTH_FROM%,*}&lon=${HEALTH_FROM#*,}"
 
-step search "$country $(key apps/geocoder engine scripts/data/import-geocoder.sh -- "$photon_file")" "$DATA/geocoder/index" \
+facilities="$DATA/facilities/places.jsonl"
+step facilities "$country $(key scripts/data/{build-facilities.sh,facilities.ts,extra-pois.ts,filter-layer.sh} -- "$osm_file")" "$facilities" \
+  scripts/data/build-facilities.sh
+step search "$country $(key apps/geocoder engine scripts/data/import-geocoder.sh -- "$photon_file" "$facilities")" "$DATA/geocoder/index" \
   env GEOCODER_IMAGE=openwebmap/geocoder:local GEOCODER_MEM_MB=1000 GEOCODER_THREADS="$threads" \
   GEOCODER_BUILD_MEMORY="$build_memory" scripts/data/import-geocoder.sh
 # (upstream's builder: ours is for graphs larger than the memory, and takes minutes to compile)

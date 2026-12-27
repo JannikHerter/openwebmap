@@ -61,6 +61,7 @@ import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import { WARNING_SOURCES, type WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
+import { isWeatherMapField, type WeatherMap } from "./weather/weather-map.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -169,10 +170,13 @@ export function createApp(
     /** A copy of the region's reviews; without it each place card searches Mangrove. */
     reviewMirror?: ReviewMirror;
     radar?: RadarService;
+    /** Wind and temperature on the map; without it `/v1/weather-map` answers 503. */
+    weatherMap?: Pick<WeatherMap, "hours" | "picture">;
     /** The newest Android app release; without it /v1/android/latest answers 404. */
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
+    eea?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -262,6 +266,7 @@ export function createApp(
     "/v1/imagery/:z{[0-9]+}/*",
     "/v1/imagery/history/*",
     "/v1/radar/:frame/*",
+    "/v1/weather-map/*",
     "/v1/image/*",
     "/v1/street/tiles/*",
     "/v1/street/:collection/:id/tiles/*",
@@ -276,6 +281,7 @@ export function createApp(
   app.use("/v1/warnings", compress());
   app.use("/v1/warnings/*", compress());
   app.use("/v1/forecast", compress());
+  app.use("/v1/weather-map", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
   const street = new StreetPictures({ ...deps, warm: (src) => deps.images.warm(src) });
@@ -835,13 +841,17 @@ export function createApp(
     });
   }
 
-  /** Air quality at the nearest measuring station (DE, BE; hourly), or `{}` if none is close. */
+  // Older apps would credit every source but IRCEL to the Umweltbundesamt.
+  const airProviders = (eea?: string) =>
+    eea === "1" && deps.eea ? [...(deps.air ?? []), deps.eea] : (deps.air ?? []);
+
+  /** Air quality at the nearest measuring station, or `{}` if none is close. */
   app.get("/v1/air", (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = (deps.air ?? [])
+    const air = airProviders(c.req.query("eea"))
       .map((store) => store.at(lon, lat))
       .reduce<AirQuality | undefined>(
         (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
@@ -851,13 +861,11 @@ export function createApp(
     return c.json(air ? { air } : {});
   });
 
-  /**
-   * Every station with a reading from the last four hours (DE, BE), for the map layer. From
-   * the hourly polls above: no request to the publishers. Small (~540 stations, ~20 kB
-   * compressed), so the whole region in one answer the HTTP caches can share.
-   */
+  /** The hourly polls supply the map layer too. The whole region shares one cache entry. */
   app.get("/v1/air/stations", (c) => {
-    const body: AirStationsResponse = { stations: (deps.air ?? []).flatMap((s) => s.recent()) };
+    const body: AirStationsResponse = {
+      stations: airProviders(c.req.query("eea")).flatMap((s) => s.recent()),
+    };
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
   });
@@ -911,6 +919,36 @@ export function createApp(
       // (the forecast's too: its area changes with the region)
       "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
     });
+  });
+
+  /** Wind and temperature for the next days (DWD's model ICON-EU): the hours there are. */
+  app.get("/v1/weather-map", async (c) => {
+    if (!deps.weatherMap) return c.json({ error: "weather map disabled" }, 503);
+    try {
+      const hours = await deps.weatherMap.hours();
+      return c.json(hours, 200, { "cache-control": "public, max-age=300" });
+    } catch (err) {
+      logUpstream("weather map", err);
+      return c.json({ error: "weather map unavailable" }, 502);
+    }
+  });
+
+  app.get("/v1/weather-map/:id{[0-9]{10}-[0-9]{3}}/:field", async (c) => {
+    if (!deps.weatherMap) return c.text("weather map disabled", 503);
+    const field = c.req.param("field");
+    if (!isWeatherMapField(field)) return c.text("no such field", 404);
+    try {
+      const png = await deps.weatherMap.picture(c.req.param("id"), field);
+      if (!png) return c.text("no such hour", 404);
+      // (its id names the run: it never changes)
+      return c.body(new Uint8Array(png), 200, {
+        "content-type": "image/png",
+        "cache-control": "public, max-age=86400, immutable",
+      });
+    } catch (err) {
+      logUpstream("weather map", err);
+      return c.text("weather map unavailable", 503);
+    }
   });
 
   /** Where street-level pictures exist (Panoramax vector tiles), for the map layer. */

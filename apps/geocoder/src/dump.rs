@@ -764,8 +764,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         }
         let languages: Vec<&String> = cfg.languages.iter().chain(own).collect();
         add_short_and_official(&mut p.names, d.name.as_ref(), &extra, &languages);
+        let facility = crate::facilities::id(&p.osm, &p.key, &p.value).is_some();
         for (k, v) in extra.0 {
-            if cfg.extra_tags.contains(&*k) {
+            if cfg.extra_tags.contains(&*k) || (facility && crate::facilities::access_tag(&k)) {
                 let s = match v {
                     ExtraValue::Text(s) => s.into_owned(),
                     ExtraValue::Other(Value::Null) => continue,

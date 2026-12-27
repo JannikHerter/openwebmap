@@ -1,0 +1,204 @@
+{
+  "comment": "A forecast picture of 16 x 12 pixels and what it says: tested by the web app and the Android app. Values worked out apart from both.",
+  "bounds": [4, 48, 8, 50.0],
+  "temperature": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAMAAABcOc2zAAADAFBMVEUAAAABAQECAgIDAwMEBAQFBQUGBgYHBwcICAgJCQkKCgoLCwsMDAwNDQ0ODg4PDw8QEBARERESEhITExMUFBQVFRUWFhYXFxcYGBgZGRkaGhobGxscHBwdHR0eHh4fHx8gICAhISEiIiIjIyMkJCQlJSUmJiYnJycoKCgpKSkqKiorKyssLCwtLS0uLi4vLy8wMDAxMTEyMjIzMzM0NDQ1NTU2NjY3Nzc4ODg5OTk6Ojo7Ozs8PDw9PT0+Pj4/Pz9AQEBBQUFCQkJDQ0NERERFRUVGRkZHR0dISEhJSUlKSkpLS0tMTExNTU1OTk5PT09QUFBRUVFSUlJTU1NUVFRVVVVWVlZXV1dYWFhZWVlaWlpbW1tcXFxdXV1eXl5fX19gYGBhYWFiYmJjY2NkZGRlZWVmZmZnZ2doaGhpaWlqampra2tsbGxtbW1ubm5vb29wcHBxcXFycnJzc3N0dHR1dXV2dnZ3d3d4eHh5eXl6enp7e3t8fHx9fX1+fn5/f3+AgICBgYGCgoKDg4OEhISFhYWGhoaHh4eIiIiJiYmKioqLi4uMjIyNjY2Ojo6Pj4+QkJCRkZGSkpKTk5OUlJSVlZWWlpaXl5eYmJiZmZmampqbm5ucnJydnZ2enp6fn5+goKChoaGioqKjo6OkpKSlpaWmpqanp6eoqKipqamqqqqrq6usrKytra2urq6vr6+wsLCxsbGysrKzs7O0tLS1tbW2tra3t7e4uLi5ubm6urq7u7u8vLy9vb2+vr6/v7/AwMDBwcHCwsLDw8PExMTFxcXGxsbHx8fIyMjJycnKysrLy8vMzMzNzc3Ozs7Pz8/Q0NDR0dHS0tLT09PU1NTV1dXW1tbX19fY2NjZ2dna2trb29vc3Nzd3d3e3t7f39/g4ODh4eHi4uLj4+Pk5OTl5eXm5ubn5+fo6Ojp6enq6urr6+vs7Ozt7e3u7u7v7+/w8PDx8fHy8vLz8/P09PT19fX29vb39/f4+Pj5+fn6+vr7+/v8/Pz9/f3+/v7////isF19AAABAHRSTlMA////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Cpf0PAAAACFJREFUeJxVx7UBwDAABLHbM8wOM9Pqrl+dwHE9PwijOEmzvDAlnOv4OwAAACJJREFU2qpG27Roux7tMKKdZrTLinbb0R4n2utG+7xov98C56BRBz4tEloAAAAASUVORK5CYII=",
+  "wind": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAMAAABcOc2zAAADAFBMVEUAAAABAQECAgIDAwMEBAQFBQUGBgYHBwcICAgJCQkKCgoLCwsMDAwNDQ0ODg4PDw8QEBARERESEhITExMUFBQVFRUWFhYXFxcYGBgZGRkaGhobGxscHBwdHR0eHh4fHx8gICAhISEiIiIjIyMkJCQlJSUmJiYnJycoKCgpKSkqKiorKyssLCwtLS0uLi4vLy8wMDAxMTEyMjIzMzM0NDQ1NTU2NjY3Nzc4ODg5OTk6Ojo7Ozs8PDw9PT0+Pj4/Pz9AQEBBQUFCQkJDQ0NERERFRUVGRkZHR0dISEhJSUlKSkpLS0tMTExNTU1OTk5PT09QUFBRUVFSUlJTU1NUVFRVVVVWVlZXV1dYWFhZWVlaWlpbW1tcXFxdXV1eXl5fX19gYGBhYWFiYmJjY2NkZGRlZWVmZmZnZ2doaGhpaWlqampra2tsbGxtbW1ubm5vb29wcHBxcXFycnJzc3N0dHR1dXV2dnZ3d3d4eHh5eXl6enp7e3t8fHx9fX1+fn5/f3+AgICBgYGCgoKDg4OEhISFhYWGhoaHh4eIiIiJiYmKioqLi4uMjIyNjY2Ojo6Pj4+QkJCRkZGSkpKTk5OUlJSVlZWWlpaXl5eYmJiZmZmampqbm5ucnJydnZ2enp6fn5+goKChoaGioqKjo6OkpKSlpaWmpqanp6eoqKipqamqqqqrq6usrKytra2urq6vr6+wsLCxsbGysrKzs7O0tLS1tbW2tra3t7e4uLi5ubm6urq7u7u8vLy9vb2+vr6/v7/AwMDBwcHCwsLDw8PExMTFxcXGxsbHx8fIyMjJycnKysrLy8vMzMzNzc3Ozs7Pz8/Q0NDR0dHS0tLT09PU1NTV1dXW1tbX19fY2NjZ2dna2trb29vc3Nzd3d3e3t7f39/g4ODh4eHi4uLj4+Pk5OTl5eXm5ubn5+fo6Ojp6enq6urr6+vs7Ozt7e3u7u7v7+/w8PDx8fHy8vLz8/P09PT19fX29vb39/f4+Pj5+fn6+vr7+/v8/Pz9/f3+/v7////isF19AAABAHRSTlMA////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Cpf0PAAAAA9JREFUeJxjYEQDDIxMzCysbOwcjWh+xgAAABBJREFUnFzcPLx8/AJDRwAAIOoF6ejpzHgAAAAASUVORK5CYII=",
+  "direction": "iVBORw0KGgoAAAANSUhEUgAAAAQAAAADCAMAAACDKl70AAADAFBMVEUAAAABAQECAgIDAwMEBAQFBQUGBgYHBwcICAgJCQkKCgoLCwsMDAwNDQ0ODg4PDw8QEBARERESEhITExMUFBQVFRUWFhYXFxcYGBgZGRkaGhobGxscHBwdHR0eHh4fHx8gICAhISEiIiIjIyMkJCQlJSUmJiYnJycoKCgpKSkqKiorKyssLCwtLS0uLi4vLy8wMDAxMTEyMjIzMzM0NDQ1NTU2NjY3Nzc4ODg5OTk6Ojo7Ozs8PDw9PT0+Pj4/Pz9AQEBBQUFCQkJDQ0NERERFRUVGRkZHR0dISEhJSUlKSkpLS0tMTExNTU1OTk5PT09QUFBRUVFSUlJTU1NUVFRVVVVWVlZXV1dYWFhZWVlaWlpbW1tcXFxdXV1eXl5fX19gYGBhYWFiYmJjY2NkZGRlZWVmZmZnZ2doaGhpaWlqampra2tsbGxtbW1ubm5vb29wcHBxcXFycnJzc3N0dHR1dXV2dnZ3d3d4eHh5eXl6enp7e3t8fHx9fX1+fn5/f3+AgICBgYGCgoKDg4OEhISFhYWGhoaHh4eIiIiJiYmKioqLi4uMjIyNjY2Ojo6Pj4+QkJCRkZGSkpKTk5OUlJSVlZWWlpaXl5eYmJiZmZmampqbm5ucnJydnZ2enp6fn5+goKChoaGioqKjo6OkpKSlpaWmpqanp6eoqKipqamqqqqrq6usrKytra2urq6vr6+wsLCxsbGysrKzs7O0tLS1tbW2tra3t7e4uLi5ubm6urq7u7u8vLy9vb2+vr6/v7/AwMDBwcHCwsLDw8PExMTFxcXGxsbHx8fIyMjJycnKysrLy8vMzMzNzc3Ozs7Pz8/Q0NDR0dHS0tLT09PU1NTV1dXW1tbX19fY2NjZ2dna2trb29vc3Nzd3d3e3t7f39/g4ODh4eHi4uLj4+Pk5OTl5eXm5ubn5+fo6Ojp6enq6urr6+vs7Ozt7e3u7u7v7+/w8PDx8fHy8vLz8/P09PT19fX29vb39/f4+Pj5+fn6+vr7+/v8/Pz9/f3+/v7////isF19AAABAHRSTlMA////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Cpf0PAAAAAtJREFUeJxjYOQSlmHgFZPVJm9BAAAADElEQVRnYZBUYhcAAAW1ANOyH/jCAAAAAElFTkSuQmCC",
+  "inView": [
+    {
+      "field": "temperature",
+      "view": [4, 48, 8, 50],
+      "zoom": 6,
+      "expected": [
+        {
+          "at": [4.625, 49.589951],
+          "value": -4
+        },
+        {
+          "at": [5.625, 49.589951],
+          "value": 0
+        },
+        {
+          "at": [6.625, 49.589951],
+          "value": 4
+        },
+        {
+          "at": [7.625, 49.589951],
+          "value": 8
+        },
+        {
+          "at": [4.625, 48.926639],
+          "value": 4
+        },
+        {
+          "at": [5.625, 48.926639],
+          "value": 8
+        },
+        {
+          "at": [6.625, 48.926639],
+          "value": 12
+        },
+        {
+          "at": [7.625, 48.926639],
+          "value": 16
+        },
+        {
+          "at": [4.625, 48.254398],
+          "value": 12
+        },
+        {
+          "at": [5.625, 48.254398],
+          "value": 16
+        },
+        {
+          "at": [6.625, 48.254398],
+          "value": 20
+        },
+        {
+          "at": [7.625, 48.254398],
+          "value": 24
+        }
+      ]
+    },
+    {
+      "field": "temperature",
+      "view": [4.1, 49.7, 4.9, 50.2],
+      "zoom": 9,
+      "expected": [
+        {
+          "at": [4.375, 49.918268],
+          "value": -9
+        },
+        {
+          "at": [4.625, 49.918268],
+          "value": -8
+        },
+        {
+          "at": [4.875, 49.918268],
+          "value": -7
+        },
+        {
+          "at": [4.125, 49.754387],
+          "value": -8
+        },
+        {
+          "at": [4.375, 49.754387],
+          "value": -7
+        },
+        {
+          "at": [4.625, 49.754387],
+          "value": -6
+        },
+        {
+          "at": [4.875, 49.754387],
+          "value": -5
+        }
+      ]
+    },
+    {
+      "field": "wind",
+      "view": [3, 47, 9, 51],
+      "zoom": 5,
+      "expected": [
+        {
+          "at": [5.125, 49.25941],
+          "value": 4,
+          "from": 210
+        },
+        {
+          "at": [7.125, 49.25941],
+          "value": 12,
+          "from": 30
+        }
+      ]
+    },
+    {
+      "field": "wind",
+      "view": [5.3, 49.6, 5.9, 51],
+      "zoom": 8,
+      "expected": [
+        {
+          "at": [5.375, 49.918268],
+          "value": 0
+        },
+        {
+          "at": [5.625, 49.918268],
+          "value": 0
+        },
+        {
+          "at": [5.875, 49.918268],
+          "value": 0
+        },
+        {
+          "at": [5.375, 49.754387],
+          "value": 5,
+          "from": 90
+        },
+        {
+          "at": [5.625, 49.754387],
+          "value": 6,
+          "from": 90
+        },
+        {
+          "at": [5.875, 49.754387],
+          "value": 7,
+          "from": 90
+        },
+        {
+          "at": [5.375, 49.589951],
+          "value": 5,
+          "from": 90
+        },
+        {
+          "at": [5.625, 49.589951],
+          "value": 6,
+          "from": 90
+        },
+        {
+          "at": [5.875, 49.589951],
+          "value": 7,
+          "from": 90
+        }
+      ]
+    }
+  ],
+  "at": [
+    {
+      "field": "temperature",
+      "at": [7.9, 48.05],
+      "expected": {
+        "value": 27
+      }
+    },
+    {
+      "field": "temperature",
+      "at": [4.05, 49.95],
+      "expected": null
+    },
+    {
+      "field": "temperature",
+      "at": [3.9, 49],
+      "expected": null
+    },
+    {
+      "field": "wind",
+      "at": [6.1, 49],
+      "expected": {
+        "value": 8,
+        "from": 300
+      }
+    },
+    {
+      "field": "wind",
+      "at": [6.1, 49.99],
+      "expected": {
+        "value": 0
+      }
+    },
+    {
+      "field": "wind",
+      "at": [8.1, 49],
+      "expected": null
+    }
+  ]
+}

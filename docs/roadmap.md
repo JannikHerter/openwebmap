@@ -82,7 +82,10 @@ below mark milestones, so earlier entries describe a smaller region.
   (2026-12-23, live since 2026-12-24)
 - Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
   No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
-  (2026-12-25, live after its own data build)
+  (2026-12-25, live since 2026-12-26)
+- Georgia and Armenia: map, search, routing and an offline region each. No routes into Abkhazia and South Ossetia, or over Armenia's closed borders.
+  No timetables, weather warnings, rain radar or live traffic there ([what is missing](rollout-europe.md#georgia-and-armenia))
+  (2026-12-27, live after their own data build)
 - The [Android app](android.md) now supports [offline search and routing](android.md#offline),
   background downloads, reviews and importing and exporting saved places.
   [Signed APKs](android.md#publishing-a-release) are available on GitHub.
@@ -127,4 +130,4 @@ Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026
 - iOS app with CarPlay
 - More regions and distribution of live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
-- Dutch air quality (Luchtmeetnet) once its publishers state a licence
+- Compare Luchtmeetnet with the Dutch stations already supplied by the EEA once its publishers state a licence
