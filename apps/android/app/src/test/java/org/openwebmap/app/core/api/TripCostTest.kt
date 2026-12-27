@@ -125,6 +125,12 @@ class TripCostTest {
             sources = mapOf("gb" to FuelSource("C")),
         )
         assertNull(openPrice(pounds, PaidEnergy.PETROL, "gb"))
+        val uk = pounds.stations.single().copy(id = "h", currency = "GBP", prices = mapOf("e10" to 1.539))
+        val mixed = pounds.copy(stations = pounds.stations + uk)
+        val price = checkNotNull(openPrice(mixed, PaidEnergy.PETROL, "gb"))
+        assertEquals(1.539, price.price, 0.0)
+        assertEquals("GBP", price.currency)
+        assertNull(openPrice(mixed, PaidEnergy.PETROL, "fr"))
     }
 
     @Test

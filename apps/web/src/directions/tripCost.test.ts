@@ -114,6 +114,9 @@ describe("openPrice", () => {
     const uk = station("g", { e10: 1.4 }, { country: "gb", source: "gb" });
     const pounds = { ...answer, stations: [uk], sources: { gb: { name: "C", url: "" } } };
     expect(openPrice(pounds, "petrol", "gb")).toBeUndefined();
+    pounds.stations.push({ ...uk, id: "h", currency: "GBP", prices: { e10: 1.539 } });
+    expect(openPrice(pounds, "petrol", "gb")).toMatchObject({ price: 1.539, currency: "GBP" });
+    expect(openPrice(pounds, "petrol", "fr")).toBeUndefined();
   });
 
   it("asks for a rounded box around the start", () => {

@@ -34,6 +34,8 @@ class LicensesTest {
 
     @Test
     fun `knows the fuel prices' licences`() {
+        assertEquals(listOf("MIT" to "https://opensource.org/license/mit"), urls("Gasvaktin (MIT)"))
+        assertEquals(listOf("CeCarburant" to "https://cecarburant.ro", "CC BY 4.0" to by4), urls("CeCarburant (CC BY 4.0)"))
         val etalab = "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"
         assertEquals(listOf("Licence Ouverte 2.0" to etalab), urls("prix-carburants.gouv.fr (Licence Ouverte 2.0)"))
         // (an older text)

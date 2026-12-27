@@ -73,7 +73,7 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
 /**
  * What only the services' own code knows. A country that isn't named has nothing.
  * charging: `part` = only some of the chargers say whether they are free, or none does.
- * fuel: `part` = the state's maximum prices.
+ * fuel: `part` = national caps or partial station coverage.
  * parking: `part` = some cities, or only some of the car parks of a national source.
  */
 const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
@@ -95,7 +95,10 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
   },
   fuel: {
     be: "part",
+    cy: "part",
+    is: "part",
     lu: "part",
+    ro: "part",
   },
   parking: {
     be: "part",
@@ -284,7 +287,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
       traffic(c, "flow"),
       photos(c),
       NOTED.charging[c],
-      FUEL_FEEDS.some((f) => f.country === c) ? "whole" : NOTED.fuel[c],
+      NOTED.fuel[c] ?? (FUEL_FEEDS.some((f) => f.country === c) ? "whole" : undefined),
       NOTED.parking[c],
       NOTED.air[c],
       OWN_FEEDS.includes(c) ? "whole" : METEOALARM_MEMBERS[c] && WARNING_OUTLINES[c],

@@ -660,6 +660,7 @@
     <string name="tripCostPower">Chaque kWh est compté à votre prix unique. Recharger en route coûte en général plus cher qu’à la maison, et les pertes de la recharge s’y ajoutent.</string>
     <string name="tripCostBorder">Le même prix est compté à l’étranger, où il peut être différent.</string>
     <string name="tripCostAround">le prix médian des stations autour du départ, relevé le %1$s.</string>
+    <string name="tripCostSnapshot">le prix médian des stations autour du départ. Relevé du %1$s.</string>
     <string name="tripCostYours">Votre prix par %1$s</string>
     <string name="tripCostCurrency">Devise</string>
     <string name="tripCostPeople">Personnes dans la voiture</string>
@@ -1412,6 +1413,7 @@
         <item quantity="other">%d lieux</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Relevé du %1$s</string>
     <string name="fuelPrices">Prix des carburants</string>
     <string name="fuelMaxPrices">Prix maximums</string>
     <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s – les stations peuvent vendre moins cher.</string>

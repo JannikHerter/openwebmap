@@ -683,19 +683,16 @@ export interface VenueOccupancy {
 // --- Fuel prices (apps/places /v1/fuel) ---------------------------------------------------
 
 /**
- * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
+ * petrol: standard petrol without an ethanol rating, e5: E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
  * lpg: autogas, e85: ethanol (France). Germany's market transparency unit (MTS-K) reports
  * e5, e10 and diesel.
  */
-export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
+export type FuelKind = "petrol" | "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 
-/** Prices in €/l including VAT, as published (3 decimals). */
+/** Prices per litre including VAT, in the station's currency (caps are in euros). */
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
-/**
- * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
- * approved consumer information service).
- */
+/** One station's own prices. */
 export interface FuelStation {
   /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
   id: string;
@@ -706,10 +703,12 @@ export interface FuelStation {
   address?: string;
   lngLat: Position;
   prices: FuelPrices;
+  /** ISO 4217, major units. Absent on older euro feeds. Only sent with currencies=1. */
+  currency?: "GBP" | "RON" | "ISK" | "EUR";
   /** ISO code in lower case; missing for MTS-K's, all of them German. */
   country?: string;
   /**
-   * When the station last changed a price (ISO). The open feeds' times are the station's own
+   * Newest price or snapshot time (ISO). The open feeds' times are the station's own
    * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
@@ -732,6 +731,10 @@ export interface FuelSource {
   /** The publisher, with the licence's name if there is one. */
   name: string;
   url: string;
+  /** Times refer to the published snapshot, not individual price changes. */
+  snapshot?: boolean;
+  /** Full notice where the licence requires it in redistributed copies. */
+  notice?: string;
   /** What the pumps there call the fuels ("Gazole"); FUEL_LABELS where one is missing. */
   names?: Partial<Record<FuelKind, string>>;
   /** What they call a price with service ("servito"). */
