@@ -865,6 +865,23 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     expect(report.code).toBe(1);
   });
 
+  it("counts a file that begins later than its name says as a failure", async () => {
+    list(feed());
+    page(put("20261215", "20270101"));
+    await run(["download"], { OWM_TODAY: "2026-12-22" });
+    const name = put("20261228", "20270110");
+    files[`/get?file=${name}`] = { body: gtfs(30, "20270104", "20270110") };
+    page(name);
+    await run(["download"], { OWM_TODAY: "2026-12-30" });
+    const report = await run(["report"], { OWM_TODAY: "2026-12-30" });
+    expect(report.out).toContain("1 of 1 feeds imported, 1 failed today");
+    // (eight days since the file in use was confirmed)
+    const st = JSON.parse(readFileSync(join(root, "data/transit/feeds/state.json"), "utf8"));
+    st.a.checked = "2026-12-22T06:00:00+00:00";
+    writeFileSync(join(root, "data/transit/feeds/state.json"), JSON.stringify(st));
+    expect((await run(["report"], { OWM_TODAY: "2026-12-30" })).code).toBe(1);
+  });
+
   it("dates a file by the zip when the server doesn't say how old it is", async () => {
     list(feed());
     page(put("20261223", "20261226", "2026-12-21"));

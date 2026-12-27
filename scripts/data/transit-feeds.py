@@ -713,11 +713,7 @@ def next_starts(feed, st, day):
 
 
 def follows(feed, st, day):
-    """Whether the next file is known and leaves no gap, so the end of this one is no reason to look. Nor is
-    it where files are for a few days by plan: Poznań's next one often comes on the evening of the last day.
-    There somebody has to look once it has ended."""
-    if feed["url"].startswith("days:"):
-        return True
+    """Whether the next file is known and leaves no gap, so the end of this one is no reason to look."""
     known = next_starts(feed, st, day) if "last_day" in st else None
     if not known:
         return False
@@ -1358,9 +1354,12 @@ def report(out):
         last = st.get("last_day", "9999") if there else "9999"
         ended = last < day.isoformat()
         renewed = follows(f, st, day)
-        ending = not ended and not renewed and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
+        # (files for a few days by plan: Poznań's next one often comes on the evening of the last day, so
+        # only one that has ended is a reason to look)
+        quiet = renewed or f["url"].startswith("days:")
+        ending = not ended and not quiet and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         notes = st.get("notes", []) if there else []
-        fading = there and not ended and not renewed and runs_out(st, day) is not None
+        fading = there and not ended and not quiet and runs_out(st, day) is not None
         look_at = watched(f, feeds, st)
         # (a next file that came lately says as much as this one confirmed again)
         heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
