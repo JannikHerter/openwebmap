@@ -63,6 +63,29 @@ export function sameCarPark(a: string | undefined, b: string | undefined): boole
   return x.length >= 3 && x === bare(b);
 }
 
+/** What car parks are called everywhere: no sign that two names mean the same one. */
+const COMMON_WORDS =
+  /(parkeer|park|tief|stads)?garage|parkhaus|parkplatz|parking|terrein|station|bahnhof|centrum|zentrum|city/g;
+
+/** "Rokingarage" and "Parkeergarage Rokin": the same P-number, or a word that few car parks have. */
+export function sharesName(a: string | undefined, b: string | undefined): boolean {
+  if (sameCarPark(a, b)) return true;
+  if (pNumber(a) && pNumber(b)) return false;
+  const words = (s = "") =>
+    s
+      // "(Amsterdam)"
+      .replace(/\(.*?\)/g, " ")
+      .toLowerCase()
+      .replaceAll("ß", "ss")
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .replace(COMMON_WORDS, " ")
+      .split(/[^\p{L}]+/u)
+      .filter((w) => w.length > 3);
+  const known = words(b);
+  return words(a).some((w) => known.includes(w));
+}
+
 /**
  * Feed sites for a list of OSM car parks, each site to at most one car park, within `maxM`
  * (RDW locates a facility by its entrance, OSM by the car park's middle, ~100 m apart). In a cluster
@@ -100,6 +123,37 @@ export function assignSites(
 export function freeLabel(site: ParkingSite): { free: number; total?: number } | undefined {
   if (site.free === undefined) return undefined;
   return { free: site.full ? 0 : site.free, ...(site.capacity ? { total: site.capacity } : {}) };
+}
+
+/**
+ * OSM's `maxheight` in metres: "2.1", "2,10 m" or "6'6\"" (then rounded down). Nothing for words
+ * ("default", "below_default") and what no car park has. Keep in sync with Android's Parking.kt.
+ */
+export function osmHeight(value: string | undefined): number | undefined {
+  const [, m, feet, inches] =
+    /^(?:(\d+(?:[.,]\d+)?)\s*m?|(\d+)'(?:\s*(\d+)")?)$/.exec(value?.trim() ?? "") ?? [];
+  const height = m
+    ? Number(m.replace(",", "."))
+    : Number(feet) * 0.3048 + Number(inches ?? 0) * 0.0254;
+  return height >= 1.5 && height <= 6 ? Math.floor(height * 100 + 1e-6) / 100 : undefined;
+}
+
+/**
+ * The highest vehicle that fits: the lower of the operator's number and OpenStreetMap's, and whose it
+ * is. The operator's only when the names agree: the nearest site may be the garage next door, and
+ * its height can be too high for this one.
+ */
+export function maxHeight(
+  name: string | undefined,
+  tag: string | undefined,
+  site: ParkingSite | undefined,
+): { m: number; by: string } | undefined {
+  const osm = osmHeight(tag);
+  const own = site?.maxHeightM;
+  if (site && own !== undefined && !(osm !== undefined && osm < own) && sharesName(name, site.name))
+    // the licence is in the source line below
+    return { m: own, by: site.publisher ?? PARKING_SOURCES[site.source].replace(/ \(.*/, "") };
+  return osm === undefined ? undefined : { m: osm, by: "OpenStreetMap" };
 }
 
 export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {

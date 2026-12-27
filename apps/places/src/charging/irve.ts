@@ -1,3 +1,4 @@
+import { type OpenRange, weekHours } from "./details.ts";
 import { type PointState, timeOf } from "./live-states.ts";
 import { notPublic } from "./not-public.ts";
 import { CsvRows, evseKey, looksLikeId, looksLikePerson, type PieceParser } from "./parse.ts";
@@ -38,6 +39,41 @@ class CsvTable implements PieceParser {
     this.rows.push(this.decoder.decode());
     this.rows.end();
   }
+}
+
+const DAY = "(?:Mo|Tu|We|Th|Fr|Sa|Su|Lu|Ma|Me|Je|Ve|Di|[1-7](?=[:,]))";
+const RULE = new RegExp(
+  `\\s*(?:(${DAY}(?:\\s*[-,]\\s*${DAY})*):?)?\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*(?:[,;]|$)`,
+  "y",
+);
+const dayOf = (name: string) =>
+  ["Mo Lu 1", "Tu Ma 2", "We Me 3", "Th Je 4", "Fr Ve 5", "Sa 6", "Su Di 7"].findIndex((names) =>
+    names.split(" ").includes(name),
+  );
+
+/**
+ * `horaires` as an `opening_hours` value, when it is limited. The schema asks for OpenStreetMap's
+ * syntax, the operators write "Mo 08:00-12:00, Mo 14:00-19:00, Tu …", "Fr,We,Mo  08:00-18:00",
+ * "Ma-Di 09:00-20:00" or "1: 06:30-22:59". Undefined when a part isn't readable. Pure, unit-tested.
+ */
+export function frenchHours(text: string): string | undefined {
+  if (!text || text.includes("24/7")) return undefined;
+  const ranges: OpenRange[] = [];
+  let days: number[] = [];
+  for (RULE.lastIndex = 0; RULE.lastIndex < text.length; ) {
+    const [, names, from = "", to = ""] = RULE.exec(text) ?? [];
+    // "Su 00:00-00:00" next to limited days: some mean closed, some all day
+    if (!from || from === to) return undefined;
+    if (names) {
+      days = names.split(",").flatMap((part) => {
+        const [first = -1, last = first] = part.split("-").map((name) => dayOf(name.trim()));
+        return Array.from({ length: ((last - first + 7) % 7) + 1 }, (_, i) => (first + i) % 7);
+      });
+    }
+    if (!days.length) return undefined;
+    for (const day of days) ranges.push({ day, from, to });
+  }
+  return weekHours(ranges);
 }
 
 /** Who runs a charge point: country and operator code of its id ("FRS28E127475" → "FRS28"). */
@@ -98,6 +134,9 @@ export class IrveStationParser extends CsvTable {
           ],
           points: [{ id, plugs }],
         };
+        if (field("paiement_cb").toLowerCase() === "true") station.card = "yes";
+        const hours = frenchHours(field("horaires"));
+        if (hours) station.hours = hours;
         const { operator, name } = namesOf(
           clean(field("nom_operateur")),
           clean(field("nom_enseigne")),

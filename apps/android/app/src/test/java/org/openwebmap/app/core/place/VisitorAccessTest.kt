@@ -32,4 +32,21 @@ class VisitorAccessTest {
             assertNull(visitorAccess(privateSite.copy(tags = privateSite.tags + exception)))
         }
     }
+
+    @Test
+    fun `who may park or charge - the cars' access, customers included`() {
+        fun access(value: String, vararg more: Pair<String, String>, category: String = "amenity=parking") =
+            visitorAccess(castle.copy(category = category, tags = mapOf("access" to value, *more)))
+        assertEquals(VisitorAccess.PRIVATE, access("private"))
+        assertEquals(VisitorAccess.PRIVATE, access("permit"))
+        assertEquals(VisitorAccess.NO_PUBLIC_ACCESS, access("no"))
+        assertEquals(VisitorAccess.CUSTOMERS, access("customers"))
+        assertNull(access("yes"))
+        // people may walk through; cars may use a place closed to others
+        assertEquals(VisitorAccess.PRIVATE, access("private", "foot" to "yes"))
+        assertNull(access("no", "motorcar" to "yes"))
+        assertNull(access("customers", "access:conditional" to "yes @ (18:00-06:00)"))
+        assertEquals(VisitorAccess.CUSTOMERS, access("customers", category = "amenity=charging_station"))
+        assertNull(access("customers", category = "historic=castle"))
+    }
 }

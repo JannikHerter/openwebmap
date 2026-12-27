@@ -131,6 +131,25 @@ describe("parking", () => {
     // Tolhuis is closed: its count isn't learnt from
     expect(history.size).toBe(2);
   });
+  it("reads how high a vehicle may be, in metres, and leaves out what no car park has", () => {
+    const rdw = (...heights: Array<number | undefined>) =>
+      parseRdwStatic("1", {
+        parkingFacilityInformation: {
+          ...rdwStatic.parkingFacilityInformation,
+          specifications: heights.map((h) => (h === undefined ? {} : { minimumHeightInMeters: h })),
+        },
+      })?.maxHeightM;
+    expect(rdw(2.1)).toBe(2.1);
+    expect(rdw(2.3, 0, 1.95)).toBe(1.95);
+    for (const h of [0, 1.1, 21, undefined]) expect(rdw(h), String(h)).toBeUndefined();
+    // ParkAPI has centimetres
+    const [site, unknown] = parseMobiData([
+      { id: 1, lat: 48.7, lon: 9.3, has_realtime_data: true, max_height: 190 },
+      { id: 2, lat: 48.7, lon: 9.3, has_realtime_data: true, max_height: null },
+    ]);
+    expect(site?.maxHeightM).toBe(1.9);
+    expect(unknown).not.toHaveProperty("maxHeightM");
+  });
   it("reads RDW facilities and their live count", () => {
     const site = parseRdwStatic("9f89a6c7", rdwStatic);
     expect(site?.lngLat).toEqual([6.57081, 53.219207]);

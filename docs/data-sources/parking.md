@@ -21,6 +21,34 @@ available. Neither half makes requests to RDW. Older servers reject `cachedBbox`
 
 `PLACES_PARKING=0` turns it off. Feed texts (names) are rendered as text.
 
+## How high a vehicle may be
+
+A car park's card says "Max. height 2.10 m" and whose number that is. Counted on 2026-12-25:
+
+| Source | Car parks | With a height | |
+|---|---|---|---|
+| RDW (`minimumHeightInMeters`) | 323 | 178 | 0 means "not known" (116), one has 1.1 m |
+| ParkAPI, live with an open licence (`max_height`, in cm) | 63 | 45 | 1.80 to 2.10 m |
+| Ghent | 15 | 0 | |
+| OSM `amenity=parking` with `maxheight` in AT, BE, CH, DE, NL | 1,323,209 | 3,115 | 6.5 % of the 32,364 buildings |
+
+Compared with OSM's entrances within 150 m, 67 of 75 Dutch heights are the same or at most 10 cm off, 4 are
+lower and 4 higher. ParkAPI's: 130 of 161, mostly neighbours of open-air lots where not. A number that is too high
+is the dangerous one, so **the lower of the two** is shown.
+The operator's counts only when the two names share a word that few car parks have, or their P-number
+(`sharesName`): a card takes the nearest live site within 120 m, which can be the garage next door. Of the 250 cards
+that would get an operator's height, 180 keep it. The 70 others are mostly neighbours ("Provincie" next to "parkeergarage
+Forum"), and some car parks without a name in OSM. Only 1.5 to 6 m counts, rounded down to the
+centimetre. OSM's words (`default`, `below_default`, `none`) and lists (`1.9;2.6`) are left out.
+
+OSM's heights need a search index built with `maxheight` in `EXTRA_TAGS` (`import-geocoder.sh`). Until then, and
+offline with an older region file, the apps show the operators' only.
+
+Not shown: opening hours of car parks (7 of the 63 live ones in ParkAPI have limited ones, the RDW has none,
+Ghent's are all 24/7), the longest stay (in no feed, 1.9 % of OSM's car parks), payment (99 of RDW's, in OSM
+0.3 %). OSM has heights at 15,000 garage entrances (`amenity=parking_entrance`), which our index doesn't
+link to their car park.
+
 ## How full it usually is
 
 The places service also learns from these counts how full each car park usually is per hour

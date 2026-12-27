@@ -1,5 +1,6 @@
 import type { ChargeConnectors, ChargeLocation, ChargePrice, PlugType } from "@openwebmap/shared";
 import { countryAt } from "@openwebmap/shared/countries";
+import { detailsOf, mergeDetails, type SiteDetails } from "./details.ts";
 import type { OcpdbSite } from "./ocpdb.ts";
 import { OcpdbSites } from "./ocpdb-sites.ts";
 import { looksLikePerson } from "./parse.ts";
@@ -23,7 +24,7 @@ export interface Point {
 }
 
 /** A location of a feed with its charge points. */
-export interface Station {
+export interface Station extends SiteDetails {
   /** Whose it is: only stations of one owner become one site. */
   owner: string;
   lngLat: [number, number];
@@ -87,6 +88,9 @@ export class SiteCollector {
     if (!station.points.some((p) => p.plugs.length)) return;
     const site = this.siteAt(station);
     if (!site) return;
+    // the site's first station came with its own
+    if (site.evses.length) mergeDetails(site.loc, station);
+    else Object.assign(site.loc, detailsOf(station));
     const { connectors } = site.loc;
     for (const { id, plugs } of station.points) {
       // (France lists two twice)

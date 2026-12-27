@@ -105,6 +105,17 @@ const INFO = {
     provides: ["charging"],
     pollIntervalS: 5 * MINUTE,
   },
+  "ndw-details": {
+    name: "NDW DOT-NL charge points: payment, access and hours",
+    country: "NL",
+    publisher: "Nationaal Dataportaal Wegverkeer (NDW)",
+    license: "CC0",
+    attribution: "NDW",
+    homepage: "https://opendata.ndw.nu/",
+    provides: ["charging"],
+    pollIntervalS: DAY,
+    maxAgeS: 3 * DAY,
+  },
   chargy: {
     name: "Chargy charge points",
     country: "LU",

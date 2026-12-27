@@ -79,6 +79,12 @@ data class ChargeLocation(
     val source: String = "bnetza",
     /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
     val publisher: String? = null,
+    /** Bank cards pay: "reader" at the charger, "yes" maybe only online. Null: not known, never "no". */
+    val card: String? = null,
+    /** The operator says it is for customers or visitors only. */
+    val customers: Boolean = false,
+    /** The operator's hours as an OSM `opening_hours` value, only when they are limited. */
+    val hours: String? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }

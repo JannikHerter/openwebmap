@@ -1,0 +1,480 @@
+[
+  {
+    "id": "29DF311C-8250-4C59-AFB1-A139E0CE719C",
+    "city": "Voorburg",
+    "name": "TNLP045707 - Jacob van Lennepstraat 4, Voorburg",
+    "evses": [
+      {
+        "uid": "tnlp045707-1",
+        "images": null,
+        "status": "AVAILABLE",
+        "evse_id": "NL*PCB*ETNLP045707*1",
+        "connectors": [
+          {
+            "id": "1",
+            "format": "SOCKET",
+            "standard": "IEC_62196_T2",
+            "power_type": "AC_3_PHASE",
+            "tariff_ids": null,
+            "max_voltage": 230,
+            "last_updated": "2026-12-24T23:11:56Z",
+            "max_amperage": 20,
+            "max_electric_power": 11000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T11:09:31Z",
+        "status_schedule": null,
+        "physical_reference": "LEFT",
+        "parking_restrictions": []
+      },
+      {
+        "uid": "tnlp045707-2",
+        "images": null,
+        "status": "AVAILABLE",
+        "evse_id": "NL*PCB*ETNLP045707*2",
+        "connectors": [
+          {
+            "id": "2",
+            "format": "SOCKET",
+            "standard": "IEC_62196_T2",
+            "power_type": "AC_3_PHASE",
+            "tariff_ids": null,
+            "max_voltage": 230,
+            "last_updated": "2026-12-24T23:11:55Z",
+            "max_amperage": 20,
+            "max_electric_power": 11000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-24T12:34:24Z",
+        "status_schedule": null,
+        "physical_reference": "RIGHT",
+        "parking_restrictions": []
+      }
+    ],
+    "owner": {
+      "logo": null,
+      "name": "TotalEnergies",
+      "website": "https://chargingservices.totalenergies.com/"
+    },
+    "state": null,
+    "images": null,
+    "address": "4 Jacob van Lennepstraat",
+    "country": "NLD",
+    "publish": true,
+    "operator": {
+      "logo": null,
+      "name": "TotalEnergies",
+      "website": "https://chargingservices.totalenergies.com/"
+    },
+    "party_id": "TCB",
+    "time_zone": "Europe/Amsterdam",
+    "directions": null,
+    "energy_mix": {
+      "supplier_name": "E.D.Mij",
+      "energy_sources": [
+        {
+          "source": "SOLAR",
+          "percentage": 67.16
+        },
+        {
+          "source": "WIND",
+          "percentage": 32.84
+        }
+      ],
+      "environ_impact": null,
+      "is_green_energy": true,
+      "energy_product_name": "67.16% solar and 32.84% wind produced in the EU"
+    },
+    "facilities": null,
+    "coordinates": {
+      "latitude": "52.0796130",
+      "longitude": "4.3512050"
+    },
+    "postal_code": "2273 TA",
+    "suboperator": null,
+    "country_code": "NL",
+    "last_updated": "2026-12-25T11:09:31Z",
+    "parking_type": null,
+    "opening_times": {
+      "regular_hours": null,
+      "twentyfourseven": true,
+      "exceptional_closings": null,
+      "exceptional_openings": null
+    },
+    "related_locations": null,
+    "publish_allowed_to": null,
+    "charging_when_closed": true
+  },
+  {
+    "id": "96434706-7963-4303-9439-1840047e6b08",
+    "city": "Kaatsheuvel",
+    "name": "Lidl Kaatsheuvel",
+    "evses": [
+      {
+        "uid": "46cd704d-66e1-4cd8-83e0-9b62da553d85",
+        "images": null,
+        "status": "AVAILABLE",
+        "evse_id": "NL*LDL*E00000264",
+        "connectors": [
+          {
+            "id": "46cd704d-66e1-4cd8-83e0-9b62da553d85",
+            "format": "SOCKET",
+            "standard": "IEC_62196_T2",
+            "power_type": "AC_3_PHASE",
+            "tariff_ids": ["COM296"],
+            "max_voltage": 230,
+            "last_updated": "2026-12-01T11:45:28Z",
+            "max_amperage": 16,
+            "max_electric_power": 11000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T06:32:34Z",
+        "status_schedule": null,
+        "physical_reference": "00000264",
+        "parking_restrictions": ["CUSTOMERS"]
+      },
+      {
+        "uid": "7c7d484d-0d92-4a34-bb67-6cc56bcd3bff",
+        "images": null,
+        "status": "CHARGING",
+        "evse_id": "NL*LDL*E00000262",
+        "connectors": [
+          {
+            "id": "7c7d484d-0d92-4a34-bb67-6cc56bcd3bff",
+            "format": "SOCKET",
+            "standard": "IEC_62196_T2",
+            "power_type": "AC_3_PHASE",
+            "tariff_ids": ["COM296"],
+            "max_voltage": 230,
+            "last_updated": "2026-12-01T11:45:28Z",
+            "max_amperage": 16,
+            "max_electric_power": 11000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T12:05:58Z",
+        "status_schedule": null,
+        "physical_reference": "00000262",
+        "parking_restrictions": ["CUSTOMERS"]
+      }
+    ],
+    "owner": {
+      "logo": null,
+      "name": "Lidl",
+      "website": "https://www.lidl.de/c/echarge-app/s10007751"
+    },
+    "state": null,
+    "images": null,
+    "address": "Gasthuisstraat 24",
+    "country": "NLD",
+    "publish": true,
+    "operator": {
+      "logo": null,
+      "name": "Lidl",
+      "website": "https://www.lidl.de/c/echarge-app/s10007751"
+    },
+    "party_id": "LDL",
+    "time_zone": "Europe/Amsterdam",
+    "directions": null,
+    "energy_mix": null,
+    "facilities": null,
+    "coordinates": {
+      "latitude": "51.6589130",
+      "longitude": "5.0346080"
+    },
+    "postal_code": "5171 GG",
+    "suboperator": {
+      "logo": null,
+      "name": "Lidl",
+      "website": "https://www.lidl.de/c/echarge-app/s10007751"
+    },
+    "country_code": "NL",
+    "last_updated": "2026-12-25T12:05:58Z",
+    "parking_type": null,
+    "opening_times": {
+      "regular_hours": [
+        {
+          "weekday": 1,
+          "period_end": "21:00",
+          "period_begin": "07:00"
+        },
+        {
+          "weekday": 2,
+          "period_end": "21:00",
+          "period_begin": "07:00"
+        },
+        {
+          "weekday": 3,
+          "period_end": "21:00",
+          "period_begin": "07:00"
+        },
+        {
+          "weekday": 4,
+          "period_end": "21:00",
+          "period_begin": "07:00"
+        },
+        {
+          "weekday": 5,
+          "period_end": "21:00",
+          "period_begin": "07:00"
+        },
+        {
+          "weekday": 6,
+          "period_end": "21:00",
+          "period_begin": "07:00"
+        },
+        {
+          "weekday": 7,
+          "period_end": "20:00",
+          "period_begin": "08:00"
+        }
+      ],
+      "twentyfourseven": false,
+      "exceptional_closings": null,
+      "exceptional_openings": null
+    },
+    "related_locations": null,
+    "publish_allowed_to": null,
+    "charging_when_closed": true
+  },
+  {
+    "id": "592A2216-A08E-4C93-8523-B7A9D1783F54",
+    "city": "Duivendrecht",
+    "name": "TNLP006474 - Saturnus 33, Duivendrecht",
+    "evses": [
+      {
+        "uid": "tnlp006474-2",
+        "images": null,
+        "status": "CHARGING",
+        "evse_id": "NL*PCB*ETNLP006474*2",
+        "connectors": [
+          {
+            "id": "2",
+            "format": "SOCKET",
+            "standard": "IEC_62196_T2",
+            "power_type": "AC_3_PHASE",
+            "tariff_ids": null,
+            "max_voltage": 230,
+            "last_updated": "2026-12-24T23:23:48Z",
+            "max_amperage": 25,
+            "max_electric_power": 17000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T11:59:47Z",
+        "status_schedule": null,
+        "physical_reference": "RIGHT",
+        "parking_restrictions": []
+      },
+      {
+        "uid": "tnlp006474-1",
+        "images": null,
+        "status": "CHARGING",
+        "evse_id": "NL*PCB*ETNLP006474*1",
+        "connectors": [
+          {
+            "id": "1",
+            "format": "SOCKET",
+            "standard": "IEC_62196_T2",
+            "power_type": "AC_3_PHASE",
+            "tariff_ids": null,
+            "max_voltage": 230,
+            "last_updated": "2026-12-24T23:23:48Z",
+            "max_amperage": 25,
+            "max_electric_power": 17000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T05:33:37Z",
+        "status_schedule": null,
+        "physical_reference": "LEFT",
+        "parking_restrictions": []
+      }
+    ],
+    "owner": {
+      "logo": null,
+      "name": "TotalEnergies",
+      "website": "https://chargingservices.totalenergies.com/"
+    },
+    "state": null,
+    "images": null,
+    "address": "33 Saturnus",
+    "country": "NLD",
+    "publish": true,
+    "operator": {
+      "logo": null,
+      "name": "TotalEnergies",
+      "website": "https://chargingservices.totalenergies.com/"
+    },
+    "party_id": "TCB",
+    "time_zone": "Europe/Amsterdam",
+    "directions": null,
+    "energy_mix": {
+      "supplier_name": "E.D.Mij",
+      "energy_sources": [
+        {
+          "source": "SOLAR",
+          "percentage": 67.16
+        },
+        {
+          "source": "WIND",
+          "percentage": 32.84
+        }
+      ],
+      "environ_impact": [],
+      "is_green_energy": true,
+      "energy_product_name": "67.16% solar and 32.84% wind produced in the EU"
+    },
+    "facilities": null,
+    "coordinates": {
+      "latitude": "52.3330840",
+      "longitude": "4.9361180"
+    },
+    "postal_code": "1115 TD",
+    "suboperator": null,
+    "country_code": "NL",
+    "last_updated": "2026-12-25T11:59:47Z",
+    "parking_type": null,
+    "opening_times": {
+      "regular_hours": null,
+      "twentyfourseven": true,
+      "exceptional_closings": null,
+      "exceptional_openings": null
+    },
+    "related_locations": null,
+    "publish_allowed_to": null,
+    "charging_when_closed": true
+  },
+  {
+    "id": "8BC17FF3-6B4F-441E-ADD6-2E12066F52C4",
+    "city": "Lelystad",
+    "name": "Eneco eMobility Albert Heijn - Ranonkellaan 1",
+    "evses": [
+      {
+        "uid": "NL-ENE-EENEALP_00994-1",
+        "images": null,
+        "status": "AVAILABLE",
+        "evse_id": "NL*ENE*EENEALP*00994*1",
+        "connectors": [
+          {
+            "id": "1",
+            "format": "CABLE",
+            "standard": "IEC_62196_T2_COMBO",
+            "power_type": "DC",
+            "tariff_ids": ["WF062"],
+            "max_voltage": 400,
+            "last_updated": "2026-12-24T20:13:50Z",
+            "max_amperage": 500,
+            "max_electric_power": 150000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T14:08:56Z",
+        "status_schedule": null,
+        "physical_reference": "0994",
+        "parking_restrictions": []
+      },
+      {
+        "uid": "NL-ENE-EENEALP_00994-2",
+        "images": null,
+        "status": "AVAILABLE",
+        "evse_id": "NL*ENE*EENEALP*00994*2",
+        "connectors": [
+          {
+            "id": "2",
+            "format": "CABLE",
+            "standard": "IEC_62196_T2_COMBO",
+            "power_type": "DC",
+            "tariff_ids": ["WF062"],
+            "max_voltage": 400,
+            "last_updated": "2026-12-24T20:13:50Z",
+            "max_amperage": 500,
+            "max_electric_power": 150000,
+            "terms_and_conditions": null
+          }
+        ],
+        "directions": null,
+        "coordinates": null,
+        "floor_level": null,
+        "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+        "last_updated": "2026-12-25T12:19:10Z",
+        "status_schedule": null,
+        "physical_reference": "0994",
+        "parking_restrictions": []
+      }
+    ],
+    "owner": {
+      "logo": null,
+      "name": "Eneco",
+      "website": "https://www.eneco-emobility.com"
+    },
+    "state": null,
+    "images": null,
+    "address": "Ranonkellaan 1",
+    "country": "NLD",
+    "publish": true,
+    "operator": {
+      "logo": null,
+      "name": "Eneco",
+      "website": "https://www.eneco-emobility.com"
+    },
+    "party_id": "ENE",
+    "time_zone": "Europe/Amsterdam",
+    "directions": null,
+    "energy_mix": null,
+    "facilities": null,
+    "coordinates": {
+      "latitude": "52.4900210",
+      "longitude": "5.4410560"
+    },
+    "postal_code": "8245 HE",
+    "suboperator": {
+      "logo": null,
+      "name": "Eneco",
+      "website": "https://www.eneco-emobility.com"
+    },
+    "country_code": "NL",
+    "last_updated": "2026-12-25T14:08:56Z",
+    "parking_type": null,
+    "opening_times": {
+      "regular_hours": null,
+      "twentyfourseven": true,
+      "exceptional_closings": null,
+      "exceptional_openings": null
+    },
+    "related_locations": null,
+    "publish_allowed_to": null,
+    "charging_when_closed": true
+  }
+]

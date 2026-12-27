@@ -165,6 +165,10 @@ const PHRASES = [
   '","name":"',
   '","address":"',
   '","updated":"',
+  ',"card":"reader"',
+  ',"card":"yes"',
+  ',"customers":true',
+  ',"hours":"',
 ];
 const codeOf = new Map(PHRASES.map((phrase, i) => [phrase, String.fromCharCode(i + 2)]));
 // the longest first: an alternation takes the first that fits

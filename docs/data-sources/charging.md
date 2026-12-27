@@ -21,7 +21,7 @@ credit line.
 
 | Country | Source | Licence | Live? | Notes |
 |---|---|---|---|---|
-| NL | NDW DOT-NL (national access point under AFIR): `https://opendata.ndw.nu/charging_point_locations.geojson.gz` | CC0 | ✅ per connector type: `total` / `available`, `power_max`, `connector_type` | ~85,000 locations, ~5 MB gz, refreshed every few minutes. A bbox API exists too (`dotnl.ndw.nu/…/charge-point-data/v1/features`, ≤ 1 deg², 10 req/s), still "under development". OCPI 2.2.1 locations/tariffs snapshots on the same host. |
+| NL | NDW DOT-NL (national access point under AFIR): `https://opendata.ndw.nu/charging_point_locations.geojson.gz` | CC0 | ✅ per connector type: `total` / `available`, `power_max`, `connector_type` | ~85,000 locations, ~5 MB gz, refreshed every few minutes. A bbox API exists too (`dotnl.ndw.nu/…/charge-point-data/v1/features`, ≤ 1 deg², 10 req/s), still "under development". OCPI 2.2.1 locations/tariffs snapshots on the same host; the locations have [payment, access and hours](#payment-access-and-hours). |
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
 | DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0, the others Datenlizenz Deutschland 2.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, UTF-8 with BOM, older files Windows-1252, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
@@ -35,6 +35,71 @@ credit line.
 
 Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
 OCPDB: `AVAILABLE`). Feed texts (names, addresses) are rendered as text, never as HTML.
+
+## Payment, access and hours
+
+Next to plugs and prices a card says whether **bank cards** pay, whether a site is **for customers or
+visitors only** and, where they are limited, the operator's **opening hours**. All three come from
+fields of the feeds above (`charging/details.ts`) and are optional in the answer (`card`,
+`customers`, `hours`). A missing one means "not known". The apps never turn it into a "no".
+
+Counted on 2026-12-25 with our parsers, in sites as the apps see them:
+
+| Feed | Sites | Card reader | Card, not said how | Customers only | Limited hours |
+|---|---|---|---|---|---|
+| NL (NDW's OCPI file) | 76,046 | 164 | 15,946 | 1,577 | 237 |
+| DE register | 67,422 | 19,355 | – | 2,459 | 1,035 |
+| DE live (OCPDB, sample from its 15 sources) | 3,965 | 570 | 1,627 | 0 | 1 |
+| FR (IRVE) | 40,460 | – | 12,549 | – | 1,922 |
+| CH | 6,057 | 227 | 9 | 0 | 352 |
+| FI | 5,484 | 208 | 162 | 0 | 54 |
+| GR | 4,273 | 11 | 292 | 5 | 611 |
+| LT | 1,759 | 26 | 48 | 23 | 10 |
+| IE | 1,280 | 1 | 472 | 41 | 21 |
+
+Belgium isn't counted yet, which needs the server's token, and its card fields aren't read. Luxembourg's feed has
+none of the three.
+
+How far they can be trusted, against OpenStreetMap's chargers within 40 m (NL 13,689, CH 1,819, DE 2,045):
+
+- **Cards: only a yes counts.** Where the Dutch feed says nothing, OSM has a card payment at 1,994 sites
+  and none at 36. A yes is right at 1,203 of 1,252. OCPI's `CREDIT_CARD_PAYABLE` alone is no
+  proof of a reader: Tesla sets it for its app, Allego and TotalEnergies for a website behind a QR code.
+  So the card says "maybe only online" there, and "at the charger" only for `CHIP_CARD_SUPPORT`,
+  `CONTACTLESS_CARD_SUPPORT`, `PED_TERMINAL` and the German register's "Kreditkarte (NFC)" or
+  "(Lesegerät)". The register's "Onlinezahlungsverfahren" is a website, not a card. One charge point
+  with a reader is enough for its site (in the Dutch file 246 of 16,116 sites have a card payment at some
+  of their points only).
+- **"24/7" is never shown.** Where OSM has limited hours, the feeds say 24/7 at 29 of 48 (CH) and at
+  7 of 8 sites (NL). Limited hours are worth more, so only those are passed on, as an OSM `opening_hours` value the
+  apps' own parser reads. "00:00–23:57" and the like are all day. A value with an unreadable part is left out as
+  a whole.
+- **Customers only** holds in OSM for about 80 % of the Dutch sites that say so. In a site of several
+  charge points or stations it must be said of all of them.
+
+When they contradict OpenStreetMap:
+
+- Hours: OSM's limited hours win, somebody read them on the spot, and the operator's aren't shown. The operator's
+  are shown, named as such, where OSM has none or says 24/7.
+- Access: any `access` in OSM wins.
+- `access=private`, `permit`, `customers` and `no` of a charger or a car park are on the card too, with OSM named
+  (`visitorAccess`): 31 % of the car parks and 8 % of the chargers in AT, BE, CH, DE and NL.
+
+Left out, because it is rare or says nothing: the longest stay (in practically no feed, 2.7 % of OSM's chargers, in
+a dozen spellings), France's `condition_acces` (see IRVE above), heights at chargers (49 sites in Finland).
+A German site that a live feed has too shows the live feed's fields, not the register's.
+
+**The Dutch fields** are not in the GeoJSON we read every five minutes. NDW's OCPI file on the same host
+(`charging_point_locations_ocpi.json.gz`, 17 MB, 190 MB unpacked) has them, with the same ids
+(`<country_code>-<party_id>-<id>`, all 76,046 match). It is read once a day, piece by piece, in ~3 s of CPU
+(`charging/ndw-details.ts`), and only the 17,722 sites that say something are kept (`charging-ndw-details.json`;
+`ndw-details` in `/v1/sources`).
+
+**Switzerland** had payment and opening times in the feed before too. They were skipped only to
+save memory, back when each location was an object on the heap. Packed as text, all the fields of all feeds together take
+0.2 MB.
+
+After a deploy the new fields come with each feed's next full download: up to six hours, France and Greece a day.
 
 ## Germany: live
 

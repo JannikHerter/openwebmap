@@ -1,4 +1,5 @@
 import type { ChargePrice, PlugType } from "@openwebmap/shared";
+import { type OcpiDetails, ocpiDetails } from "./details.ts";
 import { type PointState, timeOf } from "./live-states.ts";
 import { notPublic } from "./not-public.ts";
 import { sameOperator } from "./ocpdb.ts";
@@ -39,6 +40,8 @@ export interface OcpiEvse {
   status?: string;
   last_updated?: string;
   connectors?: OcpiConnector[];
+  capabilities?: string[] | null;
+  parking_restrictions?: string[] | null;
 }
 
 export interface OcpiLocation {
@@ -56,6 +59,7 @@ export interface OcpiLocation {
   /** Who runs it for the operator. */
   suboperator?: { name?: string } | null;
   evses?: OcpiEvse[];
+  opening_times?: OcpiDetails["opening_times"];
 }
 
 /**
@@ -99,6 +103,7 @@ export function ocpiStation(
       Number(raw.coordinates?.latitude ?? Number.NaN),
     ],
     points: [],
+    ...ocpiDetails(raw),
   };
   for (const e of raw.evses ?? []) {
     const id = idOf(e);
@@ -344,9 +349,15 @@ interface DigitrafficFeature {
     name?: string;
     operator?: { id?: string; details?: { name?: string } | null };
     address?: { street?: string; city?: string; postalCode?: string };
+    openingTimes?: {
+      twentyFourSeven?: boolean | null;
+      regularHours?: Array<{ weekday?: string; periodBegin?: string; periodEnd?: string }> | null;
+    } | null;
     evses?: unknown[];
   };
 }
+
+const WEEKDAYS = "MONDAY TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY".split(" ");
 
 /** One of Digitraffic's locations (GeoJSON) as an OCPI location; `party_id` is "FI*001". */
 export function digitrafficLocation(f: DigitrafficFeature): OcpiLocation {
@@ -360,6 +371,16 @@ export function digitrafficLocation(f: DigitrafficFeature): OcpiLocation {
   if (p?.address?.street) loc.address = p.address.street;
   if (p?.address?.city) loc.city = p.address.city;
   if (p?.address?.postalCode) loc.postal_code = p.address.postalCode;
+  const open = p?.openingTimes;
+  if (open)
+    loc.opening_times = {
+      twentyfourseven: !!open.twentyFourSeven,
+      regular_hours: (open.regularHours ?? []).map((h) => ({
+        weekday: WEEKDAYS.indexOf(h.weekday ?? "") + 1,
+        period_begin: h.periodBegin ?? "",
+        period_end: h.periodEnd ?? "",
+      })),
+    };
   loc.evses = (p?.evses ?? []).map((e) => {
     const { id, ...evse } = snakeKeys(e) as OcpiEvse & { id?: string };
     return { ...evse, evse_id: id ?? null };

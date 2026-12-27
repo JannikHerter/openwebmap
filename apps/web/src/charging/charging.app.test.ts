@@ -78,6 +78,79 @@ test("a station's price without a contract is on its card, with the operator as 
   expect($(".charging-price")?.textContent).toMatch(/^Without a contract.*€0\.79\/kWh$/);
 });
 
+const PLUG = { plug: "ccs", powerKw: 150, dc: true, total: 2 } as const;
+
+test("the operator's card payment, access and limited hours are on the card", async () => {
+  // a Friday, 22:30 in Amsterdam
+  const { $ } = await openApp("/?place=4.8955,52.3741&name=Lidl&cat=amenity=charging_station", {
+    now: "2026-12-18T21:30Z",
+    routes: {
+      "/api/places/v1/charging": {
+        locations: [
+          location({
+            source: "ndw",
+            connectors: [PLUG],
+            card: "yes",
+            customers: true,
+            hours: "Mo-Sa 07:00-21:00; Su 08:00-20:00",
+          }),
+        ],
+        fetched: {},
+      } satisfies ChargingResponse,
+    },
+  });
+  await waitFor(() => expect($(".charging-info .oh-state")).not.toBeNull());
+  const card = $(".charging-info") as HTMLElement;
+  expect(card.textContent).toContain("Card payment possible, maybe only online");
+  expect(card.textContent).toContain("For customers or visitors only.");
+  expect(card.textContent).toMatch(/Closed · opens 7:00.AM/);
+  expect(card.querySelector("summary")?.textContent).toBe("Hours given by the operator");
+  expect(card.querySelector("tr.today")?.textContent).toMatch(/Fri7:00.AM–9:00.PM/);
+});
+
+test("OpenStreetMap's hours and access come before the operator's, unknown is never a no", async () => {
+  const open = async (extra: Record<string, string>, own: Partial<ChargeLocation>) => {
+    const app = await openApp(
+      "/?place=4.8955,52.3741&name=Dam&osm=n7&cat=amenity=charging_station",
+      {
+        routes: {
+          "/api/places/v1/charging": {
+            locations: [location({ source: "ndw", connectors: [PLUG], ...own })],
+            fetched: {},
+          } satisfies ChargingResponse,
+          "/api/search/api": {
+            features: [
+              {
+                geometry: { coordinates: [4.8955, 52.3741] },
+                properties: {
+                  name: "Dam",
+                  osm_type: "N",
+                  osm_id: 7,
+                  osm_key: "amenity",
+                  osm_value: "charging_station",
+                  extra,
+                },
+              },
+            ],
+          },
+        },
+      },
+    );
+    await waitFor(() => expect(app.$(".charging-info")).not.toBeNull());
+    return app;
+  };
+  const own = { customers: true, hours: "Mo-Su 06:00-22:00", card: "reader" } as const;
+  const { $ } = await open({ opening_hours: "Mo-Fr 08:00-18:00", access: "customers" }, own);
+  // said once, at the top, with its source
+  expect(await screen.findByText(/For customers or visitors only\./)).not.toBeNull();
+  await waitFor(() => expect($(".charging-info")?.textContent).toContain("Bank cards accepted"));
+  expect($(".charging-info")?.textContent).not.toContain("For customers");
+  expect($(".charging-info .oh-state")).toBeNull();
+
+  const silent = await open({}, {});
+  expect(silent.$(".charging-info")?.textContent).not.toMatch(/card|customers|operator/i);
+});
+
 test("a feed without live state shows plugs and power, no counts", async () => {
   const { $ } = await openList(
     location({

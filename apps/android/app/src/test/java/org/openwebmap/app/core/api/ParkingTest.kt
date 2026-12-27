@@ -32,6 +32,40 @@ class ParkingTest {
     }
 
     @Test
+    fun `a height in OpenStreetMap counts in metres or feet, words and mistakes don't`() {
+        val heights = mapOf("2.1" to 2.1, "2" to 2.0, "2,05 m" to 2.05, "1.9m" to 1.9, "6'6\"" to 1.98, "7'" to 2.13)
+        for ((value, metres) in heights) assertEquals(value, metres, osmHeight(value) ?: 0.0, 1e-9)
+        for (value in listOf("default", "below_default", "none", "1.9;2.6", "210", "0", "", null)) assertNull(value, osmHeight(value))
+    }
+
+    @Test
+    fun `the lower height counts, with its source`() {
+        val rdw = site("a", LngLat(5.0, 52.0)).copy(name = "Garage Forum (Groningen)", maxHeightM = 2.0)
+        assertEquals(MaxHeight(2.0, "RDW"), maxHeight("Forum", "2.1", rdw))
+        assertEquals(MaxHeight(1.9, "OpenStreetMap"), maxHeight("Forum", "1.9", rdw))
+        assertEquals(MaxHeight(2.0, "Stadt X"), maxHeight("Forum", "none", rdw.copy(publisher = "Stadt X")))
+        assertEquals(MaxHeight(2.1, "OpenStreetMap"), maxHeight(null, "2.1", null))
+        // the garage next door
+        assertNull(maxHeight("Provincie", null, rdw))
+        assertEquals(MaxHeight(2.1, "OpenStreetMap"), maxHeight("Provincie", "2.1", rdw))
+    }
+
+    @Test
+    fun `a height needs a word that few car parks have, or the same P-number`() {
+        for ((a, b, same) in listOf(
+            Triple("Parkeergarage Rokin", "GAR061RKN Rokingarage", true),
+            Triple("Tiefgarage Schlossstraße", "Schloßstraße", true),
+            Triple("Bülow Carré", "Bülow Carre", true),
+            Triple("Hoog Catharijne P6", "Garage P6 Rijnkade (Utrecht)", true),
+            Triple("Hoog Catharijne P1", "Garage Hoog Catharijne P2 (Utrecht)", false),
+            Triple("Q-Park Enschede", "Parkeergarage Mooienhof", false),
+            Triple("K&R Station Breda", "P+R Station (Breda)", false),
+            Triple("City Parkhaus", "City-Garage", false),
+            Triple(null, "Garage Forum", false),
+        )) assertEquals(a, same, sharesName(a, b))
+    }
+
+    @Test
     fun `gives each car park its own count in a cluster`() {
         fun s(id: String, name: String, lon: Double, free: Int) = ParkingSite(id = id, name = name, lngLat = listOf(lon, 52.09), free = free)
         val sites = listOf(s("p2", "P2 Hoog Catharijne", 5.1101, 279), s("p3", "P3 Radboud", 5.1105, 285), s("p4", "P4 Stationsstraat", 5.1109, 212))
