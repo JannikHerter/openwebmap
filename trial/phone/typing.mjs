@@ -146,7 +146,7 @@ export async function type(env, pair, net, { slow = 1, real = false } = {}) {
 }
 
 /** Everything, in the order in which it is worth having. `say` gets every finished part. */
-export async function measure(env, { pairs, pasted }, say, { slow = 1, parts = "start,pasted,fast,slow,real" } = {}) {
+export async function measure(env, { pairs, pasted }, say, { slow = 1, parts = "start,server,pasted,fast,slow,real" } = {}) {
   const want = (p) => parts.split(",").includes(p), blocks = new Map(), plain = env.read;
   // (kept for the pair: the second and third time nothing is really loaded)
   const kept = { ...env, read: (a, n) => { const k = `${a}+${n}`; if (!blocks.has(k)) blocks.set(k, plain(a, n)); return blocks.get(k); } };
@@ -158,6 +158,15 @@ export async function measure(env, { pairs, pasted }, say, { slow = 1, parts = "
       list.push({ compile: t1 - t0, instantiate: t2 - t1, root: root.cpu, memory: e.memory() });
     }
     say("start", list);
+  }
+  if (want("server") && env.server) { // today's server over the device's own network: until its answer begins (no-cors: nothing of it can be read)
+    const list = [];
+    for (const p of pairs.slice(0, 20)) for (const q of p.q) {
+      const url = env.server + requests(q, p)[0].replace("&details=0", ""), from = performance.now();
+      try { await fetch(url, { mode: "no-cors", credentials: "omit", cache: "no-store" }); list.push(performance.now() - from); } catch (error) { say("progress", `server: ${error}`); }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    say("server", list);
   }
   if (want("pasted")) {
     const list = [];

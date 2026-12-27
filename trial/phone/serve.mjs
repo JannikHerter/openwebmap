@@ -7,7 +7,7 @@ const files = { "/": ["index.html", "text/html"], "/worker.mjs": ["worker.mjs", 
 createServer(async (q, r) => {
   try {
     const path = new URL(q.url, "http://x").pathname;
-    r.setHeader("cross-origin-opener-policy", "same-origin"); r.setHeader("cross-origin-embedder-policy", "require-corp"); r.setHeader("cache-control", "no-store");
+    r.setHeader("cross-origin-opener-policy", "same-origin"); r.setHeader("cross-origin-embedder-policy", "credentialless"); r.setHeader("cache-control", "no-store");
     if (q.method === "POST") {
       let body = ""; for await (const c of q) body += c;
       if (path === "/say") console.log(new Date().toISOString().slice(11, 19), body.slice(0, 300));

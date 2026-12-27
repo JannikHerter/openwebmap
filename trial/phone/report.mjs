@@ -5,6 +5,7 @@ const p = (l, d = 0) => { const s = l.filter((v) => Number.isFinite(v)).sort((a,
 const row = (name, f) => { const v = all.map((r) => { try { return f(r); } catch { return "-"; } }); if (v.some((x) => x !== "-")) console.log(`| ${name} | ${v.join(" | ")} |`); };
 console.log(`| | ${all.map((r) => r.where.replace(/Mozilla.*?\((.*?)\).*(Chrome\/\d+|Firefox\/\d+).*/, "$1 $2")).join(" | ")} |\n|---|${all.map(() => "---|").join("")}`);
 row("compile the module, ms", (r) => p(r.start.map((x) => x.compile))); row("open the pack's root, ms", (r) => p(r.start.map((x) => x.instantiate + x.root), 1));
+row("today's server over this network, ms", (r) => `${p(r.server)} (${r.network})`);
 row("pasted question, CPU ms", (r) => p(r.pasted.map((x) => x.cold.cpu))); row("… over 100 ms", (r) => `${r.pasted.filter((x) => x.cold.cpu > 100).length} of ${r.pasted.length}`);
 row("… the same once more, all in memory", (r) => p(r.pasted.map((x) => x.again.cpu)));
 row("… longest piece without a pause", (r) => p(r.pasted.map((x) => x.cold.longest)));
