@@ -41,6 +41,8 @@ import {
   buildStyle,
   CONTOUR_SOURCE,
   carryOverOverlays,
+  GROUND_LAYER,
+  IMAGERY_SOURCE,
   JUNCTION_COLORS,
   type StyleOptions,
   syncBackdrop,
@@ -539,6 +541,15 @@ export function MapView({
       // After a fast 503 MapLibre can still report the source as loaded when its
       // layers become visible. No data arrived to clear the error.
       if (e.sourceDataType === "visibility") return;
+      if (
+        e.sourceId === IMAGERY_SOURCE &&
+        e.sourceDataType === "metadata" &&
+        instance.getLayer(GROUND_LAYER)
+      ) {
+        // Keep nearby fields at the same survey resolution across tile edges.
+        // Limit the number of tiles even when the horizon is in view.
+        instance.setSourceTileLodParams(5, 1.75, IMAGERY_SOURCE);
+      }
       if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
         drawn.current = true;
         setTilesFailed(false);

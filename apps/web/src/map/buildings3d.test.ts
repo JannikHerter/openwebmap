@@ -1,7 +1,46 @@
-import type { Map as MapLibreMap } from "maplibre-gl";
+import type { MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inPolygon } from "../lib/geo.ts";
-import { containsAny, indexPoints, trackBuildingParts } from "./buildings3d.ts";
+import { coveredByParts, extraChurches, indexParts, trackBuildingParts } from "./buildings3d.ts";
+
+it("reparses only the affected tile once when regional labels identify two chapels", () => {
+  const state: Record<string, unknown> = {};
+  const refreshTiles = vi.fn();
+  const map = {
+    getLayer: () => ({}),
+    getZoom: () => 17,
+    getGlobalState: () => state,
+    setGlobalStateProperty: (key: string, value: unknown) => {
+      state[key] = value;
+    },
+    refreshTiles,
+  } as unknown as MapLibreMap;
+  const label = (x: number, source = "owm-overlays", faith = "christian") =>
+    ({
+      source,
+      properties: { kind: "place_of_worship", kind_detail: faith },
+      _x: 20000,
+      _y: 10000,
+      _z: 15,
+      _vectorTileFeature: { extent: 4096, loadGeometry: () => [[{ x, y: 1024 }]] },
+    }) as unknown as MapGeoJSONFeature;
+  const labels = [
+    label(2048),
+    label(1800, "protomaps"),
+    label(2048),
+    label(128, "owm-overlays", "muslim"),
+    label(3072),
+  ];
+  extraChurches(map, labels);
+  extraChurches(map, labels);
+  expect(refreshTiles).toHaveBeenCalledExactlyOnceWith("protomaps", [
+    { x: 20000, y: 10000, z: 15 },
+  ]);
+  expect(state.owmChurches).toEqual([
+    { x: 20000.5 / 32768, y: 10000.25 / 32768 },
+    { x: 20000.75 / 32768, y: 10000.25 / 32768 },
+  ]);
+});
 
 describe("inPolygon", () => {
   const square: Array<[number, number]> = [
@@ -27,7 +66,12 @@ describe("inPolygon", () => {
   });
 });
 
-describe("containsAny", () => {
+describe("coveredByParts", () => {
+  const at = (x: number, y: number, area = 4, ground = true) => ({
+    p: [x, y] as [number, number],
+    area,
+    ground,
+  });
   const box = (w: number, s: number, e: number, n: number): Array<[number, number]> => [
     [w, s],
     [e, s],
@@ -37,24 +81,33 @@ describe("containsAny", () => {
   ];
 
   it("finds a part inside a building and ignores one next to it", () => {
-    const grid = indexPoints([[6.9581, 50.9411]]);
-    expect(containsAny([[box(6.958, 50.941, 6.9583, 50.9413)]], grid)).toBe(true);
-    expect(containsAny([[box(6.9585, 50.941, 6.9588, 50.9413)]], grid)).toBe(false);
+    const grid = indexParts([at(6.9581, 50.9411)]);
+    expect(coveredByParts([[box(6.958, 50.941, 6.9583, 50.9413)]], grid)).toBe(true);
+    expect(coveredByParts([[box(6.9585, 50.941, 6.9588, 50.9413)]], grid)).toBe(false);
   });
 
   it("finds parts of a building that spans several grid cells", () => {
-    const grid = indexPoints([[6.9651, 50.9455]]);
-    expect(containsAny([[box(6.95, 50.94, 6.97, 50.95)]], grid)).toBe(true);
+    const grid = indexParts([at(6.9651, 50.9455)]);
+    expect(coveredByParts([[box(6.95, 50.94, 6.97, 50.95)]], grid)).toBe(true);
   });
 
   it("respects courtyards and west/south coordinates", () => {
     const yard = [box(-1, -1, 1, 1), box(-0.5, -0.5, 0.5, 0.5)];
-    expect(containsAny([yard], indexPoints([[0, 0]]))).toBe(false);
-    expect(containsAny([yard], indexPoints([[-0.75, -0.75]]))).toBe(true);
+    expect(coveredByParts([yard], indexParts([at(0, 0)]))).toBe(false);
+    expect(coveredByParts([yard], indexParts([at(-0.75, -0.75)]))).toBe(true);
+  });
+
+  it("keeps the house below a rooftop extension or next to a small porch", () => {
+    const house = [[box(0, 0, 0.001, 0.001)]];
+    const porch = at(0.0001, 0.0005, 0.1e-6);
+    const roof = at(0.0005, 0.0005, 0.92e-6, false);
+    expect(coveredByParts(house, indexParts([porch]))).toBe(false);
+    expect(coveredByParts(house, indexParts([roof]))).toBe(false);
+    expect(coveredByParts(house, indexParts([porch, at(0.00075, 0.0005, 0.45e-6)]))).toBe(true);
   });
 
   it("handles empty geometry", () => {
-    expect(containsAny([], indexPoints([[0, 0]]))).toBe(false);
+    expect(coveredByParts([], indexParts([at(0, 0)]))).toBe(false);
   });
 });
 
@@ -94,7 +147,6 @@ describe("matching 3D buildings at rest", () => {
       on: (type: string, fn: () => void) => listeners.set(type, fn),
       isMoving: () => false,
       getLayer: () => ({}),
-      getZoom: () => 14,
       getLayoutProperty: () => "visible",
       getFeatureState: () => ({}),
       setFeatureState,

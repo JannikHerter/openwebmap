@@ -1,8 +1,8 @@
-import type { gable } from "./maplibre-gables.ts";
-import type { Neighbours } from "./maplibre-sites.ts";
+import { belfry, chapelFront } from "./maplibre-belfry.ts";
+import { gable, setback } from "./maplibre-gables.ts";
+import { type Neighbours, unit } from "./maplibre-sites.ts";
 
-/** These functions run in MapLibre's tile worker. Vite inserts their source text
- * (maplibre-buildings.ts), so they can't use anything from outside themselves. */
+/** MapLibre's worker uses integer tile coordinates, 8192 units to a tile. */
 export interface Point {
   x: number;
   y: number;
@@ -76,17 +76,29 @@ export function roof(
   bucket: Bucket,
   center: Point & { sampleCount: number },
   tile: Point & { z: number },
-  feature: { properties: Building; index?: number },
+  feature: { properties: Building; index?: number; id?: number },
   polygon: Point[][],
   whole: Outline | undefined,
   area: Neighbours | undefined,
-  fit: typeof gable,
   estimates?: Uint8Array,
 ): boolean | number {
   if (tile.z < 15 || bucket.layerIds[0] !== "owm-buildings-3d") return false;
   const { kind, height, min_height: base = 0 } = feature.properties;
   const part = kind === "building_part";
   if (part ? !area?.hasSteeples : kind !== "building" || base > 0) return false;
+  // A freestanding landmark in a church precinct may be its belfry.
+  // Match by source id and keep its flat top. No residential glass.
+  if (
+    !part &&
+    height !== undefined &&
+    height >= 32 &&
+    feature.id != null &&
+    area?.churches &&
+    area.attractions?.has(feature.id)
+  )
+    return 2048 + 16;
+  const tagged = height !== undefined;
+  if (tagged && (height > 24 || height < 2.2) && !area?.churches) return false;
   const ring = whole
     ? whole.ring.map((p) => ({
         x: Math.round(p.x * whole.factor),
@@ -106,8 +118,7 @@ export function roof(
   const scale = 2 ** (tile.z - 15);
   const x = (tile.x % scale) * 8192,
     y = (tile.y % scale) * 8192;
-  const mercatorY = (Math.floor(tile.y / scale) + 0.5) / 32768;
-  const metres = 40075016.7 / (8192 * 32768 * scale * Math.cosh(2 * Math.PI * (mercatorY - 0.5)));
+  const metres = area?.metres ?? unit(tile);
   const count = ring.length - 1;
   let sx = 0,
     sy = 0,
@@ -145,7 +156,9 @@ export function roof(
     return flat;
   if (minX >= 8192 || minY >= 8192 || maxX <= 0 || maxY <= 0) return flat;
   if (!whole && (minX < 0 || minY < 0 || maxX > 8192 || maxY > 8192)) return flat;
-  if (minX <= -16384 || maxX >= 16384 || minY <= -16384 || maxY >= 16384) return flat;
+  // Every copy touching this tile must fit the signed 16-bit layout buffer.
+  // A test on its span gives the same answer on both sides of a seam.
+  if (maxX - minX >= 24576 || maxY - minY >= 24576) return flat;
 
   // Use the longest wall as the axis, so a rotated garage still has its true width.
   const norm = 1 / Math.sqrt(longest);
@@ -190,39 +203,99 @@ export function roof(
   const size = twiceArea * 0.5 * metres * metres;
   if (size < 1.5 || !(width > 0 && length > 0)) return flat;
   const span = (height ?? 8) - base;
+  // Some openwork spires are mapped as crossing ribs, each a narrow
+  // rectangle raised high above the ground. Taper those ribs too.
+  const rib = part && base > 20 && width < 1.5 && length > 6 && span > 3 * length;
+  const diameter = Math.max(width, length);
+  const ratio = Math.min(width, length) / diameter;
+  const fullness = size / (width * length);
+  // A squat square tower is a poor candidate for a spire. Give more
+  // weight to tall sections that start well above a mapped lower tower.
   const spire =
     church &&
     centred &&
-    Math.max(width, length) < 24 &&
-    Math.min(width, length) > 0.55 * Math.max(width, length) &&
-    span >= Math.max(9, 1.8 * Math.max(width, length)) &&
-    (count > 4 || base > 0 || span >= 20);
-  const address = !church && area?.addressed(ring, minX, minY, maxX, maxY);
-  // The number of addresses per square kilometre distinguishes a dense street
-  // from a hamlet. Never assume that no number means a barn in an unmapped area.
-  const side = metres * scale * 8192;
-  const density = area ? (Math.max(area.numbers, area.buildings * 0.5) * 1e6) / (side * side) : 0;
-  const city = Math.max(0, Math.min(1, (density - 250) / 650));
-  const rural = area && area.numbers >= 12 && area.numbers < 0.56 * area.buildings && density < 500;
+    diameter < 24 &&
+    (rib || ratio > 0.55) &&
+    span >= 9 &&
+    (base > 0
+      ? span >= 1.8 * diameter
+      : span >= Math.max(20, (count >= 6 && fullness < 0.9 ? 3.2 : 6.5) * diameter));
+  // A large round or octagonal drum has a very different silhouette.
+  // Keep the entire crown, including its lantern, inside the mapped height.
+  const dome =
+    church &&
+    centred &&
+    count >= 8 &&
+    diameter >= 22 &&
+    ratio > 0.84 &&
+    fullness >= 0.73 &&
+    fullness <= 0.87 &&
+    span >= diameter * 1.15 &&
+    tagged;
+  if (church && !dome && !spire && ratio > 0.75 && diameter > 8 && span > 22) return flat;
+  const city = area?.city ?? 0;
+  // Prefer nearby observations. Bound both estimates, even in a tile
+  // dominated by a high-rise estate.
+  const town = area?.typical ? Math.min(17, area.typical + 2) : 13;
+  const house = height ?? Math.min(11, 6 + width * 0.34) + city * (town - 9.5);
+  const address =
+    !church &&
+    (tile.z >= 17 || !tagged || span <= 6 || (count === 4 && length <= 1.36 * width)) &&
+    area?.addressed(ring, minX, minY, maxX, maxY, tile.z >= 17 ? house : undefined);
   const shed =
     !church &&
     !address &&
     (height === undefined || span <= 6) &&
     (size < 29 ||
       (width < 4.2 && size < 48) ||
-      (rural && (size < 85 || (length > 16 && width >= 8 && size > 125))));
+      (area?.numbered && length < 7.9 && width < 7.9 && size < 53) ||
+      (area?.rural && (size < 85 || (length > 16 && width >= 8 && size > 125))));
   const large = shed && size > 100;
+  const low = shed && size < 60;
   let decimetres = 0;
   if (height === undefined) {
-    if (shed) decimetres = Math.round(10 * Math.min(9, 2.6 + 0.42 * width - city));
+    if (shed)
+      decimetres = Math.round(
+        10 *
+          (low
+            ? Math.min(4.4, 2.45 + 0.29 * width - city * 0.45)
+            : Math.min(9, 2.6 + 0.42 * width - city)),
+      );
     else if (church) decimetres = Math.round(10 * Math.min(16, 6 + width * 0.57));
-    else if (address) {
-      // Prefer nearby observations. Keep both that estimate and the fallback
-      // bounded, even in a tile dominated by one high-rise estate.
-      const house = Math.min(11, 6 + width * 0.34);
-      const town = area?.typical ? Math.min(17, area.typical + 2) : 13;
-      decimetres = Math.round(10 * (house + city * (town - 9.5)));
-    }
+    else if (address) decimetres = Math.round(10 * house);
+  }
+  // The low three bits select a face. The next two carry its material.
+  // Bit five selects a shallow roof over a small storage building.
+  let flags = 8 * (spire ? 3 : church ? 2 : shed ? 1 : 0) + (low ? 32 : 0);
+  // In a dense block these may be garages, workshops, or the back of
+  // another house. Use neutral masonry, reserving timber for rural sheds.
+  if (shed && city > 0.5) flags |= 128;
+  flat = flags || false;
+  const limit = church ? 85 : large ? 65 : 43;
+  const compact =
+    ring.length <= 33 &&
+    width <= (church ? 26 : large ? 29 : 18) &&
+    length <= limit &&
+    fullness >= 0.54 &&
+    (width >= 3.6 || shed);
+  const panels =
+    compact &&
+    count > 4 &&
+    (tile.z > 15 || count <= 12 || church) &&
+    (square || (church && length > 1.15 * width)) &&
+    !spire &&
+    !dome
+      ? gable(ring, axisX, axisY, minV, maxV)
+      : undefined;
+  // Only infer a little ridge turret where the outline identifies the
+  // front of a chapel and no mapped height or tower constrains the roof.
+  const entrance =
+    panels && church && !tagged && !part && width >= 4 && width <= 12 && length <= 26
+      ? chapelFront(ring, maxV - minV, maxU - minU)
+      : undefined;
+  if (entrance) {
+    flags |= 256;
+    decimetres = Math.round(decimetres / 0.69);
   }
   if (decimetres && estimates && feature.index !== undefined) {
     // Change the bucket copy only. An overzoomed feature can also feed other
@@ -230,35 +303,52 @@ export function roof(
     estimates[feature.index] = decimetres;
     feature.properties = { ...feature.properties, owmHeight: decimetres / 10 };
   }
-  // The low three bits select a face. The next two carry its material.
-  const flags = 8 * (spire ? 3 : church ? 2 : shed ? 1 : 0);
-  flat = flags || false;
-  if (!spire && !square && !centred) return flat;
-  const limit = church ? 85 : large ? 65 : 43;
-  if (
-    !spire &&
-    (ring.length > 33 ||
-      width > (church ? 26 : large ? 29 : 18) ||
-      length > limit ||
-      size / (width * length) < 0.54 ||
-      (width < 3.6 && !shed))
-  )
-    return flat;
   if (!spire && !shed && !church && (length < 6.4 || span < 5.5)) return flat;
-  const panels =
-    count > 4 && (square || (church && length > 1.15 * width)) && !spire
-      ? fit(ring, axisX, axisY, minV, maxV)
+  const simple = compact && centred && (count === 4 || (length <= 24 && width <= 20));
+  const hip =
+    !panels &&
+    !simple &&
+    !church &&
+    !shed &&
+    tile.z >= 17 &&
+    count > 4 &&
+    count <= 24 &&
+    size > 100 &&
+    size < 1100 &&
+    span >= 8 &&
+    width < 44 &&
+    length < 60
+      ? setback(ring, Math.min(2.4, (size / (2 * (width + length))) * 0.63) / metres)
       : undefined;
-  if (!panels && !centred) return flat;
-  if (!panels && count > 4 && !spire && (length > 24 || width > 20)) return flat;
+  if (!panels && !simple && !hip && !spire && !dome) return flat;
+  if (dome) flags |= 1024;
+  if (hip) flags |= 64;
 
   center.x = sx;
   center.y = sy;
   center.sampleCount = count;
   const seed = (((sx + count * x) * 17 + (sy + count * y) * 31) / scale) & 1023;
   const { layoutVertexArray: vertices, indexArray: triangles } = bucket;
+  const crown = dome
+    ? ([
+        [1, 0],
+        [0.96, 6],
+        [0.82, 12],
+        [0.59, 18],
+        [0.29, 23],
+        [0.12, 25],
+        [0.12, 29],
+        [0, 31],
+      ] as const)
+    : undefined;
   const segment = bucket.segments.prepareSegment(
-    panels ? 10 * count + 24 : 7 * count + 2,
+    crown
+      ? (4 + 2 * crown.length) * count
+      : panels
+        ? 10 * count + 24
+        : hip
+          ? 9 * count
+          : 7 * count + 2,
     vertices,
     triangles,
   );
@@ -296,12 +386,16 @@ export function roof(
     const v = segment.vertexLength;
     // Keep an integral number of bays on the wall. Narrow returns get none.
     const bays =
-      len * metres < 1.9 ? 0 : Math.round((len * metres) / (church ? 5.4 : shed ? 5 : 3.1));
+      entrance?.index === (start + i) % count
+        ? 1
+        : len * metres < 1.9
+          ? 0
+          : Math.round((len * metres) / (church ? 5.4 : shed ? 5 : 3.1));
     // The top five bits count bays on a wall or height steps on a roof.
     // On the short sides of a shed the high bit selects a wide gate.
     const gate =
       shed && len * metres > 2.6 && Math.abs(dx * axisX + dy * axisY) > len * 0.92 ? 16384 : 0;
-    const begin = seed + gate;
+    const begin = seed + (entrance?.index === (start + i) % count ? 16384 : gate);
     const end = begin + (Math.min(15, bays) << 10);
     emit(b, nx, ny, 1, begin);
     emit(b, nx + 1, ny, 1, begin);
@@ -310,6 +404,36 @@ export function roof(
     triangle(v, v + 2, v + 1);
     triangle(v + 1, v + 2, v + 3);
     if (panels) continue;
+    if (crown) {
+      // Extra OSM points in one quadrant should not shift the apex.
+      const x = (minX + maxX) / 2,
+        y = (minY + maxY) / 2;
+      for (const [radius, rise] of crown) {
+        const top = segment.vertexLength;
+        for (const p of [b, a])
+          emit(
+            { x: Math.round(x + radius * (p.x - x)), y: Math.round(y + radius * (p.y - y)) },
+            nx + 1,
+            ny,
+            2,
+            (rise << 10) + (p === a ? 1023 : 0),
+          );
+        if (rise) {
+          triangle(top - 2, top - 1, top);
+          if (radius) triangle(top, top - 1, top + 1);
+        }
+      }
+      continue;
+    }
+    if (hip) {
+      emit(b, nx + 1, ny, 2);
+      emit(a, nx + 1, ny, 2);
+      emit(hip.cap[(start + i) % count] as Point, nx + 1, ny, 3);
+      emit(hip.cap[(start + i + 1) % count] as Point, nx + 1, ny, 3);
+      triangle(v + 4, v + 5, v + 6);
+      triangle(v + 4, v + 6, v + 7);
+      continue;
+    }
     const apex = i < 2 ? left : right;
     const endWall = gabled && i % 2 === 0;
     emit(b, nx + 1, ny, endWall ? 4 : 2);
@@ -320,6 +444,13 @@ export function roof(
       emit(apex === left ? right : left, nx + 1, ny, 3);
       triangle(v + 4, v + 6, v + 7);
     }
+  }
+  if (hip) {
+    const v = segment.vertexLength;
+    for (const p of hip.cap) emit(p, 1, 16384, 3);
+    const f = hip.faces;
+    for (let i = 0; i < f.length; i += 3)
+      triangle(v + (f[i] as number), v + (f[i + 1] as number), v + (f[i + 2] as number));
   }
   if (panels) {
     // Top five bits of the pattern distance hold the fractional rise.
@@ -359,6 +490,7 @@ export function roof(
       }
     }
   }
+  if (entrance) belfry(bucket, entrance);
   return true;
 }
 

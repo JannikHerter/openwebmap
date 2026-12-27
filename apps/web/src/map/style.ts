@@ -49,6 +49,9 @@ export const CONTOUR_SOURCE = "owm-contours";
 
 /** 3D buildings; shown only while the map is tilted (see MapView). */
 export const BUILDINGS_3D_LAYER = "owm-buildings-3d";
+/** At z14 whole neighbourhoods are merged into one multipolygon per height.
+ * Keep those on the ground until the tiles distinguish individual buildings. */
+export const SKYLINE_METRES = 24;
 export const CANOPY_LAYER = "owm-canopy";
 
 /** Layers of the base style are drawn over these: imagery and hillshade go right above. */
@@ -329,17 +332,16 @@ export const IMAGERY_SOURCES =
   "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md";
 
 // the Copernicus source note ends attrImagery and wants the year
-const imageryAttribution = (ground: boolean): string =>
-  `${t(ground ? "attrGround" : "attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+const imageryAttribution = (): string =>
+  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
 /** The service expects the zoom of a map with 256 px photos. For 3D
- * colours use the widest tile we draw to include every possible publisher.
- * Even at the horizon these tiles never use the satellite overview. */
+ * colours use the widest tile we draw to include every possible publisher. */
 export function imageryPublishers(map: MapLibreMap, ground: boolean, tilted: boolean) {
   const b = map.getBounds();
   const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(2));
   const zoom = ground ? GROUND_MIN_ZOOM - 1 : Math.floor(map.getZoom());
-  return `/api/places/v1/imagery/sources?bbox=${bbox.join(",")}&zoom=${zoom}${!ground && tilted ? "&tilted=1" : ""}`;
+  return `/api/places/v1/imagery/sources?bbox=${bbox.join(",")}&zoom=${zoom}${ground ? "&ground=1" : tilted ? "&tilted=1" : ""}`;
 }
 
 // Sun from just north of west. buildingLayer shifts its ground shadows the opposite way.
@@ -347,34 +349,54 @@ const SUN_AZIMUTH = 285;
 
 function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpecification {
   const satellite = base === "satellite";
+  const detailed = tilted && !satellite && !driving3d;
   // owmHeight is the worker's local estimate. A mapped height always wins.
-  const height: ExpressionSpecification =
-    tilted && !satellite && !driving3d
-      ? ["coalesce", ["get", "height"], ["get", "owmHeight"], 8]
-      : ["coalesce", ["get", "height"], 8];
+  const height: ExpressionSpecification = detailed
+    ? ["coalesce", ["get", "height"], ["get", "owmHeight"], 8]
+    : ["coalesce", ["get", "height"], 8];
   return {
     id: BUILDINGS_3D_LAYER,
     type: "fill-extrusion",
     source: BASEMAP_SOURCE,
     "source-layer": "buildings",
     minzoom: 14,
-    filter: ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
+    filter: detailed
+      ? [
+          "any",
+          ["==", ["get", "kind"], "building_part"],
+          [
+            "all",
+            ["==", ["get", "kind"], "building"],
+            [
+              "any",
+              [">=", ["zoom"], 15],
+              [">=", ["coalesce", ["get", "height"], 0], SKYLINE_METRES],
+            ],
+          ],
+        ]
+      : ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
     layout: { visibility: tilted ? "visible" : "none" },
     paint: {
       // over aerial photos light and translucent, so the roofs' surroundings stay visible
-      "fill-extrusion-color": satellite
-        ? "#e4e0d8"
-        : [
-            "interpolate",
-            ["linear"],
-            height,
-            5,
-            dark ? "#293747" : "#f4ede2",
-            18,
-            dark ? "#405570" : "#dbe4ed",
-            55,
-            dark ? "#587696" : "#acc9df",
-          ],
+      // Full 3D chooses materials in the vertex shader. One day/night
+      // colour avoids evaluating and uploading another attribute per vertex.
+      "fill-extrusion-color": detailed
+        ? dark
+          ? "#405570"
+          : "#dbe4ed"
+        : satellite
+          ? "#e4e0d8"
+          : [
+              "interpolate",
+              ["linear"],
+              height,
+              5,
+              dark ? "#293747" : "#f4ede2",
+              18,
+              dark ? "#405570" : "#dbe4ed",
+              55,
+              dark ? "#587696" : "#acc9df",
+            ],
       // outlines that have building:parts are drawn flat (see buildings3d.ts)
       "fill-extrusion-height": [
         "case",
@@ -392,32 +414,36 @@ function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpec
 }
 
 function woodland(dark: boolean, garden: boolean): LayerSpecification {
+  const trees: FilterSpecification = [
+    "in",
+    ["get", "kind"],
+    ["literal", ["wood", "forest", "scrub"]],
+  ];
   return {
     id: CANOPY_LAYER,
     type: "fill-extrusion",
     source: BASEMAP_SOURCE,
     "source-layer": "landuse",
     minzoom: 15,
-    filter: [
-      "in",
-      ["get", "kind"],
-      [
-        "literal",
-        garden
-          ? [
-              "wood",
-              "forest",
-              "scrub",
-              "residential",
-              "park",
-              "garden",
-              "allotments",
-              "cemetery",
-              "village_green",
-            ]
-          : ["wood", "forest", "scrub"],
-      ],
-    ],
+    // Exclude residential polygons before MapLibre decodes their geometry.
+    filter: garden
+      ? [
+          "any",
+          trees,
+          [
+            "all",
+            [">=", ["zoom"], 17],
+            [
+              "in",
+              ["get", "kind"],
+              [
+                "literal",
+                ["residential", "park", "garden", "allotments", "cemetery", "village_green"],
+              ],
+            ],
+          ],
+        ]
+      : trees,
     paint: {
       "fill-extrusion-color": dark ? "#2a5143" : "#689b55",
       "fill-extrusion-height": 8,
@@ -732,7 +758,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       maxzoom: satellite ? 19 : 17,
       // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
       bounds: desktopCameraBounds().flat() as [number, number, number, number],
-      attribution: imageryAttribution(groundPhotos),
+      attribution: imageryAttribution(),
     };
   }
   if (groundPhotos) {
@@ -758,7 +784,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
           ],
           "raster-brightness-min": dark ? 0.025 : 0.084,
           "raster-brightness-max": dark ? 0.4 : 0.98,
-          "raster-saturation": 0.3,
+          "raster-saturation": 0.2,
           "raster-fade-duration": 0,
         },
       },
