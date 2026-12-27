@@ -53,7 +53,7 @@ class LatinNamesTest {
             "Weiter auf Α8, Αθήνα - Πάτρα (Athina - Patra), Αθήνα (Athina).",
             namesInBothScripts("Weiter auf Α8, Αθήνα - Πάτρα, Αθήνα.", listOf("Αθήνα", "Πάτρα", "Αθήνα - Πάτρα", "Α8"), "gr"),
         )
-        assertEquals("Auf Нишка abbiegen.", namesInBothScripts("Auf Нишка abbiegen.", listOf("Ниш"), "rs"))
+        assertEquals("Auf Нишка (Niška) abbiegen.", namesInBothScripts("Auf Нишка abbiegen.", listOf("Ниш"), "rs"))
         assertEquals("Auf бул. (Нов) / bul. (Nov) abbiegen.", namesInBothScripts("Auf бул. (Нов) abbiegen.", listOf("бул. (Нов)"), "bg"))
     }
 
@@ -62,6 +62,8 @@ class LatinNamesTest {
         val sign = listOf("Ниш", "Niš")
         assertEquals(listOf("Ниш (Niš)", "Beograd"), listInBothScripts(sign + "Beograd", "rs"))
         assertEquals(listOf("София (Sofia)"), listInBothScripts(listOf("Sofia", "София"), "bg"))
+        // the first stays the first
+        assertEquals(listOf("Ниш (Niš)", "Beograd"), listInBothScripts(listOf("Niš", "Beograd", "Ниш"), "rs"))
         assertEquals("София / Sofia", bothScripts("София / Sofia", "bg"))
         assertEquals("Richtung Ниш/Niš.", namesInBothScripts("Richtung Ниш/Niš.", sign, "rs"))
         // the Latin one is on the next turn's sign, not in this instruction
@@ -86,5 +88,19 @@ class LatinNamesTest {
         assertEquals("Richtung Blok 45/Blok 70.", say("Блок 45/Blok 70", listOf("Блок 45", "Blok 70"), "rs"))
         assertEquals("Richtung Niš, Beograd.", say("Ниш, Beograd", listOf("Ниш", "Beograd"), "rs"))
         assertEquals("Richtung Skopje Airport.", say("Скопје Airport", listOf("Скопје Airport"), "mk"))
+    }
+
+    @Test
+    fun `knows names that the router doesn't list by their letters`() {
+        fun show(text: String) = namesInBothScripts(text, listOf("А1"), "bg")
+        fun say(text: String) = spokenNames(text, listOf("А1"), "bg")
+        assertEquals("Turn right onto А1 toward София (Sofia).", show("Turn right onto А1 toward София."))
+        assertEquals("Turn right toward София, Sofia.", show("Turn right toward София, Sofia."))
+        assertEquals("Turn right toward Sofia.", say("Turn right toward София, Sofia."))
+        assertEquals("Turn right onto A1 toward Sofia/Pernik.", say("Turn right onto А1 toward София/Перник."))
+        assertEquals(
+            "Turn left onto бул. Княгиня Мария-Луиза (bul. Knyaginya Maria-Luiza). Then ЕО56.",
+            show("Turn left onto бул. Княгиня Мария-Луиза. Then ЕО56."),
+        )
     }
 }

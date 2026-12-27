@@ -77,7 +77,9 @@ describe("namesInBothScripts", () => {
     );
   });
   it("doesn't take a name for the start of another, nor its characters for a pattern", () => {
-    expect(namesInBothScripts("Auf Нишка abbiegen.", ["Ниш"], "rs")).toBe("Auf Нишка abbiegen.");
+    expect(namesInBothScripts("Auf Нишка abbiegen.", ["Ниш"], "rs")).toBe(
+      "Auf Нишка (Niška) abbiegen.",
+    );
     expect(namesInBothScripts("Auf бул. (Нов) abbiegen.", ["бул. (Нов)"], "bg")).toBe(
       "Auf бул. (Нов) / bul. (Nov) abbiegen.",
     );
@@ -89,12 +91,29 @@ describe("names on a sign in both scripts", () => {
   it("shows them once in a list and as they are in a text", () => {
     expect(listInBothScripts([...sign, "Beograd"], "rs")).toEqual(["Ниш (Niš)", "Beograd"]);
     expect(listInBothScripts(["Sofia", "София"], "bg")).toEqual(["София (Sofia)"]);
+    // the first stays the first
+    expect(listInBothScripts(["Niš", "Beograd", "Ниш"], "rs")).toEqual(["Ниш (Niš)", "Beograd"]);
     expect(bothScripts("София / Sofia", "bg")).toBe("София / Sofia");
     expect(namesInBothScripts("Abfahrt Richtung Ниш/Niš nehmen.", sign, "rs")).toBe(
       "Abfahrt Richtung Ниш/Niš nehmen.",
     );
     // the Latin one is on the next turn's sign, not in this instruction
     expect(namesInBothScripts("Auf Ниш abbiegen.", sign, "rs")).toBe("Auf Ниш (Niš) abbiegen.");
+  });
+  it("knows names that the router doesn't list by their letters", () => {
+    const show = (text: string) => namesInBothScripts(text, ["А1"], "bg");
+    const say = (text: string) => spokenNames(text, ["А1"], "bg");
+    expect(show("Turn right onto А1 toward София.")).toBe(
+      "Turn right onto А1 toward София (Sofia).",
+    );
+    expect(show("Turn right toward София, Sofia.")).toBe("Turn right toward София, Sofia.");
+    expect(say("Turn right toward София, Sofia.")).toBe("Turn right toward Sofia.");
+    expect(say("Turn right onto А1 toward София/Перник.")).toBe(
+      "Turn right onto A1 toward Sofia/Pernik.",
+    );
+    expect(show("Turn left onto бул. Княгиня Мария-Луиза. Then ЕО56.")).toBe(
+      "Turn left onto бул. Княгиня Мария-Луиза (bul. Knyaginya Maria-Luiza). Then ЕО56.",
+    );
   });
   it("takes a name that is part of a longer one for no name of its own", () => {
     const blocks = ["Блок 4", "Blok 45", "Blok 4"];

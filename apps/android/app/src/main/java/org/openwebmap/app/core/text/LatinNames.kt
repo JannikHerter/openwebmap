@@ -21,8 +21,10 @@ private val DIACRITICS = mapOf(
 private val WORD = Regex("\\p{L}+")
 private val LATIN_LETTER = Regex("[A-Za-z\u00C0-\u017F]")
 
+private const val FOREIGN = "[\u0370-\u03FF\u0400-\u052F\u0531-\u0587\u10D0-\u10F0]"
+
 /** More than the letters of a road number ("ΕΟ56", "Мо"). */
-private val FOREIGN_WORD = Regex("[\u0370-\u03FF\u0400-\u052F\u0531-\u0587\u10D0-\u10F0]{3}")
+private val FOREIGN_WORD = Regex("$FOREIGN{3}")
 
 /** `text` with its Greek, Cyrillic, Georgian and Armenian words in Latin letters, as `country` writes them. */
 fun latinText(text: String, country: String? = null): String {
@@ -88,14 +90,20 @@ fun bothScripts(name: String, country: String? = null, names: List<String> = emp
 
 /** The names of a road or on a sign, one that is there in both scripts once: "Ниш (Niš)". */
 fun listInBothScripts(names: List<String>, country: String? = null): List<String> =
-    names.filter { n -> !isLatin(n) || names.none { twin(it, listOf(n), country) != null } }.map { bothScripts(it, country) }
+    // (where the first of the two is: some views show only the start of the list)
+    names.map { n -> bothScripts(names.firstOrNull { twin(it, listOf(n), country) != null } ?: n, country) }.distinct()
+
+/** Words in these letters: "бул. Княгиня Мария Луиза". */
+private val WORDS = Regex("$FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*")
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both
- * be names of the road, but one that is part of the other there is no name of its own.
+ * be names of the road, but one that is part of the other there is no name of its own. The router doesn't
+ * list every name it uses: the others are known by their letters, with their spelling beside them.
  */
-private fun namesIn(text: String, names: List<String>): List<MatchResult> {
-    val found = names.distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
+private fun namesIn(text: String, names: List<String>, country: String?): List<MatchResult> {
+    val others = WORDS.findAll(text).flatMap { sequenceOf(it.value, latinText(it.value, country)) }
+    val found = (names + others).distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
     if (found.isEmpty()) return emptyList()
     // (digits too: "Блок 4" isn't in "Блок 45")
     val pattern = Regex("(?<![\\p{L}0-9])(?:${found.joinToString("|") { Regex.escape(it) }})(?![\\p{L}0-9])")
@@ -105,7 +113,7 @@ private fun namesIn(text: String, names: List<String>): List<MatchResult> {
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
 fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String {
     if (isLatin(text)) return text
-    val found = namesIn(text, names)
+    val found = namesIn(text, names, country)
     val shown = found.map { it.value }
     var end = 0
     return buildString {
@@ -126,7 +134,7 @@ fun spokenNames(text: String, names: List<String>, country: String? = null): Str
     val parts = ArrayList<String>()
     var end = 0
     var last = ""
-    for (m in namesIn(text, names)) {
+    for (m in namesIn(text, names, country)) {
         val between = text.substring(end, m.range.first)
         val once = if (between !in BETWEEN) null else twin(last, listOf(m.value), country) ?: twin(m.value, listOf(last), country)
         if (once != null) {

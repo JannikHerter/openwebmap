@@ -154,17 +154,23 @@ export function bothScripts(name: string, country?: string, names: string[] = []
 }
 
 /** The names of a road or on a sign, one that is there in both scripts once: "Ниш (Niš)". */
-export const listInBothScripts = (names: string[], country?: string) =>
-  names
-    .filter((n) => foreign.test(n) || !names.some((o) => twin(o, [n], country)))
-    .map((n) => bothScripts(n, country));
+export function listInBothScripts(names: string[], country?: string): string[] {
+  // (where the first of the two is: some views show only the start of the list)
+  const local = (n: string) => names.find((o) => twin(o, [n], country)) ?? n;
+  return [...new Set(names.map((n) => bothScripts(local(n), country)))];
+}
+
+/** Words in these letters: "бул. Княгиня Мария Луиза". */
+const words = new RegExp(`${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*`, "g");
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may
- * both be names of the road, but one that is part of the other there is no name of its own.
+ * both be names of the road, but one that is part of the other there is no name of its own. The router
+ * doesn't list every name it uses: the others are known by their letters, with their spelling beside them.
  */
-function namesIn(text: string, names: string[]): { name: string; at: number }[] {
-  const found = [...new Set(names)]
+function namesIn(text: string, names: string[], country?: string): { name: string; at: number }[] {
+  const others = (text.match(words) ?? []).flatMap((w) => [w, latin(w, country)]);
+  const found = [...new Set([...names, ...others])]
     .filter((n) => n && text.includes(n))
     .sort((a, b) => b.length - a.length)
     .map((n) => n.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
@@ -179,7 +185,7 @@ function namesIn(text: string, names: string[]): { name: string; at: number }[] 
 /** Valhalla's instruction with `bothScripts` for each of the names in it. */
 export function namesInBothScripts(text: string, names: string[], country?: string): string {
   if (!foreign.test(text)) return text;
-  const found = namesIn(text, names);
+  const found = namesIn(text, names, country);
   const shown = found.map(({ name }) => name);
   let out = "";
   let end = 0;
@@ -196,7 +202,7 @@ export function spokenNames(text: string, names: string[], country?: string): st
   const parts: string[] = [];
   let end = 0;
   let last = "";
-  for (const { name, at } of namesIn(text, names)) {
+  for (const { name, at } of namesIn(text, names, country)) {
     const between = text.slice(end, at);
     // "Ниш/Niš", "Niš, Ниш"
     const once = /^(, | ?\/ ?)$/.test(between)
