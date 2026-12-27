@@ -1578,6 +1578,10 @@ fn a_sight_before_its_stops_in_the_town_typed() {
             assert_eq!(first(q, at), 1, "{q} {at}");
         }
     }
+    // the station before its entrance, which is nearer
+    let found = ids(&e, &format!("q=Brandenburger+Tor+Berlin{near}"));
+    let at = |id: u64| found.iter().position(|&i| i == id).unwrap();
+    assert!(at(2) < at(9), "{found:?}");
     assert_eq!(first("Aldi Berlin", near), 4);
     assert_eq!(first("Hauptstraße Berlin", near), 6);
 }

@@ -755,8 +755,8 @@ shown at the way nearest to the map. A query that names the result's city, local
 district (not just its county or state) gives it a bonus, and results of the same name in the
 named city share their importance, so the nearest branch of a chain wins, also over its head
 office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
-map). Sights, stops and roads share it only with their own kind (`sort_of`): the stop next to
-you doesn't come before the sight it is named after. A place whose name is the typed address
+map). Sights, stops and roads share it only with their own kind (`sort_of`), so that a sight
+stays better known than the stops named after it. A place whose name is the typed address
 comes before the bare house. Address results carry the house's own locality and district
 (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.

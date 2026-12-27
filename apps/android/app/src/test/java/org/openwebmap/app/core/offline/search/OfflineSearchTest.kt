@@ -253,17 +253,21 @@ class OfflineSearchTest {
         // e2e_tests.rs `a_sight_before_its_stops_in_the_town_typed`
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))) }
         val near = listOf("lat" to "52.517", "lon" to "13.388", "zoom" to "12", "location_bias_scale" to "0.3")
-        fun first(q: String, lang: String, at: List<Pair<String, String>>): String? {
+        fun ids(q: String, lang: String, at: List<Pair<String, String>>): List<String?> {
             val answer = local.answer("/api", listOf("q" to q, "lang" to lang) + at)
             assertEquals(answer.body, 200, answer.status)
-            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first().jsonObject["properties"]!!.jsonObject.s("osm_id")
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
         }
+        fun first(q: String, lang: String, at: List<Pair<String, String>>) = ids(q, lang, at).first()
         for (at in listOf(emptyList(), near)) {
             for (q in listOf("Brandenburger Tor", "Brandenburger Tor Berlin", "Brandenburger Tor, Berlin")) {
                 assertEquals("$q $at", "1", first(q, "de", at))
             }
             assertEquals("$at", "1", first("Brandenburg Gate Berlin", "en", at))
         }
+        // the station before its entrance, which is nearer
+        val found = ids("Brandenburger Tor Berlin", "de", near)
+        assertTrue("$found", "9" in found && found.indexOf("2") in 0..<found.indexOf("9"))
         assertEquals("4", first("Aldi Berlin", "de", near))
         assertEquals("6", first("Hauptstraße Berlin", "de", near))
     }

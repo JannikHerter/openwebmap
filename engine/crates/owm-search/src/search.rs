@@ -1934,6 +1934,7 @@ fn score(
         let begins = matches!(m.last(), Some(Match::NamePrefix));
         let geo = geographic(k) && !(called_near && begins);
         let far = far_typed(away.0, geo, there, rr, imp);
+        let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1954,9 +1955,13 @@ fn score(
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
+            city,
             key: name_n,
-            what: if kind == "street" { kind.to_string() } else { sort_of(&info.k, &info.v) },
+            what: match (city, kind) {
+                (false, _) => String::new(),
+                (true, "street") => kind.to_string(),
+                _ => sort_of(&info.k, &info.v),
+            },
             place: away,
         });
     }
