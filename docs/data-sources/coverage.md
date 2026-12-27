@@ -23,6 +23,9 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Andorra</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
+<td>Armenia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+</tr>
+<tr>
 <td>Austria</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
@@ -57,6 +60,9 @@ A server can use a smaller region or still be running an earlier build. Check
 </tr>
 <tr>
 <td>France</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+</tr>
+<tr>
+<td>Georgia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
 <td>Germany</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">✅</td>

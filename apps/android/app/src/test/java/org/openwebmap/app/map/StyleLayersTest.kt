@@ -40,7 +40,7 @@ class StyleLayersTest {
     fun `a second map shares the template until the theme, style layers or shield source changes`() {
         val cache = StyleTemplates()
         val first = cache.get("light", MapLayers(), null, ::asset)
-        val overlays = MapLayers(contours = true, streetPhotos = true, air = true, warnings = true)
+        val overlays = MapLayers(contours = true, streetPhotos = true, air = true, warnings = true, wind = true)
         assertSame(first, cache.get("light", overlays, null) { error("reread $it") })
         assertEquals(styleWithLayers(asset("dark"), overlays), cache.get("dark", overlays, null, ::asset))
         val terrain = overlays.copy(terrain = true)

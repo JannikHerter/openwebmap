@@ -327,14 +327,12 @@ no `region.json`, write it with the old countries on the server as in this seven
 
 ### Which countries
 
-`SERVED` in `scripts/data/regions.sh` has 49 of the 53 in `EUROPE_TABLE`. The four others and Russia:
+`SERVED` in `scripts/data/regions.sh` has 51 of the 53 in `EUROPE_TABLE`. The two others and Russia:
 
 | Left out | Why | What it would add |
 |---|---|---|
 | Ukraine | War: roads that are closed, mined or occupied aren't reliably in OSM, so a route could lead someone into danger. The owner decided on 2026-12-23 to leave it out for now | extract 0.9 GB, basemap +3, terrain +3 |
 | Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
-| Georgia | Prepared, [below](#georgia-and-armenia-prepared) | about +1.2 GB in use e |
-| Armenia | Prepared, [below](#georgia-and-armenia-prepared): after Georgia | about +0.4 GB in use e |
 | Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
 
 The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
@@ -528,10 +526,63 @@ GitHub keeps the newest three releases, one with only the search included. If a 
 - **Missing:** timetables (no feed with a usable licence), an address register (only OSM's 263,000 house numbers), public holidays (hours are read as on a normal day),
   weather warnings (not in MeteoAlarm), rain radar (no data in OPERA's image, most of the country is outside it), and Turkish in the Android app.
 
-### Georgia and Armenia, prepared
+### Georgia and Armenia
 
-Switched off, and meant to follow Türkiye: Georgia first, then Armenia. **To switch one on:** steps 3 to 7 [above](#2-adding-the-next-country) with
-`ge` or `am`, and look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again first.
+Served from their data update on, both in one.
+
+**The update from 49 to 51 countries** goes like [the one to 49](#türkiye), with the release `data-europe51-…`. In this order:
+
+1. Look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again and write down the date, above all the bridge at Margara. Then build the data on GitHub.
+2. Deploy the version that serves the two.
+3. `quiet wait search layers terrain`, then right before the graph `region-update.sh disk`, then `quiet graph`. Not between 05:40 and 07:05 German time: the timetables arrive then and need room too.
+4. Look at routes and load for some hours, then `quiet basemap`, with 3 GB of memory ("Memory" below).
+5. The offline regions, once for all 51. Which command depends on the scripts on the server (`grep -c OFFLINE_SEARCH scripts/data/region-update.sh`):
+   - 1 or more: `quiet wait offline`. It takes the search files, Wikipedia's texts included, from the release `offline-data-europe51-…` that
+     [`offline-search.yml`](hosting.md#offline-search-files) made from the live index. It stops before any change if that is missing or was cut from another index.
+   - 0: `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`, without `quiet`. It cuts them on the server, which takes hours and slows the search down.
+
+   The 49 never got theirs: the regions people download until then are still the 48's. They keep working through all steps, because they read
+   the archives they were made from.
+6. Delete `data/keep`.
+
+What is different from the update to 49:
+
+- **`quiet` names this release:** define it with `GENERATION=data-europe51-…`, not with the 49's as above.
+- **No new `data/keep`** (its step 3): the folder still has the 48's map. A copy of the 49's would hold 41 GB from the step `basemap` on. So the way back to the 49's map is to cut it again.
+- **Only through `region-update.sh`,** which takes the countries from the release. Between this version's deploy and the new data, scripts run by hand take 51 countries:
+  `build-offline.sh` would look for Georgia in a map without it, and `build-routing.sh swap` refuses the 49's graph.
+  `update-stack.sh` suggests a new basemap and terrain then: don't, the update brings them.
+- **Until the data is in,** the apps offer the 49 from the server's `region.json`. Only the page's text for search engines names the two already, and a new installation or browser
+  that can't load that file starts with the 51 it was built with.
+- **Terrain comes again** although it is new, because the box now ends at 46.8° E instead of 44.9°. That is the step that needs the most room next to the graph.
+- **Memory:** working out the basemap's size takes 1.81 GB for the 51's box, 1.77 for the 49's (m, 2026-12-26, page cache included, three runs within 0.1 %). `MemoryMax=2G` is 2.15 GB,
+  so it fits. A box that is much larger wouldn't.
+  The whole step `basemap` ran on a PC on 2026-12-27 with a limit of 3 GB and reached it, page cache included. At 2 GB it hasn't run, so give it 3: `MemoryMax=3G` in `quiet`. The terrain's takes 0.06 GB, and the converter has 0.23 GB of its own when it starts on the tiles, of the 1 GB it may use.
+- **Disk,** GB = 10⁹ bytes, what each step asks for with the 10 GB it keeps free, the first, second and fourth also with two chunks of the download (3.8):
+
+  | Step | Free before it | How |
+  |---|---|---|
+  | `search` | 31 e | the 49's index is 17.0 m |
+  | `layers` | 20 e | the 49's are 6.2 m |
+  | `terrain` | 63 e | 27 GB whole m (`--dry-run`), 85 % more while it is rewritten, 5 % reserve |
+  | `graph`, plain | 72 e | the 49's is 58.0 m, the two add 0.34 m |
+  | `basemap` | 63 e, the previous graph (55 m) counted as free | 50 GB before slimming m, 5 % reserve |
+  | `offline` | 27 e | as for the 49 |
+
+  On 2026-12-26 87 GB were free on openwebmap.org. That leaves 10 to 14 GB e to spare before `graph`, the tightest place, ~28 e after it, and ~82 e after `basemap`, which deletes the
+  previous graph and replaces the 49's map. `offline` then writes a new packed graph (~14 e) and frees the 48's (13.6 m).
+  The 48's map (38 GB m) only goes with `data/keep`, which links the same file.
+  `disk` prints the sizes without the 10 GB that stay free: add them.
+- **After the graph,** ask for these by car. Ararat – Yeghegnadzor: 75 km over the M2 (91 km: the M2 is closed by mistake). Kars – Gyumri: 247 km through Georgia,
+  never over the closed border. Tbilisi – Sokhumi and Tbilisi – Tskhinvali: refused.
+- **The Wikipedia texts** are complete with the search files from GitHub. Cut on the server with `OFFLINE_WIKI=cached`, the two new offline regions only get the texts that happen to be in the server's cache already.
+  Filling the cache later changes nothing in a region that is built: its texts come with the next build of the offline regions.
+- **The way back** is the 49's: `GENERATION=data-europe49-20261225` for the graph, the layers and the map, `data-europe49-search-20261225` for the search, with `ALLOW_SHRINK=1`.
+  Going back needs no change of `regions.sh`: the closed lines of a country that isn't in the release don't count.
+  After `graph-back` the 51's graph waits in `data/valhalla-next` and takes 58 GB e, so the 49's search (31 GB) doesn't fit next to it. Once the old graph answers routes, delete it first:
+  `scripts/data/packed-files.sh drop data/valhalla-next`. To go forward again it is downloaded again.
+- **No other release until you are sure of the 51.** GitHub keeps three: the 49's, its search and the 51's. One more, a search alone too (step 7 of the update to 49), deletes the 49's,
+  and after the step `basemap` that is the only way back to its graph. If the 51's build is rejected, delete its release before the next one.
 
 **What they add**, with Türkiye there and coarse tiles outside (`COARSE_AROUND`), m measured on 2026-12-25, e _(estimate)_ by the size of the extract or dump:
 
@@ -544,6 +595,8 @@ Switched off, and meant to follow Türkiye: Georgia first, then Armenia. **To sw
 | Layers, offline region, kept downloads | 140 e | 70 e |
 | **In use** | **~1,200 e** | **~400 e** |
 
+- **Cut alone** on a GitHub runner on 2026-12-26, box 39.9,38.8,46.8,43.6 (m): basemap 435 MB after slimming, shields 14, terrain 533. That has the coarse zooms and the
+  land between the two, so it is more than they add.
 - **Closed areas:** no route goes into Abkhazia and South Ossetia, over Armenia's borders to Azerbaijan and Türkiye, or through Azerbaijan's three enclaves in
   Armenia. Only Armenia's main road south (M2) stays open through one of them: the owner's decision of 2026-12-25.
 - **Time zones:** both keep UTC+4 all year. Abkhazia gets Moscow's clock (UTC+3): the source has both there. The zone table reached only to 45° E: 403 places in the east of Georgia and 357 in Armenia had Berlin's clock.
@@ -558,7 +611,7 @@ What there is per country (read on 2026-12-25):
 | Public holidays in opening hours | known | unknown, read as a normal day |
 | Terrain | Copernicus, 30 m: no finer source in Mapterhorn | the same |
 | Weather warnings | none: not in MeteoAlarm, no feed in the WMO's list of sources | the same |
-| Rain radar | not measured: do that before it is served, else [the coverage table](data-sources/coverage.md) says that all of it has radar (`RADAR_GAPS` in `scripts/data/coverage.ts`) | the same |
+| Rain radar | none: all of it is east of OPERA's image (measured on 2026-12-26) | the same |
 | Aerial photos | none: the [national geoportal](https://nsdi.gov.ge) refuses automated reading, so its terms are unread. OSM's community uses the photos on its own reading of the law, not on a licence | none: the [national geoportal](https://geoportal.am) says "all rights reserved" |
 | Live traffic, closures | no feed found, only news | no feed found, only news |
 | Timetables | none with a licence for the data, [below](#timetables-for-georgia-and-armenia) | the same |
