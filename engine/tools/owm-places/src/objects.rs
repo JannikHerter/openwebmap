@@ -3,6 +3,7 @@
 // Copyright (C) 2025 by the Nominatim developer community. For a full list of authors see its git log.
 //! OSM's objects with their shapes, as the records are made of them.
 
+use std::collections::HashSet;
 use std::io;
 
 use owm_address::geo::{Spot, inside};
@@ -25,22 +26,30 @@ fn spots(lines: &[Vec<Pos>]) -> Vec<Vec<Spot>> {
 
 /// The rings of an area that lacks some of its lines. No extract of Europe has all of France's border: some of it is on
 /// other continents. But the mainland is an area. A hole counts only with what is around it, else it would be the area.
-/// `broken`: what is there of holes' lines that aren't whole.
+/// `broken`: the points that are there of holes' lines that aren't whole.
 fn rings_there(outer: Vec<Vec<Pos>>, holes: Vec<Vec<Pos>>, broken: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
     let (mut all, _) = whole_rings(outer);
-    let around = spots(&all);
-    // how many of these points are in one of them (not in all together: a hole can be in a part that is in a hole)
-    let within = |points: &[Pos]| {
-        let count = |ring| points.iter().filter(|p| inside(std::slice::from_ref(ring), spot(p))).count();
-        around.iter().map(count).max().unwrap_or(0)
+    let (holes, mut open) = whole_rings(holes);
+    open.extend(broken);
+    let (parts, taken) = (spots(&all), spots(&holes));
+    let points_in = |ring: &Vec<Spot>, points: &[Pos]| {
+        points.iter().filter(|p| inside(std::slice::from_ref(ring), spot(p))).count()
     };
-    let (holes, open) = whole_rings(holes);
     // who knows what an open hole takes away: rather no area than a neighbour's places in it
-    if open.iter().chain(&broken).any(|line| 2 * within(line) >= line.len()) {
+    if open.iter().any(|line| parts.iter().any(|part| 2 * points_in(part, line) >= line.len())) {
         return None;
     }
-    // (most points, as one can touch the border. The last is the first again)
-    all.extend(holes.into_iter().filter(|hole| 2 * within(&hole[1..]) > hole.len() - 1));
+    // A hole takes something away only where the area is: in one part more than in other holes. So one in an island that
+    // is in a hole counts with the island, and doesn't without it. (Most points, as one can touch the border. The last is
+    // the first again.)
+    let is_in = |hole: &[Pos], ring| 2 * points_in(ring, &hole[1..]) > hole.len() - 1;
+    let counts = |n: usize| {
+        let others = taken.iter().enumerate().filter(|(other, _)| *other != n);
+        let around = others.filter(|(_, ring)| is_in(&holes[n], ring)).count();
+        parts.iter().filter(|part| is_in(&holes[n], part)).count() > around
+    };
+    let counted: Vec<_> = (0..holes.len()).filter(|&n| counts(n)).collect();
+    all.extend(counted.into_iter().map(|n| holes[n].clone()));
     (!all.is_empty()).then_some(all)
 }
 
@@ -83,17 +92,21 @@ impl Raw {
         };
         // what is whole, the holes apart
         let (mut lines, mut missing) = (vec![], false);
-        let (mut outer, mut holes, mut broken) = (vec![], vec![], vec![]);
+        let (mut outer, mut holes, mut broken, mut seen) = (vec![], vec![], vec![], HashSet::new());
         for member in r.members.iter().filter(|m| m.object.kind == Kind::Way) {
             let way = way(member.object.id)?;
             let whole = way.as_ref().is_some_and(is_whole);
             missing |= !whole;
+            let there = way.iter().flat_map(|w| &w.nodes).filter_map(|n| n.1).collect::<Vec<_>>();
+            // (a line that is listed twice would be a way there and back: a ring with nothing in it)
+            let first = seen.insert(member.object.id);
+            let hole = member.role == "inner";
+            if first && hole && !whole && !there.is_empty() {
+                broken.push(there);
+            }
             let Some(line) = way.as_ref().and_then(line) else { continue };
-            match (member.role.as_str(), whole) {
-                ("inner", true) => holes.push(line.clone()),
-                ("inner", false) => broken.push(line.clone()),
-                (_, true) => outer.push(line.clone()),
-                (_, false) => {}
+            if first && whole {
+                if hole { &mut holes } else { &mut outer }.push(line.clone());
             }
             lines.push(line);
         }
@@ -212,18 +225,27 @@ mod tests {
         assert_eq!(alt(&[("shop", "bakery"), ("name", "Krone"), ("name:suffix", "am Markt")]), None);
     }
 
+    /// The longitude of a point that isn't in the file.
+    const UNKNOWN: i32 = i32::MAX;
+
     /// Whether each place is in a border of these lines, one of which (0) isn't there. A letter before the points: `i` for a hole.
     fn has(lines: &[(char, &[(i32, i32)])], places: &[(i32, i32)]) -> Vec<bool> {
+        has_with(lines, &[], places)
+    }
+
+    /// The same if the border lists some of the lines (from 1 on) twice.
+    fn has_with(lines: &[(char, &[(i32, i32)])], twice: &[usize], places: &[(i32, i32)]) -> Vec<bool> {
         let way = |id: i64| {
             let (_, points) = lines.get(id as usize - 1)?;
-            let nodes = points.iter().map(|&(lon, lat)| (0, Some(Pos { lon, lat }))).collect();
+            let known = |&(lon, lat): &(i32, i32)| (lon != UNKNOWN).then_some(Pos { lon, lat });
+            let nodes = points.iter().map(|p| (0, known(p))).collect();
             Some(Way { id, version: 1, tags: Tags::default(), nodes })
         };
         let role = |id: usize| if id > 0 && lines[id - 1].0 == 'i' { "inner" } else { "outer" };
         let member = |id| Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role(id).into() };
         let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
         let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-        let members: Vec<Member> = (0..=lines.len()).map(member).collect();
+        let members: Vec<Member> = (0..=lines.len()).chain(twice.iter().copied()).map(member).collect();
         let answers = |members: Vec<Member>| {
             let border = Relation { id: 1, version: 1, tags: tags.clone(), members };
             let raw =
@@ -266,9 +288,19 @@ mod tests {
         // half of an enclave's border: what is in it would be in the wrong country
         let half = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], half], &[(1000, 5000), (3700, 3300)]), [false; 2]);
+        assert_eq!(
+            has_with(&[LAND[0], LAND[1], half], &[3], &[(1000, 5000), (3700, 3300)]),
+            [false; 2],
+            "listed twice"
+        );
         // on another continent it doesn't matter
         let far = ('i', &[(53000, 3000), (54000, 3000), (54000, 4000)][..]);
         assert_eq!(has(&[LAND[0], LAND[1], far], &[(1000, 5000), (3700, 3300)]), [true; 2]);
+        // one known point is enough to know that there is one
+        let point = ('i', &[(3000, 3000), (UNKNOWN, 0), (UNKNOWN, 0), (3000, 3000)][..]);
+        assert_eq!(has(&[LAND[0], LAND[1], point], &[(1000, 5000)]), [false]);
+        let nowhere = ('i', &[(UNKNOWN, 0), (UNKNOWN, 0)][..]);
+        assert_eq!(has(&[LAND[0], LAND[1], nowhere], &[(1000, 5000)]), [true]);
     }
 
     #[test]
@@ -293,6 +325,9 @@ mod tests {
         let lines = [LAND[0], LAND[1], ('i', &one[..]), ('o', &two[..]), ('i', &three[..])];
         let places = [(500, 4500), (1500, 4500), (2500, 4500), (4500, 4500)];
         assert_eq!(has(&lines, &places), [true, false, true, false]);
+        // and if that part is open, its hole doesn't become land
+        let lines = [LAND[0], LAND[1], ('i', &one[..]), ('o', &two[..3]), ('i', &three[..])];
+        assert_eq!(has(&lines, &places), [true, false, false, false]);
     }
 
     #[test]
