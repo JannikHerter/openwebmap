@@ -1,4 +1,5 @@
 import { existsSync, watchFile } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -18,6 +19,7 @@ import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
 import { loadOccupancy } from "./occupancy.ts";
 import { CarParks } from "./parkride.ts";
+import { timetableRange } from "./reach.ts";
 import { copiesDir, loadRtFeedList, loadRtHostGaps, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
 import { type AppDeps, createApp } from "./server.ts";
@@ -106,9 +108,15 @@ log(`station exits: ${stationExits.size} platforms from ${config.stationExits}`)
 const credits = loadCredits(config.credits);
 log(`credits: ${credits.length} timetables from ${config.credits}`);
 
+// MOTIS' own settings, next to the publishers (none: nobody is told that a day is out of range)
+const motisConfig = await readFile(join(dirname(config.credits), "config.yml"), "utf8").catch(
+  () => "",
+);
+
 const deps: AppDeps = {
   credits,
   servedDir: config.served,
+  timetable: timetableRange(motisConfig),
   addOccupancy: loadOccupancy(config.occupancy, log),
   motis,
   valhalla,
