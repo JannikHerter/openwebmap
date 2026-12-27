@@ -713,7 +713,9 @@ for found in ([silent], [silent, good], [silent, none], [none, silent], [silent,
 
   it("asks a server again that takes connections but sends nothing in time", () => {
     const out = python(
-      `import runpy, socket, sys
+      // (ld.so complains about the missing library before curl says anything)
+      `import os, runpy, socket, sys
+os.environ["LD_PRELOAD"] = os.environ.get("LD_PRELOAD", "") + ":/no/such/library.so"
 feeds = runpy.run_path(sys.argv[1])
 s = socket.create_server(("127.0.0.1", 0))
 for i in range(4):

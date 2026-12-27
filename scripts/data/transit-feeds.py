@@ -477,7 +477,9 @@ def curl(url, *args, end=math.inf):
         if silent[host] == SILENT_FILES:
             print(f"    {host} doesn't answer: its other files aren't tried", flush=True)
     if r.returncode:
-        raise Away(" ".join(r.stderr.decode(errors="replace").split())[-200:] or f"curl {r.returncode}")
+        said = " ".join(r.stderr.decode(errors="replace").split())
+        # (its last own line: others can stand before it, like the system's about a library)
+        raise Away(said[max(said.rfind("curl: ("), 0):][-200:] or f"curl {r.returncode}")
     return r.stdout
 
 
