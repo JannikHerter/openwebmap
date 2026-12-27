@@ -728,17 +728,17 @@ country behind a town (`letters`: the AG of "Reinach AG" is Aargau, the FL of "M
 never the other way round) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
-no house was found for a house number (or no street near the map for a street word, see below), is it searched in other words (`Rules::rewrites`): in Latin letters, without the
+no house was found for a house number (or a street word was typed, see below), is it searched in other words (`Rules::rewrites`): in Latin letters, without the
 flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"; "21/9" and "16-14" are tried as one house's number before
 number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
 these results rank 0.2 below the same match as typed.
 Streets are often asked for by their English name, and OSM has it only partly: Tbilisi's avenue is
 "Shota Rustaveli Avenue" there, Athens' Ermou Street just Ερμού with the Latin letters "Ermou". So part
-of a name in a language that isn't shown counts too, a tenth less than the same part of the name shown,
-and "Street" is a street word of Georgia, Armenia, Greece, Bulgaria and their neighbours in the Balkans (`omit`). If such a word was typed and no street near the map matched, the query is searched without it
-even when something else matched well (a "Street Coffee" in the street); from that search only streets near
-the map count whose whole name was typed. A name OSM has in no language ("King Milan Street" for Краља
+of a name in a language that isn't shown counts too, a tenth less than the same part of the name shown
+(for the order only: it doesn't end the search, as a good match of the name shown does), and "Street" is a street word of Georgia, Armenia, Greece, Bulgaria and their neighbours in the Balkans (`omit`). If such a word was typed, the query is searched without it even when something matched well (a
+"Street Coffee" in the street, or a street of the next town that does have its English name); from that search
+only streets near the map count whose whole name was typed. A name OSM has in no language ("King Milan Street" for Краља
 Милана) is not found. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
 (`engine/crates/owm-search/testdata/address-vectors.json` compares the two).

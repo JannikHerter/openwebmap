@@ -1177,9 +1177,10 @@ fn streets_by_their_names_abroad() {
         }
         assert_eq!(ask("Kifisias Avenue", lang).first(), Some(&8), "{lang}");
         // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance and a bus
-        // stop next to the map (highway=bus_stop, no street) have just the name typed
+        // stop next to the map (highway=bus_stop, no street) have just the name typed, a street 9 km
+        // away has "Street" in a longer name: they don't end the search
         let found = ask("Adrianou Street", lang);
-        assert_eq!(found.iter().find(|id| ![7, 12].contains(*id)), Some(&5), "{lang}: {found:?}");
+        assert_eq!(found.iter().find(|id| ![7, 12, 14].contains(*id)), Some(&5), "{lang}: {found:?}");
         assert!(found.contains(&6) && found.contains(&12), "{lang}: {found:?}");
         // without "Street" the search also finds a restaurant, a longer name and one 55 km away
         let without = ask("Adrianou", lang);

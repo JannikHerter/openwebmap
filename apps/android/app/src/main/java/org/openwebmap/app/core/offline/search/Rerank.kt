@@ -166,7 +166,11 @@ fun rerankStreet(q: RerankQuery, vw: View, names: Map<String, String>): Pair<Dou
     return best
 }
 
-fun rerank(q: RerankQuery, r: View): Double {
+/**
+ * Without `parts` of names in other languages: they say which place is the better one, not that the
+ * place searched for is found, which must not end the search.
+ */
+fun rerank(q: RerankQuery, r: View, parts: Boolean = true): Double {
     val query = q.norm
     if (query.isEmpty()) return 0.0
     // one of the place's other names, whole
@@ -234,7 +238,7 @@ fun rerank(q: RerankQuery, r: View): Double {
     var best = score(matches + main + matchTerms(todo, terms))
     // part of its name in another language, if that explains more of the query: "Rustaveli
     // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
-    for (n in r.others) {
+    for (n in if (parts) r.others else emptyList()) {
         val rest = StringBuilder(before)
         val other = matchMain(rest, n) * 0.9
         if (other > 0.0) best = maxOf(best, score(matches + other + matchTerms(rest, terms)))

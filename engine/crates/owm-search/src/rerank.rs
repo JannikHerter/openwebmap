@@ -159,6 +159,16 @@ fn match_address(todo: &mut String, hn: Option<&str>, street: Option<&str>) -> f
 }
 
 pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
+    score(w, q, r, true)
+}
+
+/// The score without `parts` of names in other languages. They say which place is the better one,
+/// not that the place searched for is found: that must not end the search.
+pub fn rerank_shown(w: &Weights, q: &Query, r: &View) -> f64 {
+    score(w, q, r, false)
+}
+
+fn score(w: &Weights, q: &Query, r: &View, parts: bool) -> f64 {
     let query = q.norm.as_str();
     if query.is_empty() {
         return 0.0;
@@ -236,12 +246,12 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
         cc = match_country(&mut todo, c);
     }
     matches += 0.85 * cc;
-    let score = |matches: f64| if matches == 0.0 { 0.5 * r.importance } else { 0.8 * matches / qlen };
+    let of = |matches: f64| if matches == 0.0 { 0.5 * r.importance } else { 0.8 * matches / qlen };
     let hn = match_address(&mut todo, r.housenumber.as_deref(), r.street.as_deref());
     if hn > 0.0 {
         matches += hn;
         let names = r.name.iter().chain(&r.secondary).map(String::as_str);
-        score(matches + match_terms(&mut todo, names.chain(r.terms.iter().map(String::as_str))))
+        of(matches + match_terms(&mut todo, names.chain(r.terms.iter().map(String::as_str))))
     } else {
         let terms = || r.street.iter().chain(&r.terms).map(String::as_str);
         let before = todo.clone();
@@ -252,14 +262,14 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
             }
             main = match_main(&mut todo, Some(n)) * 0.9;
         }
-        let mut best = score(matches + main + match_terms(&mut todo, terms()));
+        let mut best = of(matches + main + match_terms(&mut todo, terms()));
         // part of its name in another language, if that explains more of the query: "Rustaveli
         // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
-        for n in &r.others {
+        for n in r.others.iter().filter(|_| parts) {
             let mut rest = before.clone();
             let other = match_main(&mut rest, Some(n)) * 0.9;
             if other > 0.0 {
-                best = best.max(score(matches + other + match_terms(&mut rest, terms())));
+                best = best.max(of(matches + other + match_terms(&mut rest, terms())));
             }
         }
         best
@@ -362,6 +372,8 @@ mod tests {
         let q = Query::new("Rustaveli Avenue");
         assert!(rerank(&q, &street) < rerank(&q, &shown));
         assert!(rerank(&q, &street) > 0.8 * rerank(&q, &shown));
+        // (it orders the places, but ends no search)
+        assert_eq!(rerank_shown(&Weights::default(), &Query::new("Rustaveli Avenue"), &street), 0.0);
         // the name shown and the town explain more than the other name, which has the town in it
         let hotel = || View { terms: vec!["berlin".into()], ..view("Hilton") };
         let named = View { others: vec![norm_phrase("Berlin Hilton Hotel")], ..hotel() };
