@@ -111,6 +111,11 @@ describe("names on a sign in both scripts", () => {
     expect(say("Turn right onto А1 toward София/Перник.")).toBe(
       "Turn right onto A1 toward Sofia/Pernik.",
     );
+    expect(say("Turn toward София/SOFIA.")).toBe("Turn toward SOFIA.");
+    expect(show("Turn toward София/SOFIA.")).toBe("Turn toward София/SOFIA.");
+    // two destinations, one of them the end or the start of the other
+    expect(say("Turn toward Novi Beograd/Београд.")).toBe("Turn toward Novi Beograd/Beograd.");
+    expect(say("Turn toward Београд, Beograd jug.")).toBe("Turn toward Beograd, Beograd jug.");
     expect(show("Turn left onto бул. Княгиня Мария-Луиза. Then ЕО56.")).toBe(
       "Turn left onto бул. Княгиня Мария-Луиза (bul. Knyaginya Maria-Luiza). Then ЕО56.",
     );

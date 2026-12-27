@@ -160,16 +160,21 @@ export function listInBothScripts(names: string[], country?: string): string[] {
   return [...new Set(names.map((n) => bothScripts(local(n), country)))];
 }
 
-/** Words in these letters: "бул. Княгиня Мария Луиза". */
-const words = new RegExp(`${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*`, "g");
+/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". */
+const words = new RegExp(
+  `(${FOREIGN}+(?:(?:\\.? |-)${FOREIGN}+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)`,
+  "g",
+);
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may
  * both be names of the road, but one that is part of the other there is no name of its own. The router
- * doesn't list every name it uses: the others are known by their letters, with their spelling beside them.
+ * doesn't list every name it uses: the others are known by their letters ("Ниш/NIŠ" is one then).
  */
 function namesIn(text: string, names: string[], country?: string): { name: string; at: number }[] {
-  const others = (text.match(words) ?? []).flatMap((w) => [w, latin(w, country)]);
+  const others = [...text.matchAll(words)].map(([, name = "", behind = ""]) =>
+    ownLatin(name + behind, country) ? name + behind : name,
+  );
   const found = [...new Set([...names, ...others])]
     .filter((n) => n && text.includes(n))
     .sort((a, b) => b.length - a.length)

@@ -98,6 +98,11 @@ class LatinNamesTest {
         assertEquals("Turn right toward София, Sofia.", show("Turn right toward София, Sofia."))
         assertEquals("Turn right toward Sofia.", say("Turn right toward София, Sofia."))
         assertEquals("Turn right onto A1 toward Sofia/Pernik.", say("Turn right onto А1 toward София/Перник."))
+        assertEquals("Turn toward SOFIA.", say("Turn toward София/SOFIA."))
+        assertEquals("Turn toward София/SOFIA.", show("Turn toward София/SOFIA."))
+        // two destinations, one of them the end or the start of the other
+        assertEquals("Turn toward Novi Beograd/Beograd.", say("Turn toward Novi Beograd/Београд."))
+        assertEquals("Turn toward Beograd, Beograd jug.", say("Turn toward Београд, Beograd jug."))
         assertEquals(
             "Turn left onto бул. Княгиня Мария-Луиза (bul. Knyaginya Maria-Luiza). Then ЕО56.",
             show("Turn left onto бул. Княгиня Мария-Луиза. Then ЕО56."),

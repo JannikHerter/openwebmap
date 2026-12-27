@@ -93,16 +93,19 @@ fun listInBothScripts(names: List<String>, country: String? = null): List<String
     // (where the first of the two is: some views show only the start of the list)
     names.map { n -> bothScripts(names.firstOrNull { twin(it, listOf(n), country) != null } ?: n, country) }.distinct()
 
-/** Words in these letters: "бул. Княгиня Мария Луиза". */
-private val WORDS = Regex("$FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*")
+/** Words in these letters, "бул. Княгиня Мария Луиза", and what stands behind them: "Ниш", "/NIŠ". */
+private val WORDS = Regex("($FOREIGN+(?:(?:\\.? |-)$FOREIGN+)*)(?=((?:, | ?/ ?)[^,/.;]+)?)")
 
 /**
  * Which of the names stand in `text`, and where. The longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both
  * be names of the road, but one that is part of the other there is no name of its own. The router doesn't
- * list every name it uses: the others are known by their letters, with their spelling beside them.
+ * list every name it uses: the others are known by their letters ("Ниш/NIŠ" is one then).
  */
 private fun namesIn(text: String, names: List<String>, country: String?): List<MatchResult> {
-    val others = WORDS.findAll(text).flatMap { sequenceOf(it.value, latinText(it.value, country)) }
+    val others = WORDS.findAll(text).map {
+        val (name, behind) = it.destructured
+        if (ownLatin(name + behind, country) != null) name + behind else name
+    }
     val found = (names + others).distinct().filter { it.isNotEmpty() && it in text }.sortedByDescending { it.length }
     if (found.isEmpty()) return emptyList()
     // (digits too: "Блок 4" isn't in "Блок 45")
