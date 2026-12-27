@@ -426,6 +426,16 @@ describe("mergeResults (search bias)", () => {
     const stop = at("stop", "Museumsplatz", [9.48, 48.15], { category: "highway=bus_stop" });
     const paris = at("paris", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
     expect(ids("museum", [stop, paris], [])).toEqual(["stop", "paris"]);
+    // … wherever it comes from: the one called just so 25 km away, a chain's stores
+    const biberach = at("biberach", "Museum", [9.79, 48.1], known("tourism=museum"));
+    expect(ids("museum", [paris], [biberach])).toEqual(["biberach", "paris"]);
+    const fuel = (id: string, lngLat: LngLat, brand?: string) =>
+      at(id, "Petrol", lngLat, { category: "amenity=fuel", tags: brand ? { brand } : {} });
+    const chain = [fuel("km50", [10.1, 48.3], "Petrol"), fuel("km120", [11.1, 48.15], "Petrol")];
+    const petrol = (kind: boolean) =>
+      mergeResults([fuel("own", [9.7, 48.2])], [], "petrol", 8, view, [], [], chain, kind);
+    expect(petrol(true).map((p) => p.id)).toEqual(["km50", "own", "km120"]);
+    expect(petrol(false).map((p) => p.id)).toEqual(["km50", "km120", "own"]);
     // a well-known one around still comes before what is only named after it
     const tavern = at("tavern", "Airport Tavern", [9.6, 48.2], { category: "amenity=pub" });
     const stuttgart = at(
@@ -1221,11 +1231,6 @@ describe("chains near the user", () => {
     const bakery = at("M2", "Bäckerei Müller", [6.95, 50.94], "shop=bakery");
     expect(chainLeads([store], [bakery], "müller", view)).toBe(true);
     expect(chainLeads([], [], "praxis", view)).toBe(false);
-    // a kind of place too ("petrol"): not a store of that name more than 100 km away
-    const far = at("F1", "Petrol", [8.7, 50.94], "amenity=fuel", "Petrol");
-    expect(chainLeads([far], [], "petrol", view)).toBe(true);
-    expect(chainLeads([far], [], "petrol", view, true)).toBe(false);
-    expect(chainLeads(praxis, [], "praxis", view, true)).toBe(true);
   });
 
   it("suggests only the stores near the nearest one", () => {

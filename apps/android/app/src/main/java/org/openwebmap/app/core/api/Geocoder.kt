@@ -332,16 +332,8 @@ private const val NEAR_STORE_KM = 15.0
  * stores 70 km away, however far the map is zoomed out; "ikea" in Riedlingen: the stores
  * (nothing there is called "IKEA"). Web: `chainLeads`.
  */
-fun chainLeads(
-    stores: List<Place>,
-    local: List<Place>,
-    query: String,
-    view: SearchView,
-    /** The word for a kind of place too: "petrol" is the next petrol station, not Petrol's far away. */
-    kind: Boolean = false,
-): Boolean {
+fun chainLeads(stores: List<Place>, local: List<Place>, query: String, view: SearchView): Boolean {
     val nearest = stores.firstOrNull() ?: return false
-    if (kind && distanceM(nearest.lngLat, view.center) > AROUND_KM * 1000) return false
     fun inView(p: Place) = distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     if (distanceM(nearest.lngLat, view.center) <= minOf(view.radiusKm, NEAR_STORE_KM) * 1000) return true
     val words = brandWords(query)
@@ -452,10 +444,7 @@ fun mergeResults(
     // A well-known place far away stays behind those around the map the geocoder ranked before it:
     // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
     val firstAround = biased.indexOfFirst { hasWord(it) && !isStreet(it) && around(it) }
-    // of a kind of place, everything far away comes after all that is around, but for a town called so
-    fun tooFar(p: Place) = kind && !around(p) && !(p.kind in MAJOR_KINDS && name(p) == q)
     fun score(p: Place, i: Int) = when {
-        tooFar(p) -> -3
         !hasWord(p) -> 0
         wellKnown(p) && (firstAround < 0 || i < firstAround || around(p)) -> 3
         else -> 2
@@ -536,8 +525,10 @@ fun mergeResults(
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
-    for (candidate in order) {
-        val p = asStation(candidate)
+    // of a kind of place, whatever is far away comes after all that is around, but for a town called so
+    fun tooFar(p: Place) = kind && !around(p) && !(p.kind in MAJOR_KINDS && name(p) == q)
+    val (far, close) = order.map(::asStation).partition(::tooFar)
+    for (p in close + far) {
         val looks = "${name(p)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id
@@ -779,7 +770,7 @@ class Geocoder(
             val city = all.firstOrNull()
             val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
             val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await().matches()
-            val chain = if (chainLeads(found, mine.places, q, view, mine.kind)) nearStores(found, near) else emptyList()
+            val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
                 mine.places, all, q, limit, view,
                 native.await().matches(), airports.await().matches(), chain, mine.kind,

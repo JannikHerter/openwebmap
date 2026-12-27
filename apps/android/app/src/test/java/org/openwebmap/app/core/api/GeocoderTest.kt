@@ -246,6 +246,18 @@ class GeocoderTest {
         val stop = at("stop", "Museumsplatz", 9.48, 48.15, "highway=bus_stop")
         val paris = at("paris", "Museum des Louvre", 2.34, 48.86, "tourism=museum", "Q1")
         assertEquals(listOf("stop", "paris"), ids("museum", listOf(stop, paris), emptyList()))
+        // … wherever it comes from: the one called just so 25 km away, a chain's stores
+        val biberach = at("biberach", "Museum", 9.79, 48.1, "tourism=museum", "Q1")
+        assertEquals(listOf("biberach", "paris"), ids("museum", listOf(paris), listOf(biberach)))
+        val own = chainPlace("own", "Petrol", 9.7, 48.2, "amenity=fuel", address = "own")
+        val chain = listOf(
+            chainPlace("km50", "Petrol", 10.1, 48.3, "amenity=fuel", "Petrol", address = "km50"),
+            chainPlace("km120", "Petrol", 11.1, 48.15, "amenity=fuel", "Petrol", address = "km120"),
+        )
+        fun petrol(kind: Boolean) =
+            mergeResults(listOf(own), emptyList(), "petrol", 8, view, brand = chain, kind = kind).map { it.id }
+        assertEquals(listOf("km50", "own", "km120"), petrol(true))
+        assertEquals(listOf("km50", "km120", "own"), petrol(false))
         // a well-known one around still comes before what is only named after it
         val tavern = at("tavern", "Airport Tavern", 9.6, 48.2, "amenity=pub")
         val stuttgart = at("stuttgart", "Stuttgart Airport", 9.22, 48.69, "aeroway=aerodrome", "Q1")
@@ -638,11 +650,6 @@ class GeocoderTest {
         val bakery = chainPlace("M2", "Bäckerei Müller", 6.95, 50.94, "shop=bakery")
         assertTrue(chainLeads(listOf(store), listOf(bakery), "müller", view))
         assertFalse(chainLeads(emptyList(), emptyList(), "praxis", view))
-        // a kind of place too ("petrol"): not a store of that name more than 100 km away
-        val far = listOf(chainPlace("F1", "Petrol", 8.7, 50.94, "amenity=fuel", "Petrol"))
-        assertTrue(chainLeads(far, emptyList(), "petrol", view))
-        assertFalse(chainLeads(far, emptyList(), "petrol", view, kind = true))
-        assertTrue(chainLeads(praxis, emptyList(), "praxis", view, kind = true))
     }
 
     @Test

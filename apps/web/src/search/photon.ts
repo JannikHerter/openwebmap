@@ -383,12 +383,9 @@ export function chainLeads(
   local: Place[],
   query: string,
   view: { center: LngLat; radiusKm: number },
-  /** The word for a kind of place too: "petrol" is the next petrol station, not Petrol's far away. */
-  kind = false,
 ): boolean {
   const nearest = stores[0];
   if (!nearest) return false;
-  if (kind && distanceM(nearest.lngLat, view.center) > AROUND_KM * 1000) return false;
   const inView = (p: Place) => distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   const nearKm = Math.min(view.radiusKm, NEAR_STORE_KM);
   if (distanceM(nearest.lngLat, view.center) <= nearKm * 1000) return true;
@@ -615,11 +612,7 @@ export function mergeResults(
   const firstAround = biased.findIndex((p) => hasWord(p) && !isStreet(p) && around(p));
   const wellKnownHere = (p: Place, i: number) =>
     wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
-  // of a kind of place, everything far away comes after all that is around, but for a town called so
-  const tooFar = (p: Place) =>
-    kind && !around(p) && !(MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q);
-  const score = (p: Place, i: number) =>
-    tooFar(p) ? -3 : hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0;
+  const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
   const ranked = biased
     .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
@@ -708,7 +701,11 @@ export function mergeResults(
   const order = codeFirst
     ? [...airport, ...lead, ...exact, ...local, ...settlements]
     : [...lead, ...exact, ...airport, ...local, ...settlements];
-  for (const p of order.map(asStation)) {
+  // of a kind of place, whatever is far away comes after all that is around, but for a town called so
+  const tooFar = (p: Place) =>
+    kind && !around(p) && !(MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q);
+  const shownAs = order.map(asStation);
+  for (const p of [...shownAs.filter((p) => !tooFar(p)), ...shownAs.filter(tooFar)]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -1029,8 +1026,7 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   const cityNamed =
     !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
-  const stores =
-    !cityNamed && chainLeads(found, local, q, view, kind) ? nearStores(found, near) : [];
+  const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
   const limit = opts.limit ?? 8;
   const places = mergeResults(local, global, q, limit, view, native, airports, stores, kind);
   const brand = brandMatch(q, stores);
