@@ -4,6 +4,8 @@ The map, search, routing, terrain, forecast and street names are available in ev
 country. This table shows which additional services cover the whole country (✅), part of
 it (◐) or none of it (–).
 
+Local [toilet and drinking water registers](facilities.md) supplement Nearby and are listed separately.
+
 The table follows the [default region](../../scripts/data/regions.sh) in this checkout.
 A server can use a smaller region or still be running an earlier build. Check
 [openwebmap.org's current country codes](https://openwebmap.org/tiles/region.json),
@@ -71,7 +73,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Gibraltar</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Greece</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+<td>Greece</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
 <td>Guernsey</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
@@ -116,7 +118,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Moldova</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Monaco</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
+<td>Monaco</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Montenegro</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td>
@@ -128,7 +130,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>North Macedonia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
-<td>Norway</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
+<td>Norway</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td>

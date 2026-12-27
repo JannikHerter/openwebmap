@@ -470,6 +470,10 @@
     <string name="timetablePublishers">tous les producteurs et licences</string>
     <string name="realtimeData">Retards et alertes :</string>
     <string name="to">Destination</string>
+    <string name="facilityWorking">Signalé en service</string>
+    <string name="facilityOut">Signalé hors service</string>
+    <string name="facilityCheck">Vérifiez les conditions d’accès et les horaires sur place. Les données du registre ne sont pas en temps réel.</string>
+    <string name="facilityWater">Eau potable</string>
     <string name="toilets">Toilettes</string>
     <string name="post">Bureaux de poste</string>
     <string name="toRoute">Rejoignez l\'itinéraire sur la carte.</string>

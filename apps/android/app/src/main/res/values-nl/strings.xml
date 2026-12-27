@@ -470,6 +470,10 @@
     <string name="timetablePublishers">alle uitgevers en licenties</string>
     <string name="realtimeData">Vertragingen en meldingen:</string>
     <string name="to">Bestemming</string>
+    <string name="facilityWorking">In gebruik gemeld</string>
+    <string name="facilityOut">Buiten gebruik gemeld</string>
+    <string name="facilityCheck">Controleer de toegang en openingstijden ter plaatse. De gegevens komen uit een register en zijn niet live.</string>
+    <string name="facilityWater">Drinkwater</string>
     <string name="toilets">Toiletten</string>
     <string name="post">Postkantoren</string>
     <string name="toRoute">Ga naar de route op de kaart.</string>

@@ -18,6 +18,8 @@ export interface PointGeometry {
 }
 
 export type SourceId =
+  | "attiki-odos"
+  | "vegvesen-flow"
   | "autobahn"
   | "ndw-speed"
   | "ndw-traveltime"
@@ -1106,4 +1108,19 @@ export interface ImagerySourcesResponse {
   /** The map zoom the imagery begins at (further out the vector basemap shows). */
   minZoom: number;
   maxZoom: number;
+}
+
+/** One municipal register entry, separate from a nearby place's OSM tags. */
+export interface Facility {
+  id: string;
+  kind: "toilets" | "drinking_water";
+  lngLat: Position;
+  /** Location and conditions in the publisher's language, never HTML or opening_hours. */
+  location: string;
+  access: string;
+  credit: string;
+  /** Suppress a second pin within this many metres. Default 45. */
+  duplicateM?: number;
+  /** Paris only. Date of the register, not a live check or a promise of access. */
+  report?: { date: string; working: boolean };
 }

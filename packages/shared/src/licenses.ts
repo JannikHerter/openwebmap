@@ -74,6 +74,17 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
     }),
   },
+  {
+    re: /\bMaps Data Amsterdam\b/g,
+    url: (m) => ({ text: m[0], url: "https://maps.amsterdam.nl/open_geodata/terms.php" }),
+  },
+  {
+    re: /Öffentliche WC-Anlagen Graz\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gv.at/datasets/oeffentliche-wc-anlagen-graz",
+    }),
+  },
   // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
   {
     re: /\bOGL 3\.0(?![\w.])/g,

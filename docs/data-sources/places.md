@@ -15,6 +15,10 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | Street photo coverage | Panoramax vector tiles (`api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt`, all instances; OSM-FR's `panoramax.openstreetmap.fr/api/map` when it fails) | as above | The "Street photos" map layer: sequences and pictures, z10–15, only tiles in our region; cached (LRU), 4 requests at a time |
 | Street photo dots on Android and web | Panoramax search and Commons `{{Pano360}}` together | CC BY, CC BY-SA, CC0, public domain or Etalab 2.0, with a proxyable image | `/v1/street/viewpoints` searches around the rounded map centre at zoom 16 (180 m) and narrows the search at zoom 18 (70 m). Up to 100 Panoramax and 50 Commons records per search. A busy area may have more photos than the search lists. From zoom 17 the web app also draws the coverage tiles' dots across the screen and looks up the tapped photo by its id. The tiles carry no licence: a photo we may not show opens the nearest one we may. |
 
+## Nearby
+
+[Public toilets and drinking water](facilities.md) lists the registers, access conditions and how both apps match the results to OSM.
+
 ## Reviews
 
 Which places have open reviews, and how few: [research/2026-12-ratings-reviews.md](../research/2026-12-ratings-reviews.md).

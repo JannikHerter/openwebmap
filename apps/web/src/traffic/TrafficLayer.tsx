@@ -51,6 +51,8 @@ export const FLOW_COLORS = {
 
 // `satisfies`: a new SourceId without a display name is a type error
 const SOURCE_NAMES: Record<string, string> = {
+  "attiki-odos": "Attiki Odos",
+  "vegvesen-flow": "Statens vegvesen",
   autobahn: "Die Autobahn GmbH des Bundes",
   "ndw-speed": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-traveltime": "NDW (Nationaal Dataportaal Wegverkeer)",
