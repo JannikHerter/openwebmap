@@ -123,7 +123,9 @@ describe("a walk from footways that are joined to nothing", () => {
       walkSpeed: 1.2,
       bikeSpeed: 4.2,
       fetch: async (_url, init) => {
-        asked.push(JSON.parse(String(init?.body)).locations[0]);
+        const body = JSON.parse(String(init?.body));
+        asked.push(body.locations[0]);
+        expect(body.reverse).toBe(reverse);
         const answer = answers[asked.length - 1] as ExpansionGeoJson | number;
         return typeof answer === "number"
           ? new Response("{}", { status: answer })
@@ -158,6 +160,10 @@ describe("a walk from footways that are joined to nothing", () => {
         expect(Math.abs(walk(t, m).m - m)).toBeLessThan(3);
         expect(Math.abs(walk(t, m).s - m / 1.2)).toBeLessThan(3);
       }
+      const reach = t.snap(0, east(500).lon);
+      const path = reach ? t.path(reach, east(500)) : [];
+      expect(path.at(reverse ? -1 : 0)).toEqual([0, 0]);
+      expect(path.at(reverse ? 0 : -1)).toEqual([0, east(500).lon]);
     }
   });
 

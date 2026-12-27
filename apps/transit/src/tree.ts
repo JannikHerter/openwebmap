@@ -176,7 +176,8 @@ export function withNewWays(x: CompactExpansion, y: CompactExpansion) {
     }
     const all = isNew.get(id) as boolean;
     while (chain.length) isNew.set(chain.pop() as number, all);
-    if (isNew.get(y.edgeId[i] as number)) added.push(i);
+    const own = y.edgeId[i] as number;
+    if (isNew.get(own) && index.get(own) === i) added.push(i);
   }
   if (!added.length) return undefined;
   const join = (a: Float64Array, b: Float64Array) =>
@@ -409,7 +410,8 @@ export class ExpansionTree extends TreePaths {
     // first coordinate is where its predecessor ends): times grow along the geometry.
     for (let i = 0; i < n; i++) {
       const predId = x.predId[i] as number;
-      const pi = index.get(predId);
+      let pi = index.get(predId);
+      if (pi !== undefined && i < added && pi >= added) pi = undefined; // not its own answer's
       this.pred[i] = pi ?? -1;
       const t = x.duration[i] as number;
       const d = x.distance[i] as number;
