@@ -4,4 +4,7 @@
 export const CLOSED_BOXES: readonly (readonly [string, number, number, number, number])[] = [
   ["ge", 43.58, 42.02, 44.63, 42.75],
   ["ge", 39.88, 42.4, 42.15, 43.59],
+  ["am", 44.97, 41.03, 45.05, 41.1],
+  ["am", 45.18, 40.97, 45.24, 41.02],
+  ["am", 44.93, 39.77, 44.98, 39.81],
 ];

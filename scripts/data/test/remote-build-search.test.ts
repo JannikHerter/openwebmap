@@ -286,6 +286,15 @@ exit "$STUB_UPLOAD"`,
     expect(incomplete.code).not.toBe(0);
     expect(incomplete.out).toContain("no traffic.tar");
     writeFileSync(join(next, "traffic.tar"), "traffic");
+    // built before a border was closed
+    const regions = join(serveData(), "../scripts/data/regions.sh");
+    mkdirSync(join(regions, ".."), { recursive: true });
+    writeFileSync(regions, 'CLOSED_STAMP="cy-tr"\n');
+    const opened = await remoteBuild(env, ["swap"]);
+    expect(opened.code).not.toBe(0);
+    expect(opened.out).toContain('was built with "" closed');
+    expect(build("index")).toBe("old");
+    writeFileSync(join(next, "region.closed-ferries"), "cy-tr\n");
     const result = await remoteBuild(env, ["swap"]);
     expect(result.code, result.out).toBe(0);
     expect(build("index")).toBe("new");

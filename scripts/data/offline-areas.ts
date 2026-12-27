@@ -78,7 +78,14 @@ export function countryTable(): Country[] {
     .split("\n")
     .map((line) => {
       const [code = "", relation, extract = "", , box = ""] = line.split(/\s+/);
-      return { code, relation: Number(relation), extract, box: box.split(",").map(Number) as Box };
+      // (Geofabrik's id is the name without a folder: "asia/armenia" is "armenia")
+      const id = extract.replace(/.*\//, "");
+      return {
+        code,
+        relation: Number(relation),
+        extract: id,
+        box: box.split(",").map(Number) as Box,
+      };
     });
 }
 
