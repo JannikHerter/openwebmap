@@ -505,3 +505,22 @@ a temporary file of its own per build; the tool's lock file (it was out of date:
   Still over the budgets for further letters at 95 % and for a pasted question (672 kB, 64 requests).
 - **Next:** a real phone. Then fewer requests for pasted questions and the slowest letters; CI for the tool.
 - **With main of 26 December, 16:30** (d52f43a2e): heads #884 2b1e3cdb0 … #1139 57514f9e1. Every level's tests pass (run 51969845051), module 218,009 bytes of 220,000. Main's server, #884's and #1139's give the same 39,157 answers (run 51969841487).
+- **With main of 27 December** (5f84ba1fe: streets without house numbers, the letters of a canton, Georgian, Armenian): heads #884 4c02e7a4e … #1139 d33e17f6f. Main's server, #884's and #1139's give the same 45,684 answers on
+  `data-europe51-20261226` (run 52078232732, now also with streets that may have no numbers); every level's tests pass (run 52078205793). A new field in `countries.json` has to be added in `Country::new` and in the test's list by hand.
+- **The release `data-europe48-20261224` is gone** (region-data.yml deletes old ones): trials take `data-europe51-20261226`, 6 parts too. The format 7 pack (artifacts until 2 January) can't be compared with a server any more; a new comparison needs a new pack.
+  Not compared yet: the pack's answers with main's rule for streets without numbers (it asks the index once more, so it may also load more).
+
+## On a real phone (27 December, begun)
+
+Branch `t3/trial-search-phone`, `trial/phone/`: `typing.mjs` (the model, runs in Node and in a browser's worker), `pack.mjs` (reads Europe's pack by ranges from the run's artifacts, no download of 13.5 GB), `go.sh SERIAL` (the test on a phone over USB), `report.mjs`.
+The phone (Galaxy A52s, on the PC) is not measured yet: it needs the owner's go. The page in Chrome on the PC, computing not multiplied, middle / 95 %:
+
+| | |
+|---|---|
+| computing a letter (4 questions, `details=0`) | 15 / 67 to 88 ms |
+| pasted address, nothing loaded | 70 / 311 ms, 33 of 99 over 100 ms; the same again from memory 5 / 47 |
+| fast network (60 ms, 20 Mbit/s): last letter until the list | 83 to 108 / about 420 ms |
+| slow network (150 ms, 1.6 Mbit/s): last letter | 1.6 to 1.9 / about 4.8 s; each letter 1.2 to 1.6 / 6.2 to 7.5 s |
+| memory of the module after two searches | 47 / 76 MB |
+
+The later letters load 684 / 869 kB (first / second search), 574 / 783 with the first Europe pack (run 51708025098), same questions: 11 to 19 % more, probably #1070's areas. The cost of a pasted question is unpacking what is loaded for the first time.
