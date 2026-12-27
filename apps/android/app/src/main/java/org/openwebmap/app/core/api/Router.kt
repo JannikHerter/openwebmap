@@ -68,6 +68,7 @@ import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.bothScripts
 import org.openwebmap.app.core.text.latinText
 import org.openwebmap.app.core.text.namesInBothScripts
+import org.openwebmap.app.core.text.spokenNames
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -98,6 +99,8 @@ internal data class VManeuver(
     val verbal_pre_transition_instruction: String? = null,
     val verbal_transition_alert_instruction: String? = null,
     val street_names: List<String>? = null,
+    /** Where the street changes its name after the turn. */
+    val begin_street_names: List<String>? = null,
     val length: Double = 0.0,
     val time: Double = 0.0,
     val begin_shape_index: Int = 0,
@@ -196,6 +199,10 @@ class RoutingException(
 }
 
 private val TOO_FAR_LIMIT = Regex("limit: (\\d+) meters")
+
+/** The names that a maneuver's instruction may have in it. */
+private fun VManeuver.names(): List<String> = street_names.orEmpty() + begin_street_names.orEmpty() +
+    listOfNotNull(sign?.exit_branch_elements, sign?.exit_toward_elements, sign?.exit_name_elements).flatten().map { it.text }
 
 private fun toSign(sign: VSign?): ManeuverSign? {
     if (sign == null) return null
@@ -303,6 +310,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
     val countries = LinkedHashSet<String>()
     val mph = ArrayList<IntRange>()
     val roads = LinkedHashMap<String, Double>()
+    val roadCountries = HashMap<String, String>()
     trip.legs.forEachIndexed { legIndex, leg ->
         val along = leg.countriesAlong()
         along.mapNotNullTo(countries) { it.country }
@@ -315,7 +323,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             val end = along.getOrNull(i + 1)?.start ?: legShape.lastIndex
             if (signsInMph(stretch.country)) mph += stretch.start + offset until end + offset
         }
-        for (m in leg.maneuvers) {
+        for ((i, m) in leg.maneuvers.withIndex()) {
             val arrival = m.type == 4 || m.type == 5 || m.type == 6
             // the end of a leg before the last is a stop, not "you have arrived at your
             // destination" (navigation announces stops itself)
@@ -324,22 +332,31 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             val country = along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country
             val names = m.street_names.orEmpty()
             val sign = toSign(m.sign)
-            val named = names + sign?.branch.orEmpty() + sign?.toward.orEmpty() + listOfNotNull(sign?.name)
-            names.firstOrNull()?.let(::labelName)?.let { roads[it] = (roads[it] ?: 0.0) + m.length * 1000 }
+            // an instruction may name the next turn's street too: "Then …", "Enter X and take the exit onto Y"
+            val named = m.names() + leg.maneuvers.getOrNull(i + 1)?.names().orEmpty()
+            fun spoken(text: String?) = text.takeUnless { stop }?.let { spokenNames(it, named, country) }
+            val before = m.verbal_pre_transition_instruction ?: m.instruction.takeIf { latinText(it) != it }
+            names.firstOrNull()?.let(::labelName)?.let {
+                roads[it] = (roads[it] ?: 0.0) + m.length * 1000
+                if (country != null && latinText(it) != it) roadCountries[it] = country
+            }
             maneuvers += Maneuver(
                 type = m.type,
                 instruction = if (stop) arriveAtStop(legIndex + 1) else namesInBothScripts(m.instruction, named, country),
                 stop = if (stop) legIndex + 1 else null,
-                verbalPre = m.verbal_pre_transition_instruction.takeUnless { stop }?.let { latinText(it, country) },
-                verbalAlert = m.verbal_transition_alert_instruction.takeUnless { stop }?.let { latinText(it, country) },
-                streetNames = names.map { bothScripts(it, country) },
+                verbalPre = spoken(before),
+                verbalAlert = spoken(m.verbal_transition_alert_instruction),
+                streetNames = names.map { bothScripts(it, country, names) },
                 lengthM = m.length * 1000,
                 timeS = m.time,
                 beginShapeIndex = m.begin_shape_index + offset,
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
                 driveOnLeft = drivesOnLeft(country),
-                sign = sign?.copy(toward = sign.toward.map { bothScripts(it, country) }),
+                sign = sign?.copy(
+                    branch = sign.branch.map { bothScripts(it, country, sign.branch) },
+                    toward = sign.toward.map { bothScripts(it, country, sign.toward) },
+                ),
                 highway = m.highway,
             )
         }
@@ -363,6 +380,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasFerry = trip.summary.has_ferry,
         crossesBorder = countries.size > 1,
         countries = countries,
+        roadCountries = if (countries.size > 1) roadCountries else emptyMap(),
         mph = mph,
         via = via,
         roads = roads,

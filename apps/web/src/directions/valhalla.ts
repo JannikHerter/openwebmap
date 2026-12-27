@@ -16,7 +16,7 @@ import {
   withTimeout,
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
-import { bothScripts, latin, namesInBothScripts } from "../lib/latin.ts";
+import { bothScripts, foreign, namesInBothScripts, spokenNames } from "../lib/latin.ts";
 import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
@@ -246,6 +246,8 @@ export interface Route {
   crossesBorder: boolean;
   /** The countries it goes through ("de"), if the router says. */
   countries?: string[];
+  /** On a route through several: where its roads with names in other alphabets are. */
+  roadCountries?: Record<string, string>;
   /** Where the signs say miles per hour: stretches of the shape, by index. */
   mph?: MphStretches;
   /**
@@ -294,6 +296,8 @@ interface ValhallaManeuver {
   verbal_transition_alert_instruction?: string;
   verbal_post_transition_instruction?: string;
   street_names?: string[];
+  /** where the street changes its name after the turn */
+  begin_street_names?: string[];
   length: number;
   time: number;
   begin_shape_index: number;
@@ -385,6 +389,13 @@ function refuseClosed(stops: LngLat[]): false | Promise<void> {
     if (is) throw new RoutingError("a stop is in a closed area", true);
   });
 }
+
+/** The names that a maneuver's instruction may have in it. */
+const namesOf = (m?: ValhallaManeuver): string[] => [
+  ...(m?.street_names ?? []),
+  ...(m?.begin_street_names ?? []),
+  ...Object.values(m?.sign ?? {}).flatMap((els) => (els ?? []).map((e) => e.text)),
+];
 
 function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
   if (!sign) return undefined;
@@ -535,6 +546,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
   // All areas visited, including trips that leave a country and come back; the start's first.
   const countries = new Set<string>();
   const byName = new Map<string, number>();
+  const roadCountries: Record<string, string> = {};
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
@@ -548,35 +560,39 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     for (const { country_code } of leg.summary?.admins ?? [])
       if (country_code) countries.add(country_code.toLowerCase());
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
-    for (const m of leg.maneuvers) {
+    for (const [i, m] of leg.maneuvers.entries()) {
       // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
       const { country } = along.findLast((s) => s.country && s.start <= m.begin_shape_index) ?? {};
       const names = m.street_names ?? [];
       const sign = toSign(m.sign);
-      const { branch = [], toward = [], name } = sign ?? {};
+      const { branch = [], toward = [] } = sign ?? {};
+      // an instruction may name the next turn's street too: "Then …", "Enter X and take the exit onto Y"
+      const named = [m, leg.maneuvers[i + 1]].flatMap(namesOf);
+      const spoken = m.verbal_pre_transition_instruction ?? m.instruction;
       const maneuver: Maneuver = {
         type: m.type,
-        instruction: namesInBothScripts(
-          m.instruction,
-          [...names, ...branch, ...toward, name ?? ""],
-          country,
-        ),
-        streetNames: names.map((n) => bothScripts(n, country)),
+        instruction: namesInBothScripts(m.instruction, named, country),
+        streetNames: names.map((n) => bothScripts(n, country, names)),
         lengthM: m.length * 1000,
         timeS: m.time,
         beginShapeIndex: m.begin_shape_index + offset,
         endShapeIndex: m.end_shape_index + offset,
       };
       if (m.highway) maneuver.highway = true;
-      if (m.verbal_pre_transition_instruction)
-        maneuver.verbalPre = latin(m.verbal_pre_transition_instruction, country);
+      if (m.verbal_pre_transition_instruction || foreign.test(spoken))
+        maneuver.verbalPre = spokenNames(spoken, named, country);
       if (m.verbal_transition_alert_instruction)
-        maneuver.verbalAlert = latin(m.verbal_transition_alert_instruction, country);
+        maneuver.verbalAlert = spokenNames(m.verbal_transition_alert_instruction, named, country);
       if (m.verbal_post_transition_instruction)
-        maneuver.verbalPost = latin(m.verbal_post_transition_instruction, country);
+        maneuver.verbalPost = spokenNames(m.verbal_post_transition_instruction, named, country);
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
       if (drivesOnLeft(country)) maneuver.driveOnLeft = true;
-      if (sign) maneuver.sign = { ...sign, toward: toward.map((n) => bothScripts(n, country)) };
+      if (sign)
+        maneuver.sign = {
+          ...sign,
+          branch: branch.map((n) => bothScripts(n, country, branch)),
+          toward: toward.map((n) => bothScripts(n, country, toward)),
+        };
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)
       if (!lastLeg && isArrival(m.type)) {
@@ -588,6 +604,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       }
       maneuvers.push(maneuver);
       const [road] = names;
+      if (road && country && foreign.test(road)) roadCountries[labelName(road)] = country;
       if (road) byName.set(road, (byName.get(road) ?? 0) + maneuver.lengthM);
     }
   });
@@ -614,6 +631,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
     ...(countries.size && { countries: [...countries] }),
+    ...(countries.size > 1 && Object.keys(roadCountries).length && { roadCountries }),
     ...(mph.length && { mph }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,

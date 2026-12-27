@@ -4,6 +4,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.offline.search.isForeign
 import org.openwebmap.app.core.offline.search.isSerbian
 import org.openwebmap.app.core.offline.search.latin
+import java.text.Normalizer
 import java.util.Locale
 
 /*
@@ -46,22 +47,63 @@ fun latinText(text: String, country: String? = null): String {
     }
 }
 
-/** "Ερμού (Ermou)". Road numbers and names that have a Latin spelling already stay as they are. */
-fun bothScripts(name: String, country: String? = null): String {
-    if (!FOREIGN_WORD.containsMatchIn(name) || LATIN_WORD.containsMatchIn(name)) return name
+private val MARKS = Regex("\\P{L}")
+private val PIECES = Regex("[\\p{L}\\p{M}\\p{N}.'-]+")
+
+/** To compare spellings: "NIŠ" is "nis". */
+private fun plain(s: String): String =
+    Normalizer.normalize(s.lowercase(Locale.ROOT).replace("đ", "d"), Normalizer.Form.NFD).replace(MARKS, "")
+
+private fun isLatin(s: String) = s.none(::isForeign)
+
+/** The Latin spelling a name brings itself: "Sofija" of "Софија / Sofija". */
+private fun ownLatin(name: String, country: String?): String? {
+    if (!FOREIGN_WORD.containsMatchIn(name) || !LATIN_WORD.containsMatchIn(name)) return null
+    val (latinPart, rest) = PIECES.findAll(name).map { it.value }.partition(::isLatin)
+    return latinPart.joinToString(" ").takeIf { plain(latinText(rest.joinToString(" "), country)) == plain(it) }
+}
+
+/** Another of the names that is this one in Latin letters: a sign with "Ниш" and "Niš". */
+private fun twin(name: String, names: List<String>, country: String?): String? =
+    if (!FOREIGN_WORD.containsMatchIn(name)) null
+    else plain(latinText(name, country)).let { spelled -> names.firstOrNull { isLatin(it) && plain(it) == spelled } }
+
+/**
+ * "Ερμού (Ermou)". Road numbers and names that have a Latin spelling already, in them or among the
+ * `names` shown with them, stay as they are.
+ */
+fun bothScripts(name: String, country: String? = null, names: List<String> = emptyList()): String {
+    if (!FOREIGN_WORD.containsMatchIn(name) || LATIN_WORD.containsMatchIn(name) || twin(name, names, country) != null) return name
     val spelled = latinText(name, country)
     return if ('(' in name) "$name / $spelled" else "$name ($spelled)"
 }
 
-/** Valhalla's instruction with `bothScripts` for each of the names in it. */
-fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String {
+/** `text` with `change` made to each of the names in it. */
+private fun replaceNames(text: String, names: List<String>, change: (String) -> String): String {
     // the longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both be names of the road
-    val found = names.distinct().filter { bothScripts(it, country) != it }.sortedByDescending { it.length }
+    val found = names.distinct().filter { change(it) != it }.sortedByDescending { it.length }
     if (found.isEmpty()) return text
     val pattern = Regex("(?<!\\p{L})(?:${found.joinToString("|") { Regex.escape(it) }})(?!\\p{L})")
-    return pattern.replace(text) { bothScripts(it.value, country) }
+    return pattern.replace(text) { change(it.value) }
+}
+
+/** Valhalla's instruction with `bothScripts` for each of the names in it. */
+fun namesInBothScripts(text: String, names: List<String>, country: String? = null): String =
+    replaceNames(text, names) { bothScripts(it, country, names) }
+
+/** What the voice says for it: Latin letters only, and a name in both scripts once. */
+fun spokenNames(text: String, names: List<String>, country: String? = null): String {
+    if (isLatin(text)) return text
+    val pairs = HashMap<String, String>()
+    for (n in names) twin(n, names, country)?.let { other ->
+        for (s in listOf(", ", "/", " / ")) {
+            pairs[n + s + other] = other
+            pairs[other + s + n] = other
+        }
+    }
+    return latinText(replaceNames(text, names + pairs.keys) { pairs[it] ?: ownLatin(it, country) ?: it }, country)
 }
 
 /** The roads of "via …": "A2, Ерменски пат (Ermenski pat)" (web: `viaNames`). */
 fun viaNames(route: Route): String =
-    route.via.joinToString(", ") { bothScripts(it, route.countries.singleOrNull()) }
+    route.via.joinToString(", ") { bothScripts(it, route.roadCountries[it] ?: route.countries.singleOrNull()) }

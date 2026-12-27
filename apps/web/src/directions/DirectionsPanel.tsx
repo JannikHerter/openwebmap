@@ -1555,9 +1555,9 @@ function Arrival({ leg }: { leg: LegLabel | undefined }) {
 }
 
 /** "A2, Ерменски пат (Ermenski pat)" */
-function viaNames({ via, countries }: Pick<Route, "via" | "countries">) {
+function viaNames({ via, countries, roadCountries }: Route) {
   const country = countries?.length === 1 ? countries[0] : undefined;
-  return via.map((name) => bothScripts(name, country)).join(", ");
+  return via.map((name) => bothScripts(name, roadCountries?.[name] ?? country)).join(", ");
 }
 
 // Road labels, traffic and mode times update separately. The instructions stay the same.

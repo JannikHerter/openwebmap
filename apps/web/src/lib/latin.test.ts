@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { bothScripts, latin, namesInBothScripts } from "./latin.ts";
+import { bothScripts, latin, namesInBothScripts, spokenNames } from "./latin.ts";
 
 describe("latin", () => {
   it.each([
@@ -75,5 +75,26 @@ describe("namesInBothScripts", () => {
     expect(namesInBothScripts("Auf бул. (Нов) abbiegen.", ["бул. (Нов)"], "bg")).toBe(
       "Auf бул. (Нов) / bul. (Nov) abbiegen.",
     );
+  });
+});
+
+describe("names on a sign in both scripts", () => {
+  const sign = ["Ниш", "Niš"];
+  it("shows them as they are", () => {
+    expect(sign.map((n) => bothScripts(n, "rs", sign))).toEqual(sign);
+    expect(namesInBothScripts("Abfahrt Richtung Ниш/Niš nehmen.", sign, "rs")).toBe(
+      "Abfahrt Richtung Ниш/Niš nehmen.",
+    );
+  });
+  it("says them once", () => {
+    const say = (text: string, names: string[], country: string) =>
+      spokenNames(`Richtung ${text}.`, names, country);
+    expect(say("Ниш, Niš", sign, "rs")).toBe("Richtung Niš.");
+    expect(say("Niš/Ниш", sign, "rs")).toBe("Richtung Niš.");
+    expect(say("Софија / Sofija", ["Софија / Sofija"], "rs")).toBe("Richtung Sofija.");
+    expect(say("მცხეთა MTSKHETA", ["მცხეთა MTSKHETA"], "ge")).toBe("Richtung MTSKHETA.");
+    // two different names, one in each script
+    expect(say("Ниш, Beograd", ["Ниш", "Beograd"], "rs")).toBe("Richtung Niš, Beograd.");
+    expect(say("Скопје Airport", ["Скопје Airport"], "mk")).toBe("Richtung Skopje Airport.");
   });
 });

@@ -51,4 +51,19 @@ class LatinNamesTest {
         assertEquals("Auf Нишка abbiegen.", namesInBothScripts("Auf Нишка abbiegen.", listOf("Ниш"), "rs"))
         assertEquals("Auf бул. (Нов) / bul. (Nov) abbiegen.", namesInBothScripts("Auf бул. (Нов) abbiegen.", listOf("бул. (Нов)"), "bg"))
     }
+
+    @Test
+    fun `a sign in both scripts is shown as it is and said once`() {
+        val sign = listOf("Ниш", "Niš")
+        assertEquals(sign, sign.map { bothScripts(it, "rs", sign) })
+        assertEquals("Richtung Ниш/Niš.", namesInBothScripts("Richtung Ниш/Niš.", sign, "rs"))
+        fun say(text: String, names: List<String>, country: String) = spokenNames("Richtung $text.", names, country)
+        assertEquals("Richtung Niš.", say("Ниш, Niš", sign, "rs"))
+        assertEquals("Richtung Niš.", say("Niš/Ниш", sign, "rs"))
+        assertEquals("Richtung Sofija.", say("Софија / Sofija", listOf("Софија / Sofija"), "rs"))
+        assertEquals("Richtung MTSKHETA.", say("მცხეთა MTSKHETA", listOf("მცხეთა MTSKHETA"), "ge"))
+        // two different names, one in each script
+        assertEquals("Richtung Niš, Beograd.", say("Ниш, Beograd", listOf("Ниш", "Beograd"), "rs"))
+        assertEquals("Richtung Skopje Airport.", say("Скопје Airport", listOf("Скопје Airport"), "mk"))
+    }
 }

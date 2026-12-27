@@ -677,6 +677,19 @@ class RouterTest {
         assertEquals("Rechts auf Cara Dušana abbiegen.", serbia.verbalPre)
         assertEquals("Rechts auf Царица Йоанна (Tsaritsa Yoanna) abbiegen.", bulgaria.instruction)
         assertEquals("Rechts auf Tsaritsa Yoanna abbiegen.", bulgaria.verbalAlert)
+        // the router names the street that begins at the turn, and the next one, and may leave out the voice's text
+        val first = VManeuver(
+            10, "Rechts auf Ниш/Леофорос abbiegen. Dann auf Царица Йоанна.", street_names = listOf("А1"),
+            begin_street_names = listOf("Ниш"), end_shape_index = 1, length = 2.0,
+            sign = VSign(exit_branch_elements = listOf(VSignElement("Леофорос"))),
+        )
+        val next = turn("Царица Йоанна", 2).copy(length = 5.0)
+        val route = toRoute(VTrip(listOf(leg.copy(maneuvers = listOf(turn("Цара Душана", 0).copy(length = 9.0), first, next)))), "r", TravelMode.CAR) { "" }
+        val m = route.maneuvers[1]
+        assertEquals("Rechts auf Ниш (Niš)/Леофорос (Leoforos) abbiegen. Dann auf Царица Йоанна (Carica Yoanna).", m.instruction)
+        assertEquals("Rechts auf Niš/Leoforos abbiegen. Dann auf Carica Yoanna.", m.verbalPre)
+        assertEquals(listOf("Леофорос (Leoforos)"), m.sign?.branch)
+        assertEquals("Цара Душана (Cara Dušana), Царица Йоанна (Tsaritsa Yoanna)", org.openwebmap.app.core.text.viaNames(route))
     }
 
     @Test

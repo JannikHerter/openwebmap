@@ -10,7 +10,7 @@
  */
 
 const FOREIGN = "[\\u0370-\\u03ff\\u0400-\\u052f\\u0531-\\u0587\\u10d0-\\u10f0]";
-const foreign = new RegExp(FOREIGN);
+export const foreign = new RegExp(FOREIGN);
 /** More than the letters of a road number ("ΕΟ56", "Мо"). */
 const foreignWord = new RegExp(`${FOREIGN}{3}`);
 const latinWord = /[a-z\u00c0-\u017f]{3}/i;
@@ -114,23 +114,63 @@ export function latin(text: string, country = ""): string {
   });
 }
 
-/** "Ερμού (Ermou)". Road numbers and names that have a Latin spelling already stay as they are. */
-export function bothScripts(name: string, country?: string): string {
-  if (!foreignWord.test(name) || latinWord.test(name)) return name;
+/** To compare spellings: "NIŠ" is "nis". */
+const plain = (s: string) =>
+  s.toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/\P{L}/gu, "");
+
+/** The Latin spelling a name brings itself: "Sofija" of "Софија / Sofija". */
+function ownLatin(name: string, country?: string): string | undefined {
+  if (!foreignWord.test(name) || !latinWord.test(name)) return;
+  const words = name.match(/[\p{L}\p{M}\p{N}.'-]+/gu) ?? [];
+  const latinPart = words.filter((w) => !foreign.test(w)).join(" ");
+  const rest = words.filter((w) => foreign.test(w)).join(" ");
+  return plain(latin(rest, country)) === plain(latinPart) ? latinPart : undefined;
+}
+
+/** Another of the names that is this one in Latin letters: a sign with "Ниш" and "Niš". */
+const twin = (name: string, names: string[], country?: string) =>
+  foreignWord.test(name)
+    ? names.find((n) => !foreign.test(n) && plain(n) === plain(latin(name, country)))
+    : undefined;
+
+/**
+ * "Ερμού (Ermou)". Road numbers and names that have a Latin spelling already, in them or among the
+ * `names` shown with them, stay as they are.
+ */
+export function bothScripts(name: string, country?: string, names: string[] = []): string {
+  if (!foreignWord.test(name) || latinWord.test(name) || twin(name, names, country)) return name;
   const spelled = latin(name, country);
   return name.includes("(") ? `${name} / ${spelled}` : `${name} (${spelled})`;
 }
 
-/** Valhalla's instruction with `bothScripts` for each of the names in it. */
-export function namesInBothScripts(text: string, names: string[], country?: string): string {
+/** `text` with `change` made to each of the names in it. */
+function replaceNames(text: string, names: string[], change: (name: string) => string) {
   // the longest first: "Αθήνα - Πάτρα" and "Αθήνα" may both be names of the road
   const found = [...new Set(names)]
-    .filter((n) => bothScripts(n, country) !== n)
+    .filter((n) => change(n) !== n)
     .sort((a, b) => b.length - a.length)
     .map((n) => n.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"));
   if (!found.length) return text;
   return text.replace(
     new RegExp(`(^|[^\\p{L}])(${found.join("|")})(?!\\p{L})`, "gu"),
-    (_, before: string, name: string) => before + bothScripts(name, country),
+    (_, before: string, name: string) => before + change(name),
   );
+}
+
+/** Valhalla's instruction with `bothScripts` for each of the names in it. */
+export const namesInBothScripts = (text: string, names: string[], country?: string) =>
+  replaceNames(text, names, (n) => bothScripts(n, country, names));
+
+/** What the voice says for it: Latin letters only, and a name in both scripts once. */
+export function spokenNames(text: string, names: string[], country?: string): string {
+  if (!foreign.test(text)) return text;
+  const pairs = names.flatMap((n) => {
+    const other = twin(n, names, country);
+    return other ? [", ", "/", " / "].flatMap((s) => [n + s + other, other + s + n]) : [];
+  });
+  const once = (n: string) =>
+    ownLatin(n, country) ??
+    (pairs.includes(n) ? names.find((o) => !foreign.test(o) && n.includes(o)) : undefined) ??
+    n;
+  return latin(replaceNames(text, [...names, ...pairs], once), country);
 }
