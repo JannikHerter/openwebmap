@@ -96,17 +96,17 @@ test("step-free walks are asked for, kept in the link and explained", async () =
 test("the warning about a country follows a refreshed start and ignores a skipped stop", async () => {
   let plan: Response | object = connections;
   const { $, asked, device } = await openApp(
-    "/?dir=;26.0781,44.4672;9.524,47.1395&names=|Arcul de Triumf|Vaduz&mode=transit",
-    { position: [26.1025, 44.4268], routes: { ...driveRoutes, [PLAN]: () => plan } },
+    "/?dir=;19.2582,42.4455;9.524,47.1395&names=|Millennium Bridge|Vaduz&mode=transit",
+    { position: [19.2636, 42.4411], routes: { ...driveRoutes, [PLAN]: () => plan } },
   );
   await click(box("Start"));
   await click(await option("Your location"));
   const warning = () =>
-    screen.queryByText(/Romania: local buses, trams and trains aren't included yet/);
+    screen.queryByText(/Montenegro: local buses, trams and trains aren't included yet/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 
-  // from Schaan to Vaduz: the arch, which Transit skips, is the only Romanian point left
+  // from Schaan to Vaduz: the bridge, which Transit skips, is the only point in Montenegro left
   await device.move([9.5091, 47.1666]);
   await click(button("Refresh route"));
   await waitFor(() =>

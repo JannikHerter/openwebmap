@@ -3554,15 +3554,15 @@ open class AppFlowTest : AppTest() {
     @Test
     fun transitCoverageFollowsTheRequestedLocationAcrossTripsAndRefreshes() {
         val phone = app.container.location as FakeLocation
-        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
+        runBlocking { phone.moveTo(LngLat(19.2636, 42.4411)) } // Podgorica
         launch()
         val model = vm()
-        compose.runOnIdle { model.directionsTo(Place("arch", "Arcul de Triumf", LngLat(26.0781, 44.4672))) }
+        compose.runOnIdle { model.directionsTo(Place("bridge", "Millennium Bridge", LngLat(19.2582, 42.4455))) }
         waitForTag("route-0")
         tap("mode-TRANSIT")
         waitForTag("transitPartlyUncovered")
 
-        // The last drive started in Romania. The new transit trip stays in Liechtenstein.
+        // The last drive started in Montenegro. The new transit trip stays in Liechtenstein.
         runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
         compose.runOnIdle { model.directionsTo(Place("castle", "Schloss Vaduz", LngLat(9.524, 47.1395))) }
         waitForText("Schloss Vaduz")
@@ -3573,9 +3573,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
+        runBlocking { phone.moveTo(LngLat(19.2636, 42.4411)) } // Podgorica
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Romania"))
+        waitForText(app.getString(R.string.transitNotIn, "Montenegro"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague
