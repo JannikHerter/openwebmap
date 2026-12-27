@@ -66,6 +66,7 @@
   "outsideRoutingArea": "Duraklardan biri OpenWebMap’in rota planlayabildiği bölgenin dışında.",
   "routeTooFar": "Bu ulaşım şekli için çok uzak (kuş uçuşu en fazla {distance}). Başka birini deneyin.",
   "attrRelief": "Arazi:",
+  "attrGround": "Renkler ve bitki örtüsü hava fotoğraflarından türetilmiştir",
   "attrImagery": "Hava fotoğrafları: ulusal ve eyalet harita kurumları; uydu görüntüleri: Avrupa Birliği, değiştirilmiş Copernicus Sentinel verileri içerir",
   "attrSources": "kaynaklar",
   "attrRadar": "Radar:",

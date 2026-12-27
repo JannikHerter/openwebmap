@@ -212,7 +212,7 @@ function building(f: GeoJSONFeature, hasParts: boolean): Hit {
   return {
     id: f.id,
     polygons: polygonsOf(f),
-    height: hasParts ? 0 : Number(f.properties.height ?? 8),
+    height: hasParts ? 0 : Number(f.properties.height ?? f.properties.owmHeight ?? 8),
     base: Number(f.properties.min_height ?? 0),
   };
 }

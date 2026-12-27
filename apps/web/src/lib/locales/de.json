@@ -66,6 +66,7 @@
   "outsideRoutingArea": "Ein Stopp liegt außerhalb des Gebiets, in dem OpenWebMap Routen planen kann.",
   "routeTooFar": "Zu weit für diese Fortbewegungsart (höchstens {distance} Luftlinie). Versuchen Sie eine andere.",
   "attrRelief": "Relief:",
+  "attrGround": "Farben und Bewuchs aus Luftbildern abgeleitet",
   "attrImagery": "Luftbilder: staatliche Vermessungsverwaltungen; Satellitenbilder: Europäische Union, enthält veränderte Copernicus-Sentinel-Daten",
   "attrSources": "Quellen",
   "attrRadar": "Radar:",

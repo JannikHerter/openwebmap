@@ -66,6 +66,7 @@
   "outsideRoutingArea": "Une étape se trouve hors de la zone de calcul d’itinéraires d’OpenWebMap.",
   "routeTooFar": "Trop loin pour ce mode de déplacement ({distance} à vol d'oiseau au maximum). Essayez-en un autre.",
   "attrRelief": "Relief :",
+  "attrGround": "Couleurs et végétation déduites des photos aériennes",
   "attrImagery": "Photos aériennes : instituts géographiques nationaux et régionaux ; images satellite : Union européenne, contient des données Copernicus Sentinel modifiées",
   "attrSources": "sources",
   "attrRadar": "Radar :",

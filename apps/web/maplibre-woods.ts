@@ -10,6 +10,7 @@ interface Paths {
       loadGeometry(): Point[][];
     };
   };
+  buildings?: Paths["roads"];
   clear?: Uint8Array;
 }
 
@@ -18,6 +19,32 @@ interface Paths {
 export function clearPaths(paths: Paths, size: number) {
   const mask = new Uint8Array(size * size);
   const roads = paths.roads;
+  // In a street tile the building rings are already clipped and decoded.
+  // Exclude the whole bounding box, even the shadow next to an eave.
+  const buildings = paths.buildings;
+  if (buildings && size <= 64) {
+    const unit = size / buildings.extent;
+    for (let i = 0; i < buildings.length; i++) {
+      const f = buildings.feature(i);
+      if (f.properties.kind !== "building") continue;
+      const ring = f.pointsArray?.[0];
+      if (!ring) continue;
+      let minX = size,
+        minY = size,
+        maxX = 0,
+        maxY = 0;
+      for (const p of ring) {
+        minX = Math.min(minX, p.x * unit);
+        minY = Math.min(minY, p.y * unit);
+        maxX = Math.max(maxX, p.x * unit);
+        maxY = Math.max(maxY, p.y * unit);
+      }
+      const left = Math.max(0, Math.floor(minX - 0.35)),
+        right = Math.min(size, Math.ceil(maxX + 0.35));
+      for (let y = Math.max(0, Math.floor(minY - 0.35)); y < Math.min(size, maxY + 0.35); y++)
+        mask.fill(2, y * size + left, y * size + right);
+    }
+  }
   if (!roads) return mask;
   const scale = size / roads.extent;
   for (let i = 0; i < roads.length; i++) {
@@ -69,13 +96,16 @@ export function canopy(
   clearPaths: (paths: Paths, size: number) => Uint8Array,
 ) {
   center.sampleCount = 1;
-  const scrub = feature.properties.kind === "scrub";
-  if (tile.z < 15 || (scrub && tile.z < 16)) return true;
+  const { kind } = feature.properties;
+  const scrub = kind === "scrub";
+  const garden = !scrub && kind !== "forest" && kind !== "wood";
+  const park = garden && kind !== "residential";
+  if (tile.z < 15 || (scrub && tile.z < 16) || (garden && tile.z < 17)) return true;
   // In the z15 grid a cell spans 128 tile units for a tree and 64 for scrub.
   // Both share one path mask at 32 units per sample (at most 256² bytes).
-  const step = (scrub ? 64 : 128) * 2 ** (tile.z - 15);
+  const step = (scrub || garden ? 64 : 128) * 2 ** (tile.z - 15);
   const cols = 8192 / step;
-  const size = cols * (scrub ? 2 : 4);
+  const size = cols * (scrub || garden ? 2 : 4);
   const ox = tile.x * cols;
   const oy = tile.y * cols * 4;
   const rows: (number[] | undefined)[] = [];
@@ -115,10 +145,14 @@ export function canopy(
         if ((seed & 3) !== ((oy + j) & 3) || (tile.z === 15 && (seed & 24) !== 0)) continue;
         const x = (col - ox + Math.floor(8 + ((seed >>> 8) & 127) * 0.875) / 128) * step;
         if (x < start || x >= end) continue;
-        if (paths?.roads) {
+        if (paths && (paths.roads || garden)) {
           paths.clear ??= clearPaths(paths, size);
-          if (paths.clear[Math.floor((y * size) / 8192) * size + Math.floor((x * size) / 8192)])
-            continue;
+          const k = Math.floor((y * size) / 8192) * size + Math.floor((x * size) / 8192);
+          // A road (1) clears every kind of tree. A building or a garden
+          // candidate (2) only clears other photo candidates. Park, residential
+          // and garden polygons often overlap. Keep the woodland grid stable.
+          if (paths.clear[k] === 1 || (garden && paths.clear[k])) continue;
+          if (garden) paths.clear[k] = 2;
         }
         const r = (step * (40 + ((seed >>> 16) & 31))) / 128;
         // Pack a camera-facing quad into the extrusion format: the signs of
@@ -126,7 +160,7 @@ export function canopy(
         // rise and species, and the edge distance varies the colour and shape.
         const s = bucket.segments.prepareSegment(4, vertices, triangles);
         const v = s.vertexLength;
-        const h = (scrub ? -1 : 1) * (99 + ((seed >>> 24) & 63));
+        const h = (park ? 300 : garden ? 200 : 0) + (scrub ? -1 : 1) * (99 + ((seed >>> 24) & 63));
         const shade = (seed >>> 3) & 1023;
         vertices.emplaceBack(x, y, -r, -r, h, shade);
         vertices.emplaceBack(x, y, r, -r, h, shade);
@@ -147,9 +181,32 @@ export function canopy(
 export const canopyVertex = `
 #ifdef HAS_UNIFORM_u_height
     v_facade = vec4(0.);
+    // A residential area is not a forest. Keep candidates only where a
+    // dark green patch stands out in the aerial colours, never on a roof.
+    bool garden = normal.z >= 299. && normal.z <= 462.;
+    if (garden) {
+        gl_Position=vec4(0.,0.,2.,1.);
+        #ifdef OWM_PHOTO
+            vec2 uv = fract(u_projection_tile_mercator_coords.xy * OWM_PHOTO)
+                + a_pos * (OWM_PHOTO * u_projection_tile_mercator_coords.z);
+            vec4 leafColour = textureLod(u_owm_ground,uv,0.);
+            float local = textureLod(u_owm_ground,uv,2.).g;
+            bool park = normal.z >= 399.;
+            // Even in a leaf-off survey a park has darker crowns among its lawns.
+            if (leafColour.a < .99 || leafColour.g < .19 || leafColour.g > local - .022) return;
+            if (park) {
+                if (leafColour.g - leafColour.r < -.032 || leafColour.g - leafColour.b < .012 || leafColour.g > .53) return;
+            } else if (leafColour.g - leafColour.r < .032 || leafColour.g < leafColour.b || leafColour.g > .56) return;
+            normal.z -= park ? 300. : 200.;
+            normal.xy *= park ? 1.45 : 1.14;
+        #else
+            return;
+        #endif
+    }
     if (abs(normal.z) >= 99. && abs(normal.z) <= 162.) {
         vec2 side = sign(normal.xy);
         float seed = float(a_normal_ed.w) / 1024.0;
+        if(garden) seed *= .73;
         float ele = get_elevation(a_pos);
     #ifdef GLOBE
             mat4 matrix = u_projection_fallback_matrix;

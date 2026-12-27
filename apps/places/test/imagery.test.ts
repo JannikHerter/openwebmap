@@ -755,6 +755,66 @@ describe("tile cache", () => {
     return encodePng({ width: side, height: side, data });
   };
 
+  it("colours a 3D tile once from the same photo as the satellite map", {
+    timeout: 60_000,
+  }, async () => {
+    const fetchPhoto = vi.fn(async () => image(photo));
+    const store = cache(fetchPhoto, { dir: mkdtempSync(join(dir, "ground-")) });
+    const tiles = createApp({
+      userAgent: "test",
+      secret: "test",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles: store },
+    });
+    const url = `/v1/imagery/${tileAt(4.9, 52.37, 17).join("/")}`;
+    const ground = () => tiles.request(`${url}?ground=1`);
+    const [a, b] = await Promise.all([ground(), ground()]);
+    expect(a.headers.get("x-imagery-source")).toBe("nl");
+    const bytes = new Uint8Array(await a.arrayBuffer());
+    const { data } = decodePng(bytes, 128);
+    // The red and green quarters stay distinct even with the smaller palette.
+    expect(data[0]).toBeGreaterThan(data[1] as number);
+    expect(data[127 * 4 + 1]).toBeGreaterThan(data[127 * 4] as number);
+    expect(new Uint8Array(await b.arrayBuffer())).toEqual(bytes);
+    const original = await tiles.request(url);
+    expect(original.headers.get("content-type")).toBe("image/jpeg");
+    expect(Buffer.from(await original.arrayBuffer())).toEqual(photo);
+    const get = vi.spyOn(store, "get");
+    expect(new Uint8Array(await (await ground()).arrayBuffer())).toEqual(bytes);
+    expect(get).not.toHaveBeenCalled();
+    expect(fetchPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves empty ground clear and keeps the colour at a partial edge", async () => {
+    const c = cache(async () => image(strip(1)));
+    const r = await c.getStacked([{ source: nl, transparent: true }], 17, 15, 47, undefined, true);
+    if (r.status !== "ok") throw new Error(r.status);
+    const { data } = decodePng(r.tile.body, 128);
+    expect(data[3]).toBe(255);
+    expect(data[0]).toBeGreaterThan(75);
+    expect(data[7]).toBe(0);
+  });
+
+  it("can still colour the ground where the browser alone reads the photo", async () => {
+    const progressive = readFileSync(join(import.meta.dirname, "fixtures/jpeg/progressive.jpg"));
+    const c = cache(async () => image(progressive));
+    const layer = { source: nl, transparent: false };
+    const r = await c.getStacked([layer], 15, 24, 48, undefined, true);
+    const tile = { contentType: "image/jpeg", body: progressive };
+    expect(r).toMatchObject({ status: "ok", drawn: ["nl"], tile });
+    // At a border the adjacent country's tile can be fully transparent.
+    const neighbour = { source: italy(2024), transparent: true };
+    const border = cache(async () => image(strip(0)));
+    const both = await border.getStacked([layer, neighbour], 15, 24, 48, undefined, true);
+    expect(both).toMatchObject({
+      status: "ok",
+      complete: true,
+      drawn: [neighbour.source.id, "nl"],
+      tile,
+    });
+  });
+
   it("further in than a publisher goes, cuts its last zoom's tile, asked for once", async () => {
     const urls: string[] = [];
     const c = cache(
@@ -1148,6 +1208,13 @@ describe("imagery HTTP API", () => {
     // kept: no publisher asked again
     const fetched = urls.length;
     expect((await get(z, x, y)).headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    expect(urls).toHaveLength(fetched);
+
+    const reduced = await stacking.request(`/v1/imagery/${z}/${x}/${y}?ground=1`);
+    expect(reduced.headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    const colours = decodePng(new Uint8Array(await reduced.arrayBuffer()), 128);
+    expect(colours.data[0]).toBeLessThan(25);
+    expect(colours.data[127 * 4]).toBeGreaterThan(180);
     expect(urls).toHaveLength(fetched);
 
     // one publisher down: the other's photos for now, the whole tile again soon

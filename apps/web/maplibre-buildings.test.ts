@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 import { roofWorker, WORKER_FILE } from "./maplibre-buildings.ts";
+import { type Neighbours, neighbours, site, sites } from "./maplibre-sites.ts";
 
 // Exercise the hooks together, including the actual clipping and feature objects in the
 // installed worker. As in maplibre-label-direction.test.ts, keep its globals isolated.
@@ -10,8 +11,8 @@ const [, bucket] = /\x60FillExtrusionBucket\x60,([\w$]+)/.exec(code) ?? [];
 const [, slice] =
   /function ([\w$]+)\([\w$,]+\)\{let\{extent:[\w$]+\}=[\w$]+,[\w$]+=2\*\*/.exec(code) ?? [];
 const script = code.replace(/\bexport ?\{[^{}]*\};/, "");
-const [addFeature, sliceTile, paths] = runInNewContext(
-  `${script}\n[${bucket}.prototype.addFeature, ${slice}, owmPaths]`,
+const [addFeature, sliceTile, paths, areas, estimates] = runInNewContext(
+  `${script}\n[${bucket}.prototype.addFeature, ${slice}, owmPaths, owmAreas, owmEstimates]`,
   {
     performance,
     TextDecoder,
@@ -38,15 +39,22 @@ class Point {
     return this.x === p.x && this.y === p.y;
   }
 }
-function building() {
+function building(outline: readonly (readonly [number, number])[] = house) {
   return {
     type: 3,
+    extent: 8192,
     properties: { kind: "building" },
-    loadGeometry: () => [house.map(([x, y]) => new Point(x, y))],
+    loadGeometry: () => [outline.map(([x, y]) => new Point(x, y))],
   };
 }
 
-function draw(feature = building(), at = tile, id = "owm-buildings-3d", roads?: unknown) {
+function draw(
+  feature = building(),
+  at = tile,
+  id = "owm-buildings-3d",
+  nearby?: Neighbours,
+  mask?: unknown,
+) {
   const vertices: { x: number; y: number; nz: number; seed: number }[] = [];
   const faces: number[][] = [];
   const segment = { vertexLength: 0, primitiveLength: 0 };
@@ -68,10 +76,13 @@ function draw(feature = building(), at = tile, id = "owm-buildings-3d", roads?: 
     centroidVertexArray: { emplaceBack() {} },
     programConfigurations: { populatePaintArrays() {} },
   };
-  if (roads) paths.set(layer, { roads });
-  addFeature.call(layer, feature, feature.loadGeometry(), 0, at);
+  if (mask) paths.set(layer, mask);
+  if (nearby) areas.set(layer, nearby);
+  const heights = new Uint8Array(1);
+  estimates.set(layer, heights);
+  addFeature.call(layer, { ...feature, index: 0 }, feature.loadGeometry(), 0, at);
   expect(segment).toEqual({ vertexLength: vertices.length, primitiveLength: faces.length });
-  return { fallback, vertices, faces };
+  return { fallback, vertices, faces, height: heights[0] };
 }
 
 test.each([
@@ -99,7 +110,7 @@ test.each([
 });
 
 test("zooming in cuts the footprint but both halves keep the same ridge and colour", () => {
-  const layer = { extent: 8192, name: "buildings", length: 1, feature: building };
+  const layer = { extent: 8192, name: "buildings", length: 1, feature: () => building() };
   const peaks = (feature = building(), column = 0, scale = 1) =>
     draw(feature, { z: scale === 1 ? 15 : 17, x: tile.x * scale + column, y: tile.y * scale })
       .vertices.filter((v) => v.nz === -3)
@@ -135,7 +146,7 @@ test("the forest keeps its clearing, ignores tile buffers and stays put across z
     new Point(a, a),
   ];
   const forest = {
-    type: 3,
+    ...building(),
     properties: { kind: "wood" },
     loadGeometry: () => [square(-256, 8448), square(2048, 6144).reverse()],
   };
@@ -159,7 +170,7 @@ test("the forest keeps its clearing, ignores tile buffers and stays put across z
 
 test("clear paths through the scrub, including across tiles, but leave cover above tunnels", () => {
   const scrub = {
-    type: 3,
+    ...building(),
     properties: { kind: "scrub" },
     loadGeometry: () => [
       [
@@ -179,7 +190,151 @@ test("clear paths through the scrub, including across tiles, but leave cover abo
       loadGeometry: () => [[new Point(-128, (i + 1) * 1024), new Point(4224, (i + 1) * 1024)]],
     }),
   };
-  const { vertices } = draw(scrub, { ...tile, z: 16 }, "owm-canopy", roads);
+  const { vertices } = draw(scrub, { ...tile, z: 16 }, "owm-canopy", undefined, { roads });
   expect(vertices.some((v) => Math.abs(v.y - 2048) < 60)).toBe(false);
   expect(vertices.some((v) => Math.abs(v.y - 4096) < 60 && v.nz < 0)).toBe(true);
+});
+
+test("a small outbuilding gets a gate and a lower roof without overriding measured height", () => {
+  const shed = building([
+    [70, 70],
+    [128, 70],
+    [128, 110],
+    [70, 110],
+    [70, 70],
+  ]);
+  const { height, vertices } = draw(shed);
+  const a = vertices.filter((v) => (-v.nz & 7) === 1);
+  expect(height).toBeLessThan(50);
+  expect(height).toBeGreaterThan(25);
+  expect(a).toHaveLength(16);
+  expect(a.every((v) => ((-v.nz >> 3) & 3) === 1)).toBe(true);
+  expect(a.filter((v) => v.seed & 16384)).toHaveLength(8);
+  const measured = { ...shed, properties: { kind: "building", height: 5.2 } };
+  expect(draw(measured).height).toBe(0);
+});
+
+test("an address across a child tile edge is still inside the original building", () => {
+  const address = {
+    type: 1,
+    properties: { kind: "address" },
+    loadGeometry: () => [[new Point(4178, 1032)]],
+  };
+  const source = {
+    extent: 8192,
+    name: "buildings",
+    length: 2,
+    feature: (i: number) => (i === 0 ? building() : address),
+  };
+  const child = { z: 17, x: 4 * tile.x + 1, y: 4 * tile.y };
+  const near = sites();
+  const layer = sliceTile(source, tile, child, near);
+  expect(layer.length).toBe(1);
+  expect(near.numbers).toBe(1);
+  const area = neighbours([], undefined, near, new WeakMap(), site, child.z, sites);
+  const part = layer.feature(0);
+  const { vertices, height } = draw(part, child, undefined, area);
+  expect(vertices.length).toBeGreaterThan(0);
+  expect(height).toBeGreaterThan(80);
+});
+
+test("a high, narrow part takes its steeple from the surrounding church, never a courtyard", () => {
+  const tower = {
+    ...building([
+      [4030, 1010],
+      [4080, 1010],
+      [4080, 1060],
+      [4030, 1060],
+      [4030, 1010],
+    ]),
+    properties: { kind: "building_part", min_height: 10, height: 40 },
+  };
+  const church = { ...building(), id: 9 };
+  const poi = (kind_detail: string) => ({
+    length: 1,
+    feature: () => ({
+      type: 1,
+      extent: 4096,
+      properties: { kind: "place_of_worship", kind_detail },
+      loadGeometry: () => [[new Point(2070, 520)]],
+    }),
+  });
+  const place = (faith: string, feature = church) =>
+    neighbours([{ feature }], poi(faith), undefined, new WeakMap(), site, 15, sites);
+  const { vertices } = draw(tower, tile, undefined, place("christian"));
+  const peak = vertices.filter((v) => (-v.nz & 7) === 3);
+  expect(peak).toHaveLength(4);
+  expect(peak.every((v) => v.nz === -27 && v.x === 4055 && v.y === 1035)).toBe(true);
+  expect(draw(tower, tile, undefined, place("muslim")).fallback).toBe(true);
+  const courtyard = building([
+    [4120, 1010],
+    [4120, 1070],
+    [4160, 1070],
+    [4160, 1010],
+    [4120, 1010],
+  ]);
+  const court = {
+    ...church,
+    loadGeometry: () => [...church.loadGeometry(), ...courtyard.loadGeometry()],
+  };
+  expect(draw(tower, tile, undefined, place("christian", court)).fallback).toBe(true);
+});
+
+test("the two roof panels of an L house leave the outside corner open", () => {
+  const shape = building([
+    [100, 100],
+    [260, 100],
+    [260, 170],
+    [180, 170],
+    [180, 200],
+    [100, 200],
+    [100, 100],
+  ]);
+  const { vertices, faces } = draw(shape);
+  expect(vertices.some((v) => v.nz === -7)).toBe(true);
+  let area = 0;
+  for (const face of faces) {
+    const [a, b, c] = face.map((i) => vertices[i]);
+    if (!a || !b || !c) throw new Error("Missing roof vertex");
+    if (a.nz !== -2) continue;
+    const twice = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+    expect(twice).toBeGreaterThan(0);
+    area += twice / 2;
+    expect((a.x + b.x + c.x) / 3 <= 180 || (a.y + b.y + c.y) / 3 <= 170).toBe(true);
+  }
+  expect(area).toBe(160 * 100 - 80 * 30);
+});
+
+test("photo candidates avoid houses and overlapping land uses share one tree", () => {
+  const lawn = {
+    ...building([
+      [0, 0],
+      [8192, 0],
+      [8192, 8192],
+      [0, 8192],
+      [0, 0],
+    ]),
+    properties: { kind: "park" },
+  };
+  const house = building([
+    [0, 0],
+    [4096, 0],
+    [4096, 8192],
+    [0, 8192],
+    [0, 0],
+  ]);
+  const mask = {
+    buildings: {
+      extent: 8192,
+      length: 1,
+      feature: () => ({ ...house, pointsArray: house.loadGeometry() }),
+    },
+  };
+  const drawLand = (kind: string) =>
+    draw({ ...lawn, properties: { kind } }, { ...tile, z: 17 }, "owm-canopy", undefined, mask)
+      .vertices;
+  const park = drawLand("park");
+  expect(park.length).toBeGreaterThan(0);
+  expect(park.every((v) => v.x > 4096 && v.nz >= 399)).toBe(true);
+  expect(drawLand("residential")).toHaveLength(0);
 });

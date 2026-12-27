@@ -8,6 +8,7 @@ import {
   CONTOUR_SOURCE,
   carryOverOverlays,
   DEM_SOURCE,
+  GROUND_LAYER,
   HILLSHADE_LAYER,
   IMAGERY_LAYER,
   IMAGERY_SOURCE,
@@ -45,6 +46,40 @@ describe("buildStyle", () => {
     expect(style.terrain).toBeUndefined();
     expect(ids(style)).toContain("buildings");
     expect(index(style, BUILDINGS_3D_LAYER)).toBeLessThan(index(style, LABELS_START_LAYER));
+  });
+
+  it("only requests ground colours for the full tilted map on a suitable connection", () => {
+    const tilted = { ...base, tilted: true };
+    const style = buildStyle(tilted);
+    expect(style.sources[IMAGERY_SOURCE]).toMatchObject({
+      type: "raster",
+      tileSize: 2048,
+      minzoom: 15,
+      maxzoom: 17,
+      tiles: ["https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=11&ground=1"],
+    });
+    expect(index(style, GROUND_LAYER)).toBeGreaterThan(index(style, "landuse_pitch"));
+    expect(index(style, GROUND_LAYER)).toBeLessThan(index(style, "water"));
+    expect(index(style, GROUND_LAYER)).toBeLessThan(index(style, "roads_major"));
+    expect(style.layers.find((l) => l.id === GROUND_LAYER)?.minzoom).toBe(16.5);
+    for (const options of [{ lite: true }, { driving3d: true }]) {
+      expect(buildStyle({ ...tilted, ...options }).sources[IMAGERY_SOURCE]).toBeUndefined();
+    }
+    const satellite = buildStyle({ ...tilted, base: "satellite" });
+    expect(ids(satellite)).not.toContain(GROUND_LAYER);
+    expect(satellite.sources[IMAGERY_SOURCE]).toMatchObject({ tileSize: 256, maxzoom: 19 });
+    const original = navigator;
+    for (const connection of [{ saveData: true }, { effectiveType: "3g" }]) {
+      vi.stubGlobal("navigator", { connection });
+      try {
+        const economical = buildStyle(tilted);
+        expect(economical.sources[IMAGERY_SOURCE]).toBeUndefined();
+        expect(ids(economical)).toContain("owm-canopy");
+        expect(ids(economical)).toContain(BUILDINGS_3D_LAYER);
+      } finally {
+        vi.stubGlobal("navigator", original);
+      }
+    }
   });
 
   it("the extra POIs: from our overlays, right below the basemap's, in every look", () => {

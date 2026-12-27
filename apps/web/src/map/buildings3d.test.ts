@@ -94,6 +94,7 @@ describe("matching 3D buildings at rest", () => {
       on: (type: string, fn: () => void) => listeners.set(type, fn),
       isMoving: () => false,
       getLayer: () => ({}),
+      getZoom: () => 14,
       getLayoutProperty: () => "visible",
       getFeatureState: () => ({}),
       setFeatureState,

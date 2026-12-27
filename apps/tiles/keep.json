@@ -109,7 +109,7 @@
 {"layer":"landuse","zooms":[14,24],"filter":["in",["get","kind"],["literal",["pedestrian","platform","dam"]]],"reads":["kind"],"by":["android-0.1.0","android-0.2.0","android-0.3.0","android-0.4.0","android-0.5.0","android-0.5.1","android-0.6.0","android-0.7.0","web"]},
 {"layer":"landuse","zooms":[14,24],"filter":["match",["get","kind"],["pedestrian","platform","dam"],true,false],"reads":["kind"],"by":["android-0.8.0","android-0.9.0","android-0.10.0","android-0.11.0"]},
 {"layer":"landuse","zooms":[15,24],"filter":["in",["get","kind"],["literal",["parking"]]],"reads":[],"by":["android-0.1.0","android-0.2.0","android-0.3.0","android-0.4.0","android-0.5.0","android-0.5.1","android-0.6.0","android-0.7.0","web"]},
-{"layer":"landuse","zooms":[15,24],"filter":["in",["get","kind"],["literal",["wood","forest","scrub"]]],"reads":[],"by":["web"]},
+{"layer":"landuse","zooms":[15,24],"filter":["in",["get","kind"],["literal",["wood","forest","scrub","residential","park","garden","allotments","cemetery","village_green"]]],"reads":[],"by":["web"]},
 {"layer":"landuse","zooms":[15,24],"filter":["match",["get","kind"],["parking"],true,false],"reads":[],"by":["android-0.8.0","android-0.9.0","android-0.10.0","android-0.11.0"]},
 {"layer":"landuse","zooms":[6,24],"filter":["in",["get","kind"],["literal",["aerodrome","airfield"]]],"reads":[],"by":["web"]},
 {"layer":"landuse","zooms":[6,24],"filter":["in",["get","kind"],["literal",["bare_rock","scree","glacier"]]],"reads":[],"by":["web"]},
