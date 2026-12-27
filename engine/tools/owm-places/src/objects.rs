@@ -5,12 +5,12 @@
 
 use std::io;
 
-use owm_address::geo::Spot;
+use owm_address::geo::{Spot, inside};
 use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
 
-use crate::extract::{is_ring, is_whole, joined, line, rings};
+use crate::extract::{is_ring, is_whole, joined, line, rings, without_loose_ends};
 use crate::postcodes::{is_area, position};
 use crate::{middle, tags};
 
@@ -21,6 +21,16 @@ fn spot(p: &Pos) -> Spot {
 
 fn spots(lines: &[Vec<Pos>]) -> Vec<Vec<Spot>> {
     lines.iter().map(|l| l.iter().map(spot).collect()).collect()
+}
+
+/// The rings of an area that lacks some of its lines. No extract of Europe has all of France's border: some of it is on
+/// other continents. But the mainland is an area. A hole counts only with what is around it: else it would be the area.
+fn rings_there(outer: Vec<Vec<Pos>>, holes: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
+    let mut all = rings(without_loose_ends(outer))?;
+    let around = spots(&all);
+    let holes = rings(without_loose_ends(holes)).unwrap_or_default();
+    all.extend(holes.into_iter().filter(|hole| inside(&around, spot(&hole[0]))));
+    Some(all)
 }
 
 pub fn id_of(o: ObjId) -> Id {
@@ -60,13 +70,23 @@ impl Raw {
         let Some(kind @ ("multipolygon" | "boundary" | "waterway")) = r.tags.get("type") else {
             return Ok(None);
         };
-        let (mut lines, mut whole) = (vec![], true);
+        // what is whole, the holes apart
+        let (mut lines, mut missing, mut outer, mut holes) = (vec![], false, vec![], vec![]);
         for member in r.members.iter().filter(|m| m.object.kind == Kind::Way) {
             let way = way(member.object.id)?;
-            whole &= way.as_ref().is_some_and(is_whole);
-            lines.extend(way.as_ref().and_then(line));
+            let line = way.as_ref().and_then(line);
+            match line.clone().filter(|_| way.as_ref().is_some_and(is_whole)) {
+                Some(line) if member.role == "inner" => holes.push(line),
+                Some(line) => outer.push(line),
+                None => missing = true,
+            }
+            lines.extend(line);
         }
-        let rings = if kind == "waterway" || !whole { None } else { rings(lines.clone()) };
+        let rings = match kind {
+            "waterway" => None,
+            _ if missing => rings_there(outer, holes),
+            _ => rings(lines.clone()),
+        };
         let (lines, area) = match rings {
             Some(rings) => (rings, true),
             None if lines.is_empty() => return Ok(None),
@@ -155,6 +175,7 @@ pub fn group(r: &Relation) -> Option<Group> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use owm_living::model::Member;
 
     #[test]
     fn a_name_in_two_tags_can_be_searched_for_as_one() {
@@ -174,6 +195,40 @@ mod tests {
         let same = [&town[..], &[("alt_name", "Blankenburg (Harz)")]].concat();
         assert_eq!(alt(&same).unwrap(), "Blankenburg (Harz)");
         assert_eq!(alt(&[("shop", "bakery"), ("name", "Krone"), ("name:suffix", "am Markt")]), None);
+    }
+
+    #[test]
+    fn a_border_that_lacks_lines_is_the_area_of_its_whole_rings() {
+        // a mainland of two lines with a hole, an island, and one line of an island that isn't there otherwise
+        let line = |id, all: &[(i32, i32)]| {
+            let nodes = all.iter().map(|&(lon, lat)| (0, Some(Pos { lon, lat }))).collect();
+            (id, Way { id, version: 1, tags: Tags::default(), nodes })
+        };
+        let mut ways = std::collections::HashMap::from([
+            line(1, &[(0, 0), (9000, 0), (9000, 9000)]),
+            line(2, &[(9000, 9000), (0, 9000), (0, 0)]),
+            line(3, &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 3000)]),
+            line(4, &[(20000, 0), (21000, 0), (21000, 1000), (20000, 0)]),
+            line(5, &[(50000, 0), (51000, 0)]),
+        ]);
+        let member = |id| Member {
+            object: ObjId { kind: Kind::Way, id },
+            role: if id == 3 { "inner" } else { "outer" }.into(),
+        };
+        let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
+        let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        let border = Relation { id: 1, version: 1, tags, members: (1..=6).map(member).collect() };
+        let has = |ways: &std::collections::HashMap<i64, Way>| {
+            let raw = Raw::of_relation(&border, |id| Ok(ways.get(&id).cloned())).unwrap().unwrap();
+            let rings = spots(&raw.lines);
+            let at = |lon, lat| raw.area && inside(&rings, spot(&Pos { lon, lat }));
+            [at(1000, 5000), at(3700, 3300), at(20800, 300), at(50500, 10)]
+        };
+        assert_eq!(has(&ways), [true, false, true, false]);
+        ways.remove(&2);
+        assert_eq!(has(&ways), [false, false, true, false], "a hole alone is no area");
+        ways.remove(&4);
+        assert_eq!(has(&ways), [false; 4]);
     }
 
     #[test]
