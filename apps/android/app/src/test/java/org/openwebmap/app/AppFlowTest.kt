@@ -4371,7 +4371,8 @@ open class AppFlowTest : AppTest() {
         assertEquals(listOf("60 min", "40 min", "20 min"), names)
         compose.onNodeWithTag("reach-time").assertExists()
         saveScreen("reach-transit")
-        // a Sunday nothing leaves on: said, instead of an empty map
+        // an hour nothing leaves in: said, instead of an empty map
+        fakeHttp().nothingLeaves = true
         scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-17T08:00:00Z").toEpochMilli()) }
         waitForText(app.getString(R.string.reachNoDepartures))
         assertEquals(null, vm.sketch.value["reach"])

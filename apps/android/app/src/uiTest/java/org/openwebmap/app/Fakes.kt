@@ -231,13 +231,12 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
             path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withSharedBikes(fixture(transitPlan))
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
-            // where public transport gets one in time: a square per step, its edge in the north; nothing leaves on a Sunday
+            // where public transport gets one in time: a square per step, its edge in the north
             path == "/api/transit/v1/reach" -> {
                 if (noReach) return HttpResponse(404, "")
                 val asked = query.toMap()
                 reachQueries += asked
-                val at = java.time.Instant.ofEpochMilli(asked.getValue("time").toLong()).atZone(java.time.ZoneOffset.UTC)
-                if (at.dayOfWeek == java.time.DayOfWeek.SUNDAY) return HttpResponse(200, """{"features":[],"none":"no-departures"}""")
+                if (nothingLeaves) return HttpResponse(200, """{"features":[],"none":"no-departures"}""")
                 val steps = asked.getValue("contours").split(",").map(String::toInt).sortedDescending().joinToString(",") { min ->
                     val (w, e, s, n) = listOf(6.94 - min * 0.002, 6.94 + min * 0.002, 50.94 - min * 0.001, 50.94 + min * 0.001)
                     """{"properties":{"contour":$min,"label":[$e,$n]},"geometry":{"coordinates":[[[[$w,$s],[$e,$s],[$e,$n],[$w,$n],[$w,$s]]]]}}"""
@@ -408,6 +407,10 @@ class FakeHttp(private val context: Context) : Http {
 
     /** A server from before the area by public transport. */
     var noReach = false
+
+    /** By public transport one gets nowhere: nothing leaves in the hour asked for. */
+    @Volatile
+    var nothingLeaves = false
 
     /** What was asked of the router, in order (the JSON bodies). */
     val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
