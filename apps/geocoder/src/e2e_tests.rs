@@ -1175,12 +1175,16 @@ fn streets_by_their_names_abroad() {
         for q in ["Rustaveli Avenue", "Rustaveli Avenue, Tbilisi", "Shota Rustaveli Avenue"] {
             assert_eq!(ask(q, lang).first(), Some(&1), "{q}, {lang}");
         }
-        assert_eq!(ask("Adrianou", lang).first(), Some(&5), "{lang}");
         assert_eq!(ask("Kifisias Avenue", lang).first(), Some(&8), "{lang}");
-        // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance has just
-        // the name typed
+        // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance and a bus
+        // stop next to the map (highway=bus_stop, no street) have just the name typed
         let found = ask("Adrianou Street", lang);
-        assert!(found.iter().filter(|id| **id != 7).next() == Some(&5) && found.contains(&6), "{lang}: {found:?}");
+        assert_eq!(found.iter().find(|id| ![7, 12].contains(*id)), Some(&5), "{lang}: {found:?}");
+        assert!(found.contains(&6) && found.contains(&12), "{lang}: {found:?}");
+        // without "Street" the search also finds a restaurant, a longer name and one 55 km away
+        let without = ask("Adrianou", lang);
+        assert!([5, 9, 10, 11].iter().all(|id| without.contains(id)), "{lang}: {without:?}");
+        assert!(![9, 10, 11].iter().any(|id| found.contains(id)), "{lang}: {found:?}");
         assert_eq!(ask("Street Coffee", lang).first(), Some(&6), "{lang}");
     }
 }

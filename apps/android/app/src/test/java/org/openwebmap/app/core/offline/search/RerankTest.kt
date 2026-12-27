@@ -46,6 +46,10 @@ class RerankTest {
         val q = RerankQuery("Rustaveli Avenue")
         assertTrue(rerank(q, street) < rerank(q, shown))
         assertTrue(rerank(q, street) > 0.8 * rerank(q, shown))
+        // the name shown and the town explain more than the other name, which has the town in it
+        val hotel = View(name = "hilton", terms = listOf("berlin"))
+        val named = View(name = "hilton", others = listOf(normPhrase("Berlin Hilton Hotel")), terms = listOf("berlin"))
+        assertEquals(rerank(RerankQuery("Hilton Berlin"), hotel), rerank(RerankQuery("Hilton Berlin"), named), 0.0)
         // the name shown keeps its score when it explains as much
         val both = View(name = normPhrase("Shota Rustaveli Avenue"), others = listOf(normPhrase("Avenue Rustaveli Shota")))
         assertEquals(rerank(q, shown), rerank(q, both), 0.0)

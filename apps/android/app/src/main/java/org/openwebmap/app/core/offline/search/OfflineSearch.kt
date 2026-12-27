@@ -1930,7 +1930,8 @@ class OfflineSearch(val index: RegionIndex) {
                 abroad = abroad(info),
                 less = far,
                 ifCalled = asCalled - far,
-                street = if (index.flags(id) and F_STREET != 0) wholeName(info.names, qq) else null,
+                // (F_STREET is also a bus stop's: everything OSM has as highway=*)
+                street = if (KINDS.getOrNull(index.kind(id)) == "street") wholeName(info.names, qq) else null,
             )
         }
         for (c in cands) if (c.city) c.sel += W.SEL_CITY

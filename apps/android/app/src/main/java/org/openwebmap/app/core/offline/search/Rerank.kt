@@ -221,41 +221,43 @@ fun rerank(q: RerankQuery, r: View): Double {
         cc = matchCountry(todo, c)
     }
     matches += 0.85 * cc
-    val resultTerms = ArrayList<String>()
     val hn = matchAddress(todo, r.housenumber, r.street)
     if (hn > 0.0) {
-        matches += hn
-        r.name?.let { resultTerms += it }
-        resultTerms.addAll(r.secondary)
+        matches += hn + matchTerms(todo, listOfNotNull(r.name) + r.secondary + r.terms)
     } else {
+        val terms = listOfNotNull(r.street) + r.terms
         val before = todo.toString()
         var main = matchMain(todo, r.name)
         for (n in r.secondary) {
             if (main > 0.0) break
             main = matchMain(todo, n) * 0.9
         }
-        // part of its name in another language, if that explains more: "Rustaveli Avenue" for Shota
-        // Rustaveli Avenue, which is Rustaweli-Allee in German
+        var best = main + matchTerms(todo, terms)
+        // part of its name in another language, if that explains more of the query: "Rustaveli
+        // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
         for (n in r.others) {
             val rest = StringBuilder(before)
             val other = matchMain(rest, n) * 0.9
-            if (other > main) {
-                main = other
-                todo.setLength(0)
-                todo.append(rest)
-            }
+            if (other > 0.0) best = maxOf(best, other + matchTerms(rest, terms))
         }
-        matches += main
-        r.street?.let { resultTerms += it }
+        matches += best
     }
-    if (blank(todo)) return 0.8 * matches / qlen
-    resultTerms.addAll(r.terms)
+    if (matches == 0.0) return 0.5 * r.importance
+    return 0.8 * matches / qlen
+}
+
+/**
+ * What the words left of the query are worth that are in the place's address: a whole part of it,
+ * or a word of one.
+ */
+private fun matchTerms(todo: StringBuilder, terms: List<String>): Double {
+    var matches = 0.0
     val rematch = ArrayList<String>()
-    for (term in resultTerms) {
+    for (term in terms) {
+        if (blank(todo)) return matches
         if (term.isEmpty()) continue
         if (take(todo, term)) {
             matches += 0.8 * len(term)
-            if (blank(todo)) return 0.8 * matches / qlen
             continue
         }
         if (' ' in term) rematch.addAll(term.split(' ').filter { it.isNotEmpty() }) else rematch += term
@@ -263,6 +265,5 @@ fun rerank(q: RerankQuery, r: View): Double {
     for (w in todo.split(' ').filter { it.isNotEmpty() }) {
         if (rematch.any { it.startsWith(w) }) matches += 0.4 * len(w)
     }
-    if (matches == 0.0) return 0.5 * r.importance
-    return 0.8 * matches / qlen
+    return matches
 }

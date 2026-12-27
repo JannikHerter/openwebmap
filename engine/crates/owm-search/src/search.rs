@@ -1931,7 +1931,8 @@ fn score(
                 - w.sel_factor * (border(away, lon, lat, imp) + far),
             less: far,
             all: all && !for_houses,
-            street: (d.flags & model::F_STREET != 0).then(|| whole_name(&info.n, &qq)),
+            // (F_STREET is also a bus stop's: everything OSM has as highway=*)
+            street: (kind == "street").then(|| whole_name(&info.n, &qq)),
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),

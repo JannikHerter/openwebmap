@@ -236,15 +236,13 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
         cc = match_country(&mut todo, c);
     }
     matches += 0.85 * cc;
-    let mut result_terms: Vec<&str> = Vec::new();
     let hn = match_address(&mut todo, r.housenumber.as_deref(), r.street.as_deref());
     if hn > 0.0 {
         matches += hn;
-        if let Some(n) = &r.name {
-            result_terms.push(n);
-        }
-        result_terms.extend(r.secondary.iter().map(String::as_str));
+        let names = r.name.iter().chain(&r.secondary).map(String::as_str);
+        matches += match_terms(&mut todo, names.chain(r.terms.iter().map(String::as_str)));
     } else {
+        let terms = || r.street.iter().chain(&r.terms).map(String::as_str);
         let before = todo.clone();
         let mut main = match_main(&mut todo, r.name.as_deref());
         for n in &r.secondary {
@@ -253,34 +251,38 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
             }
             main = match_main(&mut todo, Some(n)) * 0.9;
         }
-        // part of its name in another language, if that explains more: "Rustaveli Avenue" for Shota
-        // Rustaveli Avenue, which is Rustaweli-Allee in German
+        let mut best = main + match_terms(&mut todo, terms());
+        // part of its name in another language, if that explains more of the query: "Rustaveli
+        // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
         for n in &r.others {
             let mut rest = before.clone();
             let other = match_main(&mut rest, Some(n)) * 0.9;
-            if other > main {
-                (main, todo) = (other, rest);
+            if other > 0.0 {
+                best = best.max(other + match_terms(&mut rest, terms()));
             }
         }
-        matches += main;
-        if let Some(s) = &r.street {
-            result_terms.push(s);
-        }
+        matches += best;
     }
-    if blank(&todo) {
-        return 0.8 * matches / qlen;
+    if matches == 0.0 {
+        return 0.5 * r.importance;
     }
-    result_terms.extend(r.terms.iter().map(String::as_str));
+    0.8 * matches / qlen
+}
+
+/// What the words left of the query are worth that are in the place's address: a whole part of it,
+/// or a word of one.
+fn match_terms<'a>(todo: &mut String, terms: impl Iterator<Item = &'a str>) -> f64 {
+    let mut matches = 0.0;
     let mut rematch: Vec<&str> = Vec::new();
-    for term in result_terms {
+    for term in terms {
+        if blank(todo) {
+            return matches;
+        }
         if term.is_empty() {
             continue;
         }
-        if take(&mut todo, term) {
+        if take(todo, term) {
             matches += 0.8 * len(term);
-            if blank(&todo) {
-                return 0.8 * matches / qlen;
-            }
             continue;
         }
         rematch.extend(term.split(' ').filter(|w| !w.is_empty()));
@@ -290,10 +292,7 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
             matches += 0.4 * len(w);
         }
     }
-    if matches == 0.0 {
-        return 0.5 * r.importance;
-    }
-    0.8 * matches / qlen
+    matches
 }
 
 #[cfg(test)]
@@ -366,6 +365,11 @@ mod tests {
         let q = Query::new("Rustaveli Avenue");
         assert!(rerank(&q, &street) < rerank(&q, &shown));
         assert!(rerank(&q, &street) > 0.8 * rerank(&q, &shown));
+        // the name shown and the town explain more than the other name, which has the town in it
+        let hotel = || View { terms: vec!["berlin".into()], ..view("Hilton") };
+        let named = View { others: vec![norm_phrase("Berlin Hilton Hotel")], ..hotel() };
+        let berlin = Query::new("Hilton Berlin");
+        assert_eq!(rerank(&berlin, &named), rerank(&berlin, &hotel()));
         // the name shown keeps its score when it explains as much
         let both = View { others: vec![norm_phrase("Avenue Rustaveli Shota")], ..view("Shota Rustaveli Avenue") };
         assert_eq!(rerank(&q, &both), rerank(&q, &shown));

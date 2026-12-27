@@ -263,13 +263,16 @@ class OfflineSearchTest {
             for (q in listOf("Rustaveli Avenue", "Rustaveli Avenue, Tbilisi", "Shota Rustaveli Avenue")) {
                 assertEquals("$q, $lang", "1", ids(q, lang).firstOrNull())
             }
-            assertEquals(lang, "5", ids("Adrianou", lang).firstOrNull())
             assertEquals(lang, "8", ids("Kifisias Avenue", lang).firstOrNull())
-            // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance has just
-            // the name typed
+            // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance and a bus
+            // stop next to the map (highway=bus_stop, no street) have just the name typed
             val found = ids("Adrianou Street", lang)
-            assertEquals("$lang: $found", "5", found.firstOrNull { it != "7" })
-            assertTrue("$lang: $found", "6" in found)
+            assertEquals("$lang: $found", "5", found.firstOrNull { it != "7" && it != "12" })
+            assertTrue("$lang: $found", "6" in found && "12" in found)
+            // without "Street" the search also finds a restaurant, a longer name and one 55 km away
+            val without = ids("Adrianou", lang)
+            assertTrue("$lang: $without", without.containsAll(listOf("5", "9", "10", "11")))
+            assertTrue("$lang: $found", listOf("9", "10", "11").none { it in found })
             assertEquals(lang, "6", ids("Street Coffee", lang).firstOrNull())
         }
     }
