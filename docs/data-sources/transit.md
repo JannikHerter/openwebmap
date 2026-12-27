@@ -1417,7 +1417,8 @@ a slow DELFI download doesn't hold up OpenOV.
 ### Delays that can't be right
 
 The transit service leaves trips that are more than an hour early or more than 12 h late out of its copy
-(`plausible` in `realtime.ts`), unless they are cancelled: with such a delay the search doesn't have them at all. In the copies of
+(`plausible` in `realtime.ts`), unless they are cancelled: with such a delay the search doesn't have them at all. From DELFI and Entur a cancelled trip
+with such a delay is left out too. In the copies of
 2026-12-24, 28 of 27,192 trips with delays were that early, and all were errors. The largest real delays were
 3.7 h (SNCF) and 3.3 h (Netherlands).
 
