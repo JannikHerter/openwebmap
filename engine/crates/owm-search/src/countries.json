@@ -11,6 +11,12 @@
     "omit": ["rruga"],
     "same": ["rruga rr", "bulevardi blv blvd"]
   },
+  "am": {
+    "postcodes": ["9999"],
+    "languages": ["hy", "ru"],
+    "omit": ["փողոց", "poghots"],
+    "same": ["փողոց փ փող", "պողոտա պող", "улица ул", "проспект пр просп"]
+  },
   "at": {
     "postcodes": ["9999"],
     "same": ["sankt st"],
@@ -58,7 +64,35 @@
     "postcodes": ["9999"],
     "languages": ["it", "rm"],
     "same": ["sankt st", "saint st", "sainte ste", "boulevard bd"],
-    "glued": ["strasse", "weg", "platz", "gasse", "allee"]
+    "glued": ["strasse", "weg", "platz", "gasse", "allee"],
+    "letters": [
+      "ag aargau",
+      "ai innerrhoden",
+      "ar ausserrhoden",
+      "be bern",
+      "bl landschaft",
+      "bs stadt",
+      "fr fribourg",
+      "ge geneve",
+      "gl glarus",
+      "gr graubunden",
+      "ju jura",
+      "lu luzern",
+      "ne neuchatel",
+      "nw nidwalden",
+      "ow obwalden",
+      "sg gallen",
+      "sh schaffhausen",
+      "so solothurn",
+      "sz schwyz",
+      "tg thurgau",
+      "ti ticino",
+      "ur uri",
+      "vd vaud",
+      "vs valais",
+      "zg zug",
+      "zh zurich"
+    ]
   },
   "cy": {
     "postcodes": ["9999", "99999"],
@@ -154,7 +188,10 @@
     ]
   },
   "ge": {
-    "postcodes": ["9999"]
+    "postcodes": ["9999"],
+    "languages": ["ka", "ru"],
+    "omit": ["ქუჩა", "kucha"],
+    "same": ["ქუჩა ქ", "გამზირი გამზ", "შესახვევი შეს", "улица ул", "проспект пр просп"]
   },
   "gg": {
     "postcodes": ["gy9 9aa", "gy99 9aa"],
@@ -228,7 +265,8 @@
     "same": ["road rd", "lane ln", "saint st"]
   },
   "li": {
-    "postcodes": ["9999"]
+    "postcodes": ["9999"],
+    "letters": ["fl liechtenstein"]
   },
   "lt": {
     "postcodes": ["99999", "lt-99999"],

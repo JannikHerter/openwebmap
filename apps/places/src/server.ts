@@ -640,17 +640,19 @@ export function createApp(
 
   /**
    * The map layer: every warning with its simplified area, and the countries whose warnings
-   * can't be shown (weather/map.ts). `&sources=`: the publishers the client credits.
+   * can't be shown (weather/map.ts). `&sources=`: the publishers the client credits. `&coast=1`:
+   * it knows the gap `coast`.
    */
   const warningsMaps = new Map<string, { at: number; body: string }>();
   app.get("/v1/warnings/map", (c) => {
     if (!deps.warnings) return c.json({ error: "warnings disabled" }, 503);
     const asked = (c.req.query("sources") ?? "").split(",");
     const credited = WARNING_SOURCES.filter((s) => asked.includes(s));
-    const key = credited.join();
+    const coast = c.req.query("coast") === "1";
+    const key = `${credited.join()} ${coast}`;
     let made = warningsMaps.get(key);
     if (!made || Date.now() - made.at > 30_000) {
-      const map = deps.warnings.onMap(servedCountries(), credited);
+      const map = deps.warnings.onMap(servedCountries(), credited, { coast });
       made = { at: Date.now(), body: JSON.stringify(map) };
       warningsMaps.set(key, made);
     }

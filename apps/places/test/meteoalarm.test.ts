@@ -70,6 +70,7 @@ describe("MeteoAlarm feeds", () => {
         urgent: false,
         polygon: true,
         codes: [],
+        coast: false,
       },
       {
         url: "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland/coded",
@@ -77,6 +78,7 @@ describe("MeteoAlarm feeds", () => {
         urgent: true,
         polygon: false,
         codes: ["EMMA_ID:XX001", "EMMA_ID:XX002"],
+        coast: false,
       },
     ]);
   });
@@ -354,7 +356,7 @@ describe("polling MeteoAlarm", () => {
     expect(at(store)).toEqual(["meteoalarm:coded:0"]);
     // EUMETNET's outline is not passed on: the map doesn't draw it and says that one is missing
     const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
-    expect(all.onMap(["ch"], ["meteoalarm"], DURING).warnings).toEqual([]);
+    expect(all.onMap(["ch"], ["meteoalarm"], { now: DURING }).warnings).toEqual([]);
     expect(all.areasOf(["meteoalarm:coded:0"], DURING).areas).toEqual([]);
     expect(store.mapFeeds(DURING)).toMatchObject([{ country: "ch", missing: true }]);
   });

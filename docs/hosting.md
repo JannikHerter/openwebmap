@@ -3,6 +3,10 @@
 Goal: cheap enough to run as a hobby/community project, and able to grow without
 re-architecting.
 
+For the full European region, see the [disk and memory estimates](rollout-europe.md#3-what-fits-on-the-server)
+and [region updates from GitHub Actions](#region-data-from-github-actions). The smaller
+configurations below are useful for hosting a subset of countries.
+
 ## What needs to run
 
 | Part | Kind | Resources (DE + NL) | Scales by |
@@ -113,7 +117,8 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   serves the web app, the PMTiles archives (range requests from local NVMe) and the APIs from
   one origin, as in development. The images come from CI ([Deploying](#deploying)).
 - **Why not tiles in R2 behind the Cloudflare cache:** the cache only holds files up to 512 MB
-  on the free/Pro/Business plans, and `basemap.pmtiles` is 9.4 GB. Every tile would then be an
+  on the free/Pro/Business plans, and the [European basemap](rollout-europe.md#disk) is tens of GB.
+  Every tile would then be an
   R2 read (free up to 10 M/month, then $0.36 per million, with 500 ms+ latency). The working
   Cloudflare variant is a Worker serving `/z/x/y` tiles ($5/month from 10 M requests), which
   needs the app to switch from `pmtiles://` to z/x/y URLs. A session loads ~1–3 MB of tiles,
@@ -746,7 +751,7 @@ on the box (which would compile Rust and bundle the app next to the running serv
 
   ```bash
   (cd apps/web && node scripts/bundle-shield-builder.ts)
-  tar -cf - scripts/data/build-shields.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
+  tar -cf - scripts/data/{build-shields,regions}.sh apps/web/scripts/build-shield-tiles.bundle.mjs |
     ssh owm@<box> 'mkdir -p openwebmap/data/jobs/shields && tar -xf - -C openwebmap/data/jobs/shields'
   ssh owm@<box> 'cd openwebmap && OWM_DATA=$PWD/data nice -n 19 \
     data/jobs/shields/scripts/data/build-shields.sh data/tiles/basemap.pmtiles'
@@ -1037,15 +1042,20 @@ After a change: `docker compose … up -d limits`. All clients then start with f
 
 ### The monthly update
 
-(There is also a way without your own machine, not in use yet:
-[region data from GitHub Actions](#region-data-from-github-actions).)
+For openwebmap.org's European region, use [region data from GitHub Actions](#region-data-from-github-actions).
+The server runs `scripts/data/region-update.sh` to fetch and swap one part at a time.
+The older `monthly-update.sh` process needs [more disk space than the server has](rollout-europe.md#disk).
 
-On openwebmap.org (since 2026-12-05) the routing graph and map overlays are built on your
-own machine and pushed to the box; the box downloads the basemap and terrain itself, builds
-the search index itself and cuts the offline regions. One command, from your checkout:
+#### Building a smaller region on your own machine
+
+With this setup your machine builds the routing graph and map overlays and pushes them
+to the server. The server downloads the basemap and terrain, builds the search index and
+cuts the offline regions. Use this method only with a checkout whose `SERVED` list in
+`scripts/data/regions.sh` matches the smaller region on both machines. A local
+`OWM_COUNTRIES` setting alone won't reach the remote build steps.
 
 ```bash
-scripts/data/monthly-update.sh owm@62.83.174.116
+scripts/data/monthly-update.sh owm@maps.example.org
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
@@ -1072,13 +1082,12 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
-   build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+   build is listed. Repeat just this step with `scripts/data/monthly-update.sh owm@maps.example.org offline`.
 
 #### Region data from GitHub Actions
 
-The same update without your own machine: GitHub's free runners build the map layers, the
-routing graph and the search index, and the box fetches the finished files, checks them and
-swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
+GitHub's runners build the map layers, routing graph and search index. The server fetches
+the finished files, checks them and swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
 the box starts the run and downloads the result like anybody could.
 
 ```
@@ -1218,8 +1227,8 @@ GitHub account". For release files, the
 allow it to "throttle your file hosting, or otherwise limit your activity" when usage is
 "significantly excessive in relation to other users of similar features".
 
-So keep it small: monthly, not daily, one server fetching, never phones or other servers. The
-way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask GitHub's
+Limit downloads to one server once a month. For a smaller region with enough disk space,
+`monthly-update.sh` works without GitHub Actions. To be sure, ask GitHub's
 support before a run for all of Europe.
 
 **Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
@@ -1689,13 +1698,12 @@ the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
 
-The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.9 GB) are not built,
-only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
-shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
-[map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With
-`TILES_ON=serve` (the default) the serve host does that itself instead of receiving them
-from the build host: on its 1 Gbit/s line that is faster than any upload, and the upload
-from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
+The server extracts the basemap and world overview from Protomaps and the terrain
+from Mapterhorn with `pmtiles extract`. It [slims the tiles](map-style.md#slim-tiles)
+and builds the [road shields](map-style.md#road-shields) from the new basemap.
+With `TILES_ON=serve` (the default), these steps run on the serving host. This saves
+uploading the archives from the build host. The [archive sizes](rollout-europe.md#disk)
+depend on the region.
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
   `regions.sh`, `convert-tiles.sh`, `build-shields.sh` and `terrain-sources.json` are sent to `data/jobs/tile-scripts`
@@ -1871,14 +1879,19 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 | `CLOSED_FERRIES="cy-tr"` | the ferries between two countries |
 | `CLOSED_AREAS="ge:2"` | the outlines of the areas in a country that OSM tags `status=partially_recognized_state` |
 | `CLOSED_BORDERS="am-az:3"` | the border from one country to another, and the lines around the neighbour's enclaves in it |
-| `CLOSED_BORDERS="am-az:3:trunk"` | the same, but roads of this class and above run on through the enclaves |
+| `CLOSED_BORDERS="am-az:3:trunk:1"` | the same, but roads of this class and above run on through the enclaves; one of them has such a road |
 
-- **The number** is how many areas or enclaves OSM had at the last look. With any other, or an outline with a gap, the build stops.
-  Then look at what changed in OSM, decide, and correct the number.
+- **The number** is how many areas or enclaves OSM had at the last look, and the last one how many enclaves a road stays open in. With any other, or an outline with a gap, the build stops.
+  Then look at what changed in OSM, decide, and correct the number. It doesn't notice another road of that class through the same enclave, or an open road
+  that lost its class at one end: after each build, ask for Ararat – Yeghegnadzor by car (75 km over the M2, 91 km without it), and look in the log of `download.sh osm`
+  whether still 2 ways "stay open" at the enclaves.
 - **Only the ways over the line go.** The roads inside a closed area stay in the graph, so a stop there is put on one of them and the router finds no way,
   which every app version says. Without them the router would put it on the nearest road outside and lead people there.
-- **The apps** know the outlines too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
-  `CLOSED_AREAS`, or when an outline changed: `node scripts/data/closed-areas.ts`.
+  The enclaves are the exception: they have so few roads that the router takes the closest one outside anyway. The apps know their outlines for that,
+  but an app version without them shows a route that ends there (1 to 2.4 km away in our tests), or one into the enclave where its main road is open.
+- **The apps** know the outlines of the areas and enclaves too (`packages/shared/src/closed-areas.ts`) and say that a stop is outside the area with routes, without asking the router. After a change of
+  `CLOSED_AREAS` or `CLOSED_BORDERS`, or when an outline changed: `node scripts/data/closed-areas.ts`. With `:trunk:1` the enclaves stay on their list: a route may lead through on the open road, but not to a stop
+  in there. While navigating, the driver's own position is no stop, so a driver on that road gets a new route.
 - **To open one:** take it out of the list, then a new graph.
 
 **Before every data update, look at each entry again** and write the date here. The build can't notice that a border opened or closed:
@@ -1886,6 +1899,8 @@ ferries over them out of the routing graph (`closed-lines.ts`). Map and search k
 | Entry | Last look | Source |
 |---|---|---|
 | `cy-tr` ferries | 2026-12-25 | the owner's decision ([Türkiye](rollout-europe.md)) |
+| `am-az:3:trunk:1` Armenia – Azerbaijan, and the roads through its three enclaves in Armenia, except the main road M2 through Karki (Tigranashen) | 2026-12-25 | The British and the Canadian government say that this border is closed ([gov.uk](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks), [travel.gc.ca](https://travel.gc.ca/destinations/armenia), of 2026-05-27) and advise against the M16/H26 from Ijevan to Noyemberyan (in OSM it runs close to it and through an enclave), so that road stays closed. **The M2 is open by the owner's decision of 2026-12-25:** it is Armenia's main road to the south. In OSM it is the only road of class `trunk` or above over the line of any of the three enclaves (2 ways, 2026-12-24) |
+| `am-tr:0` Armenia – Türkiye | 2026-12-25 | closed, say the [British](https://www.gov.uk/foreign-travel-advice/armenia/regional-risks) and the [Canadian](https://travel.gc.ca/destinations/armenia) government. **The bridge at Margara could open soon:** Armenia is ready and expects it, without a date ([Turkish Minute, 2026-12-09](https://www.turkishminute.com/2026/12/09/armenia-expects-turkey-border-to-reopen-as-us-backed-transport-project-advances/)). OSM lets cars over it already (`motor_vehicle=yes`) |
 | `ge:2` Abkhazia, South Ossetia | 2026-12-25 | the owner's decision; the British government [advises against all travel](https://www.gov.uk/foreign-travel-advice/georgia/regional-risks) there |
 
 ### Building on your own machine

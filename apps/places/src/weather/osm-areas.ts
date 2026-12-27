@@ -72,6 +72,43 @@ export const AREA_RULES: Record<string, AreaRule> = {
   sk: { codes: /^EMMA_ID:SK[1-7]\d\d$/, by: "name", optional: ["okres"] },
 };
 
+/**
+ * Areas that are the sea or the coast, by country. MeteoAlarm's 8xx codes are for those, but
+ * EUMETNET publishes no definition, and some services use them for land by the sea (Montenegro's
+ * "Adriatic coast region", Croatia's Kvarner). So the service's own words have to say it too,
+ * in its language and in English. A country whose names don't isn't here: unknown stays unknown.
+ * Nor is Spain: after "Costa - " any place name follows, which may say more than the coast.
+ */
+const COAST: { codes: RegExp; name: RegExp; list?: boolean }[] = [
+  // "Ahvenanmeri, Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa": a sea, a part of a sea
+  // or gulf, the strait between two (not "Merijärvi", which is a town)
+  {
+    codes: /^EMMA_ID:FI8\d\d$/,
+    name: /^(Merenkurkku|[\p{L}-]+meri|[\p{L}-]+(meren|lahden) \p{L}+osa)$/iu,
+    list: true,
+  },
+  // "Southern Gulf of Riga", "Gulf of Riga East", "Central Baltic East", "Rīgas līča rietumu daļa",
+  // "Baltijas jūras centrālā daļa"
+  {
+    codes: /^EMMA_ID:LV8\d\d$/,
+    name: /^(((North|South|East|West)ern |Central )?(Gulf of Riga|Baltic( Sea)?)( (North|South|East|West))?|(Rīgas līča|Baltijas jūras) \p{L}+ daļa)$/iu,
+  },
+  // "Strefa brzegowa - część zachodnia", "Western coastal zone": of the Baltic
+  {
+    codes: /^EMMA_ID:PL8\d\d$/,
+    name: /^(strefa brzegowa( - część \p{L}+)?|(\p{L}+ern )?coastal zone)$/iu,
+  },
+];
+
+/** Whether an area is surely the sea or the coast: all its codes and all of its name say so. */
+export const isCoast = (ids: readonly string[], areaDesc: string): boolean =>
+  ids.length > 0 &&
+  COAST.some(
+    ({ codes, name, list }) =>
+      ids.every((id) => codes.test(id)) &&
+      (list ? areaDesc.split(",") : [areaDesc]).every((part) => name.test(part.trim())),
+  );
+
 /** How a name is compared: without accents, case, hyphens and optional words. */
 export function foldName(name: string, rule: Pick<AreaRule, "optional" | "spelling">): string {
   const spelled = rule.spelling ? name.normalize("NFC").replace(...rule.spelling) : name;
