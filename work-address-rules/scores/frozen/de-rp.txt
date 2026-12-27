@@ -1,0 +1,36 @@
+seen                          n     dump %     ours %
+  House  street           948955      99.66      99.66
+  House  municipality     948951      99.93      99.94
+  Poi    street            25274      86.94      96.36
+  Poi    municipality      29238      98.94      99.89
+  Poi    number             7810      42.60      71.10
+  Street municipality     128878      98.73      99.75
+held back                     n     dump %     ours %
+  House  street           399156      99.62      99.62
+  House  municipality     399155      99.53     100.00
+  Poi    street            10372      86.99      96.76
+  Poi    municipality      11929      98.31      99.95
+  Poi    number             2997      39.27      73.14
+  Street municipality      55706      98.55      99.71
+not judged, because no address of the register can be meant
+  House      22125 of   1370236    1.61 %
+  Poi        60064 of    101237   59.33 %
+  Street     30804 of    215780   14.28 %
+  not asked about: 58455 places, land and water, 2067609 not in the extract
+  the dump's place for an object is at most 0.5 km from the map's middle of it (has to be under 0.7)
+  a road has a point every 1.1 km (has to be under 14), a border below the counties or a settlement is 32.8 km wide (under 80)
+which rule is how often right
+  House  street    denied road                1  100.00 %
+  House  street    house                     21   71.43 %
+  House  street    house and road           223   74.89 %
+  House  street    none                       5    0.00 %
+  House  street    own                  1343298   99.66 %
+  House  street    own place               4514   99.07 %
+  House  street    road                      49   48.98 %
+  Poi    street    denied road               49   75.51 %
+  Poi    street    house                   1077   90.99 %
+  Poi    street    house and road         33510   97.42 %
+  Poi    street    none                      27    0.00 %
+  Poi    street    own                      562   82.74 %
+  Poi    street    own place                 12   58.33 %
+  Poi    street    road                     409   62.84 %

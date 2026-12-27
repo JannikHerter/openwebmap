@@ -1,0 +1,33 @@
+seen                          n     dump %     ours %
+  House  street           225273      99.86      99.86  <<
+  House  postcode         225273      98.01      99.97
+  House  municipality     225273      98.31      99.98
+  Poi    street            11552      88.24      97.61
+  Poi    postcode          20075      97.48      99.65
+  Poi    municipality      20177      97.99      99.77
+  Poi    number             2647      22.21      28.11
+  Street postcode          18050      97.60      97.83
+  Street municipality      18128      98.24      98.19  <<
+held back                     n     dump %     ours %
+not judged, because no address of the register can be meant
+  House      67320 of    292593   23.01 %
+  Poi         9328 of     29676   31.43 %
+  Street     11375 of     31024   36.67 %
+  not asked about: 2498 places, land and water, 45 not in the extract
+  the dump's place for an object is at most 0.6 km from the map's middle of it (has to be under 0.7)
+  a road has a point every 2.3 km (has to be under 14), a border below the counties or a settlement is 29.1 km wide (under 80)
+which rule is how often right
+  House  street    house and road             1    0.00 %
+  House  street    own                   225224   99.86 %
+  House  street    own place                 32  100.00 %
+  House  street    relation                  16  100.00 %
+  House  postcode  own                       32   81.25 %
+  House  postcode  postcode area         225241   99.98 %
+  Poi    street    denied road                7    0.00 %
+  Poi    street    house                    265   93.21 %
+  Poi    street    house and road         11264   97.86 %
+  Poi    street    relation                   3  100.00 %
+  Poi    street    road                      13   23.08 %
+  Poi    postcode  own                        9    0.00 %
+  Poi    postcode  postcode area          20066   99.69 %
+  Street postcode  postcode area          18050   97.83 %

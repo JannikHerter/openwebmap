@@ -58,9 +58,21 @@ The dump is better in 15 of 183 numbers, by 0.9 points at most. Sums: `scores/se
 - Left: Berlin's roads (no false place 62.7 → 61.9), town shown in Flanders, Slovenia, Switzerland (0.1 to 0.3), Sachsen's houses (0.1 to 0.3).
 - Some GitHub runners can't reach download.geofabrik.de: the job fails at once, start it again.
 
+## All 26 regions with one frozen version (run 52015493137, night to 27 Dec, rules and judge of 87761fe5d = #1147)
+The dump is better in 39 of 416 numbers; each is named in the docs ("Results", on t3/address-rules-astra). Sums: `scores/frozen/`.
+- Six regions nobody had looked at (Hessen, Schleswig-Holstein, Thueringen, Niedersachsen, Pays de la Loire, Bourgogne): 4 of 69, by 0.04 points at most.
+  They have been seen once now: from here on they are as sealed as the others, but no longer blind.
+- Countries held back: 19 of 206. Largest loss: **Sachsen's villages** (houses 95.46 -> 91.75, POIs 93.18 -> 88.07), since #1112 lets a border of
+  level 11 count only with a settlement of its name inside. Before: 95.4 and 94.7.
+- Regions used for the rules, held-back third: 16 of 141, up to 1.5 points in Wallonia (the village on purpose).
+
+## Pull requests since then (none merged), in this order after #1112
+#1147 Astra's review of the chain, judge and rules, with the results above. #1176 whole streets without an address (Luxembourg: street 91.5 -> 94.1 %, Nominatim 91.9).
+#1187 the country from a province's code, if a file has only a part of the country's border. Then level 11 (branch t3/address-rules-level-11).
+Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against the registers, houses in both: ours better in postcode and town in all three regions.
+
 ## Next
-1. 26 Dec 23:05: nine held-back regions once more with the changes of the review (scheduled; `~/.cache/owm-address-rules/night-3.sh`). Watch "place" in NL, BE, DK, CH, LI, SI and
-   Sachsen. Decide whether official and old names are shown. Then the table in the docs and #1112's text.
+1. Level 11: a rule that keeps Sachsen's villages and leaves out statistical divisions (Münster).
 2. Search eval: Moonshot 22 runs it (scores and rows only). Asked with registers' addresses (records with 23ff7d60d), ours is ahead of the dump in
    Brussels, Flanders and for "postcode + town"; behind only in Wallonia with the municipality typed (88.3 against 88.9), which is the order of
    the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062 (run 51819196918):
