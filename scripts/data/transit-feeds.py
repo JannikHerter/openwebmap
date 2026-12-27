@@ -488,7 +488,7 @@ def resolve(url, end=math.inf):
             return address.replace("{}", max(versions))
         elif url.startswith("days:"):
             page, name, address = url[5:].split("#", 2)
-            files, day = {f[0]: f for f in re.finditer(name, get(page).decode(errors="replace"))}.values(), f"{today():%Y%m%d}"
+            files, day = {f[0]: f for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values(), f"{today():%Y%m%d}"
             now_in = [f for f in files if f[1] <= day <= f[2]]
             if not now_in:
                 raise Bad(f"address: none of the {len(files)} files in {page} has {today()} in it")

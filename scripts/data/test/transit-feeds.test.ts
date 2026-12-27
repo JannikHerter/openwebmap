@@ -1045,8 +1045,8 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
   });
 
   it("asks a slow portal no longer than there is time", async () => {
-    const address = (seconds: number) =>
-      run([`ro-xml:${host}#big,small,third`, String(seconds)], {}, "ask.py");
+    const address = (seconds: number, url = `ro-xml:${host}#big,small,third`) =>
+      run([url, String(seconds)], {}, "ask.py");
     writeFileSync(
       join(root, "scripts/data/ask.py"),
       "import os, runpy, sys, time\n" +
@@ -1062,6 +1062,9 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(asked.map((r) => r.path.split("=")[1])).toEqual(["big", "small"]);
     asked.length = 0;
     expect((await address(0)).out).toContain("no time left");
+    expect((await address(0, `days:${host}/#(\\d+)_(\\d+)#${host}/{}`)).out).toContain(
+      "no time left",
+    );
     expect(asked).toEqual([]);
   });
 
