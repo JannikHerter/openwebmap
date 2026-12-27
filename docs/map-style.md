@@ -64,7 +64,7 @@ for every property. `--styles=<dir>` adds the styles of a released app.
 ## Tiles left out
 
 An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
-enlarge the coarser tile there. It starts with the first update that serves a country of `COARSE_AROUND` (Türkiye).
+enlarge the coarser tile there. That is so since Türkiye, the first served country of `COARSE_AROUND` (Georgia and Armenia are the others).
 
 **Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
 of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles

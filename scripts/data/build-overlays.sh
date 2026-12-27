@@ -67,6 +67,22 @@ run() {
 }
 # (its temporary files, several times the input, next to the data and not in the container)
 tiles() { run tippecanoe -t /data/overlays "$@"; }
+# layer <name> <tippecanoe's options ...>: data/overlays/<name>.geojsonl as <name>.mbtiles for join.
+# A region can have nothing of a layer (no numbered junctions in Georgia), and tippecanoe fails
+# without a feature: then the .mbtiles is an empty file, which join leaves out. It only gets its
+# name once it is complete, so what a failed build leaves is never taken for that.
+layer() {
+  local name=$1
+  shift
+  rm -f "${OUT:?}/$name.mbtiles"
+  if [[ ! -s $OUT/$name.geojsonl ]]; then
+    echo "$name: nothing in this region, overlays.pmtiles will have no such layer"
+    : >"$OUT/$name.mbtiles"
+    return 0
+  fi
+  tiles -o "$name.part.mbtiles" -l "$name" "$@" --force "$name.geojsonl"
+  mv "$OUT/$name.part.mbtiles" "$OUT/$name.mbtiles"
+}
 # publish <name>: data/overlays/<name>.mbtiles as data/tiles/<name>.pmtiles
 publish() {
   lean_pmtiles convert "$OUT/$1.mbtiles" "$DATA/tiles/$1.pmtiles.tmp"
@@ -88,8 +104,7 @@ build_routes() {
   node "$ROOT/scripts/data/overlay-zooms.ts" <"$OUT/routes.raw.geojsonl" >"$OUT/routes.geojsonl"
   # the hiking routes as one line each, for hikes by public transport (transit service)
   node "$ROOT/scripts/data/hiking-routes.ts" "$OUT/routes.raw.geojsonl" "$DATA/tiles/hiking-routes.json"
-  tiles -o routes.mbtiles -l routes -Z5 -z15 --drop-densest-as-needed \
-    --simplification=4 --force routes.geojsonl
+  layer routes -Z5 -z15 --drop-densest-as-needed --simplification=4
 }
 
 build_indoor() {
@@ -106,7 +121,7 @@ build_indoor() {
   run ogr2ogr -f GeoJSONSeq indoor-lines.geojsonl indoor.osm.pbf lines \
     -where "indoor IS NOT NULL" -select osm_id,name,indoor,level -overwrite
   cat "$OUT/indoor-lines.geojsonl" >>"$OUT/indoor.geojsonl"
-  tiles -o indoor.mbtiles -l indoor -Z15 -z15 --force indoor.geojsonl
+  layer indoor -Z15 -z15
 }
 
 cells_warning=""
@@ -124,7 +139,7 @@ build_junctions() {
     echo "$cells_warning" >&2
   fi
   ls -la "$DATA/tiles"/junctions-*.json
-  tiles -o junctions.mbtiles -l junctions -Z11 -z15 -r1 --force junctions.geojsonl
+  layer junctions -Z11 -z15 -r1
 }
 
 build_pois() {
@@ -150,7 +165,8 @@ build_pois() {
   else
     echo "no Overture places (scripts/data/build-overture.sh): OSM's only"
   fi
-  # every POI: a dense tile in a city centre has a few hundred
+  # every POI: a dense tile in a city centre has a few hundred. (Not `layer`: a region without
+  # one office, doctor or church is a mistake, and pois.pmtiles has to have something.)
   tiles -o pois.mbtiles -l pois -Z15 -z15 -r1 --no-feature-limit --no-tile-size-limit \
     --force pois.geojsonl
 }
@@ -179,13 +195,14 @@ build_boundaries() {
 }
 
 build_join() {
-  local f
+  local f layers=()
   for f in routes indoor junctions pois; do
     [[ -e $OUT/$f.mbtiles ]] ||
       { echo "join: no $OUT/$f.mbtiles (build-overlays.sh $f)" >&2; return 1; }
+    # (empty: the region has nothing of it, see `layer`)
+    if [[ $f == pois || -s $OUT/$f.mbtiles ]]; then layers+=("$f.mbtiles"); fi
   done
-  run tile-join -o overlays.mbtiles --force routes.mbtiles indoor.mbtiles junctions.mbtiles \
-    pois.mbtiles
+  run tile-join -o overlays.mbtiles --force "${layers[@]}"
   publish overlays
   # the `pois` layer alone, for the Android app's offline regions
   publish pois

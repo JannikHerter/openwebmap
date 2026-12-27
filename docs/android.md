@@ -320,6 +320,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   rides up to an hour including both walks (`directModes=RENTAL`, empty pre/post modes).
   It shows each operator returned by the gateway without changing the saved sharing option.
   The plan has no vehicle counts, remaining ranges or prices.
+  With shared vehicles on, a search has two steps as in the web app (`core/api/TransitSharing.kt`,
+  [Trips in two steps](data-sources/transit.md#trips-in-two-steps)): the trips without them show first, those with
+  them come into a list of their own below, and the line above the connections leads there. That list isn't a
+  `Panel`: `SharedTrips.from` says that somebody went to it, and Back clears it first (`AppViewModel.back`).
 - **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
   the traffic service polls, how fresh it is, how many reports it has and how many of them
   are on the road network, its publisher and licence, and how many road segments live speeds
@@ -401,6 +405,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Asked again every 4 minutes while the app is on the screen, not offline and not while
   navigating (web: `weather/WarningsLayer.tsx`; `ui/WarningsLayer.kt`,
   `core/model/WarningsMap.kt`, [weather.md](data-sources/weather.md#on-the-map)).
+- **Wind and temperature** (layers menu, one at a time): the forecast of the next five days as colours
+  under the roads and numbers under the names, with a time slider. Both come from the same picture
+  (`ui/ForecastLayer.kt`, `map/ForecastOverlay.kt`, `core/model/ForecastMap.kt`; web:
+  `weather/ForecastLayer.tsx`, [weather.md](data-sources/weather.md#wind-and-temperature-on-the-map)).
 - **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
   `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the
   map shows nothing of it, foldable to a button; the web app's parts, described in
@@ -609,9 +617,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `places-unreadable.json`.
 - **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
   fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
-  Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved. A ZIP
-  is read as a stream, from the start to the end, since a file from the picker may have no
-  other access: one with many photos takes a while and can be cancelled.
+  Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
+  A single GPX with tracks or routes and no places opens the same track picker as Trip tools
+  and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
+  end, since a file from the picker may have no other access. Reading one with many photos
+  takes a while and can be cancelled.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
   places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the

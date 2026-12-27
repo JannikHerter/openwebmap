@@ -14,6 +14,7 @@ import { isMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { fitTrip, fitWhenTaller, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
+import { missedStops, stopsToReach } from "./routeDetails.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -37,6 +38,8 @@ const LABELS = "owm-route-labels";
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 const TRAVELED_SOURCE = "owm-route-traveled";
 const TRAVELED_PREFIX = "owm-route-traveled-prefix";
+/** Dots from where the route ends to the place itself, where no way of the trip leads there. */
+const GAP_SOURCE = "owm-route-gap";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const NO_CONGESTION: CongestionSpan[] = [];
 
@@ -103,6 +106,27 @@ function ensureLayers(map: maplibregl.Map) {
   if (map.getSource(SOURCE)) return;
   map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   const meta = { "owm:below-labels": true };
+  // Smaller and further apart than the dots of a walking route: nobody planned this part.
+  // Below the routes, so it seems to go on from where they end.
+  map.addSource(GAP_SOURCE, { type: "geojson", data: EMPTY });
+  for (const casing of [true, false]) {
+    map.addLayer(
+      {
+        id: casing ? `${GAP_SOURCE}-casing` : GAP_SOURCE,
+        type: "line",
+        source: GAP_SOURCE,
+        metadata: meta,
+        layout: { visibility: "none", "line-cap": "round" },
+        paint: {
+          "line-color": casing ? "#ffffff" : "#475569",
+          "line-width": casing ? 7 : 4,
+          // the same distance between the dots, in widths of each line
+          "line-dasharray": [0, casing ? 12 / 7 : 3],
+        },
+      },
+      before,
+    );
+  }
   map.addLayer(
     {
       id: "owm-route-alt",
@@ -348,6 +372,25 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
         : [],
     });
   }, [map, congestion, visible]);
+
+  useEffect(() => {
+    if (!map) return;
+    const route = active ? routes[selectedRoute] : undefined;
+    // the line still on the map belongs to the trip before the change
+    if (route && routeStatus !== "ready") return;
+    const missed = route ? missedStops(route, stopsToReach(waypoints)) : [];
+    updateOverlay(map, GAP_SOURCE, [`${GAP_SOURCE}-casing`, GAP_SOURCE], {
+      type: "FeatureCollection",
+      features: missed
+        // on the way, what was left of the way to the start is behind
+        .filter((m) => m.index > 0 || view !== "navigating")
+        .map((m) => ({
+          type: "Feature" as const,
+          properties: {},
+          geometry: { type: "LineString" as const, coordinates: m.line },
+        })),
+    });
+  }, [map, active, routes, selectedRoute, routeStatus, waypoints, view]);
 
   // Only numbered stops need space. A fresh GPS fix can move the start of the trip
   // while the same route is still on screen.

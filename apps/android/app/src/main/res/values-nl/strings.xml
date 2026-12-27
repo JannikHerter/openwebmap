@@ -625,6 +625,7 @@
     <string name="routeEndsShort">De route eindigt %1$s van de bestemming.</string>
     <string name="routeStartsFar">De route begint %1$s van je vertrekpunt.</string>
     <string name="routeMissesStop">De route komt niet dichter dan %1$s bij tussenstop %2$d.</string>
+    <string name="routeGapNotInTime">Dat stuk zit niet in de reistijd.</string>
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
@@ -748,6 +749,23 @@
     <string name="wxGapNote">Een lege kaart betekent hier niet dat er geen waarschuwing is.</string>
     <string name="wxMapToday">Vandaag</string>
     <string name="wxMapTomorrow">Morgen</string>
+    <string name="layerTemperature">Temperatuur</string>
+    <string name="layerWind">Wind</string>
+    <string name="wxModelTime">Tijd van de verwachting</string>
+    <string name="wxModelPlay">Verwachting afspelen</string>
+    <string name="wxModelPause">Verwachting pauzeren</string>
+    <string name="wxModelHere">In het midden van de kaart: %1$s</string>
+    <string name="wxWindFrom">%1$s uit het %2$s</string>
+    <string name="wxModelNote">Berekend %1$s door het model ICON-EU, één waarde voor ongeveer 7 km. Op bergen en in dalen is de verwachting van de plaats zelf nauwkeuriger.</string>
+    <string name="wxModelSource">Gebaseerd op gegevens van</string>
+    <string name="dirN">noorden</string>
+    <string name="dirNE">noordoosten</string>
+    <string name="dirE">oosten</string>
+    <string name="dirSE">zuidoosten</string>
+    <string name="dirS">zuiden</string>
+    <string name="dirSW">zuidwesten</string>
+    <string name="dirW">westen</string>
+    <string name="dirNW">noordwesten</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -921,6 +939,7 @@
         <item quantity="one">%d plaats importeren</item>
         <item quantity="other">%d plaatsen importeren</item>
     </plurals>
+    <string name="importTracks">Dit bestand bevat tracks, maar geen plaatsen om op te slaan.</string>
     <string name="importShapes">Lijnen, tracks en gebieden in het bestand kunnen niet als plaats worden opgeslagen.</string>
     <string name="importTooBig">Een bestand is te groot. Kies bij Google Takeout alleen ‘Opgeslagen’ en ‘Maps (je plaatsen)’.</string>
     <string name="importDamaged">Een deel van een bestand kon niet worden gelezen, dus er kunnen plaatsen ontbreken. Pak een ZIP-bestand uit en kies de bestanden erin.</string>
@@ -983,6 +1002,7 @@
     <string name="transitModes">Vervoermiddelen</string>
     <string name="transitModesNote">Toon eerst reizen met minstens één van de gekozen vervoermiddelen.</string>
     <string name="transitModesUnavailable">Geen van deze reizen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
+    <string name="transitModesUnshared">Geen van de reizen zonder deelvoertuigen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
     <string name="ptRail">Trein</string>
     <string name="ptSuburban">Voorstadstrein</string>
     <string name="ptSubway">Metro</string>
@@ -1145,6 +1165,7 @@
     <string name="meetingNone">Geen cafés of restaurants in het midden gevonden.</string>
     <string name="meetingFailed">De ontmoetingsplek kon niet worden berekend.</string>
     <string name="trackFollow">GPX-track</string>
+    <string name="trackPick">Kies een track om te volgen</string>
     <string name="trackChoose">GPX-bestand volgen</string>
     <string name="trackActive">Je volgt je GPX-track.</string>
     <string name="trackNotShared">Gedeelde links bevatten alleen start en einde.</string>
@@ -1202,6 +1223,15 @@
     <string name="licAutobahn">Openbare informatie van de wegbeheerder, zonder formele licentie</string>
     <string name="licNdw">NDW-opendatavoorwaarden (vrij hergebruik met bronvermelding)</string>
     <string name="useSharing">Deelfietsen en -steps</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d reis, %2$s</item>
+        <item quantity="other">%1$d reizen vanaf %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Reizen zoeken…</string>
+    <string name="sharingSooner">%1$s eerder daar</string>
+    <string name="sharingNone">Geen reizen gevonden</string>
+    <string name="sharingUnknown">Nu niet op te vragen</string>
+    <string name="sharingGone">Niet meer mogelijk</string>
     <string name="directRentals">Fiets of step huren</string>
     <string name="noDirectRentals">Geen directe rit met een deelfiets of -step binnen een uur gevonden. De dekking verschilt per gebied.</string>
     <string name="rentalAvailability">Bij vertrek nu, inclusief lopen. Controleer voor vertrek de beschikbaarheid en prijzen bij de aanbieder.</string>
@@ -1252,7 +1282,7 @@
     <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
     <string name="transitNoTrainsOrMetros">%1$s: de meeste treinen en de metro van sommige steden ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
     <string name="transitNoTrainsOrWarsawMetro">%1$s: de meeste treinen en de metro van Warschau ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
-    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
+    <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden en regio\'s ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
