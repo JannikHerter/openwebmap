@@ -510,6 +510,9 @@ a temporary file of its own per build; the tool's lock file (it was out of date:
 - **The release `data-europe48-20261224` is gone** (region-data.yml deletes old ones): trials take `data-europe51-20261226`, 6 parts too. The format 7 pack (artifacts until 2 January) can't be compared with a server any more; a new comparison needs a new pack.
   Not compared yet: the pack's answers with main's rule for streets without numbers (it asks the index once more, so it may also load more).
 
+- **Module:** 220,095 bytes with main of 27 December (95 over the limit); with `owm-ffi`'s `jobs` as a list instead of a `BTreeMap` 218,522 (run 52080014422, tests of `owm-ffi` pass). The change is eb5b46e8f on `t3/trial-pack-details`:
+  **take `engine/crates/owm-ffi/src/engine.rs` from there into the browser branch** (`t3/engine-search-browser` still has the map).
+
 ## On a real phone (27 December, begun)
 
 Branch `t3/trial-search-phone`, `trial/phone/`: `typing.mjs` (the model, runs in Node and in a browser's worker), `pack.mjs` (reads Europe's pack by ranges from the run's artifacts, no download of 13.5 GB), `go.sh SERIAL` (the test on a phone over USB), `report.mjs`.
