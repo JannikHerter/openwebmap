@@ -78,6 +78,8 @@ const ICONS: Record<string, string> = {
   bag: "shopping-bag",
   calendar: "calendar-check",
   wifi: "wifi",
+  paw: "paw-print",
+  baby: "baby",
   card: "credit-card",
   edit: "pencil",
   // the route's traffic lights (RoadBreakdown.tsx)

@@ -81,6 +81,7 @@ import org.openwebmap.app.core.place.overtureSource
 import org.openwebmap.app.core.place.visitorAccess
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.kindLabel
+import org.openwebmap.app.core.text.floorsToName
 import org.openwebmap.app.core.text.placeAttributes
 import java.text.NumberFormat
 import java.time.OffsetDateTime
@@ -143,6 +144,8 @@ private val ATTRIBUTE_ICONS = mapOf(
     "bike" to R.drawable.ic_bike,
     "calendar" to R.drawable.ic_calendar,
     "wifi" to R.drawable.ic_wifi,
+    "paw" to R.drawable.ic_paw,
+    "baby" to R.drawable.ic_baby,
     "card" to R.drawable.ic_card,
     "info" to R.drawable.ic_info,
 )
@@ -158,7 +161,8 @@ fun PlaceKind(place: Place, language: String, hasReservationLink: Boolean) {
     val attributes = remember(place.tags, language, hasReservationLink) {
         placeAttributes(place.tags, language, hasReservationLink)
     }
-    val line = listOfNotNull(subtitle.ifEmpty { null }, hotelLabel(place)).joinToString(" · ")
+    val floor = remember(place) { floorsToName(place) }?.let { stringResource(R.string.indoorLevelN, it) }
+    val line = listOfNotNull(subtitle.ifEmpty { null }, hotelLabel(place), floor).joinToString(" · ")
     if (line.isNotEmpty()) {
         Text(
             line,

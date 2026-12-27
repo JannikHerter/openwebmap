@@ -27,6 +27,7 @@
 - [data-sources/worship-names.md](data-sources/worship-names.md) — names for places of worship
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
+- [data-sources/place-card-facts.md](data-sources/place-card-facts.md) — floor, kitchen hours, last check, dogs, Instagram and local time on the place card: how many places have them, when each shows
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)

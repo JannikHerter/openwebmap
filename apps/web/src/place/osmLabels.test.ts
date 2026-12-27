@@ -30,6 +30,15 @@ describe("placeAttributes", () => {
       expect(keys({ outdoor_seating: where })).toEqual(["outdoor"]);
     expect(keys({ outdoor_seating: "no" })).toEqual([]);
   });
+
+  it("tells where dogs may go, and only a changing table that is there", () => {
+    expect(keys({ dog: "yes" })).toEqual(["dogs"]);
+    expect(keys({ dog: "unleashed" })).toEqual(["dogs"]);
+    expect(keys({ dog: "leashed" })).toEqual(["dogsLeashed"]);
+    expect(keys({ dog: "outside" })).toEqual(["dogsOutside"]);
+    expect(keys({ dog: "no", changing_table: "no" })).toEqual(["noDogs"]);
+    expect(keys({ dog: "on_request", changing_table: "yes" })).toEqual(["changingTable"]);
+  });
 });
 
 describe("reservationUrl", () => {

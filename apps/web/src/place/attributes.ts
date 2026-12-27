@@ -171,6 +171,46 @@ export const ATTRIBUTES = {
     tr: "Rezervasyon yapılmaz",
     ar: "بدون حجز",
   },
+  dogs: {
+    en: "Dogs welcome",
+    de: "Hunde erlaubt",
+    nl: "Honden welkom",
+    fr: "Chiens acceptés",
+    tr: "Köpek girebilir",
+    ar: "الكلاب مسموح بها",
+  },
+  dogsLeashed: {
+    en: "Dogs on a lead",
+    de: "Hunde an der Leine",
+    nl: "Honden aan de lijn",
+    fr: "Chiens tenus en laisse",
+    tr: "Köpekler tasmalı",
+    ar: "الكلاب بمقود",
+  },
+  dogsOutside: {
+    en: "Dogs outside only",
+    de: "Hunde nur draußen",
+    nl: "Honden alleen buiten",
+    fr: "Chiens en extérieur uniquement",
+    tr: "Köpekler yalnızca dışarıda",
+    ar: "الكلاب في الخارج فقط",
+  },
+  noDogs: {
+    en: "No dogs",
+    de: "Keine Hunde",
+    nl: "Geen honden",
+    fr: "Chiens interdits",
+    tr: "Köpek giremez",
+    ar: "ممنوع دخول الكلاب",
+  },
+  changingTable: {
+    en: "Baby changing table",
+    de: "Wickeltisch",
+    nl: "Luiertafel",
+    fr: "Table à langer",
+    tr: "Bebek bakım masası",
+    ar: "طاولة تغيير حفاضات",
+  },
 } satisfies Record<string, Record<Lang, string>>;
 
 export interface Attribute {
@@ -223,6 +263,11 @@ export function placeAttributes(
     add("cashOnly", "card");
   }
   if (tags.smoking === "no") add("nonSmoking", "info");
+  if (tags.dog === "leashed") add("dogsLeashed", "paw");
+  else if (tags.dog === "outside") add("dogsOutside", "paw");
+  else if (tags.dog === "no") add("noDogs", "paw");
+  else if (yes(tags.dog) || tags.dog === "unleashed") add("dogs", "paw");
+  if (yes(tags.changing_table)) add("changingTable", "baby");
   return out;
 }
 

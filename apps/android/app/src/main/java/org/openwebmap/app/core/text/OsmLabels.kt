@@ -186,6 +186,11 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "reservationRecommended" to mapOf("en" to "Reservation recommended", "de" to "Reservierung empfohlen", "nl" to "Reserveren aanbevolen", "fr" to "Réservation conseillée"),
     "reservationRequired" to mapOf("en" to "Reservation required", "de" to "Reservierung nötig", "nl" to "Reserveren verplicht", "fr" to "Réservation obligatoire"),
     "noReservation" to mapOf("en" to "No reservations", "de" to "Keine Reservierung", "nl" to "Niet reserveren", "fr" to "Sans réservation"),
+    "dogs" to mapOf("en" to "Dogs welcome", "de" to "Hunde erlaubt", "nl" to "Honden welkom", "fr" to "Chiens acceptés"),
+    "dogsLeashed" to mapOf("en" to "Dogs on a lead", "de" to "Hunde an der Leine", "nl" to "Honden aan de lijn", "fr" to "Chiens tenus en laisse"),
+    "dogsOutside" to mapOf("en" to "Dogs outside only", "de" to "Hunde nur draußen", "nl" to "Honden alleen buiten", "fr" to "Chiens en extérieur uniquement"),
+    "noDogs" to mapOf("en" to "No dogs", "de" to "Keine Hunde", "nl" to "Geen honden", "fr" to "Chiens interdits"),
+    "changingTable" to mapOf("en" to "Baby changing table", "de" to "Wickeltisch", "nl" to "Luiertafel", "fr" to "Table à langer"),
 )
 
 /** The label in [language]: from its own table, else from [moreLabels], else in English. */
@@ -254,6 +259,13 @@ fun placeAttributes(tags: Map<String, String>, language: String, hasReservationL
         add("cashOnly", "card")
     }
     if (tags["smoking"] == "no") add("nonSmoking", "info")
+    when (tags["dog"]) {
+        "leashed" -> add("dogsLeashed", "paw")
+        "outside" -> add("dogsOutside", "paw")
+        "no" -> add("noDogs", "paw")
+        "yes", "limited", "designated", "unleashed" -> add("dogs", "paw")
+    }
+    if (yes(tags["changing_table"])) add("changingTable", "baby")
     return out
 }
 

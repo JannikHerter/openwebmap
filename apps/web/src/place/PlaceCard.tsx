@@ -1,10 +1,9 @@
 import type { PlaceDescription } from "@openwebmap/shared";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
-import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
@@ -33,10 +32,12 @@ import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
-import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
+import { floorLabel, socialLinks } from "./cardFacts.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
+import { PlaceHours } from "./PlaceHours.tsx";
+import { PlaceLocalTime } from "./PlaceLocalTime.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
@@ -162,7 +163,6 @@ export function shareUrl(place: Place): string {
 export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed: boolean }) {
   const dispatch = useDispatch();
   const [saved, setSaved] = useSaved();
-  const [opening, setOpening] = useState<OpeningInfo | undefined>();
   const [copied, setCopied] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // a chosen search result leaves focus nowhere (the field closes): continue on the card
@@ -177,25 +177,6 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   // A shared link has no public hours until its OSM lookup finishes.
   const { lookedUp } = useAppState();
   const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
-
-  useEffect(() => {
-    setOpening(undefined);
-    if (!tags.opening_hours) return;
-    let cancelled = false;
-    evaluateOpeningHours(tags.opening_hours, place.lngLat, {
-      ...(place.country ? { country: place.country } : {}),
-      ...(place.state ? { state: place.state } : {}),
-    })
-      .then((info) => {
-        if (!cancelled) setOpening(info);
-      })
-      // The parser is a lazily loaded chunk; after a deploy an open tab may not find its old
-      // chunk any more. Then we simply keep showing the raw opening_hours text.
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
   // opened while a trip is planned
   const stop = useAddStop(place);
@@ -241,6 +222,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const reservation = reservationUrl(place);
   const attributes = placeAttributes(tags, !!reservation);
   const email = tags.email ?? tags["contact:email"];
+  const social = socialLinks(tags);
   const menu = menuUrl(tags);
   // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (only for a
   // mapped place with details, so not while those are still being looked up)
@@ -253,6 +235,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
     cuisineLabel(tags.cuisine),
     hotelStarsLabel(place.category, tags.stars),
     isAirport(place) ? airportCode(tags) : undefined,
+    floorLabel(place),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -274,6 +257,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             </p>
           ) : null}
           {subtitle ? <p className="muted">{subtitle}</p> : null}
+          {place.isMyLocation ? null : <PlaceLocalTime at={place.lngLat} />}
           <VisitorAccess place={place} />
           {place.isPin ? (
             <>
@@ -511,47 +495,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             </div>
           </li>
         ) : null}
-        {tags.opening_hours ? (
-          <li>
-            <Icon name="clock" />
-            <div>
-              {opening ? (
-                <>
-                  <span className={`oh-state ${opening.state}`}>
-                    {opening.state === "open"
-                      ? t("openNow")
-                      : opening.state === "closed"
-                        ? t("closedNow")
-                        : t("openingHours")}
-                  </span>
-                  {opening.nextChange && opening.state !== "unknown" ? (
-                    <span className="muted">
-                      {" · "}
-                      {t(opening.state === "open" ? "closesAt" : "opensAt", {
-                        time: formatTime(opening.nextChange),
-                      })}
-                    </span>
-                  ) : null}
-                  <details className="oh-week">
-                    <summary>{t("openingHours")}</summary>
-                    <table>
-                      <tbody>
-                        {opening.week.map((d) => (
-                          <tr key={d.label} className={d.today ? "today" : undefined}>
-                            <th>{d.label}</th>
-                            <td>{d.ranges}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </details>
-                </>
-              ) : (
-                <span>{tags.opening_hours}</span>
-              )}
-            </div>
-          </li>
-        ) : null}
+        <PlaceHours place={place} />
         {reservation ? (
           <li>
             <Icon name="calendar" />
@@ -566,6 +510,21 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             <a href={normalizeUrl(website)} target="_blank" rel="noopener noreferrer">
               {website.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "")}
             </a>
+          </li>
+        ) : null}
+        {social.length ? (
+          <li>
+            <Icon name="globe" />
+            <span>
+              {social.map(({ name, url }, i) => (
+                <Fragment key={name}>
+                  {i ? " · " : ""}
+                  <a href={url} target="_blank" rel="noopener noreferrer">
+                    {name}
+                  </a>
+                </Fragment>
+              ))}
+            </span>
           </li>
         ) : null}
         {menu ? (

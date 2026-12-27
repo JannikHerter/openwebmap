@@ -59,6 +59,8 @@ class ZonesTest {
         assertEquals(REGION_ZONE, zoneAt(LngLat(19.6, 57.2)))
         assertEquals(ZoneId.of("Europe/Athens"), zoneAt(LngLat(23.5, 59.6)))
         assertEquals(REGION_ZONE, zoneAt(LngLat(139.7, 35.7)))
+        assertFalse(isZoneKnown(LngLat(139.7, 35.7)))
+        assertTrue(isZoneKnown(LngLat(-9.1, 38.7)))
         assertEquals(REGION_ZONE, zoneAt(LngLat(Double.NaN, 50.0)))
     }
 
@@ -74,5 +76,9 @@ class ZonesTest {
         val vienna = ZoneId.of("Europe/Vienna")
         assertFalse(isElsewhere(at, REGION_ZONE, vienna))
         assertTrue(isElsewhere(at, ZoneId.of("Europe/London"), vienna))
+        assertEquals(0, minutesAhead(at, REGION_ZONE, vienna))
+        assertEquals(-60, minutesAhead(at, ZoneId.of("Europe/London"), vienna))
+        assertEquals(60, minutesAhead(at, ZoneId.of("Europe/Helsinki"), vienna))
+        assertEquals(-270, minutesAhead(Instant.parse("2026-12-01T22:30:00Z").toEpochMilli(), vienna, ZoneId.of("Asia/Kolkata")))
     }
 }
