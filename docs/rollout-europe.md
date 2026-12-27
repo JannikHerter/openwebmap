@@ -456,9 +456,9 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
    This needs the server's scripts to know the setting `OFFLINE_SEARCH`: deploy them first. The step finds the release by the live index, whichever release is
    under way, and stops before any change if it is missing or was cut from another index. [More on it](hosting.md#offline-search-files). It needs ~27 GB free
    right before it e, the 10 GB reserve included. With the 51 countries (2026-12-27, on
-   openwebmap.org) it took 27 minutes for all 122 regions m, and the service's 2 GB of memory were enough. Its peak was the whole limit m, but that counts the
-   page cache, which the kernel gives back when it needs the room. The same step on a GitHub runner, with the real graph and a small stand-in for the map, peaked at 0.68 GB
-   m. If it is ever killed for memory, give it `MemoryMax=3G` in `quiet` and run it again.
+   openwebmap.org) it took 27 minutes for all 122 regions m, and `MemoryMax=2G` was enough. The peak was that whole limit, 2.15 GB m, but it counts the page
+   cache, which the kernel gives back when it needs the room. The same step on a GitHub runner, with the real graph and a small stand-in for the map, peaked at
+   0.71 GB m. If it is ever killed for memory, set `MemoryMax=3G` in `quiet` and run it again.
 
    To cut the files on the server instead, without `quiet` (its containers aren't in the service anyway): 3 h 40 min for 48 countries, and searches are slow
    meanwhile.
@@ -561,7 +561,7 @@ Served from their data update on, both in one.
 3. `quiet wait search layers terrain`, then right before the graph `region-update.sh disk`, then `quiet graph`. Not between 05:40 and 07:05 German time: the timetables arrive then and need room too.
 4. Look at routes and load for some hours, then `quiet basemap`, with 3 GB of memory ("Memory" below).
 5. The offline regions, once for all 51. Which command depends on the scripts on the server (`grep -c OFFLINE_SEARCH scripts/data/region-update.sh`):
-   - 1 or more: `quiet wait offline`. It takes the search files, Wikipedia's texts included, from the release `offline-data-europe51-…` that
+   - 1 or more: `quiet wait offline` (`MemoryMax=2G` is enough, the 3G of step 4 do no harm). It takes the search files, Wikipedia's texts included, from the release `offline-data-europe51-…` that
      [`offline-search.yml`](hosting.md#offline-search-files) made from the live index. It stops before any change if that is missing or was cut from another index.
    - 0: `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`, without `quiet`. It cuts them on the server, which takes hours and slows the search down.
 
