@@ -7,6 +7,7 @@ import type {
   StyleSpecification,
 } from "maplibre-gl";
 import { desktopCameraBounds, regionBounds } from "../config.ts";
+import { savesData, slowConnection } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
 import { basemapLayers } from "./basemap/layers.ts";
@@ -33,6 +34,10 @@ const WORLD_MAX_ZOOM = 6;
 /** Aerial imagery through the places service (ADR 0005). */
 export const IMAGERY_SOURCE = "owm-imagery";
 export const IMAGERY_LAYER = "owm-imagery";
+/** Coarse local colours for yards, fields and roofs under the tilted map. */
+export const GROUND_LAYER = "owm-ground";
+export const GROUND_FROM = 16.5;
+export const GROUND_MIN_ZOOM = 15;
 /** Terrain (Mapterhorn, terrarium-encoded): hillshade + 3D terrain. */
 export const DEM_SOURCE = "owm-dem";
 /** Same tiles for the 3D terrain (MapLibre renders better with separate sources). */
@@ -322,14 +327,29 @@ export const IMAGERY_SOURCES =
   "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md";
 
 // the Copernicus source note ends attrImagery and wants the year
-const imageryAttribution = (): string =>
-  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+const imageryAttribution = (ground: boolean): string =>
+  `${t(ground ? "attrGround" : "attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+
+/** The service expects the zoom of a map with 256 px photos. For 3D
+ * colours use the widest tile we draw to include every possible publisher.
+ * Even at the horizon these tiles never use the satellite overview. */
+export function imageryPublishers(map: MapLibreMap, ground: boolean, tilted: boolean) {
+  const b = map.getBounds();
+  const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(2));
+  const zoom = ground ? GROUND_MIN_ZOOM - 1 : Math.floor(map.getZoom());
+  return `/api/places/v1/imagery/sources?bbox=${bbox.join(",")}&zoom=${zoom}${!ground && tilted ? "&tilted=1" : ""}`;
+}
 
 // Sun from just north of west. buildingLayer shifts its ground shadows the opposite way.
 const SUN_AZIMUTH = 285;
 
 function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpecification {
   const satellite = base === "satellite";
+  // owmHeight is the worker's local estimate. A mapped height always wins.
+  const height: ExpressionSpecification =
+    tilted && !satellite && !driving3d
+      ? ["coalesce", ["get", "height"], ["get", "owmHeight"], 8]
+      : ["coalesce", ["get", "height"], 8];
   return {
     id: BUILDINGS_3D_LAYER,
     type: "fill-extrusion",
@@ -345,7 +365,7 @@ function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpec
         : [
             "interpolate",
             ["linear"],
-            ["coalesce", ["get", "height"], 8],
+            height,
             5,
             dark ? "#293747" : "#f4ede2",
             18,
@@ -353,13 +373,12 @@ function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpec
             55,
             dark ? "#587696" : "#acc9df",
           ],
-      // OSM height / building:levels via Protomaps; unknown buildings get a plausible 8 m
       // outlines that have building:parts are drawn flat (see buildings3d.ts)
       "fill-extrusion-height": [
         "case",
         ["boolean", ["feature-state", "hasParts"], false],
         0,
-        ["coalesce", ["get", "height"], 8],
+        height,
       ],
       "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
       // At exactly 1 MapLibre can write depth and colour in a single pass. Keep the
@@ -370,14 +389,33 @@ function buildings3d({ dark, base, driving3d, tilted }: StyleOptions): LayerSpec
   };
 }
 
-function woodland(dark: boolean): LayerSpecification {
+function woodland(dark: boolean, garden: boolean): LayerSpecification {
   return {
     id: CANOPY_LAYER,
     type: "fill-extrusion",
     source: BASEMAP_SOURCE,
     "source-layer": "landuse",
     minzoom: 15,
-    filter: ["in", ["get", "kind"], ["literal", ["wood", "forest", "scrub"]]],
+    filter: [
+      "in",
+      ["get", "kind"],
+      [
+        "literal",
+        garden
+          ? [
+              "wood",
+              "forest",
+              "scrub",
+              "residential",
+              "park",
+              "garden",
+              "allotments",
+              "cemetery",
+              "village_green",
+            ]
+          : ["wood", "forest", "scrub"],
+      ],
+    ],
     paint: {
       "fill-extrusion-color": dark ? "#2a5143" : "#689b55",
       "fill-extrusion-height": 8,
@@ -670,7 +708,8 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     extraPoiSource: OVERLAY_SOURCE,
   });
   const ground: LayerSpecification[] = [];
-  if (satellite) {
+  const groundPhotos = detailed3d && !savesData() && !slowConnection();
+  if (satellite || groundPhotos) {
     sources[IMAGERY_SOURCE] = {
       type: "raster",
       // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
@@ -680,18 +719,50 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       // v8 and history v5: Saarland and a wider Sentinel-2 overview,
       // v11 and history v6: WorldCover in Armenia and Georgia)
       tiles: [
-        options.imageryYear
+        satellite && options.imageryYear
           ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=6`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11`,
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11${groundPhotos ? "&ground=1" : ""}`,
       ],
-      tileSize: 256,
-      // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's
-      minzoom: IMAGERY_FROM + 1,
-      maxzoom: 19,
+      // For local colour stretch a tile over a much larger area. Only a
+      // close view uses the finer colours that separate neighbouring roofs.
+      tileSize: satellite ? 256 : 2048,
+      minzoom: satellite ? IMAGERY_FROM + 1 : GROUND_MIN_ZOOM,
+      maxzoom: satellite ? 19 : 17,
       // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
       bounds: desktopCameraBounds().flat() as [number, number, number, number],
-      attribution: imageryAttribution(),
+      attribution: imageryAttribution(groundPhotos),
     };
+  }
+  if (groundPhotos) {
+    // Keep the vector surface underneath, including where a publisher has no
+    // coverage. Roads, water, shadows and every label still draw above it.
+    baseLayers = insertAfter(baseLayers, "landuse_pitch", [
+      {
+        id: GROUND_LAYER,
+        type: "raster",
+        source: IMAGERY_SOURCE,
+        minzoom: GROUND_FROM,
+        paint: {
+          "raster-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            GROUND_FROM,
+            0,
+            16.95,
+            dark ? 0.26 : 0.46,
+            19,
+            dark ? 0.16 : 0.3,
+          ],
+          "raster-brightness-min": dark ? 0.025 : 0.084,
+          "raster-brightness-max": dark ? 0.4 : 0.98,
+          "raster-saturation": 0.3,
+          "raster-fade-duration": 0,
+        },
+      },
+    ]);
+  }
+  if (satellite) {
     ground.push(imageryLayer());
     const looks = basemapLayers({
       driving3d: !!options.driving3d,
@@ -807,7 +878,11 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
       lite
         ? overlays
-        : [...(detailed3d ? [woodland(dark)] : []), buildings3d(options), ...overlays],
+        : [
+            ...(detailed3d ? [woodland(dark, groundPhotos)] : []),
+            buildings3d(options),
+            ...overlays,
+          ],
     ).concat(aboveLabels),
   };
   if (terrain && detailed3d)

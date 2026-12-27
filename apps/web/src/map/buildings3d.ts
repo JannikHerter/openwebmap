@@ -1,9 +1,38 @@
 import type { GeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { inPolygon } from "../lib/geo.ts";
-import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER } from "./style.ts";
+import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, CANOPY_LAYER, OVERLAY_SOURCE } from "./style.ts";
 
 type Point = [number, number];
 type Ring = Point[];
+
+/** A monument register can name a church that is missing from the basemap POIs.
+ * Its label already lives on the map in the extra layer. Pass its position to
+ * the tile workers and reparse only the affected tiles, without holding up the
+ * first draw or the next pan on the arrival of another source. */
+function extraChurches(map: MapLibreMap) {
+  if (!map.getLayer(CANOPY_LAYER) || map.getZoom() < 15) return;
+  const found = map.querySourceFeatures(OVERLAY_SOURCE, {
+    sourceLayer: "pois",
+    filter: ["all", ["==", "kind", "place_of_worship"], ["==", "kind_detail", "christian"]],
+  });
+  if (!found.length) return;
+  const points = (map.getGlobalState().owmChurches ?? []) as { x: number; y: number }[];
+  const visible = [];
+  const tiles = [];
+  for (const f of found) {
+    const { _x: x, _y: y, _z: z, _vectorTileFeature: feature } = f;
+    const p = feature.loadGeometry()[0]?.[0];
+    if (!p) continue;
+    const a = (x + p.x / feature.extent) / 2 ** z,
+      b = (y + p.y / feature.extent) / 2 ** z;
+    visible.push({ x: a, y: b });
+    if (points.some((p) => p.x === a && p.y === b)) continue;
+    tiles.push({ x, y, z });
+  }
+  if (!tiles.length) return;
+  map.setGlobalStateProperty("owmChurches", visible);
+  map.refreshTiles(BASEMAP_SOURCE, tiles);
+}
 
 /**
  * OSM convention for 3D buildings: when a building has `building:part`s, only the parts are
@@ -13,6 +42,8 @@ type Ring = Point[];
  * the extrusion layer draws flat. Yield periodically to share the work across frames.
  */
 function* matchOutlines(map: MapLibreMap) {
+  extraChurches(map);
+  yield;
   const matches = new Set<string | number>();
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   yield;

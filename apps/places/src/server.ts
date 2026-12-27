@@ -1154,7 +1154,8 @@ export function createApp(
           "x-imagery-source": "none",
         });
       }
-      if (layers.length === 1) {
+      const ground = !history && z >= 15 && z <= 17 && c.req.query("ground") === "1";
+      if (layers.length === 1 && !ground) {
         const result = await imagery.tiles.get(
           first.source,
           z,
@@ -1184,7 +1185,7 @@ export function createApp(
           "x-imagery-source": first.source.id,
         });
       }
-      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal);
+      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal, ground);
       if (stacked.status !== "ok") {
         c.header("retry-after", "5");
         return c.text(stacked.status === "busy" ? "busy" : "upstream error", 503);

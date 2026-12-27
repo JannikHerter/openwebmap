@@ -184,7 +184,10 @@ export function rulesOf(layers: LayerSpecification[], by: string, langs = LANGS)
     const { "source-layer": tiles, minzoom = 0, maxzoom = MAX_ZOOM } = layer;
     const { filter, metadata } = layer as { filter?: unknown; metadata?: Record<string, unknown> };
     if (!tiles) throw new Error(`${layer.id} has no source-layer`);
-    const reads = [...readsOf([layer.layout, layer.paint]), ...(CLICKED[tiles] ?? [])];
+    const fields = readsOf([layer.layout, layer.paint]);
+    // Added on the client to a building without a height (maplibre-roofs.ts).
+    if (tiles === "buildings") fields.delete("owmHeight");
+    const reads = [...fields, ...(CLICKED[tiles] ?? [])];
     // the Android app's exported styles name the language when they are loaded
     const read = reads.flatMap((r) => (r === `name:${LANG}` ? langs.map((l) => `name:${l}`) : [r]));
     for (const f of [filter, metadata?.["owm:transit-filter"]]) {

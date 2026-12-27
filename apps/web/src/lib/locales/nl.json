@@ -66,6 +66,7 @@
   "outsideRoutingArea": "Een tussenstop of eindpunt valt buiten het gebied waar OpenWebMap routes kan plannen.",
   "routeTooFar": "Te ver voor deze manier van reizen (hoogstens {distance} hemelsbreed). Probeer een andere.",
   "attrRelief": "Reliëf:",
+  "attrGround": "Kleuren en begroeiing afgeleid van luchtfoto’s",
   "attrImagery": "Luchtfoto's: nationale en regionale karteringsdiensten; satellietbeelden: Europese Unie, bevat gewijzigde Copernicus Sentinel-gegevens",
   "attrSources": "bronnen",
   "attrRadar": "Radar:",

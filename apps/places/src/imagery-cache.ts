@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { opendir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { groundColours } from "./ground.ts";
 import {
   HISTORIC_SOURCES,
   IMAGERY_SOURCES,
@@ -236,9 +237,10 @@ export class TileCache {
     x: number,
     y: number,
     signal?: AbortSignal,
+    ground = false,
   ): Promise<StackedResult> {
     const ids = layers.map((l) => l.source.id).reverse();
-    const key = `stacked/${ids.join("+")}-${z}-${x}-${y}`;
+    const key = `${ground ? "ground" : "stacked"}/${ids.join("+")}-${z}-${x}-${y}`;
     // A composite must never outlive a part with its own expiry.
     const ephemeral = layers.some(
       ({ source }) => source.upstream.kind === "wmts" && source.upstream.maxAgeS !== undefined,
@@ -253,7 +255,7 @@ export class TileCache {
         return true;
       };
       return {
-        result: this.stack(ephemeral ? undefined : key, layers, z, x, y, gone.signal),
+        result: this.stack(ephemeral ? undefined : key, layers, z, x, y, gone.signal, ground),
         leave,
       };
     });
@@ -271,6 +273,7 @@ export class TileCache {
     x: number,
     y: number,
     signal: AbortSignal,
+    ground: boolean,
   ): Promise<StackedResult> {
     const results = await Promise.all(
       layers.map((l) => this.get(l.source, z, x, y, l.transparent, signal)),
@@ -290,8 +293,13 @@ export class TileCache {
         if (covered) {
           // nothing below a JPEG shows: it has no transparent parts
         } else if (tile.contentType === "image/jpeg") {
-          // (with nothing above it, it stays as it is)
-          if (tiles.length > 0) images.push(decodeJpeg(tile.body, TILE_SIZE));
+          // A single photo on the satellite map stays as it is.
+          if (ground || tiles.length > 0) {
+            const image = decodeJpeg(tile.body, TILE_SIZE);
+            if (image.width !== image.height || image.width % 2)
+              throw new Error(`unexpected tile size ${image.width}×${image.height}`);
+            images.push(image);
+          }
           tiles.push(tile);
           covered = true;
         } else {
@@ -303,6 +311,17 @@ export class TileCache {
         }
         drawn.push(source.id);
       } catch (err) {
+        // A single photo may be in a format the browser can draw but the
+        // reducer can't read (e.g. progressive JPEG). Keep the original.
+        if (
+          ground &&
+          (layers.length === 1 || (!tiles.length && r.tile.contentType === "image/jpeg"))
+        ) {
+          drawn.push(source.id);
+          tiles.push(r.tile);
+          covered = true;
+          continue;
+        }
         console.warn(`imagery ${source.id} ${z}/${x}/${y}: ${(err as Error).message}`);
       }
     }
@@ -310,7 +329,14 @@ export class TileCache {
     // an outdated part isn't kept either: it would stay for another TTL
     const complete =
       drawn.length === layers.length && results.every((r) => r.status === "ok" && !r.stale);
-    const tile = tiles.length === 1 && tiles[0] ? tiles[0] : stacked(images);
+    // A ground tile uses the same upstream responses, queue, disk budget and
+    // expiration as the photos. Only its first request needs to reduce them.
+    const tile =
+      ground && images.length
+        ? { body: await groundColours(stacked(images)), contentType: "image/png" }
+        : tiles.length === 1 && tiles[0]
+          ? tiles[0]
+          : { body: encodePng(stacked(images)), contentType: "image/png" };
     if (complete && key) await this.store(key, EXT[tile.contentType] ?? "", tile.body);
     return { status: "ok", tile, drawn, complete };
   }
@@ -603,11 +629,12 @@ const isEmpty = ({ data }: Rgba) => {
 };
 
 /** The images on top of each other (the first is the top one), in the size of the largest. */
-function stacked(images: Rgba[]): ImageryTile {
+function stacked(images: Rgba[]): Rgba {
+  if (images.length === 1 && images[0]) return images[0];
   const side = Math.max(1, ...images.map((image) => image.width));
   const layers = images.map((image) => (image.width === side ? image : enlarge(image, side)));
   layers.push({ width: side, height: side, data: new Uint8Array(side * side * 4) });
-  return { body: encodePng(stack(layers.reverse())), contentType: "image/png" };
+  return stack(layers.reverse());
 }
 
 /** What a file takes up on the disk: whole blocks, so small tiles count too. */
