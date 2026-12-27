@@ -95,15 +95,12 @@ export function roof(
       }))
     : polygon[0];
   if (!ring || ring.length < 4) return false;
-  const church =
-    nearby?.church(ring, part, polygon.length > 1 ? polygon.slice(1) : undefined) ?? false;
+  // Test the courtyard and its surrounding walls against the same source
+  // outline, even when the chapel sits in another child tile.
+  const rings = whole?.rings ?? polygon;
+  const church = nearby?.church(ring, part, rings, whole?.factor) ?? false;
   let flat: false | number = church ? 16 : false;
-  if (
-    polygon.length !== 1 ||
-    (whole?.rings?.length ?? 1) > 1 ||
-    ring.length < 5 ||
-    ring.length > 64
-  )
+  if (polygon.length !== 1 || rings.length !== 1 || ring.length < 5 || ring.length > 64)
     return flat;
   // A detached belfry can be a landmark in its own right. Require the
   // same source id, a tower-shaped footprint and a nearby church.
