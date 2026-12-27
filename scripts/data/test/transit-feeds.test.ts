@@ -35,6 +35,7 @@ interface Feed {
   licence_at?: string;
   credit?: string;
   credit_url?: string;
+  notice?: string;
   required?: boolean;
   max_age_days?: number;
   drop_agencies?: string[];
@@ -147,7 +148,8 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb be-delijn be-sncb be-stib be-tec bg-sofia".split(" "),
+      ..."de nl lu ch al-tirana at-oebb at-wiener-linien".split(" "),
+      ..."be-delijn be-sncb be-stib be-tec bg-aytos bg-sofia".split(" "),
       ..."cy-famagusta cy-intercity cy-larnaca".split(" "),
       ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
       ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
@@ -158,17 +160,21 @@ describe("transit-feeds.jsonl", () => {
       ..."es-euskadi-lasarte-muittu es-euskadi-onati es-euskadi-pesa-lurraldebus".split(" "),
       ..."es-euskadi-tbh-lurraldebus es-euskadi-tolosaldea es-euskadi-tuvisa".split(" "),
       ..."es-euskadi-udalbus-eibar es-euskadi-urbano-de-tolosa".split(" "),
-      ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-madrid-bus".split(" "),
+      ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-generalitat-valenciana es-madrid-bus".split(
+        " ",
+      ),
       ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
       ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
-      ..."hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(" "),
+      ..."hr-hz hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(" "),
       ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
       ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
       ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-toscana-tft it-trento lt lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
+      ..."it-sardegna-ferries it-toscana-autolinee it-toscana-tft it-trento it-trento-extraurbano lt lv-riga lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
         " ",
       ),
-      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-poznan pl-szczecin".split(" "),
+      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-polregio pl-poznan pl-szczecin pl-transportgzm".split(
+        " ",
+      ),
       ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
       ..."pt-tamega-e-sousa ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(
         " ",
@@ -177,8 +183,8 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 339",
-      "prepare 412",
+      "merged 348",
+      "prepare 423",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -324,6 +330,7 @@ function gtfs(
   to = "20270301",
   files = {},
   written = "1980-01-01",
+  prefix = "",
 ): Buffer {
   const all: Record<string, string> = {
     "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,Europe/Berlin\n",
@@ -345,8 +352,9 @@ function gtfs(
       "import json, sys, zipfile\n" +
         "with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:\n" +
         "    for n, t in json.load(sys.stdin).items():\n" +
-        "        if t is not None: z.writestr(zipfile.ZipInfo(n, (*map(int, sys.argv[1].split('-')), 0, 0, 0)), t)",
+        "        if t is not None: z.writestr(zipfile.ZipInfo(sys.argv[2]+n, (*map(int, sys.argv[1].split('-')), 0, 0, 0)), t)",
       written,
+      prefix,
     ],
     { input: JSON.stringify(all) },
   );
@@ -586,6 +594,60 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
 });
 
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
+  it("keeps only usable public trips and their calls in the downloaded files", async () => {
+    const ids = ["lv-riga", "es-generalitat-valenciana", "pl-polregio"];
+    list(...ids.map((id) => ({ id })));
+    const times = (ends: string[]) =>
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n" +
+      ends
+        .map((end, i) => `t${i},8:00:00,8:00:00,s1,1,0\nt${i},8:10:00,8:10:00,${end},2,0\n`)
+        .join("");
+    const riga = {
+      "trips.txt": "route_id,service_id,trip_id,non_revenue_trip\nr,d,t0,0\nr,d,t1,1\n",
+      "stop_times.txt": times(["s2", "s2"]),
+    };
+    files["/lv-riga.zip"] = { body: gtfs(2, undefined, undefined, riga, undefined, "gtfs (4)/") };
+    files["/es-generalitat-valenciana.zip"] = {
+      body: gtfs(3, undefined, undefined, {
+        "routes.txt":
+          "route_id,agency_id,route_long_name,route_type\nr,A,Express (vuelta a demanda),3\nd,A,A DEMANDA,3\n",
+        "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\n",
+        "stops.txt":
+          "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50,8\ns2,B,50.1,8\ns3,C (a demanda),50.2,8\n",
+        "stop_times.txt": times(["s2", "s3", "s2"]) + "t0,8:15:00,8:15:00,s3,3,0\n",
+      }),
+    };
+    files["/pl-polregio.zip"] = {
+      body: gtfs(4, undefined, undefined, {
+        "stops.txt":
+          "stop_id,stop_name,stop_lat,stop_lon,platform_code\ns1,A,50,18,\ns1a,A,50,18,1\ns2,B,50.1,18,BUS\n" +
+          "s3,C,50.2,18,1\ns4,D,50.2,18,2\ns5,E,54,18,1\ns6,F,50.1,18.1,\n",
+        "stop_times.txt": times(["s2", "s3", "s5", "s6"]),
+      }),
+    };
+    const result = await run(["download"]);
+    for (const id of ids) {
+      expect(state()[id]?.trips[0], result.out).toBe(1);
+      const table = (name: string) =>
+        python(
+          "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
+          zipPath(id),
+          name,
+        );
+      expect(table("stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+        "t0,8:00:00,8:00:00,s1,1,0",
+        "t0,8:10:00,8:10:00,s2,2,0",
+      ]);
+      if (id === "pl-polregio") expect(table("stops.txt")).not.toMatch(/s[3-6],/);
+    }
+    list({ id: "lv-riga" });
+    files["/lv-riga.zip"] = {
+      body: gtfs(2, undefined, undefined, { ...riga, "other/trips.txt": riga["trips.txt"] }),
+    };
+    expect((await run(["download"])).out).toContain("expected one set of GTFS tables");
+    expect(state()["lv-riga"].trips[0]).toBe(1);
+  });
+
   it("downloads a feed once, then asks only for a newer one", async () => {
     list({ id: "a" });
     files["/a.zip"] = { body: gtfs(30), date: "2026-12-20", etag: '"1"' };
@@ -1864,7 +1926,10 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
     const ids = Array.from({ length: 8 }, (_, i) => `x${i}`);
     const rt = { rt: ["https://a/rt.pb"], rt_licence: "CC-BY-SA-4.0", rt_licence_at: "https://a/" };
-    list({ id: "a", required: true, max_age_days: 3, ...rt }, ...ids.map((id) => ({ id })));
+    list(
+      { id: "a", required: true, max_age_days: 3, notice: "Use at your own risk.", ...rt },
+      ...ids.map((id) => ({ id })),
+    );
     const body = gtfs(30);
     for (const id of ["a", ...ids]) files[`/${id}.zip`] = { body, date: "2026-12-20" };
     await run(["download"]);
@@ -1880,7 +1945,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(credits[0]).toEqual({
       id: "a",
       country: "de",
-      credit: "a & Co",
+      credit: "a & Co — Use at your own risk.",
       url: null,
       licence: "CC BY 4.0",
       licenceUrl: "https://creativecommons.org/licenses/by/4.0/",

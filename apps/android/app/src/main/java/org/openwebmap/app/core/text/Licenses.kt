@@ -79,6 +79,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bSODL\b""") to { m -> LicensePart.Licence(m.value, "https://data.gov.rs/sr/terms/") },
     // Madrid's (its timetables)
     Regex("""\bCRTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.crtm.es/licencia-de-uso") },
+    Regex("""\bPOLREGIO open data\b""") to { m -> LicensePart.Licence(m.value, "https://polregio.pl/pl/bip/rozklad-jazdy/") },
     // Warsaw's (its timetables)
     Regex("""\bZTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/") },
     Regex("""\bStrætó open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.straeto.is/en/open-data") },

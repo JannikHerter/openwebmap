@@ -30,6 +30,8 @@ const TEXTS = {
     method: "How we make this timetable, and how to build the same",
     odbl: "The databases under the ODbL are available under that licence, and so are our changes to them.",
     ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
+    polregio: "POLREGIO S.A. provides GTFS data and accepts no liability for its use.",
+    hzpp: "We check for updates daily. OpenWebMap is independent of HŽ Passenger Transport Ltd. Contact OpenWebMap with questions or complaints about the app or its content. For official travel information and transport complaints, contact HŽ Passenger Transport Ltd.",
     sharing: "Shared bikes, scooters and cars",
     sharingIntro:
       "Where the vehicles are comes from these publishers. We select vehicles and return points for trips and match parking zones to public bike stands in Dublin.",
@@ -49,6 +51,8 @@ const TEXTS = {
     method: "Wie wir diesen Fahrplan erstellen und wie man denselben baut",
     odbl: "Die Datenbanken unter der ODbL sind unter dieser Lizenz verfügbar, ebenso unsere Änderungen daran.",
     ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
+    polregio: "POLREGIO S.A. stellt GTFS-Daten bereit und haftet nicht für deren Nutzung.",
+    hzpp: "Wir prüfen täglich auf Änderungen. OpenWebMap ist unabhängig von HŽ Passenger Transport Ltd. Bei Fragen oder Beschwerden zur App oder ihren Inhalten wenden Sie sich an OpenWebMap, für offizielle Reiseauskünfte und Beschwerden zur Beförderung an HŽ Passenger Transport Ltd.",
     sharing: "Geteilte Räder, Roller und Autos",
     sharingIntro:
       "Wo die Fahrzeuge stehen, wissen wir von diesen Stellen. Wir wählen Fahrzeuge und Rückgabeorte für Fahrten aus und gleichen in Dublin die Parkzonen mit öffentlichen Radständern ab.",
@@ -68,6 +72,9 @@ const TEXTS = {
     method: "Hoe we deze dienstregeling maken en hoe je dezelfde bouwt",
     odbl: "De databases onder de ODbL zijn onder die licentie beschikbaar, net als onze wijzigingen erin.",
     ours: "Onze eigen rechten op deze samengevoegde dienstregeling vallen onder CC BY-SA 4.0, de gegevens van de uitgevers daarin blijven onder de licentie die bij elk van hen staat.",
+    polregio:
+      "POLREGIO S.A. levert GTFS-gegevens en aanvaardt geen aansprakelijkheid voor het gebruik ervan.",
+    hzpp: "We controleren dagelijks op wijzigingen. OpenWebMap is onafhankelijk van HŽ Passenger Transport Ltd. Neem bij vragen of klachten over de app of de inhoud contact op met OpenWebMap. Neem voor officiële reisinformatie en klachten over het vervoer contact op met HŽ Passenger Transport Ltd.",
     sharing: "Deelfietsen, -scooters en -auto's",
     sharingIntro:
       "Waar de voertuigen staan, weten we van deze uitgevers. We selecteren voertuigen en inleverpunten voor ritten en koppelen in Dublin parkeerzones aan openbare fietsenrekken.",
@@ -87,6 +94,9 @@ const TEXTS = {
     method: "Comment nous construisons cet horaire, et comment refaire le même",
     odbl: "Les bases de données sous ODbL sont disponibles sous cette licence, tout comme nos modifications.",
     ours: "Nos propres droits sur cet horaire réuni sont placés sous CC BY-SA 4.0, les données des producteurs qu'il contient restent sous la licence indiquée pour chacun.",
+    polregio:
+      "POLREGIO S.A. fournit des données GTFS et décline toute responsabilité quant à leur utilisation.",
+    hzpp: "Nous vérifions les mises à jour chaque jour. OpenWebMap est indépendant de HŽ Passenger Transport Ltd. Pour toute question ou réclamation concernant l’application ou son contenu, contactez OpenWebMap. Pour les informations officielles sur les voyages et les réclamations concernant le transport, contactez HŽ Passenger Transport Ltd.",
     sharing: "Vélos, trottinettes et voitures en libre-service",
     sharingIntro:
       "La position des véhicules vient de ces producteurs. Nous sélectionnons les véhicules et les points de retour pour les trajets. À Dublin, nous croisons les zones de stationnement avec les arceaux à vélos publics.",
@@ -106,6 +116,8 @@ const TEXTS = {
     method: "Bu tarifeyi nasıl oluşturuyoruz ve aynısı nasıl oluşturulur",
     odbl: "ODbL kapsamındaki veritabanları ve bunlarda yaptığımız değişiklikler bu lisansla kullanılabilir.",
     ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
+    polregio: "POLREGIO S.A. GTFS verilerini sağlar ve kullanımlarından sorumluluk kabul etmez.",
+    hzpp: "Güncellemeleri her gün kontrol ediyoruz. OpenWebMap, HŽ Passenger Transport Ltd. şirketinden bağımsızdır. Uygulama veya içeriğiyle ilgili soru ve şikâyetler için OpenWebMap ile, resmî seyahat bilgileri ve ulaşımla ilgili şikâyetler için HŽ Passenger Transport Ltd. ile iletişime geçin.",
     sharing: "Paylaşımlı bisikletler, scooterlar ve arabalar",
     sharingIntro:
       "Araçların yerleri bu yayıncılardan gelir. Yolculuklar için araçları ve iade noktalarını seçiyor, Dublin’de park bölgelerini halka açık bisiklet park yerleriyle eşleştiriyoruz.",
@@ -125,6 +137,8 @@ const TEXTS = {
     method: "كيف نُعدّ هذا الجدول وكيف يمكن إنشاء الجدول نفسه",
     odbl: "قواعد البيانات الخاضعة لترخيص ODbL متاحة بموجب هذا الترخيص، وكذلك تعديلاتنا عليها.",
     ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
+    polregio: "توفّر POLREGIO S.A. بيانات GTFS ولا تتحمل مسؤولية استخدامها.",
+    hzpp: "نتحقق من التحديثات يوميًا. خدمة OpenWebMap مستقلة عن HŽ Passenger Transport Ltd. للأسئلة والشكاوى حول التطبيق أو محتواه تواصل مع OpenWebMap. لمعلومات السفر الرسمية والشكاوى حول خدمات النقل تواصل مع HŽ Passenger Transport Ltd.",
     sharing: "الدراجات والسكوترات والسيارات المشتركة",
     sharingIntro:
       "تأتي مواقع المركبات من هذه الجهات الناشرة، ونختار المركبات ونقاط الإرجاع للرحلات. وفي دبلن نطابق مناطق الوقوف مع حوامل الدراجات العامة.",
@@ -210,11 +224,25 @@ export function creditsPage(
   const region = new Intl.DisplayNames([locale], { type: "region" });
   const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
   const groups = new Map<string, CreditedFeed[]>();
+  const notices = new Set<string>();
   for (const f of feeds) {
+    // The import appends the English notice for older servers. Replace it only if we
+    // have a translation. The fallback list already has just the publisher's name.
+    const publisher = f.credit.split(" — ", 1)[0];
+    const notice =
+      publisher === "HŽ Passenger Transport Ltd."
+        ? t.hzpp
+        : publisher === "POLREGIO S.A."
+          ? t.polregio
+          : undefined;
+    if (notice) notices.add(notice);
     const code = f.country?.toUpperCase() ?? "";
     const name =
       code === "EU" ? t.europe : /^[A-Z]{2}$/.test(code) ? (region.of(code) ?? code) : "";
-    groups.set(name, [...(groups.get(name) ?? []), f]);
+    groups.set(name, [
+      ...(groups.get(name) ?? []),
+      notice && publisher ? { ...f, credit: publisher } : f,
+    ]);
   }
   const note = (f: CreditedFeed) =>
     f.realtime ? ` (${t.realtime})` : f.positions ? ` (${t.positions})` : "";
@@ -272,6 +300,7 @@ export function creditsPage(
 <main>
 <h1>${t.title}</h1>
 <p>${t.intro} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
+${[...notices].map((notice) => `<p>${html(notice)}</p>`).join("\n")}
 ${sections.join("\n")}
 </main>
 </body>

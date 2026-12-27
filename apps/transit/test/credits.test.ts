@@ -108,3 +108,16 @@ it("reads the running import's list, and names the build's publishers without on
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("shows the operators' notices with the timetables that require them", () => {
+  const feeds = loadCredits("/missing");
+  const imported = creditsPage([{ credit: "POLREGIO S.A. — English notice" }], "de");
+  expect(imported).not.toContain("English notice");
+  expect(imported).toContain("haftet nicht");
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    const page = creditsPage(feeds, lang);
+    expect(page).toMatch(/<p>[^<]*HŽ Passenger Transport Ltd\.[^<]*OpenWebMap[^<]*<\/p>/);
+    expect(page).toMatch(/<p>[^<]*POLREGIO S\.A\.[^<]*GTFS[^<]*<\/p>/);
+    expect(creditsPage(FEEDS, lang)).not.toMatch(/HŽ Passenger Transport|POLREGIO/);
+  }
+});
