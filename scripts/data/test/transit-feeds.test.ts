@@ -182,9 +182,11 @@ describe("transit-feeds.jsonl", () => {
       ..."si-nap sk-bratislava sk-zsr".split(" "),
       // realtime
       ..."de nl nl nl bg-sofia bg-sofia bg-sofia es-fgc".split(" "),
+      "es-renfe-cercanias",
+      "es-renfe-cercanias",
       ..."hu-mor pl-gdynia pl-lodz pl-lodz pl-szczecin pl-szczecin pl-szczecin".split(" "),
-      "merged 348",
-      "prepare 423",
+      "merged 347",
+      "prepare 422",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

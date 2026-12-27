@@ -166,7 +166,7 @@ import org.openwebmap.app.core.api.freshStatus
 import org.openwebmap.app.core.api.locationFor
 import org.openwebmap.app.core.api.namesOperator
 import org.openwebmap.app.core.api.placeFromLocation
-import org.openwebmap.app.core.api.sameCarPark
+import org.openwebmap.app.core.api.matchesParkingSite
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.nav.PARKED_ID
@@ -763,7 +763,7 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
 /**
  * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
- * total). `source`: the charging feed's id ("bfe"), for the list's credit line.
+ * total). `source`: the charging feed's id ("bfe") or the parking credit including its publisher.
  */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
@@ -815,7 +815,7 @@ fun parkingRow(place: Place, categories: List<ListedKind>) =
 fun fuelRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.FUEL) || (Category.FUEL in categories && isFuelStation(place))
 
-fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("vdl:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
@@ -2873,7 +2873,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             for (site in sites) {
                 if (distanceM(center, site.at) > radiusKm * 1000) continue
                 // the same car park as an OSM one: close by, or a bit further under its name
-                if (known.any { p -> distanceM(p.lngLat, site.at).let { d -> d < 120 || (d < 300 && sameCarPark(p.name, site.name)) } }) continue
+                if (known.any { p -> matchesParkingSite(p.name, site, distanceM(p.lngLat, site.at)) }) continue
                 added += Place(id = site.id, name = tidyName(site.name), lngLat = site.at, category = "amenity=parking")
             }
         }
@@ -2919,8 +2919,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val parks = places.filter { parkingRow(it, categories) }
         val stations = places.filter { fuelRow(it, categories) }
         if (chargers.isEmpty() && parks.isEmpty() && stations.isEmpty()) return
-        fun boxOf(list: List<Place>): BBox {
-            val pad = 0.002
+        fun boxOf(list: List<Place>, pad: Double = 0.002): BBox {
             return BBox(
                 list.minOf { it.lngLat.lon } - pad, list.minOf { it.lngLat.lat } - pad,
                 list.maxOf { it.lngLat.lon } + pad, list.maxOf { it.lngLat.lat } + pad,
@@ -2953,12 +2952,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // each feed on its own: a failed one doesn't blank the other's counts. The car parks'
             // go with a failed lookup (the charging counts above stay a while)
             val sites = try {
-                c.parking.inBox(boxOf(parks), cachedOnly = cachedParking)
+                c.parking.inBox(boxOf(parks, pad = 0.003), cachedOnly = cachedParking)
             } catch (_: ApiException) {
                 emptyList()
             }
             for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
-                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
+                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site)) }
             }
         }
         val fuel = HashMap<String, FuelBadge>()

@@ -32,6 +32,7 @@ import {
 import { createGipodSource } from "./gipod.ts";
 import { createHamburgSource } from "./hamburg.ts";
 import { createHamburgFlowSource } from "./hamburg-flow.ts";
+import { createMadridFlowSource } from "./madrid-flow.ts";
 import { createMivSource } from "./miv.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./ndw.ts";
 import { createNdwBridgesSource } from "./ndw-bridges.ts";
@@ -80,6 +81,7 @@ export const createSources = (): TrafficSource[] => [
   createVegagerdinSource(),
   createA22Source(),
   createBarcelonaFlowSource(),
+  createMadridFlowSource(),
   createSctSource(),
   createSaxonySource(),
   createBrandenburgSource(),
