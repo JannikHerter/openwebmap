@@ -5,6 +5,7 @@ use std::collections::BinaryHeap;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::bytes::Writer;
 
@@ -63,10 +64,7 @@ impl Sorter {
     }
 
     fn write(&self, entries: impl Iterator<Item = io::Result<(Key, impl AsRef<[u8]>)>>) -> io::Result<File> {
-        let path = self.dir.join(format!("sort-{:p}.tmp", self));
-        let mut file = File::options().create(true).truncate(true).read(true).write(true).open(&path)?;
-        // open it stays readable, and nothing is left behind, whatever happens
-        fs::remove_file(&path)?;
+        let mut file = temporary(&self.dir)?;
         let mut out = zstd::stream::write::Encoder::new(BufWriter::with_capacity(1 << 20, &mut file), 1)?;
         let mut head = Writer::default();
         let mut last = 0;
@@ -89,6 +87,16 @@ impl Sorter {
         self.list.sort_unstable_by_key(|e| (e.key, e.start));
         Sorted::of(self.runs, self.data, self.list)
     }
+}
+
+/// A file in `dir` that nobody else sees: open it stays readable, and nothing is left behind, whatever happens.
+pub fn temporary(dir: &Path) -> io::Result<File> {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let name = format!("{}-{}.tmp", std::process::id(), COUNT.fetch_add(1, Relaxed));
+    let path = dir.join(name);
+    let file = File::options().create(true).truncate(true).read(true).write(true).open(&path)?;
+    fs::remove_file(path)?;
+    Ok(file)
 }
 
 type Packed = BufReader<zstd::stream::read::Decoder<'static, BufReader<File>>>;

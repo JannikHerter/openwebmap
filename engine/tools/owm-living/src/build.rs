@@ -1,10 +1,13 @@
 //! Makes a store out of a PBF file, from nothing. On purpose it shares only the blocks' encoding with `apply`:
 //! two ways to the same result are what makes comparing them worth something.
 //!
-//! A large country has far more than fits into memory. Only the nodes' positions are there all the time, packed;
-//! the rest is sorted in files (`Sorter`).
+//! A large country has far more than fits into memory: the nodes' positions are in a file (`Positions`), and the rest is
+//! sorted in files (`Sorter`).
 
-use std::io;
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+use std::ops::Range;
+use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use crate::blocks::{
@@ -15,21 +18,28 @@ use crate::bytes::{Reader, Writer};
 use crate::kv::{Key, Kv, PackWriter, Section};
 use crate::model::{Kind, Node, ObjId, Object, Pos, Tags, Way};
 use crate::pbf;
-use crate::sorter::Sorter;
+use crate::sorter::{Sorter, temporary};
 
 /// Nodes per packed block.
 const BLOCK: usize = 64;
 const NOWHERE: Pos = Pos { lon: 0, lat: 0 };
+/// Blocks this close to each other (bytes) are read together, up to so many bytes at once.
+const NEAR: u64 = 64 << 10;
+const MOST_READ: u64 = 4 << 20;
 
-/// Every node's position, by id. Nodes come in this order in a PBF file, and those next to each other are mostly close
-/// on the map too: written as differences, each takes 6 to 7 bytes instead of 16.
-#[derive(Default)]
+/// Every node's position, by id, in a file: for a continent they are more than fits into memory. Nodes come in this
+/// order in a PBF file, and those next to each other are mostly close on the map too: written as differences, each
+/// takes 6 to 7 bytes instead of 16. In memory is only what finds a block, less than half a byte for each node.
 struct Positions {
+    file: BufWriter<File>,
+    /// Of each block: its first node, and where it starts in the file.
     firsts: Vec<i64>,
-    blocks: Vec<Box<[u8]>>,
-    /// The block that isn't full yet, and the last node in it.
-    open: Writer,
+    starts: Vec<u64>,
+    /// How long the file is.
+    end: u64,
+    /// The last node, and its bytes.
     last: Option<(i64, Pos)>,
+    bytes: Writer,
     count: usize,
     /// A bit for each node: whether it is an object with tags or in a way.
     used: Vec<u64>,
@@ -53,71 +63,146 @@ impl Iterator for Nodes<'_> {
 }
 
 impl Positions {
-    /// False if it isn't after the last one.
-    fn push(&mut self, id: i64, pos: Pos, has_tags: bool) -> bool {
-        if self.last.is_some_and(|last| last.0 >= id) {
-            return false;
-        }
-        let mut last = self.last.unwrap_or((id, NOWHERE));
-        if self.count.is_multiple_of(BLOCK) {
-            self.close();
-            self.firsts.push(id);
-            last = (id, NOWHERE);
-            self.used.push(0);
-        }
-        self.use_it(self.count, has_tags);
-        self.open.i(id - last.0);
-        self.open.i(pos.lon as i64 - last.1.lon as i64);
-        self.open.i(pos.lat as i64 - last.1.lat as i64);
-        self.last = Some((id, pos));
-        self.count += 1;
-        true
+    fn new(dir: &Path) -> io::Result<Positions> {
+        let file = BufWriter::with_capacity(1 << 20, temporary(dir)?);
+        let (firsts, starts, used) = Default::default();
+        Ok(Positions { file, firsts, starts, end: 0, last: None, bytes: Writer::default(), count: 0, used })
     }
 
-    /// Before the first `find`.
-    fn close(&mut self) {
-        if !self.open.0.is_empty() {
-            self.blocks.push(self.open.0.as_slice().into());
-            self.open.0.clear();
+    /// An error if it isn't after the last one.
+    fn push(&mut self, id: i64, pos: Pos, has_tags: bool) -> io::Result<()> {
+        sorted(self.last.is_none_or(|last| last.0 < id))?;
+        let mut last = self.last.unwrap_or((id, NOWHERE));
+        if self.count.is_multiple_of(BLOCK) {
+            self.firsts.push(id);
+            self.starts.push(self.end);
+            self.used.push(0);
+            last = (id, NOWHERE);
         }
+        self.use_it(self.count, has_tags);
+        self.bytes.0.clear();
+        self.bytes.i(id - last.0);
+        self.bytes.i(pos.lon as i64 - last.1.lon as i64);
+        self.bytes.i(pos.lat as i64 - last.1.lat as i64);
+        self.file.write_all(&self.bytes.0)?;
+        self.end += self.bytes.0.len() as u64;
+        self.last = Some((id, pos));
+        self.count += 1;
+        Ok(())
     }
 
     fn use_it(&mut self, number: usize, used: bool) {
         self.used[number / BLOCK] |= (used as u64) << (number % BLOCK);
     }
 
-    fn block(&self, block: usize) -> Nodes<'_> {
-        Nodes(Reader::new(&self.blocks[block]), self.firsts[block], NOWHERE)
+    /// Where a block is in the file.
+    fn place(&self, block: usize) -> Range<u64> {
+        self.starts[block]..self.starts.get(block + 1).copied().unwrap_or(self.end)
     }
 
-    /// Its number, and where it is.
-    fn find(&self, id: i64) -> Option<(usize, Pos)> {
-        let block = self.firsts.partition_point(|first| *first <= id).checked_sub(1)?;
-        let (at, (_, pos)) = self.block(block).enumerate().find(|(_, node)| node.0 == id)?;
-        Some((block * BLOCK + at, pos))
+    /// The nodes of a block. `data`: a piece of the file with all of it, `from` where the piece starts.
+    fn nodes<'a>(&self, block: usize, data: &'a [u8], from: u64) -> Nodes<'a> {
+        let Range { start, end } = self.place(block);
+        Nodes(Reader::new(&data[(start - from) as usize..(end - from) as usize]), self.firsts[block], NOWHERE)
+    }
+
+    /// Gives the ways' nodes their positions, and remembers that they are in one. The file is read from the front to the
+    /// back, once for all these ways: looking for each node by itself would read all over it, again and again.
+    fn locate(&mut self, ways: &mut [Way]) -> io::Result<()> {
+        self.file.flush()?;
+        let mut wanted: Vec<(i64, u32, u32)> =
+            Vec::with_capacity(ways.iter().map(|way| way.nodes.len()).sum());
+        for (w, way) in ways.iter().enumerate() {
+            wanted.extend(way.nodes.iter().enumerate().map(|(n, node)| (node.0, w as u32, n as u32)));
+        }
+        wanted.sort_unstable();
+        // before the first node there is nothing
+        let known = wanted.partition_point(|w| self.firsts.first().is_none_or(|first| w.0 < *first));
+        let mut wanted = wanted[known..].iter().peekable();
+        let (mut data, mut blocks): (Vec<u8>, Vec<usize>) = Default::default();
+        let mut next = wanted.peek().map(|w| self.block_of(w.0, 0));
+        while let Some(first) = next.take() {
+            // the blocks to read at once, and the nodes in them
+            let mut piece = self.place(first);
+            let mut here = Vec::new();
+            blocks.clear();
+            blocks.push(first);
+            while let Some(w) = wanted.peek() {
+                let block = self.block_of(w.0, blocks[blocks.len() - 1]);
+                if block != blocks[blocks.len() - 1] {
+                    let place = self.place(block);
+                    if place.start > piece.end + NEAR || place.end > piece.start + MOST_READ {
+                        next = Some(block);
+                        break;
+                    }
+                    piece.end = place.end;
+                    blocks.push(block);
+                }
+                here.push(**w);
+                wanted.next();
+            }
+            data.resize((piece.end - piece.start) as usize, 0);
+            self.file.get_ref().read_exact_at(&mut data, piece.start)?;
+            let mut here = here.into_iter().peekable();
+            for block in &blocks {
+                for (at, (id, pos)) in self.nodes(*block, &data, piece.start).enumerate() {
+                    while here.next_if(|w| w.0 < id).is_some() {}
+                    while let Some((_, w, n)) = here.next_if(|w| w.0 == id) {
+                        ways[w as usize].nodes[n as usize].1 = Some(pos);
+                        self.use_it(block * BLOCK + at, true);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The block a node would be in. `from`: it isn't in one before this.
+    fn block_of(&self, id: i64, from: usize) -> usize {
+        // mostly it is close: steps that double, then between the last two
+        let mut step = 1;
+        while self.firsts.get(from + step).is_some_and(|first| *first <= id) {
+            step *= 2;
+        }
+        let end = (from + step).min(self.firsts.len());
+        from + self.firsts[from..end].partition_point(|first| *first <= id).saturating_sub(1)
     }
 
     /// The nodes that no way has, without tags.
-    fn alone(&self) -> impl Iterator<Item = (i64, Pos)> {
-        self.used.iter().enumerate().flat_map(|(block, used)| {
-            self.block(block).enumerate().filter(move |(at, _)| used >> at & 1 == 0).map(|(_, node)| node)
-        })
-    }
-
-    /// Gives a way's nodes their positions, and remembers that they are in one.
-    fn locate(&mut self, way: &mut Way) {
-        for (id, pos) in &mut way.nodes {
-            let found = self.find(*id);
-            *pos = found.map(|f| f.1);
-            if let Some((number, _)) = found {
-                self.use_it(number, true);
+    fn alone(mut self, mut each: impl FnMut(i64, Pos) -> io::Result<()>) -> io::Result<()> {
+        self.file.flush()?;
+        let mut from = 0;
+        let mut data = Vec::new();
+        while from < self.firsts.len() {
+            let start = self.starts[from];
+            let to = self.starts.partition_point(|s| *s <= start + MOST_READ).max(from + 1);
+            data.resize((self.place(to - 1).end - start) as usize, 0);
+            self.file.get_ref().read_exact_at(&mut data, start)?;
+            for block in from..to {
+                let used = self.used[block];
+                for (_, (id, pos)) in
+                    self.nodes(block, &data, start).enumerate().filter(|(at, _)| used >> at & 1 == 0)
+                {
+                    each(id, pos)?;
+                }
             }
+            from = to;
         }
+        Ok(())
     }
 }
 
+/// About how many bytes a way takes in memory, with what `locate` needs for it.
+fn size_of_way(way: &Way) -> usize {
+    let tags: usize = way.tags.iter().map(|(k, v)| 96 + k.len() + v.len()).sum();
+    size_of::<Way>()
+        + tags
+        + way.nodes.len() * (size_of::<(i64, Option<Pos>)>() + size_of::<(i64, u32, u32)>())
+}
+
 /// Builds the store in `dir`, which must be empty, from a PBF file. The caller commits, after `places::build`.
-/// `memory`: about how many bytes to use for sorting. The nodes' positions come on top.
+/// `memory`: about how many bytes to use, for sorting and for the ways whose nodes are looked up together. What finds the
+/// nodes' positions comes on top, less than half a byte for each node.
 pub fn build(pbf_file: &Path, dir: &Path, memory: usize) -> io::Result<Kv> {
     build_from(|wanted, each| pbf::read(pbf_file, wanted, each), dir, memory)
 }
@@ -134,15 +219,15 @@ pub fn build_from(
     }
     let mut writer = kv.start_pack()?;
     let sorter = |share: usize| Sorter::new(dir, memory / share);
-    let mut positions = Positions::default();
+    let mut positions = Positions::new(dir)?;
     // by cell, then nodes before ways, then id
-    let mut objects = sorter(2);
-    let mut node_cells = sorter(4);
+    let mut objects = sorter(4);
+    let mut node_cells = sorter(8);
     let mut result = Ok(());
     let header = read(&[Kind::Node], &mut |o| {
         let Object::Node(node) = o else { return };
         then(&mut result, || {
-            sorted(positions.push(node.id, node.pos, !node.tags.is_empty()))?;
+            positions.push(node.id, node.pos, !node.tags.is_empty())?;
             if node.tags.is_empty() {
                 return Ok(());
             }
@@ -152,33 +237,46 @@ pub fn build_from(
         });
     })?;
     result?;
-    positions.close();
 
     let mut way_cells = sorter(8);
-    let (mut result, mut last) = (Ok(()), None);
-    read(&[Kind::Way], &mut |o| {
-        let Object::Way(mut way) = o else { return };
-        then(&mut result, || {
-            sorted(last.replace(way.id).is_none_or(|last| last < way.id))?;
-            positions.locate(&mut way);
+    let mut take = |ways: &mut Vec<Way>| -> io::Result<()> {
+        positions.locate(ways)?;
+        for way in ways.drain(..) {
             let cell = way_home(&way).0;
             way_cells.push((number(way.id)?, cell), &[])?;
             for (node, _) in &way.nodes {
                 node_cells.push((number(*node)?, cell), &[])?;
             }
-            objects.push((cell, order(Kind::Way, way.id)?), &pack_way(&way))
+            objects.push((cell, order(Kind::Way, way.id)?), &pack_way(&way))?;
+        }
+        Ok(())
+    };
+    let (mut ways, mut size) = (Vec::new(), 0);
+    let (mut result, mut last) = (Ok(()), None);
+    read(&[Kind::Way], &mut |o| {
+        let Object::Way(way) = o else { return };
+        then(&mut result, || {
+            sorted(last.replace(way.id).is_none_or(|last| last < way.id))?;
+            size += size_of_way(&way);
+            ways.push(way);
+            if size > memory / 2 {
+                size = 0;
+                take(&mut ways)?;
+            }
+            Ok(())
         });
     })?;
     result?;
+    take(&mut ways)?;
+    drop(ways);
 
     // the nodes without tags are objects of their own only if no way has them
-    for (id, pos) in positions.alone() {
+    positions.alone(|id, pos| {
         let cell = node_home(pos).0;
         node_cells.push((number(id)?, cell), &[])?;
         let node = Node { id, version: 0, pos, tags: Tags::default() };
-        objects.push((cell, order(Kind::Node, id)?), &pack_node(&node))?;
-    }
-    drop(positions);
+        objects.push((cell, order(Kind::Node, id)?), &pack_node(&node))
+    })?;
 
     let mut open: (u64, Objects) = Default::default();
     for entry in objects.sorted()? {
@@ -374,27 +472,58 @@ mod tests {
 
     #[test]
     fn positions_are_found_again() {
-        let mut positions = Positions::default();
         let node = |i: i64| (i * i * 7 + 3, Pos { lon: (i * 91_337) as i32, lat: i32::MIN + i as i32 });
-        for i in 0..1_000 {
-            let (id, pos) = node(i);
-            assert!(positions.push(id, pos, i % 10 == 0));
-        }
-        assert!(!positions.push(node(999).0, NOWHERE, false));
-        positions.close();
-        for i in 0..1_000 {
-            assert_eq!(positions.find(node(i).0), Some((i as usize, node(i).1)));
-        }
-        assert!([0, 4, i64::MAX].into_iter().all(|id| positions.find(id).is_none()));
-        let nodes = [3, 5, 77].map(|i| (node(i).0, None)).to_vec();
-        let mut way = Way { id: 1, version: 1, tags: Tags::default(), nodes };
-        way.nodes.push((4, None));
-        positions.locate(&mut way);
-        assert_eq!(way.nodes[2].1, Some(node(77).1));
-        assert_eq!(way.nodes[3].1, None);
-        assert_eq!(unpack_way(1, &pack_way(&way)).unwrap(), way);
-        let alone: Vec<_> = positions.alone().collect();
-        let expected = (0..1_000).filter(|i| i % 10 > 0 && ![3, 5, 77].contains(i)).map(node);
-        assert_eq!(alone, expected.collect::<Vec<_>>());
+        let filled = || {
+            let mut positions = Positions::new(&std::env::temp_dir()).unwrap();
+            for i in 0..100_000 {
+                let (id, pos) = node(i);
+                positions.push(id, pos, i % 10 == 0).unwrap();
+            }
+            positions
+        };
+        assert!(filled().push(node(99_999).0, NOWHERE, false).is_err());
+        let way = |ids: Vec<i64>| Way {
+            id: 1,
+            version: 1,
+            tags: Tags::default(),
+            nodes: ids.into_iter().map(|id| (id, None)).collect(),
+        };
+        // close together, far apart, the same one twice, the first and the last, and some that aren't there
+        let numbers = [77, 3, 5, 3, 64, 0, 99_999, 50_000, 127, 128];
+        let mut ways = [
+            way(numbers.iter().map(|i| node(*i).0).collect()),
+            way(vec![]),
+            way(vec![4, -1, 0, node(5).0, i64::MAX >> 2, node(50_000).0 + 1]),
+        ];
+        let mut positions = filled();
+        positions.locate(&mut ways).unwrap();
+        let found = |way: &Way| way.nodes.iter().map(|n| n.1).collect::<Vec<_>>();
+        assert_eq!(found(&ways[0]), numbers.map(|i| Some(node(i).1)));
+        assert_eq!(found(&ways[2]), [None, None, None, Some(node(5).1), None, None]);
+        assert_eq!(unpack_way(1, &pack_way(&ways[2])).unwrap(), ways[2]);
+        let mut alone = Vec::new();
+        let mut keep = |id, pos| {
+            alone.push((id, pos));
+            Ok(())
+        };
+        positions.alone(&mut keep).unwrap();
+        let expected = (0..100_000).filter(|i| i % 10 > 0 && !numbers.contains(i)).map(node);
+        assert!(alone == expected.collect::<Vec<_>>());
+
+        // all of them, in the wrong order
+        let mut all = [way((0..100_000).rev().map(|i| node(i).0).collect())];
+        let mut positions = filled();
+        positions.locate(&mut all).unwrap();
+        assert!(all[0].nodes.iter().rev().zip(0..).all(|(n, i)| n.1 == Some(node(i).1)));
+        positions.alone(|_, _| panic!("each one is in a way")).unwrap();
+    }
+
+    #[test]
+    fn without_nodes_no_way_has_a_position() {
+        let mut positions = Positions::new(&std::env::temp_dir()).unwrap();
+        let mut ways = [Way { id: 1, version: 1, tags: Tags::default(), nodes: vec![(5, None)] }];
+        positions.locate(&mut ways).unwrap();
+        assert_eq!(ways[0].nodes, [(5, None)]);
+        positions.alone(|_, _| panic!("there is none")).unwrap();
     }
 }
