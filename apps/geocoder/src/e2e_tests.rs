@@ -1182,6 +1182,8 @@ fn streets_by_their_names_abroad() {
         let found = ask("Adrianou Street", lang);
         assert_eq!(found.iter().find(|id| ![7, 12, 14].contains(*id)), Some(&5), "{lang}: {found:?}");
         assert!(found.contains(&6) && found.contains(&12), "{lang}: {found:?}");
+        // and of the streets both, though Malta's "St." for "Street" finds the far one a second time
+        assert_eq!(ask("Adrianou Street&layer=street", lang), [5, 14], "{lang}");
         // without "Street" the search also finds a restaurant, a longer name and one 55 km away
         let without = ask("Adrianou", lang);
         assert!([5, 9, 10, 11].iter().all(|id| without.contains(id)), "{lang}: {without:?}");

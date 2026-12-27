@@ -807,6 +807,8 @@ class OfflineSearch(val index: RegionIndex) {
             var foundHouse = hits0.any { it.target.isHn }
             var foundStreet = !missingStreet
             for (r in others) {
+                // ("Adrianou St" may find just the far one again)
+                val without = r.query.words.none { index.rules.isStreetWord(it) }
                 // (from here on only for that street)
                 val streetOnly = enough && (!house || foundHouse)
                 if (streetOnly && foundStreet) break
@@ -830,7 +832,7 @@ class OfflineSearch(val index: RegionIndex) {
                 strong = strong || (scored.strong && found.isNotEmpty())
                 if (!r.whole) {
                     enough = enough || (scored.strong && (all || there.isNotEmpty()))
-                    foundStreet = foundStreet || scored.streets.isNotEmpty()
+                    foundStreet = foundStreet || (without && scored.streets.isNotEmpty())
                     foundHouse = foundHouse || found.any { it.target.isHn }
                 }
                 // (those left out for their postcode may still be typo matches: the street, without the house)

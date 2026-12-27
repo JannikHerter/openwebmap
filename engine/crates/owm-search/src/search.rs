@@ -937,6 +937,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         let (mut enough, mut found_house) = (strong && !numbered, hits.iter().any(is_house));
         let mut found_street = !missing_street;
         for r in others {
+            // ("Adrianou St" may find just the far one again)
+            let without = !r.words.words.iter().any(|x| e.rules().is_street_word(x));
             // (from here on only for that street)
             let street_only = enough && (!house || found_house);
             if (street_only && found_street) || e.out_of_time() {
@@ -987,7 +989,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 scored.strong &= !scored.hits.is_empty();
             } else {
                 enough |= scored.strong;
-                found_street |= !scored.streets.is_empty();
+                found_street |= without && !scored.streets.is_empty();
                 found_house |= scored.hits.iter().any(is_house);
             }
             if street_only {
