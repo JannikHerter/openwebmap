@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -182,7 +183,12 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         card = if (card == which) null else which
         if (card != null) raiseSheet()
     }
-    Column(Modifier.verticalScroll(rememberScrollState()).testTag("directionsPanel")) {
+    val sharing = ui.transitSearch?.sharing
+    val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
+    // While trips with shared vehicles may still come, the phone's sheet is as high as it can get:
+    // it would rise with them under a short list, and the map with it.
+    val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
+    Column(high.verticalScroll(scroll.state).testTag("directionsPanel")) {
         val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {
@@ -318,13 +324,14 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
-                        stringResource(R.string.transitModesUnavailable),
+                        stringResource(if (sharing != null) R.string.transitModesUnshared else R.string.transitModesUnavailable),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                TransitResults(vm, ui)
-                PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                TransitResults(vm, ui, scroll) {
+                    PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
+                }
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)
