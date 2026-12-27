@@ -422,6 +422,10 @@ describe("mergeResults (search bias)", () => {
     // … also when the geocoder's list for here has both
     expect(ids("hastane", [street, suburb], [suburb])).toEqual(["street", "suburb"]);
     expect(ids("hastane", [street, suburb], [suburb], { kind: false })[0]).toBe("suburb");
+    // … and what is around comes first even when it isn't called so and only a stop
+    const stop = at("stop", "Museumsplatz", [9.48, 48.15], { category: "highway=bus_stop" });
+    const paris = at("paris", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
+    expect(ids("museum", [stop, paris], [])).toEqual(["stop", "paris"]);
     // a well-known one around still comes before what is only named after it
     const tavern = at("tavern", "Airport Tavern", [9.6, 48.2], { category: "amenity=pub" });
     const stuttgart = at(
@@ -457,6 +461,9 @@ describe("mergeResults (search bias)", () => {
       at(id, name, [26.31, 38.32], { kind: "city", category: "place=town" });
     const fountain = at("fountain", "Çeşme", [9.48, 48.15], { category: "amenity=fountain" });
     expect(ids("çeşme", [fountain], [town("town", "Çeşme")])[0]).toBe("town");
+    // (also when the search for it anywhere fails)
+    const cesme = { ...town("town", "Çeşme"), tags: { wikidata: "Q1" } };
+    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["town", "fountain"]);
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 
@@ -1214,6 +1221,11 @@ describe("chains near the user", () => {
     const bakery = at("M2", "Bäckerei Müller", [6.95, 50.94], "shop=bakery");
     expect(chainLeads([store], [bakery], "müller", view)).toBe(true);
     expect(chainLeads([], [], "praxis", view)).toBe(false);
+    // a kind of place too ("petrol"): not a store of that name more than 100 km away
+    const far = at("F1", "Petrol", [8.7, 50.94], "amenity=fuel", "Petrol");
+    expect(chainLeads([far], [], "petrol", view)).toBe(true);
+    expect(chainLeads([far], [], "petrol", view, true)).toBe(false);
+    expect(chainLeads(praxis, [], "praxis", view, true)).toBe(true);
   });
 
   it("suggests only the stores near the nearest one", () => {

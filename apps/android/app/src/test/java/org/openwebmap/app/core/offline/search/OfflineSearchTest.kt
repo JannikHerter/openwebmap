@@ -154,6 +154,10 @@ class OfflineSearchTest {
         assertEquals("303", ids("il-marsa").first())
         // the cinemas around the map, not the sight and the suburb called just "Kino" far away
         assertEquals(setOf("500", "501"), ids("kino").take(2).toSet())
+        // … and the answer says that it is a kind of place, as the server's does
+        fun saysKind(q: String) = "kind_word" in Json.parseToJsonElement(local.answer("/api", listOf("q" to q)).body).jsonObject
+        assertTrue(saysKind("Kino"))
+        assertFalse(saysKind("Kino Saulgau"))
         assertEquals("507", ids("biblioteka").first())
         // unless a town is called so
         assertEquals("504", ids("radnice").first())

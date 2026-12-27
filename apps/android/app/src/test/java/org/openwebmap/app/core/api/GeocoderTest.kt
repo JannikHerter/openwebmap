@@ -242,6 +242,10 @@ class GeocoderTest {
         // … also when the geocoder's list for here has both
         assertEquals(listOf("street", "suburb"), ids("hastane", listOf(street, suburb), listOf(suburb)))
         assertEquals("suburb", ids("hastane", listOf(street, suburb), listOf(suburb), kind = false)[0])
+        // … and what is around comes first even when it isn't called so and only a stop
+        val stop = at("stop", "Museumsplatz", 9.48, 48.15, "highway=bus_stop")
+        val paris = at("paris", "Museum des Louvre", 2.34, 48.86, "tourism=museum", "Q1")
+        assertEquals(listOf("stop", "paris"), ids("museum", listOf(stop, paris), emptyList()))
         // a well-known one around still comes before what is only named after it
         val tavern = at("tavern", "Airport Tavern", 9.6, 48.2, "amenity=pub")
         val stuttgart = at("stuttgart", "Stuttgart Airport", 9.22, 48.69, "aeroway=aerodrome", "Q1")
@@ -266,6 +270,9 @@ class GeocoderTest {
         val fountain = at("fountain", "Çeşme", 9.48, 48.15, "amenity=fountain")
         val cesme = at("town", "Çeşme", 26.31, 38.32, "place=town", kind = "city")
         assertEquals("town", ids("çeşme", listOf(fountain), listOf(cesme))[0])
+        // (also when the search for it anywhere fails)
+        val known = cesme.copy(tags = mapOf("wikidata" to "Q1"))
+        assertEquals(listOf("town", "fountain"), ids("çeşme", listOf(known, fountain), emptyList()))
         val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
         val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
         assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))
@@ -631,6 +638,11 @@ class GeocoderTest {
         val bakery = chainPlace("M2", "Bäckerei Müller", 6.95, 50.94, "shop=bakery")
         assertTrue(chainLeads(listOf(store), listOf(bakery), "müller", view))
         assertFalse(chainLeads(emptyList(), emptyList(), "praxis", view))
+        // a kind of place too ("petrol"): not a store of that name more than 100 km away
+        val far = listOf(chainPlace("F1", "Petrol", 8.7, 50.94, "amenity=fuel", "Petrol"))
+        assertTrue(chainLeads(far, emptyList(), "petrol", view))
+        assertFalse(chainLeads(far, emptyList(), "petrol", view, kind = true))
+        assertTrue(chainLeads(praxis, emptyList(), "praxis", view, kind = true))
     }
 
     @Test
@@ -982,6 +994,21 @@ class GeocoderTest {
         assertEquals(listOf("N2"), ids(""","kind_word":true"""))
         // a geocoder that doesn't say so
         assertEquals("N1", ids("").first())
+
+        // the suggestions while typing and the phone's own answer: one question, the same rule
+        val street = library(3, "Bücherei-Weg", 9.2, 48.8).replace(""""osm_key":"amenity","osm_value":"library"""", """"osm_key":"highway","osm_value":"residential"""")
+        val known = library(4, "Bücherei", 13.4, 52.5, """"wikidata":"Q1"""")
+        for (local in listOf(false, true)) {
+            http.on("/api/search/api") {
+                HttpResponse(200, """{"type":"FeatureCollection","features":[$street,$known],"kind_word":true}""", local = local)
+            }
+            val places = if (local) {
+                Geocoder(http, phoneAnswers = { true }) { language }.searchPlaces("bücherei", LngLat(9.18, 48.78), 14.0)
+            } else {
+                geocoder.preview(SuggestionKey("bücherei", LngLat(9.18, 48.78), 14.0, "de", "https://example.org"))
+            }
+            assertEquals(listOf("N3", "N4"), places.map { it.id })
+        }
     }
 
     @Test

@@ -332,8 +332,16 @@ private const val NEAR_STORE_KM = 15.0
  * stores 70 km away, however far the map is zoomed out; "ikea" in Riedlingen: the stores
  * (nothing there is called "IKEA"). Web: `chainLeads`.
  */
-fun chainLeads(stores: List<Place>, local: List<Place>, query: String, view: SearchView): Boolean {
+fun chainLeads(
+    stores: List<Place>,
+    local: List<Place>,
+    query: String,
+    view: SearchView,
+    /** The word for a kind of place too: "petrol" is the next petrol station, not Petrol's far away. */
+    kind: Boolean = false,
+): Boolean {
     val nearest = stores.firstOrNull() ?: return false
+    if (kind && distanceM(nearest.lngLat, view.center) > AROUND_KM * 1000) return false
     fun inView(p: Place) = distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     if (distanceM(nearest.lngLat, view.center) <= minOf(view.radiusKm, NEAR_STORE_KM) * 1000) return true
     val words = brandWords(query)
@@ -444,9 +452,11 @@ fun mergeResults(
     // A well-known place far away stays behind those around the map the geocoder ranked before it:
     // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
     val firstAround = biased.indexOfFirst { hasWord(it) && !isStreet(it) && around(it) }
-    // (of a kind of place only those around count as called so)
+    // of a kind of place, everything far away comes after all that is around, but for a town called so
+    fun tooFar(p: Place) = kind && !around(p) && !(p.kind in MAJOR_KINDS && name(p) == q)
     fun score(p: Place, i: Int) = when {
-        !hasWord(p) || (kind && !around(p)) -> 0
+        tooFar(p) -> -3
+        !hasWord(p) -> 0
         wellKnown(p) && (firstAround < 0 || i < firstAround || around(p)) -> 3
         else -> 2
     }
@@ -655,7 +665,7 @@ class Geocoder(
         val base = listOf("q" to q, "limit" to key.limit.toString(), "lang" to lang)
         val near = key.center ?: return townCenters(search(base, via = serverOnly).places)
         val local = search(base + bias(near, key.zoom), via = serverOnly)
-        return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom))
+        return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom), kind = local.kind)
     }
 
     // About half the width of the view: what the user is looking at.
@@ -695,7 +705,8 @@ class Geocoder(
             } catch (_: Exception) {
                 emptyList()
             }
-            return Found(mergeResults(local.places, emptyList(), q, limit, view, airports = airports), fromPhone = true)
+            val places = mergeResults(local.places, emptyList(), q, limit, view, airports = airports, kind = local.kind)
+            return Found(places, fromPhone = true)
         }
         if (phoneAnswers()) {
             val local = search(base + bias)
@@ -768,7 +779,7 @@ class Geocoder(
             val city = all.firstOrNull()
             val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
             val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await().matches()
-            val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
+            val chain = if (chainLeads(found, mine.places, q, view, mine.kind)) nearStores(found, near) else emptyList()
             val places = mergeResults(
                 mine.places, all, q, limit, view,
                 native.await().matches(), airports.await().matches(), chain, mine.kind,
