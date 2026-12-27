@@ -535,13 +535,19 @@ Served from their data update on, both in one.
 1. Look at the [closed areas and borders](hosting.md#closed-areas-and-borders) again and write down the date, above all the bridge at Margara. Then build the data on GitHub.
 2. Deploy the version that serves the two.
 3. `quiet wait search layers terrain`, then right before the graph `region-update.sh disk`, then `quiet graph`. Not between 05:40 and 07:05 German time: the timetables arrive then and need room too.
-4. Look at routes and load for some hours, then `quiet basemap`.
-5. `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`, once for all 51. The 49 never got theirs: the regions people download until then are still the 48's. They keep working through all steps, because they read
+4. Look at routes and load for some hours, then `quiet basemap`, with 3 GB of memory ("Memory" below).
+5. The offline regions, once for all 51. Which command depends on the scripts on the server (`grep -c OFFLINE_SEARCH scripts/data/region-update.sh`):
+   - 1 or more: `quiet wait offline`. It takes the search files, Wikipedia's texts included, from the release `offline-data-europe51-…` that
+     [`offline-search.yml`](hosting.md#offline-search-files) made from the live index. It stops before any change if that is missing or was cut from another index.
+   - 0: `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`, without `quiet`. It cuts them on the server, which takes hours and slows the search down.
+
+   The 49 never got theirs: the regions people download until then are still the 48's. They keep working through all steps, because they read
    the archives they were made from.
 6. Delete `data/keep`.
 
 What is different from the update to 49:
 
+- **`quiet` names this release:** define it with `GENERATION=data-europe51-…`, not with the 49's as above.
 - **No new `data/keep`** (its step 3): the folder still has the 48's map. A copy of the 49's would hold 41 GB from the step `basemap` on. So the way back to the 49's map is to cut it again.
 - **Only through `region-update.sh`,** which takes the countries from the release. Between this version's deploy and the new data, scripts run by hand take 51 countries:
   `build-offline.sh` would look for Georgia in a map without it, and `build-routing.sh swap` refuses the 49's graph.
@@ -550,7 +556,8 @@ What is different from the update to 49:
   that can't load that file starts with the 51 it was built with.
 - **Terrain comes again** although it is new, because the box now ends at 46.8° E instead of 44.9°. That is the step that needs the most room next to the graph.
 - **Memory:** working out the basemap's size takes 1.81 GB for the 51's box, 1.77 for the 49's (m, 2026-12-26, page cache included, three runs within 0.1 %). `MemoryMax=2G` is 2.15 GB,
-  so it fits. A box that is much larger wouldn't. The terrain's takes 0.06 GB, and the converter has 0.23 GB of its own when it starts on the tiles, of the 1 GB it may use.
+  so it fits. A box that is much larger wouldn't.
+  The whole step `basemap` ran on a PC on 2026-12-27 with a limit of 3 GB and reached it, page cache included. At 2 GB it hasn't run, so give it 3: `MemoryMax=3G` in `quiet`. The terrain's takes 0.06 GB, and the converter has 0.23 GB of its own when it starts on the tiles, of the 1 GB it may use.
 - **Disk,** GB = 10⁹ bytes, what each step asks for with the 10 GB it keeps free, the first, second and fourth also with two chunks of the download (3.8):
 
   | Step | Free before it | How |
@@ -568,7 +575,7 @@ What is different from the update to 49:
   `disk` prints the sizes without the 10 GB that stay free: add them.
 - **After the graph,** ask for these by car. Ararat – Yeghegnadzor: 75 km over the M2 (91 km: the M2 is closed by mistake). Kars – Gyumri: 247 km through Georgia,
   never over the closed border. Tbilisi – Sokhumi and Tbilisi – Tskhinvali: refused.
-- **The Wikipedia texts:** with `OFFLINE_WIKI=cached` the two new offline regions only get the texts that happen to be in the server's cache already.
+- **The Wikipedia texts** are complete with the search files from GitHub. Cut on the server with `OFFLINE_WIKI=cached`, the two new offline regions only get the texts that happen to be in the server's cache already.
   Filling the cache later changes nothing in a region that is built: its texts come with the next build of the offline regions.
 - **The way back** is the 49's: `GENERATION=data-europe49-20261225` for the graph, the layers and the map, `data-europe49-search-20261225` for the search, with `ALLOW_SHRINK=1`.
   Going back needs no change of `regions.sh`: the closed lines of a country that isn't in the release don't count.
