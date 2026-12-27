@@ -87,7 +87,7 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   },
   // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
   {
-    re: /\bOGL 3\.0(?![\w.])/g,
+    re: /\b(?:OGL 3\.0(?![\w.])|Open Government Licence v3\.0\b)/g,
     url: (m) => ({
       text: m[0],
       url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -213,6 +213,27 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     re: /\bev\.vialietuva\.lt\b/g,
     url: (m) => ({ text: m[0], url: "https://ev.vialietuva.lt/en/data-provision" }),
+  },
+  {
+    re: /\bElektro Ladestandorte Hamburg/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40",
+    }),
+  },
+  {
+    re: /\bBelib’/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#belib",
+    }),
+  },
+  {
+    re: /\bLetEl/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314",
+    }),
   },
   {
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings

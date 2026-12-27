@@ -9,6 +9,7 @@ import { AndroidReleases } from "./android-release.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
 import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
+import { REGIONAL, RegionalFeed } from "./charging/regional-feeds.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { FacilityStore } from "./facilities/store.ts";
@@ -71,6 +72,11 @@ if (process.env.PLACES_CHARGING !== "0") {
   // the country
   for (const feed of liveFeeds(charging, servedCountries, config.userAgent, config.cacheDir))
     startFeed(feed);
+  for (const source of REGIONAL)
+    if (process.env[`PLACES_CHARGING_${source.toUpperCase()}`] !== "0")
+      startFeed(
+        new RegionalFeed(source, charging, servedCountries, config.userAgent, config.cacheDir),
+      );
   // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token
   const ecoMovementToken = process.env.PLACES_ECOMOVEMENT_TOKEN?.trim();
   if (ecoMovementToken)

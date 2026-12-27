@@ -95,6 +95,71 @@ const RDW = {
 };
 
 const INFO = {
+  hamburg: {
+    name: "Elektro Ladestandorte Hamburg charge points",
+    country: "DE",
+    publisher: "Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation",
+    license: "dl-de/by-2-0",
+    attribution: "Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation",
+    homepage: "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40",
+    provides: ["charging"],
+    pollIntervalS: 5 * MINUTE,
+  },
+  belib: {
+    name: "Belib’ charge points",
+    country: "FR",
+    publisher:
+      "Ville de Paris, Direction de la Voirie et des Déplacements / Total Marketing France",
+    license: "ODbL 1.0",
+    attribution:
+      "Ville de Paris, Direction de la Voirie et des Déplacements / Total Marketing France",
+    homepage:
+      "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/belib-points-de-recharge-pour-vehicules-electriques-disponibilite-temps-reel",
+    provides: ["charging"],
+    pollIntervalS: 5 * MINUTE,
+  },
+  letel: {
+    name: "LetEl charge points",
+    country: "DK",
+    publisher: "SoftControl A/S",
+    license: "CC BY 4.0",
+    attribution: "SoftControl A/S",
+    homepage: "https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314",
+    provides: ["charging"],
+    pollIntervalS: 5 * MINUTE,
+  },
+  greenmobility: {
+    name: "Green Mobility charge points",
+    country: "IT",
+    publisher: "STA / NOI Open Data Hub / Route220",
+    license: "CC0",
+    attribution: "STA / NOI Open Data Hub / Route220",
+    homepage: "https://charge.greenmobility.bz.it/it/",
+    provides: ["charging"],
+    pollIntervalS: 10 * MINUTE,
+  },
+  evolt: {
+    name: "Evolt Network charge points",
+    country: "GB",
+    publisher: "Evolt Network",
+    license: "OGL 3.0",
+    attribution: "Evolt Network",
+    homepage: "https://evoltnetwork.co.uk/faqs/",
+    provides: ["charging"],
+    pollIntervalS: 10 * MINUTE,
+  },
+  chargyuk: {
+    name: "char.gy charge points",
+    country: "GB",
+    publisher: "char.gy",
+    license: "OGL 3.0",
+    attribution: "char.gy",
+    homepage:
+      "https://help.char.gy/support/solutions/articles/77000576948-public-charge-point-regulations-2023",
+    provides: ["charging"],
+    pollIntervalS: DAY,
+    maxAgeS: 3 * DAY,
+  },
   ndw: {
     name: "NDW DOT-NL charge points",
     country: "NL",
