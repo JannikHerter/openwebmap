@@ -8,6 +8,14 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+`nigiri-starts.patch` is a backport too, of
+[nigiri#490](https://github.com/motis-project/nigiri/commit/e91c1a47a40a8388bf59e8a4056ec458e6edf110), for the
+server's searches. When a search with several stops near a place widened its time window (earlier for "depart at",
+later for "arrive by"), it left out a scheduled departure if the last one noted before it was from another stop, for
+the same minute of leaving the place, and no later at its stop (for "arrive by" the other way round). A connection
+could be missing then. Now only departures from the same stop are compared. Live trips are never left out. Test:
+`routing.start_times`. Drop it, too, once MOTIS pins a nigiri with that fix.
+
 ## Walks between stops
 
 `nigiri.walks.patch` is ours (`src/loader/add_walks.cc`), for the import only. At the end of an
@@ -88,6 +96,39 @@ so boards show them as cancelled until they get an update of their own, as befor
 If a feed reports on the train again after that, in the same round, the last message counts: the stops it names are open again (one alone isn't enough
 for a train), and a train without a copy gets a new one with all its stops. Tests:
 `cancel_after_delay.*`.
+
+## The day of a live trip
+
+`nigiri-days.patch` (`src/rt/gtfsrt_update.cc`, for the server only) puts live data on the day it is about. Many feeds name a
+trip without its date (`start_date`), and nigiri then took the UTC date of the feed's timestamp. A bus at 1:30 belongs to the
+timetable of the day before ("25:30"), so from midnight UTC on its delay went to the next night's bus. If the feed has times, that bus
+moved by a day, and the search didn't have it anymore. Other feeds (Zagreb) do give a date, but the one on which the bus leaves.
+
+Each time is compared with the planned time of its own stop, arrival or departure. It fits if it is at most an hour early and 12 hours
+late, so it never fits two days. The stop is found like for the update itself. If an update has a stop's number and its ID, the stop with
+both counts: a round trip has its first stop twice. A time of 0 is none. Days are tried up to three back ("73:30") and one ahead.
+
+- **No date, but times:** the day whose run they all fit. If some don't count (next to a delay), those that do are enough, unless one of the
+  others fits another day.
+- **Neither** (delays only, cancellations, vehicles): the run closest to the feed's timestamp, if it's running or starts or ended less than
+  3 hours from it. Otherwise today, as before: in the evening a feed can still have this morning's cancelled trains, and tomorrow's do run.
+- **A date whose run is hours off the times**, or without a run: the other day whose run they all fit, here at most 3 hours late.
+- **Times that still don't fit** are wrong or another day's: the update is left out, and the trip runs as planned. Only the times that
+  count do that: not one next to a delay, and none of a cancelled trip.
+- **A route and a start time instead of the trip:** its times must fit too, but its date is never changed.
+- **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
+  late January days too early. Extra trips that far ahead are left out.
+
+The transit service still keeps updates without a date from MOTIS between midnight UTC and 5:00 (`plausible` in
+`apps/transit/src/realtime.ts`). That can go once the image with this patch runs, not before.
+
+Not solved: a feed that gives the leaving date and only a delay (some of Zagreb's night buses) still changes the next night's bus.
+
+If a feed has both, the delay counts, as in MOTIS before. nigiri's `master` takes the time
+([#491](https://github.com/motis-project/nigiri/pull/491)), as the specification says, but Trenitalia's feed in France has the *scheduled*
+time next to the delay, and Renfe's a time that is hours off. For feeds without a date, `master` has
+[#485](https://github.com/motis-project/nigiri/pull/485). It goes by the feed's timestamp alone and looks 12 hours far, which would take a
+cancellation of tonight's train for yesterday's in the morning. Tests: `rt.gtfsrt_day_*`, and #485's own.
 
 ## Memory patches
 
@@ -191,7 +232,7 @@ limited amount of work: from a village in the morning that's quick. If nothing g
 one search by rounds that ends with the next vehicle tries the same from the front. If no search back finds
 anything (too many lines for the query's `maxTransfers`), the old full search runs.
 
-The next start time goes on from what is known: whoever starts later isn't there earlier. That's not true for
+The next start time goes on from what is known ([below](#one-search-by-time-for-all-start-times)): whoever starts later isn't there earlier. That's not true for
 walks and rides to a stop that change with time (`td_start_`, `td_dest_`; our apps send none), so searches with
 those don't do this.
 
@@ -236,7 +277,7 @@ today's countries, with France, walks at both ends):
 Time gains less than instructions: the search by time jumps around in memory more.
 
 The random questions on small timetables never get to the search for days without service: it needs more work done
-first than they have. It was tested with those limits set to nearly zero (30,000 such searches, same answers).
+first than they have. So the tests also run with those limits set to nearly zero.
 
 Look at this again after changing `raptor.h`: asking for the lower bound at every departure in
 `get_earliest_transport` cost up to 10 % more than it saved.
@@ -297,6 +338,47 @@ CPU time of the server:
 - **Dearer:** one of the 2,140 cost over 10 % and 50 ms more (+85 ms). Hard cases need 11 to 22 % less CPU, `via` too, and
   earlier or later pages 21 to 28 % less.
 
+### One search by time for all start times
+
+A list of five trips is five searches or more, one per start time, and most of their work was the same again. It hurt most
+in long searches with a wait on the way, overnight for example: meanwhile the search spreads into the local buses of every
+country it gets to, so each new country made them slower. Now they share their work:
+
+- **By time:** the search of one start time stays for the next ones. Its times say when one can be at a stop *at the
+  earliest*, and whoever starts later isn't there earlier. That is all the search back needs. It doesn't have to be
+  finished either: where its clock hasn't been yet, the search back only knows that nobody is there before the clock. A new
+  one starts when going on with the old one turns out to be more than a quarter of its work.
+- **Back:** the search back keeps its times, too, and goes from one arrival to the next. For a later arrival, it only looks at
+  what is better than for the one before. If it gives up because it's too much work, it can go on at the same place later.
+  It must never go back to an earlier arrival: its times are wrong for that.
+- **Lower bounds** of the travel time were a third to a half of a long search's CPU time, and grow with every country. The
+  search back asks for them only close to the start, where they say more than the times. And they load the memory that
+  the next stops need ahead of time.
+
+The two searches need memory of their own per request.
+
+Measured on GitHub's runners (2026-12-26): the images with and without this change, both with #1040, #1110 and #1114. The
+timetables of 29 countries without and with Belgium, three CPUs and 2.5 GB per server, CPU time per search, p50 / p95 / highest:
+
+| | without Belgium, before | now | with Belgium, before | now |
+|---|---|---|---|---|
+| usual trips (600) | 90 / 707 / 2,056 ms | **72 / 545 / 1,455 ms** | 93 / 783 / 2,477 ms | **76 / 585 / 1,700 ms** |
+| slower ones (390) | 374 / 1,145 / 2,126 ms | **273 / 818 / 1,528 ms** | 400 / 1,303 / 2,491 ms | **292 / 925 / 1,759 ms** |
+| in and around cities (300) | 20 / 101 / 1,496 ms | **18 / 66 / 253 ms** | 22 / 103 / 1,705 ms | **19 / 71 / 270 ms** |
+| all 600, sum | 121 s | **89 s** | 133 s | **97 s** |
+| all 600 from four clients | 61.3 s | **47.0 s** | 67.6 s | **51.4 s** |
+| heap after the 600 | 472 MiB | 423 MiB | 471 MiB | 493 MiB |
+
+- **Same answers:** all are identical: these, the 440 hard cases from above (16 % less CPU), 280 earlier or later pages (5 %
+  less) and 330 trips with recorded live data of 240 feeds (26 % less). Give both servers the live data from files
+  (`canned_rt`): over the network they don't get the same feeds in time, and then their answers differ.
+- **Dearer:** 14 of the 2,340 with Belgium cost over 10 % and 50 ms more, at worst 0.3 s.
+- **A country still costs what it did, in percent:** Belgium adds 9 to 10 % to these searches, before and now. The search just does
+  less of everything.
+
+When to start anew and when to give up (`quick_search_limits`) only changes the speed. The tests also run with tiny limits:
+otherwise their small timetables never get to most of this.
+
 ### Earlier and later pages
 
 The range search asks for every departure near the start: is one there sooner than with the departures after it? Each
@@ -346,6 +428,102 @@ same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the sl
   places), the page can end at another departure: the range search counts a connection that takes too long and drops it
   afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
   longest travel time).
+
+## Equal arrival and departure times once
+
+`nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
+one with the arrivals of all the line's vehicles and one with their departures, two bytes per vehicle. Most vehicles leave in the minute they
+arrive, so for 91 % of the arrivals the two columns were the same. Now such a stop has one column. Searches read these
+times all the time, so this is memory the server really needs, not just a smaller file.
+
+A bit per stop says whether it has one column (`route_stop_columns` in `include/nigiri/route_stop_times.h`; 64 stops with the line, more
+of them in blocks). The place of a column follows from counting the bits before it. Everything reads the times through
+`event_times_at_stop()` and `event_mam()`, and the search's inner loop does the same count (`route_times` in `raptor.h`). Delays
+aren't affected: a changed trip has its own arrivals and departures in the real-time timetable.
+
+Measured on 2026-12-25 with 424 feeds (6.8 M trips, 33.8 M arrival columns), the same timetable in both formats:
+
+| | before | now |
+|---|---|---|
+| stop times and their index | 558.7 MB | 315.0 MB |
+| `tt.bin` | 3,094 MB | 2,850 MB |
+| `tt.bin` with Great Britain | 4,510 MB | 4,118 MB |
+| stop times in memory after 180 searches | 488.5 MB | 272.7 MB |
+| page cache of the server, 2.5 GB limit, after 475 plans, some asked twice, and 1,110 boards | 1,885 MiB | 1,578 MiB |
+| import: heap / time of the MOTIS step | 4,462 MiB / 2 min | 4,229 MiB / 2 min |
+
+**Same answers:** 475 plans, 1,110 boards and 17,096 trips from two servers side by side, 24,057 random searches on small random
+timetables (two thirds of them with live delays), and the real timetable after 240 recorded live messages (19,556 changed trips).
+
+**Speed:** a search needs 1 to 4 % more instructions, because it counts bits to find a column, and reads less memory for it. On GitHub's
+runner that came out at 0.96 to 1.01 times the processor time per group of plans, so no slower. A round of live updates needs 1.7 % more
+instructions.
+
+**This changes the file format.** The image from before can't read a new `tt.bin`, and the new image can't read an old one. Both say
+so and stop, they never read it wrongly: MOTIS compares `nigiri_bin_ver` (`motis.times.patch` gives ours a number of its own, which also
+makes an import start again instead of keeping the old file), and cista a hash of all the timetable's types (`invalid static version`).
+So a server changes the image and the timetable [together](#switching-a-server).
+
+**It needs a processor with `popcnt`** (x86-64 since about 2008). A virtual machine can hide it: `grep -m1 -ow popcnt /proc/cpuinfo` has
+to print it.
+
+### Switching a server
+
+The image and the timetable go live together when a patch changes the file format. `swap-staged.sh` compares the first bytes of the two
+`tt.bin` (the hash of the format) and refuses a timetable in another format before it touches the service. So until the switch, an upload
+of the new image's import stays in `data/transit/live.upload`, the server goes on with its last timetable, and the monitor says so every day.
+
+1. **Update the server's checkout first**, before the first upload in the new format: its daily run uses the `swap-staged.sh` there. An
+   older one doesn't know formats. It would swap the upload in and be without plans until the health check gives up, 10 minutes later.
+2. Load the new image under a **name of its own**, not the one in `infra/.env`: any `up -d` would start it on the old timetable. The
+   file that `docker load` reads must not have the usual name in it either. Give the running one a second name, too.
+
+   ```bash
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:times   # where it was built
+   docker save localhost/openwebmap-motis:times | ssh SERVER docker load
+   # on the server:
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-times
+   ```
+
+3. Let the import with the new image upload its timetable: it is refused, and waits in `data/transit/live.upload`.
+4. Switch, in the checkout on the server, with **all** the compose files it runs with (`docker compose ls` shows them; without its size's
+   file MOTIS would lose its memory limit). With `nohup` a lost connection doesn't cut it off:
+
+   ```bash
+   export COMPOSE="docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f infra/compose.images.yml -f infra/compose.tls.yml"
+   nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:times STAGED=.upload scripts/data/swap-staged.sh "$PWD" transit &&
+     docker tag localhost/openwebmap-motis:times localhost/openwebmap-motis:2.11.4-mmap && echo switched' >data/transit/switch.log 2>&1 &
+   tail -f data/transit/switch.log   # until "switched", or "rolling back"
+   ```
+
+   It gives MOTIS a new container and asks for a plan. If that fails, it puts the old image and the old timetable back. **Whenever the
+   log doesn't end with "switched"** (failed or cut off, also during the way back), clean up first, then look which image MOTIS runs:
+   `scripts/data/swap-staged.sh "$PWD" transit-repair && $COMPOSE ps motis`.
+   - The image of this switch: the switch is done, only the last line is missing. **Run just that `docker tag`**, not the switch again.
+     Until then any `up -d` starts the other image on this timetable, which it can't read.
+   - The other one (`…:before-switch` is what ran before): nothing is switched. After a cut run the switch again. After a failed check the new timetable is in
+     `data/transit/live.failed`: find out why first, then `mv -T` it back to `live.upload`.
+
+   The previous timetable stays in
+   `data/transit/live.before`. The last line gives the new image the name in `infra/.env`. Don't deploy anything in between: an `up -d`
+   before it would start the old image on the new timetable. The first `up -d` after it makes MOTIS' container once more, for the name.
+
+There are no plans for as long as at a daily swap. With `live.before` there is one timetable more on the disk: at the next upload
+four at a time (live, before, the upload and its checked copy).
+
+**The way back** is the old image together with the old timetable, the same way round (with `COMPOSE` as above):
+
+```bash
+nohup bash -c 'HEALTH_TIMEOUT=120 TRANSIT_IMAGE=localhost/openwebmap-motis:before-times STAGED=.before scripts/data/swap-staged.sh "$PWD" transit &&
+  docker tag localhost/openwebmap-motis:before-times localhost/openwebmap-motis:2.11.4-mmap && echo back' >data/transit/switch.log 2>&1 &
+```
+
+Without "back" at its end, the same as above (a failed check leaves the old timetable in `live.before`). After a way back that worked,
+a second run would even switch forth again, with the wrong image, and only the check would bring it back.
+
+The old timetable has the days from its import on, 60 of them. The daily uploads stay refused until the import builds without the patches
+again. Once the new version has proved itself: `scripts/data/packed-files.sh drop data/transit/live.before`. A computer that imports for
+itself needs no switch of the data: `import-transit.sh` with the new image as `TRANSIT_IMAGE` and `MOTIS_IMAGE`, and `COMPOSE` as above.
 
 ## Several departures in one request
 
