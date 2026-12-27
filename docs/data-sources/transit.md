@@ -402,7 +402,7 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   two pages of the publisher and its platform. iRail's copy (`be-sncb-irail`) names no licence and stays off.
 - **Credit:** "Source: [PTO Name] – Open Data – [Date of dataset update]". So the names are "De Lijn – Open Data" and so on, and the credits page has the file's date and says that we change the data.
 - **100 requests a day and 10 a minute**, for everybody without an account. A run asks once per file, and a file that hasn't changed costs one request without a download (ETag, tried). A failed one is tried once more, not three
-  times (`retries` in `transit-hosts.json`). So the daily import makes 4 requests, 8 when the portal is down. A pull request's trial run takes the daily import's files. As long as Belgium's aren't among them it makes 4 to 8 requests too.
+  times (`retries` in `transit-hosts.json`). So the daily import makes 4 requests, up to 8 when the portal is down. A pull request's trial run takes the daily import's files. As long as Belgium's aren't among them it makes 4 to 8 requests too.
   On a day when every import fails there are up to six runs (three by the schedule, three by the server), so 48 requests at most.
   If the portal doesn't answer, the last good file stays.
 - **Names:** STIB's file has its stops in capitals ("GARE DU MIDI") and their proper spelling in French and Dutch as translations. MOTIS shows the one in the app's language, French in the others. Its
@@ -428,7 +428,7 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   With all countries' files the boards of Brussels-Midi have 13 departures twice on that Tuesday instead of 42, and Antwerp's 13: all of them are the IC and S35.
   Line, platform, minute and both ends alone wouldn't be enough: in ÖBB's file two S1 leave Wien Hbf together, and only one of them stops at Matzleinsdorfer Platz; in Karlsruhe two portions of the S52 come from different places.
 - **STIB's file is short:** the one of 21 December ends on 17 January, De Lijn's on 28 February, TEC's on 22 March. A new one comes in by itself with the next import. Without one, Brussels has no STIB departures from the day after,
-  though the apps still count its trams, buses and metro as there. The monitor alerts in the last three days of any of the four (from 15 January for this one; they have over 3,000 trips a day), and when one wasn't confirmed for a week (`max_age_days`).
+  though the apps still count its trams, buses and metro as there. The monitor alerts in the last three days of any of the four (from 15 January for this one; they have over 3,000 trips a day), and when one wasn't confirmed for more than a week (`max_age_days`).
 - **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
 - **Size** (trial imports of 26 December, all countries without and with Belgium's four files, 473 → 477 datasets): the timetable grows from 5.3 to 5.9 GB, `tt.bin` from 2.73 to 3.00 GB, and MOTIS' heap during the import from 3.7 to 4.0 GB.
 - **Searches outside Belgium** cost 11 % more CPU with it. With the faster search that came right before it (#1040, #1110 and #1111) they still need 21 to 23 % less than main without both on the morning of 26 December: 600 trips on three runners, four at a time,
