@@ -617,9 +617,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `places-unreadable.json`.
 - **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
   fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
-  Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved. A ZIP
-  is read as a stream, from the start to the end, since a file from the picker may have no
-  other access: one with many photos takes a while and can be cancelled.
+  Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
+  A single GPX with tracks or routes and no places opens the same track picker as Trip tools
+  and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
+  end, since a file from the picker may have no other access. Reading one with many photos
+  takes a while and can be cancelled.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
   places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the

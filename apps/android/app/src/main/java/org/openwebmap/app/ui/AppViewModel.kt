@@ -230,7 +230,7 @@ import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
-import org.openwebmap.app.core.importer.parseTrack
+import org.openwebmap.app.core.importer.GpxTrack
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
@@ -3680,14 +3680,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
-    /** The trip follows a GPX track (web: FollowTrack). */
-    suspend fun followTrack(text: String, startName: String, endName: String): TrackResult {
-        // (a file of up to a few MB: not on the main thread)
-        val track = withContext(Dispatchers.Default) { parseTrack(text) }
-        if (track.size < 2) return TrackResult.INVALID
-        if (lineLength(track) > MAX_TRACK_M) return TrackResult.TOO_LONG
-        setTrack(track, startName, endName)
-        return TrackResult.OK
+    /** From Settings the user chooses the travel mode too, starting a fresh trip. */
+    fun followTrack(track: GpxTrack, startName: String, endName: String, mode: TravelMode? = null) {
+        if (mode != null) {
+            c.settings.update { it.copy(mode = mode, transit = false) }
+            openDirections()
+        }
+        setTrack(track.points, startName, endName)
     }
 
     private fun setTrack(track: List<LngLat>, startName: String, endName: String) {
@@ -5472,9 +5471,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 /** A vaguer position says nothing about a walk of minutes. */
 private const val WALK_MAX_ACCURACY_M = 200.0
-
-/** Following a GPX file (web: FollowTrack's errors). */
-enum class TrackResult { OK, INVALID, TOO_LONG }
 
 /** What planning by junction numbers came to (web: JunctionRoute's messages). */
 sealed interface JunctionsOutcome {

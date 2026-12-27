@@ -264,7 +264,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track (`trace_route`). Trips planned ahead list and optionally avoid
+  GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
+  one by name and distance, so gaps between tracks never count towards the 195 km limit.
+  Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
   scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
@@ -331,8 +333,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Importing places** (`src/importer`): Settings → "Import places" reads a Google Takeout ZIP or
   its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
   not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
-  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader. The readers only turn
-  text into places, and count the lines and areas they leave out. Everything in a file is text to
+  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader.
+  When the user picks a single GPX with tracks or routes and no places, the import offers
+  to follow one in Directions. The file stays local and only the selected track goes to the
+  router. A GPX with waypoints goes to the places review as usual. Everything in a file is text to
   show, HTML in a description included. Nothing is saved before the review
   (`ImportDialog.tsx`), which sorts the places into three groups:
   - *ready*: the file has the coordinates;
