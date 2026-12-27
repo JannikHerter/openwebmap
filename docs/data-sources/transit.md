@@ -420,6 +420,8 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   stations have translations into Dutch, French, German and English.
 - **Checked** (the three local operators) on a trial import with the Netherlands, Luxembourg and the long-distance buses, against the publishers' own files: all departures of 23 places (stations, tram and metro stops of Brussels, Antwerp, Ghent, Liège,
   Charleroi and others) on 29 December and 12 January, 71,271, are on MOTIS' boards once, at their time and with the right vehicle.
+- **On openwebmap.org since 27 December 2026.** Checked there that day: the boards of 14 places for an hour of 28 December and one of 12 January, against the publishers' files. All 2,288 departures are on them. A train with two numbers is there
+  once, a trip that calls at two platforms of a stop in the same minute too, and the EuroCity to Rotterdam, the S43 to Aachen and the 14 in Eupen come from the neighbour's file.
 - **Two lines are in a neighbour's file too:** the 14 Eupen–Aachen (Germany's) and the MWR Mouscron–Roubaix (Ilévia's, Lille). All stops within 200 m of each other were compared on 12 January, whatever the lines are called; the few other
   matches are different buses at the same minute. TEC's copies are left out (`replaces_lines` in the neighbours' lines), and come back if the neighbour's file is
   missing. Day by day until 22 January the MWR is the same in both, and Ilévia has a live feed. Neither file has all of the 14, which has 32 to 74 trips a day: Germany's has two short ones in Aachen on 18 of the 28 days that TEC's lacks,
@@ -439,7 +441,8 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   Line, platform, minute and both ends alone wouldn't be enough: in ÖBB's file two S1 leave Wien Hbf together, and only one of them stops at Matzleinsdorfer Platz; in Karlsruhe two portions of the S52 come from different places.
 - **STIB's file is short:** the one of 21 December ends on 17 January, De Lijn's on 28 February, TEC's on 22 March. A new one comes in by itself with the next import. Without one, Brussels has no STIB departures from the day after,
   though the apps still count its trams, buses and metro as there. The monitor alerts in the last three days of any of the four (from 15 January for this one; they have over 3,000 trips a day), and when one wasn't confirmed for more than a week (`max_age_days`).
-- **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 278,648 → 231,970, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 62,933 for 60 days.
+- **Trips that differ only in their days** are merged (`--same-trips`): De Lijn 296,796 → 244,914, STIB 91,147 → 68,094, TEC (without those two lines) 178,876 → 59,874 for 60 days
+  (the import of 27 December).
 - **Size** (trial imports of 26 December, all countries without and with Belgium's four files, 473 → 477 datasets): the timetable grows from 5.3 to 5.9 GB, `tt.bin` from 2.73 to 3.00 GB, and MOTIS' heap during the import from 3.7 to 4.0 GB.
 - **Searches outside Belgium** cost 11 % more CPU with it. With the faster search that came right before it (#1040, #1110 and #1111) they still need 21 to 23 % less than main without both on the morning of 26 December: 600 trips on three runners, four at a time,
   live delays on, MOTIS with 2.5 GB. The slowest twentieth takes 1.3 to 1.6 s, before 1.7 to 2.0 s. Six of the 600 cost over 10 % and 50 ms more than before, the worst 1.28 instead of 1.02 s of CPU. Nearly all that Belgium adds is in searches whose first arrival
