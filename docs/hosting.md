@@ -1529,8 +1529,12 @@ same. The import's report on single feeds is in the box's log too, and so in the
 the import scripts runs the import too, without the upload,
 once it has the `ready-to-merge` label. So does a run from the Actions tab on a branch. Such a trial takes the timetables
 from the store of the daily import and asks only the publishers of feeds that main doesn't have or that aren't in the store yet: some
-ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. It only reads the store: `transit-store.py`
-stops at any request that would change it. Its summary begins with the feeds it asks for. A green trial says nothing about whether the other
+ten trials that loaded every feed on 2026-12-26 ended with Serbia's portal refusing us. The daily import also notes who gave it no file
+(a refusal, no connection, nothing at the address), and for a day no trial asks there again, unless its branch changes that feed's line in
+`transit-feeds.jsonl`, or you tick "ask again" when you start it from the Actions tab. A trial only reads the store: `transit-store.py`
+stops at any request that would change it, and it is main's copy of that script that runs, since the token could write (a draft can't be read
+with less). **So a change of `transit-store.py` is tried by its unit tests and not by its pull request's trial.** If a branch's scripts need the
+files as only its own copy would restore them (`FORMAT` in that script), its trial stops and says so: bring that change into main first. The trial's summary begins with the feeds it asks for. A green trial says nothing about whether the other
 publishers answer, nor whether a feed newly marked `rt_trips: false` really names no trips (the daily import looks). Apart from the feeds it asks for
 the Swiss occupancy forecast, once. The trial of a fork's pull request can't read the store and stops. A run from the Actions tab
 (`workflow_dispatch`) on main uploads as well.

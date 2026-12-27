@@ -12,9 +12,10 @@ made of them (docs/data-sources/transit.md#feeds).
     transit-feeds.py imported           the import worked: the files of the one before can go
     transit-feeds.py required           exit 1 when a required feed has no file at all: the
                                         import stops, or it would leave out a country
-    transit-feeds.py trial FILE         a trial import's download: only the feeds that aren't in FILE (see
-                                        new) or have no stored file. The others' stored files are only
-                                        checked again
+    transit-feeds.py trial FILE DIR     a trial import's download: only the feeds that aren't in FILE (see
+                                        new) or have no stored file, unless the last daily import was
+                                        refused (see trial). The others' stored files are only
+                                        checked again. DIR is scripts/data of the branch before
     transit-feeds.py new FILE           a pull request's import: exit 1 when a feed that isn't in FILE
                                         (the "shell" output of the branch before), or has another
                                         address there, has no file, or when any feed's file loaded
@@ -96,6 +97,7 @@ Environment:
     TRANSIT_CONNECT_SECONDS   how long a server may take for a connection (30)
     TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
                               older file
+    TRANSIT_ASK_AGAIN         a trial asks also those who gave the last daily import no file
     FORCE=1                   downloads everything again and takes files that look too small
 
 data/transit/feeds holds one zip per feed and state.json: where each file came from, when the
@@ -477,7 +479,7 @@ def get(url, accept="*/*", end=math.inf):
     try:
         return curl(url, "--max-time", "60", "-H", f"Accept: {accept}", end=end)
     except Away as e:
-        raise Bad(f"address: {e}") from e
+        raise Away(f"address: {e}") from e
 
 
 def server(url):
@@ -557,16 +559,16 @@ def resolve(url, end=math.inf):
             return address.replace("{}", max(versions))
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
-            why = ""
+            why = None
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
                 folder = base.replace("{year}", f"{day:%Y}").replace("{month}", f"{day:%m}")
                 try:
                     names = re.findall(rf'href="({name})"', get(folder, end=end).decode(errors="replace"))
-                except Bad as e:  # (no folder yet on the first of the month)
-                    names, why = [], f" ({e})"
+                except Away as e:  # (no folder yet on the first of the month)
+                    names, why = [], e
                 if names:
                     return folder + max(names)
-            raise Bad(f"address: nothing named {name} in {base}{why}")
+            raise (Away if why else Bad)(f"address: nothing named {name} in {base}{f' ({why})' if why else ''}")
         else:
             return url.replace("{timetable_year}", str(timetable_year(now)))
         files = [r for r in files if (r.get("format") or "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
@@ -825,7 +827,7 @@ def fetch_from(address, feed, old, seconds, checks):
         if xml:
             r, status = romania(files, part, head, same, end), "?"
             if r.returncode:
-                raise Away(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'the converter ended with {r.returncode}'}")
+                raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'the converter ended with {r.returncode}'}")
             if not same:
                 lines = r.stdout.decode(errors="replace").splitlines()
                 said = "".join(f"\n        {line[:600]}" for line in lines)
@@ -856,7 +858,7 @@ def fetch_from(address, feed, old, seconds, checks):
             if xml and missing:
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
-        good = {k: v for k, v in old.items() if k not in ("error", "next")}
+        good = {k: v for k, v in old.items() if k not in ("error", "next", "away")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {status} without a file")
@@ -934,6 +936,9 @@ def download_feeds(feeds):
                     new["listed"] = feed["url"]
             except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
                 new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
+                new.pop("away", None)
+                if isinstance(e, Away):  # (for the trials of the next day)
+                    new["away"] = {"url": feed["url"], "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "why": new["error"]}
                 # (kept while the publisher is away, not when it has another file now: see follows)
                 if isinstance(e, Refused):
                     new.pop("next", None)
@@ -1212,23 +1217,56 @@ def from_there(feed, st):
     return bool(resolved) or st.get("source") in (None, feed["url"])
 
 
-def trial(before):
+def store_format(folder):
+    with open(os.path.join(folder, "transit-store.py"), encoding="utf-8") as f:
+        found = re.search(r"^FORMAT = (\d+)$", f.read(), re.M)
+    return int(found[1]) if found else 1
+
+
+def gave_nothing(feed, st):
+    """What the last daily import noted of a publisher who gave it no file, for a day (download_feeds)."""
+    away = st.get("away")
+    if away and away["url"] == feed["url"] and dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(away["at"]) < dt.timedelta(days=1):
+        return f"noted by the import at {away['at'][:16].replace('T', ' ')} UTC: {away['why']}"
+    return None
+
+
+def trial(before, base):
     """The download of a trial import (a pull request's, a branch's). It starts from the files of the last
     daily import (transit-store.py) and asks no publisher about them: on 2026-12-26 some ten trials
     loaded all 473 feeds anew, and Serbia's portal answered 403 in the end. Our own check runs over
-    every stored file all the same, as a change of it can refuse files that were good before."""
+    every stored file all the same, as a change of it can refuse files that were good before.
+    A publisher who gave the daily import no file isn't asked for a day either: every push would knock
+    again at a door that was just closed. It is when the branch changes the feed's line in the list
+    (that may be the repair), or with TRANSIT_ASK_AGAIN."""
+    # (the files were restored with the script of `base`, main's: see transit-import.yml)
+    theirs, ours = store_format(base), store_format(HERE)
+    if theirs != ours:
+        raise SystemExit(f"this branch's scripts need format {ours} of the stored files, but a trial restores them with main's "
+                         f"transit-store.py, which makes format {theirs}. " + (
+                             "Merge main into this branch" if theirs > ours else
+                             "Bring the change of transit-store.py into main first, in a pull request of its own that can read both"))
     old, state = listed_in(before), load_state()
     if not state:
         raise SystemExit("the files of the last daily import aren't here, and a trial doesn't load every feed anew. Was the "
                          "daily import storing them just now? Then run the job again. A pull request of a fork "
                          "can't read them: start this workflow on a branch of the repository instead")
-    kept, load = [], set()
+    with open(os.path.join(base, "transit-feeds.jsonl"), encoding="utf-8") as f:
+        lines = {feed["id"]: feed for feed in map(json.loads, filter(str.strip, f))}
+    kept, load, refused = [], set(), {}
     for f in active():
+        fid, st, there = f["id"], state.get(f["id"], {}), os.path.exists(zip_of(f["id"]))
+        mains = (fid, f["url"]) in old
+        why = gave_nothing(f, st) if mains and f == lines.get(fid) and not os.environ.get("TRANSIT_ASK_AGAIN") else None
         # (the stored file can be older than main's address)
-        if (f["id"], f["url"]) in old and from_there(f, state.get(f["id"], {})) and os.path.exists(zip_of(f["id"])):
-            kept.append(f["id"])
+        if mains and there and from_there(f, st):
+            kept.append(fid)
+        elif why:
+            refused[fid] = f"not asked, {why}"
+            if there:
+                kept.append(fid)
         else:
-            load.add(f["id"])
+            load.add(fid)
 
     # (so nobody takes a green trial as proof that a publisher answers, or for its newest file. Before
     # anything can fail)
@@ -1237,11 +1275,15 @@ def trial(before):
     older = [f"{fid} ({day})" for fid, day in days.items() if day != newest]
     said = (f"This trial asks only for these feeds: {', '.join(f['id'] for f in active() if f['id'] in load) or 'none'}. "
             f"The other {len(kept)} are stored files of the daily import, last confirmed on {newest}"
-            + (f", but {', '.join(older)}" if older else "") + ".\n")
+            + (f", but {', '.join(older)}" if older else "") + ".\n"
+            + "".join(f"\n{fid}: {why}\n" for fid, why in refused.items()))
     print(f"==> {said}", flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(said + "\n")
+
+    for fid in refused:
+        state[fid].pop("error", None)
 
     def again(fid):
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", zip_of(fid), today().isoformat()],
@@ -1256,6 +1298,8 @@ def trial(before):
             if why:
                 st["error"] = f"import: the stored file doesn't pass our check any more: {why}"
                 print(f"    {fid}: {st['error']}")
+    for fid, why in refused.items():
+        state[fid].setdefault("error", why)
     save_state(state)
     if load:  # (none would mean all)
         download(load)
@@ -1416,8 +1460,8 @@ def main(argv):
         imported()
     elif command == "required":
         return required()
-    elif command == "trial" and len(args) == 1:
-        trial(args[0])
+    elif command == "trial" and len(args) == 2:
+        trial(*args)
     elif command == "new" and len(args) == 1:
         return new(args[0])
     elif command == "report" and len(args) <= 1:
