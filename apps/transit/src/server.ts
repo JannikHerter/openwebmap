@@ -1,6 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FeedsResponse } from "@openwebmap/shared";
-import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
+import {
+  clientKey,
+  isPrivateAddress,
+  limitsPrivateClients,
+  RateLimiter,
+} from "@openwebmap/shared/limits";
 import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
 import { TtlCache } from "./cache.ts";
@@ -100,6 +105,8 @@ const REACH_KEPT = 20;
 const REACH_KEPT_MS = 10 * 60_000;
 /** Waiting for its turn (an answer takes up to 6 s then): the apps give up at 30 s. */
 const REACH_WAIT_MS = 15_000;
+/** Per client, working or waiting: a new one takes the place of the oldest waiting. The apps show one at a time. */
+const REACH_PER_CLIENT = 2;
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
@@ -301,7 +308,9 @@ export function createApp(deps: AppDeps): Hono {
     const { signal } = c.req.raw;
     let leave: (() => void) | undefined;
     try {
-      leave = await hikes.enter("near", Date.now() + REACH_WAIT_MS, signal);
+      const most =
+        isPrivateAddress(client) && !limitsPrivateClients() ? undefined : REACH_PER_CLIENT;
+      leave = await hikes.enter("near", Date.now() + REACH_WAIT_MS, signal, { client, most });
       const until = Date.now() + MAX_WAIT_MS;
       const query: ReachQuery = { from, time, maxS, modes };
       const turn = turnsIn(searches, "near", until);
@@ -350,7 +359,7 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
     let leave: (() => void) | undefined;
     try {
-      leave = await hikes.enter("near", Number.POSITIVE_INFINITY, c.req.raw.signal);
+      leave = await hikes.enter("near", Number.POSITIVE_INFINITY, c.req.raw.signal, { client });
       return await run(routes);
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 503);
