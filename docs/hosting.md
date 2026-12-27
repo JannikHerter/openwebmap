@@ -1062,6 +1062,8 @@ After a change: `docker compose … up -d limits`. All clients then start with f
 
 For openwebmap.org's European region, use [region data from GitHub Actions](#region-data-from-github-actions).
 The server runs `scripts/data/region-update.sh` to fetch and swap one part at a time.
+Deploy a geocoder with `build --facilities` before the first update with [Nearby facilities](research/2026-12-nearby-facilities.md).
+The workflow builds the search index with the image running on the server.
 The older `monthly-update.sh` process needs [more disk space than the server has](rollout-europe.md#disk).
 
 #### Building a smaller region on your own machine

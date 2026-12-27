@@ -100,7 +100,7 @@ esac
 [[ $1 == run ]] || exit 0
 case "$*" in
   # like the real one: the usage text, exit code 2
-  *--help*) echo "usage: --facilities"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
+  *--help*) [[ -z $STUB_NO_FACILITIES ]] && echo "usage: --facilities"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
   *download-addresses.sh*)
     # STUB_ADDRESSES=missing: a register failed and has no previous conversion (exit 1
     # unless ADDRESSES_ALLOW_MISSING=1 came through)
@@ -546,6 +546,15 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     const r = await search;
     expect(r.code, r.out).toBe(0);
     expect(build("index.next")).toBe("new");
+  });
+
+  it("rejects a geocoder without facilities before downloading dumps or registers", async () => {
+    placesFixture();
+    const r = await remoteBuild({ STUB_NO_FACILITIES: "1" }, ["search"]);
+    expect(r.out).toContain("lacks geocoder build --facilities");
+    expect(r.code).not.toBe(0);
+    expect(calls()).not.toContain("download-addresses.sh");
+    expect(calls()).not.toContain("curl ");
   });
 
   it("refuses to build when the served geocoder can't add the registers", async () => {

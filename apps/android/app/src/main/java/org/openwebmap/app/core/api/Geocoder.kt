@@ -145,7 +145,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
     val category = if (p.osm_key != null && p.osm_value != null) "${p.osm_key}=${p.osm_value}" else null
     val name = tidyName(
         p.name
-            ?: category?.takeIf { it in FACILITIES }?.let { kindLabel(it, language) }
+            ?: category?.takeIf { p.housenumber.isNullOrEmpty() && it in FACILITIES }?.let { kindLabel(it, language) }
             ?: streetLine(p.countrycode, p.street, p.housenumber).ifEmpty { null }
             ?: p.city ?: p.country ?: "?",
     )
@@ -885,7 +885,8 @@ class Geocoder(
 
     /** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
     private fun hasName(p: Place) = p.name.isNotEmpty() &&
-        (!STARTS_WITH_NUMBER.containsMatchIn(p.name) || p.name == tidyName("${p.addr?.housenumber} ${p.addr?.street}"))
+        (!STARTS_WITH_NUMBER.containsMatchIn(p.name) ||
+            (!p.addr?.street.isNullOrEmpty() && p.name == tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))))
 
     internal class PlacesAlong(val places: List<Place>, val total: Int, val complete: Boolean)
 

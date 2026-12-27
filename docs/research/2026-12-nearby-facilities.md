@@ -28,7 +28,8 @@ access. It skips locked, disused and explicitly broken facilities and rejects dr
 water marked non-potable, conditional or legally unsuitable for drinking. A fee is
 allowed. No enclosing property, gate, current hours or seasonal availability is inferred.
 
-The API leaves the name absent. The web and Android apps use the translated kind.
+The API leaves the name absent. Both apps show the translated kind unless the facility
+has a house number. In that case they keep the address title for address searches.
 Category-only records get no search words, brand matches or reverse address points.
 Restricted and duplicate dump records carry a flag that excludes them from Nearby
 before the result limit. Named places remain searchable by name.

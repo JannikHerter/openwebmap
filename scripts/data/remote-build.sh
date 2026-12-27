@@ -659,6 +659,10 @@ fi
 if [ -s "\$D/worship/names/names.jsonl" ] && [[ \$usage != *--names* ]]; then
   echo "WARNING: the served geocoder (\$image) can't add the church names (no geocoder build --names): deploy a newer version first to find them" >&2
 fi
+if [[ \$usage != *--facilities* && -s "\$D/facilities/places.jsonl" && $(q1 " ${SEARCH_BUILD_ENV:-}") != *" GEOCODER_FACILITIES="* ]]; then
+  echo "the served geocoder (\$image) lacks geocoder build --facilities. Deploy a newer version first." >&2
+  exit 1
+fi
 # disk: temporary files, the new index, an OSM-only one to compare the registers with when the
 # live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
 # with ~0.3x its size of temporary files; format 2's build (a box still serving an image from

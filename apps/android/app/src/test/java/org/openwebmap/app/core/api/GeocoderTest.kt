@@ -726,7 +726,9 @@ class GeocoderTest {
         assertEquals("Köln", water.address)
         assertEquals("Brunnen", placeFromPhoton(feature(p.copy(name = "Brunnen")), "de")!!.name)
         assertEquals("Toilettes", placeFromPhoton(feature(p.copy(osm_value = "toilets")), "fr")!!.name)
-        assertEquals("Pinautomaat", placeFromPhoton(feature(p.copy(osm_value = "atm")), "nl")!!.name)
+        val atm = p.copy(osm_value = "atm")
+        assertEquals("Pinautomaat", placeFromPhoton(feature(atm), "nl")!!.name)
+        assertEquals("Domkloster 4", placeFromPhoton(feature(atm.copy(street = "Domkloster", housenumber = "4")), "de")!!.name)
         assertEquals("Playground", placeFromPhoton(feature(p.copy(osm_key = "leisure", osm_value = "playground")), "en")!!.name)
     }
 
@@ -1050,11 +1052,11 @@ class GeocoderTest {
     }
 
     @Test
-    fun `a French place called by its address is in the list, one named with a number not`() = runTest {
-        fun feature(id: Int, name: String, number: String = "12") =
-            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"Rue Haute","housenumber":"$number","countrycode":"FR","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
-        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")}]}""") }
-        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
+    fun `keeps addresses starting with a digit in either street order`() = runTest {
+        fun feature(id: Int, name: String, number: String = "12", street: String = "Rue Haute", country: String = "FR") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"$street","housenumber":"$number","countrycode":"$country","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")},${feature(4, "", "36a", "1 Sierpnia", "PL")}]}""") }
+        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute", "1 Sierpnia 36a"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
     }
 
     @Test

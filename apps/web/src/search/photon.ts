@@ -121,7 +121,7 @@ export function formatAddress(p: PhotonProperties, includeName = false): string 
 /** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
 export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim();
 
-// A facility has a useful title even without a name. Its address stays on the second line.
+// A numbered facility can be the result of an address search. Keep its address as the title.
 const FACILITIES = new Set([
   "amenity=drinking_water",
   "amenity=toilets",
@@ -134,7 +134,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const category = p.osm_key && p.osm_value ? `${p.osm_key}=${p.osm_value}` : undefined;
   const name = tidyName(
     p.name ??
-      (category && FACILITIES.has(category) ? kindLabel(category) : undefined) ??
+      (!p.housenumber && category && FACILITIES.has(category) ? kindLabel(category) : undefined) ??
       (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
   );
   // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
@@ -479,7 +479,9 @@ export async function placesAlong(
 /** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
 const hasName = (p: Place) =>
   !!p.name &&
-  (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`));
+  (!/^-?\d/.test(p.name) ||
+    (!!p.addr?.street &&
+      p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
 const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
 
