@@ -58,8 +58,8 @@ data class TripPrices(val petrol: OwnPrice? = null, val diesel: OwnPrice? = null
 
 /** Where people don't pay in euros. */
 private val OTHER_CURRENCIES = mapOf(
-    "al" to "ALL", "ba" to "BAM", "ch" to "CHF", "cz" to "CZK", "dk" to "DKK", "fo" to "DKK", "gb" to "GBP", "gg" to "GBP",
-    "gi" to "GIP", "hu" to "HUF", "im" to "GBP", "is" to "ISK", "je" to "GBP", "li" to "CHF", "md" to "MDL", "mk" to "MKD",
+    "al" to "ALL", "am" to "AMD", "ba" to "BAM", "ch" to "CHF", "cz" to "CZK", "dk" to "DKK", "fo" to "DKK", "gb" to "GBP", "ge" to "GEL",
+    "gg" to "GBP", "gi" to "GIP", "hu" to "HUF", "im" to "GBP", "is" to "ISK", "je" to "GBP", "li" to "CHF", "md" to "MDL", "mk" to "MKD",
     "no" to "NOK", "pl" to "PLN", "ro" to "RON", "rs" to "RSD", "se" to "SEK", "tr" to "TRY",
 )
 val CURRENCIES: List<String> = (OTHER_CURRENCIES.values + "EUR").distinct().sorted()
@@ -81,10 +81,11 @@ fun boxAtStart(start: LngLat): BBox {
 /**
  * The middle one of the stations' own prices there, else the official maximum price. A price that
  * a station really has, not an average. Only stations of the start's country, whose publisher the
- * answer names: MTS-K's prices may only be shown with their station.
+ * answer names: MTS-K's prices may only be shown with their station. Only where people pay in
+ * euros: the cost says euros, whatever a newer server knows.
  */
 fun openPrice(answer: FuelResponse, energy: PaidEnergy, country: String?): OpenPrice? {
-    if (energy == PaidEnergy.ELECTRIC || country == null) return null
+    if (energy == PaidEnergy.ELECTRIC || country == null || country in OTHER_CURRENCIES) return null
     val kinds = if (energy == PaidEnergy.DIESEL) listOf("diesel") else listOf("e10", "e5")
     val near = answer.stations.filter { it.country == country && it.source in answer.sources }
     for (kind in kinds) {

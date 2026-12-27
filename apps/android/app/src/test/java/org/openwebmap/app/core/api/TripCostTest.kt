@@ -71,6 +71,7 @@ class TripCostTest {
     fun `offers the currency used before, else the country's`() {
         assertEquals("CHF", currencyFor(TripPrices(petrol = saved), PaidEnergy.ELECTRIC, "de"))
         assertEquals("GBP", currencyFor(TripPrices(), PaidEnergy.PETROL, "gb"))
+        assertEquals("GEL", currencyFor(TripPrices(), PaidEnergy.PETROL, "ge"))
         assertEquals("EUR", currencyFor(TripPrices(), PaidEnergy.PETROL, "bg"))
         assertEquals("EUR", currencyFor(TripPrices(), PaidEnergy.PETROL, null))
     }
@@ -115,6 +116,15 @@ class TripCostTest {
         assertNull(openPrice(answer, PaidEnergy.ELECTRIC, "fr"))
         // an older server names no publishers
         assertNull(openPrice(answer.copy(sources = emptyMap()), PaidEnergy.PETROL, "fr"))
+    }
+
+    @Test
+    fun `never takes pounds for euros`() {
+        val pounds = answer.copy(
+            stations = listOf(station("g", mapOf("e10" to 1.4), country = "gb", source = "gb")),
+            sources = mapOf("gb" to FuelSource("C")),
+        )
+        assertNull(openPrice(pounds, PaidEnergy.PETROL, "gb"))
     }
 
     @Test

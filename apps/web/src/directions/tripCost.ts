@@ -54,12 +54,14 @@ export function peopleOf({ people = 1 }: TripPrices): number {
 /** Where people don't pay in euros. */
 const OTHER_CURRENCIES: Record<string, string> = {
   al: "ALL",
+  am: "AMD",
   ba: "BAM",
   ch: "CHF",
   cz: "CZK",
   dk: "DKK",
   fo: "DKK",
   gb: "GBP",
+  ge: "GEL",
   gg: "GBP",
   gi: "GIP",
   hu: "HUF",
@@ -103,14 +105,15 @@ export function boxAtStart([lon, lat]: LngLat): [number, number, number, number]
 /**
  * The middle one of the stations' own prices there, else the official maximum price. A price that
  * a station really has, not an average. Only stations of the start's country, whose publisher the
- * answer names: MTS-K's prices may only be shown with their station.
+ * answer names: MTS-K's prices may only be shown with their station. Only where people pay in
+ * euros: the cost says euros, whatever a newer server knows.
  */
 export function openPrice(
   { stations, sources, max }: FuelResponse,
   energy: Energy,
   country: string | undefined,
 ): OpenPrice | undefined {
-  if (energy === "electric" || !country) return undefined;
+  if (energy === "electric" || !country || OTHER_CURRENCIES[country]) return undefined;
   const kinds: FuelKind[] = energy === "diesel" ? ["diesel"] : ["e10", "e5"];
   const near = stations.filter((s) => s.country === country && sources?.[s.source]);
   for (const kind of kinds) {

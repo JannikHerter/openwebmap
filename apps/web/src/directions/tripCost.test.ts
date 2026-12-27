@@ -67,6 +67,7 @@ describe("saved prices", () => {
   it("offers the currency used before, else the country's", () => {
     expect(currencyFor({ petrol: saved }, "electric", "de")).toBe("CHF");
     expect(currencyFor({}, "petrol", "gb")).toBe("GBP");
+    expect(currencyFor({}, "petrol", "ge")).toBe("GEL");
     expect(currencyFor({}, "petrol", "bg")).toBe("EUR");
     expect(currencyFor({}, "petrol")).toBe("EUR");
   });
@@ -107,6 +108,12 @@ describe("openPrice", () => {
     expect(openPrice(answer, "electric", "fr")).toBeUndefined();
     // an older server names no publishers
     expect(openPrice({ ...answer, sources: undefined }, "petrol", "fr")).toBeUndefined();
+  });
+
+  it("never takes pounds for euros", () => {
+    const uk = station("g", { e10: 1.4 }, { country: "gb", source: "gb" });
+    const pounds = { ...answer, stations: [uk], sources: { gb: { name: "C", url: "" } } };
+    expect(openPrice(pounds, "petrol", "gb")).toBeUndefined();
   });
 
   it("asks for a rounded box around the start", () => {

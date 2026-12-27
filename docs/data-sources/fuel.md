@@ -179,7 +179,8 @@ of a motorcycle or scooter are those of a mid-size car, so its cost would be far
 2. The middle one of the stations' own prices in a box of about 30 km around the start (FR, IT, PT,
    ES), only stations in the start's country: E10, else E5, or diesel, and never one with service. It is a price that a station really
    has, with its time and publisher in the details, not an average we made up. MTS-K's prices are left out: they may only be shown with
-   their station.
+   their station. Neither does a country without the euro have one: the apps write every published price as euros. To use
+   prices in another currency, carry the currency with them first (`openPrice`).
 3. The official maximum price of the start's country (BE, LU), named as that.
 4. None: the line only has a button to enter one. We don't have an open price of electricity,
    and none for the other countries.
