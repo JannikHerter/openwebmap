@@ -320,6 +320,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   rides up to an hour including both walks (`directModes=RENTAL`, empty pre/post modes).
   It shows each operator returned by the gateway without changing the saved sharing option.
   The plan has no vehicle counts, remaining ranges or prices.
+  With shared vehicles on, a search has two steps as in the web app (`core/api/TransitSharing.kt`,
+  [Trips in two steps](data-sources/transit.md#trips-in-two-steps)): the trips without them show first, those with
+  them come into a list of their own below, and the line above the connections leads there. That list isn't a
+  `Panel`: `SharedTrips.from` says that somebody went to it, and Back clears it first (`AppViewModel.back`).
 - **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
   the traffic service polls, how fresh it is, how many reports it has and how many of them
   are on the road network, its publisher and licence, and how many road segments live speeds

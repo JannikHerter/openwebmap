@@ -3350,6 +3350,233 @@
     "seps": "  ,, "
   },
   {
+    "countries": "ch li",
+    "in": "Hauptstrasse 10 Reinach AG",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "hauptstrasse",
+          "reinach",
+          "ag"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ag": [
+            "aargau"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "hauptstrasse",
+          "10",
+          "reinach",
+          "ag"
+        ]
+      }
+    ],
+    "seps": "    "
+  },
+  {
+    "countries": "ch li",
+    "in": "Hauptstrasse 10, 5734 Reinach (AG)",
+    "postcodes": [
+      "5734"
+    ],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "hauptstrasse",
+          "5734",
+          "reinach",
+          "ag"
+        ]
+      ],
+      [
+        1,
+        "10",
+        [
+          "hauptstrasse",
+          "reinach",
+          "ag"
+        ]
+      ],
+      [
+        2,
+        "5734",
+        [
+          "hauptstrasse",
+          "10",
+          "reinach",
+          "ag"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ag": [
+            "aargau"
+          ]
+        },
+        "seps": "  ,  ",
+        "whole": null,
+        "words": [
+          "hauptstrasse",
+          "10",
+          "5734",
+          "reinach",
+          "ag"
+        ]
+      },
+      {
+        "country": null,
+        "postcode": "5734",
+        "same": {},
+        "seps": "  ,",
+        "whole": null,
+        "words": [
+          "hauptstrasse",
+          "10",
+          "5734"
+        ]
+      }
+    ],
+    "seps": "  ,  "
+  },
+  {
+    "countries": "ch li",
+    "in": "Oxnerweg 15 Mauren FL",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "15",
+        [
+          "oxnerweg",
+          "mauren",
+          "fl"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "fl": [
+            "liechtenstein"
+          ]
+        },
+        "seps": "    ",
+        "whole": null,
+        "words": [
+          "oxnerweg",
+          "15",
+          "mauren",
+          "fl"
+        ]
+      }
+    ],
+    "seps": "    "
+  },
+  {
+    "countries": "ch li",
+    "in": "Rue du Simplon 9 St-Maurice VS",
+    "postcodes": [],
+    "readings": [
+      [
+        3,
+        "9",
+        [
+          "ru",
+          "du",
+          "simplon",
+          "st",
+          "maurice",
+          "vs"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "st": [
+            "sankt",
+            "saint"
+          ],
+          "vs": [
+            "valais"
+          ]
+        },
+        "seps": "     - ",
+        "whole": null,
+        "words": [
+          "ru",
+          "du",
+          "simplon",
+          "9",
+          "st",
+          "maurice",
+          "vs"
+        ]
+      }
+    ],
+    "seps": "     - "
+  },
+  {
+    "countries": "ch li",
+    "in": "AG Weser",
+    "postcodes": [],
+    "readings": [],
+    "rewrites": [],
+    "seps": "  "
+  },
+  {
+    "countries": "ch li",
+    "in": "Hauptstrasse 10 ge",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "hauptstrasse",
+          "ge"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "   "
+  },
+  {
+    "countries": "ch li",
+    "in": "Hauptstrasse 10 Luzern",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "hauptstrasse",
+          "luzern"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "   "
+  },
+  {
     "countries": "tr sk",
     "in": "1974 Sokak 22, 07160 Antalya",
     "postcodes": [
