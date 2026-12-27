@@ -3542,9 +3542,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
+        runBlocking { phone.moveTo(LngLat(19.2636, 42.4411)) } // Podgorica
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Romania"))
+        waitForText(app.getString(R.string.transitNotIn, "Montenegro"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague
