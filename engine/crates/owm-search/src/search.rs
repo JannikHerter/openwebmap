@@ -916,7 +916,11 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         !strong || numbered || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
     };
     let mut rewritten: Vec<Target> = Vec::new();
-    if missing_house(&hits, strong) {
+    // "Ermou Street" is Ερμού on the map: that a café on it is called "Street Coffee" is no reason
+    // not to look for a street here that is called just the rest
+    let missing_street = !house && has_bias && !first.street && words.iter().any(|x| e.rules().is_street_word(x));
+    let as_before = missing_house(&hits, strong);
+    if as_before || missing_street {
         let mut others = e.rules().rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
             others.insert(0, Rewrite { words: Words::new(&l), ..Default::default() });
@@ -925,8 +929,11 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         // typed: the scores decide, and between equals the whole number
         let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
         let (mut enough, mut found_house) = (strong && !numbered, hits.iter().any(is_house));
+        let mut found_street = !missing_street;
         for r in others {
-            if (enough && (!house || found_house)) || e.out_of_time() {
+            // (from here on only for that street)
+            let street_only = enough && (!house || found_house);
+            if (street_only && found_street) || e.out_of_time() {
                 break;
             }
             let rraw = r.words.words.join(" ") + if ctx.last_partial { "" } else { " " };
@@ -974,7 +981,11 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 scored.strong &= !scored.hits.is_empty();
             } else {
                 enough |= scored.strong;
+                found_street |= !scored.streets.is_empty();
                 found_house |= scored.hits.iter().any(is_house);
+            }
+            if street_only {
+                scored.hits.retain(|h| scored.streets.contains(&h.target));
             }
             let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
@@ -1507,6 +1518,8 @@ fn score(
         less: f64,
         /// every query word matched (word or prefix)
         all: bool,
+        /// a street, and whether its whole name was typed
+        street: Option<bool>,
         /// Photon's object type "other"
         other: bool,
         /// name + feature class of ways/areas: segments of one feature share its importance
@@ -1833,6 +1846,7 @@ fn score(
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
                             less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
                             all: true,
+                            street: None,
                             other: false,
                             group: None,
                             city: hcity,
@@ -1917,6 +1931,7 @@ fn score(
                 - w.sel_factor * (border(away, lon, lat, imp) + far),
             less: far,
             all: all && !for_houses,
+            street: (d.flags & model::F_STREET != 0).then(|| whole_name(&info.n, &qq)),
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
@@ -1950,6 +1965,9 @@ fn score(
         (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
             && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5)
     });
+    let here = |c: &&Cand| c.street.is_some() && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5);
+    let street_here = cands.iter().filter(here).any(|c| c.all && c.rr >= w.strong_near);
+    let streets = cands.iter().filter(here).filter(|c| c.street == Some(true)).map(|c| c.target).collect();
     cands.sort_by(|a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed
@@ -2083,7 +2101,7 @@ fn score(
         .collect();
     hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     street_first(&mut hits, &before);
-    Ok(Scored { hits, strong, near, off_phrase, look })
+    Ok(Scored { hits, strong, near, street: street_here, streets, off_phrase, look })
 }
 
 /// Puts the best street of the town typed before the houses of other towns (`town`): it takes the
@@ -2150,6 +2168,10 @@ struct Scored {
     hits: Vec<Hit>,
     strong: bool,
     near: bool,
+    /// a street near the map matched well
+    street: bool,
+    /// the streets near the map whose whole name was typed
+    streets: HashSet<Target>,
     off_phrase: HashSet<u32>,
     /// the houses found are elsewhere, and no candidate is their street in the town typed
     look: Option<town::Look>,

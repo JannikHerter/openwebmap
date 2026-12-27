@@ -245,12 +245,22 @@ pub fn rerank(w: &Weights, q: &Query, r: &View) -> f64 {
         }
         result_terms.extend(r.secondary.iter().map(String::as_str));
     } else {
+        let before = todo.clone();
         let mut main = match_main(&mut todo, r.name.as_deref());
         for n in &r.secondary {
             if main > 0.0 {
                 break;
             }
             main = match_main(&mut todo, Some(n)) * 0.9;
+        }
+        // part of its name in another language, if that explains more: "Rustaveli Avenue" for Shota
+        // Rustaveli Avenue, which is Rustaweli-Allee in German
+        for n in &r.others {
+            let mut rest = before.clone();
+            let other = match_main(&mut rest, Some(n)) * 0.9;
+            if other > main {
+                (main, todo) = (other, rest);
+            }
         }
         matches += main;
         if let Some(s) = &r.street {
@@ -333,6 +343,32 @@ mod tests {
         let v2 = View { name: Some("hofbrauhaus am platzl".into()), local: Some("hofbrauhaus".into()), ..Default::default() };
         assert_eq!(rerank(&Query::new("Hofbräuhaus"), &v2), 0.999);
         assert_eq!(rerank(&Query::new("Museumsinsel,"), &v), rerank(&Query::new("Museumsinsel,"), &View { local: None, ..v }));
+    }
+
+    #[test]
+    fn part_of_a_name_in_another_language() {
+        let street = View {
+            others: vec![norm_phrase("Shota Rustaveli Avenue"), norm_phrase("shota rustavelis gamziri")],
+            terms: vec![norm_phrase("Tiflis")],
+            ..view("Rustaweli-Allee")
+        };
+        let theatre = View {
+            others: vec![norm_phrase("Rustaveli National Theatre")],
+            street: Some(norm_phrase("Rustaweli-Allee")),
+            ..view("რუსთაველის თეატრი")
+        };
+        for q in ["Rustaveli Avenue", "Rustaveli Avenue, Tiflis", "Rustaveli Avenue Tiflis"] {
+            let q = Query::new(q);
+            assert!(rerank(&q, &street) > rerank(&q, &theatre), "{}", q.norm);
+        }
+        // a little less than the same part of the name shown
+        let shown = View { others: Vec::new(), ..view("Shota Rustaveli Avenue") };
+        let q = Query::new("Rustaveli Avenue");
+        assert!(rerank(&q, &street) < rerank(&q, &shown));
+        assert!(rerank(&q, &street) > 0.8 * rerank(&q, &shown));
+        // the name shown keeps its score when it explains as much
+        let both = View { others: vec![norm_phrase("Avenue Rustaveli Shota")], ..view("Shota Rustaveli Avenue") };
+        assert_eq!(rerank(&q, &both), rerank(&q, &shown));
     }
 
     #[test]

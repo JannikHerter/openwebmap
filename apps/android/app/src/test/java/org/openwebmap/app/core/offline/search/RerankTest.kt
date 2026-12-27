@@ -27,6 +27,31 @@ class RerankTest {
     }
 
     @Test
+    fun `part of a name in another language`() {
+        val street = View(
+            name = normPhrase("Rustaweli-Allee"),
+            others = listOf(normPhrase("Shota Rustaveli Avenue"), normPhrase("shota rustavelis gamziri")),
+            terms = listOf(normPhrase("Tiflis")),
+        )
+        val theatre = View(
+            name = normPhrase("რუსთაველის თეატრი"),
+            others = listOf(normPhrase("Rustaveli National Theatre")),
+            street = normPhrase("Rustaweli-Allee"),
+        )
+        for (q in listOf("Rustaveli Avenue", "Rustaveli Avenue, Tiflis", "Rustaveli Avenue Tiflis")) {
+            assertTrue(q, rerank(RerankQuery(q), street) > rerank(RerankQuery(q), theatre))
+        }
+        // a little less than the same part of the name shown
+        val shown = View(name = normPhrase("Shota Rustaveli Avenue"))
+        val q = RerankQuery("Rustaveli Avenue")
+        assertTrue(rerank(q, street) < rerank(q, shown))
+        assertTrue(rerank(q, street) > 0.8 * rerank(q, shown))
+        // the name shown keeps its score when it explains as much
+        val both = View(name = normPhrase("Shota Rustaveli Avenue"), others = listOf(normPhrase("Avenue Rustaveli Shota")))
+        assertEquals(rerank(q, shown), rerank(q, both), 0.0)
+    }
+
+    @Test
     fun `short names`() {
         fun view(name: String, short: String, terms: List<String> = emptyList()) = View(
             name = normPhrase(name),

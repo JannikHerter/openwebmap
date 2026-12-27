@@ -228,10 +228,22 @@ fun rerank(q: RerankQuery, r: View): Double {
         r.name?.let { resultTerms += it }
         resultTerms.addAll(r.secondary)
     } else {
+        val before = todo.toString()
         var main = matchMain(todo, r.name)
         for (n in r.secondary) {
             if (main > 0.0) break
             main = matchMain(todo, n) * 0.9
+        }
+        // part of its name in another language, if that explains more: "Rustaveli Avenue" for Shota
+        // Rustaveli Avenue, which is Rustaweli-Allee in German
+        for (n in r.others) {
+            val rest = StringBuilder(before)
+            val other = matchMain(rest, n) * 0.9
+            if (other > main) {
+                main = other
+                todo.setLength(0)
+                todo.append(rest)
+            }
         }
         matches += main
         r.street?.let { resultTerms += it }
