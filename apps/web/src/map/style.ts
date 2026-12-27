@@ -764,7 +764,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   if (groundPhotos) {
     // Keep the vector surface underneath, including where a publisher has no
     // coverage. Roads, water, shadows and every label still draw above it.
-    baseLayers = insertAfter(baseLayers, "landuse_pitch", [
+    baseLayers = insertAfter(baseLayers, "landuse_parking", [
       {
         id: GROUND_LAYER,
         type: "raster",

@@ -17,6 +17,9 @@ interface SourceFeature {
 
 type Address = Point & { label?: Tags };
 
+// A cell and its eight neighbours in the 32-column address grid.
+const ADJACENT = [-33, -32, -31, -1, 0, 1, 31, 32, 33];
+
 export function sites() {
   return {
     addresses: [] as Address[],
@@ -37,8 +40,15 @@ export interface Neighbours {
   metres: number;
   typical: number;
   hasSteeples: boolean;
-  churches: boolean;
+  churches: Point[];
   attractions: Set<number> | undefined;
+  adjoining(
+    ring: Point[],
+    x: number,
+    y: number,
+    longest: number,
+    width: number,
+  ): number | undefined;
   addressed(
     ring: Point[],
     x: number,
@@ -94,9 +104,9 @@ export function site(
 
 /** Metres per internal tile unit at the latitude of the original z15 tile.
  * Every child should get exactly the same building height and material. */
-export function unit(tile: { z: number; y: number }) {
+export function unit(tile: { z: number; y: number }, row = 0.5) {
   const scale = 2 ** (tile.z - 15);
-  const y = (Math.floor(tile.y / scale) + 0.5) / 32768;
+  const y = (Math.floor(tile.y / scale) + row) / 32768;
   return 40075016.7 / (8192 * 32768 * scale * Math.cosh(2 * Math.PI * (y - 0.5)));
 }
 
@@ -152,9 +162,10 @@ export function neighbours(
 
   // Roughly 50 m cells at European latitudes, independent of overzoom.
   const step = 512 * 2 ** (z - 15);
+  const cell = (x: number, y: number) => Math.floor(y / step) * 32 + Math.floor(x / step);
   const cells = new Map<number, Address[]>();
   for (const p of addresses) {
-    const key = Math.floor(p.y / step) * 32 + Math.floor(p.x / step);
+    const key = cell(p.x, p.y);
     let list = cells.get(key);
     if (!list) {
       list = [];
@@ -188,6 +199,8 @@ export function neighbours(
     }
     return hit;
   };
+  type Block = Outline & { height: number | undefined };
+  let blocks: Map<number, Block[]> | undefined;
   const places: (Outline & {
     holes: Point[][];
     west: number;
@@ -236,9 +249,61 @@ export function neighbours(
     rural: numbers >= 12 && numbers < 0.56 * local.buildings && density < 500,
     numbered: numbers >= 20 && numbers >= 0.25 * local.buildings,
     hasSteeples: places.length > 0,
-    churches: churches.length > 0,
+    churches,
     attractions: local.attractions,
     typical: measured >= 12 ? total / measured : 0,
+    adjoining(ring, x, y, longest, width) {
+      // Only a narrow projection in a tall neighbourhood needs this
+      // search. Build the neighbourhood index only on first use.
+      if (!blocks) {
+        blocks = new Map();
+        for (const { feature: f } of buildings) {
+          const { height, kind } = f.properties;
+          if (kind !== "building" || (height != null && (height < 7 || height > 25))) continue;
+          const whole = shapes.get(f.properties);
+          const rings = whole ? [whole.ring] : f.loadGeometry();
+          const outer = rings[0],
+            p = outer?.[0];
+          if (rings.length !== 1 || !outer || !p || outer.length > 64) continue;
+          const factor = whole?.factor ?? 8192 / f.extent;
+          const key = cell(p.x * factor, p.y * factor);
+          const list = blocks.get(key) ?? [];
+          list.push({ ring: outer, factor, height });
+          blocks.set(key, list);
+        }
+      }
+      const key = cell(x, y);
+      for (const offset of ADJACENT) {
+        const list = blocks.get(key + offset);
+        if (!list) continue;
+        for (const b of list) {
+          const corner = b.ring[0] as Point;
+          if (
+            (!b.height && width >= 1.85) ||
+            Math.abs(corner.x * b.factor - x) > 0.58 * step ||
+            Math.abs(corner.y * b.factor - y) > 0.58 * step
+          )
+            continue;
+          // Look for a shared long side, allowing for survey rounding.
+          // A shed abutting the house at one end should stay low.
+          const tolerance = 0.22 / (metres * b.factor);
+          for (let k = 1; k < ring.length; k++) {
+            const p = ring[k - 1] as Point,
+              q = ring[k] as Point;
+            if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 < 0.5 * longest) continue;
+            if (inside(p, b.ring, b.factor, tolerance) && inside(q, b.ring, b.factor, tolerance)) {
+              if (b.height) return b.height;
+              // With no measured height require an address inside the
+              // other outline. Never raise one shed to match another.
+              for (const index of ADJACENT)
+                if (cells.get(key + index)?.some((q) => inside(q, b.ring, b.factor)))
+                  return this.typical;
+              break;
+            }
+          }
+        }
+      }
+    },
     addressed(ring, x, y, right, bottom, height) {
       let hit = false;
       // Some addresses mark the entrance. Allow for the width of a doorstep

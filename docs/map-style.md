@@ -321,7 +321,7 @@ tile's zoom, a whole number, so the curve changes 10 only; 9 and 11 keep 7 and 9
 
 ## Close zoom
 
-House numbers from 17 (buildings' `addr_housenumber`), one-way arrows from 16,
+House numbers from 17 (18 in the full tilted map, buildings' `addr_housenumber`), one-way arrows from 16,
 paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car parks from 15,
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
@@ -337,17 +337,34 @@ a short ground shadow. A tap looks up the building itself. The full map draws op
 buildings in one pass. Driving and aerial views keep their translucent buildings, and
 the light map skips them.
 
-The outlines, parts and available heights come from the basemap. Where the height is
-missing, we still use 8 m. **Roof shapes, materials, windows and lighting are illustrative.**
-The tiles don't carry those details. From zoom 15, MapLibre's tile worker fits a pitched
-roof to small, intact outlines. Long, narrow rectangles get gable ends. The ridge stays
-at the building's height. Large buildings, courtyards and parts keep their flat tops.
-When the worker cuts a tile again at higher zoom, it keeps the whole ring for the roof
-so both halves agree. This works without building ids.
+**What is measured and what is guessed.** The basemap supplies outlines, parts,
+some heights and addresses. At zoom 14 it merges many neighbours. Draw only the
+skyline (24 m and up) and parts there. At 15 and above the worker loads
+`models3d.ts` for the detailed view. The map can still draw the regular buildings
+if this chunk is unavailable.
+
+* Keep any mapped height, including the roof. Where it is absent, use the size of
+  the outline, the addresses in it and the density and heights of the neighbourhood.
+  A small unnumbered building may be a shed, a long one in a farmyard a barn.
+  In a tall street check for narrow bays attached along one side of a house.
+  Use the default 8 m where there is little to go on. The worker keeps estimates in
+  the feature index for taps and labels. It never writes them to the source tiles.
+* Fit gables, sloping sides or a recessed top to intact outlines. Keep a plain
+  extrusion for courtyards, uncertain shapes and outlines cut by the source tile.
+  When MapLibre cuts the tile again at higher zooms, retain the original ring
+  and neighbourhood so both sides agree, even without a building id.
+* Parts replace an outline only if at least one reaches the ground and their
+  combined area accounts for half the footprint. Areas can overlap. This protects
+  the main building when only a porch or rooftop extension is mapped.
+* Use Christian places of worship to recognise churches. Tall narrow parts can
+  become steeples and wide round drums can carry domes. A small chapel with a
+  recognisable entrance and apse can get a ridge turret when it has no height.
+  These forms, the materials, windows and lighting are **illustrations**.
+  The tiles do not carry the roof type, use or architectural details.
 
 The window pattern is calculated in the building shader from the position on the wall.
-It fades before individual windows become too small to draw. There are no window meshes,
-texture downloads or animations. With Terrain selected, elevation colours below the water
+It fades before individual windows become too small to draw. There are no window meshes
+or animations. With Terrain selected, elevation colours below the water
 and hillshade use the same height tiles. The sky and distant haze follow the map's day
 and night colours. Hills and buildings are lit from the west-northwest.
 This is a fixed light, independent of the Sun and shade layer.
@@ -358,6 +375,14 @@ generated. The worker samples the polygons on a grid fixed to the world, skippin
 holes and leaving gaps along paths, roads and railways, except in tunnels. Each crown
 and its shadow share two triangles. Keep the canopy next to the buildings in the
 style so Terrain can draw them together without drawing the ground twice.
+
+From 16.5 a [small colour tile](data-sources/imagery.md#ground-colours-in-3d)
+blends into the ground under roads, water, shadows and labels. Where there are
+orthophotos, the building shader reads the same texture at the roof centre for a
+clay or slate tint. From 17, dark green patches can also pick out crowns in gardens
+and parks. Coarse satellite colours only tint the ground. Data Saver and slow
+connections skip the source entirely. In its absence the vector fills and mapped
+woods still work.
 
 The existing fills carry the ripples on water, grass and rows in fields. Mapped banks
 get a light edge. Draw river and canal lines first so they only show where the water
@@ -388,7 +413,8 @@ Changing only the bounds in the browser would leave the extra area empty.
 **When updating MapLibre**, check `apps/web/maplibre-buildings.ts`. Like the label rule
 below, it changes the installed code as Vite loads it. If a hook moves, compare the
 `fill`, `line` and `fill_extrusion` shaders, `drawFillTiles`, `drawLineTiles`,
-`WorkerTile.parse`, `FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
+`drawExtrusionTiles`, `WorkerTile.parse`, `FeatureIndex.loadVTLayers`,
+`FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
 MapLibre's `src/`. Keep the extrusion vertex format in sync with `maplibre-roofs.ts`
 and `maplibre-woods.ts`. The renderer selects the extra surface and road shaders by
 layer id when the style includes `owm-canopy`.

@@ -32,7 +32,7 @@ export function gable(ring: Point[], axisX: number, axisY: number, bottom: numbe
     if (u * v < 0) {
       const t = u / (u - v);
       add(
-        { x: Math.round(a.x + (b.x - a.x) * t), y: Math.round(a.y + (b.y - a.y) * t), rise: 31 },
+        { x: a.x + Math.round((b.x - a.x) * t), y: a.y + Math.round((b.y - a.y) * t), rise: 31 },
         0,
       );
     }
