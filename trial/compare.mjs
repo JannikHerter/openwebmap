@@ -11,10 +11,11 @@ const url = (p) => `/api?${new URLSearchParams(p)}`;
 const swap = (w) => { const c = [...w], k = Math.floor(c.length / 2); [c[k - 1], c[k]] = [c[k], c[k - 1]]; return c.join(""); };
 const letters = [..."abdeghklmnoprstv"];
 const PLACES = 40;
+const kindWords = readFileSync("src-OLD/engine/crates/owm-search/src/kinds.txt", "utf8").trim().split("\n");
 const requests = [], per = {};
 const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
-const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]) }));
-await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
+const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]), words: Array.from({ length: 60 }, () => kindWords[Math.floor(rnd() * kindWords.length)]) }));
+await pool(6, draws, async ({ cc, box: [w, s, e, n], at, words }) => {
   const named = new Map(), houses = new Map(), streets = new Map();
   for (const [x, y, l] of at) {
     if (named.size >= PLACES && houses.size >= PLACES) break;
@@ -38,8 +39,19 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at }) => {
     if (p.name.length > 4) add("name, typo", url({ q: swap(p.name), lang: "de", ...near }));
     add("reverse", `/reverse?lon=${near.lon}&lat=${near.lat}&lang=de&limit=3`);
   }
+  // main's rules of 28 December: the word for a kind of place, streets by their English names, facilities around
+  const spots = [...named.values()].map((f) => f.geometry.coordinates);
+  if (spots.length) for (const [i, q] of words.entries()) {
+    const [lon, lat] = spots[i % spots.length], near = { lon: (lon + 0.03).toFixed(3), lat: (lat + 0.02).toFixed(3), zoom: 13 };
+    add("kind of place", url({ q, lang: "de", ...near })); add("kind of place", url({ q, lang: "en" }));
+    add("kind of place, typing", url({ q: q.slice(0, Math.ceil(q.length * 0.6)), lang: "de", ...near }));
+    if (i < 12) for (const tag of ["amenity:toilets", "amenity:atm", "amenity:drinking_water", "leisure:playground"]) add("facilities around", `/reverse?lon=${near.lon}&lat=${near.lat}&radius=3&limit=10&osm_tag=${tag}`);
+  }
   for (const f of streets.values()) {
-    const p = f.properties;
+    const p = f.properties, [lon, lat] = f.geometry.coordinates, near = { lon: (lon + 0.02).toFixed(3), lat: (lat + 0.01).toFixed(3), zoom: 14 };
+    const [en] = await props(`/reverse?lon=${lon}&lat=${lat}&limit=1&radius=1&layer=street&lang=en`), called = en?.properties.name ?? p.name;
+    for (const word of ["Street", "St", "Avenue"]) add("street in English", url({ q: `${called} ${word}`, lang: "en", ...near }));
+    add("street in English", url({ q: `${called.split(" ").at(-1)} Street`, lang: "en", ...near })); add("street in English", url({ q: `${called} Street, ${p.city}`, lang: "en" }));
     add("any street with a number", url({ q: `${p.name} 3, ${p.city}`, lang: "de" })); add("any street with a number", url({ q: `7 ${p.name} ${p.city}`, lang: "en" }));
     if (/^(CH|LI)$/.test(p.countrycode) && p.state) for (const l of ["AG", "ZH", "BE", "VS", "FL"]) add("town and letters", url({ q: `${p.name} 3 ${p.city} ${l}`, lang: "de" }));
   }
