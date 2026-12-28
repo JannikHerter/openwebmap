@@ -404,11 +404,15 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
           STEPS: "overture worship facilities search tiles",
           STUB_HEALTH: problem === "unhealthy" ? "fail" : "ok",
         };
-        job = remoteBuild(env, ["build", "places", "search", "swap"]);
+        // Build and import can take most of the job's timeout. Wait for the swap itself
+        // to report the held lock, or show the job's output if it exits before then.
+        const waiting = Promise.withResolvers<void>();
+        job = remoteBuild(env, ["build", "places", "search", "swap"], (line) => {
+          if (line.includes("waiting for the running offline build")) waiting.resolve();
+        });
+        const earlyExit = await Promise.race([waiting.promise, job]);
+        expect(earlyExit, earlyExit?.out).toBeUndefined();
         const jobs = join(serveData(), "jobs");
-        await expect
-          .poll(() => read(join(jobs, "swap.log")), { timeout: 30_000 })
-          .toContain("waiting for the running offline build");
         expect(build("index")).toBe("old");
         expect(build("index.next")).toBe("new");
         const request = /STAGED_TILES_REQUEST=([\w-]+)/.exec(read(join(jobs, "swap.sh")))?.[1];
