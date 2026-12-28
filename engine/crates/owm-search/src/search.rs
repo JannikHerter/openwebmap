@@ -719,7 +719,8 @@ impl Gather<'_> {
 }
 
 /// The streets of the name and town typed that have no house number at all in the index: `gather` only asks
-/// for streets with some. (The houses of "Reinach AG" are no houses of the street in "Reinach".)
+/// for streets with some. (The houses of "Reinach AG" are no houses of the street in "Reinach".) And those that
+/// only lack the number typed, if it has an addition.
 fn streets_without_numbers(
     ctx: &Ctx,
     p: &SearchParams,
@@ -2301,9 +2302,13 @@ fn score_in_town(
     let shown = p.layers.is_empty() || p.layers.iter().any(|l| l == "street");
     if shown && !readings.is_empty() && !scored.hits.iter().any(|h| matches!(h.target, Target::Hn(_))) {
         let mut more = streets_without_numbers(ctx, p, readings)?;
-        more.retain(|id| found.get(id).is_none_or(|f| !f.hn));
+        more.retain(|id| found.get(id).is_none_or(|f| !f.hn || f.joined));
         if more.is_empty() {
             return Ok(scored);
+        }
+        // (the town typed is theirs: they fit without the house too)
+        for id in &more {
+            found.entry(*id).or_default().joined = false;
         }
         add(found, more, 1, true);
         return score(e, p, ctx, q, found, readings, bias, short, false);

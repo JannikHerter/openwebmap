@@ -917,6 +917,7 @@ class OfflineSearch(val index: RegionIndex) {
     /**
      * search.rs `streets_without_numbers`: the streets of the name and town typed that have no house
      * number at all in the index. (The houses of "Reinach AG" are no houses of the street in "Reinach".)
+     * And those that only lack the number typed, if it has an addition.
      */
     private fun streetsWithoutNumbers(
         p: SearchParams,
@@ -1680,8 +1681,11 @@ class OfflineSearch(val index: RegionIndex) {
         val scored = score(p, ctx, q, found, readings, bias, short, false)
         if (p.tags.isNotEmpty() || (p.layers.isNotEmpty() && "street" !in p.layers && "house" !in p.layers)) return scored
         if (readings.isNotEmpty() && (p.layers.isEmpty() || "street" in p.layers) && scored.hits.none { it.target.isHn }) {
-            val more = streetsWithoutNumbers(p, ctx, readings, includes, cells).filter { found[it]?.hn != true }.toIntArray()
+            val more = streetsWithoutNumbers(p, ctx, readings, includes, cells)
+                .filter { id -> found[id].let { it == null || !it.hn || it.joined } }.toIntArray()
             if (more.isEmpty()) return scored
+            // (the town typed is theirs: they fit without the house too)
+            for (id in more) found[id]?.joined = false
             addFound(found, more, more.size, 1, true)
             return score(p, ctx, q, found, readings, bias, short, false)
         }

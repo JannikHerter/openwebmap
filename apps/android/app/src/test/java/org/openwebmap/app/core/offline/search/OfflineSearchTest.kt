@@ -241,6 +241,7 @@ class OfflineSearchTest {
             // (Lille has a Rue Haute without any house number)
             "Rue Haute 13-Parix" to listOf("51"),
             "Rue Haute 13-Parix, France" to listOf("51"),
+            "Rue Haute 13-Parix, FR" to listOf("51"),
             // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
             "Rue Haute 13-bis Paris" to listOf("52"),
             "Rue Haute 15-bis Paris" to listOf("53"),
@@ -252,11 +253,18 @@ class OfflineSearchTest {
             "Hoofdstraat 13-ZW, Haren" to emptyList(),
             "Haren Hoofdstraat 13-ZW" to emptyList(),
             "Hoofdstraat 13-ZW, Haaren" to listOf("81"),
+            "Kerkstraat 13-ZW, Haren" to emptyList(),
         )) {
             val answer = local.answer("/api", listOf("q" to q))
             assertEquals(answer.body, 200, answer.status)
             val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
             assertEquals(q, houses, found.filter { it.s("type") == "house" }.map { it.s("osm_id") })
+        }
+        // the town's street that lacks the number is shown instead
+        for ((q, street) in mapOf("Hoofdstraat 13-ZW, Haren" to "70", "Haren Hoofdstraat 13-ZW" to "70", "Kerkstraat 13-ZW, Haren" to "90")) {
+            val answer = local.answer("/api", listOf("q" to q))
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+            assertEquals(q, street, found.firstOrNull()?.s("osm_id"))
         }
     }
 

@@ -109,7 +109,7 @@ pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String
 }
 
 /// The street's town, quarter or postcode was typed too, not only its name and perhaps the country: "Hoofdstraat
-/// Haren", but not "Rue Haute France". A word that is in the street's name just as well says nothing about the town.
+/// Haren", but not "Rue Haute France". A word of the name typed says nothing about the town.
 pub fn town_typed(
     e: &dyn Index,
     missing: &Missing,
@@ -117,17 +117,17 @@ pub fn town_typed(
     typed: &[String],
     same: &[(String, Vec<String>)],
 ) -> Answer<bool> {
-    let mut town: HashSet<String> =
-        info.pc.iter().flat_map(|pc| text::words(pc).into_iter().chain([text::norm_postcode(pc)])).collect();
+    let mut town: HashSet<String> = info.pc.iter().flat_map(|pc| text::words(pc)).collect();
+    town.extend(info.pc.as_deref().map(text::norm_postcode));
     for id in info.a[..=CITY].iter().filter(|id| **id != 0) {
-        let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
-        town.extend(word_set(names.values()));
+        town.extend(word_set(missing.now(e.part(*id))?.flatten().unwrap_or_default().values()));
     }
-    let name = word_set(today(&info.n).values());
-    let best = |w: &String, own: &HashSet<String>| {
-        others(same, w).iter().chain([w]).map(|w| level(w, [own].into_iter())).max()
-    };
-    Ok(typed.iter().any(|w| best(w, &town) > best(w, &name)))
+    // (not of an "alt_name" like "Weg naar Haren")
+    let names = today(&info.n);
+    let whole = |(k, n): &(&String, &String)| street_typed(&Names::from([((*k).clone(), (*n).clone())]), typed, same);
+    let name = word_set(names.iter().filter(whole).map(|(_, n)| n));
+    let of = |words: &HashSet<String>, w: &String| words.contains(w) || others(same, w).iter().any(|o| words.contains(o));
+    Ok(typed.iter().any(|w| of(&town, w) && !of(&name, w)))
 }
 
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
