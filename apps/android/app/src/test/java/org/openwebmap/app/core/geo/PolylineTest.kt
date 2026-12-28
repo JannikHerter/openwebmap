@@ -28,7 +28,7 @@ class PolylineTest {
     @Test
     fun `round-trips Valhalla's six decimals, also west of Greenwich`() {
         val line = listOf(LngLat(6.958312, 50.941278), LngLat(6.794321, 51.219912), LngLat(-0.127758, 51.507351))
-        // what the web app's encodePolyline6 gives
+        // what the web app's encodePolyline gives with precision 6
         assertEquals("{ted`BomugLse_Plh_I}kpP|tneL", encodePolyline(line, 6))
         assertEquals(line, decodePolyline(encodePolyline(line, 6), 6))
     }
