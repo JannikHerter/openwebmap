@@ -14,6 +14,7 @@ still outstanding. See the [occupancy, heritage and flight decisions](../researc
 
 | Request | To | Status | Unblocks |
 |---|---|---|---|
+| Notice of [Lower Saxony address use](addresses.md#licences) under AGNB 7.2 | LGLN, `kontraktmanagement@lgln.niedersachsen.de` | **Operator to verify**. No send date on record. [Checks and draft](#lgln-address-notice) | Address search already uses the data |
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
 | Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05. Resolved independently on 2026-12-26 through the [2025 layer metadata](imagery.md#saarland) | Imagery `de-sl` |
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05. [CC BY-ND 4.0](https://www.luchtmeetnet.nl/informatie/download-data/open-data) excludes sharing adaptations | Direct Dutch feed alongside [EEA observations](weather.md#european-environment-agency-eea) |
@@ -103,6 +104,32 @@ Settled without asking:
 
 - **BASt LCL / ECL** (the German ALERT-C location table) is now CC BY 4.0, a direct download
   listed on Mobilithek (`715244494674382848`), no ordering. The old "no passing on" terms are gone.
+
+## LGLN address notice
+
+The operator should check sent mail and replies for `lgln.niedersachsen.de` and OpenWebMap
+before contacting LGLN. Check that any earlier notice covers ALKIS addresses in search.
+Record the send date in the table only when a sent message or acknowledgement confirms it.
+Keep the correspondence private. If no notice covers this use, the operator can send the
+draft below to [LGLN’s contract team](https://www.lgln.niedersachsen.de/startseite/wir_uber_uns/hilfe_support/ansprechpartner/ansprechpersonenliste-51722.html).
+
+> **Betreff: Anzeige nach Nr. 7.2 AGNB – Nutzung von ALKIS-Adressdaten in OpenWebMap**
+>
+> Sehr geehrte Damen und Herren,
+>
+> hiermit zeige ich Ihnen die Nutzung niedersächsischer ALKIS-Adressdaten in der Suche
+> von OpenWebMap (https://openwebmap.org) an. Wir beziehen die Daten über Overture Maps,
+> vereinheitlichen die Schreibweisen und ergänzen im Suchindex Hausnummern, die in
+> OpenStreetMap fehlen.
+>
+> Die Suche kombiniert Daten aus vielen Quellen. Damit die Karte lesbar bleibt, steht
+> der Quellenvermerk „© GeoBasis-DE/LGLN 2026, Daten geändert“ mit dem Hinweis auf
+> ALKIS und CC BY 4.0 im Impressum unter „Adressdaten“ (https://openwebmap.org/impressum.html)
+> und in den Quellenangaben der Android-App. Er steht nicht direkt am einzelnen Suchtreffer.
+>
+> Mit freundlichen Grüßen
+>
+> [Name]
 
 ## MeteoAlarm's area outlines
 
