@@ -72,7 +72,7 @@ test("a stop visited without a position counts once the car drives back", async 
 test("with few positions the car goes on from the stop it was at", async () => {
   const app = await startAt(9800, 12_000);
   // (the way out, once the car moves)
-  for (const m of [9820, 12_000, 11_700, 11_680]) await app.device.move(at(m), { accuracy: 8 });
-  expect(left(app)).toBe("12 km");
+  for (const m of [9820, 12_000, 11_400, 11_380]) await app.device.move(at(m), { accuracy: 8 });
+  expect(left(app)).toBe("11 km");
   expect(app.speech.said.join()).toContain("Bakery");
 });
