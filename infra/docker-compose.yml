@@ -419,8 +419,8 @@ services:
         target: /data/archive
         # Docker would create it as root, and nothing could be written
         bind: { create_host_path: false }
-    mem_limit: "${ARCHIVE_MEMORY:-384m}"
-    memswap_limit: "${ARCHIVE_MEMORY:-384m}"
+    mem_limit: "${ARCHIVE_MEMORY:-768m}"
+    memswap_limit: "${ARCHIVE_MEMORY:-768m}"
     cpus: 0.5
     cpu_shares: 64
     oom_score_adj: 900

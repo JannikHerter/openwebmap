@@ -302,7 +302,7 @@ host (release builds are for `https://openwebmap.org`; for another,
 ### The feed archive
 
 `--profile archive` starts the recorder of the traffic and realtime feeds ([archive.md](data-sources/archive.md)): at most
-384 MB of memory (`ARCHIVE_MEMORY`), which is on top of the limits above, and at most `ARCHIVE_MAX_GB` (20) on the disk.
+768 MB of memory (`ARCHIVE_MEMORY`), which is on top of the limits above, and at most `ARCHIVE_MAX_GB` (20) on the disk.
 Once, before the first start: `mkdir -p data/archive`. Then add the profile to the commands of every
 [deploy](#deploying), or the recorder keeps running its old version. `data/archive` is the only folder in `data/` that can't be
 downloaded or built again: back it up (`rsync` copies only what is new, no file is ever changed after its day, the roads' shapes after their month).

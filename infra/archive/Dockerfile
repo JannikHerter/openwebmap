@@ -19,7 +19,7 @@ ENV NODE_ENV=production
 ENV MALLOC_ARENA_MAX=2 \
   MALLOC_MMAP_THRESHOLD_=131072 \
   MALLOC_TRIM_THRESHOLD_=131072
-ENV NODE_OPTIONS="--max-old-space-size=192 --max-semi-space-size=8"
+ENV NODE_OPTIONS="--max-old-space-size=512 --max-semi-space-size=8"
 EXPOSE 8097
 # Node runs the TypeScript sources directly (type stripping), no build step needed.
 CMD ["node", "apps/archive/src/main.ts"]

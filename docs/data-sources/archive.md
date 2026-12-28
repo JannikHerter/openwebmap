@@ -91,4 +91,5 @@ from it: an ordinary weekday has more traffic and more trips.
 | **Together** | | **about 25 MB, 9 GB a year** |
 
 So the limit of 20 GB lasts about two years with these feeds. More of them (France's realtime) need more: look at `stats.ts` after a week.
-Memory: 242 MB at its peak in the first rounds of the container, 347 MB with a feed of 66,000 trips at once.
+Memory: on 28 December 2026, the first working day, the recorder held 92,000 to 102,000 trips of 296 realtime feeds: up to 255 MB of live heap, 341 MB before
+a collection, 594 MB for the whole process (12:58 to 15:24). The heap may take 512 MB, the container 768. With 192 MB, set on the holidays, it died two minutes after its start.
