@@ -282,15 +282,10 @@ def publish(folder, region, changes):
     if not datasets:
         raise Refused("a release without a dataset")
     fits(folder, datasets, new)
-    if old and datasets == old["datasets"]:
-        log(f"{before} has the same packs already")
-        return finish(folder, moves)
-    release = next_name(folder.releases())
-
     for path, target in moves:
         # one that is there already stays: with the input in its place, whoever writes the input again
         # after a failure would write into what is in service
-        if whole(target):
+        if whole(target, path):
             continue
         os.chmod(path, 0o644)
         with open(path, "rb") as file:
@@ -300,6 +295,10 @@ def publish(folder, region, changes):
         os.rename(f"{target}.new", target)
         remove(f"{target}.new")  # (a rename to another link of the same file does nothing)
     sync(folder.packs)
+    if old and datasets == old["datasets"]:
+        log(f"{before} has the same packs already")
+        return finish(folder, moves)
+    release = next_name(folder.releases())
     os.makedirs(folder.path(region), exist_ok=True)
     manifest = f"{region}/{release}.json"
     value = {"format": FORMAT, "release": release, "region": region, "before": before, "datasets": datasets}
@@ -319,10 +318,12 @@ def finish(folder, moves):
         sys.exit(f"ERROR: the release is in service, but what is older couldn't be deleted: {error!r}")
 
 
-def whole(target):
-    """Is the pack of this name there, and undamaged?"""
+def whole(target, path):
+    """Is the pack of this name there, undamaged, and not also the input of a call that failed?"""
+    if not os.path.exists(target) or (os.stat(target).st_nlink > 1 and not os.path.samefile(target, path)):
+        return False
     try:
-        return os.path.exists(target) and target.endswith(f"-{Pack(target, whole=True).id}.pack")
+        return target.endswith(f"-{Pack(target, whole=True).id}.pack")
     except Refused:
         return False
 
