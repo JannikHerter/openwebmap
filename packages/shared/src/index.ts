@@ -630,6 +630,8 @@ export interface ParkingSite {
   /** The operator's page. */
   url?: string;
   source: "mobidata-bw" | "rdw" | "gent" | "vdl" | "city";
+  /** Licence of the operator's data, including for direct users of the parking API. */
+  licenseUrl?: string;
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }

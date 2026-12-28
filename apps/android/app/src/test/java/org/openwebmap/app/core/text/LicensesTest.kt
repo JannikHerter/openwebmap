@@ -190,6 +190,14 @@ class LicensesTest {
             listOf("Licence Ouverte 2.0" to "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf"),
             urls("Bison Futé / DIR (Licence Ouverte 2.0)"),
         )
+        assertEquals(
+            listOf(
+                "P+R-Parkplätze mit VRN-Parksensorik" to "https://opendata.vrn.de/datasets/pr-parkplaetze-mit-vrn-parksensorik",
+                "ODC-By 1.0" to "https://opendatacommons.org/licenses/by/1.0/",
+            ),
+            urls("P+R-Parkplätze mit VRN-Parksensorik (ODC-By 1.0), modified"),
+        )
+        assertEquals(listOf("Ulmer Parkbetriebs-GmbH" to "https://parken-in-ulm.de/parkdaten/"), urls("Ulmer Parkbetriebs-GmbH"))
         assertEquals(listOf("ODbL 1.0" to "https://opendatacommons.org/licenses/odbl/1-0/"), urls("ODbL 1.0"))
         assertEquals(
             listOf(plain("That selection is under the "), lic("ODbL", "https://opendatacommons.org/licenses/odbl/1-0/"), plain(".")),

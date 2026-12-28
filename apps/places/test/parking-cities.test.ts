@@ -13,7 +13,7 @@ afterEach(() => {
 function setup(id: string) {
   vi.useFakeTimers({ now });
   const history = new OccupancyHistory();
-  const store = new ParkingStore("test", fetch, undefined, history);
+  const store = new ParkingStore("test", fetch, undefined, history, "http://geocoder");
   const poll = store.polls.find((p) => p.source.id === id);
   if (!poll) throw new Error(id);
   const refresh = (body: unknown) =>
@@ -26,6 +26,126 @@ function setup(id: string) {
 }
 
 describe("public parking counters", () => {
+  it("uses VRN's sensor time and only complete public P+R counts", async () => {
+    const { refresh, sites, history } = setup("vrn");
+    const row = {
+      name: "P+R West",
+      lat: 49.4,
+      lon: 8.3,
+      park_and_ride_type: "ja",
+      has_realtime_data: "ja",
+      realtime_opening_status: "unbekannt",
+      fee_description: "[{'string': 'Mo-So: Kostenlos', 'langIso639': 'de'}]",
+      capacity: 60,
+      realtime_free_capacity: 40,
+      realtime_occupied: 20,
+      realtime_data_updated_at: null,
+      reatime_data_updated: now,
+    };
+    const variants = [
+      {},
+      { realtime_free_capacity: 0, realtime_occupied: 0 },
+      { capacity: 61 },
+      { reatime_data_updated: null },
+      { realtime_opening_status: "geschlossen" },
+      { fee_description: "Customers Only: Kostenlos" },
+    ];
+    await refresh({
+      features: variants.map((v, i) => ({ properties: { ...row, vrn_sensor_id: i + 1, ...v } })),
+    });
+    expect(sites()).toMatchObject([
+      {
+        id: "city:vrn.1",
+        free: 40,
+        licenseUrl: "https://opendatacommons.org/licenses/by/1.0/",
+        url: "https://opendata.vrn.de/datasets/pr-parkplaetze-mit-vrn-parksensorik",
+      },
+    ]);
+    expect(history.size).toBe(0);
+  });
+
+  it("matches Ulm once a day and never labels closures or ambiguous matches as available", async () => {
+    const { poll, sites, store } = setup("ulm");
+    const facilities = ["West", "East", "South", "North", "Central"].map((name, i) => ({
+      id: i + 1,
+      name,
+      last_update: "2026-12-27 08:59:00",
+      total_parking_spaces: 100,
+      vacant_parking_spaces: i === 1 ? 0 : 20,
+    }));
+    let queries = 0;
+    const fetchImpl: typeof fetch = async (url, init) => {
+      if (String(url) === "https://parken-in-ulm.de/get_parking_data") {
+        expect(init?.method).toBe("POST");
+        expect(init?.body).toBe("{}");
+        return Response.json({ result: { facilities } });
+      }
+      queries++;
+      const q = new URL(String(url));
+      expect(q.origin).toBe("http://geocoder");
+      expect(q.searchParams.get("osm_tag")).toBe("amenity:parking");
+      const name = q.searchParams.get("q");
+      const park = {
+        properties: {
+          city: "Ulm",
+          name: `${name} Parkhaus`,
+          extra: { access: name === "North" ? "private" : "yes" },
+        },
+        geometry: { coordinates: [9.99, 48.4] },
+      };
+      return Response.json({
+        features: name === "South" ? [park, park] : name === "Central" ? [] : [park],
+      });
+    };
+    await poll.refresh(fetchImpl, "test");
+    await poll.refresh(fetchImpl, "test");
+    expect(queries).toBe(facilities.length);
+    expect(sites()).toMatchObject([
+      { id: "city:ulm.1", name: "West Parkhaus", free: 20, lngLat: [9.99, 48.4] },
+    ]);
+    vi.setSystemTime(now + 9 * 60_000);
+    expect((await store.inBbox(9.98, 48.39, 10, 48.41, true)).sites).toEqual([]);
+  });
+
+  it("uses Herrenberg's UTC bulletin for measured car spaces only", async () => {
+    const { refresh, sites, history } = setup("herrenberg");
+    const lot = {
+      id: "west",
+      name: "West",
+      lot_type: "Tiefgarage",
+      coords: { lat: 48.59, lng: 8.87 },
+      forecast: false,
+      state: "many",
+      total: 70,
+      free: 33,
+    };
+    const lots = [
+      lot,
+      { ...lot, id: "east", lot_type: "Parkplatz", state: "full", free: 0 },
+      { ...lot, id: "camp", lot_type: "Wohnmobilparkplatz" },
+      { ...lot, id: "accessible", lot_type: "Barrierefreier-Parkplatz" },
+      { ...lot, id: "estimate", forecast: true },
+      { ...lot, id: "offline", state: "nodata" },
+      { ...lot, id: "conflict", state: "full" },
+    ];
+    await refresh({ last_updated: "2026-12-27T08:59:15.432123", lots });
+    expect(sites()).toMatchObject([
+      {
+        id: "city:herrenberg.west",
+        updated: "2026-12-27T08:59:15.432Z",
+        lngLat: [8.87, 48.59],
+        publisher: "Stadt Herrenberg (CC0 1.0), modified · 2026-12-27",
+        free: 33,
+      },
+      { id: "city:herrenberg.east", free: 0 },
+    ]);
+    expect(history.size).toBe(2);
+    await expect(refresh({ last_updated: "2026-12-27T08:30:00", lots })).rejects.toThrow(
+      "No current",
+    );
+    expect(sites()).toEqual([]);
+  });
+
   it("withdraws closed, disconnected, subscribers-only and invalid counters before learning or serving", async () => {
     const { store, refresh, history, sites, poll } = setup("bordeaux");
     const row = {

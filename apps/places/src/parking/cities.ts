@@ -512,6 +512,109 @@ const nantes: ParkingFeed = {
   },
 };
 
+interface HerrenbergLot {
+  id: string;
+  name: string;
+  lot_type: string;
+  coords: { lat: number; lng: number };
+  forecast: boolean;
+  state: string;
+  total: number;
+  free: number;
+}
+
+const herrenberg: ParkingFeed = {
+  id: "herrenberg",
+  country: "DE",
+  publisher: "Stadt Herrenberg",
+  license: "CC0 1.0",
+  homepage: "https://munigrid.de/hbg/dataset/park-api",
+  bounds: [8.8, 48.5, 9, 48.7],
+  async load(read) {
+    const data = await read.json<{ last_updated: string; lots: HerrenbergLot[] }>(
+      "https://api.stadtnavi.de/herrenberg/parking/parkapi.json",
+    );
+    // The city's offsetless bulletin clock agrees with ParkAPI v3's UTC timestamp.
+    const at = instant(`${data.last_updated}Z`);
+    return data.lots
+      .filter(
+        (r) =>
+          r?.coords &&
+          r.forecast === false &&
+          ["Parkplatz", "Parkhaus", "Tiefgarage", "Park-Ride", "Park-Carpool"].includes(
+            r.lot_type,
+          ) &&
+          (["many", "few"].includes(r.state) || (r.state === "full" && r.free === 0)),
+      )
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        lat: r.coords.lat,
+        lon: r.coords.lng,
+        capacity: r.total,
+        free: r.free,
+        at,
+      }));
+  },
+};
+
+interface VrnSensor {
+  vrn_sensor_id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  park_and_ride_type: string;
+  has_realtime_data: string;
+  realtime_opening_status: string;
+  fee_description: string;
+  capacity: number;
+  realtime_free_capacity: number;
+  realtime_occupied: number;
+  reatime_data_updated: number;
+}
+
+const vrn: ParkingFeed = {
+  id: "vrn",
+  country: "DE",
+  publisher: "Verkehrsverbund Rhein-Neckar GmbH – P+R-Parkplätze mit VRN-Parksensorik",
+  license: "ODC-By 1.0",
+  homepage: "https://opendata.vrn.de/datasets/pr-parkplaetze-mit-vrn-parksensorik",
+  bounds: [7, 48.8, 10.1, 50.1],
+  minutes: 10,
+  maxAgeMinutes: 25,
+  async load(read) {
+    const data = await read.json<{ features: { properties: VrnSensor }[] }>(
+      "https://spatial.vrn.de/data/rest/services/P_R_Sensorik__Realtime_/FeatureServer/1/query?where=1%3D1&outFields=*&f=geojson",
+    );
+    const out: Reading[] = [];
+    for (const { properties: p } of data.features) {
+      // Some sensors count a different area from the listed car park. One reported
+      // zero free *and* zero occupied. Only accept complete counts for public P+R.
+      if (
+        p.park_and_ride_type !== "ja" ||
+        p.has_realtime_data !== "ja" ||
+        !["offen", "unbekannt"].includes(p.realtime_opening_status) ||
+        !p.fee_description?.includes("Mo-So: Kostenlos") ||
+        !Number.isSafeInteger(p.vrn_sensor_id) ||
+        !Number.isSafeInteger(p.realtime_occupied) ||
+        p.realtime_free_capacity + p.realtime_occupied !== p.capacity
+      )
+        continue;
+      out.push({
+        id: p.vrn_sensor_id,
+        name: p.name,
+        lat: p.lat,
+        lon: p.lon,
+        capacity: p.capacity,
+        free: p.realtime_free_capacity,
+        // Spelled this way in the FeatureServer. realtime_data_updated_at is null.
+        at: p.reatime_data_updated,
+      });
+    }
+    return out;
+  },
+};
+
 export const cities = [
   bordeaux,
   basel,
@@ -523,6 +626,8 @@ export const cities = [
   rijeka,
   stavanger,
   hamburg,
+  herrenberg,
+  vrn,
   gdynia,
   nantes,
 ];

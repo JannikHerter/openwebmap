@@ -23,7 +23,7 @@ Checked on 2026-12-06 (requests to the feeds where they are public):
 | Car parks DE | MobiData BW ParkAPI (`purpose=CAR`) | per publisher; open ones: DL-DE-BY-2.0, CC BY 4.0, CC0 | ✅ | ✅ already used ([parking.md](../data-sources/parking.md)) |
 | Car parks NL | RDW SPDP (~300 facilities with open live counts; ~220 more need an account) | CC0 | ✅ | ✅ already used |
 | Car parks BE (Ghent) | `data.stad.gent` "Real time bezetting parkeergarages" | Modellicentie Gratis Hergebruik (Flemish open licence, attribution) | ✅ | ✅ added 2026-12-09 (15 car parks) |
-| Bike parking DE | MobiData BW ParkAPI `purpose=BIKE`: 79 sites with live data | all from publishers without a licence (`kienzler_*`, `velobrix`) | ✅ | ❌ |
+| Bike parking DE | MobiData BW ParkAPI `purpose=BIKE`: 79 sites with live data | no verified live operator licence for `kienzler_*` or `velobrix` ([28 December review](2026-12-licences-parking.md#parkapi-review)) | ✅ | ❌ |
 | Footfall NL | Amsterdam Crowd Monitor (`api.data.amsterdam.nl/v1/crowdmonitor/passanten`) | licence field empty | last value 2024-03-28 | ❌ discontinued |
 | Footfall DE | hystreet.com laser counters (e.g. Bonn, on the TUMI data hub) | hystreet's own terms: cite hystreet, no resale without consent; not an open licence | daily | ❌ |
 | Street counts BE/NL | Telraam (citizen sensors: pedestrians, bikes, cars) | API key; data licence not stated _(verify)_ | hourly | ❌ for now; and it counts streets, not places |
