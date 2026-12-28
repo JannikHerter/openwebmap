@@ -396,11 +396,14 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
-  runners) when the web app changes, before a merge on the [merge train](#merge-train) or once the
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile) when the web app
+  changes, before a merge on the [merge train](#merge-train) or once the
   pull request is labelled `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
-  backend: the stack's data don't fit a hosted runner. Here run only the specs your change
-  touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
+  backend. The stack's data don't fit a hosted runner. Three runners split the test bundle's
+  tests. A fourth builds and serves this checkout's production app for `@production` tests
+  (loading chunks and saving maps with the service worker). It fails if any of them skip.
+  Here run only the specs your change touches (`test:e2e e2e/<file>.e2e.ts -g <name>`,
+  seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
@@ -1392,6 +1395,15 @@ serves another checkout. `test:e2e:prod` goes through the gateway, which serves 
 web app built into its image ([The Docker stack](#the-docker-stack): main's), or the
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
+
+To run the production-only tests on this checkout, as in CI, use the following commands.
+Playwright starts and stops Vite preview on the checkout's own port. Only the backend
+requests go to the gateway. Omit `OWM_GATEWAY` to use the local stack.
+
+```bash
+pnpm --filter @openwebmap/web build
+OWM_GATEWAY=https://openwebmap.org OWM_E2E_PREVIEW=1 OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e --grep @production
+```
 
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
