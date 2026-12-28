@@ -180,8 +180,13 @@ impl<W: Write> PackWriter<W> {
         if bytes.len() > MAX_STORED {
             return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
         }
+        if bytes.is_empty() {
+            // (it would begin where the next one does)
+            return Err(io::Error::other("an empty block in a raw section"));
+        }
         let len = bytes.len() as u32;
         let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
+        self.own = fnv128(self.own, &link.crc.to_le_bytes());
         self.out.write_all(bytes)?;
         self.at += bytes.len() as u64;
         Ok(link)
