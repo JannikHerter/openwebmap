@@ -128,7 +128,7 @@ impl Route {
     /// other part. Falls back to the whole route when nothing near fits (after a long gap).
     ///
     /// `stops`: where along the route the trip's stops are. Only within a stop's reach (where the
-    /// route may turn back, and the stop counts as reached anyway) does the direction decide, and
+    /// route may turn back, and the stop counts as reached anyway) does the direction count, and
     /// positions are matched only up to where the reach of the next stop begins that isn't among
     /// the `reached` first ones. A car that turns round long before its stop stays on the way out
     /// (and gets a new route to the stop), not on the way back beyond the stop.
@@ -164,24 +164,35 @@ impl Route {
         }
         let best = self.search(p, last_m, max_m, false, None, until_m)?;
         match stops.iter().skip(reached).flatten().find(|&&stop| stop > last_m) {
-            Some(&stop) if self.comes_back(last_m, stop, &best) => {
+            Some(&stop) if self.comes_back(last_m, stop, &best, heading) => {
                 self.search(p, last_m, max_m, false, None, last_m.max(stop - STOP_REACHED_M))
             }
             _ => Some(best),
         }
     }
 
-    /// Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there got
+    /// Whether the route comes back to the last spot or close to it after the stop. A car there got
     /// there from the last spot, not by way of the stop: it turned back before it, or drives away
     /// from it behind the start of a new route.
-    fn comes_back(&self, last_m: f64, stop_m: f64, to: &Snap) -> bool {
+    fn comes_back(&self, last_m: f64, stop_m: f64, to: &Snap, heading: Option<f64>) -> bool {
         if to.along_m <= stop_m {
             return false;
         }
         let last = self.line.point_at(last_m);
+        let halfway = distance_m(last, self.line.point_at(stop_m)) / 2.0;
+        // A loop may come back on another street. A short move even in the right direction
+        // can just be a corrected wrong start. Further out, require a heading along that street.
+        let away_m = distance_m(last, to.point);
+        if away_m < halfway {
+            let shape = &self.line.shape;
+            let way = bearing_deg(shape[to.index], shape[to.index + 1]);
+            if away_m <= SNAP_BACK_M || heading.is_none_or(|h| angle_between(way, h) > WITH_DEG) {
+                return true;
+            }
+        }
         // (also on the other carriageway; and less than to the stop, so that a road straight on past
         // the stop doesn't count)
-        let near_m = STOP_REACHED_M.min(distance_m(last, self.line.point_at(stop_m)) / 2.0);
+        let near_m = STOP_REACHED_M.min(halfway);
         let back = self.line.nearest_until(last, stop_m, to.index, near_m);
         back.is_some_and(|back| to.along_m >= back.along_m - near_m)
     }
