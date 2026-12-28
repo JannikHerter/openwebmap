@@ -11,21 +11,22 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 8
+  asked: 9
   GH_TOKEN: ${{ github.token }}
-  RECORDS_RUN: 52178931871
-  RECORDS: own-belgium-261225
+  # our records: made here, of this extract
+  EXTRACT: europe/belgium-261225
+  MD5: 857157ce141e913e62097ca4b270e1c9
   REFERENCE_RUN: 52020717586
   REFERENCE: reference-belgium-261225
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 80 }
+    with: { jobs: 1, minutes: 110 }
   belgium:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - name: Room
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
@@ -50,8 +51,70 @@ jobs:
       - run: |
           OWM_COUNTRIES=be scripts/data/download.sh photon
           gh run download "$REFERENCE_RUN" --repo "$GITHUB_REPOSITORY" -n "$REFERENCE" -D reference; ls -l reference data/photon
-          gh run download "$RECORDS_RUN" --repo "$GITHUB_REPOSITORY" -n "$RECORDS" -D records
-          mkdir -p out; zstd -dq records/belgium.jsonl.zst -o ours.jsonl; ls -l ours.jsonl
+          mkdir -p out
+      - uses: actions/cache@v6
+        with:
+          path: qrank.csv.gz
+          key: qrank-2026-12
+      - run: |
+          [ -s qrank.csv.gz ] || curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz
+          gzip -t qrank.csv.gz; gzip -dc qrank.csv.gz > qrank.csv
+      - uses: actions/cache/restore@v6
+        id: extract
+        with: { path: map.osm.pbf, key: "extract-${{ env.EXTRACT }}" }
+      - run: |
+          [ -s map.osm.pbf ] || curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/$EXTRACT.osm.pbf"
+          echo "$MD5  map.osm.pbf" | md5sum -c
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: address-large-${{ hashFiles('engine/Cargo.lock') }}
+      - run: cargo build --release --locked -p owm-places -p owm-living
+        working-directory: engine
+      - name: Our records
+        run: |
+          set -o pipefail; b=engine/target/release
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "the store" $b/owm-living build map.osm.pbf store 1024 | tail -3
+          timed "all records" $b/owm-places records --views qrank.csv store ours.jsonl 2>&1 | tail -5
+          $b/owm-living info store | tee out/store.txt; cat out/times.txt; ls -l ours.jsonl; rm -r store qrank.csv
+          cat > postcode-places.py <<'P'
+          #!/usr/bin/env python3
+          """How far is each postcode's record from the middle (median) of the houses that have this postcode in the same records?
+          usage: … records as lines of JSON … | python3 -I postcode-places.py [be]     (be: also by region of Belgium)"""
+          import sys,json,collections,statistics as st,math,re
+          towns=collections.defaultdict(collections.Counter); rt=re.compile(rb'"city":"((?:[^"\\\\]|\\\\.)*)"'); ro=re.compile(rb'"other":\[([^\]]*)\]')
+          pc={}; h=collections.defaultdict(list)
+          rx=re.compile(rb'"postcode":"([^"]+)"'); rc=re.compile(rb'"centroid":\[([-\d.]+),([-\d.]+)\]'); rk=re.compile(rb'"country_code":"(\w*)"')
+          for l in sys.stdin.buffer:
+              if b'"osm.place.postcode"' in l:
+                  x=json.loads(l)["content"][0]; pc[(x["country_code"],x["name"]["name"])]=(x["centroid"],(x.get("address") or {}).get("city"))
+              elif b'"address_type":"house"' in l and b'"housenumber"' in l:
+                  m=rx.search(l); c=rc.search(l); k=rk.search(l)
+                  if m and c and k:
+                      key=(k[1].decode(),m[1].decode()); h[key].append((float(c[1]),float(c[2])))
+                      t=rt.search(l); o=ro.search(l); names=({json.loads(b'"'+t[1]+b'"')} if t else set())|(set(json.loads(b'['+o[1]+b']')) if o else set())
+                      towns[key].update(names)
+          d=lambda a,b: math.hypot((a[0]-b[0])*math.cos(math.radians(a[1])),a[1]-b[1])*111.2
+          by=collections.defaultdict(list)
+          for k,(at,town) in pc.items():
+              if len(h[k])<20: continue
+              m=(st.median(a for a,_ in h[k]),st.median(b for _,b in h[k])); g=k[0]
+              if sys.argv[1:]==["be"] and g=="be":
+                  n=int(k[1]); g="Brussels" if n<1300 else "Wallonia" if n<1500 or 4000<=n<8000 else "Flanders"
+              by[g].append((d(at,m),k[1],town,len(h[k]),at,m,towns[k][town]/len(h[k]) if town else -1))
+          for g,D in sorted(by.items()):
+              D.sort(reverse=True)
+              print(f"{g}: {len(D)} postcodes with 20 houses or more; half within {st.median(r[0] for r in D):.2f} km, 90 % within {D[len(D)//10][0]:.2f} km;",", ".join(f"over {t} km: {sum(r[0]>t for r in D)}" for t in(1,2,3,5,10)))
+              few=sorted((r[6],r[1],r[2],r[3]) for r in D if 0<=r[6]<.05)
+              print(f"  the record's town: none {sum(r[6]<0 for r in D)}, one that fewer than 5 % of its houses are in: {len(few)}")
+              if g!="Flanders":
+                  for share,c,t,n in few[:15]: print(f"    {c} {t}: {round(share*n)} of {n} houses")
+                  for x,c,t,n,a,m,_ in D[:12]: print(f"  {c} {t}: {x:.1f} km, {n} houses, record at {a[0]:.4f},{a[1]:.4f}, houses at {m[0]:.4f},{m[1]:.4f}")
+          P
+          python3 -I postcode-places.py be < ours.jsonl | tee out/postcodes.txt
       - run: cargo build --release --locked
         working-directory: main/apps/geocoder
       # (a publisher's server can be slow: before the long steps)
