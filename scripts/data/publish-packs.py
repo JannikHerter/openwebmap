@@ -9,7 +9,7 @@ back to the release before. Only Python's standard library: the serve host has n
   publish-packs.py <folder> back
       the release before the one in service. Nothing is deleted.
 
-What browsers and apps see below /data/:
+The folder is data/tiles/.engine, where the gateway looks (infra/caddy/Caddyfile). Browsers and apps see it as /data/:
   current.json                    {"format", "manifest"}: the release in service. The only file that changes
   <region>/<release>.json         {"format", "release", "region", "before", "datasets": {<dataset>: [{"file", "id", "len", "root"}]}}
                                   a dataset is a stack of packs, the newest first (one so far)

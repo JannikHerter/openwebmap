@@ -1,10 +1,10 @@
-//! What one client may ask of routing, search and the map's tiles (ADR 0030): `geocoder limits`.
+//! What one client may ask of routing, search, the map's tiles and the engine's packs (ADR 0030): `geocoder limits`.
 //!
 //! The gateway asks this server before it passes such a request on (infra/caddy/Caddyfile). It is
 //! in the geocoder's program because its HTTP server is, but it runs as a container of its own:
 //! it needs no index and ~3 MB, and neither one's restart touches the other.
 //!
-//! A client has a bucket of points for each of the three. A request takes out what it costs, and
+//! A client has a bucket of points for each of the four. A request takes out what it costs, and
 //! the bucket fills up again by the second. Clients are kept as salted hashes in memory only, and
 //! forgotten once their buckets are full (the privacy page promises both). The log has counts.
 
@@ -25,8 +25,10 @@ pub enum Kind {
     Route,
     Search,
     Tiles,
+    Packs,
 }
-const KINDS: [(Kind, &str); 3] = [(Kind::Route, "route"), (Kind::Search, "search"), (Kind::Tiles, "tiles")];
+const KINDS: [(Kind, &str); 4] =
+    [(Kind::Route, "route"), (Kind::Search, "search"), (Kind::Tiles, "tiles"), (Kind::Packs, "packs")];
 
 /// Points a client can use at once, and gets back per second.
 #[derive(Clone, Copy, Debug)]
@@ -39,10 +41,11 @@ pub struct Amount {
 /// address), and little enough that the server has room for everybody else. A point of routing is
 /// about 20 ms of one of Valhalla's six threads on openwebmap.org: a client that never stops gets
 /// two of them, after at most ~10 s with all. A search is ~3 ms, and a point of the map's tiles
-/// 50 kB, or 1 MB of a larger piece.
-pub const AMOUNTS: [Amount; 3] = [
+/// 50 kB, or 1 MB of a larger piece. So is one of the packs, of which a route on the device reads about 100 pieces.
+pub const AMOUNTS: [Amount; 4] = [
     Amount { burst: 3000.0, per_second: 100.0 },
     Amount { burst: 2400.0, per_second: 80.0 },
+    Amount { burst: 10000.0, per_second: 200.0 },
     Amount { burst: 10000.0, per_second: 200.0 },
 ];
 
@@ -72,13 +75,13 @@ impl Bucket {
 
 #[derive(Default)]
 struct State {
-    clients: HashMap<u64, [Bucket; 3]>,
-    refused: [u64; 3],
+    clients: HashMap<u64, [Bucket; 4]>,
+    refused: [u64; 4],
     refused_clients: HashSet<u64>,
 }
 
 pub struct Limiter {
-    amounts: [Amount; 3],
+    amounts: [Amount; 4],
     /// whether clients on a private network count too (`RATE_LIMIT_PRIVATE_CLIENTS`, as in
     /// packages/shared/src/limits.ts: off only on a development machine)
     private_too: bool,
@@ -88,7 +91,7 @@ pub struct Limiter {
 }
 
 impl Limiter {
-    pub fn new(amounts: [Amount; 3], private_too: bool) -> Limiter {
+    pub fn new(amounts: [Amount; 4], private_too: bool) -> Limiter {
         Limiter { amounts, private_too, salt: RandomState::new(), state: Mutex::default() }
     }
 
@@ -335,7 +338,7 @@ fn decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The points of a piece of a tile archive, by its Range header.
+/// The points of a piece of a tile archive or a pack, by its Range header.
 fn piece(range: &str) -> f64 {
     let bytes = range.trim().strip_prefix("bytes=").and_then(|r| r.split_once('-'));
     match bytes.and_then(|(a, b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?))) {
@@ -346,7 +349,7 @@ fn piece(range: &str) -> f64 {
 }
 
 /// What a request of the gateway is about: `/route/<Valhalla's action>`, `/search`, `/along`, `/archive` (a tile
-/// archive or an offline region's file) and `/file` (the small ones next to them).
+/// archive or an offline region's file), `/file` (the small ones next to them) and `/pack`.
 fn cost(req: &Request) -> Option<(Kind, f64)> {
     let header = |name: &str| req.header(name).unwrap_or("");
     let path = req.target.to_ascii_lowercase();
@@ -355,6 +358,7 @@ fn cost(req: &Request) -> Option<(Kind, f64)> {
         "/along" => (Kind::Search, ALONG),
         "/file" => (Kind::Tiles, 1.0),
         "/archive" => (Kind::Tiles, piece(header("x-range"))),
+        "/pack" => (Kind::Packs, piece(header("x-range"))),
         // following a line that is known already: by the length of the line
         "/route/trace_route" | "/route/trace_attributes" => {
             let bytes = header("x-size").parse::<f64>().unwrap_or(MB);
@@ -408,7 +412,7 @@ mod tests {
     const TEN: Amount = Amount { burst: 10.0, per_second: 1.0 };
 
     fn limiter() -> Limiter {
-        Limiter::new([TEN; 3], true)
+        Limiter::new([TEN; 4], true)
     }
 
     #[test]
@@ -450,12 +454,12 @@ mod tests {
             let l = limiter();
             l.take(client, Kind::Search, 10.0, false, 0).unwrap();
             assert!(l.take(client, Kind::Search, 1.0, false, 0).is_err(), "{client}");
-            let dev = Limiter::new([TEN; 3], false);
+            let dev = Limiter::new([TEN; 4], false);
             for _ in 0..3 {
                 assert_eq!(dev.take(client, Kind::Search, 10.0, false, 0), Ok(()));
             }
         }
-        let dev = Limiter::new([TEN; 3], false);
+        let dev = Limiter::new([TEN; 4], false);
         dev.take("203.0.113.5", Kind::Search, 10.0, false, 0).unwrap();
         assert!(dev.take("203.0.113.5", Kind::Search, 1.0, false, 0).is_err());
     }
@@ -469,7 +473,7 @@ mod tests {
             l.take("203.0.113.5", Kind::Route, 5.0, false, 0).unwrap_err();
         }
         let line = l.sweep(9_999).unwrap();
-        assert_eq!(line, "refused in the last minute: route 3, search 0, tiles 0 (clients: 1)");
+        assert_eq!(line, "refused in the last minute: route 3, search 0, tiles 0, packs 0 (clients: 1)");
         assert_eq!(l.len(), 1);
         assert_eq!(l.sweep(10_000), None);
         assert_eq!(l.len(), 0);
@@ -610,7 +614,7 @@ mod tests {
 
     /// `people` with one address, each doing `visits` with `pause` ms in
     /// between, for `minutes`, all starting within a minute. How many requests are refused, and the fullest each bucket got.
-    fn crowd(people: u64, visits: &[Vec<(u64, Kind, f64)>], minutes: u64, pause: u64) -> (usize, [f64; 3]) {
+    fn crowd(people: u64, visits: &[Vec<(u64, Kind, f64)>], minutes: u64, pause: u64) -> (usize, [f64; 4]) {
         let mut all = Vec::new();
         for person in 0..people {
             // (7919: spread over the first minute, the same in every run)
@@ -626,7 +630,7 @@ mod tests {
         }
         all.sort_by_key(|r| r.0);
         let l = Limiter::new(AMOUNTS, true);
-        let mut most = [0.0f64; 3];
+        let mut most = [0.0f64; 4];
         let mut refused = 0;
         for (at, kind, points) in all {
             refused += l.take("203.0.113.5", kind, points, false, at).is_err() as usize;
