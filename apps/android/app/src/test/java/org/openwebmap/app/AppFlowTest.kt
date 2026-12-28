@@ -3500,6 +3500,23 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aTripWithAnAddedStopCanOnlyBePinned() {
+        val model = saveTheConnection()
+        val before = connections()
+        val trip = "dir=6.9583,50.9430;6.9751,50.9408;6.7942,51.2199&mode=transit&stay=1-2"
+        compose.runOnIdle { model.openPin(trip) }
+        waitForTag("itinerary-0")
+        waitForText(app.getString(R.string.pinTripNow))
+        clock("17:48")
+        fakeHttp().runsLate = mapOf(rb to 0, ice to 6)
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.connectionWithStops))
+        assertEquals(0, shown("saveConnection"))
+        waitForText(app.getString(R.string.tripLive, at("17:48")))
+        assertEquals(before, connections())
+    }
+
+    @Test
     fun aSavedConnectionOpensAsExactlyItsTrainsAndSaysWhatChanged() {
         val model = saveTheConnection()
         val searches = fakeHttp().planQueries.size

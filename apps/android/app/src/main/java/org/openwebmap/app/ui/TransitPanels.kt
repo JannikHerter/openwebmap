@@ -471,7 +471,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
                 attempt++
             },
         )
-        SaveConnectionButtons(vm, found)
+        SaveConnectionButtons(vm, found, hasStops = ui.via.isNotEmpty())
         LocalTimesNote(
             itinerary.legs.filter { it.kind == LegKind.TRANSIT }
                 .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },

@@ -334,6 +334,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   go, for when there is no internet. Opening one searches for nothing. It asks how those trains run, as for any
   [open connection](data-sources/transit.md#an-open-connection), and [finds them again](data-sources/transit.md#a-ride-after-an-import)
   after an import. The backup and the transfer link have them in `connections`, without `now`. No link to a trip carries them.
+  Trips with added stops can only be pinned. The saved legs lose the distinction between a stay and a change of trains,
+  and the start time and train IDs alone can match a trip without the stop.
 - **Link previews**: a shared place link (`/?place=…&name=…`) shows the place's name, address
   and a map in messengers like other map apps' links do. The app is a single page that sets
   its title only when it runs, and link-preview fetchers don't run it, so the gateway sends

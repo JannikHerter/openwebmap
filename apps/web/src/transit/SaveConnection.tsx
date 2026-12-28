@@ -20,7 +20,10 @@ import type { TransitItinerary } from "./motis.ts";
 /** The saved one of a connection on the screen, if it is saved. */
 export function useSavedConnection(found: TransitItinerary | undefined) {
   const all = useConnections();
-  if (!found) return undefined;
+  const { waypoints } = useAppState();
+  // The key only knows the trains and start time. A trip with stops mustn't update
+  // a saved trip on the same trains without those stops.
+  if (!found || waypoints.length > 2) return undefined;
   const key = keyOf(found);
   return all.find((c) => connectionKey(c) === key);
 }
@@ -55,6 +58,7 @@ export function SaveConnection() {
   const first = found?.legs[0];
   if (!found?.legs.some((l) => l.run) || !first) return null;
   if (state.rentals || waypoints.some((w, i) => !w || (i > 0 && w.isMyLocation))) return null;
+  if (waypoints.length > 2) return <p className="fact info">{t("connectionWithStops")}</p>;
   const key = keyOf(found);
   const change = (next: (all: SavedConnection[]) => SavedConnection[]) => changeConnections(next);
   const save = () => {

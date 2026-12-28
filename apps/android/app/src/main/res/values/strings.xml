@@ -1061,6 +1061,7 @@
     <string name="pinnedRoutesN">Pinned routes: %1$s.</string>
     <string name="pinTripNow">Pin route (always leaves now)</string>
     <string name="saveConnection">Save this connection</string>
+    <string name="connectionWithStops">With added stops, you can pin the route but can’t save this exact connection.</string>
     <string name="unsaveConnection">Remove saved connection</string>
     <string name="savedConnections">Saved connections</string>
     <string name="savedConnectionsN">Saved connections: %1$s.</string>

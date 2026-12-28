@@ -846,6 +846,7 @@
   "pinnedRoutesN": "Sabitlenen rotalar: {n}.",
   "routePinFailed": "Sabitlenen rotalar bu tarayıcıda güncellenemedi.",
   "saveConnection": "Bu bağlantıyı kaydet",
+  "connectionWithStops": "Ara durak eklediğinizde rotayı sabitleyebilirsiniz ancak bu belirli seferi kaydedemezsiniz.",
   "unsaveConnection": "Kayıtlı bağlantıyı kaldır",
   "savedConnections": "Kayıtlı bağlantılar",
   "savedConnectionsN": "Kayıtlı bağlantılar: {n}.",

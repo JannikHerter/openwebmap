@@ -1045,6 +1045,7 @@
     <string name="pinnedRoutesN">Vastgezette routes: %1$s.</string>
     <string name="pinTripNow">Route vastzetten (vertrekt altijd nu)</string>
     <string name="saveConnection">Deze reis bewaren</string>
+    <string name="connectionWithStops">Met tussenstops kun je de route vastzetten, maar niet deze specifieke reis bewaren.</string>
     <string name="unsaveConnection">Bewaarde reis verwijderen</string>
     <string name="savedConnections">Bewaarde reizen</string>
     <string name="savedConnectionsN">Bewaarde reizen: %1$s.</string>
