@@ -82,7 +82,7 @@
     <string name="aboutOvertureIntro">Where OpenStreetMap doesn\'t have a shop, doctor or office yet, OpenWebMap shows the place from Overture Maps. That selection, without the places OpenStreetMap has, is under the ODbL.</string>
     <string name="aboutOvertureNotice">Foursquare’s notice</string>
     <string-array name="aboutOvertureSources" translatable="false">
-        <item>Overture Maps Foundation (CDLA-Permissive-2.0)</item>
+        <item>Overture Maps Foundation · Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel Alliance, RenderSEO, Birdeye (CDLA-Permissive-2.0)</item>
         <item>Foursquare (Apache-2.0)</item>
         <item>All the Places (CC0)</item>
     </string-array>
