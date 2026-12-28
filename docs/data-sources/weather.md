@@ -123,7 +123,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
 | At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
-| The disclaimer about delays | in the source lines, word for word and so in English in every language ([asked](licence-requests.md#meteoalarms-area-outlines) whether we may translate it) |
+| The disclaimer about delays | The source lines keep the exact English text in every language. The [unsent draft](licence-requests.md#meteoalarms-area-outlines) asks whether we may translate it. |
 
 **Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
 34 countries without a feed of their own: 69 warnings, 135 ms of CPU for the 39 feeds and 174 ms for 631 files. A
@@ -350,7 +350,7 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
 | MeteoLux | CC0 | credited all the same |
 | MeteoAlarm, areas in the warnings | [§5](https://meteoalarm.org/en/live/page/terms-and-conditions) lets everyone redistribute the "Information". Modified, it "must be redistributed along with the same Information without any material change" | the simplified area only together with the exact one and the text, one tap away, with service, time of issue, link and disclaimer |
 | MeteoAlarm, areas named by a code, outline from OSM | the warning as above; the outline is ours to give, under the ODbL | the service's text and its own words for the area, with a note that the outline comes from OpenStreetMap, and that not all areas are drawn where one is missing |
-| MeteoAlarm, EUMETNET's outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | **never sent**, also not with `PLACES_METEOALARM_AREAS=1`: the country is a gap (`areas`). [Asked](licence-requests.md#meteoalarms-area-outlines) |
+| MeteoAlarm, EUMETNET's outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | We **never send the outlines to clients**, even with `PLACES_METEOALARM_AREAS=1`. The country remains a gap (`areas`). The [permission request](licence-requests.md#meteoalarms-area-outlines) is still an unsent draft. |
 
 MeteoAlarm's "at most ten minutes, five on average" holds: 4 minutes for our poll, 30 s for the
 kept answer, `max-age=30`, 4 minutes until an open map asks again.
