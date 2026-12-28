@@ -1388,8 +1388,8 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
-- [Rome](https://romamobilita.it/it/tecnologie/open-data)'s delays (buses and trams, no metro) are matched the same way, but some trips have a wrong date at night: for buses that
-  began the evening before it names the new day, and may move their next predictions by a day too. The check of the times refuses that only while the
+- [Rome](https://romamobilita.it/it/tecnologie/open-data)'s delays (buses and trams, no metro) are matched the same way, but some trips have a wrong date at night: for buses on the road that
+  belong to the service day before it names the new day, and may move their next predictions by a day too. The check of the times refuses that only while the
   update still has an old call. So Rome has an adapter of its own, `running`, for feeds that only report trips on their way or about to leave: it also
   leaves out what would start more than three hours after the feed's timestamp, cancellations too. In nine samples of 25 to 27 December 2026 this kept
   4,161 of 4,287 trips, none on another night than its own, also with the first one to five calls cut off (11 wrong matches without the rule).

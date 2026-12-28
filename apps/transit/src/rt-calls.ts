@@ -108,7 +108,7 @@ function checkedTrip(
   const trip = index.trip(feed, id);
   const midnight = trip?.days[date];
   if (!trip || !midnight || (route && route !== trip.route)) return;
-  // Rome names the calendar day for some buses that began the evening before, and
+  // Rome names the calendar day for some buses of the service day before, and
   // may move their predictions by a day too. Then only the start gives them away:
   // nearly a day ahead, for a bus that is on the road.
   if (mode === "running" && midnight + (trip.calls[0]?.[3] ?? 0) > at + 3 * 3600) return;
