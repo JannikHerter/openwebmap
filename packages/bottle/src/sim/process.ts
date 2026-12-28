@@ -281,6 +281,9 @@ export class SimProcess implements Owner {
           serve: (options: ServeOptions, ready?: (info: object) => void) =>
             this.serve(options, ready),
         };
+      case "net":
+        // how long a host may take to connect: the network here has its own pace
+        return { setDefaultAutoSelectFamilyAttemptTimeout: () => {} };
       case "path":
       case "url":
       case "util":

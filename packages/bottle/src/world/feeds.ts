@@ -10,9 +10,12 @@ import { along, type Truth } from "./truth.ts";
 interface Site {
   id: string;
   edges: Edge[];
+  /** The part measured; a detector's is its place, twice. */
   cut: [number, number];
   /** Every sensor lies a little, always the same way: 1.05 = 5 % too fast. */
   bias: number;
+  /** A detector's values, in their order. */
+  values?: readonly Measured[];
   /** Not measuring any more: the last value stays with its old time (or none comes). */
   dead?: "stuck" | "nodata";
 }
@@ -23,6 +26,8 @@ const xml = (text: string): WireResponse => ({
   body: new Uint8Array(gzipSync(text)),
 });
 const MIN = 60_000;
+/** NDW's motorways have a detector every 500 m or so, with gaps. */
+const LOOP_EVERY_M = 700;
 const two = (n: number) => String(n).padStart(2, "0");
 /** "19.11.26" and "20:00" of a wall clock. */
 const day = (wall: number) => {
@@ -59,14 +64,19 @@ export class Feeds {
     for (const line of roads.motorway)
       for (const edge of line) {
         if (edge.way.country !== "NL" || edge.lengthM < 300) continue;
-        const broken = dead.chance(0.08) && { dead: dead.pick(["stuck", "nodata"] as const) };
-        this.loops.push({
-          id: `RWS01_MONIBAS_${edge.way.id}_${edge.key.replace("/", "_")}`,
-          edges: [edge],
-          cut: [0.05, 0.95],
-          bias: lie.between(0.97, 1.06),
-          ...broken,
-        });
+        const count = Math.ceil(edge.lengthM / LOOP_EVERY_M);
+        for (let i = 0; i < count; i++) {
+          const broken = dead.chance(0.08) && { dead: dead.pick(["stuck", "nodata"] as const) };
+          const at = (i + place.between(0.2, 0.8)) / count;
+          this.loops.push({
+            id: `RWS01_MONIBAS_${edge.way.id}_${edge.key.replace("/", "_")}_${i}`,
+            edges: [edge],
+            cut: [at, at],
+            bias: lie.between(0.97, 1.06),
+            values: this.loops.length % 6 ? TOGETHER : BY_LENGTH,
+            ...broken,
+          });
+        }
       }
     for (const line of roads.nl)
       for (let i = 0; i < line.length; i += 2) {
@@ -90,12 +100,12 @@ export class Feeds {
   /** By edge: the share of its free speed that a sensor says is driven there at a time. */
   slowed(at: number): Map<string, number> {
     const out = new Map<string, number>();
-    for (const { edges, dead, cut } of [...this.loops, ...this.routes]) {
+    for (const { edges, dead } of [...this.loops, ...this.routes]) {
       if (dead) continue;
       const time = (speed: (e: Edge) => number) =>
         edges.reduce((sum, e) => sum + e.lengthM / speed(e), 0);
       const ratio = time((e) => e.speedKph) / time((e) => this.truth.speed(e.key, at));
-      for (const e of edges) out.set(e.key, Math.min(ratio, out.get(e.key) ?? cut[1]));
+      for (const e of edges) out.set(e.key, Math.min(ratio, out.get(e.key) ?? 1));
     }
     return out;
   }
@@ -110,8 +120,8 @@ export class Feeds {
     const { pathname } = new URL(request.url);
     const service = /services\/(\w+)$/.exec(pathname)?.[1];
     if (service) return json({ [service]: [] });
-    if (pathname.includes("afsluitingen")) return xml(container(""));
-    if (/speed|traveltime/.test(pathname)) return xml(soap("MeasuredDataPublication", ""));
+    if (pathname.includes("afsluitingen")) return xml(situations(""));
+    if (pathname.includes("meetgegevens")) return xml(measured(""));
     return answer;
   }
 
@@ -230,11 +240,13 @@ export class Feeds {
 
   ndw(request: WireRequest, now: number): WireResponse {
     switch (new URL(request.url).pathname) {
-      case "/measurement_current.xml.gz":
-        return xml(this.siteTable());
-      case "/trafficspeed.xml.gz":
+      case "/snelheden_en_intensiteiten_configuratie_meetlocaties.xml.gz":
+        return xml(this.loopTable());
+      case "/snelheden_en_intensiteiten_meetgegevens.xml.gz":
         return xml(this.speeds(now));
-      case "/traveltime.xml.gz":
+      case "/reistijden_configuratie_meetlocaties.xml.gz":
+        return xml(this.routeTable());
+      case "/reistijden_meetgegevens.xml.gz":
         return xml(this.travelTimes(now));
       case "/tijdelijke_verkeersmaatregelen_afsluitingen.xml.gz":
         return xml(this.measures(now));
@@ -243,27 +255,41 @@ export class Feeds {
     }
   }
 
-  private siteTable(): string {
-    const at = (tag: string, spot: Spot) => {
-      const [lon, lat] = lonLat(spot);
-      return `<${tag}><latitude>${lat}</latitude><longitude>${lon}</longitude></${tag}>`;
-    };
-    const loops = this.loops.map(({ id, edges, cut }) => {
-      const line = along(edges, cut);
-      const offset = Math.round((edges[0] as Edge).lengthM * 0.45);
-      return `<measurementSiteRecord id="${id}" version="1"><measurementSiteLocation xsi:type="Point"><pointExtension><openlrExtendedPoint><openlrPointLocationReference><openlrPointAlongLine><openlrPositiveOffset>${offset}</openlrPositiveOffset><openlrLocationReferencePoint>${at("openlrCoordinate", line[0] as Spot)}</openlrLocationReferencePoint><openlrLastLocationReferencePoint>${at("openlrCoordinate", line.at(-1) as Spot)}</openlrLastLocationReferencePoint></openlrPointAlongLine></openlrPointLocationReference></openlrExtendedPoint></pointExtension></measurementSiteLocation></measurementSiteRecord>`;
+  /** Where the detectors are, and which of a site's values is what. */
+  private loopTable(): string {
+    const sites = this.loops.map(({ id, edges, cut, values: measures = TOGETHER }) => {
+      const edge = edges[0] as Edge;
+      const [lon, lat] = lonLat(along(edges, cut)[0] as Spot);
+      const [a, b] = along(edges, [Math.max(0, cut[0] - 0.01), Math.min(1, cut[1] + 0.01)]) as [
+        Spot,
+        Spot,
+      ];
+      const bearing = Math.round(
+        ((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI + 360) % 360,
+      );
+      const values = LANES.flatMap((lane) =>
+        measures.map(({ type, vehicles }, i) => {
+          const index = (lane - 1) * measures.length + i + 1;
+          return `<roa:measurementSpecificCharacteristics index="${index}"><roa:measurementSpecificCharacteristics><roa:period>60.0</roa:period><roa:specificMeasurementValueType>${type}</roa:specificMeasurementValueType><roa:specificVehicleCharacteristics>${vehicles}</roa:specificVehicleCharacteristics><roa:specificLane><loc:laneNumber>${lane}</loc:laneNumber></roa:specificLane></roa:measurementSpecificCharacteristics></roa:measurementSpecificCharacteristics>`;
+        }),
+      );
+      const slip = edge.way.use === "ramp" ? "exitSlipRoad" : "mainCarriageway";
+      return `<roa:measurementSite id="${id}" version="1"><roa:measurementSiteNumberOfLanes>${LANES.length}</roa:measurementSiteNumberOfLanes>${values.join("")}<roa:measurementSiteLocation xsi:type="loc:PointLocation"><loc:supplementaryPositionalDescription><loc:carriageway><loc:carriageway>${slip}</loc:carriageway></loc:carriageway></loc:supplementaryPositionalDescription><loc:pointByCoordinates><loc:bearing>${bearing}</loc:bearing><loc:pointCoordinates><loc:latitude>${lat}</loc:latitude><loc:longitude>${lon}</loc:longitude></loc:pointCoordinates></loc:pointByCoordinates></roa:measurementSiteLocation></roa:measurementSite>`;
     });
-    const routes = this.routes.map(({ id, edges, cut }) => {
+    return siteTable("NDW01_AVG_TRAFFICFLOWTRAFFICSPEED", sites);
+  }
+
+  private routeTable(): string {
+    const sites = this.routes.map(({ id, edges, cut }) => {
       const parts = edges.map((edge, i) => {
-        const line = along([edge], [i === 0 ? cut[0] : 0, i === edges.length - 1 ? cut[1] : 1]);
-        return `<locationContainedInItinerary index="${i}"><location xsi:type="Linear"><supplementaryPositionalDescription><affectedCarriagewayAndLanes><carriageway>mainCarriageway</carriageway><lengthAffected>${edge.lengthM.toFixed(3)}</lengthAffected></affectedCarriagewayAndLanes></supplementaryPositionalDescription><linearExtension><linearByCoordinatesExtension><linearCoordinatesStartPoint>${at("pointCoordinates", line[0] as Spot)}</linearCoordinatesStartPoint><linearCoordinatesEndPoint>${at("pointCoordinates", line.at(-1) as Spot)}</linearCoordinatesEndPoint></linearByCoordinatesExtension></linearExtension></location></locationContainedInItinerary>`;
+        const line = along([edge], [i === 0 ? cut[0] : 0, i === edges.length - 1 ? cut[1] : 1])
+          .map(lonLat)
+          .map(([lon, lat]) => `${lat} ${lon}`);
+        return `<loc:locationContainedInItinerary index="${i}"><loc:location xsi:type="loc:LinearLocation"><loc:supplementaryPositionalDescription><loc:lengthAffected>${edge.lengthM.toFixed(3)}</loc:lengthAffected><loc:carriageway><loc:carriageway>mainCarriageway</loc:carriageway></loc:carriageway></loc:supplementaryPositionalDescription><loc:gmlLineString><loc:posList>${line.join(" ")}</loc:posList></loc:gmlLineString></loc:location></loc:locationContainedInItinerary>`;
       });
-      return `<measurementSiteRecord id="${id}" version="1"><measurementSiteName><values><value lang="nl">Route ’s-Graven &amp; zo</value></values></measurementSiteName><measurementSiteLocation xsi:type="ItineraryByIndexedLocations">${parts.join("")}</measurementSiteLocation></measurementSiteRecord>`;
+      return `<roa:measurementSite id="${id}" version="1"><roa:measurementSiteName><com:values><com:value lang="nl">Route ’s-Graven &amp; zo</com:value></com:values></roa:measurementSiteName><roa:measurementSiteLocation xsi:type="loc:ItineraryByIndexedLocations">${parts.join("")}</roa:measurementSiteLocation></roa:measurementSite>`;
     });
-    return soap(
-      "MeasurementSiteTablePublication",
-      `<measurementSiteTable id="NDW01_MT" version="1">${[...loops, ...routes].join("")}</measurementSiteTable>`,
-    );
+    return siteTable("NDW01_AVG_TRAVELTIME", sites);
   }
 
   /** When a value published now was measured. */
@@ -273,22 +299,44 @@ export class Feeds {
   }
 
   private speeds(now: number): string {
+    /** By edge: how many of its detectors have a value. */
+    const heard = new Map<Edge, number>();
     const values = this.loops.map((site) => {
       const at = this.measuredAt(site, now);
-      const key = (site.edges[0] as Edge).key;
+      const edge = site.edges[0] as Edge;
       let silent = 0;
-      const lanes = [0, 1].map((lane) => {
+      const lanes = LANES.map((lane) => {
         const r = this.noise.fork(`${site.id}|${lane}|${at}`);
         // nobody passed, or the loop is broken
         const nothing = site.dead === "nodata" || r.chance(0.04);
-        if (nothing && ++silent === 2) this.gaps.set(key, now);
+        if (nothing) silent++;
         const speed =
-          site.dead === "stuck" ? 9 : this.truth.speed(key, at) * site.bias * r.between(0.95, 1.05);
-        return `<measuredValue index="${2 * lane + 1}"><measuredValue><basicData xsi:type="TrafficFlow"><vehicleFlow><vehicleFlowRate>${nothing ? 0 : 720}</vehicleFlowRate></vehicleFlow></basicData></measuredValue></measuredValue><measuredValue index="${2 * lane + 2}"><measuredValue><basicData xsi:type="TrafficSpeed"><averageVehicleSpeed numberOfInputValuesUsed="${nothing ? 0 : 12}"><speed>${nothing ? -1 : speed.toFixed(0)}</speed></averageVehicleSpeed></basicData></measuredValue></measuredValue>`;
+          site.dead === "stuck"
+            ? 9
+            : this.truth.speed(edge.key, at) * site.bias * r.between(0.95, 1.05);
+        const lorries = r.chance(0.5) ? 60 : 0;
+        // one lorry alone is measured badly
+        const lorry = lorries ? r.pick([speed, 243]) : -1;
+        const { values: measures = TOGETHER } = site;
+        return measures
+          .map(({ type, vehicles }, i) => {
+            const flow = vehicles === ANY ? 720 : vehicles === LONG ? lorries : 720 - lorries;
+            const kph = vehicles === ANY ? speed : lorry;
+            const data =
+              type === "trafficFlow"
+                ? `<roa:basicData xsi:type="roa:TrafficFlow"><roa:vehicleFlow accuracy="0.0"><com:vehicleFlowRate>${nothing ? 0 : flow}</com:vehicleFlowRate></roa:vehicleFlow></roa:basicData>`
+                : `<roa:basicData xsi:type="roa:TrafficSpeed"><roa:averageVehicleSpeed accuracy="0.0"><com:speed>${nothing ? "-1.0" : kph.toFixed(1)}</com:speed></roa:averageVehicleSpeed></roa:basicData>`;
+            return quantity((lane - 1) * measures.length + i + 1, data);
+          })
+          .join("");
       });
+      heard.set(edge, (heard.get(edge) ?? 0) + (site.dead || silent === LANES.length ? 0 : 1));
       return this.measurement(site.id, at, lanes.join(""));
     });
-    return soap("MeasuredDataPublication", values.join(""));
+    // our service wants one for every 3 km of a road
+    for (const [edge, count] of heard)
+      if (count * 3000 < edge.lengthM) this.gaps.set(edge.key, now);
+    return measured(values.join(""));
   }
 
   private travelTimes(now: number): string {
@@ -305,14 +353,17 @@ export class Feeds {
       return this.measurement(
         site.id,
         at,
-        `<measuredValue index="1"><measuredValue><basicData xsi:type="TravelTimeData"><travelTime ${quality}><duration>${((now_ / site.bias) * r.between(0.96, 1.04)).toFixed(3)}</duration></travelTime></basicData><measuredValueExtension><measuredValueExtended><basicDataReferenceValue><referenceValueType>staticReferenceValue</referenceValueType><travelTimeData><travelTime ${quality}><duration>${free.toFixed(3)}</duration></travelTime></travelTimeData></basicDataReferenceValue></measuredValueExtended></measuredValueExtension></measuredValue></measuredValue>`,
+        quantity(
+          1,
+          `<roa:basicData xsi:type="roa:TravelTimeData"><roa:travelTimeType>reconstituted</roa:travelTimeType><roa:travelTime ${quality}><roa:duration>${((now_ / site.bias) * r.between(0.96, 1.04)).toFixed(3)}</roa:duration></roa:travelTime><roa:normallyExpectedTravelTime ${quality}><roa:duration>${free.toFixed(3)}</roa:duration></roa:normallyExpectedTravelTime></roa:basicData>`,
+        ),
       );
     });
-    return soap("MeasuredDataPublication", values.join(""));
+    return measured(values.join(""));
   }
 
   private measurement(id: string, at: number, values: string): string {
-    return `<siteMeasurements><measurementSiteReference id="${id}" version="1" targetClass="MeasurementSiteRecord"/><measurementTimeDefault>${iso(at + this.skew)}</measurementTimeDefault>${values}</siteMeasurements>`;
+    return `<roa:siteMeasurements><roa:measurementSiteReference targetClass="roa:MeasurementSite" id="${id}" version="1"/>${values}<roa:measurementTimeDefault><roa:timeValue>${iso(at + this.skew)}</roa:timeValue></roa:measurementTimeDefault></roa:siteMeasurements>`;
   }
 
   private measures(now: number): string {
@@ -340,12 +391,44 @@ export class Feeds {
       const own = this.idOf(c);
       return c.twin ? [make(own), make(`${own}_B`)] : [make(own)];
     });
-    return container(records.join(""));
+    return situations(records.join(""));
   }
 }
 
 const iso = (t: number) => new Date(t).toISOString().replace(".000Z", "Z");
-const container = (records: string) =>
-  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><mc:messageContainer xmlns:mc="http://datex2.eu/schema/3/messageContainer"><mc:payload xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="sit:SituationPublication"><sit:situation id="x">${records}</sit:situation></mc:payload></mc:messageContainer>`;
-const soap = (type: string, content: string) =>
-  `<?xml version="1.0" encoding="UTF-8"?><SOAP:Envelope xmlns:SOAP="http://schemas.xmlsoap.org/soap/envelope/"><SOAP:Body><d2LogicalModel xmlns="http://datex2.eu/schema/2/2_0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><payloadPublication xsi:type="${type}">${content}</payloadPublication></d2LogicalModel></SOAP:Body></SOAP:Envelope>`;
+const container = (type: string, content: string) =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><mc:messageContainer xmlns:mc="http://datex2.eu/schema/3/messageContainer"><mc:payload xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="${type}">${content}</mc:payload></mc:messageContainer>`;
+const situations = (records: string) =>
+  container("sit:SituationPublication", `<sit:situation id="x">${records}</sit:situation>`);
+const measured = (values: string) => container("roa:MeasuredDataPublication", values);
+const siteTable = (id: string, sites: string[]) =>
+  container(
+    "roa:MeasurementSiteTablePublication",
+    `<roa:measurementSiteTable id="${id}" version="latest">${sites.join("")}</roa:measurementSiteTable>`,
+  );
+const quantity = (index: number, data: string) =>
+  `<roa:physicalQuantity index="${index}"><roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">${data}</roa:physicalQuantity></roa:physicalQuantity>`;
+
+const LANES = [1, 2];
+const byLength = (operator: string) =>
+  `<com:lengthCharacteristic><com:comparisonOperator>${operator}</com:comparisonOperator><com:vehicleLength>5.6</com:vehicleLength></com:lengthCharacteristic>`;
+const ANY = "<com:vehicleType>anyVehicle</com:vehicleType>";
+const SHORT = byLength("lessThan");
+const LONG = byLength("greaterThanOrEqualTo");
+interface Measured {
+  type: "trafficFlow" | "trafficSpeed";
+  vehicles: string;
+}
+/** What a detector measures in each lane. */
+const TOGETHER: readonly Measured[] = [
+  { type: "trafficFlow", vehicles: ANY },
+  { type: "trafficSpeed", vehicles: ANY },
+];
+/** Some tell the same vehicles apart by their length, too. */
+const BY_LENGTH: readonly Measured[] = [
+  { type: "trafficFlow", vehicles: SHORT },
+  { type: "trafficFlow", vehicles: LONG },
+  { type: "trafficFlow", vehicles: ANY },
+  { type: "trafficSpeed", vehicles: LONG },
+  { type: "trafficSpeed", vehicles: ANY },
+];

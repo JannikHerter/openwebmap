@@ -22,11 +22,15 @@ export const FAULTS: Record<string, () => NamedPatch> = {
   "German summer time all year": () =>
     planted(
       `${T}/schedule.ts`,
-      "let t = guess - offsetMs(guess);\n  const corrected = guess - offsetMs(t);",
+      "let t = guess - offsetMs(guess, zone);\n  const corrected = guess - offsetMs(t, zone);",
       "let t = guess - 2 * 3600_000;\n  const corrected = t;",
     ),
   "a silent feed is believed for ever": () =>
-    planted(`${T}/state.ts`, "s.status.pollIntervalS * 1000 * 4", "Number.POSITIVE_INFINITY"),
+    planted(
+      `${T}/state.ts`,
+      "s.status.pollIntervalS * 1000 * (s.source.timedNotices ? 2 : 4)",
+      "Number.POSITIVE_INFINITY",
+    ),
   "a new graph gets the old roads' numbers": () =>
     planted(
       `${T}/live-worker.ts`,
@@ -40,7 +44,7 @@ export const FAULTS: Record<string, () => NamedPatch> = {
   "the open map isn't refreshed": () =>
     planted(
       `${W}/traffic/TrafficLayer.tsx`,
-      'setInterval(() => refresh("force"), REFRESH_MS)',
+      'setInterval(() => !failures && refresh("force"), REFRESH_MS)',
       "setInterval(() => {}, REFRESH_MS)",
     ),
   "nobody looks at closures ahead": () =>
