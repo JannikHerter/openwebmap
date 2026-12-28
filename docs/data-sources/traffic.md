@@ -2,7 +2,8 @@
 
 OpenWebMap only uses traffic data that is **publicly available**. This file documents every
 source: who publishes it, the licence, how often it changes, how locations are referenced
-and how we map them onto OSM.
+and how we map them onto OSM. The [December reuse check](../research/2026-12-licences-traffic.md)
+also covers feeds we leave out, including the two opt-ins below.
 
 ## In use
 
@@ -22,7 +23,7 @@ Quirks:
   derived from the German validity text (`schedule.ts`), e.g.
   `Jeden Montag … zwischen dem 17.11.26 und dem 28.11.26 von 20:00 bis 05:00 Uhr.`
 - Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
-  terms for these are unclear, so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
+  [terms for these remain unclear](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic), so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
 - `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
   bad match can't close the main carriageway.
 
@@ -530,7 +531,7 @@ Rules (`src/sources/cita-flow.ts`):
 | Content | Closures, slow traffic, lane closures, works, accidents, stranded vehicles, winter equipment. State, regional and provincial roads; not Catalonia and the Basque Country, which run their own services |
 | Locations | A stretch by its two ends (`tpegLinearLocation`: WGS84, road number, kilometre points, compass direction and the way the kilometres run), or one point. No line, no text |
 | Refresh | Written every minute; we poll every 5 min |
-| Licence | **Not confirmed, so the source is off unless `TRAFFIC_SOURCES` names it** (`optIn`). The dataset page with the licence field answered 503 and 504 on 2026-12-23. Search results name CC BY for an older version of the feed and for the DGT's safety messages on datos.gob.es, which isn't this dataset. Once read: quote it here, set `license` and `attribution` in `dgt.ts` and remove `optIn` ([open request](licence-requests.md)) |
+| Licence | **Unconfirmed.** Off unless named in `TRAFFIC_SOURCES` (`optIn`). On 2026-12-28 the v3.7 catalogue pages returned 503 and CKAN returned 403. [What we could verify](../research/2026-12-licences-traffic.md#spain). Confirm the exact grant and credit before changing `license`, `attribution` and `optIn` in `dgt.ts` ([open request](licence-requests.md)). |
 
 Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-ends)):
 - `to` comes before `from` in the XML. `from` → `to` is the driving direction: `positive` stretches run
@@ -1357,7 +1358,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
 | ES | Ayuntamiento de Madrid | Detector speeds on the M-30 | ✅ live (`madrid-flow`) |
 | ES (Catalonia) | Servei Català de Trànsit | Queues, closures, works | ✅ live (`sct`) |
-| ES (Basque Country) | Trafikoa | Reports outside DGT's area | Missing coordinates and unclear terms ([sample](../research/2026-12-mobility-followup.md)) |
+| ES (Basque Country) | Trafikoa | Reports outside DGT's area | [Euskadi lists CC BY 4.0](../research/2026-12-licences-traffic.md#spain). REST includes history without reliable expiry, live XML timed out |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
 | FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
@@ -1383,8 +1384,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 
 The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.
 
-**Not usable:** TomTom/HERE/INRIX free tiers (terms forbid storing or building databases),
-Waze for Cities (partner-only, no public redistribution).
+[Commercial feeds](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic)
+remain out. We have no verified grant to build and republish traffic data from TomTom, HERE,
+INRIX or Waze for Cities.
 
 ## Long term: our own probe data
 
