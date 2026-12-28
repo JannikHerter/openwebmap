@@ -895,6 +895,55 @@ describe("feeds that need a timetable match", FILES, () => {
     expect(t.relay.status().map((x) => x.served)).toEqual([false, false]);
   });
 
+  it("leaves out a bus on the road that is given the next night's date", () => {
+    const night = "2026-12-04T04:30:00Z"; // 5:30 in Rome, on service day 3 December
+    const now = Date.parse(night) / 1000;
+    const day = (n: number) => Date.parse(`2026-12-0${n}T00:00:00+01:00`) / 1000;
+    const buses: RtIndex = {
+      ...index,
+      trip: () => ({
+        route: "r",
+        days: { "20261203": day(3), "20261204": day(4) },
+        calls: [
+          [1, "first", 105600, 105600], // 29:20
+          [2, "stop", 106800, 106800], // 29:40
+        ],
+      }),
+    };
+    const predicted = (date: string, time?: number) =>
+      pb(2, [
+        pb(1, "x"),
+        pb(3, [
+          pb(1, [pb(1, "bus"), pb(3, date)]),
+          pb(2, [pb(1, 2), pb(4, "stop"), pb(2, [pb(1, 60), ...(time ? [pb(2, time)] : [])])]),
+        ]),
+      ]);
+    const cancelled = (date: string) =>
+      pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "bus"), pb(3, date), pb(4, 3)])])]);
+    const left = (adapter: "calls" | "running", entity: Uint8Array) => {
+      const cfg = { id: "it-1", url: "https://publisher.test/", adapter };
+      const { body } = prepareRt(cfg, feedAt(night, entity), now * 1000, buses);
+      return body.length > feedAt(night).length;
+    };
+    const stopAt = (n: number) => day(n) + 106860;
+    for (const right of [
+      predicted("20261203", stopAt(3)),
+      predicted("20261203"),
+      cancelled("20261203"),
+    ])
+      expect(left("running", right)).toBe(true);
+    for (const wrong of [
+      predicted("20261204", stopAt(4)),
+      predicted("20261204"),
+      cancelled("20261204"),
+      predicted(""),
+      cancelled(""),
+    ]) {
+      expect(left("calls", wrong)).toBe(true);
+      expect(left("running", wrong)).toBe(false);
+    }
+  });
+
   it("keeps Renfe's explicit delay without using the observation as the arrival, and only cancels active trips", () => {
     const cfg = { id: "es-1", url: "https://publisher.test/", adapter: "renfe" } as const;
     const cancel = (date: string) =>
