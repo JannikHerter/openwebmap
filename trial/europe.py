@@ -89,6 +89,9 @@ if os.environ.get("REASK"):   # only these, again and again: does each server gi
 if os.environ.get("WORK"):   # every question on its own: how much the search did (its own counters) and the CPU, the least of 5 turns; then perf's samples of the short ones
     import collections, subprocess
     order = list(qs); W = {}; answers = {}
+    if os.environ.get("MARKS"):   # the first search of each walking profile computes the landmarks: minutes
+        for k in ("city-01", "wheel-01"):
+            for s in servers: t, st, raw = get(*req[s[0], k], timeout=900); print(f"landmarks: {s[0]} {k} {t:.1f} s, status {st}", flush=True)
     for turn in range(int(os.environ.get("TURNS", "6"))):
         for k in order:
             for s in (servers[turn % len(servers):] + servers[:turn % len(servers)]):

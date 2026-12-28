@@ -1,0 +1,56 @@
+# How much of the lower bounds' work landmarks would keep, counted by Europe 29's trial image (board/transit-countries.md)
+name: Trial - landmarks for the lower bounds
+on:
+  push:
+    branches: [t3/gb-timetable-trial]
+    paths: [.github/workflows/gb-marks.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: gb-marks, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52321239090", IMAGE_RUN: "52384400625" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  marks:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Timetables and image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n image-landmarks -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; rm "$W/dl/image.tar.zst"
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          for x in now gb; do gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/tt.tar.zst"; rm "$W/dl/tt.tar.zst"; done
+          sudo apt-get install -y -qq python3-yaml >/dev/null 2>&1 || true; lscpu | grep Model
+      - name: Ask
+        run: |
+          python3 - "$W" <<'P'
+          import json, sys, yaml
+          src = {}
+          for t in ("now", "gb"):
+              f = f"{sys.argv[1]}/{t}/config.yml"; c = yaml.safe_load(open(f)); c.pop("gbfs", None); D = c["timetable"]["datasets"]
+              D = c["timetable"]["datasets"] = {("no" if k is False else k): v for k, v in D.items()}   # (YAML reads Norway as false)
+              for d in D.values(): d.pop("rt", None)
+              yaml.safe_dump(c, open(f, "w"), sort_keys=False); src[f"t-{t}"] = sorted(D)   # (MOTIS imports them in this order: a std::map)
+          json.dump(src, open(f"{sys.argv[1]}/logs/sources.json", "w")); print({k: len(v) for k, v in src.items()})
+          P
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; args=()
+          serve() { local n=$1 d=$2 p=$3; shift 3; docker run -d --name "$n" --cpus 3 --memory 5g --memory-swap 5g "$@" -v "$W/$d:/data" -w /data -p "127.0.0.1:$p:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$n"
+            args+=("$n=$p=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$n").scope"); }
+          export WORK=1 PERF=0 MARKS=1 TURNS=1
+          { head -300 trial/q600.txt; cat trial/q-hard.txt trial/q-cross.txt; } | grep -v ^later | awk '{ k = $1; sub(/-[0-9]+$/, "", k); if (n[k]++ % 4 == 0) print }' >q0
+          serve t-now now 18201 -e OWM_COUNT=2; serve t-gb gb 18202 -e OWM_COUNT=2; serve t-gbplain gb 18203
+          python3 -I trial/dates.py <q0 >q; cut -d' ' -f1 q | sort | uniq -c
+          python3 -I trial/europe.py "$W/logs" q 200 "${args[@]}" 2>&1 | tee "$W/logs/marks-run.txt"; free -m
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+          python3 -I trial/caps.py "$W/logs/work.json" "$W/logs/answers.json" t-gbplain | tee "$W/logs/answers.txt"
+          python3 -I trial/marks.py "$W/logs/work.json" t-now t-gb | tee "$W/logs/marks.txt"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: marks, path: "${{ env.W }}/logs", retention-days: 5, if-no-files-found: error }
