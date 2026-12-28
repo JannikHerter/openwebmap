@@ -78,6 +78,8 @@ export default fakeMapLibre;`;
       minify: false,
       modulePreload: false,
       rolldownOptions: {
+        // (paths in the code's comments start here, wherever this runs)
+        cwd: REPO,
         input: join(WEB, "src/main.tsx"),
         output: { format: "es", codeSplitting: false },
       },
