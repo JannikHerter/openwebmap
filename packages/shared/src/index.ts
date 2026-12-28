@@ -225,7 +225,6 @@ export type FlowShapesResponse = FeatureCollection<LineStringGeometry, { source:
 
 /** Levels in the order `FlowSpeed` refers to them by index. */
 export const FLOW_LEVELS = ["free", "moderate", "slow", "jam", "closed"] as const;
-export type DrawnFlowLevel = (typeof FLOW_LEVELS)[number];
 
 /** `[segment id, speed km/h, free-flow km/h or 0, index into FLOW_LEVELS]` */
 export type FlowSpeed = [id: number, speedKph: number, freeFlowKph: number, level: number];
@@ -319,20 +318,6 @@ export function parseBBox(value: string | null | undefined): BBox | undefined {
   if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return undefined;
   const [w, s, e, n] = parts as BBox;
   if (w >= e || s >= n) return undefined;
-  return [w, s, e, n];
-}
-
-export function bboxOfCoordinates(coords: Position[]): BBox {
-  let w = Number.POSITIVE_INFINITY;
-  let s = Number.POSITIVE_INFINITY;
-  let e = Number.NEGATIVE_INFINITY;
-  let n = Number.NEGATIVE_INFINITY;
-  for (const [x, y] of coords) {
-    if (x < w) w = x;
-    if (x > e) e = x;
-    if (y < s) s = y;
-    if (y > n) n = y;
-  }
   return [w, s, e, n];
 }
 

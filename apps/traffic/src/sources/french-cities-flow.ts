@@ -8,7 +8,7 @@ import {
 } from "./hamburg-flow.ts";
 import {
   type EdgeSpeed,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceSnapshot,
   type TrafficSource,
@@ -145,7 +145,7 @@ export async function coveredSpeeds(
     else byEdge.set(r.edge.id, [r]);
   }
   const speeds = new Map<number, EdgeSpeed>();
-  await mapConcurrent([...byEdge.values()], 4, async (all) => {
+  await forEachConcurrent([...byEdge.values()], 4, async (all) => {
     const slow = all.filter((r) => r.speed).sort((a, b) => b.edge.lengthM - a.edge.lengthM);
     const [main] = slow;
     if (!main?.speed) return;

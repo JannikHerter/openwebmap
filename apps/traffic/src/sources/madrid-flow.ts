@@ -13,7 +13,7 @@ import {
   type Heading,
   MAX_VALUE_AGE_MS,
 } from "./detectors.ts";
-import { emptySnapshot, flowCompactor, mapConcurrent, type TrafficSource } from "./types.ts";
+import { emptySnapshot, flowCompactor, forEachConcurrent, type TrafficSource } from "./types.ts";
 
 const URL = "https://informo.madrid.es/informo/tmadrid/pm.xml";
 // ETRS89 / UTM zone 30N (EPSG:25830)
@@ -125,7 +125,7 @@ export function createMadridFlowSource(): TrafficSource {
       snapshot.itemCount = readings.length;
       const compact = flowCompactor();
       let errors = 0;
-      await mapConcurrent(readings, 6, async (r) => {
+      await forEachConcurrent(readings, 6, async (r) => {
         let near: readonly LocatedEdge[];
         try {
           near = await ctx.matcher.locate(r.position, POINT_RADIUS_M);

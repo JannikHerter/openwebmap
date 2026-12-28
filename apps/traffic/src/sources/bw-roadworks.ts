@@ -1,5 +1,6 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { inPeriods, parsePosList } from "../datex3.ts";
 import {
   child,
   childrenNamed,
@@ -11,23 +12,14 @@ import {
   type XmlNode,
 } from "../xml.ts";
 import {
+  applyClosures,
   BLOCKING_TYPES,
-  closureEdges,
-  inPeriods,
   type NdwClosure,
-  parsePosList,
-  placeScheduled,
   RAMPS,
   TITLES,
   trustOf,
 } from "./ndw-closures.ts";
-import {
-  emptySnapshot,
-  mapConcurrent,
-  reportTime,
-  type SourceSnapshot,
-  type TrafficSource,
-} from "./types.ts";
+import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
 /**
  * Roadworks and closures on Baden-Württemberg's federal, state and district roads (BEMaS,
@@ -86,7 +78,7 @@ const isReverse = (recordId: string) => /-gegen((-\d{1,3})?-sperrung)?$/.test(re
 function lineOf(record: XmlNode): Position[] {
   const locations = child(record, "groupOfLocations");
   const line = descendants(locations, "posList")
-    .map((n) => parsePosList(n.text))
+    .map((n) => parsePosList(n.text, "EPSG:4326"))
     .find((l) => l.length >= 2);
   if (!line) return [];
   const direction = textOf(descendants(locations, "directionRelativeOnLinearSection")[0]);
@@ -128,7 +120,10 @@ function roadOf(record: XmlNode | undefined): string | undefined {
 const recordActive = (record: XmlNode, now: number) => {
   const validity = child(record, "validity");
   // "suspended" = the measure exists but is currently not in force
-  return textOf(child(validity, "validityStatus")) !== "suspended" && inPeriods(validity, now);
+  return (
+    textOf(child(validity, "validityStatus")) !== "suspended" &&
+    inPeriods(child(validity, "validityTimeSpecification"), now)
+  );
 };
 
 const sameEnd = (a: Position, b: Position) => distanceM(a, b) < 25;
@@ -168,26 +163,32 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
     const work = works.get(base);
     const forward = list.filter((r) => !isReverse(r.attrs.id as string));
     const reverse = list.filter((r) => isReverse(r.attrs.id as string));
-    const forwardLine = forward.map(lineOf).find((l) => l.length >= 2);
-    const directed = (r: XmlNode): Position[] => {
-      const line = lineOf(r);
-      if (!forwardLine || line.length < 2 || !isReverse(r.attrs.id as string)) return line;
-      // a "gegen" line drawn like the forward one: turn it round
-      const first = line[0] as Position;
-      return sameEnd(first, forwardLine[0] as Position) &&
-        !sameEnd(first, forwardLine[forwardLine.length - 1] as Position)
-        ? [...line].reverse()
-        : line;
-    };
     const ordered = [...forward, ...reverse];
     const first = ordered[0] as XmlNode;
     const type = textOf(child(first, "roadOrCarriagewayOrLaneManagementType")) as string;
     const mandatory = ordered.every((r) => textOf(child(r, "complianceOption")) === "mandatory");
-    const activeRecords = ordered.filter((r) => recordActive(r, now));
-    const active = activeRecords.length > 0;
-    // only directions in force now are closed
-    const lines = activeRecords.map(directed).filter((l) => l.length >= 2);
-    const allLines = ordered.map(directed).filter((l) => l.length >= 2);
+    let active = false;
+    let forwardLine: Position[] | undefined;
+    const allLines: Position[][] = [];
+    const lines: Position[][] = [];
+    for (const [i, record] of ordered.entries()) {
+      const current = recordActive(record, now);
+      active ||= current;
+      const line = lineOf(record);
+      if (!line.length) continue;
+      if (i < forward.length) forwardLine ??= line;
+      else if (forwardLine) {
+        // A "gegen" line drawn like the forward one: turn it round.
+        const start = line[0] as Position;
+        if (
+          sameEnd(start, forwardLine[0] as Position) &&
+          !sameEnd(start, forwardLine[forwardLine.length - 1] as Position)
+        )
+          line.reverse();
+      }
+      allLines.push(line);
+      if (current) lines.push(line);
+    }
 
     const spec = path(child(first, "validity"), "validityTimeSpecification");
     const startsAt = textOf(child(spec, "overallStartTime"));
@@ -300,30 +301,7 @@ export function createBwRoadworksSource(): TrafficSource {
         items.push(...parseBwSituation(situation, now));
       });
 
-      const snapshot = emptySnapshot();
-      snapshot.events = items.map((c) => c.event);
-      snapshot.itemCount = items.length;
-      let matchErrors = 0;
-      await mapConcurrent(
-        items.filter((c) => c.event.blocking || c.event.penalized),
-        4,
-        async (closure) => {
-          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher, {
-            oneWay: true,
-          });
-          matchErrors += errors;
-          for (const [id, speed] of edges) {
-            // a hard closure from another record on the same edge wins over a penalty
-            if (snapshot.edgeSpeeds.get(id)?.closed) continue;
-            snapshot.edgeSpeeds.set(id, speed);
-          }
-          if (applied) snapshot.matchedCount++;
-          else snapshot.unmatched.push(closure.event.id);
-        },
-      );
-      await placeScheduled(items, ctx.matcher, () => ({ oneWay: true }));
-      if (matchErrors) ctx.log(`bw-roadworks: ${matchErrors} map-matching requests failed`);
-      return snapshot;
+      return applyClosures(items, ctx, "bw-roadworks", { oneWay: true });
     },
   };
 }

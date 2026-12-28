@@ -13,7 +13,7 @@ import {
   REACH_M,
   referenceSpeed,
 } from "./detectors.ts";
-import { emptySnapshot, flowCompactor, mapConcurrent, type TrafficSource } from "./types.ts";
+import { emptySnapshot, flowCompactor, forEachConcurrent, type TrafficSource } from "./types.ts";
 
 const SITES =
   "https://data.nap.gov.gr/api/3/action/datastore_search?resource_id=4cb08ab4-435a-4d03-bc7f-a9c9172b8740&limit=1000";
@@ -147,7 +147,7 @@ export async function attikiSnapshot(
     { edge: MatchedEdge; pace: number; count: number; origin: string }
   >();
   let errors = 0;
-  await mapConcurrent([...values], 4, async ([key, { speed, measuredAt }]) => {
+  await forEachConcurrent([...values], 4, async ([key, { speed, measuredAt }]) => {
     const point = sites.get(key);
     if (!point) return;
     snapshot.itemCount++;

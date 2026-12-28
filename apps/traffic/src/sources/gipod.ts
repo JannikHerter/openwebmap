@@ -2,19 +2,12 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { lineLengthM } from "../polyline.ts";
 import {
-  closureEdges,
+  applyClosures,
   type NdwClosure,
-  placeScheduled,
   STRONG_PENALTY_SPEED_KPH,
   trustOf,
 } from "./ndw-closures.ts";
-import {
-  emptySnapshot,
-  mapConcurrent,
-  reportTime,
-  type SourceSnapshot,
-  type TrafficSource,
-} from "./types.ts";
+import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
 /**
  * GIPOD (Generiek Informatieplatform Openbaar Domein, Digitaal Vlaanderen) — planned
@@ -41,7 +34,6 @@ interface GipodProperties {
   ZoneId?: string;
   ZoneType?: string;
   ConsequenceTreeLevel1?: string;
-  HindranceGipodId?: number;
   HindranceOwner?: string;
   HindranceDescription?: string | null;
   HindranceStart?: string;
@@ -269,27 +261,7 @@ export function createGipodSource(): TrafficSource {
         .map((f) => parseGipodFeature(f, now))
         .filter((c): c is NdwClosure => !!c);
 
-      const snapshot = emptySnapshot();
-      snapshot.events = closures.map((c) => c.event);
-      snapshot.itemCount = closures.length;
-      let matchErrors = 0;
-      await mapConcurrent(
-        closures.filter((c) => c.event.blocking || c.event.penalized),
-        4,
-        async (closure) => {
-          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
-          matchErrors += errors;
-          for (const [id, speed] of edges) {
-            if (snapshot.edgeSpeeds.get(id)?.closed) continue;
-            snapshot.edgeSpeeds.set(id, speed);
-          }
-          if (applied) snapshot.matchedCount++;
-          else snapshot.unmatched.push(closure.event.id);
-        },
-      );
-      await placeScheduled(closures, ctx.matcher);
-      if (matchErrors) ctx.log(`gipod: ${matchErrors} map-matching requests failed`);
-      return snapshot;
+      return applyClosures(closures, ctx, "gipod");
     },
   };
 }

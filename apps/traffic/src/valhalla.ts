@@ -45,7 +45,6 @@ export interface MatchOptions {
   searchRadiusM?: number;
   /** Max distance (m) between two input points before the trace is split. */
   breakageDistanceM?: number;
-  costing?: "auto" | "bicycle" | "pedestrian";
   /** With the edges' names. The matcher keeps such a match as JSON, three times as big. */
   names?: true;
 }
@@ -70,7 +69,6 @@ interface TraceAttributesResponse {
   edges?: TraceAttributesEdge[];
   shape?: string;
   error?: string;
-  error_code?: number;
 }
 
 /** A directed edge near a point, from Valhalla's `/locate`. */
@@ -175,7 +173,7 @@ export class ValhallaClient {
   ): Promise<(Omit<MatchResult, "edges"> & { edges: Array<MatchedEdge & T> }) | undefined> {
     const body = {
       shape: coords.map(([lon, lat]) => ({ lat, lon })),
-      costing: options.costing ?? "auto",
+      costing: "auto",
       shape_match: "map_snap",
       trace_options: {
         search_radius: options.searchRadiusM ?? 25,
@@ -224,18 +222,18 @@ export class ValhallaClient {
 
   /**
    * The directed edges (both directions of two-way roads) within `radiusM` of a point that
-   * the costing can use, nearest first. Empty when there is no road nearby.
+   * a car can use, nearest first. Empty when there is no road nearby.
    */
-  async locate(
-    [lon, lat]: Position,
-    radiusM: number,
-    costing: MatchOptions["costing"] = "auto",
-  ): Promise<LocatedEdge[]> {
+  async locate([lon, lat]: Position, radiusM: number): Promise<LocatedEdge[]> {
     const res = await fetch(`${this.baseUrl}/locate`, {
       method: "POST",
       headers: { "content-type": "application/json", "user-agent": this.userAgent },
       // verbose: without it the edges carry no GraphId
-      body: JSON.stringify({ locations: [{ lat, lon, radius: radiusM }], costing, verbose: true }),
+      body: JSON.stringify({
+        locations: [{ lat, lon, radius: radiusM }],
+        costing: "auto",
+        verbose: true,
+      }),
     });
     const json = (await res.json()) as Array<{ edges?: LocateEdge[] | null }> | { error?: string };
     if (!res.ok) {

@@ -8,7 +8,7 @@ import {
   type EdgeSpeed,
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceSnapshot,
   type TrafficSource,
@@ -256,7 +256,7 @@ export async function hamburgSnapshot(
     ...segments.filter((s) => s.state !== "fliessend"),
     ...segments.filter((s) => s.state === "fliessend"),
   ];
-  await mapConcurrent(ordered, 8, async (s) => {
+  await forEachConcurrent(ordered, 8, async (s) => {
     const req = { coords: s.line, options: matchOptions, expectedLengthM: lineLengthM(s.line) };
     let match: MatchResult | undefined | null = matcher.cached(req);
     if (match === null) {

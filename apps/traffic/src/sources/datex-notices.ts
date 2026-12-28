@@ -13,7 +13,7 @@ import {
   xml,
 } from "./notices.ts";
 import { textLines } from "./sites.ts";
-import { mapConcurrent } from "./types.ts";
+import { forEachConcurrent } from "./types.ts";
 
 function* records(payload: XmlNode, now: number) {
   if (payload.attrs.type?.split(":").at(-1) !== "SituationPublication")
@@ -200,7 +200,7 @@ export const createPchSource = () =>
       const notices = [...current.notices, ...planned.notices];
       // Draw only a trace confirmed on the named road. Otherwise keep its first
       // point. Nothing here indicates which direction to close.
-      await mapConcurrent(notices, 2, async (n) => {
+      await forEachConcurrent(notices, 2, async (n) => {
         try {
           const match = await ctx.matcher.place(n.stretch);
           if (match) n.line = match.shape;

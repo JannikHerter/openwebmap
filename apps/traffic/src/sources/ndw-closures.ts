@@ -1,12 +1,12 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { LineIndex } from "../along.ts";
+import { inPeriods, parsePosList } from "../datex3.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { contradicts, type NamedRoad } from "../road-names.ts";
 import { closedRoadsOf, type MatchedEdge, type MatchResult } from "../valhalla.ts";
 import {
   child,
-  childrenNamed,
   descendants,
   fetchStream,
   path,
@@ -17,7 +17,7 @@ import {
 import {
   type EdgeSpeed,
   emptySnapshot,
-  mapConcurrent,
+  forEachConcurrent,
   reportTime,
   type SourceSnapshot,
   type TrafficSource,
@@ -46,33 +46,6 @@ export interface NdwClosure {
   penaltyKph?: number;
   /** The road the publisher names: a line matched to another one closes nothing. */
   road?: NamedRoad;
-}
-
-export function parsePosList(text: string | undefined): Position[] {
-  if (!text) return [];
-  const n = text.trim().split(/\s+/).map(Number);
-  const out: Position[] = [];
-  for (let i = 0; i + 1 < n.length; i += 2) {
-    const lat = n[i] as number;
-    const lon = n[i + 1] as number;
-    if (Number.isFinite(lat) && Number.isFinite(lon)) out.push([lon, lat]);
-  }
-  return out;
-}
-
-export function inPeriods(validity: XmlNode | undefined, now: number): boolean {
-  const spec = path(validity, "validityTimeSpecification");
-  const start = Date.parse(textOf(path(spec, "overallStartTime")) ?? "");
-  const end = Date.parse(textOf(path(spec, "overallEndTime")) ?? "");
-  if (Number.isFinite(start) && now < start) return false;
-  if (Number.isFinite(end) && now >= end) return false;
-  const periods = childrenNamed(spec, "validPeriod");
-  if (!periods.length) return true;
-  return periods.some((p) => {
-    const a = Date.parse(textOf(child(p, "startOfPeriod")) ?? "");
-    const b = Date.parse(textOf(child(p, "endOfPeriod")) ?? "");
-    return (!Number.isFinite(a) || a <= now) && (!Number.isFinite(b) || now < b);
-  });
 }
 
 /** English fallback titles; the app shows the translated measure (`measure`). */
@@ -135,7 +108,7 @@ export function parseClosureRecord(record: XmlNode, now: number): NdwClosure | u
   if (!(type in TITLES)) return undefined;
 
   const lines = descendants(child(record, "locationReference"), "posList")
-    .map((n) => parsePosList(n.text))
+    .map((n) => parsePosList(n.text, "EPSG:4326"))
     .filter((l) => l.length >= 2);
   const first = lines[0];
   if (!first) return undefined;
@@ -149,7 +122,7 @@ export function parseClosureRecord(record: XmlNode, now: number): NdwClosure | u
   const spec = path(validity, "validityTimeSpecification");
   // "suspended" = the measure exists but is currently not in force
   const suspended = textOf(child(validity, "validityStatus")) === "suspended";
-  const active = !suspended && inPeriods(validity, now);
+  const active = !suspended && inPeriods(spec, now);
   // Only mandatory measures close roads; advisory ones are shown but never block.
   // complianceOption is required by the schema — a record without it is not trusted either.
   const mandatory = textOf(child(record, "complianceOption")) === "mandatory";
@@ -197,8 +170,6 @@ export interface ClosureMatcher {
 export interface ClosureEdges {
   /** Edge id → speed (0 = closed). */
   edges: Map<number, EdgeSpeed>;
-  /** At least one edge was applied (after the ramp filter). */
-  applied: boolean;
   errors: number;
 }
 
@@ -230,7 +201,7 @@ export async function closureEdges(
   matcher: ClosureMatcher,
   opts: ClosureMatchOptions = {},
 ): Promise<ClosureEdges> {
-  const result: ClosureEdges = { edges: new Map(), applied: false, errors: 0 };
+  const result: ClosureEdges = { edges: new Map(), errors: 0 };
   const speed: EdgeSpeed = closure.event.blocking
     ? { speedKph: 0, closed: true, origin: closure.event.id }
     : { speedKph: closure.penaltyKph ?? PENALTY_SPEED_KPH, origin: closure.event.id };
@@ -250,7 +221,6 @@ export async function closureEdges(
     if (other(all) && other(all.filter((e) => !isRamp(e)))) return;
     for (const { match, closed } of found) {
       for (const edge of closed) result.edges.set(edge.id, speed);
-      if (closed.length) result.applied = true;
       const named = closedRoadsOf(match, closed);
       if (named.length) roads.set(line, [...(roads.get(line) ?? []), ...named]);
     }
@@ -312,7 +282,7 @@ export async function placeScheduled<T extends NdwClosure>(
     ({ event: e, lines, allLines }) =>
       e.routable && (allLines ? allLines.length > lines.length : !e.blocking && !e.penalized),
   );
-  await mapConcurrent(later, 4, (closure) =>
+  await forEachConcurrent(later, 4, (closure) =>
     closureEdges(
       { ...closure, lines: closure.allLines ?? closure.lines },
       matcher,
@@ -360,6 +330,37 @@ export function edgesOnLine(match: MatchResult, line: LineIndex): MatchedEdge[] 
   });
 }
 
+export async function applyClosures(
+  closures: readonly NdwClosure[],
+  ctx: { matcher: ClosureMatcher; log: (msg: string) => void },
+  source: string,
+  options: ClosureMatchOptions = {},
+): Promise<SourceSnapshot> {
+  const snapshot = emptySnapshot();
+  snapshot.events = closures.map((c) => c.event);
+  snapshot.itemCount = closures.length;
+  let matchErrors = 0;
+
+  await forEachConcurrent(
+    closures.filter((c) => c.event.blocking || c.event.penalized),
+    4,
+    async (closure) => {
+      const { edges, errors } = await closureEdges(closure, ctx.matcher, options);
+      matchErrors += errors;
+      for (const [id, speed] of edges) {
+        // a hard closure from another record on the same edge wins over a penalty
+        if (snapshot.edgeSpeeds.get(id)?.closed) continue;
+        snapshot.edgeSpeeds.set(id, speed);
+      }
+      if (edges.size) snapshot.matchedCount++;
+      else snapshot.unmatched.push(closure.event.id);
+    },
+  );
+  await placeScheduled(closures, ctx.matcher, () => options);
+  if (matchErrors) ctx.log(`${source}: ${matchErrors} map-matching requests failed`);
+  return snapshot;
+}
+
 export function createNdwClosuresSource(): TrafficSource {
   return {
     info: {
@@ -382,29 +383,7 @@ export function createNdwClosuresSource(): TrafficSource {
         if (c) closures.push(c);
       });
 
-      const snapshot = emptySnapshot();
-      snapshot.events = closures.map((c) => c.event);
-      snapshot.itemCount = closures.length;
-      let matchErrors = 0;
-
-      await mapConcurrent(
-        closures.filter((c) => c.event.blocking || c.event.penalized),
-        4,
-        async (closure) => {
-          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
-          matchErrors += errors;
-          for (const [id, speed] of edges) {
-            // a hard closure from another record on the same edge wins over a penalty
-            if (snapshot.edgeSpeeds.get(id)?.closed) continue;
-            snapshot.edgeSpeeds.set(id, speed);
-          }
-          if (applied) snapshot.matchedCount++;
-          else snapshot.unmatched.push(closure.event.id);
-        },
-      );
-      await placeScheduled(closures, ctx.matcher);
-      if (matchErrors) ctx.log(`ndw-closures: ${matchErrors} map-matching requests failed`);
-      return snapshot;
+      return applyClosures(closures, ctx, "ndw-closures");
     },
   };
 }

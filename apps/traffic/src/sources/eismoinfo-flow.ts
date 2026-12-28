@@ -8,7 +8,7 @@ import { addSlowEdge, referenceSpeed } from "./detectors.ts";
 import {
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceSnapshot,
   type TrafficSource,
 } from "./types.ts";
@@ -95,7 +95,7 @@ export async function counterSnapshot(
   const snapshot = { ...emptySnapshot(), matchErrors: 0 };
   snapshot.itemCount = stretches.length;
   const compactFlow = flowCompactor();
-  await mapConcurrent(stretches, 8, async (s) => {
+  await forEachConcurrent(stretches, 8, async (s) => {
     let match: Awaited<ReturnType<typeof matcher.match>>;
     try {
       match = await matcher.match({

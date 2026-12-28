@@ -8,7 +8,7 @@ import { PENALTY_SPEED_KPH } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceSnapshot,
 } from "./types.ts";
@@ -144,9 +144,10 @@ export async function applyStretches(
     }
   };
 
-  snapshot.events = await mapConcurrent(items, 4, async (item) => {
+  await forEachConcurrent(items, 4, async (item, index) => {
     const event = { ...item.event };
-    if (!item.stretch) return event;
+    snapshot.events[index] = event;
+    if (!item.stretch) return;
     const matches: MatchResult[] = [];
     let failed = false;
     const directions = directionsOf(item.stretch);
@@ -173,7 +174,7 @@ export async function applyStretches(
         event.closedRoads = matches.flatMap((m) => closedRoadsOf(m, m.edges));
     }
     const closes = item.closure && !spared;
-    if (!closes && item.jamKph === undefined) return event;
+    if (!closes && item.jamKph === undefined) return;
     for (const match of matches)
       add(match, (kph) =>
         closes
@@ -185,7 +186,6 @@ export async function applyStretches(
     if (first) snapshot.matchedCount++;
     // (a request that failed is tried again next poll: that says nothing about the stretch)
     else if (!failed) snapshot.unmatched.push(event.id);
-    return event;
   });
   if (errors) ctx.log(`${sourceId}: ${errors} map-matching requests failed`);
   return snapshot;

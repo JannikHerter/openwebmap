@@ -106,7 +106,7 @@ export function parsePosList(text: string | undefined, crs: Crs): Position[] {
   return out;
 }
 
-function inPeriods(spec: XmlNode | undefined, now: number): boolean {
+export function inPeriods(spec: XmlNode | undefined, now: number): boolean {
   const start = Date.parse(textOf(child(spec, "overallStartTime")) ?? "");
   const end = Date.parse(textOf(child(spec, "overallEndTime")) ?? "");
   if (Number.isFinite(start) && now < start) return false;

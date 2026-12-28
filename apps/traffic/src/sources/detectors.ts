@@ -7,7 +7,7 @@ import {
   type EdgeSpeed,
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceSnapshot,
 } from "./types.ts";
 
@@ -313,7 +313,7 @@ export async function detectorSnapshot(
       addSlowEdge(snapshot.edgeSpeeds, edge, d.speedKph, referenceSpeed(edge), segment.id);
   };
 
-  await mapConcurrent(links, 8, async (link) => {
+  await forEachConcurrent(links, 8, async (link) => {
     const req = {
       coords: [link.from.position, link.to.position],
       options: MATCH_OPTIONS,

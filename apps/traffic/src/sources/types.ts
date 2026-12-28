@@ -106,12 +106,11 @@ export function emptySnapshot(): SourceSnapshot {
  * Runs `fn` over items with a fixed number of parallel workers. Pauses now and then, so that
  * 65,000 items whose matches are all cached don't hold up requests.
  */
-export async function mapConcurrent<T, R>(
+export async function forEachConcurrent<T>(
   items: readonly T[],
   concurrency: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
+  fn: (item: T, index: number) => Promise<unknown>,
+): Promise<void> {
   let next = 0;
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
     while (next < items.length) {
@@ -121,9 +120,8 @@ export async function mapConcurrent<T, R>(
         continue; // the others may have taken the rest
       }
       const index = next++;
-      results[index] = await fn(items[index] as T, index);
+      await fn(items[index] as T, index);
     }
   });
   await Promise.all(workers);
-  return results;
 }

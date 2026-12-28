@@ -9,7 +9,7 @@ import { type ClosureMatchOptions, closureEdges, placeScheduled } from "./ndw-cl
 import {
   type EdgeSpeed,
   emptySnapshot,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceInfo,
   type SourceSnapshot,
@@ -117,7 +117,7 @@ export async function applyItems(
   snapshot.itemCount = items.length;
   let errors = 0;
 
-  await mapConcurrent(
+  await forEachConcurrent(
     items.filter((i) => i.closure || i.jamKph !== undefined),
     4,
     async (item) => {
@@ -129,7 +129,7 @@ export async function applyItems(
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);
           }
-          if (result.applied) snapshot.matchedCount++;
+          if (result.edges.size) snapshot.matchedCount++;
           else snapshot.unmatched.push(item.event.id);
           return;
         }
