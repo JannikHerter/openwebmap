@@ -3,7 +3,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.List;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
@@ -117,13 +116,16 @@ public final class CoreCompile {
   private static void unpack(Path archive, Path folder) throws IOException {
     try (var zip = new ZipFile(archive.toFile())) {
       Path parent = null;
-      for (ZipEntry entry : Collections.list(zip.entries())) {
+      var buffer = new byte[16384];
+      var entries = zip.entries();
+      while (entries.hasMoreElements()) {
+        ZipEntry entry = entries.nextElement();
         Path file = folder.resolve(entry.getName());
         if (!file.getParent().equals(parent)) {
           parent = Files.createDirectories(file.getParent());
         }
-        try (var content = zip.getInputStream(entry)) {
-          Files.write(file, content.readAllBytes());
+        try (var content = zip.getInputStream(entry); var target = Files.newOutputStream(file)) {
+          for (int n; (n = content.read(buffer)) != -1; ) target.write(buffer, 0, n);
         }
       }
     }
