@@ -99,12 +99,13 @@ mod small {
         fn write(&mut self, bytes: &[u8]) {
             for part in bytes.chunks(8) {
                 let word = part.iter().rfold(0, |w, b| w << 8 | *b as u64);
-                self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                self.0 = (self.0.rotate_left(32) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
             }
         }
 
         fn finish(&self) -> u64 {
-            (self.0 ^ self.0 >> 32).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            // (the upper bits come first in the tree: all others have a part in them)
+            self.0
         }
     }
 
