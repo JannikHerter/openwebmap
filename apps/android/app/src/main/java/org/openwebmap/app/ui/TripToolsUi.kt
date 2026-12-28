@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.importer.GpxTrack
+import org.openwebmap.app.core.importer.MAX_TRACK_M
 import org.openwebmap.app.core.importer.MAX_TRACK_FILE_BYTES
 import org.openwebmap.app.core.importer.parseTracks
 import org.openwebmap.app.core.model.TravelMode
@@ -289,7 +290,7 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
     val end = stringResource(R.string.trackEnd)
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(if (choose) R.string.trackPick else R.string.trackFollow)) },
+        title = { Text(stringResource(if (choose && tracks.size > 1) R.string.trackPick else R.string.trackFollow)) },
         text = {
             Column {
                 if (fromSettings && choose) {
@@ -314,8 +315,8 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
                             enabled = track.distanceM <= MAX_TRACK_M,
                             modifier = Modifier.fillMaxWidth().testTag("trackChoice$i"),
                         ) {
-                            val name = track.name.ifEmpty { stringResource(R.string.trackFollow) }
-                            Text("${i + 1}. $name", Modifier.weight(1f).padding(end = 8.dp))
+                            val name = track.name.ifEmpty { stringResource(if (tracks.size == 1) R.string.trackChoose else R.string.trackFollow) }
+                            Text(if (tracks.size == 1) name else "${i + 1}. $name", Modifier.weight(1f).padding(end = 8.dp))
                             Text(displayDistance(track.distanceM, locale))
                         }
                     }

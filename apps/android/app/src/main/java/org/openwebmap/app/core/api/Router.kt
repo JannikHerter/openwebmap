@@ -335,6 +335,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             // the end of a leg before the last is a stop, not "you have arrived at your
             // destination" (navigation announces stops itself)
             val stop = !lastLeg && arrival
+            if (stop && id == "track") continue // a gap in a trace is not a stop
             // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
             val country = along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country
             val names = m.street_names.orEmpty()
@@ -380,7 +381,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         maneuvers = maneuvers,
         lengthM = trip.summary.length * 1000,
         timeS = trip.summary.time,
-        legTimesS = trip.legs.map { leg -> leg.summary?.time?.takeIf { it.isFinite() && it > 0 } },
+        legTimesS = if (id == "track") listOf(trip.summary.time) else trip.legs.map { leg -> leg.summary?.time?.takeIf { it.isFinite() && it > 0 } },
         speedIncomplete = trip.speedIncomplete,
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
@@ -2343,9 +2344,42 @@ class Router(
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         val trip = data?.trip
         if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
+        val whole = if (data.alternates.isNullOrEmpty()) trip else connectTrace(trip, data.alternates, mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
-        val timed = if (speed == null) trip else adjustMotorwayTime(trip, speed, live = false, serverOnly = !res.local)
+        val timed = if (speed == null) whole else adjustMotorwayTime(whole, speed, live = false, serverOnly = !res.local)
         return toRoute(timed, "track", mode, costing, arriveAtStop)
+    }
+
+    /** A split trace puts the rest of the track in alternates, in travel order. Route short
+     * gaps between the matched ends, refusing a partial trip if they cannot be connected. */
+    private suspend fun connectTrace(first: VTrip, rest: List<VAlternate>, mode: TravelMode, options: RouteOptions): VTrip {
+        fun failed(): Nothing = throw RoutingException("Disconnected track", noRoute = true)
+        if (rest.size > 4) failed()
+        val trips = mutableListOf(first)
+        for (alternate in rest) {
+            val trip = alternate.trip ?: failed()
+            val from = trips.last().legs.lastOrNull()?.points?.lastOrNull() ?: failed()
+            val to = trip.legs.firstOrNull()?.points?.firstOrNull() ?: failed()
+            if (distanceM(from, to) > 2000) failed()
+            val ends = listOf(from, to)
+            val link = request(
+                ends, mode, if (mode == TravelMode.CAR) options.copy(speeds = emptyMap()) else options,
+                live = false, alternates = 0, timed = false, retries = false, elevation = mode != TravelMode.CAR,
+            ).trip ?: failed()
+            if (link.legs.firstOrNull()?.points.isNullOrEmpty() || link.summary.length > 5 || missedBy(ends, link).any { it > 20 }) failed()
+            trips += link
+            trips += trip
+        }
+        return VTrip(
+            trips.flatMap { it.legs },
+            VSummary(
+                length = trips.sumOf { it.summary.length },
+                time = trips.sumOf { it.summary.time },
+                has_toll = trips.any { it.summary.has_toll },
+                has_highway = trips.any { it.summary.has_highway },
+                has_ferry = trips.any { it.summary.has_ferry },
+            ),
+        )
     }
 
     /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */

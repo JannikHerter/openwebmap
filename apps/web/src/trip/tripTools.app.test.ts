@@ -79,9 +79,12 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
     [6.9571, 50.9402],
     [6.95830071, 50.94130081],
   ];
-  const gpx = `<gpx><trk><trkseg>${points
-    .map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
-    .join("")}</trkseg></trk></gpx>`;
+  // The planner wrote the last section first, repeating the point where they meet.
+  const section = (part: typeof points) =>
+    `<trk><trkseg>${part
+      .map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
+      .join("")}</trkseg></trk>`;
+  const gpx = `<gpx>${section(points.slice(2))}${section(points.slice(0, 3))}</gpx>`;
   const TRACE = "/api/route/trace_route";
   const routes = { ...driveRoutes, [TRACE]: { trip: recorded.trip } };
   const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });

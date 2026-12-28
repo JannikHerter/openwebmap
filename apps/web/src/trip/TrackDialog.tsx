@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { StreetMode } from "../directions/valhalla.ts";
-import type { GpxTrack } from "../importer/gpx.ts";
+import { type GpxTrack, MAX_TRACK_M } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import "./trackDialog.css";
-
-/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-export const MAX_TRACK_M = 195_000;
 
 export const pin = (lngLat: LngLat, name: string): Place => ({
   id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
@@ -55,7 +52,7 @@ export function TrackDialog({
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
   const choose = tracks.some((track) => track.distanceM <= MAX_TRACK_M);
-  const title = t(choose ? "trackPick" : "trackFollow");
+  const title = t(choose && tracks.length > 1 ? "trackPick" : "trackFollow");
   return (
     <dialog ref={dialog} className="qr-dialog track-dialog" aria-label={title} onClose={onClose}>
       <h2>{title}</h2>
@@ -91,7 +88,8 @@ export function TrackDialog({
               }}
             >
               <span className="list-item-text">
-                {i + 1}. <bdi>{track.name || t("trackFollow")}</bdi>
+                {tracks.length > 1 ? `${i + 1}. ` : null}
+                <bdi>{track.name || t(tracks.length === 1 ? "trackChoose" : "trackFollow")}</bdi>
               </span>
               <span className="muted">{formatDistance(track.distanceM)}</span>
             </button>

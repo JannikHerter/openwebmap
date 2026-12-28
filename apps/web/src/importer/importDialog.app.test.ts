@@ -174,7 +174,7 @@ test("cancelling the GPX offer keeps Settings open without requesting a route", 
   const gpx =
     '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk></gpx>';
   const { asked } = await pick([new File([gpx], "walk.gpx")]);
-  const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
+  const dialog = await screen.findByRole("dialog", { name: "GPX track" });
   await click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByLabelText("Import places")).toBeTruthy();

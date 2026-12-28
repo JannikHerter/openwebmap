@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
-import { type GpxTrack, MAX_TRACK_FILE_BYTES, parseTracks } from "../importer/gpx.ts";
+import { type GpxTrack, MAX_TRACK_FILE_BYTES, MAX_TRACK_M, parseTracks } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
@@ -18,7 +18,7 @@ import {
 } from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
 import { roundTripPoints } from "./roundTrip.ts";
-import { MAX_TRACK_M, pin, TrackDialog, useFollowTrack } from "./TrackDialog.tsx";
+import { pin, TrackDialog, useFollowTrack } from "./TrackDialog.tsx";
 
 const LOOP_KM: Record<StreetMode, number[]> = {
   auto: [25, 50, 100, 200],

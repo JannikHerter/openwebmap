@@ -297,10 +297,16 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
-  one by name and distance, so gaps between tracks never count towards the 195 km limit.
-  Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
-  scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
+  GPX track (`trace_route`). Some planners write a journey as several named tracks, out of order.
+  The importer follows their recorded direction and joins them when they form one chain within
+  195 km. Ends can be up to 100 m apart. Where tracks share a stretch before a fork, three
+  consecutive matching points in the second half of a section can identify the continuation.
+  For separate tracks, ambiguous connections or a chain too long to follow, the user picks a
+  section by name and distance. Routes are offered when there are no usable tracks.
+  When Valhalla splits a trace, the later parts arrive in `alternates`. Both apps ask for a
+  route across each gap (up to four gaps of at most 2 km, each detour at most 5 km) and show
+  one trip. If the parts cannot be connected, the apps report that routing failed.
+  Trips planned ahead list and optionally avoid scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.

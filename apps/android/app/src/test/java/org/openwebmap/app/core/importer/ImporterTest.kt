@@ -76,6 +76,34 @@ class ImporterTest {
         for (track in tracks) assertEquals(1112.0, track.distanceM, 1.0)
     }
 
+    private fun section(vararg latitudes: Double) = "<trk><trkseg>" +
+        latitudes.joinToString("") { """<trkpt lat="$it" lon="9"/>""" } + "</trkseg></trk>"
+
+    @Test
+    fun `orders the whole chain, keeping small gaps and using a shared stretch only once`() {
+        val first = section(48.0, 48.01)
+        val middle = section(48.0106, 48.03, 48.031, 48.032, 48.04)
+        val last = section(48.03, 48.031, 48.032, 48.05)
+        val track = parseTracks("<gpx>$last$first$middle</gpx>").single()
+        assertEquals(listOf(48.0, 48.01, 48.0106, 48.03, 48.031, 48.032, 48.05), track.points.map { it.lat })
+        assertEquals(5560.0, track.distanceM, 1.0)
+    }
+
+    @Test
+    fun `keeps the original choices for branches, cycles, crossings and overlong chains`() {
+        val first = section(48.0, 48.01)
+        val second = section(48.01, 48.02)
+        for (parts in listOf(
+            listOf(first, second, section(48.01, 48.03)),
+            listOf(first, section(48.01, 48.0)),
+            listOf(first, second, section(49.0, 49.01), section(49.01, 49.0)),
+            listOf(section(48.0, 48.02, 48.03), section(48.02, 48.04)),
+            listOf(section(48.0, 49.0), section(49.0, 50.0)),
+        )) {
+            assertEquals(parts.size, parseTracks("<gpx>${parts.joinToString("")}</gpx>").size)
+        }
+    }
+
     // ---- files of other apps ----
 
     /** An item as `expected.json` writes it. */
