@@ -34,12 +34,13 @@
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde_json::Value;
 
 use crate::json;
+use crate::map::{HashMap, HashSet};
 use crate::model::{Meta, Names};
 use crate::text;
 

@@ -5,9 +5,8 @@
 //! address, so it would come first, and lead to another town. The street in the town typed comes
 //! before such houses.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::index::{Answer, Index};
+use crate::map::{HashMap, HashSet};
 use crate::model::{self, Info, Names};
 use crate::search::{Missing, Target, dist_km, near_extent, others, whole_name};
 use crate::text;

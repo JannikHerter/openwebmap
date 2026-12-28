@@ -33,7 +33,7 @@ pub mod tree;
 pub mod words;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -45,6 +45,7 @@ use crate::api;
 use crate::countries::{Rules, country_words, indexed_names, texts};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typo, Typos};
 use crate::json;
+use crate::map::{HashMap, HashSet};
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{MAX_QUERY_CHARS, TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};

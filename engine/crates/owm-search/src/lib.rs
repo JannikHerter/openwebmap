@@ -28,4 +28,4 @@ pub mod weights;
 
 pub use index::{Answer, Index};
 pub use owm_store::Stop;
-use owm_store::sort;
+use owm_store::{map, sort};

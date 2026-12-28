@@ -12,6 +12,7 @@ mod bytes;
 pub mod cell;
 mod crc;
 mod job;
+pub mod map;
 mod pack;
 mod patch;
 pub mod sort;

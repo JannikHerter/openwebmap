@@ -1,10 +1,11 @@
 //! The blocks in memory, and the list of those still to load.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::crc::{crc32, own_crc};
+use crate::map::HashMap;
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
 use crate::patch;
 use crate::sort::sort;

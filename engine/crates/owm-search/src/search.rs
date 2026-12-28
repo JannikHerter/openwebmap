@@ -8,12 +8,11 @@
 //! importance, location bias).
 
 use std::cell::Cell;
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 
 use crate::angle::{cos, sin};
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
+use crate::map::{Entry, HashMap, HashSet};
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
 use crate::sort::{keep_first, sort, sort_by};

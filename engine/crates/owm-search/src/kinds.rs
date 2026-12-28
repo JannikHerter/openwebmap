@@ -4,9 +4,9 @@
 //! iD's tagging schema: Copyright (c) iD Contributors, ISC License
 //! (packages/shared/src/place-kinds.LICENSE.md).
 
-use std::collections::HashSet;
 use std::sync::OnceLock;
 
+use crate::map::HashSet;
 use crate::text;
 
 /// The words, as `text::norm_phrase` writes them.
