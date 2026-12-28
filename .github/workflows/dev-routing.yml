@@ -23,6 +23,10 @@ on:
         description: "How long it takes, roughly"
         type: number
         default: 300
+      graph_only:
+        description: "Stop after the road graph, and try whether Valhalla starts"
+        type: boolean
+        default: false
       night:
         description: "start: wait here until 23:00 and start then. test: only try that starting works. Empty: build"
         type: choice
@@ -110,7 +114,17 @@ jobs:
           scripts/ci/measure.sh "graph-pack" engine/target/release/graph-pack-all tiles/valhalla_tiles.tar europe.pack \
             --name "$RELEASE" 2>&1 | tee pack.txt
           ls -l europe.pack; df -h /
+      - if: ${{ inputs.graph_only }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: graph
+          compression-level: 0
+          path: |
+            europe.pack
+            pack.txt
+          retention-days: 14
       - name: Build
+        if: ${{ !inputs.graph_only }}
         env:
           RUST_BACKTRACE: 1
           THREADS: 4
@@ -127,7 +141,7 @@ jobs:
           kill %1
           ls -l out | tee -a build.txt; cat out/manifest.json; df -h /
           echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
-      - if: ${{ always() }}
+      - if: ${{ always() && !inputs.graph_only }}
         uses: actions/upload-artifact@v7
         with:
           name: kept
@@ -137,7 +151,7 @@ jobs:
             out/split-*
             !out/*.tmp
           retention-days: 14
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && !inputs.graph_only }}
         uses: actions/upload-artifact@v7
         with:
           name: files
@@ -149,7 +163,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: What routes load
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.graph_only }}
         env:
           VEHICLE: ${{ inputs.vehicle }}
         run: |
@@ -161,11 +175,14 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           VEHICLE: ${{ inputs.vehicle }}
+          ONLY: ${{ inputs.graph_only }}
         run: |
           docker run -d --name router --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/tiles:/custom_files" \
             -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
             -e VALHALLA_WARM_UP=0 ghcr.io/jannikherter/openwebmap/valhalla:6e4e548c5f25f384c9cec84457b3fd3d16402f76
           scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 600 || { docker logs router | tail -50; exit 1; }
+          curl -fsS http://127.0.0.1:8002/route -d '{"locations":[{"lat":50.85,"lon":4.35},{"lat":52.37,"lon":4.9}],"costing":"auto","directions_type":"none"}' | head -c 600
+          [[ $ONLY != true ]] || exit 0
           for km in 5 50 300; do
             echo "=== about $km km" | tee -a server.txt
             timeout 900 engine/target/release/route-ask out --routes 300 --km "$km" --vehicle "$VEHICLE" --valhalla 127.0.0.1:8002 2>&1 | tee -a server.txt || true
