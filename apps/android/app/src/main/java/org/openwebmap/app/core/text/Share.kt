@@ -182,7 +182,11 @@ fun directionsLink(
     }
     q += "names" to stops.joinToString("|") { w -> if (w == null || w.isMyLocation) "" else w.name }
     val charging = stops.indices.filter { i -> i > 0 && i < stops.size - 1 && stops[i]?.category == "amenity=charging_station" }
-    if (charging.isNotEmpty()) q += "chg" to charging.joinToString(",")
+    if (charging.isNotEmpty()) {
+        q += "chg" to charging.joinToString(",")
+        val powers = charging.map { i -> stops[i]?.charger?.let { "${it.source}:${number(it.powerKw)}" }.orEmpty() }
+        if (powers.any { it.isNotEmpty() }) q += "chgKw" to powers.joinToString(",")
+    }
     q += visitParams(stops.map { it?.visit })
     q += "mode" to m
     q += routeOptionParams(options, m)

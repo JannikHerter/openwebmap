@@ -364,18 +364,23 @@ class TransitTest {
             val long = request.query.toMap()["maxPreTransitTime"] == "2700"
             if (long) ok(fixture("transit/plan-koeln-duesseldorf.json")) else ok("""{"itineraries":[],"direct":[]}""")
         }
-        val plan = TransitApi(http) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199)))
+        val trip = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), filters = TransitFilters(excludedModes = setOf(VehicleKind.BUS)))
+        val api = TransitApi(http) { "en" }
+        val plan = api.plan(trip)
         assertEquals(2, http.to("/api/transit/v6/plan").size)
         assertEquals(3, plan.itineraries.size)
         assertTrue(plan.laterCursor!!.startsWith("long:LATER|"))
         // the page after it is asked with the long walks, and so is the one after that
-        val api = TransitApi(http) { "en" }
-        val second = api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = plan.laterCursor))
+        val second = api.plan(trip.copy(cursor = plan.laterCursor))
         assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
         assertTrue(second.laterCursor!!.startsWith("long:LATER|"))
         assertTrue(second.earlierCursor!!.startsWith("long:EARLIER|"))
-        api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = second.laterCursor))
+        api.plan(trip.copy(cursor = second.laterCursor))
         assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
+        for (request in http.requests) {
+            val modes = request.query.toMap().getValue("transitModes")
+            assertTrue("REGIONAL_RAIL" in modes && "BUS" !in modes && "COACH" !in modes)
+        }
         // … while the pages of an ordinary plan keep their cursors as they come
         val server = FakeHttp()
         server.on("/api/transit/v6/plan") { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
