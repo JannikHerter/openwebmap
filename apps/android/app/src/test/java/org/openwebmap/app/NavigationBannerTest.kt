@@ -233,13 +233,20 @@ class NavigationBannerTest {
         val clock = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.forLanguageTag(container.strings.locale))
             .apply { timeZone = TimeZone.getTimeZone("Europe/Berlin") }
         fun eta() = clock.format(Date(System.currentTimeMillis() + (total * 1000).toLong()))
-        state = driving.copy(progress = driving.progress!!.copy(remainingS = drive), chargingMinutesLeft = 58)
+        fun charger(minutes: Int) = goal.copy(id = "charger$minutes", plannedChargingMinutes = minutes)
+        state = driving.copy(
+            route = route.copy(timeS = drive, legTimesS = List(3) { drive / 3 }),
+            progress = driving.progress!!.copy(remainingS = drive),
+            waypoints = listOf(driving.waypoints.first(), charger(49), charger(9), goal),
+            options = RouteOptions(evRangeKm = 140),
+            stopsAhead = 2,
+        )
         val before = eta()
         show()
         compose.onNodeWithText(formatDuration(total, container.strings), substring = true).assertIsDisplayed()
         // The minute may have changed while the footer was drawn.
         compose.onNodeWithTag("navEta").assert(hasText(before, substring = true) or hasText(eta(), substring = true))
-        state = state.copy(chargingMinutesLeft = 9)
+        state = state.copy(stopsAhead = 1)
         compose.onNodeWithText(formatDuration(drive + 9 * 60, container.strings), substring = true).assertIsDisplayed()
     }
 
@@ -360,6 +367,32 @@ class NavigationBannerTest {
         compose.onNodeWithTag("navEventClose").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(0, shown("navEventCard"))
+    }
+
+    @Test
+    fun theSpeedLimitAndTheSpeedAreInTheUnitOfTheSignsAtTheRoad() {
+        state = driving.copy(
+            route = route.copy(mph = listOf(0 until 1)),
+            fix = driving.fix!!.copy(speedMps = 13.5),
+            speedLimit = SpeedLimit(known = true, kph = 48),
+        )
+        show()
+        fun speed(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navSpeed")))
+        compose.onNodeWithContentDescription("Speed limit 30 mph").assertIsDisplayed()
+        speed("mph").assertIsDisplayed()
+        speed("49").assertDoesNotExist()
+        compose.onNodeWithTag("navSpeed").keepPicture("NavigationBannerTest/speed-mph")
+
+        // over the border into Ireland, with no turn there
+        compose.runOnIdle {
+            state = state.copy(
+                progress = state.progress!!.let { it.copy(snap = it.snap.copy(index = 1)) },
+                speedLimit = SpeedLimit(known = true, kph = 50),
+            )
+        }
+        compose.onNodeWithContentDescription("Speed limit 50 km/h").assertIsDisplayed()
+        speed("49").assertIsDisplayed()
+        speed("km/h").assertIsDisplayed()
     }
 
     @Test

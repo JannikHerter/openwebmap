@@ -222,7 +222,7 @@ export const WARM_LIGHT: Palette = {
     region: "#9a8fa6",
     country: "#8a7f96",
     housenumber: "#8a7d6c",
-    oneway: "#9a9081",
+    oneway: "#5b5040",
   },
 };
 
@@ -310,7 +310,7 @@ export const DARK: Palette = {
     region: "#8a8296",
     country: "#9a92a6",
     housenumber: "#8d877d",
-    oneway: "#7a766e",
+    oneway: "#e7e2d9",
   },
 };
 

@@ -109,6 +109,9 @@ pub struct Typos<'a> {
     pub words: Vec<Typo<'a>>,
     /// so many of `words` are needed
     pub required: usize,
+    /// only streets with house numbers (hidden ones too). A word may then also be in the address
+    /// with its typo ("Violierstraat 80 Bruggge").
+    pub streets: bool,
     pub filter: &'a Filter,
     /// the first one has no limits: if it finds less than its `k`, the others can't add any
     pub pools: Vec<Pool<'a>>,
@@ -186,7 +189,8 @@ pub trait Index {
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>>;
 
     fn weights(&self) -> &Weights;
-    /// time is up: leave out what is optional and answer with what there is
+    /// time is up: leave out what is optional and answer with what there is. On a device a count
+    /// of work and no clock, so that an answer doesn't depend on how fast it is.
     fn out_of_time(&self) -> bool {
         false
     }

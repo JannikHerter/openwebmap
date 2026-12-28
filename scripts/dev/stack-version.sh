@@ -2,8 +2,9 @@
 # Which commit of main the shared Docker stack runs, per service, and how far that is behind
 # origin/main (as of the last `git fetch` in any checkout) in what the services are built from.
 #
-#   scripts/dev/stack-version.sh          the versions and the notice below; exit 1 when the
-#                                          stack is behind or of unknown version
+#   scripts/dev/stack-version.sh          the versions and the notice below, also when MOTIS is
+#                                          older than main's patches for it; exit 1 when it
+#                                          prints one
 #   scripts/dev/stack-version.sh --warn   only the notice, on stderr, when it is; exit 0
 #
 # wait-stack.sh and the web e2e tests run it with --warn: a warning, never a failure.
@@ -37,7 +38,7 @@ while IFS=$'\t' read -r svc rev; do
     echo "$svc: unknown version (an image without the $STACK_LABEL label)"
   fi
 done <<<"$rows"
-notice=$(stack_notice "$here" 2>&1)
+notice=$(stack_notice "$here" 2>&1; stack_motis_notice "$here" 2>&1)
 [[ -z $notice ]] && exit 0
 echo "$notice"
 exit 1

@@ -48,6 +48,7 @@ it("has only filters osmium understands", () => {
 it.each([
   ["build-overlays.sh", 12],
   ["build-venues.sh", 8],
+  ["build-facilities.sh", 2],
   ["build-transit-lines.sh", 3],
   ["build-overture.sh", 12],
   ["build-worship-names.sh", 1],
@@ -63,5 +64,10 @@ it("covers the low-emission zones and the boundaries of download.sh", () => {
   const own = filters("download.sh");
   expect(own).toContain("r/boundary=low_emission_zone");
   expect(own).toContain("r/boundary=administrative,political");
-  expect(own.flatMap(missing)).toEqual([]);
+  // (closed_ferries and closed_lines read the countries' whole extracts, for the routing graph)
+  const wholeExtracts = (
+    "w/route=ferry w/ferry w/highway w/route w/man_made=pier w/public_transport " +
+    "w/railway=platform r/ISO3166-1 r/status=partially_recognized_state"
+  ).split(" ");
+  expect(own.filter((f) => !wholeExtracts.includes(f)).flatMap(missing)).toEqual([]);
 });

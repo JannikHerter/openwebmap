@@ -1,11 +1,10 @@
 import {
-  costingFor,
-  costingOptions,
+  MAX_MATRIX_PAIRS,
   type RouteOptions,
   type StreetMode,
+  travelTimes,
 } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 
 /** A place to meet and how long each person needs to get there. */
@@ -15,8 +14,6 @@ export interface MeetingPlace {
 }
 
 const MEETING_TAGS = ["amenity:cafe", "amenity:restaurant", "amenity:pub"];
-/** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
-const MAX_MATRIX_PAIRS = 100;
 const MAX_CANDIDATES = 12;
 
 export function meetingCentre(people: LngLat[]): LngLat {
@@ -56,32 +53,6 @@ export function rankMeetingPlaces(
     .map(({ place, timesS }) => ({ place, timesS }));
 }
 
-async function travelTimes(
-  people: LngLat[],
-  places: Place[],
-  mode: StreetMode,
-  options: RouteOptions,
-  signal?: AbortSignal,
-): Promise<Array<Array<number | null>>> {
-  const at = ([lon, lat]: LngLat) => ({ lon, lat });
-  const res = await fetch("/api/route/sources_to_targets", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      sources: people.map(at),
-      targets: places.map((p) => at(p.lngLat)),
-      costing: costingFor(mode, options),
-      costing_options: costingOptions(mode, options, true),
-    }),
-    signal: withTimeout(signal),
-  });
-  if (!res.ok) throw new Error(`meeting point: HTTP ${res.status}`);
-  const data = (await res.json()) as {
-    sources_to_targets: Array<Array<{ time?: number | null }>>;
-  };
-  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
-}
-
 /** Cafés and restaurants around the middle, best for everyone first. */
 export async function findMeetingPlaces(
   people: LngLat[],
@@ -101,6 +72,7 @@ export async function findMeetingPlaces(
   const candidates = [...found]
     .sort((a, b) => distanceM(a.lngLat, centre) - distanceM(b.lngLat, centre))
     .slice(0, limit);
-  const times = await travelTimes(people, candidates, mode, options, signal);
+  const targets = candidates.map((p) => p.lngLat);
+  const times = await travelTimes(people, targets, mode, options, true, signal);
   return rankMeetingPlaces(candidates, times).slice(0, 3);
 }
