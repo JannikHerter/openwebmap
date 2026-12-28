@@ -32,7 +32,7 @@ jobs:
             [ $v = new ] || { use "$(cat trial/old)"; git checkout "$(cat trial/old)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/crc.rs engine/crates/owm-store/src/pack.rs; }
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
             cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; brotli -q 11 -c files/$v.wasm | wc -c
-            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip=false' 2>&1 | tail -1); node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
+            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip=false' 2>&1 | tail -1); cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v-names.wasm; node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
             (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30) && cp target/release/search-pack bin/$v || bad=1
           done
           (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
@@ -78,7 +78,7 @@ jobs:
         shell: bash {0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: format5, path: "times-*.json\nresult-*\ncompare.md\ndiffer.json\nfiles/build-*.txt\n*.log" }
+        with: { name: format5, path: "times-*.json\nresult-*\ncompare.md\ndiffer.json\nfiles/build-*.txt\nfiles/*.wasm\n*.log" }
       - name: Did all checks pass?
         run: "! ls failed-*"
   levels: # (the tests of every pull request of the stack by itself)
