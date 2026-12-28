@@ -1364,6 +1364,11 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
+- [Rome](https://romamobilita.it/it/tecnologie/open-data)'s delays are matched the same way. All its trips have a date, but some a wrong one at night:
+  in three samples of 25 and 26 December 2026, 20 of 926 named the day after or had times of it. The check of the times refuses those. 879 were kept, none on another
+  night than its own. Alerts and positions aren't used: no page gives the alerts a licence. The [dataset](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) with
+  CC BY-SA has "dati in tempo reale", but its own copy of the delays stood still since 11 November, so we ask at the address that the same publisher names on its site.
+  The price: 119,659 trips are no longer merged, `tt.bin` is 30 MB larger (of 3.46 GB) and the relay's index 36 MB.
 - [Autolinee Toscane](https://dati.toscana.it/dataset/rt-oraritr) publishes trip updates
   and alerts separately under CC BY 4.0. Match the bus trips as above. In the 27 December
   2026 sample MOTIS matched all 610 retained trips and all 1,192 route references.
