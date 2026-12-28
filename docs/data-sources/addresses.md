@@ -414,8 +414,8 @@ France (Base Adresse Nationale). The others have terms of their own:
   - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
     (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
     geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
-    A use whose note isn't next to the data, like ours, must be reported to them (no. 7.2: "ist
-    die Nutzung der Geodaten dem LGLN anzuzeigen"): the operator has to, not done yet.
+    We credit LGLN in the legal notice and Android's About screen, away from the search results.
+    No. 7.2 calls for the operator to [notify LGLN of this use](licence-requests.md#lgln-address-notice).
   - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
   - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
     postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).

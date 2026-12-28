@@ -113,6 +113,8 @@ describe("tile → source", () => {
     expect(pick(12.447, 43.936, 19)).toBe("it-2023"); // San Marino
     expect(pick(-5.353, 36.14, 18)).toBe("es"); // northern Gibraltar
     expect(pick(24.943, 60.17)).toBe("fi-hel-2026");
+    expect(pick(24.66, 60.2)).toBe("fi-esp-2024");
+    expect(pick(22.267, 60.45)).toBe("fi-tku-2026");
     expect(pick(11.968, 57.706)).toBe("se-gbg-2025");
     expect(pick(-14.01, 65.26)).toBe("is-2025"); // East Fjords
     expect(pick(-16.2, 64.04)).toBe("is-2025"); // separate Öræfi block
@@ -121,7 +123,8 @@ describe("tile → source", () => {
     expect(pick(28.196, 45.9)).toBe("md-2021"); // Cahul
     for (const [lon, lat] of [
       [-5.353, 36.125], // southern Gibraltar
-      [24.66, 60.2], // Espoo
+      [24.53, 60.16], // south-west of the Espoo survey
+      [22.4, 60.45], // inside Turku's WMS bounds, east of its photographs
       [11.62, 57.65], // outside the photographed archipelago
       [-21.9, 64.1], // Reykjavík
       [15.98, 45.81], // Zagreb
@@ -189,7 +192,13 @@ describe("tile → layers", () => {
     );
 
   it("keeps the edges of partial surveys transparent", () => {
-    expect(layers(24.82, 60.17, 12)).toEqual(["fi-hel-2026 (transparent)"]);
+    for (const z of [12, 16, 19])
+      expect(layers(24.82, 60.17, z)).toEqual([
+        "fi-esp-2024 (transparent)",
+        "fi-hel-2026 (transparent)",
+      ]);
+    expect(layers(24.943, 60.17)).toEqual(["fi-hel-2026"]);
+    expect(layers(22.104, 60.436, 12)).toEqual(["fi-tku-2026 (transparent)"]);
     expect(layers(11.77, 57.65, 12)).toEqual(["se-gbg-2025 (transparent)"]);
     expect(layers(-5.353, 36.1344, 17)).toEqual(["es (transparent)"]);
   });
@@ -363,6 +372,22 @@ describe("upstream URLs", () => {
 });
 
 describe("attribution in view", () => {
+  it("credits both sides of the Helsinki seam and Turku even at the rounded shore", () => {
+    const seam = sourcesInView(sources, [24.81, 60.16, 24.83, 60.18], 18);
+    expect(seam.map((s) => s.id)).toEqual(["fi-hel-2026", "fi-esp-2024"]);
+    // 16/36787/18877 shows part of the survey. Both apps round its view to this point.
+    const shore = sourcesInView(sources, [22.08, 60.42, 22.08, 60.42], 15);
+    expect(shore.map((s) => s.id)).toEqual(["fi-tku-2026"]);
+    for (const [source, survey] of [
+      [seam[1], "Espoon ortokartta 2024"],
+      [shore[0], "Turun ilmakuva 2026 True ortho"],
+    ] as const)
+      expect(licenseParts(source?.attribution ?? "").filter((p) => typeof p !== "string")).toEqual([
+        { text: survey, url: source?.url },
+        { text: "CC BY 4.0", url: source?.licenseUrl },
+      ]);
+  });
+
   it("links the Croatian survey and licence in the credit the apps get", () => {
     const [hr] = sourcesInView(sources, [18.68, 45.55, 18.7, 45.56], 16);
     expect(licenseParts(hr?.attribution ?? "").filter((p) => typeof p !== "string")).toEqual([
@@ -481,6 +506,34 @@ describe("tile cache", () => {
     expect(result.status === "ok" && result.cached).toBe(true);
     now += 1;
     expect((await c.get(nl, 15, 9, 9)).status).toBe("error");
+  });
+
+  it("trims blank tile edges and clears both backgrounds around Turku's photos", async () => {
+    const tile = tileLayers(sources, 12, 2299, 1179)[0];
+    if (!tile) throw new Error("missing Turku tile");
+    const size = 272;
+    const data = new Uint8Array(size * size * 4).fill(255);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size - 1; x++) {
+        // White outside the raster, black outside the survey, then photo.
+        const i = (y * size + x) * 4;
+        data.fill(x < 40 ? 255 : x < 90 ? 0 : 110, i, i + 3);
+      }
+    const calls: string[] = [];
+    const c = cache(async (url) => {
+      calls.push(String(url));
+      return new Response(encodePng({ width: size, height: size, data }), {
+        headers: { "content-type": "image/png" },
+      });
+    });
+    const result = await c.get(tile.source, 12, 2299, 1179, tile.transparent);
+    if (result.status !== "ok") throw new Error(result.status);
+    const params = new URL(calls[0] ?? "").searchParams;
+    expect(params.get("LAYERS")).toBe("Ilmakuva 2026 True ortho");
+    expect(params.get("WIDTH")).toBe(String(size));
+    const pixels = decodePng(result.tile.body, 256).data;
+    expect([0, 60, 81, 84, 255].map((x) => pixels[x * 4 + 3])).toEqual([0, 0, 0, 255, 255]);
+    expect(pixels[255 * 4]).toBe(110);
   });
 
   it("keeps a WMS's transparent tile apart from its JPEG", async () => {
