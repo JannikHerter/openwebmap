@@ -22,6 +22,18 @@
   line-height: 1.2;
 }
 
+/* Leave the route and radar slider visible together. Keep the reading time and stale
+   reading warning, even when the general coverage explanation gives way. */
+@media (width < 768px) {
+  .view-directions .air-legend.above-radar .air-coverage {
+    display: none;
+  }
+
+  .view-directions .air-legend .air-scale {
+    column-gap: 2px;
+  }
+}
+
 .air-old-note {
   display: flex;
   align-items: center;

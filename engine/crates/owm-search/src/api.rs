@@ -197,7 +197,11 @@ pub fn search_params(e: &dyn Index, p: &Params) -> Result<SearchParams, String> 
 pub fn search(e: &dyn Index, query: &str) -> Result<String, Error> {
     let sp = search_params(e, &Params::new(query))?;
     let hits = search::search(e, &sp)?;
-    Ok(format::collection(e, &hits, &sp.lang)?)
+    let mut answer = format::collection_value(e, &hits, &sp.lang)?;
+    if search::asks_for_kind(e, &sp) {
+        answer["kind_word"] = true.into();
+    }
+    Ok(answer.to_string())
 }
 
 /// `/reverse`

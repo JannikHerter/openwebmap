@@ -97,13 +97,23 @@ async function api<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function currentBookings(): Promise<Booking[]> {
+/**
+ * The bookings of the runs that haven't finished. For some seconds after each change of its status
+ * a run is in none of GitHub's lists by status, and the run that has just booked changes its own:
+ * its next job starts. The list of all runs always has it. Its newest page goes back minutes on a
+ * busy day, hours at night; what is older comes from the lists by status.
+ */
+export async function currentBookings(): Promise<Booking[]> {
   const runs = await Promise.all(
-    ["in_progress", "queued", "pending", "waiting"].map((status) =>
-      api<{ workflow_runs: { id: number }[] }>(`runs?status=${status}&per_page=100`),
+    ["", "status=in_progress&", "status=queued&", "status=pending&", "status=waiting&"].map(
+      (filter) =>
+        api<{ workflow_runs: { id: number; status: string }[] }>(`runs?${filter}per_page=100`),
     ),
   );
-  const ids = new Set(runs.flatMap((page) => page.workflow_runs.map((run) => run.id)));
+  const going = runs
+    .flatMap((page) => page.workflow_runs)
+    .filter((run) => run.status !== "completed");
+  const ids = new Set(going.map((run) => run.id));
   const artifacts = await Promise.all(
     [...ids].map((id) =>
       api<{ artifacts: { name: string; created_at: string }[] }>(

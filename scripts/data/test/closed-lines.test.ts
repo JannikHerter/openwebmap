@@ -35,6 +35,8 @@ function region() {
   way(3, "", [0, 0], [10, 0]); // aa | cc
   way(4, "", [6, 4], [8, 4], [8, 6], [6, 6], [6, 4]); // bb's enclave
   way(5, "", [1, 7], [3, 7], [3, 9], [1, 9], [1, 7]); // the area
+  way(7, "", [10, 10], [20, 10], [20, 0], [10, 0]); // the rest of bb
+  way(8, "", [10, 0], [10, -10], [0, -10], [0, 0]); // the rest of cc
   return {
     way,
     country,
@@ -47,8 +49,8 @@ function region() {
 function standard() {
   const r = region();
   r.country(1, "AA", 1, 2, 3, 4);
-  r.country(2, "BB", 1, 4);
-  r.country(3, "CC", 3);
+  r.country(2, "BB", 1, 4, 7);
+  r.country(3, "CC", 3, 8);
   r.area(4, "Northwest", 5);
   return r;
 }
@@ -125,6 +127,17 @@ describe("closed areas", () => {
     expect((await closed(["aa:1"], r)).ways).toEqual([100, 102, 104]);
   });
 
+  it("cuts a road from node to node of the line, but not one along it", async () => {
+    const r = roads();
+    r.way(104, "highway=track", [3, 8], [2, 9]); // across, both ends on the same side
+    r.way(105, "highway=track", [3, 9], [1, 9]); // along
+    r.way(106, "highway=track", [0.5, 9.5], [1, 9]); // only to the line
+    const { ways } = await closed(["aa:1"], r);
+    expect(ways).toContain(104);
+    expect(ways).not.toContain(105);
+    expect(ways).not.toContain(106);
+  });
+
   it("stops when nothing crosses the line: then the reading went wrong", async () => {
     const none = "no roads or ferries over the line";
     await expect(closed(["aa:1"])).rejects.toThrow(`aa:1, Northwest: ${none}`);
@@ -185,15 +198,32 @@ describe("closed borders", () => {
   });
 
   it("leaves the enclaves' larger roads open where the entry says so", async () => {
-    expect((await closed(["aa-bb:1:trunk"], roads())).ways).toEqual([100, 103]);
-    expect((await closed(["aa-bb:1:primary"], roads())).ways).toEqual([100]);
+    expect((await closed(["aa-bb:1:trunk:1"], roads())).ways).toEqual([100, 103]);
+    expect((await closed(["aa-bb:1:primary:1"], roads())).ways).toEqual([100]);
+    // a road that became larger in OSM must not open another enclave unnoticed
+    await expect(closed(["aa-bb:1:trunk:0"], roads())).rejects.toThrow(
+      "the line of 1 enclaves, not 0",
+    );
+    await expect(closed(["aa-bb:1:motorway:1"], roads())).rejects.toThrow("of 0 enclaves, not 1");
+  });
+
+  it("stops when the neighbour's outline has a gap: a road there would stay open", async () => {
+    const r = region();
+    r.way(11, "", [10, 0], [10, 3]);
+    r.way(12, "", [10, 3], [10, 6]);
+    r.way(13, "", [10, 6], [10, 10]);
+    r.country(1, "AA", 11, 12, 13, 2, 3);
+    r.country(2, "BB", 11, 13, 7);
+    r.way(100, "highway=trunk", [9, 1], [11, 1]);
+    r.way(101, "highway=trunk", [9, 4], [11, 4]);
+    await expect(closed(["aa-bb:0"], r)).rejects.toThrow("the outline of bb has a gap at node");
   });
 
   it("stops when an enclave came or went, or there is no border", async () => {
     await expect(closed(["aa-bb:0"])).rejects.toThrow('has 1 enclaves of "bb" in "aa", not 0');
     await expect(closed(["bb-cc:0"])).rejects.toThrow(/gap|no border/);
     await expect(closed(["aa-dd:0"])).rejects.toThrow('0 country relations of "dd"');
-    for (const wrong of ["aa", "aa:1:trunk", "aa-bb:1:path"])
+    for (const wrong of ["aa", "aa:1:trunk:1", "aa-bb:1:trunk", "aa-bb:1:path:1"])
       await expect(closed([wrong])).rejects.toThrow("is neither like");
   });
 });

@@ -10,7 +10,7 @@ import org.openwebmap.app.core.model.DrawnGap
 import org.openwebmap.app.core.model.DrawnWarning
 import org.openwebmap.app.core.model.Polygons
 
-/** The weather warnings and the countries without them, as the map takes them. */
+/** The weather warnings and the countries to hatch, as the map takes them. */
 class WarningShapes(val warnings: FeatureCollection, val gaps: FeatureCollection) {
     companion object {
         /** In the order they are drawn. Not on the main thread: a storm has tens of thousands of points. */
@@ -18,7 +18,7 @@ class WarningShapes(val warnings: FeatureCollection, val gaps: FeatureCollection
             FeatureCollection.fromFeatures(
                 warnings.map { w -> Feature.fromGeometry(multiPolygon(w.area.polygons), JsonObject().apply { addProperty("level", w.level) }) },
             ),
-            FeatureCollection.fromFeatures(gaps.map { Feature.fromGeometry(multiPolygon(it.area.polygons)) }),
+            FeatureCollection.fromFeatures(gaps.filterNot { it.isCoast }.map { Feature.fromGeometry(multiPolygon(it.area.polygons)) }),
         )
     }
 }

@@ -5,6 +5,10 @@
 
 import type { PhotoVia } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { licenseUrl as knownLicense } from "@openwebmap/shared/licenses";
+
+/** An extra Wikidata view needs a credit the clients can link before it joins the gallery. */
+export type CommonsVia = PhotoVia | "view";
 
 /** A photo before its URL is turned into one of our proxy URLs. */
 export interface RawPhoto {
@@ -15,8 +19,6 @@ export interface RawPhoto {
   height?: number;
   kind: "photo" | "street";
   author?: string;
-  /** `author` is Commons' Credit field ("Own work"), not its Artist: no name of the author. */
-  authorFromCredit?: boolean;
   license?: string;
   licenseUrl?: string;
   sourceUrl: string;
@@ -66,6 +68,59 @@ export function stripHtml(html: string | undefined): string | undefined {
   return text || undefined;
 }
 
+/** Request the same reuse instructions for every gallery batch and street panorama. */
+export const COMMONS_CREDIT_FIELDS =
+  "Artist|LicenseShortName|LicenseUrl|Credit|Permission|Attribution";
+
+// Commons' standard source line for panoramas imported from Mapillary asks for the artist.
+const MAPILLARY_CREDIT =
+  "This file comes from Mapillary, a service for sharing geotagged photos. All photos are under a CC BY-SA 4.0 license meaning the individual photographer must be credited for each image.";
+
+interface CommonsCredit {
+  license: string;
+  author?: string;
+  licenseUrl?: string;
+}
+
+/** Only credits both clients can give as plain text with links to the file and licence. */
+export function commonsCredit(meta: Record<string, { value?: string }>): CommonsCredit | undefined {
+  // Either field can specify different wording or require a link, even on CC files.
+  if (meta.Permission?.value || meta.Attribution?.value) return undefined;
+  const license = stripHtml(meta.LicenseShortName?.value);
+  if (!license) return undefined;
+  const credit: CommonsCredit = { license };
+  if (license !== "Public domain") {
+    const url = knownLicense(license);
+    if (!url?.startsWith("https://creativecommons.org/")) return undefined;
+    // The clients link by name. Don't substitute a different version or national port.
+    const given = meta.LicenseUrl?.value
+      ?.replace(/^http:/, "https:")
+      .replace(/\/(?:deed\.[a-z-]+)?$/i, "");
+    if (given && given !== url.slice(0, -1)) return undefined;
+    credit.licenseUrl = url;
+  }
+
+  const artist = meta.Artist?.value;
+  const author = stripHtml(artist);
+  // Android gallery tiles take 40 characters. Never cut off a co-author or reuse note.
+  if (author) {
+    if (author.length > 40 || /<br\b/i.test(artist ?? "")) return undefined;
+    credit.author = author;
+  }
+  if (credit.licenseUrl?.startsWith("https://creativecommons.org/licenses/")) {
+    if (!author) return undefined;
+    // Credit is the source, not a substitute for Artist. Skip unfamiliar instructions.
+    const source = stripHtml(meta.Credit?.value);
+    if (
+      source &&
+      source !== "Own work" &&
+      !(source === MAPILLARY_CREDIT && license === "CC BY-SA 4.0")
+    )
+      return undefined;
+  }
+  return credit;
+}
+
 interface CommonsImageInfoResponse {
   query?: {
     pages?: Array<{
@@ -100,7 +155,7 @@ export const fileKey = (title: string) =>
 export function parseCommonsImageInfo(
   json: CommonsImageInfoResponse,
   order: string[] = [],
-  viaOf: ReadonlyMap<string, PhotoVia> = new Map(),
+  viaOf: ReadonlyMap<string, CommonsVia> = new Map(),
 ): RawPhoto[] {
   const out: RawPhoto[] = [];
   const rank = new Map(order.map((t, i) => [fileKey(t), i]));
@@ -113,8 +168,12 @@ export function parseCommonsImageInfo(
     if (NOT_A_PHOTO.test(fileKey(page.title))) continue;
     const ratio = info.thumbwidth && info.thumbheight ? info.thumbwidth / info.thumbheight : 1;
     if (ratio > 3 || ratio < 1 / 3) continue;
-    const meta = info.extmetadata ?? {};
+    const credit = commonsCredit(info.extmetadata ?? {});
+    if (!credit) continue;
+    const via = viaOf.get(fileKey(page.title));
+    if (via === "view" && (!credit.author || !credit.licenseUrl)) continue;
     const photo: RawPhoto = {
+      ...credit,
       src: info.thumburl,
       kind: "photo",
       source: "Wikimedia Commons",
@@ -122,20 +181,9 @@ export function parseCommonsImageInfo(
         info.descriptionurl ??
         `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title.replaceAll(" ", "_"))}`,
     };
-    const via = viaOf.get(fileKey(page.title));
-    if (via) photo.via = via;
+    if (via) photo.via = via === "view" ? "wikidata" : via;
     if (info.thumbwidth) photo.width = info.thumbwidth;
     if (info.thumbheight) photo.height = info.thumbheight;
-    // the first line: some uploaders add reuse notes and signatures below their name
-    const firstLine = (html: string | undefined) => html?.split(/<br\s*\/?>/i)[0];
-    const artist = stripHtml(firstLine(meta.Artist?.value));
-    const author = artist ?? stripHtml(firstLine(meta.Credit?.value));
-    if (author) photo.author = author.slice(0, 120);
-    if (author && !artist) photo.authorFromCredit = true;
-    const license = stripHtml(meta.LicenseShortName?.value);
-    if (license) photo.license = license;
-    const licenseUrl = meta.LicenseUrl?.value;
-    if (licenseUrl) photo.licenseUrl = licenseUrl;
     out.push(photo);
   }
   return out;
@@ -249,6 +297,9 @@ interface WikidataEntityResponse {
       descriptions?: Record<string, { value: string }>;
       claims?: {
         P18?: Array<WikidataClaim<string>>;
+        /** Interior and night views on Commons. */
+        P5775?: Array<WikidataClaim<string>>;
+        P3451?: Array<WikidataClaim<string>>;
         P625?: Array<WikidataClaim<{ latitude?: number; longitude?: number }>>;
         /** street address (monolingual text) */
         P6375?: Array<WikidataClaim<{ text?: string; language?: string }>>;
@@ -341,6 +392,8 @@ export function parseWikidata(
   tagLang?: string,
 ): {
   images: string[];
+  /** Additional views, only for a place whose coordinates match the item. */
+  views: string[];
   /**
    * The item's coordinates (P625), [lon, lat]. A chain's or a company's item has none
    * (Rossmann, Kruidvat), or those of its head office (REWE, Carrefour).
@@ -351,12 +404,15 @@ export function parseWikidata(
   wikivoyage?: { lang: string; title: string };
 } {
   const entity = Object.values(json.entities ?? {})[0];
-  if (!entity) return { images: [] };
+  if (!entity) return { images: [], views: [] };
   const images = (entity.claims?.P18 ?? [])
     .map((c) => c.mainsnak?.datavalue?.value)
     .filter((v): v is string => typeof v === "string")
     .map((v) => `File:${v}`);
-  const result: ReturnType<typeof parseWikidata> = { images };
+  const views = [...claimValues(entity.claims?.P5775), ...claimValues(entity.claims?.P3451)]
+    .filter((v) => typeof v === "string" && /^[^|]+\.(?:jpe?g|png|webp)$/i.test(v))
+    .map((v) => `File:${v}`);
+  const result: ReturnType<typeof parseWikidata> = { images, views };
   const at = entity.claims?.P625?.[0]?.mainsnak?.datavalue?.value;
   if (typeof at?.longitude === "number" && typeof at.latitude === "number")
     result.coords = [at.longitude, at.latitude];
@@ -488,6 +544,7 @@ export function parsePanoramaxTagged(json: PanoramaxSearchResponse, ids: string[
     const f = json.features?.find((x) => x.id === id);
     const src = f?.assets?.sd?.href ?? f?.assets?.thumb?.href;
     if (!f || !src) continue;
+    if (!openLicense(f.properties?.license)) continue;
     const thumb = f.assets?.thumb?.href;
     const photo: RawPhoto = {
       src,
