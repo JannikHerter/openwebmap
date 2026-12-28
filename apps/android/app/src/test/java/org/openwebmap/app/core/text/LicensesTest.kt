@@ -11,6 +11,18 @@ class LicensesTest {
     private fun urls(text: String) = licenseParts(text).filterIsInstance<LicensePart.Licence>().map { it.text to it.url }
 
     @Test
+    fun `links both Madrid registers and their licence`() {
+        assertEquals(
+            listOf("Fuentes de agua para beber" to "https://datos.madrid.es/dataset/300051-0-fuentes/information", "CC BY 4.0" to by4),
+            urls("Ayuntamiento de Madrid (Fuentes de agua para beber, datos filtrados y convertidos, CC BY 4.0) · 2026-12-28"),
+        )
+        assertEquals(
+            listOf("Aseos públicos fijos con publicidad" to "https://datos.madrid.es/dataset/300103-0-aseos-publicos-operativos/information", "CC BY 4.0" to by4),
+            urls("Ayuntamiento de Madrid (Aseos públicos fijos con publicidad, datos filtrados y convertidos, CC BY 4.0) · 2026-12-28"),
+        )
+    }
+
+    @Test
     fun `links air network credits and their licences`() {
         assertEquals(
             listOf(
