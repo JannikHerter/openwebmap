@@ -843,6 +843,7 @@ describe("feeds that need a timetable match", FILES, () => {
       id === tag
         ? { route: "r", days: { "20261204": epoch - 8 * 3600 }, calls: [[1, "stop", 28800, 28800]] }
         : undefined,
+    running: () => new Map(),
   };
   const update = (id: string, date: string, seq: number, delay: number, observed = epoch + delay) =>
     pb(2, [
@@ -977,6 +978,63 @@ describe("feeds that need a timetable match", FILES, () => {
     expect(prepareRt(cfg, feedAt(night, cancel("")), Date.parse(night), index).body).toEqual(
       feedAt(night),
     );
+  });
+
+  it("finds a trip with an id of another export by its number, else by its planned times", () => {
+    const cfg = { id: "fr-1", url: "https://publisher.test/", adapter: "renumbered" } as const;
+    // [first departure in minutes after 8:00 UTC, stops]
+    const trip = (start: number, stops = ["a", "b", "c"]) => ({
+      route: "r",
+      days: { "20261204": epoch - 8 * 3600 },
+      calls: stops.map((id, i) => {
+        const s = 28800 + (start + 5 * i) * 60;
+        return [i + 1, id, s, s] as [number, string, number, number];
+      }),
+    });
+    const trips = new Map([
+      ["1234567-WINTER_2026001", trip(0)],
+      ["1234568-WINTER_2026001", trip(10)],
+      ["school", trip(20)],
+      ["twin-1", trip(30)],
+      ["twin-2", trip(30)],
+    ]);
+    const renumbered: RtIndex = {
+      ...index,
+      trip: (_, id) => trips.get(id),
+      running: (_, date) => (date === "20261204" ? trips : new Map()),
+    };
+    /** At stops b and c, `late` minutes after the plan of a trip that starts at `start`. */
+    const live = (id: string, start: number, late: number, delay = true, stops = ["b", "c"]) =>
+      pb(2, [
+        pb(1, id),
+        pb(3, [
+          pb(1, [pb(1, id), pb(5, "other-r")]),
+          ...stops.map((name, i) => {
+            const time = pb(2, epoch + (start + 5 * (i + 1) + late) * 60);
+            const sequence = pb(1, i + 2);
+            return pb(2, [sequence, pb(4, name), pb(3, delay ? [pb(1, late * 60), time] : [time])]);
+          }),
+        ]),
+      ]);
+    const found = (update: Uint8Array, now = at) => {
+      const { body } = prepareRt(cfg, feedAt(now, update), Date.parse(now), renumbered);
+      const text = Buffer.from(body).toString("latin1");
+      return [...trips.keys()].filter((id) => text.includes(id));
+    };
+    expect(found(live("X1234568", 10, 3, false))).toEqual(["1234568-WINTER_2026001"]);
+    expect(found(live("77", 20, 3))).toEqual(["school"]);
+    // two trips have the period's number, no trip these stops, and two run at the same times
+    expect(found(live("X2026001", 0, 3, false))).toEqual([]);
+    expect(found(live("X1234568", 10, 3, true, ["c", "b"]))).toEqual([]);
+    expect(found(live("77", 30, 3))).toEqual([]);
+    // no delay to tell the plan, and times no trip has
+    expect(found(live("77", 20, 3, false))).toEqual([]);
+    expect(found(live("77", 23, 3))).toEqual([]);
+    // no cancellations, not even with the trip's stops
+    const cancelled = pb(1, [pb(1, "X1234568"), pb(3, "20261204"), pb(4, 3)]);
+    const stops = ["b", "c"].map((name, i) => pb(2, [pb(1, i + 2), pb(4, name)]));
+    expect(found(pb(2, [pb(1, "x"), pb(3, [cancelled, ...stops])]))).toEqual([]);
+    expect(found(live("X1234568", 10, 3, false), "2026-12-04T03:59:00Z")).toEqual([]);
   });
 
   it("uses only DELFI's sequences on the matching timetable release, leaving out absolute times", () => {

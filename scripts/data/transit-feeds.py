@@ -77,7 +77,8 @@ The list is transit-feeds.jsonl, one feed per line:
     same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
                   same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds, fetched by apps/transit/src/realtime.ts
-    rt_adapter    needs the relay (check against calls in the import, convert notices or add a header)
+    rt_adapter    needs the relay (check against calls in the import, convert notices or add a header).
+                  "renumbered": its trip ids are another export's, find the trips by number or time
     rt_credit     publisher of the realtime data where different from the timetable
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used

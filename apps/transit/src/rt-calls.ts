@@ -11,6 +11,8 @@ export interface RtIndex {
   version(feed: string): string | undefined;
   route(feed: string, name: string): string | undefined;
   trip(feed: string, id: string): Trip | undefined;
+  /** The trips that run on a day, by their id. */
+  running(feed: string, date: string): Map<string, Trip>;
 }
 
 export function loadRtIndex(path: string): RtIndex | undefined {
@@ -19,6 +21,13 @@ export function loadRtIndex(path: string): RtIndex | undefined {
   const version = db.prepare("SELECT version FROM versions WHERE feed=?");
   const route = db.prepare("SELECT route FROM lines WHERE feed=? AND name=?");
   const trip = db.prepare("SELECT route,days,calls FROM trips WHERE feed=? AND trip=?");
+  const all = db.prepare("SELECT trip,route,days,calls FROM trips WHERE feed=?");
+  const parsed = (r: Record<string, unknown>): Trip => ({
+    route: String(r.route),
+    days: JSON.parse(String(r.days)),
+    calls: JSON.parse(String(r.calls)),
+  });
+  const days = new Map<string, { date: string; trips: Map<string, Trip> }>();
   return {
     version(feed) {
       return version.get(feed)?.version as string | undefined;
@@ -28,12 +37,19 @@ export function loadRtIndex(path: string): RtIndex | undefined {
     },
     trip(feed, id) {
       const r = trip.get(feed, id);
-      if (!r) return;
-      return {
-        route: String(r.route),
-        days: JSON.parse(String(r.days)),
-        calls: JSON.parse(String(r.calls)),
-      };
+      return r && parsed(r);
+    },
+    running(feed, date) {
+      let day = days.get(feed);
+      if (day?.date !== date) {
+        day = { date, trips: new Map() };
+        for (const r of all.iterate(feed)) {
+          const trip = parsed(r);
+          if (trip.days[date]) day.trips.set(String(r.trip), trip);
+        }
+        days.set(feed, day);
+      }
+      return day.trips;
     },
   };
 }
@@ -65,8 +81,56 @@ function stop(buf: Uint8Array, from: number, to: number) {
   return { seq, id, relation, arr, dep };
 }
 
-/** How the calls are checked. "running": the feed has only trips that are on their way or leave soon. */
-export type CallsMode = "calls" | "renfe" | "running";
+type StopUpdate = ReturnType<typeof stop>;
+
+/** Whether the trip calls at all these stops, in this order. */
+function callsAt(trip: Trip, updates: StopUpdate[]) {
+  let next = 0;
+  for (const [, id] of trip.calls) if (id === updates[next]?.id) next++;
+  return next === updates.length;
+}
+
+/** Whether every time without its delay is the trip's planned one at that stop. */
+function plannedAt(trip: Trip, midnight: number, updates: StopUpdate[]) {
+  let times = 0;
+  for (const u of updates)
+    for (const n of [2, 3] as const) {
+      const ev = n === 2 ? u.arr : u.dep;
+      if (!ev?.time || ev.delay === undefined) continue;
+      const planned = ev.time - ev.delay - midnight;
+      if (!trip.calls.some((c) => c[1] === u.id && Math.abs(c[n] - planned) <= 60)) return false;
+      times++;
+    }
+  return times > 1;
+}
+
+/**
+ * The timetable's id for a trip whose live id comes from another export of the same
+ * timetable: the one trip of the day with these stops in this order that has the long number
+ * of the live id in its own, else the one that is planned at these times.
+ */
+function renumbered(trips: Map<string, Trip>, id: string, date: string, updates: StopUpdate[]) {
+  if (!updates.length) return;
+  const numbers = new Set(id.match(/\d{5,}/g));
+  const same: string[] = [];
+  const timed: string[] = [];
+  for (const [own, trip] of trips) {
+    const number = own.match(/\d{5,}/g)?.some((n) => numbers.has(n));
+    // A number that several trips have (a date, a period) doesn't tell them apart.
+    if (number) same.push(own);
+    if (updates.length > 1 && callsAt(trip, updates))
+      if (plannedAt(trip, trip.days[date] ?? 0, updates)) timed.push(own);
+  }
+  const [first] = same;
+  if (first && same.length === 1 && callsAt(trips.get(first) as Trip, updates)) return first;
+  return timed.length === 1 ? timed[0] : undefined;
+}
+
+/**
+ * How the calls are checked. "running": the feed has only trips that are on their way or
+ * leave soon. "renumbered": its trip ids come from another export of the timetable.
+ */
+export type CallsMode = "calls" | "renfe" | "running" | "renumbered";
 
 /** One scheduled trip or cancellation, on a day it actually runs. */
 function checkedTrip(
@@ -85,7 +149,7 @@ function checkedTrip(
     relation = 0,
     timestamp: number | undefined,
     delay: number | undefined;
-  const updates: ReturnType<typeof stop>[] = [];
+  const updates: StopUpdate[] = [];
   fields(buf, from, to, (n, w, a, b) => {
     if (n === 1 && w === 2)
       fields(buf, a, b, (key, wire, v, end) => {
@@ -98,13 +162,22 @@ function checkedTrip(
     if (n === 4 && w === 0) timestamp = a;
     if (n === 5 && w === 0) delay = int32(buf, b);
   });
-  // No guessing the service day at night (including undated cancellations).
-  if (!date) {
+  // No guessing the service day at night (including undated cancellations). Some
+  // publishers give a bus after midnight the next day's date: with another id
+  // nothing else would show it.
+  if (!date || mode === "renumbered") {
     const time = new Date(at * 1000);
     if (time.getUTCHours() < 4 || time.getUTCHours() >= 22) return;
-    date = time.toISOString().slice(0, 10).replaceAll("-", "");
+    date ||= time.toISOString().slice(0, 10).replaceAll("-", "");
   }
   if (!id || !/^\d{8}$/.test(date) || (relation !== 0 && relation !== 3)) return;
+  if (mode === "renumbered") {
+    const own = renumbered(index.running(feed, date), id, date, updates);
+    // A cancellation has no times to check the found trip by.
+    if (!own || relation === 3) return;
+    id = own;
+    route = ""; // from the other export too
+  }
   const trip = index.trip(feed, id);
   const midnight = trip?.days[date];
   if (!trip || !midnight || (route && route !== trip.route)) return;

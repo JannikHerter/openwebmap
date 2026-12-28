@@ -1547,11 +1547,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/ametis",
   },
   {
-    name: "Communauté Urbaine d'Arras",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-artis",
-  },
-  {
     name: "Syndicat mixte Atoumod",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/astrobus-lisieux-normandie",
@@ -1827,11 +1822,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-rlv-mobilites",
   },
   {
-    name: "Carcassonne Agglo",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-rtca",
-  },
-  {
     name: "Grand Bourg Agglomération",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/rubis-grand-bourg-mobilites-offre-de-transport-theorique-et-temps-reel",
@@ -1935,11 +1925,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Transp'Or - Pays de l'Or Agglomération",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/offre-transport-en-commun-du-reseau-transpor-gtfs",
-  },
-  {
-    name: "Syndicat Intercommunal de Mobilité et d'Organisation Urbaine du Valenciennois",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes",
   },
   {
     name: "AGGLOMERATION DU GARD RHODANIEN",
