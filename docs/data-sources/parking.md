@@ -63,7 +63,7 @@ contribute to the usual occupancy chart, in the hour measured.
 | stavanger | [Opencom.no / Stavanger kommune](https://opencom.no/nb_NO/dataset/stavanger-parkering) · [NLOD 2.0](https://data.norge.no/nlod/en/2.0) | Local clock and numeric vacancies by site name. No capacity. Ignore “Open”. |
 | valencia | [Ajuntament de València - Dades Obertes](https://opendata.vlci.valencia.es/es/dataset/parkings) · CC BY 4.0 | ArcGIS `id_aparcamiento` and epoch milliseconds. Negative codes and old positive counts coexist with live readings. |
 | gdynia | [Zarząd Dróg Miejskich / ZDiZ](https://otwartedane.gdynia.pl/pl/dataset/aktualne-dostepne-wolne-miejsca-parkingowe) · [CC BY, catalogue link](https://opendefinition.org/licenses/cc-by/) | This DATEX II table defines the number as vacancies. Key by point, Warsaw record time. Positive only, as unexplained drops to zero cannot establish full status. No capacity. |
-| utrecht | [Gemeente Utrecht, P-route](https://open.utrecht.nl/dataset/p-route-parkeren/3b37d18c-f1f0-44a4-b015-eb5ba552f5ff) · CC0 1.0 | Daily intersection of the city's IDs with the current Technolution directory in central Utrecht. Public SPDP v1 counts by UUID, fetched serially. Avoid duplicates with RDW. The directory includes other cities outside this grant. |
+| utrecht | [Gemeente Utrecht, P-route](https://open.utrecht.nl/dataset/p-route-parkeren/3b37d18c-f1f0-44a4-b015-eb5ba552f5ff) · CC0 1.0 | Daily intersection of the [municipal IDs](#utrecht-p-route) with the current Technolution directory in central Utrecht. Public SPDP v1 counts by UUID, fetched serially. Avoid duplicates with RDW. The directory includes other cities outside this grant. |
 | fintraffic | [Fintraffic, LIIPI](https://parking.fintraffic.fi/docs/index.html) · CC BY 4.0 | Daily operational car directory joined to one bulk utilization list by ID. Vehicle entrance or small polygon's bounding box centre. Use only open CAR records. Never add P+R and commercial quotas. Prefer the public tariff at mixed sites. P+R has a distinct key and label. [Retirement planned by summer 2027](https://www.fintraffic.fi/sites/default/files/2026-11/Joukkoliikenteen_liityntapysakointitietojen_lisaaminen.pdf). |
 | nantes | [Nantes Métropole](https://data.nantesmetropole.fr/explore/dataset/244400404_parkings-publics-nantes-disponibilites/) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | Status 5 only, public capacity after reservations by group ID. Respect the operator's full threshold. |
 
@@ -73,6 +73,27 @@ The entire adapted snapshot is available as [JSON](https://openwebmap.org/api/pl
 on servers running this version. We publish the transformation in
 [`cities.ts`](../../apps/places/src/parking/cities.ts) and
 [`readings.ts`](../../apps/places/src/parking/readings.ts). No Nantes history is stored.
+
+### Utrecht P-route
+
+The city lists real-time car counts under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Its [car directory](https://data.utrecht.nl/sites/default/files/open-data/p-route-autoparkeren.json)
+is a static file last modified on 25 January 2022. On 28 December 2026 its redirect to
+`open.utrecht.nl` returned HTTP 403 from the service host. We distribute just the 17
+public central Utrecht IDs extracted from the 57 entries. Recheck the city grant and
+review the ID diff when the city updates the file. Run this command on a downloaded copy.
+
+```sh
+node apps/places/scripts/utrecht-parking.ts p-route-autoparkeren.json
+```
+
+Check access, coordinates and the dynamic URL again in the
+[current SPDP directory](https://opendata.technolution.nl/opendata/parkingdata/v1).
+Only its HTTPS endpoints supply counts. On 28 December five IDs matched. Jaarbeurs
+P1, P2 and P4 had current counts, P3 had zero capacity and Paardenveld returned 404.
+The three counts were distinct from the ten RDW garages in the same area.
+La Vie and Springweg had different IDs in the two directories and no RDW counts.
+We do not infer permission from a matching name.
 
 ## How full it usually is
 
