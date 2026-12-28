@@ -50,6 +50,8 @@ export const FLOW_COLORS = {
 
 // `satisfies`: a new SourceId without a display name is a type error
 const SOURCE_NAMES: Record<string, string> = {
+  "attiki-odos": "Attiki Odos",
+  "vegvesen-flow": "Statens vegvesen",
   autobahn: "Die Autobahn GmbH des Bundes",
   "ndw-speed": "NDW (Nationaal Dataportaal Wegverkeer)",
   "ndw-traveltime": "NDW (Nationaal Dataportaal Wegverkeer)",
@@ -80,9 +82,21 @@ const SOURCE_NAMES: Record<string, string> = {
   vegagerdin: "Vegagerðin",
   a22: "Autostrada del Brennero (A22)",
   "barcelona-flow": "Ajuntament de Barcelona",
+  "madrid-flow": "Ayuntamiento de Madrid",
   sct: "Servei Català de Trànsit",
   saxony: "Baustelleninformationssystem Sachsen",
   brandenburg: "Landesbetrieb Straßenwesen Brandenburg",
+  bologna: "Comune di Bologna, Settore Mobilità",
+  copenhagen: "Københavns Kommune",
+  dortmund: "Stadt Dortmund",
+  "madrid-works": "Ayuntamiento de Madrid",
+  paris: "Ville de Paris",
+  pch: "Administration des ponts et chaussées",
+  salzburg: "Stadt Salzburg",
+  "south-tyrol": "Provincia autonoma di Bolzano / Autonome Provinz Bozen",
+  vegvesen: "Statens vegvesen",
+  wales: "Traffic Wales © Crown copyright",
+  zurich: "Tiefbauamt Kanton Zürich",
   "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 

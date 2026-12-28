@@ -165,11 +165,22 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
  */
 val CHARGING_SOURCE_IDS = listOf(
     "ndw", "chargy", "ocpdb", "bnetza", "bfe", "ecomovement", "irve", "fintraffic", "vialietuva", "tii", "yme",
+    "hamburg", "belib", "letel", "greenmobility", "evolt", "chargyuk",
 )
 
 private fun number(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 
 private val SOCKET_TAG = mapOf("type2" to "socket:type2", "ccs" to "socket:type2_combo", "chademo" to "socket:chademo", "type1" to "socket:type1")
+
+// A city report can expire while the card is open. Keep the saved national site's id.
+private fun ChargeLocation.placeId(): String {
+    val inventory = when (source) {
+        "hamburg" -> "bnetza"
+        "belib" -> "irve"
+        else -> source
+    }
+    return "charging:$inventory:$id"
+}
 
 /** The feed a list row was made from (`placeFromLocation`'s id), for the list's credit line (web: charging.ts `feedSourceOf`). */
 fun feedSourceOf(placeId: String): String? = Regex("^charging:([a-z]+):").find(placeId)?.groupValues?.get(1)
@@ -190,7 +201,7 @@ fun placeFromLocation(loc: ChargeLocation, fallbackName: String): Place {
     }
     loc.operator?.let { tags["operator"] = it }
     return Place(
-        id = "charging:${loc.source}:${loc.id}",
+        id = loc.placeId(),
         name = loc.name?.takeIf { it.isNotEmpty() } ?: loc.operator?.takeIf { it.isNotEmpty() } ?: fallbackName,
         lngLat = loc.at,
         category = "amenity=charging_station",
@@ -216,7 +227,7 @@ fun namesOperator(name: String?, loc: ChargeLocation): Boolean {
  * hub can have one at the same spot), an OSM station the nearest one.
  */
 fun locationFor(locations: List<ChargeLocation>, place: Place): ChargeLocation? =
-    locations.firstOrNull { place.id == "charging:${it.source}:${it.id}" }
+    locations.firstOrNull { place.id == it.placeId() }
         ?: nearestLocation(locations, place.lngLat, 60.0, place.name)
 
 /**

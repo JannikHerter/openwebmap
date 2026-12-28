@@ -56,6 +56,10 @@ import java.util.Locale
 /** The kind of weather a warning is about (DWD's EC_GROUP; web: WeatherWarnings.tsx `GROUPS`). */
 private fun groupWord(group: String): Int = when (group) {
     "WIND" -> R.string.wxWind
+    "ROAD" -> R.string.wxRoad
+    "PEDESTRIAN" -> R.string.wxPedestrian
+    "DUST" -> R.string.wxDust
+    "MELT" -> R.string.wxMelt
     "RAIN", "THAW" -> R.string.wxRain
     "SLIPPERINESS" -> R.string.wxIce
     "FROST" -> R.string.wxFrost
@@ -152,7 +156,7 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
                         Text(notes.joinToString(" "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     // (and its link and disclaimer)
-                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
+                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" || w.source == "dhmz" })) {
                         Text(
                             licensed(stringResource(res)),
                             Modifier.padding(top = 2.dp),
@@ -177,8 +181,15 @@ private fun componentsText(components: List<org.openwebmap.app.core.api.AirCompo
 
 /** The publisher of a station's reading, as the place card names it. */
 @Composable
-private fun airSource(source: String, license: String) =
-    stringResource(if (source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " ($license)"
+private fun airSource(source: String, license: String): String {
+    val credit = when (source) {
+        "Umweltbundesamt" -> stringResource(R.string.airAttribution)
+        "IRCEL-CELINE" -> stringResource(R.string.airAttributionBe)
+        "EEA" -> stringResource(R.string.airAttributionEea)
+        else -> "$source · ${stringResource(R.string.airProcessed)}"
+    }
+    return "$credit ($license)"
+}
 
 /**
  * What the air quality layer's legend says (web: AirQualityLayer.tsx): the five levels, that the
@@ -194,7 +205,7 @@ internal fun AirScale(air: AirUi) {
         val latest = air.stations?.let(::newestReading)?.let(::epochMs)?.let {
             " · " + stringResource(R.string.airLatest, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME))
         }.orEmpty()
-        Text(stringResource(R.string.airLayerNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
+        Text(stringResource(R.string.airHourlyNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
         if (air.stations.orEmpty().any { isOldReading(it, air.atMs) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ScaleSwatch(AIR_COLORS[2], Modifier.size(8.dp).alpha(0.4f))
@@ -228,6 +239,7 @@ internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
                     Text(stringResource(R.string.airMeasuredAt, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zoneAt(LngLat(station.lon, station.lat)))), color = muted)
                 }
                 if (station.components.isNotEmpty()) Text(componentsText(station.components), color = muted)
+                if (station.provisional) Text(stringResource(R.string.airProvisional), color = muted)
                 Text(licensed(airSource(station.source, station.license)), style = MaterialTheme.typography.bodySmall, color = muted)
             }
         },
@@ -246,9 +258,10 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).background(AIR_COLORS.getOrElse(air.index) { AIR_COLORS[2] }, CircleShape))
+            val provisional = if (air.provisional) " · ${stringResource(R.string.airProvisional)}" else ""
             val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone) }.orEmpty()
             Text(
-                "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time",
+                "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time$provisional",
                 Modifier.padding(start = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -353,5 +366,9 @@ fun warningSourceRes(source: String): Int? = when (source) {
     "geosphere" -> R.string.wxSourceGeosphere
     "meteolux" -> R.string.wxSourceMeteolux
     "meteoalarm" -> R.string.wxSourceMeteoalarm
+    "aemet" -> R.string.wxSourceAemet
+    "fmi" -> R.string.wxSourceFmi
+    "dhmz" -> R.string.wxSourceDhmz
+    "anm" -> R.string.wxSourceAnm
     else -> null
 }

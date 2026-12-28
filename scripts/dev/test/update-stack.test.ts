@@ -209,6 +209,7 @@ describe("update-stack.sh", () => {
     expect(envFile()).toContain("PLACES_OSM_API=https://master.apis.dev.openstreetmap.org");
     // data a feature needs: said, no failure
     expect(r.out).toContain("data: the road shields");
+    expect(r.out).toContain("data: unnamed facilities for Nearby");
     expect(r.out).toContain("the stack runs origin/main");
 
     // the second run finds it current

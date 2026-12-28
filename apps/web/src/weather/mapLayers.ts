@@ -2,5 +2,6 @@
 import "./mapLayers.css";
 
 export { AirQualityLayer } from "./AirQualityLayer.tsx";
+export { ForecastLayer } from "./ForecastLayer.tsx";
 export { RadarLayer } from "./RadarLayer.tsx";
 export { WarningsLayer } from "./WarningsLayer.tsx";

@@ -39,6 +39,8 @@ below mark milestones, so earlier entries describe a smaller region.
 - Public transport: Dutch delays no longer drop out (realtime fetched by the transit service,
   one feed at a time; timetables refreshed daily), "local and regional transport only"
   (Deutschlandticket) on the web and Android (2026-12-04)
+- What a trip costs next to its litres or kWh, with the own price or a published one, per person if wanted
+  ([data-sources/fuel.md](data-sources/fuel.md#trip-cost)) (2026-12)
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
   ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
@@ -82,7 +84,10 @@ below mark milestones, so earlier entries describe a smaller region.
   (2026-12-23, live since 2026-12-24)
 - Türkiye: map, search, routing and an offline region. Beyond it, towards Russia, the Caucasus and the Middle East, the map has less detail.
   No timetables, public holidays or weather warnings there yet ([what is missing](rollout-europe.md#türkiye))
-  (2026-12-25, live after its own data build)
+  (2026-12-25, live since 2026-12-26)
+- Georgia and Armenia: map, search, routing and an offline region each. No routes into Abkhazia and South Ossetia, or over Armenia's closed borders.
+  No timetables, weather warnings, rain radar or live traffic there ([what is missing](rollout-europe.md#georgia-and-armenia))
+  (2026-12-27, live after their own data build)
 - The [Android app](android.md) now supports [offline search and routing](android.md#offline),
   background downloads, reviews and importing and exporting saved places.
   [Signed APKs](android.md#publishing-a-release) are available on GitHub.
@@ -109,9 +114,7 @@ Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026
   in, durations are still typical speeds); planned bridge openings (NDW
   `planningsfeed_brugopeningen`) for trips planned ahead
 - Historical speed profiles from archived NDW/Autobahn data → `valhalla_add_predicted_traffic`
-- **Public transport for Belgium** — register for SNCB, De Lijn and STIB (owner), and
-  add [TEC in Wallonia](data-sources/transit.md#feeds)
-- **Public transport for Austria** beyond ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
+- **Public transport for Austria** beyond Vienna and ÖBB's trains: an account at Mobilitätsverbünde Österreich (owner), then
   about ten GTFS feeds (data-sources/transit.md)
 - **Swiss timetable across the year change**: merge the old and the new year's file into one
   feed once the new year's file is out (until the change, days after the old file's end have
@@ -127,4 +130,4 @@ Initial feature gap analysis — [research/2026-11-feature-gap.md](research/2026
 - iOS app with CarPlay
 - More regions and distribution of live speeds to multiple Valhalla replicas
 - Speed cameras where legal (not in Germany, §23 StVO)
-- Dutch air quality (Luchtmeetnet) once its publishers state a licence
+- Compare Luchtmeetnet with the Dutch stations already supplied by the EEA once its publishers state a licence

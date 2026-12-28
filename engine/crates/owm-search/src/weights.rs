@@ -63,7 +63,7 @@ pub struct Weights {
     /// name comes first
     pub city_around: f64,
     pub sel_city_around: f64,
-    /// 1: results of the same name in the named city share their highest importance
+    /// 1: results of the same name and sort (`sort_of`) in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
     /// location score is at least this (0 = off)
@@ -114,8 +114,16 @@ pub struct Weights {
     /// shop, a doctor or the like no farther than `called_km` is called so: Hnojné isn't meant with
     /// an "HNO" in the next towns
     pub called_km: f64,
-    /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
-    /// `known_by` above it
+    /// the word for a kind of place ("kino", "hastane"), typed alone, asks for one around the map:
+    /// whatever is called so loses this much (0 = off), in full `kind_by` km beyond `far_spot_km`.
+    /// More than `far_typed`, or being called just "Kino" would outweigh the distance
+    pub far_kind: f64,
+    pub kind_by: f64,
+    /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
+    /// important
+    pub kind_town: f64,
+    /// none of these for places as important as this (Kraków, Lisbon; after the word for a kind of
+    /// place only for towns), in part from `known` to `known_by` above it
     pub known: f64,
     pub known_by: f64,
     /// so many places of exactly that name are always ranked, the best known ones, from this
@@ -176,6 +184,9 @@ impl Default for Weights {
             far_km: 600.0,
             far_spot_km: 30.0,
             called_km: 75.0,
+            far_kind: 1.0,
+            kind_by: 300.0,
+            kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
             best_known: 2,
@@ -239,6 +250,9 @@ impl Weights {
                     "far_km" => w.far_km = v,
                     "far_spot_km" => w.far_spot_km = v,
                     "called_km" => w.called_km = v,
+                    "far_kind" => w.far_kind = v,
+                    "kind_by" => w.kind_by = v,
+                    "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
                     "known_from" => w.known_from = v,
