@@ -709,6 +709,13 @@ it("takes a release of the search index alone, and goes back, without touching t
     expect(fewer.out).toContain("other countries than this generation: ge");
     expect(filesOf()).toBe("none");
   }
+  // nor one of the same countries with islands that this generation doesn't have, or the other way round
+  const islands = [[-17.3, 30, -15.8, 33.2]];
+  writeFileSync(data("tiles/region.json"), JSON.stringify({ countries: ["be", "lu"], islands }));
+  const without = await run(["offline"]);
+  expect(without.code).not.toBe(0);
+  expect(without.out).toContain("other islands than this generation");
+  expect(filesOf()).toBe("none");
   expect(log()).not.toMatch(/GET .*(layers|routing)\.tar|^tiles|terrain|build-routing/m);
 });
 

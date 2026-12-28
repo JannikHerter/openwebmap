@@ -1591,7 +1591,7 @@ it in place during a run. `update-region.sh` does not run
 it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
 (`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
 region built with `REGION=…` (the test region below) stays in the list on later runs until
-its two files are deleted. Each build writes what it was cut with beside its files
+its two files are deleted. One of `offline-regions.tsv` that the live map no longer has, after going back to an older one, leaves it. Each build writes what it was cut with beside its files
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
 

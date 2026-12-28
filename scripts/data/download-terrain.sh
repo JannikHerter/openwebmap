@@ -67,8 +67,9 @@ areas = corners((left_out or ":").split(":")[1])
 whole = all(any(holds(a, box) for a in areas) for box in wanted)
 if left_out and left_out != coarse and not whole:
     sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
-# (only that rule names the areas. Without it nobody knows what an archive has between the islands)
-if len(wanted) > 1 and not left_out and not cut:
+# (only that rule names the areas. Without it the header's box can be one around islands, with
+# nothing between them: only an archive cut to exactly the one wanted box is sure to be whole)
+if not left_out and not cut and not (len(wanted) == 1 and holds(wanted[0], struct.unpack_from("<4i", h, 102))):
     sys.exit(f"{path}: doesn't say which areas it was cut for")
 PY
 }

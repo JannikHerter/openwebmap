@@ -452,6 +452,11 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       });
       expect(code).not.toBe(0);
       expect(out).toContain("doesn't say which areas it was cut for");
+      // nor is a country in that box sure to be there
+      const inside = { ...around, OWM_COUNTRIES: "gi" };
+      expect(
+        (await run("download-terrain.sh", ["--check", file], { ...env, ...inside })).code,
+      ).not.toBe(0);
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`)).toBe(0);
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { COARSE_AROUND: "" })).not.toBe(0);
       expect(await check('{"owm:coarser_tiles":"10:1,2,3,4"}')).not.toBe(0);
