@@ -145,19 +145,24 @@ stretches are left out, because another rule compared there had no value for the
 - For Sweden and Turkey the tracks are too few to show a gain. The map has no limit for half to two thirds
   of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
 
-**Roads without a limit in the map.** Outside towns the general limit counts there, 80 to 100 by country. Cars drove 64 km/h in the median where
-we planned 51. The rule was fixed on 1,101 stretches of public GPS tracks and then tested once on other places in 22 countries, the ones where the
-map lacks the most limits:
+**Roads without a limit in the map.** Outside towns the general limit counts there, 80 to 100 by country. Cars drove 63 km/h in the median where
+we planned 51. The rule was fitted on 1,101 stretches of public GPS tracks, then tested on 633 stretches of 270 other recordings from 22 selected
+countries, the ones where the map lacks the most limits. The table is an estimate: the rule is computed from the speeds of a graph without it.
 
 | Outside towns, no limit in the map | Stretches | Typical miss, before | After | Time off in the median |
 |---|---:|---:|---:|---:|
-| All | 965 | 38 % | 21 % | +29 → +5 % |
-| The most winding third | 322 | 29 % | 21 % | +17 → +6 % |
-| The slower half of the tracks | 472 | 28 % | 22 % | +13 → -9 % |
+| All | 633 | 37 % | 20 % | +28 → +3 % |
+| The most winding third | 211 | 32 % | 22 % | +20 → +5 % |
+| The slower half of the tracks | 314 | 32 % | 23 % | +15 → -9 % |
 
-None of the 16 countries with 20 stretches or more got worse. Not shown to be better: Cyprus (24 stretches, 45 → 42 %, now 40 % too short in the median),
-Italy and Portugal. Without the bends in the rule Albania got worse (22 to 27 %). In Thessaloniki's streets without a limit, a town, the average is
-right (+2 %), so towns keep it. The tracks come from people out for a drive, some on motorbikes.
+**Cyprus got worse**: 39 to 48 % (17 stretches of 7 recordings), our time is 58 % too short there in the median, before 43 %. None of the 13 countries with 20
+stretches or more got worse, but in Albania, Italy and Portugal the gain isn't certain. Without the bends in the rule Albania got worse (22 to 27 %).
+In Thessaloniki's streets without a limit, a town, the average is right (+2 %), so towns keep it. The tracks come from people out for a drive, some on motorbikes.
+
+The estimate differs from a built graph in two ways: the build takes the density of an edge's start node, the estimate the average of both ends; and the
+build knows limits tagged for one direction only (`maxspeed:backward`), the estimate takes such a road for one without a limit. Albania was built with the
+patch: 95 % of its stretches without a limit are within 22 % of the estimate, half are the same. Of the 27 in the test the typical miss is 25 % before,
+20 % by the estimate and 19 % as built, too few to be sure of the gain.
 
 It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
 shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
