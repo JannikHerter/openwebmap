@@ -1217,6 +1217,8 @@
   "driveTo": "{duration} mit dem Auto zu {place}",
   "transferMin": "Umstieg: {min} min",
   "recommendedConnection": "Empfohlen",
+  "onCallBooking": "Rufverkehr · Meist ist eine Voranmeldung nötig",
+  "checkBooking": "Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist",
   "riskyChange": "Knapper Umstieg in {stop} ({min} Min.): Wenn Sie ihn verpassen, kommen Sie {later} später an.",
   "riskyLastChange": "Knapper Umstieg in {stop} ({min} Min.): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.",
   "ifMissedLater": "Falls Sie {line} verpassen: Ankunft {time}, {later} später",

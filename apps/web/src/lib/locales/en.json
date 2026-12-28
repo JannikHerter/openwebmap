@@ -1217,6 +1217,8 @@
   "driveTo": "Drive {duration} to {place}",
   "transferMin": "Change: {min} min",
   "recommendedConnection": "Recommended",
+  "onCallBooking": "On-call service · Usually needs advance booking",
+  "checkBooking": "Check with the operator whether advance booking is needed",
   "riskyChange": "Short change in {stop} ({min} min): miss it and you arrive {later} later.",
   "riskyLastChange": "Short change in {stop} ({min} min): miss it and there is no other connection within a day.",
   "ifMissedLater": "If you miss {line}: arrive {time}, {later} later",

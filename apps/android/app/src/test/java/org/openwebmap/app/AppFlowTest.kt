@@ -3938,6 +3938,30 @@ open class AppFlowTest : AppTest() {
     private fun at(utc: String) = clockTime(app, ofThatDay(utc))
 
     @Test
+    fun bookingIsVisibleBeforeChoosingAConnection() {
+        launch()
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            val trips = plan.getJSONArray("itineraries")
+            fun leg(trip: Int, index: Int) = trips.getJSONObject(trip).getJSONArray("legs").getJSONObject(index)
+            leg(0, 3).put("mode", "ODM")
+            leg(1, 1).put("mode", "BUS").put("headsign", "Alt-Tegel")
+            leg(2, 1).put("mode", "BUS").put("routeLongName", "Rufbus A26")
+            plan.toString()
+        }
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        val onCall = hasText(app.getString(R.string.onCallBooking))
+        val check = hasText(app.getString(R.string.checkBooking))
+        compose.onNodeWithTag("itinerary-0").assert(onCall)
+        compose.onNodeWithTag("itinerary-1").assert(!onCall and !check)
+        compose.onNodeWithTag("itinerary-2").assert(check and !onCall)
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")

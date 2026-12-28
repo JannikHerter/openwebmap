@@ -1333,6 +1333,8 @@
   "driveTo": "قُد {duration} إلى {place}",
   "transferMin": "التبديل: {min} د",
   "recommendedConnection": "موصى به",
+  "onCallBooking": "خدمة عند الطلب · تتطلب عادةً حجزًا مسبقًا",
+  "checkBooking": "تحقق من المشغّل مما إذا كان الحجز المسبق مطلوبًا",
   "riskyChange": "تبديل قصير في {stop} ({min} د): إذا فاتك فستصل متأخرًا {later}.",
   "riskyLastChange": "تبديل قصير في {stop} ({min} د): إذا فاتك فلا توجد رحلة أخرى خلال يوم.",
   "ifMissedLater": "إذا فاتك {line}: الوصول {time}، متأخرًا {later}",

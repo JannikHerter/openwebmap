@@ -412,6 +412,8 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="recommendedConnection">Recommended</string>
+    <string name="onCallBooking">On-call service · Usually needs advance booking</string>
+    <string name="checkBooking">Check with the operator whether advance booking is needed</string>
     <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
     <string name="riskyLastChange">Short change in %1$s (%2$s): miss it and there is no other connection within a day.</string>
     <string name="ifMissedLater">If you miss %1$s: arrive %2$s, %3$s later</string>
