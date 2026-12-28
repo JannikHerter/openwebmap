@@ -17,6 +17,10 @@ import org.openwebmap.app.core.nav.Voice
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
+/** How long after a look without a voice the engine is asked again. It answers on the main
+ * thread, in 10 to 30 ms on an emulator. */
+private const val LOOK_AGAIN_MS = 5_000L
+
 private fun EngineVoice.installedFor(wanted: Locale): Boolean =
     locale.language == wanted.language && !isNetworkConnectionRequired &&
         features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
@@ -61,6 +65,8 @@ class TtsVoice(
     private val pending = ArrayList<Pair<String, Boolean>>()
     private val speaking = AtomicInteger(0)
     private var utterance = 0
+    private val main = Handler(Looper.getMainLooper())
+    private val lookAgain = Runnable { tts?.let(::checkVoice) }
 
     private val _unavailable = MutableStateFlow(false)
 
@@ -85,7 +91,7 @@ class TtsVoice(
         lateinit var created: TextToSpeech
         created = TextToSpeech(context.applicationContext) { status ->
             // Init may fail in the constructor, or finish after the dialog was dismissed.
-            Handler(Looper.getMainLooper()).post {
+            main.post {
                 if (tts !== created) return@post
                 ready = status == TextToSpeech.SUCCESS
                 if (ready) {
@@ -153,8 +159,16 @@ class TtsVoice(
         return active.name == choice.name && active.installedFor(choice.locale)
     }
 
-    private fun checkVoice(engine: TextToSpeech): Boolean =
-        chooseVoice(engine).also { _unavailable.value = !it }
+    /** Without a voice it looks again by itself until there is one or the engine is freed: a new
+     * phone may still be downloading its voice, the next instruction can be minutes away, and
+     * engines don't reliably announce an installed voice. */
+    private fun checkVoice(engine: TextToSpeech): Boolean {
+        val found = chooseVoice(engine)
+        _unavailable.value = !found
+        main.removeCallbacks(lookAgain)
+        if (!found) main.postDelayed(lookAgain, LOOK_AGAIN_MS)
+        return found
+    }
 
     override fun speak(text: String, interrupt: Boolean) {
         val engine = engine()
@@ -183,6 +197,7 @@ class TtsVoice(
     /** Frees the engine (navigation ended); the next instruction starts it again. */
     fun release() {
         stop()
+        main.removeCallbacks(lookAgain)
         tts?.shutdown()
         tts = null
         ready = false

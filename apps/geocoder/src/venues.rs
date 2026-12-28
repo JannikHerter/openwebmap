@@ -14,8 +14,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::deadline;
 use crate::engine::Engine;
-use crate::search::{Hit, Target, past_deadline};
+use crate::search::{Hit, Target};
 use crate::store;
 
 /// What a venue is, as far as finding its parts and its contents goes.
@@ -464,7 +465,7 @@ pub fn inside<'a>(e: &'a Engine, p: &InsideParams) -> Option<Inside<'a>> {
             continue;
         }
         ids.push(id);
-        if past_deadline() {
+        if deadline::past() {
             break;
         }
     }

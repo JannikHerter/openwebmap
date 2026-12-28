@@ -322,6 +322,8 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   await expect(canvas).toHaveCSS("cursor", "pointer");
   await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup strong")).toHaveText("32 km/u");
+  // With the first popup still open, its click-to-close listener must spare the next popup.
+  await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup .muted")).toHaveText(
     "≈ 50 km/u bij vrije doorstroming",
   );

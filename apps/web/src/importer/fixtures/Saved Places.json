@@ -1,0 +1,38 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "geometry": { "coordinates": [6.5, 50.5], "type": "Point" },
+      "properties": {
+        "date": "2024-05-01T10:00:00Z",
+        "google_maps_url": "http://maps.google.com/?cid=255",
+        "location": {
+          "address": "Musterstr. 1, 50001 Beispielstadt, Germany",
+          "country_code": "DE",
+          "name": "Café Beispiel"
+        }
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [0, 0], "type": "Point" },
+      "properties": {
+        "date": "2023-05-01T10:00:00Z",
+        "google_maps_url": "http://maps.google.com/?q=Musterweg+2,+50001+Beispielstadt",
+        "Comment": "No location information is available for this saved place"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.75, 50.75], "type": "Point" },
+      "properties": {
+        "date": "2023-05-01T10:00:00Z",
+        "five_star_rating_published": 5,
+        "google_maps_url": "http://maps.google.com/?cid=256",
+        "location": { "address": "Musterstr. 3", "name": "Only reviewed" },
+        "review_text_published": "Fine."
+      },
+      "type": "Feature"
+    }
+  ]
+}

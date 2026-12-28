@@ -259,10 +259,11 @@ describe("applyStretches", () => {
       [-4.1, 43.12],
     ]);
     expect([...snapshot.edgeSpeeds.values()].map((e) => e.closed)).toEqual([true, true]);
+    // each direction for the apps, which tell the drivers of both
+    expect(snapshot.events[0]?.closedRoads).toHaveLength(2);
     expect(snapshot.events[0]).toMatchObject({
       blocking: true,
       routable: true,
-      bothDirections: true,
       geometry: { type: "LineString" },
     });
     expect(snapshot.matchedCount).toBe(1);

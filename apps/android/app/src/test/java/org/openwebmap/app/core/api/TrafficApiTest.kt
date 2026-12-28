@@ -17,6 +17,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
@@ -198,9 +199,6 @@ class TrafficApiTest {
     private fun recordedAlongA44(): List<TrafficEvent> =
         fixtureJson("traffic/events-along-a44.json").getValue("features").jsonArray.map { parseEvent(it)!! }
 
-    private fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>, bothDirections: Boolean = false): Boolean =
-        eventOnRoute(recordedAlongA44()[0].copy(geometry = geometry, bothDirections = bothDirections), LineIndex(route))
-
     @Test
     fun `tells the reports on a carriageway from those of the other one`() {
         // the A44 at Düsseldorf airport: the closed slip road, roadworks towards Essen (twice)
@@ -216,6 +214,10 @@ class TrafficApiTest {
     // east along 51° N, 70 m per 0.001°
     private val road = List(21) { LngLat(7.0 + it * 0.001, 51.0) }
     private fun lineAt(vararg points: LngLat) = EventGeometry.Line(points.toList())
+    private fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>, vararg closed: List<LngLat>) = eventOnRoute(
+        TrafficEvent("x", "ndw-closures", TrafficEventKind.CLOSURE, "", geometry = geometry, closedRoads = closed.map { encodePolyline(it, 6) }),
+        LineIndex(route),
+    )
 
     @Test
     fun `a report on the route in its direction is on it`() {
@@ -251,19 +253,60 @@ class TrafficApiTest {
     }
 
     @Test
-    fun `a closure of both directions is on the route whichever way its line is drawn`() {
-        for (line in listOf(lineAt(road[5], road[8]), lineAt(road[8], road[5]))) {
-            assertTrue(eventOnRoute(line, road, bothDirections = true))
-            val event = recordedAlongA44()[0].copy(geometry = line, bothDirections = true)
-            // in driving order, for the spots a detour leaves out
-            assertEquals(lineAt(road[5], road[8]), geometryOnRoute(event, LineIndex(road)))
+    fun `a closure goes by the directions of its road, whichever way the publisher drew the line`() {
+        // the web app's test
+        val driven = listOf(road[5], road[15])
+        val back = driven.reversed()
+        fun closed(line: List<LngLat>, vararg roads: List<LngLat>) = geometryOnRoute(
+            recordedAlongA44()[0].copy(geometry = EventGeometry.Line(line), closedRoads = roads.map { encodePolyline(it, 6) }),
+            LineIndex(road),
+        )
+        // in driving order, for the spots a detour leaves out
+        assertEquals(EventGeometry.Line(driven), closed(driven, driven, back))
+        assertEquals(EventGeometry.Line(driven), closed(back, driven, back))
+        assertEquals(EventGeometry.Line(driven), closed(back, driven))
+        // a line that starts with a corner says nothing about the direction
+        val corner = listOf(LngLat(7.005, 51.0002)) + driven
+        assertEquals(EventGeometry.Line(corner), closed(corner, driven))
+        // only the other direction is closed, or the road isn't known
+        assertNull(closed(back, back))
+        assertNull(closed(back))
+    }
+
+    @Test
+    fun `the road the service names tells a closed road from an open one beside it`() {
+        // the web app's test: a lane 20 m beside the route, joined to it at both ends
+        val lane = listOf(road[1], LngLat(7.002, 51.00018), LngLat(7.018, 51.00018), road[19])
+        fun closed(vararg roads: List<LngLat>) = eventOnRoute(EventGeometry.Line(lane), road, *roads)
+        assertTrue(closed())
+        assertFalse(closed(lane))
+        assertFalse(closed(lane, lane.reversed()))
+        // the publisher's line may be off: the route's own road is closed
+        val driven = listOf(road[1], road[19])
+        assertTrue(closed(driven))
+        assertTrue(closed(lane, driven))
+        // only the other way
+        assertFalse(closed(driven.reversed()))
+        // the route joins the closed road for its last 140 m
+        assertTrue(closed(listOf(LngLat(7.001, 51.01), road[16], road[18])))
+        // a closed exit leaves the route's road slowly (3 m after 40 m); a short one is all closed
+        assertFalse(closed(listOf(road[5], LngLat(7.015, 51.00047))))
+        assertTrue(closed(listOf(road[5], LngLat(7.0053, 51.0))))
+        // there and back on one road (a stop in a dead end), closed for one of the two or both
+        val part = listOf(LngLat(7.03, 51.01), LngLat(7.07, 51.013))
+        val back = listOf(LngLat(7.0, 51.0)) + part + part.first() + LngLat(7.0, 51.0)
+        for (roads in listOf(listOf(part), listOf(part.reversed()), listOf(part, part.reversed()))) {
+            assertTrue(eventOnRoute(EventGeometry.Line(part), back, *roads.toTypedArray()))
         }
-        // still not one of a crossing road, or beside the route
-        assertFalse(eventOnRoute(lineAt(road[5], LngLat(7.005, 51.01)), road, bothDirections = true))
-        assertFalse(eventOnRoute(lineAt(LngLat(7.008, 51.0005), LngLat(7.005, 51.0005)), road, bothDirections = true))
-        val parsed = feature("""{"id":"x","bothDirections":true}""", """{"type":"LineString","coordinates":[[6.95,50.94],[6.96,50.95]]}""")
-        assertTrue(parsed!!.bothDirections)
-        assertFalse(recordedAlongA44()[0].bothDirections)
+        // a closed side street drawn 10 m into the route's road
+        assertFalse(closed(listOf(LngLat(7.005, 51.002), road[5], LngLat(7.00514, 51.0))))
+    }
+
+    @Test
+    fun `reads the closed road of a report`() {
+        val roads = listOf("_p~iF~ps|U_ulLnnqC", "_mqNvxq`@")
+        assertEquals(roads, feature("""{"id":"x","closedRoads":["_p~iF~ps|U_ulLnnqC","_mqNvxq`@"]}""")!!.closedRoads)
+        assertEquals(emptyList<String>(), feature("""{"id":"x"}""")!!.closedRoads)
     }
 
     @Test

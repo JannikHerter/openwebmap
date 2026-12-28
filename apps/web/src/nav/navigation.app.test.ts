@@ -314,6 +314,7 @@ test("a road closing ahead is told and gone round when its line runs against the
   const long = recorded.trip.legs[0]?.maneuvers.find((m) => m.length > 4);
   const at = (lengths[long?.begin_shape_index ?? 0] ?? 0) + 1_000;
   const round = [...stretch(at, at + 1_000), [9.1, 48.4] as LngLat, shape.at(-1) as LngLat];
+  const road = stretch(at + 1_500, at + 1_900);
   let closed = false;
   const app = await openApp(DRIVE_FROM_HERE, {
     now: "2026-06-10T10:00:00Z",
@@ -333,15 +334,12 @@ test("a road closing ahead is told and gone round when its line runs against the
           ? [
               {
                 type: "Feature",
-                geometry: {
-                  type: "LineString",
-                  coordinates: stretch(at + 1_500, at + 1_900).reverse(),
-                },
+                geometry: { type: "LineString", coordinates: road.toReversed() },
                 properties: {
                   id: "closed",
                   active: true,
                   blocking: true,
-                  bothDirections: true,
+                  closedRoads: [road, road.toReversed()].map((r) => encodePolyline(r, 6)),
                   kind: "closure",
                   title: "Closed road",
                   description: [],

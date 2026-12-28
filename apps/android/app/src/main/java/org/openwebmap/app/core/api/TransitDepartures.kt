@@ -43,6 +43,8 @@ fun departureGroups(itineraries: List<TransitItinerary>): List<List<TransitItine
 }
 
 /** Leave as late as possible for an arrival deadline, including both walks. A later
- * page can also have journeys that would miss it. Otherwise keep the planner's pick. */
+ * page can also have journeys that would miss it. Otherwise keep the planner's pick.
+ * The one the service suggests has all that weighed already. */
 fun List<TransitItinerary>.preferredTrip(deadline: Long?): TransitItinerary =
-    if (deadline == null) first() else filter { it.end <= deadline }.maxByOrNull { it.start } ?: first()
+    firstOrNull { it.recommended && !it.cancelled }
+        ?: if (deadline == null) first() else filter { it.end <= deadline }.maxByOrNull { it.start } ?: first()

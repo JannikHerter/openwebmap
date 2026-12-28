@@ -2,9 +2,9 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { lineLengthM } from "../polyline.ts";
 import {
-  closesNow,
   closureEdges,
   type NdwClosure,
+  placeScheduled,
   STRONG_PENALTY_SPEED_KPH,
   trustOf,
 } from "./ndw-closures.ts";
@@ -274,14 +274,11 @@ export function createGipodSource(): TrafficSource {
       snapshot.itemCount = closures.length;
       let matchErrors = 0;
       await mapConcurrent(
-        // (all of them in force: the query asks for nothing else)
-        closures.filter((c) => closesNow(c.event)),
+        closures.filter((c) => c.event.blocking || c.event.penalized),
         4,
         async (closure) => {
-          const result = await closureEdges(closure, ctx.matcher);
-          const { edges, applied, errors } = result;
+          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
           matchErrors += errors;
-          if (result.bothDirections) closure.event.bothDirections = true;
           for (const [id, speed] of edges) {
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);
@@ -290,6 +287,7 @@ export function createGipodSource(): TrafficSource {
           else snapshot.unmatched.push(closure.event.id);
         },
       );
+      await placeScheduled(closures, ctx.matcher);
       if (matchErrors) ctx.log(`gipod: ${matchErrors} map-matching requests failed`);
       return snapshot;
     },

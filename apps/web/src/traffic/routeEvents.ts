@@ -1,26 +1,118 @@
 import type { TrafficEvent } from "@openwebmap/shared";
-import { bearingDeg, densify, distanceM, type LngLat, snapWithin } from "../lib/geo.ts";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import {
+  bboxOf,
+  bearingDeg,
+  densify,
+  distanceM,
+  type LngLat,
+  lineLength,
+  snapToLine,
+  snapWithin,
+} from "../lib/geo.ts";
 
 const MAX_DISTANCE_M = 40;
+
+/**
+ * A route on a closed road has the same shape there, from the same road network. Other roads run
+ * as near as 4 m to it (a slip road behind its barrier).
+ */
+const SAME_ROAD_M = 3;
+/** On the closed road for this long, or for half of a shorter one: not where two roads fork. */
+const SHARED_M = 50;
+/** More than `SAME_ROAD_M`, in degrees. */
+const PAD = 1e-4;
 
 function angleDiff(a: number, b: number): number {
   const d = Math.abs(a - b) % 360;
   return d > 180 ? 360 - d : d;
 }
 
-type OnRoad = Pick<TrafficEvent, "geometry" | "bothDirections">;
+/** Where the route is on a closed road, in metres along the route. */
+interface Stretch {
+  start: number;
+  end: number;
+}
+
+/** Stretches closer together than this are one. */
+function joined(stretches: Stretch[]): Stretch[] {
+  const out: Stretch[] = [];
+  for (const s of stretches.toSorted((a, b) => a.start - b.start)) {
+    const last = out.at(-1);
+    if (last && s.start <= last.end + SHARED_M) last.end = Math.max(last.end, s.end);
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+/**
+ * Where the route drives along a closed road (one of `closedRoads`), in its direction. Follows
+ * the route, not the road: a route can use the same road there and back.
+ */
+function drivenAlong(route: LngLat[], road: LngLat[]): Stretch[] {
+  const near = snapWithin(road, SAME_ROAD_M);
+  const needed = Math.min(SHARED_M, lineLength(road) / 2);
+  const [w, s, e, n] = bboxOf(road);
+  const out: Stretch[] = [];
+  // where the route came onto the road, and how far it has driven since
+  let from: number | undefined;
+  let driven = 0;
+  let passed = 0; // the route up to the piece looked at
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1] as LngLat;
+    const b = route[i] as LngLat;
+    const length = distanceM(a, b);
+    if (
+      Math.max(a[0], b[0]) < w - PAD ||
+      Math.min(a[0], b[0]) > e + PAD ||
+      Math.max(a[1], b[1]) < s - PAD ||
+      Math.min(a[1], b[1]) > n + PAD
+    ) {
+      from = undefined;
+      passed += length;
+      continue;
+    }
+    const steps = Math.max(1, Math.ceil(length / 5));
+    const step = length / steps;
+    for (let k = 0; k <= steps; k++) {
+      const at = near([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]);
+      if (k > 0) driven += step;
+      const along = at && from !== undefined ? at.alongM - from : undefined;
+      if (along === undefined || Math.abs(along - driven) > driven * 0.2 + 1) {
+        from = at?.alongM;
+        driven = 0;
+      } else if (driven > 0 && driven >= needed) {
+        const end = passed + step * k;
+        const last = out.at(-1);
+        if (last && last.start >= end - driven - 1) last.end = end;
+        else out.push({ start: end - driven, end });
+      }
+    }
+    passed += length;
+  }
+  return out;
+}
+
+/** The stretches of the route on the closed roads, each in the road's direction, in order. */
+export function closedStretches(route: LngLat[], closedRoads: readonly string[]): Stretch[] {
+  return joined(closedRoads.flatMap((road) => drivenAlong(route, decodePolyline(road, 6))));
+}
+
+// (`kind`: a GeoJSON feature has its `closedRoads` in the properties, and isn't an event)
+type OnRoad = Pick<TrafficEvent, "kind" | "geometry" | "closedRoads">;
 
 /**
  * An event's geometry in driving order if it lies on the route and holds for its direction,
- * else undefined. A closure the route only partly uses (it joins or leaves the closed road
- * midway) counts too: at least two of its points on the route, in driving order. A report's
- * line runs in the direction it is about, so the opposite carriageway's don't count, unless
- * the traffic service says it holds for both (`bothDirections`).
+ * else undefined. Where the traffic service names the closed road (`closedRoads`), the route has
+ * to drive along it: each of its stretches has a direction, while the publisher's line is drawn
+ * from whichever end (one line for a two-way road closed both ways) and as near to an open road
+ * beside it. Without it the line decides: at least two of its points on the route, in driving
+ * order, so a route that joins or leaves the road midway counts too.
  */
 export function routeEventGeometry(route: LngLat[]) {
   // Build once per batch, only if there are reports to check.
-  let near: ReturnType<typeof snapWithin> | undefined;
-  const runsAlong = (coords: LngLat[]): boolean => {
+  let near: Near | undefined;
+  const nearLine = (coords: LngLat[]): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
     if (coords.length === 1) return !!near(coords[0] as LngLat);
     // Only the first and last points on the route determine the direction.
@@ -38,12 +130,19 @@ export function routeEventGeometry(route: LngLat[]) {
     }
     return false;
   };
-  return ({ geometry, bothDirections }: OnRoad): TrafficEvent["geometry"] | undefined => {
-    if (geometry.type === "Point") return runsAlong([geometry.coordinates]) ? geometry : undefined;
-    if (runsAlong(geometry.coordinates)) return geometry;
-    if (!bothDirections) return undefined;
-    const back = [...geometry.coordinates].reverse();
-    return runsAlong(back) ? { type: "LineString", coordinates: back } : undefined;
+  return ({ geometry, closedRoads }: OnRoad): TrafficEvent["geometry"] | undefined => {
+    if (geometry.type === "Point") return nearLine([geometry.coordinates]) ? geometry : undefined;
+    if (!closedRoads?.length) return nearLine(geometry.coordinates) ? geometry : undefined;
+    const road = closedRoads
+      .map((r): LngLat[] => decodePolyline(r, 6))
+      .find((r) => drivenAlong(route, r).length > 0);
+    if (!road) return undefined;
+    const [from, to] = [geometry.coordinates[0], geometry.coordinates.at(-1)].map(
+      (end) => (end && snapToLine(road, end)?.alongM) ?? 0,
+    ) as [number, number];
+    return from <= to
+      ? geometry
+      : { type: "LineString", coordinates: geometry.coordinates.toReversed() };
   };
 }
 

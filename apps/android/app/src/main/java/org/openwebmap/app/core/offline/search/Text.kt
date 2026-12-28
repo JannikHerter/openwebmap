@@ -3,9 +3,9 @@ package org.openwebmap.app.core.offline.search
 import java.text.Normalizer
 
 /*
- * Port of apps/geocoder/src/text.rs: the region search index was written with the geocoder's
+ * Port of engine/crates/owm-search/src/text.rs: the region search index was written with the geocoder's
  * own folding and word splitting, so the phone must fold what is typed exactly the same way.
- * Both are checked against apps/geocoder/testdata/text-vectors.json.
+ * Both are checked against engine/crates/owm-search/testdata/text-vectors.json.
  *
  * - lower case, diacritics removed (NFKD), ß → ss
  * - German digraphs like Lucene's GermanNormalizationFilter: "Koeln" and "Köln" are "koln"

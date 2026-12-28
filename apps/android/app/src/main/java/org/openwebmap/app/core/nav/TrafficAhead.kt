@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.nav
 
+import org.openwebmap.app.core.api.closedStretches
 import org.openwebmap.app.core.api.eventOnRoute
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
@@ -12,7 +13,6 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 
 /*
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a
@@ -37,18 +37,17 @@ internal class PlacedEvent(val event: TrafficEvent, val startM: Double, val endM
 
 internal fun placeEvents(events: List<TrafficEvent>, line: LineIndex): List<PlacedEvent> {
     if (events.isEmpty()) return emptyList()
-    return events.mapNotNull { event ->
-        // The first point on the route and, only when on it, the last point of the report.
-        val points = event.geometry.points
-        val start = points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@mapNotNull null
-        if (event.bothDirections) {
-            // the line may run against the route: then its last point there is where the report starts
-            val other = points.asReversed().firstNotNullOf { line.near(it, 40.0) }
-            return@mapNotNull PlacedEvent(event, min(start.alongM, other.alongM), max(start.alongM, other.alongM))
+    return events.flatMap { event ->
+        // The closed road, where it is known: the publisher's line may be farther off, or run against
+        // the drive. A route can come over it more than once.
+        if (event.geometry is EventGeometry.Line && event.closedRoads.isNotEmpty()) {
+            return@flatMap closedStretches(line.shape, event.closedRoads).map { PlacedEvent(event, it.start, it.endInclusive) }
         }
+        // The first point on the route and, only when on it, the last point of the report.
+        val start = event.geometry.points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@flatMap emptyList()
         val last = (event.geometry as? EventGeometry.Line)?.coordinates?.lastOrNull()
         val end = last?.let { line.near(it, 40.0) }
-        PlacedEvent(event, start.alongM, max(start.alongM, end?.alongM ?: start.alongM))
+        listOf(PlacedEvent(event, start.alongM, max(start.alongM, end?.alongM ?: start.alongM)))
     }
 }
 

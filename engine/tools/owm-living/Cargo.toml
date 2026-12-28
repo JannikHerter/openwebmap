@@ -1,0 +1,20 @@
+[package]
+name = "owm-living"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Keeps OSM as a store of objects, applies its minutely changes, and maintains what is made from it"
+publish.workspace = true
+
+# Every dependency needs a reason (AGENTS.md):
+[dependencies]
+# OSM's files: PBF blocks are zlib, change files gzip. libdeflate is the fastest for both
+libdeflater = "1"
+# packs the store's blocks: a third smaller than zlib and several times faster to read
+zstd = { version = "0.13", default-features = false }
+# reads change files (osmChange XML)
+quick-xml = "0.38"
+# mercator: the standard library asks the system, which rounds differently from machine to machine
+libm = "0.2"
+# joins polygons in tiles (houses to blocks, lakes cut into pieces), in whole numbers: the same on every machine
+i_overlay = "9.3"

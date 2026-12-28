@@ -62,7 +62,7 @@ check() {
     return 1
   fi
   out_of_time && { STATE="booted; out of time for the package manager"; return 1; }
-  if ! on_device pm path android | grep -q '^package:'; then
+  if ! on_device pm path android | grep '^package:' >/dev/null; then
     STATE="booted, but the package manager doesn't answer yet"
     return 1
   fi

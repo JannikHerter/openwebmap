@@ -1,4 +1,5 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
 import {
   child,
   childrenNamed,
@@ -12,10 +13,10 @@ import {
 import {
   BLOCKING_TYPES,
   closureEdges,
-  coverBothDirections,
   inPeriods,
   type NdwClosure,
   parsePosList,
+  placeScheduled,
   RAMPS,
   TITLES,
   trustOf,
@@ -130,6 +131,15 @@ const recordActive = (record: XmlNode, now: number) => {
   return textOf(child(validity, "validityStatus")) !== "suspended" && inPeriods(validity, now);
 };
 
+/** Whether two lines run in opposite directions: the sign of their dot product. */
+function runsAgainst(one: readonly Position[], other: readonly Position[]): boolean {
+  const squared = (p?: Position, q?: Position) => (p && q ? distanceM(p, q) ** 2 : 0);
+  return (
+    squared(one[0], other.at(-1)) + squared(one.at(-1), other[0]) <
+    squared(one[0], other[0]) + squared(one.at(-1), other.at(-1))
+  );
+}
+
 /**
  * One `situation` → its closures (with the lines to close, one per closed direction) and its
  * roadworks without a closure (display only). Pure, unit-tested.
@@ -170,7 +180,7 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
       const line = lineOf(r);
       if (!forwardLine || line.length < 2 || !isReverse(r.attrs.id as string)) return line;
       // a "gegen" line drawn like the forward one: turn it round
-      return coverBothDirections([forwardLine, line]) ? line : [...line].reverse();
+      return runsAgainst(line, forwardLine) ? line : line.toReversed();
     };
     const ordered = [...forward, ...reverse];
     const first = ordered[0] as XmlNode;
@@ -223,14 +233,18 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
     if (road) event.road = road;
     if (closes && trust === "soft") event.penalized = true;
     if (mandatory && allLines.length > 0 && trust === "hard") event.routable = true;
-    // the event has only the first of the lines
-    if (coverBothDirections(closes ? lines : allLines)) event.bothDirections = true;
     if (workType && CAUSES[workType]) event.cause = CAUSES[workType];
     if (rampOnly) event.rampOnly = true;
     if (!mandatory) event.advisory = true;
     if (startsAt) event.startsAt = startsAt;
     if (endsAt) event.endsAt = endsAt;
-    out.push({ event, lines, rampOnly });
+    out.push({
+      event,
+      lines,
+      allLines,
+      rampOnly,
+      ...(road ? { road: { number: road } } : {}),
+    });
   }
 
   // roadworks that don't close the road: shown, not routed
@@ -310,6 +324,7 @@ export function createBwRoadworksSource(): TrafficSource {
           else snapshot.unmatched.push(closure.event.id);
         },
       );
+      await placeScheduled(items, ctx.matcher, () => ({ oneWay: true }));
       if (matchErrors) ctx.log(`bw-roadworks: ${matchErrors} map-matching requests failed`);
       return snapshot;
     },

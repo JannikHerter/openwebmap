@@ -30,9 +30,12 @@ use tantivy::query::{BooleanQuery, Occur, Query, TermQuery};
 use tantivy::schema::IndexRecordOption;
 use tantivy::{Searcher, Term};
 
+use owm_search::index::Cells;
+
 use crate::dump::Names;
 use crate::engine::Engine;
-use crate::search::{cells_around_n, dist_km, find_hn};
+use crate::index::cell_terms;
+use crate::search::{dist_km, find_hn};
 use crate::store::{self, Info};
 use crate::streets::{self, Rules};
 use crate::text;
@@ -264,7 +267,7 @@ impl<'a> Conflater<'a> {
             let mut must: Vec<(Occur, Box<dyn Query>)> =
                 words.iter().map(|w| (Occur::Must, term(f.nf, w))).collect();
             let cells: Vec<(Occur, Box<dyn Query>)> =
-                cells_around_n(a.lon, a.lat, 12, 1).iter().map(|c| (Occur::Should, term(f.g, c))).collect();
+                cell_terms(Cells::around(a.lon, a.lat, 12, 1)).iter().map(|c| (Occur::Should, term(f.g, c))).collect();
             must.push((Occur::Must, Box::new(BooleanQuery::new(cells))));
             must.push((Occur::Must, term(f.t, "street")));
             for id in self.e.all(&self.searcher, &BooleanQuery::new(must), 500) {
@@ -381,7 +384,7 @@ impl<'a> Conflater<'a> {
         // 3. the number elsewhere on that street (a long street, the house mapped at its entrance)
         if let Some((first, count)) = info.h {
             for n in rules.map_or_else(|| vec![want.clone()], |r| r.number_spellings(&a.n)) {
-                if let Some(i) = find_hn(self.e, first, count, &n) {
+                if let Ok(Some(i)) = find_hn(self.e, first, count, &n) {
                     if let Some(h) = self.e.hn(i).filter(|h| h.osm != 0) {
                         if dist_km(a.lon, a.lat, store::dec_coord(h.lon), store::dec_coord(h.lat)) <= 1.5 {
                             return Outcome::DupStreet;

@@ -1,9 +1,9 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
-import { distanceM } from "@openwebmap/shared/geo";
 import { LineIndex } from "../along.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
-import type { MatchedEdge, MatchResult } from "../valhalla.ts";
+import { contradicts, type NamedRoad } from "../road-names.ts";
+import { closedRoadsOf, type MatchedEdge, type MatchResult } from "../valhalla.ts";
 import {
   child,
   childrenNamed,
@@ -39,9 +39,13 @@ export interface NdwClosure {
   event: TrafficEvent;
   /** All linear locations of the record (each matched separately). */
   lines: Position[][];
+  /** Where `lines` leaves out what isn't in force now: all of them. */
+  allLines?: Position[][];
   rampOnly: boolean;
   /** The speed of a penalized one (not blocking), if not `PENALTY_SPEED_KPH`. */
   penaltyKph?: number;
+  /** The road the publisher names: a line matched to another one closes nothing. */
+  road?: NamedRoad;
 }
 
 export function parsePosList(text: string | undefined): Position[] {
@@ -195,43 +199,14 @@ export interface ClosureEdges {
   edges: Map<number, EdgeSpeed>;
   /** At least one edge was applied (after the ramp filter). */
   applied: boolean;
-  /**
-   * The first line (the event's geometry) was matched against its direction too. Not on a
-   * motorway: one roadway for both directions is a reversible lane there (the A1 near Muiden),
-   * and the apps, which look 40 m around the route, would report it on the open carriageways
-   * beside it.
-   */
-  bothDirections: boolean;
   errors: number;
-}
-
-/** Whether the router applies the closure now. */
-export const closesNow = (e: TrafficEvent) => e.blocking || e.penalized === true;
-
-/**
- * Whether to match a closure: one in force, for the router, and one that is only planned, to
- * learn whether it will close both directions (`TrafficEvent.bothDirections`).
- */
-export const needsMatch = (e: TrafficEvent) => closesNow(e) || e.routable === true;
-
-/** Whether a site's lines, each in its driving direction, cover both: one runs against the first. */
-export function coverBothDirections([first, ...others]: readonly Position[][]): boolean {
-  if (!first) return false;
-  const a = first[0] as Position;
-  const b = first.at(-1) as Position;
-  const squared = (p: Position, q: Position) => distanceM(p, q) ** 2;
-  return others.some((line) => {
-    const c = line[0] as Position;
-    const d = line.at(-1) as Position;
-    // squared, this is the sign of the dot product of a→b and c→d, wherever the lines lie
-    return squared(a, d) + squared(b, c) < squared(a, c) + squared(b, d);
-  });
 }
 
 const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
 
 /**
- * Matches a closure's lines and returns the edges to close.
+ * Matches a closure's lines and returns the edges to close. Notes their road on the event
+ * (`closedRoads`), for the apps, if every line could be placed.
  *
  * Map matching returns directed edges along the line's direction only. Most municipal
  * closures are on two-way streets, so the reversed line is matched too, and its edges are
@@ -246,43 +221,50 @@ const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
  * direction (both carriageways drawn the same way). In each direction of the line the edges this
  * close to it count, whatever the other direction gave: a line drawn against the traffic of its
  * carriageway only matches reversed, forwards it lands on the opposite one.
+ *
+ * `closure.road`: a line that lies on a road with another number or name is not placed
+ * (`contradicts`).
  */
 export async function closureEdges(
   closure: NdwClosure,
   matcher: ClosureMatcher,
   opts: ClosureMatchOptions = {},
 ): Promise<ClosureEdges> {
-  const result: ClosureEdges = {
-    edges: new Map(),
-    applied: false,
-    bothDirections: false,
-    errors: 0,
-  };
+  const result: ClosureEdges = { edges: new Map(), applied: false, errors: 0 };
   const speed: EdgeSpeed = closure.event.blocking
     ? { speedKph: 0, closed: true, origin: closure.event.id }
     : { speedKph: closure.penaltyKph ?? PENALTY_SPEED_KPH, origin: closure.event.id };
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
   const { maxSnapM } = opts;
-  /** Returns whether any of them was closed. */
-  const close = (edges: readonly MatchedEdge[]): boolean => {
-    const kept = edges.filter(keep);
-    for (const edge of kept) result.edges.set(edge.id, speed);
-    if (kept.length) result.applied = true;
-    return kept.length > 0;
+  const roads = new Map<Position[], string[]>();
+  const close = (line: Position[], ...matched: Array<[MatchResult, readonly MatchedEdge[]]>) => {
+    const found = matched.map(([match, edges]) => ({ match, closed: edges.filter(keep) }));
+    // A ramp may have either road's number, or none: it can speak for the closure, not against.
+    const all = found.flatMap(({ closed }) => closed);
+    const other = (edges: readonly MatchedEdge[]) =>
+      !!closure.road &&
+      contradicts(
+        closure.road,
+        edges.map((e) => e.names ?? []),
+      );
+    if (other(all) && other(all.filter((e) => !isRamp(e)))) return;
+    for (const { match, closed } of found) {
+      for (const edge of closed) result.edges.set(edge.id, speed);
+      if (closed.length) result.applied = true;
+      const named = closedRoadsOf(match, closed);
+      if (named.length) roads.set(line, [...(roads.get(line) ?? []), ...named]);
+    }
   };
 
-  for (const [i, line] of closure.lines.entries()) {
-    const closeBack = (edges: readonly MatchedEdge[]) => {
-      if (close(edges) && i === 0 && !edges.some((e) => e.roadClass === "motorway"))
-        result.bothDirections = true;
-    };
+  for (const line of closure.lines) {
     const coords = thinLine(line, 15);
     const expectedLengthM = lineLengthM(coords);
     const request = (c: Position[]): MatchRequest => ({
       coords: c,
       expectedLengthM,
+      ...(closure.road ? { options: { names: true } } : {}),
     });
-    const road = maxSnapM === undefined ? undefined : new LineIndex(line, maxSnapM);
+    const drawn = maxSnapM === undefined ? undefined : new LineIndex(line, maxSnapM);
     let forward: MatchResult | undefined;
     try {
       forward = await matcher.match(request(coords));
@@ -290,27 +272,53 @@ export async function closureEdges(
       result.errors++;
       continue;
     }
-    if (!forward && !road) continue;
-    if (forward) close(road ? edgesOnLine(forward, road) : forward.edges);
-    if (opts.oneWay) continue;
+    if (!forward && !drawn) continue;
+    const matched: Array<[MatchResult, readonly MatchedEdge[]]> = [];
+    if (forward) matched.push([forward, drawn ? edgesOnLine(forward, drawn) : forward.edges]);
 
     let reverse: MatchResult | undefined;
     try {
-      reverse = await matcher.match(request([...coords].reverse()));
+      if (!opts.oneWay) reverse = await matcher.match(request([...coords].reverse()));
     } catch {
       result.errors++;
-      continue;
     }
-    if (!reverse?.edges.length) continue;
-    if (road) {
-      closeBack(edgesOnLine(reverse, road));
-      continue;
+    if (reverse && drawn) matched.push([reverse, edgesOnLine(reverse, drawn)]);
+    else if (reverse?.edges.length) {
+      // same physical road ⇔ every reversed edge lies on one of the forward ways
+      const forwardWays = new Set(forward?.edges.map((e) => e.wayId));
+      if (reverse.edges.every((e) => forwardWays.has(e.wayId)))
+        matched.push([reverse, reverse.edges]);
     }
-    // same physical road ⇔ every reversed edge lies on one of the forward ways
-    const forwardWays = new Set(forward?.edges.map((e) => e.wayId));
-    if (reverse.edges.every((e) => forwardWays.has(e.wayId))) closeBack(reverse.edges);
+    close(line, ...matched);
   }
+  // naming only some of them would tell the apps that the rest is open
+  if (roads.size && closure.lines.every((line) => roads.has(line)))
+    closure.event.closedRoads = [...new Set([...roads.values()].flat())];
+  else delete closure.event.closedRoads;
   return result;
+}
+
+/**
+ * Finds the road of the closures (or of their directions) that aren't in force but close one when
+ * they are, for trips planned ahead (`closedRoads`). Nothing is closed now, and one that can't be
+ * placed (or asked about: next poll) only goes without.
+ */
+export async function placeScheduled<T extends NdwClosure>(
+  closures: readonly T[],
+  matcher: ClosureMatcher,
+  optsOf: (closure: T) => ClosureMatchOptions = () => ({}),
+): Promise<void> {
+  const later = closures.filter(
+    ({ event: e, lines, allLines }) =>
+      e.routable && (allLines ? allLines.length > lines.length : !e.blocking && !e.penalized),
+  );
+  await mapConcurrent(later, 4, (closure) =>
+    closureEdges(
+      { ...closure, lines: closure.allLines ?? closure.lines },
+      matcher,
+      optsOf(closure),
+    ),
+  );
 }
 
 export interface ClosureMatchOptions {
@@ -380,24 +388,21 @@ export function createNdwClosuresSource(): TrafficSource {
       let matchErrors = 0;
 
       await mapConcurrent(
-        closures.filter((c) => needsMatch(c.event)),
+        closures.filter((c) => c.event.blocking || c.event.penalized),
         4,
         async (closure) => {
-          const { event } = closure;
-          const result = await closureEdges(closure, ctx.matcher);
-          const { edges, applied, errors } = result;
+          const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
           matchErrors += errors;
-          if (result.bothDirections) event.bothDirections = true;
-          if (!closesNow(event)) return;
           for (const [id, speed] of edges) {
             // a hard closure from another record on the same edge wins over a penalty
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);
           }
           if (applied) snapshot.matchedCount++;
-          else snapshot.unmatched.push(event.id);
+          else snapshot.unmatched.push(closure.event.id);
         },
       );
+      await placeScheduled(closures, ctx.matcher);
       if (matchErrors) ctx.log(`ndw-closures: ${matchErrors} map-matching requests failed`);
       return snapshot;
     },

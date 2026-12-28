@@ -136,7 +136,8 @@ export function parseEismoinfo(r: EismoinfoRestriction, now: number): Classified
   event.blocking = active;
   return {
     event,
-    lines: [line],
+    lines: active ? [line] : [],
+    allLines: [line],
     rampOnly: false,
     maxSnapM: LINE_SNAP_M,
     ...(active ? { closure: "hard" as const } : {}),

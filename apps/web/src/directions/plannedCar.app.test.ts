@@ -1,6 +1,6 @@
 // @vitest-environment page
 import type { TrafficEvent } from "@openwebmap/shared";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
 import { click, openApp, waitFor } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded, START } from "../test/drive.ts";
@@ -61,21 +61,23 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
   }
 });
 
-test("a planned closure of both directions counts although its line is drawn against the drive", async () => {
+test("a planned trip is led round its closed road, drawn against it, and not one beside it", async () => {
   const driven = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).slice(200, 205);
-  const report = (title: string, bothDirections: boolean) => ({
+  // 20 m off: another road, as near as a publisher's line may be
+  const beside = driven.map(([lon, lat]): [number, number] => [lon + 0.0002, lat + 0.00013]);
+  const report = (title: string, coordinates: [number, number][]) => ({
     type: "Feature",
-    geometry: { type: "LineString", coordinates: driven.toReversed() },
+    geometry: { type: "LineString", coordinates: coordinates.toReversed() },
     properties: {
       id: title,
-      source: "bw-roadworks",
+      source: "ndw-closures",
       kind: "closure",
       title,
       description: [],
       active: false,
       blocking: false,
       routable: true,
-      ...(bothDirections ? { bothDirections } : {}),
+      closedRoads: [coordinates, coordinates.toReversed()].map((r) => encodePolyline(r, 6)),
       startsAt: "2026-12-01T06:00:00.000Z",
       endsAt: "2026-12-01T12:00:00.000Z",
       updatedAt: "2026-11-21T06:00:00.000Z",
@@ -87,20 +89,19 @@ test("a planned closure of both directions counts although its line is drawn aga
       ...driveRoutes,
       [ALONG]: {
         type: "FeatureCollection",
-        features: [report("Two-way road", true), report("Other carriageway", false)],
+        features: [report("Road beside", beside), report("Our road", driven)],
       },
     },
   });
   await waitFor(() => expect($$(".planned-works li")).toHaveLength(1));
-  expect($(".planned-works li")?.textContent).toContain("Two-way road");
+  expect($(".planned-works li")?.textContent).toContain("Our road");
 
-  // and the way round it leaves out the road in the direction it is driven
   await click($(".planned-avoid input"));
   await waitFor(() => expect($(".fact.bad")?.textContent).toContain("can't be avoided"));
   const bodies = await Promise.all(
     requests.filter((r) => r.url.endsWith("/api/route/route")).map(bodyOf),
   );
-  // (the search for alternatives leaves out spots of its own)
+  // the spots leave out the road in the direction it is driven
   expect(bodies.map((body) => body.exclude_locations)).toContainEqual(
     closureSpots({ geometry: { type: "LineString", coordinates: driven } }),
   );

@@ -2,9 +2,10 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { type Crs, type Datex3Record, parseDatex3Record } from "../datex3.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
+import type { NamedRoad } from "../road-names.ts";
 import type { MatchResult } from "../valhalla.ts";
 import { fetchStream, streamRecords } from "../xml.ts";
-import { closureEdges, needsMatch } from "./ndw-closures.ts";
+import { type ClosureMatchOptions, closureEdges, placeScheduled } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -22,9 +23,10 @@ import {
 
 export interface Classified {
   event: TrafficEvent;
-  /** What to match, of a closure also while it is only planned (see `needsMatch`). */
   lines: Position[][];
-  /** In force: "hard" = closed in routing, "soft" = heavy penalty (still routable). */
+  /** Where `lines` leaves out what isn't in force now: all of them. */
+  allLines?: Position[][];
+  /** "hard" = closed in routing, "soft" = heavy penalty (still routable). */
   closure?: "hard" | "soft";
   /** Assumed speed for a reported queue (capped at the road's own speed). */
   jamKph?: number;
@@ -36,6 +38,8 @@ export interface Classified {
   oneWay?: boolean;
   /** The lines lie on the road without a driving direction (see `closureEdges`). */
   maxSnapM?: number;
+  /** The road the publisher names (see `closureEdges`). */
+  road?: NamedRoad;
 }
 
 export type Classifier = (record: Datex3Record, now: number) => Classified | undefined;
@@ -94,6 +98,11 @@ export function createSituationSource(opts: SituationSourceOptions): TrafficSour
   };
 }
 
+const matchOptions = (item: Classified): ClosureMatchOptions => ({
+  oneWay: !!item.oneWay,
+  ...(item.maxSnapM === undefined ? {} : { maxSnapM: item.maxSnapM }),
+});
+
 /**
  * The snapshot of classified items: their events, and the edges of what affects routing
  * (closures map-matched and closed or penalized, queues slowed down).
@@ -108,21 +117,14 @@ export async function applyItems(
   snapshot.itemCount = items.length;
   let errors = 0;
 
-  // (where each line closes only its own direction, the feed itself says which are closed)
-  const planned = (i: Classified) => !i.closure && !i.oneWay && needsMatch(i.event);
   await mapConcurrent(
-    items.filter((i) => i.closure || i.jamKph !== undefined || planned(i)),
+    items.filter((i) => i.closure || i.jamKph !== undefined),
     4,
     async (item) => {
       try {
-        if (item.closure || planned(item)) {
-          const result = await closureEdges(item, ctx.matcher, {
-            oneWay: !!item.oneWay,
-            ...(item.maxSnapM === undefined ? {} : { maxSnapM: item.maxSnapM }),
-          });
+        if (item.closure) {
+          const result = await closureEdges(item, ctx.matcher, matchOptions(item));
           errors += result.errors;
-          if (result.bothDirections) item.event.bothDirections = true;
-          if (!item.closure) return;
           for (const [id, speed] of result.edges) {
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;
             snapshot.edgeSpeeds.set(id, speed);
@@ -144,6 +146,7 @@ export async function applyItems(
       }
     },
   );
+  await placeScheduled(items, ctx.matcher, matchOptions);
   if (errors) ctx.log(`${sourceId}: ${errors} map-matching requests failed`);
   return snapshot;
 }

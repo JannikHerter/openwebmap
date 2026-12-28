@@ -91,7 +91,7 @@ describe("Digitraffic announcements", () => {
   it("shows a closure that starts later without closing the road", () => {
     const [item] = parseDigitraffic(byId(BRIDGE), Date.parse("2026-11-10T00:00:00Z"));
     expect(item?.event).toMatchObject({ active: false, blocking: false, routable: true });
-    expect(item?.closure).toBeUndefined();
+    expect(item?.lines).toEqual([]);
   });
 
   it("closes one direction the way it drives", () => {
