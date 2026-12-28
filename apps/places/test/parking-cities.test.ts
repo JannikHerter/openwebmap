@@ -335,6 +335,23 @@ describe("public parking counters", () => {
     await expect(refresh([closed])).rejects.toThrow();
   });
 
+  it("leaves STAR alone until its shared daily quota resets, then resumes polling", async () => {
+    const { poll } = setup("star");
+    const reset_time = "2026-12-28T00:00:00Z";
+    const ask = vi.fn(async () => Response.json({ errorcode: 10003, reset_time }, { status: 429 }));
+    await expect(poll.refresh(ask, "test")).rejects.toThrow("429");
+    vi.setSystemTime(Date.parse(reset_time) - 1);
+    await poll.refresh(ask, "test");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(poll.feed.status.lastError).toContain("429");
+    vi.setSystemTime(Date.parse(reset_time));
+    await poll.refresh(
+      async () => Response.json([{ etatouverture: "FERME", lastupdate: reset_time }]),
+      "test",
+    );
+    expect(poll.feed.status.lastSuccessAt).toBe("2026-12-28T00:00:00.000Z");
+  });
+
   it("dates Strasbourg by the SIRAC clock and respects the sign even before zero", async () => {
     const { refresh, sites, store } = setup("strasbourg");
     const row = {
