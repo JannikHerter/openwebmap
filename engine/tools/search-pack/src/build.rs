@@ -1336,6 +1336,7 @@ mod tests {
             extra_tags: tags.iter().map(|t| t.to_string()).collect(),
             max_bad_ratio: 0.001,
             names: None,
+            facilities: None,
         };
         index::build(places.as_bytes(), &options).unwrap();
         let shape = Shape { node: 2, ..Options::default().shape };
