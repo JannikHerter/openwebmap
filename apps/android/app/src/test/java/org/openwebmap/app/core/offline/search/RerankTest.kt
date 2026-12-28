@@ -27,6 +27,41 @@ class RerankTest {
     }
 
     @Test
+    fun `part of a name in another language`() {
+        val street = View(
+            name = normPhrase("Rustaweli-Allee"),
+            others = listOf(normPhrase("Shota Rustaveli Avenue"), normPhrase("shota rustavelis gamziri")),
+            terms = listOf(normPhrase("Tiflis")),
+        )
+        val theatre = View(
+            name = normPhrase("რუსთაველის თეატრი"),
+            others = listOf(normPhrase("Rustaveli National Theatre")),
+            street = normPhrase("Rustaweli-Allee"),
+        )
+        for (q in listOf("Rustaveli Avenue", "Rustaveli Avenue, Tiflis", "Rustaveli Avenue Tiflis")) {
+            assertTrue(q, rerank(RerankQuery(q), street) > rerank(RerankQuery(q), theatre))
+        }
+        // a little less than the same part of the name shown
+        val shown = View(name = normPhrase("Shota Rustaveli Avenue"))
+        val q = RerankQuery("Rustaveli Avenue")
+        assertTrue(rerank(q, street) < rerank(q, shown))
+        assertTrue(rerank(q, street) > 0.8 * rerank(q, shown))
+        // (it orders the places, but ends no search)
+        assertEquals(0.0, rerank(RerankQuery("Rustaveli Avenue"), street, parts = false), 0.0)
+        // the name shown and the town explain more than the other name, which has the town in it
+        val hotel = View(name = "hilton", terms = listOf("berlin"))
+        val named = View(name = "hilton", others = listOf(normPhrase("Berlin Hilton Hotel")), terms = listOf("berlin"))
+        assertEquals(rerank(RerankQuery("Hilton Berlin"), hotel), rerank(RerankQuery("Hilton Berlin"), named), 0.0)
+        // nor does it make a well-known place less that nothing else of the query matches
+        val museum = View(name = normPhrase("Μουσείο"), importance = 0.6)
+        val known = View(name = normPhrase("Μουσείο"), importance = 0.6, others = listOf(normPhrase("Modern Art Museum")))
+        assertTrue(rerank(RerankQuery("art museu"), known) >= rerank(RerankQuery("art museu"), museum))
+        // the name shown keeps its score when it explains as much
+        val both = View(name = normPhrase("Shota Rustaveli Avenue"), others = listOf(normPhrase("Avenue Rustaveli Shota")))
+        assertEquals(rerank(q, shown), rerank(q, both), 0.0)
+    }
+
+    @Test
     fun `short names`() {
         fun view(name: String, short: String, terms: List<String> = emptyList()) = View(
             name = normPhrase(name),

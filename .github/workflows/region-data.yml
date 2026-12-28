@@ -258,8 +258,9 @@ jobs:
               m "worship names" scripts/data/build-worship-names.sh
               m "Overture places" scripts/data/build-overture.sh
               m venues scripts/data/build-venues.sh
+              m facilities scripts/data/build-facilities.sh
               m "extra POIs" scripts/data/build-overlays.sh pois
-              keep overlays/pois.mbtiles geocoder/venues.geojsonl worship/names/names.jsonl \
+              keep overlays/pois.mbtiles geocoder/venues.geojsonl facilities/places.jsonl worship/names/names.jsonl \
                 overture/search/places.jsonl overture/stats.csv ;;
           esac
           du -ah out | tail -n 30
@@ -295,7 +296,7 @@ jobs:
       - run: |
           scripts/ci/measure.sh "join the layers" scripts/data/build-overlays.sh join
           scripts/ci/measure.sh "pack layers" scripts/data/region-release.py pack layers data part \
-            tiles geocoder/venues.geojsonl worship/names/names.jsonl overture/search/places.jsonl \
+            tiles geocoder/venues.geojsonl facilities/places.jsonl worship/names/names.jsonl overture/search/places.jsonl \
             overture/stats.csv tools
           ls -la data/tiles part
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

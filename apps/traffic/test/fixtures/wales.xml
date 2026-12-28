@@ -1,0 +1,14 @@
+<channel>
+  <title>Traffic Wales RSS for Roadworks</title>
+  <link>https://traffic.wales/feeds/roadworks/rss.xml</link>
+  <description />
+  <language>en</language>
+  <item>
+    <title>M48 : Both directions : Dewstoe overbridge to Crick overbridge : 20/10/26-31/03/27 2000-0600 : Improvement work : Lane closed :</title>
+    <link>https://traffic.wales/road-traffic-alerts/595059</link>
+    <description>Description: M48 : Both directions : Dewstoe overbridge to Crick overbridge : 20/10/26-31/03/27 2000-0600 : Improvement work : Lane closed :, Start time: 20/10/2026 20:00 , End Date:  31/03/2027 6:00, Severity: Moderate, Source: Welsh Government,  Last updated: 20/10/2026 20:00</description>
+    <pubDate>Tue, 20 Oct 2026 20:00:00 +0000</pubDate>
+    <guid isPermaLink="false">RNMDA_2026132608</guid>
+    <point>51.610458 -2.64214</point>
+  </item>
+</channel>

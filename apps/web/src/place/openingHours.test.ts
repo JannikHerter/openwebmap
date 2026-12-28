@@ -141,6 +141,19 @@ describe("the week the clocks change", () => {
     }
   });
 
+  it("shows a time that doesn't exist today, on the day the clocks change", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-28T13:00:00+02:00"));
+    try {
+      const info = await evaluateOpeningHours("Mo 02:00-03:00", [13.405, 52.52]);
+      expect(info?.week.flatMap((d) => (d.ranges === "–" ? [] : [d.ranges]))).toEqual([
+        "2:00 AM–3:00 AM",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("takes the clock of each place, also in one list", async () => {
     // Wednesday 08:30 UTC: 08:30 in Lisbon, 09:30 in Cologne, 10:30 in Helsinki
     const at = new Date("2026-11-25T08:30:00Z");

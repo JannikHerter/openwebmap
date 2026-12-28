@@ -56,8 +56,8 @@ const LONG_DISTANCE = new Set([
 const REGIONAL = new Set(["REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN", "RAIL"]);
 
 /**
- * How likely a ride arrives more than `slackMin` late: a rough guess, not a measurement (we
- * have no delays of German trains). Long-distance trains: 40 % are 6 minutes late or more, as
+ * How likely a ride arrives more than `slackMin` late: a rough estimate (we
+ * keep no delay history). Long-distance trains: 40 % are 6 minutes late or more, as
  * Deutsche Bahn reports for 2025. The rest is assumed: 10 % of regional trains, 7 % of buses,
  * trams and metros, and how fast it gets less likely with more minutes.
  */

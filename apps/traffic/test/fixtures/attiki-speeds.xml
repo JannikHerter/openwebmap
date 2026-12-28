@@ -1,0 +1,12 @@
+<oneMinuteData>
+  <vdsData unitID="3887" timestamp="2026-12-27T11:08:00" speed="46" trafficFlow="180" occupancy="2" status="1" />
+  <vdsData unitID="3889" timestamp="2026-12-27T11:08:00" speed="0" trafficFlow="0" occupancy="0" status="1" />
+  <vdsData unitID="3017" timestamp="2026-12-27T11:08:00" speed="101" trafficFlow="2520" occupancy="8" status="1" />
+  <vdsData unitID="3003" timestamp="2026-12-27T11:08:00" speed="105" trafficFlow="900" occupancy="3" status="1" />
+  <vdsData unitID="3005" timestamp="2026-12-27T11:08:00" speed="100" trafficFlow="1980" occupancy="4" status="1" />
+  <vdsData unitID="3002" timestamp="2026-12-27T11:08:00" speed="112" trafficFlow="540" occupancy="2" status="1" />
+  <vdsData unitID="3001" timestamp="2026-12-27T11:08:00" speed="0" trafficFlow="0" occupancy="0" status="1" />
+  <vdsData unitID="3010" timestamp="2026-12-27T11:08:00" speed="-1" trafficFlow="-1" occupancy="-1" status="0" />
+  <vdsData unitID="3006" timestamp="2026-12-27T11:08:00" speed="105" trafficFlow="2520" occupancy="5" status="1" />
+  <vdsData unitID="3008" timestamp="2026-12-27T11:08:00" speed="98" trafficFlow="3060" occupancy="10" status="1" />
+</oneMinuteData>
