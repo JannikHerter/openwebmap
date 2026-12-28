@@ -66,3 +66,29 @@ it("searches only the saved part of a tile, reuses it and forgets deleted views"
   areas.pop();
   await expect(search("Markt")).rejects.toThrow("unreachable");
 });
+
+it("uses a translated town name only within 5 km of its saved label", async () => {
+  const areas = [{ id: "town", bbox: [11.43, 48.15, 11.59, 48.18], minZoom: 9, maxZoom: 11 }];
+  vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(areas) });
+  vi.stubGlobal("navigator", { onLine: false });
+  const town = point("München", "locality", 3500);
+  town.tags = { ...town.tags, "name:en": "Munich", "name:it": "Monaco di Baviera" };
+  tile.mockReturnValueOnce({
+    data: fromVectorTileJs({
+      layers: {
+        places: layer("places", [town]),
+        pois: layer("pois", [
+          point("Marienplatz", "pedestrian", 3530),
+          point("Marienplatz", "pedestrian", 1810), // about 5.4 km away
+        ]),
+      },
+    }),
+  });
+  expect((await search("Marienplatz")).places).toHaveLength(2);
+  for (const query of ["Marienplatz Munich", "Marienplatz Monaco di Baviera"]) {
+    const { places } = await search(query);
+    expect(places.map((p) => p.name)).toEqual(["Marienplatz"]);
+    expect(places[0]?.lngLat[0]).toBeGreaterThan(11.57);
+  }
+  expect((await search("Munich")).places.map((p) => p.name)).toEqual(["München"]);
+});

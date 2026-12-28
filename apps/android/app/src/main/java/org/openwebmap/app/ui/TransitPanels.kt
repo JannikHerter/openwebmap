@@ -521,6 +521,19 @@ private fun ItineraryCard(
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            val booking = when {
+                itinerary.legs.any { it.mode == "ODM" || it.mode == "FLEX" } -> R.string.onCallBooking
+                itinerary.legs.any { it.possibleOnCall } -> R.string.checkBooking
+                else -> null
+            }
+            if (booking != null) {
+                Text(
+                    stringResource(booking),
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
             RiskyChange(itinerary, duration)
             // (a ride's own are with it: here only what may keep one from boarding or getting off)
             NoticeLine(itinerary.legs.flatMap { it.from.notices + it.to.notices }, Modifier.padding(top = 6.dp))

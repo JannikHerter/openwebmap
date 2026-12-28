@@ -4,8 +4,8 @@
 #   indoor   rooms and corridors with their level (zoom 15+, overzoomed beyond)
 #   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
-#   pois     the named offices and healthcare places the basemap leaves out, and toilets and
-#            playgrounds mapped as an area without a name, and the places of worship whose name
+#   pois     the named offices and healthcare places the basemap leaves out, unnamed toilet
+#            areas, public playgrounds, and the places of worship whose name
 #            only another source has (extra-pois.ts; data/worship/names/names.jsonl, when
 #            build-worship-names.sh made one), and the Overture places OSM lacks
 #            (data/overture/places.geojsonl, when build-overture.sh made one), zoom 15,
@@ -144,7 +144,7 @@ build_junctions() {
 
 build_pois() {
   run osmium tags-filter "/data/$LAYERS_PBF" nwr/healthcare nwr/office \
-    nwr/amenity=place_of_worship wr/amenity=toilets wr/leisure=playground \
+    nwr/amenity=place_of_worship wr/amenity=toilets nwr/leisure=playground \
     -o pois.osm.pbf --overwrite
   run osmium export pois.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
     -o pois.raw.geojsonseq --overwrite

@@ -74,7 +74,9 @@ The list is transit-feeds.jsonl, one feed per line:
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
     not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
-                  station is the same one at most this many metres away. Only its trains are compared
+                  station is the same one at most this many metres away. Only trains are compared by default
+    not_in_bus_lines  with not_in_m, compare these local bus lines ("LINE@operator") with the other
+                  file's buses and coaches instead
     same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
                   same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds, fetched by apps/transit/src/realtime.ts
@@ -386,6 +388,8 @@ def shell():
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
             if f.get("not_in_m"):
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
+            for line in f.get("not_in_bus_lines", []):
+                print("prepare", f"{f['id']}|--not-in-bus-line|{line}")
         # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
         if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts")
                 or f.get("rt_trips") is False and not names_trips(f, state)):

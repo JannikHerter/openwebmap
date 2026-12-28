@@ -183,12 +183,13 @@ class OfflineGeocoder(private val regions: SearchEngines) {
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {
         val (lon, lat) = latLon(p) ?: throw BadRequest("lat and lon are required")
         val lang = lang(engines, p)
+        val tags = tags(p)
         val rp = ReverseParams(
             lon = lon,
             lat = lat,
             radius = (p.float("radius") ?: 1.0).coerceIn(0.0, MAX_RADIUS_KM),
-            limit = (p.int("limit") ?: 1).coerceIn(1, 50),
-            tags = tags(p),
+            limit = (p.int("limit") ?: 1).coerceIn(1, if (tags.isEmpty()) 50 else 100),
+            tags = tags,
             layers = layers(p),
             extra = p.list("osm_extra").map { ExtraFilter.parse(it) ?: throw BadRequest("Invalid format for osm_extra parameter.") },
         )
