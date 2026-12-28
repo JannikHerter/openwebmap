@@ -96,14 +96,16 @@ export function routeEventMatcher(route: LngLat[]) {
     const snap = near(point);
     return !!snap && sameDirection(line[index] as LngLat, line[index + 1] as LngLat, snap);
   };
-  const nearLine = ({
-    geometry,
-    closedRoads,
-  }: Pick<TrafficEvent, "geometry" | "closedRoads">): boolean => {
+  const nearLine = (
+    { geometry, closedRoads }: Pick<TrafficEvent, "geometry" | "closedRoads">,
+    during?: (from: number, to: number) => boolean,
+  ): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
-    if (geometry.type === "Point") return !!near(geometry.coordinates);
-    const coords = geometry.coordinates;
-    if (coords.length === 1) return !!near(coords[0] as LngLat);
+    const coords = geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates;
+    if (coords.length === 1) {
+      const snap = near(coords[0] as LngLat);
+      return !!snap && (!during || during(snap.alongM, snap.alongM));
+    }
     // Only the first and last points on the route determine the direction.
     for (let i = 0; i < coords.length - 1; i++) {
       const a = near(coords[i] as LngLat);
@@ -116,17 +118,70 @@ export function routeEventMatcher(route: LngLat[]) {
         return false;
       for (let j = coords.length - 1; j > i; j--) {
         const b = near(coords[j] as LngLat);
-        if (b) return b.alongM > a.alongM;
+        if (b) return b.alongM > a.alongM && (!during || during(a.alongM, b.alongM));
       }
       return false;
     }
     return false;
   };
   // (`kind`: a GeoJSON feature has its `closedRoads` in the properties, and isn't an event)
-  return (event: Pick<TrafficEvent, "kind" | "geometry" | "closedRoads">): boolean =>
-    nearLine(event) &&
+  return (
+    event: Pick<TrafficEvent, "kind" | "geometry" | "closedRoads">,
+    during?: (from: number, to: number) => boolean,
+  ): boolean =>
+    nearLine(event, during) &&
     (!event.closedRoads?.length ||
       event.closedRoads.some((road) => drivesAlong(route, decodePolyline(road, 6))));
+}
+
+/** Through endIndex of the route shape, from departure to arrival (epoch ms). */
+export interface PlannedLeg {
+  endIndex: number;
+  leave: number;
+  arrive: number;
+}
+
+/** Check a road used again after a stay on both passes. A summary has no turns, so estimate
+ * passage by distance within each drive, never spreading a wait over the road. */
+export function plannedEventMatcher(shape: LngLat[], legs: PlannedLeg[]) {
+  const whole = routeEventMatcher(shape);
+  let offset = 0;
+  const checks = legs.map(({ endIndex, leave, arrive }, i) => {
+    const points =
+      legs.length === 1 ? shape : shape.slice(legs[i - 1]?.endIndex ?? 0, endIndex + 1);
+    const length = lineLength(points);
+    const begin = offset;
+    offset += length;
+    const at = (m: number) => leave + ((arrive - leave) * m) / (length || 1);
+    const overlaps = (start: number, end: number, from: number, to: number) =>
+      start <= at(Math.min(length, to)) && end >= at(Math.max(0, from));
+    const matches = routeEventMatcher(points);
+    return {
+      onLeg: (event: TrafficEvent, start: number, end: number) =>
+        start <= arrive &&
+        end >= leave &&
+        matches(event, (from, to) => overlaps(start, end, from, to)),
+      acrossStop: (start: number, end: number, from: number, to: number) =>
+        from < begin + length && to > begin && overlaps(start, end, from - begin, to - begin),
+    };
+  });
+  return (event: TrafficEvent) => {
+    if (event.kind !== "roadworks" && event.kind !== "closure") return false;
+    // Same inclusive bounds and missing start rule as the traffic service's plannedAt.
+    const start = Date.parse(event.startsAt ?? "");
+    const end = Date.parse(event.endsAt ?? "");
+    if (!Number.isFinite(start) && !event.active) return false;
+    const from = Number.isFinite(start) ? start : -Infinity;
+    const to = Number.isFinite(end) ? end : Infinity;
+    if (checks.some((check) => check.onLeg(event, from, to))) return true;
+    // A publisher may give just the ends, one on either side of a stop.
+    return (
+      legs.length > 1 &&
+      event.geometry.type === "LineString" &&
+      event.geometry.coordinates.length === 2 &&
+      whole(event, (a, b) => checks.some((check) => check.acrossStop(from, to, a, b)))
+    );
+  };
 }
 
 type Near = ReturnType<typeof snapWithin>;

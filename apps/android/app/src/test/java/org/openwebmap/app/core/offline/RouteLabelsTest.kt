@@ -214,7 +214,7 @@ class RouteLabelsTest {
         http.on("/api/traffic/v1/events/along") {
             ok(
                 """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$closed]},
-                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"blocking":true,"routable":true}}]}""",
+                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"startsAt":"2026-06-09T10:00:00Z","blocking":true,"routable":true}}]}""",
             )
         }
         val planning = Router(routing, { "en" }, TrafficApi(http)) { "" }
