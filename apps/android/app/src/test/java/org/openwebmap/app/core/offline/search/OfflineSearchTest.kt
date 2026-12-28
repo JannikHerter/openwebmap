@@ -228,6 +228,47 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a dash after the house number`() {
+        // search.rs `a_dash_after_the_house_number`: "13-ZW" is one number, "5-Köln" a number and a town
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/number-addition.search.sqlite"))) }
+        for ((q, houses) in listOf(
+            "Hoofdstraat 13-ZW, Haarlem" to listOf("13"),
+            "Hoofdstraat 13 Haarlem" to listOf("11"),
+            "Hauptstraße 5-Köln" to listOf("31"),
+            "Haubtstraße 5-Köln" to listOf("31"),
+            "Haubtstraße 5-Köln 50667" to listOf("31"),
+            "Hauptstraße 5-Kolx" to listOf("31"),
+            // (Lille has a Rue Haute without any house number)
+            "Rue Haute 13-Parix" to listOf("51"),
+            "Rue Haute 13-Parix, France" to listOf("51"),
+            "Rue Haute 13-Parix, FR" to listOf("51"),
+            // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
+            "Rue Haute 13-bis Paris" to listOf("52"),
+            "Rue Haute 15-bis Paris" to listOf("53"),
+            // a number that isn't there: none of another town, nor the number alone of a street elsewhere
+            "Hauptstraße 9-Köln" to emptyList(),
+            "Rue Haute 13-Köln" to emptyList(),
+            "Hoofdstraat 15-HS, Haarlem" to emptyList(),
+            // (Haren's street has no numbers, Haaren's has this one)
+            "Hoofdstraat 13-ZW, Haren" to emptyList(),
+            "Haren Hoofdstraat 13-ZW" to emptyList(),
+            "Hoofdstraat 13-ZW, Haaren" to listOf("81"),
+            "Kerkstraat 13-ZW, Haren" to emptyList(),
+        )) {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+            assertEquals(q, houses, found.filter { it.s("type") == "house" }.map { it.s("osm_id") })
+        }
+        // the town's street that lacks the number is shown instead
+        for ((q, street) in mapOf("Hoofdstraat 13-ZW, Haren" to "70", "Haren Hoofdstraat 13-ZW" to "70", "Kerkstraat 13-ZW, Haren" to "90", "Hoofdstraat 13-ZW, Hare" to "70")) {
+            val answer = local.answer("/api", listOf("q" to q))
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+            assertEquals(q, street, found.firstOrNull()?.s("osm_id"))
+        }
+    }
+
+    @Test
     fun `a village that the address does not have is typed`() {
         // search.rs `addresses_with_a_village_the_address_does_not_have`: Steenhuffel is a village of Londerzeel
         val region = open(File("src/test/resources/fixtures/offline/near-village.search.sqlite"))
