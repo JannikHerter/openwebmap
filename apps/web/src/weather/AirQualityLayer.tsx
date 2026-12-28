@@ -93,7 +93,7 @@ function addLayer(map: maplibregl.Map) {
   map.addSource(SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
-    attribution: `${t("attrAir")} <a href="${legalPage("legal-notice")}#air" target="_blank" rel="noopener">${t("attrSources")}</a> · Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), ${t("airAttributionEea")} (${licenseLink("CC BY 4.0")}), © Crown ${new Date().getUTCFullYear()} copyright Defra via uk-air.defra.gov.uk, licenced under the ${licenseLink("Open Government Licence v3.0")} (OGL)`,
+    attribution: `${t("attrAir")} <a href="${legalPage("legal-notice")}#air" target="_blank" rel="noopener">${t("attrSources")}</a> · Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), ${t("airAttributionEea")} (${licenseLink("CC BY 4.0")})`,
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(

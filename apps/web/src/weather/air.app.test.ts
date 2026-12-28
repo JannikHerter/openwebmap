@@ -38,10 +38,6 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   expect(legend).toContain("Nothing is estimated between them");
   const credit = map.getSource("owm-air").attribution;
   expect(credit).toContain("IRCEL-CELINE");
-  expect(credit).toContain("copyright Defra via uk-air.defra.gov.uk");
-  expect(credit).toContain(
-    'href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"',
-  );
   expect(credit).toContain('href="https://www.govdata.de/dl-de/by-2-0"');
 
   await press("Escape"); // the layer picker
@@ -108,8 +104,18 @@ test("a national reading links the publisher and licence, and the map links the 
     license: "NLOD 2.0",
     provisional: true,
   };
+  const uk = {
+    ...station("air-gb:Belfast Centre", "Belfast Centre", -5.93, 54.6, 1),
+    source:
+      "© Crown 2026 copyright Defra via uk-air.defra.gov.uk, licenced under the Open Government Licence (OGL)",
+    license: "OGL 3.0",
+    provisional: true,
+  };
   const { map, $, asked } = await openApp("/?place=5.34,60.37&name=Bergen", {
-    routes: { "/api/places/v1/air": { air }, "/api/places/v1/air/stations": { stations: [air] } },
+    routes: {
+      "/api/places/v1/air": { air },
+      "/api/places/v1/air/stations": { stations: [air, uk] },
+    },
   });
   await waitFor(() => expect($(".air-quality")?.textContent).toContain("Miljødirektoratet"));
   expect(asked("/api/places/v1/air")[0]?.searchParams.get("national")).toBe("1");
@@ -123,7 +129,14 @@ test("a national reading links the publisher and licence, and the map links the 
   await press("Escape");
   await click(button("Map layers"));
   await click(button("Air quality"));
-  await waitFor(() => expect(map.data("owm-air")).toHaveLength(1));
+  await waitFor(() => expect(map.data("owm-air")).toHaveLength(2));
   expect(asked("/api/places/v1/air/stations")[0]?.searchParams.get("national")).toBe("1");
   expect(map.getSource("owm-air").attribution).toContain("/legal-notice#air");
+  await press("Escape");
+  map.features = [{ ...map.data("owm-air")[1], layer: { id: "owm-air-stations" } }];
+  await act(async () => map.pointer("click", [uk.lon, uk.lat]));
+  expect($(".air-popup")?.textContent).toContain(uk.source);
+  expect($(".air-popup a")?.getAttribute("href")).toBe(
+    "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+  );
 });

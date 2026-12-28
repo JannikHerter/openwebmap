@@ -910,7 +910,8 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
   and [Belfast Centre](https://environment.data.gov.uk/air-quality/so/GB_SamplingFeature_759).
   No separate [GIS products](https://uk-air.defra.gov.uk/data/gis-licences) are used.
   © Crown 2026 copyright Defra via uk-air.defra.gov.uk, licenced under the Open Government Licence (OGL).
-  The map and responses use the current year.
+  API responses, station popups, place cards and Android’s map credits include the
+  current year. The web map links to the list of sources in the legal notice.
   - Use the latest hourly concentration in `ug.m-3`, excluding −99 and other negative values.
     As elsewhere, colours use UBA thresholds. The UK DAQI uses different averaging periods.
   - SOS assigns separate station and procedure IDs per pollutant. Match station names after
