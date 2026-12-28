@@ -62,6 +62,20 @@ class ImporterTest {
         return out.toByteArray()
     }
 
+    @Test
+    fun `separate tracks do not count jumps between them or take point names`() {
+        val tracks = parseTracks(
+            """<gpx>
+                <trk><name>A &amp; B</name><trkseg><trkpt lat="48" lon="9"><name>Hill</name></trkpt><trkpt lat="48.01" lon="9"/></trkseg></trk>
+                <trk><name>One point</name><trkseg><trkpt lat="48" lon="10"/></trkseg></trk>
+                <trk><trkseg><trkpt lat="51" lon="9"/><trkpt lat="51.01" lon="9"/></trkseg></trk>
+                <rte><rtept lat="1" lon="2"/><rtept lat="2" lon="3"/></rte>
+            </gpx>""",
+        )
+        assertEquals(listOf("A & B", ""), tracks.map { it.name })
+        for (track in tracks) assertEquals(1112.0, track.distanceM, 1.0)
+    }
+
     // ---- files of other apps ----
 
     /** An item as `expected.json` writes it. */
@@ -154,7 +168,7 @@ class ImporterTest {
         val trip = read("Trip.csv", "PK,Name,Lat,Lon,Listing ID,Group_ID,ListId\n1,A,50,6,77,8,9".toByteArray())
         assertEquals(listOf("A" to listOf("Trip")), trip.items.map { it.name to it.extra.lists })
         assertEquals(emptyList<ImportItem>(), read("x.kml", " <!-- <kml>".toByteArray()).items)
-        assertEquals(emptyList<LngLat>(), parseTrack(" <!-- <gpx>"))
+        assertTrue(parseTracks(" <!-- <gpx>").isEmpty())
     }
 
     @Test

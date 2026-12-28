@@ -1,13 +1,14 @@
-import type { FuelKind, FuelPrices, FuelSource } from "@openwebmap/shared";
+import type { FuelKind, FuelPrices, FuelSource, FuelStation } from "@openwebmap/shared";
 import type { PlacesFeedId } from "../feeds.ts";
-import { unzipFirst } from "../weather/mosmix.ts";
+import { unzipFirst } from "../zip.ts";
+import { INTERNATIONAL_FEEDS } from "./international.ts";
 
 /**
- * Countries whose state publishes every station's prices openly (docs/data-sources/fuel.md has
- * the licences, quoted). The parsers are pure: a file's text in, stations out.
+ * Open feeds of station prices (docs/data-sources/fuel.md has the licences).
+ * The parsers are pure: files and a reference time in, stations out.
  */
 
-/** A station as its feed has it. Times are the wall clock's at the station (see `wall`). */
+/** A station as its feed has it. Times are local (see `wall`) unless the feed gives instants. */
 export interface FeedStation {
   /** The publisher's own number. */
   id: string;
@@ -35,9 +36,20 @@ export interface FuelFeed {
   timeZone: string;
   /** Not more often than the publisher updates it. */
   everyMs: number;
+  /** A shorter retry interval only for feeds where the publisher permits it. */
+  retryMs?: number;
+  /** A daily publisher's next edition can be due long before a day from startup. */
+  nextPoll?: (now: number, dataAt: number) => number;
   source: FuelSource;
-  urls: readonly string[];
-  read: (files: Buffer[]) => Iterable<FeedStation>;
+  /** Requires currency and snapshot support on both clients. */
+  currency?: FuelStation["currency"];
+  /** True when times include their zone, so the parser can give actual UTC instants. */
+  instants?: boolean;
+  maxPriceAgeMs?: number;
+  /** A feed may stop updating even though individual prices can stand for weeks. */
+  maxFeedAgeMs?: number;
+  urls: readonly (string | ((files: Buffer[]) => string))[];
+  read: (files: Buffer[], now?: number) => Iterable<FeedStation>;
 }
 
 /** "2026-12-18 10:08:17" → that wall clock as if it were UTC; the zone comes in the answer. */
@@ -284,6 +296,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Paris",
     // the file is made anew every ten minutes (1 MB)
     everyMs: HOUR / 2,
+    retryMs: 10 * 60_000,
     source: {
       name: "Ministère de l’Économie, prix-carburants.gouv.fr (Licence Ouverte 2.0)",
       url: "https://www.prix-carburants.gouv.fr/rubrique/opendata/",
@@ -298,6 +311,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Rome",
     // once a day, around 9: the prices of the morning before
     everyMs: 3 * HOUR,
+    retryMs: 10 * 60_000,
     source: {
       name: "Ministero delle Imprese e del Made in Italy (IODL 2.0)",
       url: "https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti",
@@ -316,6 +330,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Lisbon",
     // the file isn't compressed (5 MB), most prices change once a week
     everyMs: 3 * HOUR,
+    retryMs: 10 * 60_000,
     source: {
       name: "Direção-Geral de Energia e Geologia (DGEG)",
       url: "https://precoscombustiveis.dgeg.gov.pt/",
@@ -337,6 +352,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Madrid",
     // made anew every half hour, but 12 MB each time: the server doesn't compress it
     everyMs: 3 * HOUR,
+    retryMs: 10 * 60_000,
     source: {
       name: "Ministerio para la Transición Ecológica y el Reto Demográfico (CC BY 4.0)",
       url: "https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4",
@@ -352,4 +368,5 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     ],
     read: ([json]) => parseSpain(JSON.parse(String(json))),
   },
+  ...INTERNATIONAL_FEEDS,
 ];

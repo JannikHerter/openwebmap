@@ -16,7 +16,8 @@ name: Transit import
 # A pull request that changes the import runs it too, without the upload, once it has the
 # `ready-to-merge` label (before that: Run workflow on its branch, which doesn't upload either). Such a
 # trial takes the files of the last daily import and loads only the feeds that main's list doesn't have
-# or that have no file yet: the publishers aren't asked about the others (transit-feeds.py trial). So merge main
+# or that have no file yet: the publishers aren't asked about the others (transit-feeds.py trial), nor those who
+# gave the last daily import no file, for a day (ask_again does ask them). So merge main
 # into a branch before you start it there: a feed that main has changed since would count as the branch's.
 
 on:
@@ -37,6 +38,10 @@ on:
     inputs:
       if_due:
         description: "Only if no run uploaded since 05:00 UTC (as the schedules; the box's timer sets it)"
+        type: boolean
+        default: false
+      ask_again:
+        description: "On a branch: also ask the publishers who gave the last daily import no file"
         type: boolean
         default: false
   pull_request:
@@ -61,6 +66,7 @@ on:
       - scripts/data/transit-hosts.json
       - scripts/data/transit-lock.sh
       - scripts/data/transit-motis/*.patch
+      - scripts/data/transit-join-days.py
       - scripts/data/transit-prepare-feed.py
       - scripts/data/transit-occupancy.py
       - scripts/data/transit-ro-gtfs.py
@@ -142,7 +148,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       # the store of the feeds' last good files is a draft release (transit-store.py), which
-      # can't be read with less. Only its two steps get the token
+      # can't be read with less. Only its two steps get the token, and they run main's script
       contents: write
     # the upload key is only there for runs from main (the environment allows no other branch)
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'transit-upload' || '' }}
@@ -188,14 +194,32 @@ jobs:
       # the feeds' last good files and what is known about them (ETags, trips per day), so an
       # unchanged feed isn't downloaded again. Without the store the daily run downloads every feed,
       # a trial stops
+      - name: Main's scripts, for a trial
+        if: env.TRANSIT_TRIAL
+        run: |
+          # (HEAD^1 is a pull request's target branch, and that needn't be main)
+          main=HEAD^1
+          if [[ $GITHUB_BASE_REF != main ]]; then
+            git fetch -q --depth=1 origin main
+            main=FETCH_HEAD
+          fi
+          mkdir "$RUNNER_TEMP/base"
+          git archive "$main" scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-feeds.py" shell >"$RUNNER_TEMP/base-feeds.txt"
       - name: Restore the last good feeds
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -I scripts/data/transit-store.py restore || {
-            [[ -z $TRANSIT_TRIAL ]] || exit 1
-            echo "::warning::the store of the feeds could not be read"
-          }
+          if [[ -n $TRANSIT_TRIAL ]]; then
+            # The token could write, so a mistake in a branch's copy could change the store. Main's copy
+            # restores into its own folder
+            python3 -I "$RUNNER_TEMP/base/scripts/data/transit-store.py" restore
+            mkdir -p data/transit
+            mv -T "$RUNNER_TEMP/base/data/transit/feeds" data/transit/feeds
+          else
+            python3 -I scripts/data/transit-store.py restore ||
+              echo "::warning::the store of the feeds could not be read"
+          fi
       # (a few publishers' servers don't answer the runners: our own server passes those files on,
       # docs/data-sources/transit.md#feeds)
       - name: Download the feeds
@@ -207,17 +231,8 @@ jobs:
         if: env.TRANSIT_TRIAL
         env:
           TRANSIT_SERVED_FROM: https://openwebmap.org/api/transit/v1/timetables
-        run: |
-          # (HEAD^1 is a pull request's target branch, and that needn't be main)
-          main=HEAD^1
-          if [[ $GITHUB_BASE_REF != main ]]; then
-            git fetch -q --depth=1 origin main
-            main=FETCH_HEAD
-          fi
-          mkdir "$RUNNER_TEMP/base"
-          git archive "$main" scripts/data | tar -x -C "$RUNNER_TEMP/base"
-          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-feeds.py" shell >"$RUNNER_TEMP/base-feeds.txt"
-          python3 -I scripts/data/transit-feeds.py trial "$RUNNER_TEMP/base-feeds.txt"
+          TRANSIT_ASK_AGAIN: ${{ inputs.ask_again && '1' || '' }}
+        run: python3 -I scripts/data/transit-feeds.py trial "$RUNNER_TEMP/base-feeds.txt" "$RUNNER_TEMP/base/scripts/data"
       - name: Swap for the import
         run: scripts/ci/runner-swap.sh
       # nothing for a few countries; for hundreds of feeds a compressed disk

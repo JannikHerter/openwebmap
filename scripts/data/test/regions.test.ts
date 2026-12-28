@@ -72,11 +72,12 @@ describe("regions.sh", () => {
       return r.status === 0 ? r.stdout.trim() : r.stderr.trim();
     };
     expect(closed("gr cy")).toBe("|");
-    // today's countries: the ferries between Türkiye and Cyprus, no line
-    expect(closed("")).toBe("|cy-tr");
+    // today's countries: the ferries between Türkiye and Cyprus, and the lines of Georgia and Armenia
+    const lines = "ge:2 am-az:3:trunk:1 am-tr:0";
+    expect(closed("")).toBe(`${lines}|cy-tr ${lines}`);
     expect(closed("cy tr ge")).toBe("ge:2|cy-tr ge:2");
     expect(closed("cy tr ge", { CLOSED_AREAS: "" })).toBe("|cy-tr");
-    expect(closed("ge am")).toBe("ge:2 am-az:3:trunk:1 am-tr:0|ge:2 am-az:3:trunk:1 am-tr:0");
+    expect(closed("ge am")).toBe(`${lines}|${lines}`);
     const borders = "tr-ge:0 ge-ru:0:trunk:0";
     expect(closed("ge", { CLOSED_BORDERS: borders })).toBe(
       "ge:2 ge-ru:0:trunk:0|ge:2 ge-ru:0:trunk:0",
@@ -137,7 +138,7 @@ describe("regions.sh", () => {
         .replace(/ eu\b/, "");
     const today = timetables({}).split(" ");
     expect(region().codes?.split(" ")).toEqual(expect.arrayContaining(today));
-    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} ro` })).toBe(FIRST_SEVEN);
+    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} tr` })).toBe(FIRST_SEVEN);
     expect(timetables({ OWM_COUNTRIES: "lu" })).toBe("lu");
     expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
   });
@@ -149,7 +150,9 @@ describe("regions.sh", () => {
         env: { ...process.env, OWM_COUNTRIES: countries, ...env },
       }).trim();
     // today's countries: the box of the 48 before Türkiye stays whole
-    expect(coarse("")).toBe("10:-24.6,34.5,34.7,71.2;25.1,35.3,45.4,42.7");
+    expect(coarse("")).toBe(
+      "10:-24.6,34.5,34.7,71.2;42.9,38.3,47.2,41.9;39.4,40.5,47.3,44.1;25.1,35.3,45.4,42.7",
+    );
     // without it, alone, and with others around it
     for (const set of [FIRST_SEVEN, "tr", "tr ge am"]) expect(coarse(set), set).toBe("");
     expect(coarse("de gr tr")).toBe("10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7");

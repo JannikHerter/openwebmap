@@ -14,6 +14,7 @@ pub mod dump;
 mod e2e_tests;
 pub mod engine;
 pub mod extsort;
+mod facilities;
 pub mod index;
 pub mod keep;
 pub mod limits;

@@ -870,7 +870,7 @@ export function PlaceInput({
                       ...ownWords(place),
                       place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
                       place.address ? (
-                        <AddressText key="address" text={place.address} />
+                        <AddressText key="address" text={place.address} country={place.country} />
                       ) : undefined,
                     ]
                       .filter(Boolean)

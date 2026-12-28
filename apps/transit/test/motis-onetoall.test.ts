@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { JsonArrayItems, Motis } from "../src/motis.ts";
+import { JsonArrayItems, Motis, ReachedPlaces } from "../src/motis.ts";
 
 /** A one-to-all answer as MOTIS gives it (names with what a naive reader would trip on). */
 const ANSWER = JSON.stringify({
@@ -48,6 +48,27 @@ describe("one-to-all", () => {
       items.push(ANSWER.slice(cut));
       expect(got).toEqual(whole);
     }
+  });
+
+  it("reads only places and minutes, whatever the pieces and the names", () => {
+    const tricky = ANSWER.replace("no stop", '\\"lat\\":1,\\"lon\\":2,\\"duration\\":3,');
+    const want = JSON.parse(tricky).all.map(
+      (a: { place: { lat: number; lon: number }; duration: number }) => [
+        ...[a.place.lat, a.place.lon, a.duration],
+      ],
+    );
+    for (let cut = 1; cut < tricky.length; cut++) {
+      const got: number[][] = [];
+      const places = new ReachedPlaces((...place) => got.push(place));
+      places.push(tricky.slice(0, cut));
+      expect(places.complete).toBe(false);
+      places.push(tricky.slice(cut));
+      expect(got).toEqual(want);
+      expect(places.complete).toBe(true);
+    }
+    const none = new ReachedPlaces(() => expect.unreachable());
+    none.push('{"one":{"lat":50.1,"lon":8.6,"level":0},"all":[]}');
+    expect(none.complete).toBe(true);
   });
 
   describe("from a server that ends its answer by closing the connection", () => {
