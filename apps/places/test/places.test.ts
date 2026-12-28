@@ -339,6 +339,22 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     expect(photo?.smallSrc).toMatch(/\/thumb\.jpg$/);
   });
 
+  it("skips NC and ND pictures and keeps the remaining Panoramax pictures in tag order", () => {
+    const picture = (id: string, license?: string) => ({
+      id,
+      properties: { license },
+      assets: { sd: { href: `https://panoramax.ign.fr/${id}.jpg` } },
+    });
+    for (const license of ["CC-BY-NC-4.0", "CC-BY-ND-4.0", "CC-BY-NC-SA-4.0"]) {
+      const features = [picture("a"), picture("b", license), picture("c", "CC-BY-SA-4.0")];
+      const photos = parsePanoramaxTagged({ features }, ["c", "b", "a"]);
+      expect(photos.map((p) => p.src)).toEqual([
+        "https://panoramax.ign.fr/c.jpg",
+        "https://panoramax.ign.fr/a.jpg",
+      ]);
+    }
+  });
+
   it("retries a Commons search that is too busy once", async () => {
     let calls = 0;
     const busy = { error: { code: "cirrussearch-too-busy-error" } };
@@ -1676,6 +1692,25 @@ describe("getMedia", () => {
     expect(media.photos).toHaveLength(1);
     expect(media.photos[0]).toMatchObject({ kind: "photo", via: "osm", author: "Robot8A" });
     expect(media.photos[0]?.smallUrl).toMatch(/thumb\.jpg$/);
+  });
+
+  it("falls back to nearby Commons photos when the tagged Panoramax picture is NC", async () => {
+    const tagged = fixture("panoramax-tagged.json") as {
+      features: [{ id: string; properties: { license: string } }];
+    };
+    const [picture] = tagged.features;
+    picture.properties.license = "CC-BY-NC-4.0";
+    const title = "File:Geisingen (Pfronstetten) Nachtaufnahme.jpg";
+    const media = await getMedia(
+      { lang: "en", name: "Geisingen", lat: 48.27, lon: 9.41, panoramax: picture.id },
+      deps(async (url) => {
+        if (url.includes("search?ids=")) return tagged;
+        if (url.includes("list=geosearch")) return { query: { geosearch: [{ title }] } };
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        return {};
+      }),
+    );
+    expect(media.photos).toMatchObject([{ source: "Wikimedia Commons", via: "nearby" }]);
   });
 
   it("survives failing sources", async () => {

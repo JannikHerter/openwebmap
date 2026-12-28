@@ -544,6 +544,7 @@ export function parsePanoramaxTagged(json: PanoramaxSearchResponse, ids: string[
     const f = json.features?.find((x) => x.id === id);
     const src = f?.assets?.sd?.href ?? f?.assets?.thumb?.href;
     if (!f || !src) continue;
+    if (!openLicense(f.properties?.license)) continue;
     const thumb = f.assets?.thumb?.href;
     const photo: RawPhoto = {
       src,
