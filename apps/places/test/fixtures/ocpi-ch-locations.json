@@ -1,0 +1,383 @@
+{
+  "data": [
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "id": "1001",
+      "publish": true,
+      "name": "Parkhaus Beispiel",
+      "address": "Beispielgasse 1",
+      "city": "Zürich",
+      "postal_code": "8001",
+      "country": "CHE",
+      "coordinates": {
+        "latitude": "47.375245",
+        "longitude": "8.535116"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "11",
+          "evse_id": "CH*EXA*E1001",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": ["1", "2"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        },
+        {
+          "uid": "12",
+          "evse_id": "CH*EXA*E1002",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": ["1", "2"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Hub (example)"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z",
+      "suboperator": {
+        "name": "Example Energie AG"
+      }
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "id": "1002",
+      "publish": true,
+      "name": "Parkhaus Beispiel, Schnelllader",
+      "address": "Beispielgasse 1",
+      "city": "Zürich",
+      "postal_code": "8001",
+      "country": "CHE",
+      "coordinates": {
+        "latitude": "47.375300",
+        "longitude": "8.535200"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "13",
+          "evse_id": "CH*EXA*E1003",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2_COMBO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 920,
+              "max_amperage": 500,
+              "max_electric_power": 150000,
+              "tariff_ids": ["3"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            },
+            {
+              "id": "2",
+              "standard": "CHADEMO",
+              "format": "CABLE",
+              "power_type": "DC",
+              "max_voltage": 500,
+              "max_amperage": 125,
+              "max_electric_power": 50000,
+              "tariff_ids": ["3"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Hub (example)"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z",
+      "suboperator": {
+        "name": "Example Energie AG"
+      }
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "7",
+      "publish": true,
+      "name": "Dorfplatz",
+      "address": "Dorfstrasse 6, 3906 Beispieldorf, Schweiz",
+      "city": "Wallis",
+      "postal_code": "3906",
+      "country": "CHE",
+      "coordinates": {
+        "latitude": "46.108300",
+        "longitude": "7.927500"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "1",
+          "evse_id": "CH*EXB*E7",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "tariff_ids": ["1"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Muster AG | Hauptkonto Elektro"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "8",
+      "publish": true,
+      "name": "Städtle",
+      "address": "Städtle 1",
+      "city": "Vaduz",
+      "postal_code": "9490",
+      "country": "LIE",
+      "coordinates": {
+        "latitude": "47.141000",
+        "longitude": "9.520900"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "1",
+          "evse_id": "CH*EXB*E8",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": ["2"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        },
+        {
+          "uid": "2",
+          "evse_id": "CH*EXB*E8",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": ["2"],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Muster AG"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "9",
+      "publish": true,
+      "name": "Mitarbeiterparkplatz 1",
+      "address": "Dorfstrasse 8",
+      "city": "Beispieldorf",
+      "postal_code": "3906",
+      "country": "CHE",
+      "coordinates": {
+        "latitude": "46.109300",
+        "longitude": "7.929500"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "1",
+          "evse_id": "CH*EXB*E9",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": [],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Muster AG"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "10",
+      "publish": true,
+      "name": "Bahnhof",
+      "address": "Bahnhofplatz",
+      "city": "Bern",
+      "postal_code": "3011",
+      "country": "CHE",
+      "coordinates": {
+        "latitude": "46.948800",
+        "longitude": "7.439100"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "1",
+          "evse_id": "CH*EXB*E10",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": [],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        },
+        {
+          "uid": "2",
+          "evse_id": "CH*EXB*E11",
+          "status": "REMOVED",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": [],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Muster AG"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "11",
+      "publish": true,
+      "name": "Hafen",
+      "address": "Hafenstrasse 1",
+      "city": "Hamburg",
+      "postal_code": "20457",
+      "country": "CHE",
+      "coordinates": {
+        "latitude": "53.540000",
+        "longitude": "9.990000"
+      },
+      "related_locations": [],
+      "evses": [
+        {
+          "uid": "1",
+          "evse_id": "CH*EXB*E12",
+          "status": "OUTOFORDER",
+          "capabilities": ["RFID_READER"],
+          "connectors": [
+            {
+              "id": "1",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 400,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "tariff_ids": [],
+              "last_updated": "2026-11-02T08:17:38Z"
+            }
+          ],
+          "last_updated": "2026-11-02T08:58:02Z"
+        }
+      ],
+      "operator": {
+        "name": "Muster AG"
+      },
+      "time_zone": "Europe/Zurich",
+      "last_updated": "2026-11-02T08:58:02Z"
+    }
+  ],
+  "status_code": 1000,
+  "timestamp": "2026-12-25T08:14:59Z"
+}

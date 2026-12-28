@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced via BASH_ENV in the swap contention test. A separate open of the same file
 # competes with the script's descriptor, even in the same process. Hold the lock from
 # the first try until the script calls flock again to wait. Both calls use real flock.

@@ -1,0 +1,13 @@
+.saved-details fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* the field a chip turns into */
+.name-chip {
+  width: 11em;
+  max-width: 100%;
+  border-radius: 999px;
+}

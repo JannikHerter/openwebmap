@@ -15,6 +15,11 @@
 #   scripts/data/install-transit-timer.sh            install and enable (again after
 #                                                    changing TRANSIT_REFRESH)
 #   scripts/data/install-transit-timer.sh remove     disable and remove
+#   scripts/data/install-transit-timer.sh fetch      also load, daily before the import, the files
+#                                                    whose publishers don't answer GitHub's runners
+#                                                    (owm-transit-fetch.timer, transit-feeds.py serve).
+#                                                    Only this switches it on: "install" doesn't
+#   scripts/data/install-transit-timer.sh fetch-off  no longer, and removes the files
 #
 # A user timer runs only while that user has a session, unless lingering is on:
 # `sudo loginctl enable-linger <user>` (needed on a server nobody logs in to). A run missed
@@ -27,6 +32,7 @@ UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 NAME=owm-transit-refresh
 UPLOAD=owm-transit-upload
 DISPATCH=owm-transit-dispatch
+FETCH=owm-transit-fetch
 DISPATCH_CONF="$HOME/.config/openwebmap/transit-dispatch.env"
 
 case "${1:-install}" in
@@ -72,15 +78,39 @@ case "${1:-install}" in
         "(sudo loginctl enable-linger $(id -un) to change that)"
     fi
     ;;
-  remove)
-    systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" 2>/dev/null || true
-    rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$UPLOAD.path" \
-      "$UNIT_DIR/$DISPATCH.service" "$UNIT_DIR/$DISPATCH.timer"
+  fetch)
+    # (paths as above)
+    [[ $ROOT != *[[:space:]\|]* ]] || { echo "unsupported path: $ROOT" >&2; exit 1; }
+    mkdir -p "$UNIT_DIR"
+    for unit in "$FETCH.service" "$FETCH.timer"; do
+      sed "s|@ROOT@|$ROOT|g" "$ROOT/infra/systemd/$unit" >"$UNIT_DIR/$unit"
+    done
     systemctl --user daemon-reload
+    systemctl --user enable --now "$FETCH.timer"
+    systemctl --user list-timers "$FETCH.timer"
+    ;;
+  fetch-off)
+    systemctl --user disable --now "$FETCH.timer" 2>/dev/null || true
+    # (one that runs now would make the folder again)
+    systemctl --user stop "$FETCH.service" 2>/dev/null || true
+    rm -f "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
+    systemctl --user daemon-reload
+    # (at once, not only when they are three days old)
+    rm -rf "$ROOT/data/transit/served"
+    echo "removed $FETCH, and the files it loaded"
+    ;;
+  remove)
+    systemctl --user disable --now "$NAME.timer" "$UPLOAD.path" "$DISPATCH.timer" "$FETCH.timer" 2>/dev/null || true
+    systemctl --user stop "$FETCH.service" 2>/dev/null || true # (as fetch-off)
+    rm -f "$UNIT_DIR/$NAME.service" "$UNIT_DIR/$NAME.timer" "$UNIT_DIR/$UPLOAD.path" \
+      "$UNIT_DIR/$DISPATCH.service" "$UNIT_DIR/$DISPATCH.timer" \
+      "$UNIT_DIR/$FETCH.service" "$UNIT_DIR/$FETCH.timer"
+    systemctl --user daemon-reload
+    rm -rf "$ROOT/data/transit/served" # (as fetch-off)
     echo "removed $NAME"
     ;;
   *)
-    echo "usage: $0 [install|remove]" >&2
+    echo "usage: $0 [install|remove|fetch|fetch-off]" >&2
     exit 1
     ;;
 esac

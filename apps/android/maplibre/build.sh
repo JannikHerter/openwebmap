@@ -15,6 +15,7 @@
 #                       CI's compiler cache needs the same path for every version)
 # Needs git, JDK 17 (CI's) or 21, the Android SDK (ANDROID_HOME; Gradle fetches the NDK), CMake
 # and Ninja. A full build takes about half an hour on 4 cores.
+# shellcheck disable=SC2336 # cp -r: what follows "# BUILD" is part of the version, so it stays as it is
 set -euo pipefail
 
 # MapLibre Native's release and its commit (a tag can be moved)

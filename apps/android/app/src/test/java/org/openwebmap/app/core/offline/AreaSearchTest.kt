@@ -88,6 +88,11 @@ class AreaSearchTest {
         val names = geocoder.find("Hauptbahnhof", square).places.map { it.name }
         assertEquals(listOf("München Hauptbahnhof", "Tübingen Hauptbahnhof"), names)
         assertEquals("München Hauptbahnhof", geocoder.find("Hauptbahnhof", square, limit = 1).places.single().name)
+        // what the region's answer says about the query stays in it
+        suspend fun kindWord(regional: String) = "\"kind_word\":true" in
+            search(regional).get("/api/search/api", listOf("q" to "Hauptbahnhof", "lon" to "11.57", "lat" to "48.13")).body
+        assertTrue(kindWord(answer.replace("]}}]}", "]}}],\"kind_word\":true}")))
+        assertFalse(kindWord(answer))
         installed = listOf(area.copy(id = "gap", cells = listOf(cellAt(square) - 1, cellAt(square) + 1)))
         assertEquals("Tübingen Hauptbahnhof", geocoder.find("Hauptbahnhof", square).places.single().name)
         assertEquals(answer, search.get("/api/search/reverse").body)

@@ -1,0 +1,57 @@
+/* The parked car's marker and card: loaded with them, after styles.css. */
+
+.marker.parked-car-marker {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  background: #1d4ed8;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.parked-actions {
+  flex-wrap: wrap;
+}
+
+.parked-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.parked-move {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.parked-move p,
+.parked-end p {
+  margin: 0;
+}
+
+.parked-end {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 0;
+  border: none;
+}
+
+.parked-end legend {
+  padding: 0 0 4px;
+  font-size: 0.9em;
+  color: var(--fg-muted);
+}
+
+.parked-over {
+  color: var(--danger);
+  font-weight: 600;
+}

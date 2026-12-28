@@ -25,6 +25,19 @@ describe("cutting a JPEG into tiles", () => {
       [image.subarray(0, image.length - 200), 2, 2, 32],
       [Buffer.from("<ServiceException/>"), 2, 2, 32],
     ];
+    // more before the image data than a tile has: many segments, or large ones
+    const comments = (count: number, bytes: number) => {
+      const segment = Buffer.alloc(bytes + 4);
+      segment.writeUInt16BE(0xfffe, 0);
+      segment.writeUInt16BE(bytes + 2, 2);
+      return Buffer.concat([
+        image.subarray(0, 2),
+        ...Array<Buffer>(count).fill(segment),
+        image.subarray(2),
+      ]);
+    };
+    expect(cutJpeg(comments(10, 0), 2, 2, 32)).toHaveLength(4);
+    refused.push([comments(101, 0), 2, 2, 32], [comments(5, 60_000), 2, 2, 32]);
     for (const args of refused) expect(() => cutJpeg(...args)).toThrow(JpegError);
   });
 });

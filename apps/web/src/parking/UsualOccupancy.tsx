@@ -1,12 +1,11 @@
 import type { ParkingSite, ParkingTypical, WeeklyOccupancy } from "@openwebmap/shared";
 import { weekHour } from "@openwebmap/shared/week";
 import { useEffect, useState } from "react";
+import { formatPercent } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { fetchTypical, hourRange, nowVsUsual } from "./parking.ts";
 
-const percentFmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
-const pct = (n: number) => percentFmt.format(n / 100);
 const count = new Intl.NumberFormat(locale).format;
 // 2026-11-30 was a Monday: day names from Monday on, in the app's language
 const dayNames = Array.from({ length: 7 }, (_, d) =>
@@ -75,7 +74,7 @@ export function OccupancyChart({
   if (!range) return null;
   const usual = typical.week[today.day]?.[today.hour];
   const compare = live !== undefined && usual != null ? { now: live, usual, verdict } : undefined;
-  const format = percent ? pct : count;
+  const format = percent ? formatPercent : count;
   const scale = percent ? 100 : Math.max(1, live ?? 0, ...typical.week.flat().map((n) => n ?? 0));
   const height = (v: number) => `${Math.max((100 * v) / scale, 2)}%`;
   const hours = Array.from({ length: range[1] - range[0] + 1 }, (_, i) => range[0] + i);
@@ -144,7 +143,7 @@ export function OccupancyChart({
                     v === null || v === undefined
                       ? undefined
                       : percent
-                        ? t("parkingUsualAt", { hour: hourName(h), pct: pct(v) })
+                        ? t("parkingUsualAt", { hour: hourName(h), pct: formatPercent(v) })
                         : t("venueUsualAt", { hour: hourName(h), count: count(v) })
                   }
                 >

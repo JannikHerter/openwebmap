@@ -137,6 +137,7 @@ export function parseEismoinfo(r: EismoinfoRestriction, now: number): Classified
   return {
     event,
     lines: active ? [line] : [],
+    allLines: [line],
     rampOnly: false,
     maxSnapM: LINE_SNAP_M,
     ...(active ? { closure: "hard" as const } : {}),

@@ -111,3 +111,24 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
   // between the same two ends, by the router's own way
   await waitFor(() => expect(again.asked("/api/route/route").length).toBeGreaterThan(0));
 });
+
+test("a GPX too long to follow opens a visible error and leaves the trip alone", async () => {
+  const { $, asked } = await openApp("/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle", {
+    routes: driveRoutes,
+  });
+  await openTools();
+  const before = stops();
+  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
+  const gpx =
+    '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="51" lon="9"/></trkseg></trk></gpx>';
+  Object.defineProperty(file, "files", {
+    configurable: true,
+    value: [new File([gpx], "walk.gpx")],
+  });
+  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
+  const dialog = await screen.findByRole("dialog", { name: "GPX track" });
+  expect(dialog.textContent).toContain("Tracks up to 195 km can be followed.");
+  await click(button("Close"));
+  expect(asked("/api/route/trace_route")).toEqual([]);
+  expect(stops()).toEqual(before);
+});

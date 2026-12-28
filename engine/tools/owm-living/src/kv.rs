@@ -53,9 +53,6 @@ pub const SECTIONS: [Section; 9] = [
 pub type Key = (Section, u64);
 
 const MAGIC: &[u8; 8] = b"OWMLIV01";
-/// More packs than this are merged into one.
-const MOST_PACKS: usize = 8;
-
 #[derive(Clone, Copy)]
 struct Place {
     offset: u64,
@@ -75,6 +72,11 @@ impl Pack {
         Some(self.blocks[at].1)
     }
 
+    /// Bytes of its blocks.
+    fn size(&self) -> u64 {
+        self.blocks.last().map_or(0, |(_, place)| place.offset + place.len as u64)
+    }
+
     fn read(&self, place: Place) -> io::Result<Vec<u8>> {
         let mut data = vec![0; place.len as usize];
         self.file.read_exact_at(&mut data, place.offset)?;
@@ -92,6 +94,10 @@ pub struct Kv {
     packs: Vec<Pack>,
     /// Written since the last commit. `None`: removed.
     changed: BTreeMap<Key, Option<Arc<[u8]>>>,
+    /// Bytes in there.
+    waiting: usize,
+    /// Blocks and bytes in packs since the last commit.
+    written: (usize, u64),
     next: u64,
     /// The change file the data includes.
     pub sequence: u64,
@@ -101,6 +107,8 @@ pub struct Kv {
 /// What the store's tiles were drawn from: an update has to go on with the same.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TilesFrom {
+    /// How they are stored (`tiles::FORMAT`), 1 if the manifest doesn't say it.
+    pub format: u32,
     pub first_zoom: u8,
     /// The archive with the ocean: its fingerprint and its path.
     pub base: Option<(u64, String)>,
@@ -111,20 +119,29 @@ fn broken(what: &str) -> io::Error {
 }
 
 impl Kv {
-    /// Opens the store in `dir`, an empty one if there is none.
-    pub fn open(dir: &Path) -> io::Result<Kv> {
-        fs::create_dir_all(dir)?;
-        let mut manifest = read_manifest(dir)?;
+    /// Opens the store in `path`, an empty one if there is none. Its folder comes with the first write.
+    pub fn open(path: &Path) -> io::Result<Kv> {
+        let mut last = None;
         loop {
-            match Kv::from_manifest(dir, manifest.clone()) {
-                // a writer put the packs together after we read which ones there are
+            // `path` can be a link that leads to another store the next moment (`follow.rs`): stay with one
+            let dir = match fs::canonicalize(path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound && !path.is_symlink() => {
+                    return Kv::from_manifest(path, String::new());
+                }
+                dir => dir?,
+            };
+            let manifest = read_manifest(&dir)?;
+            match Kv::from_manifest(&dir, manifest.clone()) {
+                // a writer put the packs together after we read which ones there are, or the store is gone
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    let now = read_manifest(dir)?;
-                    if now == manifest {
+                    let now = Some((dir, manifest));
+                    if now == last {
                         return Err(e);
                     }
-                    manifest = now;
+                    last = now;
                 }
+                // it was being removed, and `path` leads elsewhere now
+                Ok(kv) if kv.manifest.is_empty() && fs::canonicalize(path).ok() != Some(dir) => {}
                 other => return other,
             }
         }
@@ -137,6 +154,8 @@ impl Kv {
             lock: None,
             packs: Vec::new(),
             changed: BTreeMap::new(),
+            waiting: 0,
+            written: (0, 0),
             next: 1,
             sequence: 0,
             tiles: None,
@@ -148,7 +167,10 @@ impl Kv {
                 ("sequence", _) => kv.sequence = v.parse().map_err(|_| wrong())?,
                 ("next", _) => kv.next = v.parse().map_err(|_| wrong())?,
                 ("tiles", tiles) => {
-                    *tiles = Some(TilesFrom { first_zoom: v.parse().map_err(|_| wrong())?, base: None });
+                    let (first_zoom, format) = v.split_once(' ').unwrap_or((v, "1"));
+                    let first_zoom = first_zoom.parse().map_err(|_| wrong())?;
+                    let format = format.parse().map_err(|_| wrong())?;
+                    *tiles = Some(TilesFrom { format, first_zoom, base: None });
                 }
                 ("base", Some(tiles)) => {
                     let (fingerprint, path) = v.split_once(' ').ok_or_else(wrong)?;
@@ -167,6 +189,7 @@ impl Kv {
         if self.lock.is_some() {
             return Ok(());
         }
+        fs::create_dir_all(&self.dir)?;
         let lock = File::create(self.dir.join("lock"))?;
         let busy = |why| io::Error::new(io::ErrorKind::ResourceBusy, why);
         lock.try_lock().map_err(|_| busy("another program writes to this store"))?;
@@ -181,11 +204,11 @@ impl Kv {
         if let Some(changed) = self.changed.get(&key) {
             return Ok(changed.clone());
         }
-        self.get_committed(key)
+        self.get_written(key)
     }
 
-    /// The block as of the last commit.
-    pub fn get_committed(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
+    /// The block as it is in the packs, also in those written since the last commit.
+    fn get_written(&self, key: Key) -> io::Result<Option<Arc<[u8]>>> {
         for pack in self.packs.iter().rev() {
             if let Some(place) = pack.find(key) {
                 return if place.len == 0 { Ok(None) } else { Ok(Some(pack.read(place)?.into())) };
@@ -194,15 +217,31 @@ impl Kv {
         Ok(None)
     }
 
+    /// Bytes of a block, 0 if there is none.
+    pub fn size(&self, key: Key) -> usize {
+        match self.changed.get(&key) {
+            Some(changed) => changed.as_ref().map_or(0, |data| data.len()),
+            None => self.packs.iter().rev().find_map(|p| p.find(key)).map_or(0, |place| place.len as usize),
+        }
+    }
+
     /// Sets a block. An empty one is removed. One that is what it was before isn't written again.
     pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
         let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };
-        if self.get_committed(key)? == data {
-            self.changed.remove(&key);
+        let size = data.as_ref().map_or(0, |data| data.len());
+        let old = if self.get_written(key)? == data {
+            self.changed.remove(&key)
         } else {
-            self.changed.insert(key, data);
-        }
+            self.waiting += size;
+            self.changed.insert(key, data)
+        };
+        self.waiting -= old.flatten().map_or(0, |data| data.len());
         Ok(())
+    }
+
+    /// Nothing was ever committed, or its manifest was cut off.
+    pub fn is_empty(&self) -> bool {
+        self.packs.is_empty()
     }
 
     /// Every block's key, in order.
@@ -230,21 +269,61 @@ impl Kv {
 
     /// Writes what changed. Gives the number of blocks and bytes.
     pub fn commit(&mut self) -> io::Result<(usize, u64)> {
+        self.write_changed()?;
+        self.merge_small()?;
+        self.write_manifest()?;
+        Ok(std::mem::take(&mut self.written))
+    }
+
+    /// For a build or a long list of changes, whose blocks don't fit into memory: writes what changed if it is more
+    /// than `most` bytes. It is in the store with the next commit, and without one it is gone.
+    pub fn relieve(&mut self, most: usize) -> io::Result<()> {
+        if self.waiting > most {
+            self.write_changed()?;
+        }
+        Ok(())
+    }
+
+    /// Where the store is.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    fn write_changed(&mut self) -> io::Result<()> {
         self.lock()?;
         let changed = std::mem::take(&mut self.changed);
+        self.waiting = 0;
+        if changed.is_empty() && !self.packs.is_empty() {
+            return Ok(());
+        }
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
         // the first pack hides nothing: a removed block needs no mark
         for (key, data) in changed.iter().filter(|(_, data)| data.is_some() || !self.packs.is_empty()) {
             writer.add(*key, data.as_deref().unwrap_or(&[]))?;
         }
         let (pack, size) = writer.finish(&self.dir)?;
-        let written = (pack.blocks.len(), size);
+        self.written = (self.written.0 + pack.blocks.len(), self.written.1 + size);
         self.packs.push(pack);
-        if self.packs.len() > MOST_PACKS {
-            self.merge()?;
+        Ok(())
+    }
+
+    /// Another store with the same content, which goes its own way from here on. The packs are shared (hard links):
+    /// it costs no space until the two differ.
+    pub fn fork(&mut self, dir: &Path, sequence: u64) -> io::Result<Kv> {
+        // so that no pack goes away meanwhile
+        self.lock()?;
+        let mut fork = Kv::open(dir)?;
+        if !fork.packs.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "there is a store already"));
         }
-        self.write_manifest()?;
-        Ok(written)
+        fork.lock()?;
+        for pack in &self.packs {
+            fs::hard_link(self.dir.join(&pack.name), dir.join(&pack.name))?;
+            fork.packs.push(open_pack(dir, &pack.name)?);
+        }
+        (fork.next, fork.sequence, fork.tiles) = (self.next, sequence, self.tiles.clone());
+        fork.write_manifest()?;
+        Ok(fork)
     }
 
     /// For the first pack, which is written block by block: a whole country doesn't fit into memory.
@@ -259,21 +338,41 @@ impl Kv {
         Ok(())
     }
 
-    /// Puts all packs into one.
-    fn merge(&mut self) -> io::Result<()> {
-        let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
-        for key in self.keys() {
-            let data = self.get_committed(key)?.ok_or_else(|| broken("a block is gone"))?;
-            writer.add(key, &data)?;
+    /// Puts the newest packs into one, as long as the next older one isn't twice as large. So there are few packs
+    /// (each at least twice as large as the ones after it together), and a large one is rarely written again: a
+    /// change every minute doesn't move the whole store. The new ones, which no manifest names yet, are several
+    /// after a build.
+    fn merge_small(&mut self) -> io::Result<()> {
+        let is_new = |p: &Pack| !self.manifest.contains(&format!("pack {}\n", p.name));
+        let Some(mut first) = self.packs.iter().position(is_new) else { return Ok(()) };
+        let sizes: Vec<u64> = self.packs.iter().map(Pack::size).collect();
+        let mut size: u64 = sizes[first..].iter().sum();
+        while first > 0 && sizes[first - 1] < 2 * size {
+            first -= 1;
+            size += sizes[first];
         }
-        self.packs = vec![writer.finish(&self.dir)?.0];
+        if first + 1 == sizes.len() {
+            return Ok(());
+        }
+        // the newest one that has a block counts
+        let mut places: BTreeMap<Key, (usize, Place)> = BTreeMap::new();
+        for (n, pack) in self.packs.iter().enumerate().skip(first) {
+            places.extend(pack.blocks.iter().map(|(key, place)| (*key, (n, *place))));
+        }
+        let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
+        // that a block is gone has to be known as long as an older pack may have it
+        for (key, (n, place)) in places.into_iter().filter(|(_, (_, place))| place.len > 0 || first > 0) {
+            writer.add(key, &self.packs[n].read(place)?)?;
+        }
+        self.packs.truncate(first);
+        self.packs.push(writer.finish(&self.dir)?.0);
         Ok(())
     }
 
     fn write_manifest(&mut self) -> io::Result<()> {
         let mut text = format!("sequence {}\nnext {}\n", self.sequence, self.next);
         if let Some(tiles) = &self.tiles {
-            text += &format!("tiles {}\n", tiles.first_zoom);
+            text += &format!("tiles {} {}\n", tiles.first_zoom, tiles.format);
             if let Some((fingerprint, path)) = &tiles.base {
                 text += &format!("base {fingerprint} {path}\n");
             }
@@ -332,6 +431,11 @@ impl PackWriter {
     fn create(dir: &Path, next: &mut u64) -> io::Result<PackWriter> {
         let name = format!("{next:08}.pack");
         *next += 1;
+        // one of that name can be left from a crash, and it can be another store's too (`fork`): not into it
+        match fs::remove_file(dir.join(&name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
         let file = BufWriter::with_capacity(1 << 20, File::create(dir.join(&name))?);
         Ok(PackWriter { name, file, blocks: Vec::new(), size: 0 })
     }
@@ -423,6 +527,53 @@ mod tests {
             assert_eq!(kv.numbers(Section::Objects, 8, 100 + i), vec![100 + i]);
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_large_pack_is_not_written_again_for_small_changes() {
+        let dir = dir("large");
+        let mut kv = Kv::open(&dir).unwrap();
+        (0..1000).for_each(|i| kv.put((Section::Objects, i), vec![1; 100]).unwrap());
+        kv.commit().unwrap();
+        let first = kv.packs[0].name.clone();
+        for i in 0..200u64 {
+            // every third one takes a block away
+            let data = if i % 3 == 0 { Vec::new() } else { vec![2 + (i % 200) as u8; 100] };
+            kv.put((Section::Objects, i % 50), data).unwrap();
+            kv.commit().unwrap();
+            assert!(kv.packs[0].name == first && kv.packs.len() <= 8, "{} packs", kv.packs.len());
+        }
+        let kv = Kv::open(&dir).unwrap();
+        for i in 150..200u64 {
+            let data = kv.get((Section::Objects, i % 50)).unwrap();
+            assert_eq!(data.map(|d| d[0]), (i % 3 != 0).then_some(2 + i as u8));
+        }
+        assert_eq!(kv.keys().len(), 1000 - (150..200).filter(|i| i % 3 == 0).count());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fork_goes_its_own_way() {
+        let (dir, other) = (dir("base"), dir("fork"));
+        let mut base = Kv::open(&dir).unwrap();
+        base.put((Section::Objects, 1), vec![1]).unwrap();
+        base.commit().unwrap();
+        let mut fork = base.fork(&other, 77).unwrap();
+        for i in 2..20 {
+            fork.put((Section::Objects, 1), vec![i]).unwrap();
+            fork.commit().unwrap();
+            base.put((Section::Objects, 2), vec![i; 9]).unwrap();
+            base.commit().unwrap();
+        }
+        let (base, fork) = (Kv::open(&dir).unwrap(), Kv::open(&other).unwrap());
+        assert_eq!((base.sequence, fork.sequence), (0, 77));
+        assert_eq!(base.get((Section::Objects, 1)).unwrap().as_deref(), Some(&[1][..]));
+        assert_eq!(fork.get((Section::Objects, 1)).unwrap().as_deref(), Some(&[19][..]));
+        assert_eq!(fork.keys(), vec![(Section::Objects, 1)]);
+        // it doesn't write over a store
+        assert!(Kv::open(&dir).unwrap().fork(&other, 0).is_err());
+        fs::remove_dir_all(dir).unwrap();
+        fs::remove_dir_all(other).unwrap();
     }
 
     #[test]

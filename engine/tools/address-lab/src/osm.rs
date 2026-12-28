@@ -59,12 +59,15 @@ pub fn read(dir: &Path, wanted: impl Fn(Id, &Tags) -> bool) -> io::Result<(Vec<T
         for (_, w) in objects.ways {
             let t = tags(&w.tags);
             if !w.tags.is_empty() && wanted(Id::Way(w.id), &t) {
-                let line: Vec<Spot> = geometry::line(&w).into_iter().map(spot).collect();
-                if line.is_empty() {
+                // (at the edge of an extract points are missing: the line has a gap there)
+                let lines: Vec<Vec<Spot>> =
+                    geometry::lines(&w).map(|line| line.into_iter().map(spot).collect()).collect();
+                if lines.is_empty() {
                     continue;
                 }
-                let closed = geometry::is_closed(&w) && line.len() > 3;
-                let shape = if closed { Shape::Area(vec![line]) } else { Shape::Lines(vec![line]) };
+                let closed = geometry::is_closed(&w) && lines.len() == 1 && lines[0].len() > 3;
+                let closed = closed && lines[0].first() == lines[0].last();
+                let shape = if closed { Shape::Area(lines) } else { Shape::Lines(lines) };
                 things.push(Thing { id: Id::Way(w.id), tags: t, shape }.settle());
             }
             if needed.contains(&w.id) {
