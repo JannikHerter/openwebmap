@@ -49,6 +49,7 @@ interface Feed {
   not_in_m?: number;
   trip_transfers?: "drop";
   filler_transfer?: number;
+  share_transfers?: true;
   bus_class?: string;
   bus_lines?: string;
   headsigns?: string;
@@ -453,6 +454,7 @@ beforeEach(async () => {
     "transit-prepare-feed.py",
     "transit-store.py",
     "transit-hosts.json",
+    "transit-transfer-times.py",
   ]) {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
@@ -2231,6 +2233,45 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect((await report("2026-12-24")).code).toBe(1);
     expect(readFileSync(join(out, ".stale-feeds"), "utf8")).toBe("a\n");
   });
+});
+
+it("writes the times to change of the feeds marked for it, for our server", async () => {
+  const shared = { share_transfers: true, licence_at: "https://x.example/licence" };
+  list(
+    { id: "a", ...shared },
+    { id: "b", ...shared }, // no transfers.txt
+    { id: "c" },
+    { id: "d", ...shared, off: "not yet" },
+  );
+  const transfers = "from_stop_id,to_stop_id,transfer_type,min_transfer_time\ns,s,2,150\n";
+  const st = { date: "2026-12-20T00:00:00Z", checked: "2026-12-24T01:00:00Z" };
+  mkdirSync(feedDir(), { recursive: true });
+  for (const id of ["a", "b", "c", "d"])
+    writeFileSync(
+      zipPath(id),
+      gtfs(1, undefined, undefined, id === "b" ? {} : { "transfers.txt": transfers }),
+    );
+  writeFileSync(join(feedDir(), "state.json"), JSON.stringify({ a: st, b: st, c: st, d: st }));
+  const out = join(root, "times");
+  mkdirSync(out);
+  writeFileSync(join(out, "a-transfers.old.txt"), "");
+
+  const { code, out: printed } = await run(["transfers", out]);
+  expect(code).toBe(0);
+  expect(printed).toContain("b: its times to change could not be written");
+  const [entry, ...others] = JSON.parse(readFileSync(join(out, "files.json"), "utf8"));
+  expect(others).toEqual([]);
+  expect(entry).toMatchObject({
+    id: "a-transfers",
+    publisher: "a & Co",
+    source: `${host}/a.zip`,
+    licenceReadAt: "https://x.example/licence",
+    fileOf: st.date,
+    confirmed: st.checked,
+  });
+  const name = `a-transfers.${entry.sha256}.txt`;
+  expect(readdirSync(out).sort()).toEqual([name, "files.json"]);
+  expect(readFileSync(join(out, name), "utf8")).toBe(transfers.replace("150", "180"));
 });
 
 describe("transit-store.py", { timeout: 60_000 }, () => {

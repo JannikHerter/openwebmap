@@ -618,6 +618,8 @@ build() {
   # doesn't read them, and tomorrow's window differs. (the folder itself stays: it may be a disk
   # of its own, scripts/ci/runner-disk.sh)
   rm -rf "$T/build/feeds"/*
+  # our times to change, for the publishers whose portal asks for them (never fails the import)
+  python3 -I "$ROOT/scripts/data/transit-feeds.py" transfers "$T/build/data/transfer-times" || true
   # the day's report, the credits page's feeds and what the monitor should alert about
   python3 -I "$ROOT/scripts/data/transit-feeds.py" report "$T/build/data" || true
   date -Is >"$T/build/data/.import-done"
