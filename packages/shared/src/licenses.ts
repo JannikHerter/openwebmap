@@ -286,6 +286,13 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    re: /\bINDIGO Group\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#indigo",
+    }),
+  },
+  {
     re: /\bBelib’/g,
     url: (m) => ({
       text: m[0],

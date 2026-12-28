@@ -264,8 +264,9 @@ services:
       PLACES_CHARGING_GREENMOBILITY: "${PLACES_CHARGING_GREENMOBILITY:-1}"
       PLACES_CHARGING_EVOLT: "${PLACES_CHARGING_EVOLT:-1}"
       PLACES_CHARGING_CHARGYUK: "${PLACES_CHARGING_CHARGYUK:-1}"
+      PLACES_CHARGING_INDIGO: "${PLACES_CHARGING_INDIGO:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
-      # a secret in .env; empty leaves them out
+      # a secret in .env; empty leaves out Eco-Movement
       PLACES_ECOMOVEMENT_TOKEN: "${PLACES_ECOMOVEMENT_TOKEN:-}"
       # Dutch weather warnings (docs/data-sources/weather.md#knmi-nl): a free key of our own, a
       # secret in .env; empty shares KNMI's anonymous one, which is often refused

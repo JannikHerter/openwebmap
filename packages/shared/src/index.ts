@@ -583,7 +583,7 @@ export interface ChargeLocation {
    * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
    * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
    * hamburg and belib: city states on national sites. letel, greenmobility and evolt:
-   * regional or operator feeds. chargyuk: char.gy inventory only.
+   * regional or operator feeds. chargyuk and indigo: UK and Belgian inventory only.
    */
   source:
     | "ndw"
@@ -602,7 +602,8 @@ export interface ChargeLocation {
     | "letel"
     | "greenmobility"
     | "evolt"
-    | "chargyuk";
+    | "chargyuk"
+    | "indigo";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
