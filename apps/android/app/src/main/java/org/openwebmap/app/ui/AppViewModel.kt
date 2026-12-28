@@ -4442,18 +4442,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         timelineJob?.cancel()
         timelineJob = viewModelScope.launch {
             val (from, to) = dayBounds(shown.day)
-            val segments = try {
+            val (deletionCount, segments) = try {
                 withContext(Dispatchers.Default) {
+                    val count = c.timeline.positions.deletionCount
                     // (a little past the end too: a trip across midnight runs on to its next position)
                     val points = c.timeline.positions.between(from - TIMELINE_LOOKBACK_MS, to + TIMELINE_LOOKAHEAD_MS)
-                    org.openwebmap.app.core.timeline.clip(org.openwebmap.app.core.timeline.segment(points), from, to)
+                    count to org.openwebmap.app.core.timeline.clip(org.openwebmap.app.core.timeline.segment(points), from, to)
                 }
             } catch (e: android.database.SQLException) {
                 android.util.Log.w("OpenWebMap", "timeline: not readable", e)
                 updateDay(shown.day) { it.copy(load = Load.ERROR) }
                 return@launch
             }
-            updateDay(shown.day) { it.copy(load = Load.DONE, segments = segments) }
+            updateDay(shown.day) { it.copy(load = Load.DONE, segments = segments, deletionCount = deletionCount) }
             drawTimeline()
             if (fit) {
                 val all = segments.flatMap { it.extent() }
@@ -4475,7 +4476,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * on the phone for the next time.
      */
     fun timelineLookUp(visit: org.openwebmap.app.core.timeline.Visit) {
-        val day = _ui.value.timeline?.day ?: return
+        val shown = _ui.value.timeline ?: return
+        if (visit !in shown.segments) return
+        val day = shown.day
         fun mark(on: Boolean) = updateDay(day) { it.copy(asking = if (on) it.asking + visit.startMs else it.asking - visit.startMs) }
         mark(true)
         viewModelScope.launch {
@@ -4494,10 +4497,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _notices.trySend(Notice.LOOKUP_NOTHING)
                 return@launch
             }
-            // the day (or everything) deleted meanwhile: the answer is not kept
-            if (_ui.value.timeline?.takeIf { it.day == day }?.segments?.any { it.startMs == visit.startMs } != true) return@launch
-            withContext(Dispatchers.IO) { c.timeline.positions.addName(org.openwebmap.app.core.timeline.LookedUpName(visit.startMs, visit.center, name)) }
-            updateDay(day) { it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name))) }
+            fun TimelineDay.hasVisit() = deletionCount == shown.deletionCount &&
+                segments.any { it is org.openwebmap.app.core.timeline.Visit && it.startMs == visit.startMs }
+            if (_ui.value.timeline?.takeIf { it.day == day }?.hasVisit() != true) return@launch
+            val kept = withContext(Dispatchers.IO) {
+                c.timeline.positions.addName(org.openwebmap.app.core.timeline.LookedUpName(visit.startMs, visit.center, name), shown.deletionCount)
+            }
+            // Deletion can also finish between the write and returning to the screen.
+            if (kept) updateDay(day) {
+                if (!it.hasVisit()) it else it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name)))
+            }
         }
     }
 
@@ -4520,6 +4529,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (from, to) = dayBounds(day)
         viewModelScope.launch {
             withContext(Dispatchers.IO) { c.timeline.deleteBetween(from, to) }
+            if (_ui.value.timeline?.day == day) timelineJob?.cancel()
             updateDay(day) { TimelineDay(day, Load.DONE) }
             drawTimeline()
         }
@@ -4529,6 +4539,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteTimelineAll() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { c.timeline.deleteAll() }
+            timelineJob?.cancel()
             _ui.update { s -> s.copy(timeline = s.timeline?.let { TimelineDay(it.day, Load.DONE) }) }
             drawTimeline()
         }

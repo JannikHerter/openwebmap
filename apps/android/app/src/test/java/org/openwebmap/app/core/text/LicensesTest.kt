@@ -152,6 +152,18 @@ class LicensesTest {
     }
 
     @Test
+    fun `links the Finnish city surveys and their licence`() {
+        assertEquals(
+            listOf("Espoon ortokartta 2024" to "https://www.espoo.fi/fi/paikkatiedon-avoin-data", "CC BY 4.0" to by4),
+            urls("Espoon ortokartta 2024 (tiled, CC BY 4.0)"),
+        )
+        assertEquals(
+            listOf("Turun ilmakuva 2026 True ortho" to "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu", "CC BY 4.0" to by4),
+            urls("Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0)"),
+        )
+    }
+
+    @Test
     fun `links both the Croatian survey and its licence`() {
         assertEquals(
             listOf(

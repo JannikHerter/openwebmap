@@ -328,6 +328,27 @@ describe("snapAhead", () => {
     // behind on the way out (a wrong way, to be rerouted to the stop), not beyond the stop
     expect(Math.abs((back?.alongM ?? 0) - 105)).toBeLessThan(1.5);
   });
+  it("keeps the stop ahead when a loop starts backwards, but accepts a return after a gap", () => {
+    const xy = (x: number, y: number): LngLat => [13 + x / 68_457, 52 + y / 111_195];
+    const home = xy(0, 0);
+    const stop = xy(300, 300);
+    const loop = [home, xy(300, 0), stop, xy(0, 300), home];
+    const cum = cumulative(loop);
+    const stops = [cum[2]];
+    const trip = [at(13), { ...at(13, "via"), lngLat: stop }, at(13)];
+    const last = firstSnap(loop, home, 50, 5, 0)?.snap.alongM;
+    const check = (p: LngLat, heading: number | undefined, expected: number, reached: number) => {
+      const along = snapAhead(loop, p, last, 50, heading, stops, cum)?.alongM;
+      expect(stopsReached(stops, trip, 0, along, p)).toBe(reached);
+      expect(along).toBeCloseTo(expected, 0);
+    };
+    check(xy(0, 40), 0, 0, 0);
+    check(xy(0, 45), 180, 0, 0); // correcting the wrong start
+    check(xy(0, 150), undefined, 0, 0);
+    // No fix at the stop. Far along the next street, or heading home on the last one.
+    check(xy(150, 300), undefined, 750, 1);
+    check(xy(0, 150), 180, 1050, 1);
+  });
   it("does not match a car that drives away from its stop beyond it on the way back", () => {
     const at = (m: number, side = 0): LngLat => [13 + m / 68_640, 52 + side / 110_540];
     // a new route: 200 m to the stop and back past where it was asked for
