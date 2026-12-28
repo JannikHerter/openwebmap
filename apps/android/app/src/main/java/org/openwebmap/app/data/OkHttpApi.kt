@@ -264,29 +264,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                 // forecast pictures (under the server's own path, if it has one: https://example.org/maps)
                 listOf("image", "weather-map").any { kind -> it.encodedPath.startsWith(basePath(base) + "/api/places/v1/$kind/") } && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
         } ?: return null
-        return suspendCancellableCoroutine { cont ->
-            val call = client.newCall(Request.Builder().url(url).build())
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(
-                object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (cont.isActive) cont.resume(null)
-                    }
-
-                    override fun onResponse(call: Call, response: Response) {
-                        val bytes = try {
-                            response.use {
-                                val source = it.body?.source()
-                                if (!it.isSuccessful || source == null || source.request(maxBytes.toLong() + 1)) null
-                                else source.readByteArray()
-                            }
-                        } catch (_: IOException) {
-                            null
-                        }
-                        if (cont.isActive) cont.resume(bytes)
-                    }
-                },
-            )
+        return readBytes(Request.Builder().url(url).build()) {
+            val source = it.body?.source()
+            if (!it.isSuccessful || source == null || source.request(maxBytes.toLong() + 1)) null
+            else source.readByteArray()
         }
     }
 
@@ -297,7 +278,17 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
         val last = offset + length - 1
         val request = Request.Builder().url(url).header("Range", "bytes=$offset-$last").build()
-        return suspendCancellableCoroutine { cont ->
+        return readBytes(request) {
+            // Only the part asked for. A server that ignores the range would send the whole archive.
+            val range = contentRange(it.header("Content-Range"))
+            val source = it.body?.source()
+            if (it.code != 206 || range == null || range.start != offset || source == null) null
+            else source.readByteArray(minOf(length.toLong(), range.end - range.start + 1))
+        }
+    }
+
+    private suspend fun readBytes(request: Request, read: (Response) -> ByteArray?): ByteArray? =
+        suspendCancellableCoroutine { cont ->
             val call = client.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(
@@ -308,13 +299,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
 
                     override fun onResponse(call: Call, response: Response) {
                         val bytes = try {
-                            response.use {
-                                // only the part asked for: a server that ignores the range would send the whole archive
-                                val range = contentRange(it.header("Content-Range"))
-                                val source = it.body?.source()
-                                if (it.code != 206 || range == null || range.start != offset || source == null) null
-                                else source.readByteArray(minOf(length.toLong(), range.end - range.start + 1))
-                            }
+                            response.use(read)
                         } catch (_: IOException) {
                             null
                         }
@@ -323,7 +308,6 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                 },
             )
         }
-    }
 
     /** No deadline for the whole call (a region is hundreds of MB), but none of its reads may hang. */
     private val downloads by lazy {
@@ -378,12 +362,13 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
     override suspend fun downloadPacked(path: String, to: java.io.File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
         val url = offlineUrl(path, server) ?: return false
         val note = resumeNote(to)
+        val resume = readResume(note)
         val whole = Unpacked(bytes, packedBytes)
         // checked to its last member's CRC before: nothing to do (a part of full length without
         // that note may have been cut in the last member's trailer: it comes again)
-        if (readResume(note) == whole && to.length() == bytes) return true
+        if (resume == whole && to.length() == bytes) return true
         // on from the end of the last whole member, if the part has all of it; else from the start
-        val at = readResume(note)?.takeIf { it.bytes in 1..bytes && it.packed in 1..packedBytes && to.length() >= it.bytes } ?: Unpacked(0, 0)
+        val at = resume?.takeIf { it.bytes in 1..bytes && it.packed in 1..packedBytes && to.length() >= it.bytes } ?: Unpacked(0, 0)
         // (what is behind it is of a member that didn't arrive whole: it comes again)
         try {
             cutTo(to, at.bytes)
@@ -568,7 +553,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         slowSearches.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
-    private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->
+    private suspend fun execute(request: Request, via: OkHttpClient): HttpResponse = suspendCancellableCoroutine { cont ->
         val call = via.newCall(request)
 
         cont.invokeOnCancellation { call.cancel() }
