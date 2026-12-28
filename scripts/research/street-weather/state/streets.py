@@ -1,5 +1,6 @@
-"""Streets and houses of an OSM extract, sorted into blocks of 5 x 5 km (UTM32), one pass.
-streets.py <in.osm.pbf> <out folder>   -> <x>_<y>.pkl: pickled lists of ('h', [rings]) and ('s', way id, kind, flags, line)
+"""Streets and houses of an OSM extract, sorted into blocks of 5 x 5 km (UTM).
+streets.py <in.osm.pbf> <out folder> <32|33: map zone>   -> <x>_<y>.pkl: pickled lists of ('h', [rings]), ('s', way id, kind, flags, line)
+and ('t', single trees)
 
 Houses are areas, not only closed ways: a big building with a courtyard is a multipolygon, and without it its roof would
 count as a tree. A house goes into every block it is within 500 m of (its shadow reaches there)."""
@@ -12,8 +13,8 @@ BLOCK, REACH, BATCH = 5000, 500, 200_000
 # no walking and no cycling there, or no street at all
 NO = {'motorway', 'motorway_link', 'trunk', 'trunk_link', 'construction', 'proposed', 'corridor', 'platform', 'elevator', 'razed', 'abandoned'}
 ROOFED, BRIDGE = 1, 2
-T = Transformer.from_crs(4326, 25832, always_xy=True)
 src, out = sys.argv[1:3]
+T = Transformer.from_crs(4326, 25800 + int(sys.argv[3]), always_xy=True)
 os.makedirs(out, exist_ok=True)
 
 
@@ -70,6 +71,15 @@ for o in osmium.FileProcessor(src).with_areas(Key('building')).with_filter(Only(
         g = [r for r in (ring(outer), *(ring(i) for i in o.inner_rings(outer))) if len(r) > 3]
         if g: add('houses', ('h', g))
 if batch: flush(batch)
+trees = np.array([(o.lon, o.lat) for o in osmium.FileProcessor(src, osmium.osm.NODE).with_filter(osmium.filter.TagFilter(('natural', 'tree')))]).reshape(-1, 2)
+count['trees'] = len(trees)
+if len(trees):
+    xy = np.c_[T.transform(*trees.T)]
+    at = (xy // BLOCK).astype(int)
+    order = np.lexsort(at.T)
+    xy, at = xy[order], at[order]
+    for v, b in zip(np.split(xy, cut := np.flatnonzero(np.diff(at, axis=0).any(1)) + 1), at[np.r_[0, cut]]):
+        with open(f'{out}/{b[0]}_{b[1]}.pkl', 'ab') as f: pickle.dump([('t', v)], f, 5)
 # the same file read in the plainest way: did every street and every house arrive?
 plain = defaultdict(int)
 for o in osmium.FileProcessor(src, WAY).with_filter(Key('highway', 'building')):

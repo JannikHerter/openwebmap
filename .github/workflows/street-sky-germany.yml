@@ -1,0 +1,102 @@
+name: Street sky Germany
+
+# Research (notes of the Street weather moonshot, scripts/research/street-weather/state): what the sky over every street needs, prepared once:
+# streets, houses and trees per state, the index of all height files, and the terrain far away. Then eleven blocks as a trial.
+# Runs only on its own branch, when this file changes. Not for main. North Rhine-Westphalia, Schleswig-Holstein, Saxony-Anhalt and Hamburg
+# don't answer runners (lidar-reach.yml): a machine of ours computes those.
+on:
+  push:
+    branches: [t3/moonshot-street-weather]
+    paths: [.github/workflows/street-sky-germany.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  TOOLS: scripts/research/street-weather/state
+
+jobs:
+  # docs/development.md on main, "Experiments on GitHub's runners"
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 20 }
+
+  heights:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 rasterio pyproj pmtiles pillow
+      - run: |
+          mkdir out
+          python "$TOOLS/sources.py" out/index-32.json.gz by bw he rp sl ni
+          python "$TOOLS/sources.py" out/index-33.json.gz bb be sn mv
+          curl -sSfL https://github.com/protomaps/go-pmtiles/releases/download/v1.28.0/go-pmtiles_1.28.0_Linux_x86_64.tar.gz | tar -xz pmtiles
+          ./pmtiles extract https://download.mapterhorn.com/planet.pmtiles far.pmtiles --bbox=4.5,46.4,16.8,55.8 --minzoom=10 --maxzoom=10 | tail -2
+          for z in 32 33; do python "$TOOLS/far.py" far.pmtiles out/far-$z.npy $z out/index-$z.json.gz; done
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with: { name: sky-heights, path: out, retention-days: 30, compression-level: 3 }
+
+  streets:
+    needs: slots
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        include:
+          - { state: bayern, zone: 32 }
+          - { state: baden-wuerttemberg, zone: 32 }
+          - { state: hessen, zone: 32 }
+          - { state: rheinland-pfalz, zone: 32 }
+          - { state: saarland, zone: 32 }
+          - { state: niedersachsen, zone: 32 }
+          - { state: brandenburg, zone: 33 }
+          - { state: sachsen, zone: 33 }
+          - { state: mecklenburg-vorpommern, zone: 33 }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 osmium pyproj
+      - run: |
+          curl -sSfL --retry 3 -o in.osm.pbf https://download.geofabrik.de/europe/germany/${{ matrix.state }}-latest.osm.pbf
+          mkdir -p streets && python "$TOOLS/streets.py" in.osm.pbf streets/${{ matrix.state }} ${{ matrix.zone }}
+          tar --zstd -cf streets.tar.zst streets && ls -l streets.tar.zst
+      - uses: actions/upload-artifact@v7
+        with: { name: "streets-${{ matrix.zone }}-${{ matrix.state }}", path: streets.tar.zst, retention-days: 30, compression-level: 0 }
+
+  trial:
+    needs: [slots, heights, streets]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install --quiet numpy==2.5.5 rasterio
+      - run: cd "$TOOLS" && gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
+      - uses: actions/download-artifact@v8
+        with: { name: sky-heights, path: h }
+      - uses: actions/download-artifact@v8
+        with: { pattern: streets-*, path: s }
+      - run: |
+          for d in s/*; do mkdir -p "${d:0:12}x" && tar --zstd -xf "$d/streets.tar.zst" -C "${d:0:12}x" && rm -r "$d"; done; ls s; df -h . | tail -1
+          sky() { echo "== $4"; /usr/bin/time -f '%e s, %M kB' python "$TOOLS/sky.py" h/index-$1.json.gz s/streets-$1*x/streets h/far-$1.npy sky/$1 0/1 $2 $3 || true; }
+          sky 32 by 690,5335,695,5340 Munich
+          sky 32 by 595,5250,600,5255 Oberstdorf
+          sky 32 by 430,5535,435,5540 "Bavaria's edge"
+          sky 32 bw 510,5400,515,5405 Stuttgart
+          sky 32 he 475,5550,480,5555 Frankfurt
+          sky 32 rp 445,5535,450,5540 Mainz
+          sky 32 sl 350,5455,355,5460 Saarbrücken
+          sky 33 be,bb 390,5815,395,5820 Berlin
+          sky 33 bb 365,5805,370,5810 Potsdam
+          sky 33 sn 410,5655,415,5660 Dresden
+          sky 33 mv 310,5995,315,6000 Rostock
+          ls -l sky/*
+      - uses: actions/upload-artifact@v7
+        with: { name: sky-trial, path: sky, retention-days: 30, compression-level: 0 }
