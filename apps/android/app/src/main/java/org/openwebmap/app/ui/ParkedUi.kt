@@ -131,7 +131,7 @@ private fun ParkedActions(vm: AppViewModel, car: ParkedCar, moving: Boolean, ser
         OutlinedIconButton(
             onClick = {
                 val text = placeShareText(serverUrl, parkedPlace(car, name, ""))
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+                context.shareText(text)
             },
             Modifier.size(40.dp),
             border = border,

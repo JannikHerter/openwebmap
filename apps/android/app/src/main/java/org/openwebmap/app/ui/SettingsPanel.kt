@@ -3,7 +3,6 @@ package org.openwebmap.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.annotation.DrawableRes
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -262,7 +261,6 @@ internal fun SwitchRow(
     checked: Boolean,
     modifier: Modifier = Modifier,
     hint: String? = null,
-    @DrawableRes icon: Int? = null,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -270,7 +268,6 @@ internal fun SwitchRow(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.let { OwmIcon(it, null, Modifier.padding(end = 16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label)
             hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

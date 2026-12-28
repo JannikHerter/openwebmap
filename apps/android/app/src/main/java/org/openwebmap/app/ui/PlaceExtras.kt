@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -384,6 +383,3 @@ internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId, 
         )
     }
 }
-
-@Composable
-internal fun SectionDivider() = HorizontalDivider(Modifier.padding(top = 12.dp))

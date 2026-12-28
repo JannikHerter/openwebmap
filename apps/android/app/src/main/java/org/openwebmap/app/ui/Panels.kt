@@ -972,10 +972,7 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
         }
         // an icon: with its word the row didn't fit large fonts and was cut off
         OutlinedIconButton(
-            onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(serverUrl, place))
-                context.startActivity(Intent.createChooser(send, null))
-            },
+            onClick = { context.shareText(placeShareText(serverUrl, place)) },
             Modifier.size(40.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -1071,6 +1068,11 @@ private fun DetailRow(
         OwmIcon(icon, label)
         Text(value, Modifier.padding(start = 16.dp), color = if (onClick != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
     }
+}
+
+internal fun Context.shareText(text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    startActivity(Intent.createChooser(send, null))
 }
 
 /** Puts a detail (a phone number, the plus code) on the clipboard; Android 13 on says so itself. */

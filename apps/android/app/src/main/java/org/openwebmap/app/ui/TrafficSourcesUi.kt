@@ -1,7 +1,5 @@
 package org.openwebmap.app.ui
 
-import android.content.Intent
-import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +130,7 @@ fun TrafficPanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             s.publisher,
                             if (homepage.isEmpty()) Modifier
                             else Modifier.clickable(role = Role.Button) {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, homepage.toUri())) }
+                                openPage(context, homepage)
                             },
                             color = if (homepage.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                             textDecoration = if (homepage.isEmpty()) null else TextDecoration.Underline,

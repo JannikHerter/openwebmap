@@ -1,6 +1,5 @@
 package org.openwebmap.app.ui
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,10 +73,7 @@ internal fun LocationDialog(vm: AppViewModel, pin: Place, server: String, online
                     }) { Text(stringResource(R.string.lookupLocationAddress)) }
                 }
                 Button(
-                    onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(server, pin))
-                        context.startActivity(Intent.createChooser(send, null))
-                    },
+                    onClick = { context.shareText(placeShareText(server, pin)) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     OwmIcon(R.drawable.ic_share, null, size = 18.dp)

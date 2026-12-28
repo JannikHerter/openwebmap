@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ChargePrice
@@ -271,7 +270,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null,
         SmallNote(listOfNotNull(reported, source).joinToString(" · "))
         site.url?.takeIf { it.startsWith("https://") }?.let { url ->
             androidx.compose.material3.TextButton(
-                onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri())) } },
+                onClick = { openPage(context, url) },
                 modifier = Modifier.padding(horizontal = 4.dp),
             ) { Text(stringResource(R.string.operatorPage)) }
         }
