@@ -599,6 +599,7 @@ class RouterTest {
         assertEquals(100L, testScheduler.currentTime)
         assertEquals(450.0, route.baselineTimeS)
         assertEquals(2, routeRequests().size)
+        val offFerries = """"search_filter":{"exclude_ferry":true}"""
         val (live, baseline) = routeRequests()
         assertEquals("true", live.json["admin_crossings"].text)
         assertNull(baseline.json["admin_crossings"])
@@ -615,7 +616,7 @@ class RouterTest {
             assertEquals("""{"type":0}""", json["date_time"].toString())
             assertEquals("""{"units":"kilometers","language":"en-US"}""", json["directions_options"].toString())
             assertEquals(
-                """[{"lon":6.9183,"lat":50.9512,"type":"break"},{"lon":6.9805,"lat":50.9423,"type":"break"}]""",
+                """[{"lon":6.9183,"lat":50.9512,"type":"break",$offFerries},{"lon":6.9805,"lat":50.9423,"type":"break",$offFerries}]""",
                 json["locations"].toString(),
             )
             assertEquals("0.5", json.at("costing_options", "auto", "use_tolls").text)
