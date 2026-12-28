@@ -835,10 +835,15 @@ async function request(
     speculative?: boolean;
     /** The first waypoint is where the user is on the way, not a stop: no reason to refuse. */
     underway?: boolean | undefined;
+    /** The first and the last waypoint are points of a route (`tripTime`), not stops. */
+    alongRoute?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
   const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
   if (refused) await refused;
+  // (they can be on a ferry)
+  const passing = (i: number) =>
+    i === 0 ? extra.underway || extra.alongRoute : extra.alongRoute && i === waypoints.length - 1;
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)
@@ -863,9 +868,9 @@ async function request(
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
       ...(extra.nearby?.includes(i) ? { radius: NEARBY.radius } : {}),
       // A stop far from every road would be put on a ferry line, however far away: 6 km across
-      // Tenerife without its roads were 2,626 km, to Huelva and back. Who is on the way can be on one.
+      // Tenerife without its roads were 2,626 km, to Huelva and back.
       search_filter: {
-        ...(extra.underway && i === 0 ? {} : { exclude_ferry: true }),
+        ...(passing(i) ? {} : { exclude_ferry: true }),
         ...(extra.nearby?.includes(i) ? NEARBY.search_filter : {}),
       },
     })),
@@ -968,14 +973,6 @@ async function request(
     );
   }
   const missed = missedBy(waypoints, data.trip);
-  const roadless = waypoints.filter(
-    (_, i) => (missed[i] ?? 0) >= NO_ROAD_M && !(extra.underway && i === 0),
-  );
-  if (roadless.length) {
-    const countryAt = await loadCountryAt();
-    if (countryAt && roadless.some((p) => !hasOurRoads(p, countryAt)))
-      throw new RoutingError("no road near a stop", true);
-  }
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
   if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
@@ -1001,6 +998,16 @@ async function request(
         return { ...through, passesClosure: true };
       }
     }
+  }
+  // (only the ends: a round trip's points on its circle can be at sea, any way near them will do)
+  const roadless = waypoints.filter(
+    (_, i) =>
+      (i === 0 || i === waypoints.length - 1) && !passing(i) && (missed[i] ?? 0) >= NO_ROAD_M,
+  );
+  if (roadless.length) {
+    const countryAt = await loadCountryAt();
+    if (countryAt && roadless.some((p) => !hasOurRoads(p, countryAt)))
+      throw new RoutingError("no road near a stop", true);
   }
   // (not for estimates of the time, nor a long walk: a second search takes seconds there, and
   // never came out clean)
@@ -2122,7 +2129,7 @@ export async function fetchModeDuration(
 }
 
 /**
- * Seconds for a trip through these points, on roads open now. Throws when there is no such way:
+ * Seconds for a trip through these points, the first and the last one of a route, on roads open now. Throws when there is no such way:
  * a time through a closure would need the note that says so.
  */
 export async function tripTime(
@@ -2143,6 +2150,7 @@ export async function tripTime(
     [],
     true,
     false,
+    { alongRoute: true },
   );
   return result.trip?.summary.time ?? null;
 }
@@ -2197,7 +2205,11 @@ export async function optimizeStopOrder(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      locations: waypoints.map(([lon, lat]) => ({ lon, lat })),
+      locations: waypoints.map(([lon, lat]) => ({
+        lon,
+        lat,
+        search_filter: { exclude_ferry: true },
+      })),
       costing: costingFor(mode, options),
       costing_options: costingOptions(mode, options, true),
     }),

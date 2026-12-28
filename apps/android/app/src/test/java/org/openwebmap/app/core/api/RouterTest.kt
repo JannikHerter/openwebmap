@@ -2338,6 +2338,25 @@ class RouterTest {
     }
 
     @Test
+    fun `a stop far from its route is refused only as an end, and only once no closure explains it`() = runTest {
+        // east of Narva, in no country of ours
+        val beyond = LngLat(28.207, 59.376)
+        val asked = answerMoved(listOf(0, 6174), listOf(0, 283))
+        assertTrue(router.liveRoute(listOf(LngLat(27.5, 59.36), beyond), TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
+        assertEquals(1, asked().size)
+        // a round trip's point on its circle can be at sea: any way near it will do
+        answerMoved(listOf(0, -24000, 0), listOf(0, -24000, 0))
+        router.liveRoute(listOf(dom, LngLat(19.4, 54.7), dom), TravelMode.CAR, RouteOptions(), "live-2")
+        // a detour leaves the route and comes back to it on a ferry; the stop itself is on none
+        answerMoved(listOf(9000, 0, 9000), emptyList())
+        assertNotNull(router.tripTime(listOf(LngLat(19.0, 55.0), dom, LngLat(19.2, 55.0)), TravelMode.CAR, RouteOptions(), live = true))
+        assertEquals(
+            listOf("{}", """{"exclude_ferry":true}""", "{}"),
+            routeRequests().first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() },
+        )
+    }
+
+    @Test
     fun `a stop stays where a car can get to when no closure is why, or another road is about as near`() = runTest {
         for (through in listOf(listOf(0, 1200), listOf(0, 700), null)) {
             val asked = answerMoved(listOf(0, 1200), through)

@@ -1046,8 +1046,12 @@ class Router(
         waitsS: List<Int> = emptyList(),
         /** The first waypoint is where the user is on the way, not a stop: no reason to refuse. */
         underway: Boolean = false,
+        /** The first and the last waypoint are points of a route (`tripTime`), not stops. */
+        alongRoute: Boolean = false,
     ): VResponse {
         currentCoroutineContext().ensureActive()
+        // (they can be on a ferry)
+        fun passing(i: Int) = if (i == 0) underway || alongRoute else alongRoute && i == waypoints.lastIndex
         refuseClosed(if (underway) waypoints.drop(1) else waypoints)
         val costing = costingFor(mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
@@ -1080,9 +1084,9 @@ class Router(
                             if (i in nearby) put("radius", NEARBY_M)
                             // A stop far from every road would be put on a ferry line, however far
                             // away: 6 km across Tenerife without its roads were 2,626 km, to Huelva
-                            // and back. Who is on the way can be on one.
+                            // and back.
                             putJsonObject("search_filter") {
-                                if (!(underway && i == 0)) put("exclude_ferry", true)
+                                if (!passing(i)) put("exclude_ferry", true)
                                 if (i in nearby) {
                                     put("exclude_tunnel", true)
                                     put("exclude_ramp", true)
@@ -1230,9 +1234,6 @@ class Router(
             )
         }
         val missed = missedBy(waypoints, data.trip)
-        if (waypoints.indices.any { missed[it] >= NO_ROAD_M && !(underway && it == 0) && countryAt(waypoints[it]) !in servedRegion.value.countries }) {
-            throw RoutingException("no road near a stop", noRoute = true)
-        }
         // The same closure can also come back as a route from the far side of it, without a word:
         // the router moves a stop that hardly any roads can be reached from to the nearest road
         // that leads on. (The phone's own router knows no live closures.)
@@ -1242,7 +1243,7 @@ class Router(
                     request(
                         waypoints, mode, options, live, alternates, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
                         planned = planned, weights = weights, elevation = elevation, nearby = nearby, throughClosures = true, retries = false,
-                        waitsS = waitsS, underway = underway,
+                        waitsS = waitsS, underway = underway, alongRoute = alongRoute,
                     )
                 }
                 val reached = through?.takeIf { !it.local }?.trip?.let { missedBy(waypoints, it) }
@@ -1252,6 +1253,10 @@ class Router(
                     return through.copy(passesClosure = true)
                 }
             }
+        }
+        // (only the ends: a round trip's points on its circle can be at sea, any way near them will do)
+        if (listOf(0, waypoints.lastIndex).any { missed[it] >= NO_ROAD_M && !passing(it) && countryAt(waypoints[it]) !in servedRegion.value.countries }) {
+            throw RoutingException("no road near a stop", noRoute = true)
         }
         if (purpose == Purpose.MODE_TIME) bikeTab?.remember(body, res)
         val onPhone = res as? PhoneRouteResponse
@@ -2002,7 +2007,7 @@ class Router(
      */
     suspend fun optimizeStopOrder(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions): List<Int> {
         val body = buildJsonObject {
-            putJsonArray("locations") { waypoints.forEach { add(buildJsonObject { put("lon", it.lon); put("lat", it.lat) }) } }
+            putJsonArray("locations") { waypoints.forEach { add(buildJsonObject { put("lon", it.lon); put("lat", it.lat); putJsonObject("search_filter") { put("exclude_ferry", true) } }) } }
             put("costing", costingFor(mode, options))
             put("costing_options", costingOptions(mode, options, live = true))
         }
@@ -2231,11 +2236,11 @@ class Router(
     }
 
     /**
-     * Seconds for a trip through these points, on roads open now: a time through a closure would
-     * need the note that says so. Null when there is no such way, or no answer (web: `tripTime`).
+     * Seconds for a trip through these points, the first and the last one of a route, on roads open
+     * now: a time through a closure would need the note that says so. Null when there is no such way, or no answer (web: `tripTime`).
      */
     suspend fun tripTime(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean): Double? = try {
-        request(waypoints, mode, options, live, alternates = 0, purpose = Purpose.MODE_TIME, retries = false).trip?.summary?.time
+        request(waypoints, mode, options, live, alternates = 0, purpose = Purpose.MODE_TIME, retries = false, alongRoute = true).trip?.summary?.time
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
