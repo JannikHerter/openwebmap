@@ -86,6 +86,29 @@ if os.environ.get("REASK"):   # only these, again and again: does each server gi
         print("==", k)
         for (h, trips, live), who in v.items(): print("  ", h, "live legs", live, "|", trips, "|", " ".join(who))
     sys.exit()
+if os.environ.get("REPLAY"):   # where does the time go? perf's samples of every server for the same questions, asked one at a time: OUT/<set>.<server>.<turn>.ips
+    import collections, signal, subprocess
+    group = lambda k: "later" if k.startswith("later") else "far"
+    order = list(qs); docker = lambda n: subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}}", n], capture_output=True, text=True).stdout.strip()
+    for s in servers:
+        for k in order: ask(*req[s[0], k], k.split("-")[0])
+    for g in dict.fromkeys(map(group, order)):
+        ks = [k for k in order if group(k) == g]
+        for turn in range(4):
+            for s in servers[::-1] if turn % 2 else servers:
+                f = f"{out}/{g}.{s[0]}.{turn}"
+                perf = subprocess.Popen(["sudo", "perf", "record", "-q", "-F", "1999", "-e", "cpu-clock", "-p", docker(s[0]), "-o", f + ".data"], stderr=subprocess.DEVNULL); time.sleep(1)
+                c = used(s[2]); t = time.perf_counter(); stats = collections.Counter(); size = 0
+                for k in ks:
+                    r = ask(*req[s[0], k], k.split("-")[0]); size += len(r[2])
+                    if g == "far":
+                        for a, b in json.loads(r[2]).get("debugOutput", {}).items():
+                            if isinstance(b, (int, float)): stats[a] += b
+                c = used(s[2]) - c; t = time.perf_counter() - t
+                subprocess.run(["sudo", "pkill", "-INT", "-x", "perf"]); perf.wait()
+                subprocess.run(f"sudo perf script -i {f}.data -F ip,sym 2>/dev/null | sed 's/^ *//' | sort | uniq -c | sort -rn >{f}.ips; sudo rm {f}.data", shell=True)
+                print(f"{g} turn {turn} {s[0]:8} {len(ks)} questions, CPU {c * 1000:.0f} ms, time {t * 1000:.0f} ms, {sum(int(l.split()[0]) for l in open(f + '.ips'))} samples, {size} bytes", dict(stats) if turn == 0 else "", flush=True)
+    sys.exit()
 res = {}; order = list(qs)
 for warm in ((True, False) if os.environ.get('WARM', '1') == '1' else (False,)):   # the first round fills the page cache
     for i, k in enumerate(order):
