@@ -142,7 +142,7 @@ export function RoadBreakdownChart({
     <div className="breakdowns">
       {data.signals.length && route.costing !== "pedestrian" ? (
         <p className="fact route-signals">
-          <Icon name="traffic-light" size={16} />
+          <Icon name="traffic" size={16} />
           <span>{tn("trafficLights", data.signals.length)}</span>
         </p>
       ) : null}

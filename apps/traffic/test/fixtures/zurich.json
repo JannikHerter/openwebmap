@@ -1,0 +1,28 @@
+{
+  "type": "FeatureCollection",
+  "numberMatched": 1,
+  "features": [
+    {
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [8.473614058664182, 47.43739559365709],
+            [8.47367287161737, 47.43736951113742],
+            [8.473644891404355, 47.43735434164837],
+            [8.473614058664182, 47.43739559365709]
+          ]
+        ]
+      },
+      "properties": {
+        "strassenname": "Ostring",
+        "gemeindename": "Regensdorf",
+        "verkehrsfuehrung": "Die Bauarbeiten erfolgen in verschiedenen Etappen. Grundsätzlich sind alle Verkehrsbeziehungen möglich. Bei den Einhubarbeiten (Überdeckung) wird es zu diversen nächtlichen Sperrungen vom Ostring kommen. Die Verkehrsumleitungen in der Nacht werden signalisiert.",
+        "beschreibung": "Überdeckung Ostring / Bushof Süd, Watter- und Hardrainstrasse.\nBauarbeiten: Fahrbahninstandsetzung, Versetzen von Lärmschutzelementen, Überdeckung Ostring und Neubau Bushof Süd.",
+        "status_baustelle": "aktiv (Bauzeit)",
+        "datum_baubeginn": "2026-03-02T00:00:00",
+        "datum_bauende": "2027-08-27T00:00:00"
+      }
+    }
+  ]
+}

@@ -9,7 +9,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **49 countries of Europe**, all but Belarus, Georgia, Russia and Ukraine
+Current region: **51 countries of Europe**, all but Belarus, Russia and Ukraine
 (see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
@@ -46,6 +46,9 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/signs               Lists the roads whose speed limit is probably wrong on the map: road signs in open
+                         street photos (Panoramax) and Flanders' sign register against the router's
+                         limits. By hand, no service; docs/data-sources/street-signs.md.
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
@@ -382,8 +385,8 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   that slot. Leave to CI what CI runs. `pnpm check`, Biome and single Vitest files need
   no slot. A job that ends with 75 (no slot within the hour) or is killed while
   waiting keeps its place for 15 min: start it again from the same checkout. Start
-  emulators with `-gpu host` and close the ones you started. Prefer the smaller
-  `OWM_Light_API_30` for phone checks when free. In T3 open it via the Device panel and
+  emulators with `-gpu host -feature VulkanAllocateHostMemory` and close the ones you started.
+  Prefer the smaller `OWM_Light_API_30` for phone checks when free. In T3 open it via the Device panel and
   use `device_close` with `shutdown: true` when done, including on failure. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).

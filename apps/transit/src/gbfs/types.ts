@@ -109,10 +109,20 @@ export interface FeedConfig {
   credit?: Credit;
   /** Where it is, a lower case ISO code. */
   country?: string;
+  /** What the apps call it, where the feed only says its town. */
+  name?: string;
   /** Its stations' num_docks_available is right: 0 means nothing can be returned there. */
   docks?: true;
   /** How often its publisher says the live files are made (s), where their ttl says something else. */
   everyS?: number;
+  /** Bike systems with a checked system_id and individual station reports. */
+  bikes?: {
+    systemId: string;
+    name: string;
+    dublinRacks: boolean;
+    freeBikes: boolean;
+    hours?: { from: number; until: number; timeZone: string };
+  };
 }
 
 // ---- normalised GBFS data (output of ./parse.ts) ----
@@ -175,6 +185,8 @@ export interface StationInformation {
 }
 
 export interface StationStatus {
+  /** ms since epoch. On systems with reliable station clocks, check this at query time too. */
+  reportedAt?: number;
   id: string;
   /** num_vehicles_available (3.x) or num_bikes_available (1.x/2.x). */
   numVehiclesAvailable: number;
@@ -190,6 +202,7 @@ export interface StationStatus {
 }
 
 export interface VehicleStatus {
+  reportedAt?: number;
   id: string;
   /** Undefined when the feed only gives a station_id (position = the station's). */
   lat?: number;
@@ -244,6 +257,10 @@ export interface Discovery {
 
 /** The parsed files of one feed (the latest good version of each). */
 export interface ParsedFeed {
+  /** A change of operator or terms disables even previously loaded files. */
+  unverified?: boolean;
+  checkedStations?: boolean;
+  dublinRacks?: boolean;
   systemInformation?: SystemInformation;
   vehicleTypes?: VehicleType[];
   stationInformation?: StationInformation[];
