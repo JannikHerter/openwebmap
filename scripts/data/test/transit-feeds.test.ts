@@ -1494,6 +1494,28 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(state().checked).toBe(confirmed);
     expect(asked.map((r) => r.ims)).toEqual([undefined, undefined, undefined]);
 
+    // the report names a file that the publisher didn't confirm to our server since yesterday
+    const report = (more = {}) => run(["report"], { OWM_TODAY: "2026-12-22", ...more });
+    const silent =
+      "| a | file of 2026-12-21, last confirmed 2026-12-22 | the publisher hasn't confirmed it to our " +
+      "server since 2026-12-22 04:40 UTC (its last day: 2027-03-01)";
+    const named = await report();
+    expect(named.out).toContain(`${silent} |`);
+    expect(named.code, named.out).toBe(0);
+    // (a trial import has yesterday's files and asked nobody)
+    expect((await report({ TRANSIT_TRIAL: "1" })).out).not.toContain("| a |");
+    // (what else there is to say of it stays)
+    const path = join(feedDir(), "state.json");
+    const st = JSON.parse(readFileSync(path, "utf8"));
+    st.a.trips = st.a.trips.map((n: number, i: number) => (i < 2 ? n : 1));
+    writeFileSync(path, JSON.stringify(st));
+    const thin = await report();
+    expect(thin.out).toContain(`${silent}; most trips end within days |`);
+    expect(thin.code).toBe(1);
+    files["/served/a.zip"].confirmed = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
+    await run(["download"], env);
+    expect((await report()).out).not.toContain("confirmed it to our server");
+
     // the list has a new address, and our server still the old one's file: not a word of "not modified"
     list({ id: "a", ...whole, url: `${host}/moved.zip` });
     const gone = await run(["download"], env);
