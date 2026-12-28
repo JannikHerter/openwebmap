@@ -126,6 +126,7 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 for the days after are joined with it (`transit-join-days.py`): each day has the trips of one file only, chosen the same way. Lines, stops and trips keep their ids, by which the live
 data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded, isn't whole, leaves a day with less than half the trips that today's has, or doesn't fit (a table that the script doesn't know, an id with blanks around it, or an id that means another
 line or stop there), or if the joined file breaks the import, today's comes in alone. The log says so.
+`since:https://PAGE#REGEX#ADDRESS` selects the most recent start up to today from DDMMYYYY filenames, then the largest file number for that date (Wrocław). Trips beyond this file’s last day are unavailable until the next file takes effect.
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day. `dcat:https://…/sparql#DATASET` (Slovakia's) asks a catalogue for a dataset's zip.
 
@@ -172,13 +173,13 @@ feed's fault.
 our server whose publisher hasn't confirmed the file for more than 24 hours.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
 monitor alerts) only when a watched feed is missing, has ended or loses most of its trips within three days (with the end
-of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch 1; Germany's, Luxembourg's,
+of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch and Pabianice 1; Germany's, Luxembourg's,
 Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server rarely answers GitHub; the others 7), or when more than
 5 % of the feeds and more than three failed at once. Watched are the `required` ones, those with `max_age_days` (small ones that
 matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
 notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
 next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
-that starts on the day after, which doesn't count as a failure while it waits (unless there are few trips for more than three days in between). Nor is it for a `days:` address, whose files are for a few days by plan: there only a file that has ended is. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
+that starts on the day after, which doesn't count as a failure while it waits (unless there are few trips for more than three days in between). For the short schedules at `days:` and `since:` addresses the monitor alerts once the file has ended. A file that names a far last day (Belgrade's 2029) is never seen ending: only that it can't be loaded is.
 In a trial import (a pull request's, a branch's) only the `required` feeds are watched.
 It also calls for a look when realtime names trips of a feed marked `rt_trips: false`, or couldn't be read for three days ([Same trips](#import-memory)). Until December 2026 any failed download alerted.
 
@@ -237,6 +238,9 @@ import would never run.
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | all three cities, alerts in Kraków and Szczecin |
 | `pl-lodz`, `pl-gdynia` | [Łódź](https://otwarte.miasto.lodz.pl/transport_komunikacja/), [Gdynia](https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow) | [City transport](#łódź-gdynia-budapest-and-estonia) | [Łódź's own terms](https://otwarte.miasto.lodz.pl/), Gdynia CC BY 4.0 | daily to weekly | Łódź: delays, alerts; Gdynia: delays |
 | `pl-poznan` | [ZTM Poznań](https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/) | [Poznań](#poznań): trams and buses | [its own terms](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/) | every few days | delays |
+| `pl-koleje-malopolskie-ald`, `pl-koleje-malopolskie-rail` | [Koleje Małopolskie](https://gtfs.kolejemalopolskie.com.pl/) | [Regional trains and feeder buses](../research/2026-12-licences-pl.md#direct-sources) | Operator open data | checked daily | not used |
+| `pl-legnica`, `pl-mpk-wroclaw`, `pl-torun` | [Legnica](https://api.dane.gov.pl/1.4/datasets/35442), [Wrocław](https://open-data.cui.wroclaw.pl/hdb/metadane/13/), [Toruń](https://gtfs.um.torun.pl/docs) | [Local buses and trams](../research/2026-12-licences-pl.md#direct-sources) | Legnica CC BY 4.0 with source and timestamps, others CC0 | checked daily | not used |
+| `pl-pabianice`, `pl-slupsk`, `pl-zielona-gora` | [Pabianice](https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/), [Słupsk](https://zimslupsk.pl/otwarte-dane.html), [Zielona Góra](https://www.mzk.zgora.pl/dla-deweloperow) | [Local buses](../research/2026-12-licences-pl.md#direct-sources) | Operators’ open data terms | checked daily | not used |
 | `pl-polregio` | [POLREGIO S.A.](https://polregio.pl/pl/bip/rozklad-jazdy/) | [Part of POLREGIO’s trains and replacement buses](#regional-and-city-timetables) | POLREGIO open data | checked daily | not used |
 | `pl-transportgzm` | [GZM ZTM](https://otwartedane.metropoliagzm.pl/dataset/rozklady-jazdy-gtfs-wersja-tymczasowa) | [Buses, trams and trolleybuses in Upper Silesia](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#łódź-gdynia-budapest-and-estonia): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
@@ -782,7 +786,7 @@ Only what is open, read on 2026-12-24:
 | ES | Renfe's trains, long-distance to suburban; Barcelona's FGC; buses in the Madrid region, the Valencian Community, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro; [the Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | Madrid's metro and EMT city buses, Barcelona's metro and buses, most cities; Iryo and Ouigo |
 | PT | Lisbon's region (Carris Metropolitana), Cascais; [later](#portugals-cities-kragujevac-and-monaco) Lisbon's city buses and trams, Fertagus' trains, Tâmega e Sousa, Madeira | **CP's trains**, Lisbon's metro, Porto and the other cities |
 | IT | Rome, Milan, Genoa, Calabria, Lecce, Trentino including R35, Tuscany’s buses, Arezzo; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
-| PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań), GZM, some POLREGIO services | other trains except those in the neighbours' files; [Warsaw](#warsaw), the other cities |
+| PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań), GZM, some POLREGIO services, [Koleje Małopolskie and six more cities](../research/2026-12-licences-pl.md#direct-sources) | many other trains, [Warsaw](#warsaw) and other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Serbia, Bulgaria and Hungary says that most
   trains are missing and there may be one (`noTrains` in both coverage lists), in Portugal and Italy that some cities' metros are missing too (`noTrainsOrMetros`), and in Poland it names Warsaw's metro
@@ -1023,9 +1027,12 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 
 ### Warsaw
 
-`pl-warszawa` is ready but `off`: GitHub's runners, which import the timetables, get no connection to ZTM's server. On 2026-12-26 three test imports (four tries each) and three more runners
-failed, while the 50 MB came in 4 seconds in Germany. Our own server gets it too and could pass it on ([Feeds](#feeds)), but ZTM's terms name
-only processed data there ("udostępnianie przetworzonych danych innym podmiotom"), so that is an open question. Read, counted and tried on 2026-12-25:
+`pl-warszawa` is marked for [server retrieval](#feeds), still `off` for routing. On 2026-12-26 GitHub's runners couldn't connect to ZTM, though our server could.
+[ZTM §6](https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/) permits passing on **processed** data. The server verifies that at least one table changed.
+On 28 December preparation changed 242,066 records in `trips.txt`. Enable after a prepared file is available to the runners and verify the import.
+[Polish timetable review](../research/2026-12-licences-pl.md) covers the terms and remaining gaps.
+
+Read, counted and tried on 2026-12-25:
 
 - **There:** 30,800 trips on Tuesday, 29 December: buses, trams, the S trains (SKM), no metro. The file covers ten days (until 31 December: the one of 22 December was still the newest on the 25th).
 - **Warsaw's headsigns** have the line in front ("197 -> Cm. Wolski"). The import takes it off when it is the trip's own line: the apps show the line already.

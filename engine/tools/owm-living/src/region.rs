@@ -7,10 +7,12 @@
 //! positions no change file says. So a store that takes these changes is a fork (`Kv::fork`) of one that takes the
 //! region's own daily files, and starts from it again every day.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 
 use crate::blocks::{INDEX_IDS, Index, Objects, RELATION_IDS};
+use crate::cell::Cell;
+use crate::draw::{Cache, size_of_index, size_of_objects};
 use crate::kv::Section;
 use crate::model::{Kind, ObjId, Object, Pos};
 use crate::osc::Change;
@@ -73,10 +75,9 @@ impl Region {
     }
 }
 
-/// So many blocks of the store are kept decoded, of the indexes and of the objects. An hour of Germany reads up to
-/// 19,000 of the indexes' blocks, a day ten times as many.
-const MOST_INDEXES: usize = 20_000;
-const MOST_CELLS: usize = 2_000;
+/// So many bytes of the store are kept decoded, of the indexes and of the objects.
+const MOST_INDEXES: usize = 512 << 20;
+const MOST_CELLS: usize = 512 << 20;
 
 /// What several change files, one after the other, mean for a region's store. It gives the same as a store that
 /// takes them one by one.
@@ -85,14 +86,17 @@ pub struct Picked<'a> {
     region: &'a Region,
     /// Of each object the last change.
     changes: BTreeMap<ObjId, Change>,
+    /// Node, then way, of the ways in `changes`.
+    ways_of: BTreeSet<(i64, i64)>,
     /// Read from the store, which stays as it is: they can go at any time.
-    indexes: HashMap<(Section, u64), Index>,
-    cells: HashMap<u64, Objects>,
+    indexes: Cache<(Section, u64), Index>,
+    cells: Cache<Cell, Objects>,
 }
 
 impl<'a> Picked<'a> {
     pub fn new(store: &'a Store, region: &'a Region) -> Picked<'a> {
-        Picked { store, region, changes: BTreeMap::new(), indexes: HashMap::new(), cells: HashMap::new() }
+        let (indexes, cells) = (Cache::new(MOST_INDEXES), Cache::new(MOST_CELLS));
+        Picked { store, region, changes: BTreeMap::new(), ways_of: BTreeSet::new(), indexes, cells }
     }
 
     pub fn finish(self) -> Vec<Change> {
@@ -162,17 +166,28 @@ impl<'a> Picked<'a> {
                 break;
             }
         }
-        self.changes.extend(last.into_iter().filter(|(id, _)| ours.contains(id)));
+        for (id, change) in last.into_iter().filter(|(id, _)| ours.contains(id)) {
+            if let Some(Change::Set(Object::Way(old))) = self.changes.remove(&id) {
+                for (node, _) in &old.nodes {
+                    self.ways_of.remove(&(*node, id.id));
+                }
+            }
+            if let Change::Set(Object::Way(way)) = &change {
+                self.ways_of.extend(way.nodes.iter().map(|(node, _)| (*node, id.id)));
+            }
+            self.changes.insert(id, change);
+        }
         Ok(())
     }
 
-    /// Whether the store has it after the files so far. Of a node: its position.
+    /// Whether the store has it after the files so far. A node is there too if only a way of ours names it: when a
+    /// file says at last where it is, we want to know.
     fn is_there(&mut self, id: ObjId) -> io::Result<bool> {
-        if let Some(change) = self.changes.get(&id) {
+        if let Some(change) = self.changes.get(&id).filter(|_| id.kind != Kind::Node) {
             return Ok(matches!(change, Change::Set(_)));
         }
         match id.kind {
-            Kind::Node => Ok(self.position(id.id)?.is_some()),
+            Kind::Node => Ok(self.position(id.id)?.is_some() || self.is_in_a_way(id.id)?),
             Kind::Way => Ok(!self.list(Section::WayCells, id.id)?.is_empty()),
             Kind::Relation => {
                 // most of the planet's relations are in no block of ours
@@ -182,21 +197,30 @@ impl<'a> Picked<'a> {
         }
     }
 
+    /// Asked only for a node without a position: there are few in our ways.
+    fn is_in_a_way(&mut self, node: i64) -> io::Result<bool> {
+        if self.ways_of.range((node, i64::MIN)..=(node, i64::MAX)).next().is_some() {
+            return Ok(true);
+        }
+        for cell in self.list(Section::NodeCells, node)? {
+            let objects = self.store.objects(crate::cell::Cell(cell))?;
+            let mut ways = objects.ways.values().filter(|w| w.nodes.iter().any(|n| n.0 == node));
+            if ways.any(|w| !self.changes.contains_key(&ObjId { kind: Kind::Way, id: w.id })) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn position(&mut self, node: i64) -> io::Result<Option<Pos>> {
         match self.changes.get(&ObjId { kind: Kind::Node, id: node }) {
             Some(Change::Set(Object::Node(node))) => return Ok(Some(node.pos)),
             Some(_) => return Ok(None),
             None => {}
         }
-        for cell in self.list(Section::NodeCells, node)? {
-            if !self.cells.contains_key(&cell) {
-                if self.cells.len() >= MOST_CELLS {
-                    self.cells.clear();
-                }
-                self.cells.insert(cell, self.store.objects(crate::cell::Cell(cell))?);
-            }
-            let objects = &self.cells[&cell];
-            let pos = objects.nodes.get(&node).map(|n| n.pos).or_else(|| position_in(objects, node));
+        for cell in self.list(Section::NodeCells, node)?.into_iter().map(Cell) {
+            let objects = self.cells.get(cell, || self.store.objects(cell), size_of_objects)?;
+            let pos = objects.nodes.get(&node).map(|n| n.pos).or_else(|| position_in(&objects, node));
             if pos.is_some() {
                 return Ok(pos);
             }
@@ -205,14 +229,9 @@ impl<'a> Picked<'a> {
     }
 
     fn list(&mut self, section: Section, id: i64) -> io::Result<Vec<u64>> {
-        let block = (section, (id / INDEX_IDS) as u64);
-        if !self.indexes.contains_key(&block) {
-            if self.indexes.len() >= MOST_INDEXES {
-                self.indexes.clear();
-            }
-            self.indexes.insert(block, self.store.index(section, block.1)?);
-        }
-        Ok(self.indexes[&block].get(&id).cloned().unwrap_or_default())
+        let block = (id / INDEX_IDS) as u64;
+        let index = self.indexes.get((section, block), || self.store.index(section, block), size_of_index)?;
+        Ok(index.get(&id).cloned().unwrap_or_default())
     }
 }
 
