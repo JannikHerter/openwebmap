@@ -305,7 +305,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   go on: a late page is cached for the next visit, and a map that turns out to be newer
   (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
   server while a saved map is shown and says so). Ranges after the header come from an area
-  with the same ETag, also on a good connection: they are the same bytes.
+  with the same ETag, also on a good connection: they are the same bytes. If a tile still
+  hasn't arrived after a second, the map looks for a whole tile in the saved areas too.
+  A miss leaves the live request running. After using another area's tile the map reopens
+  the archive on recovery even if the server still has the same header. To avoid restarting
+  the same slow downloads every ten seconds, requests started in the first ten seconds
+  after a swap try saved tiles only on failure. Later requests get the one-second fallback again.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.

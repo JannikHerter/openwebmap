@@ -164,7 +164,7 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
     .toEqual([]);
 });
 
-test("two areas saved from different versions of the map both draw offline", {
+test("two areas saved from different versions both draw on a stuck connection and offline", {
   tag: ["@desktop", "@draws"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
@@ -186,31 +186,84 @@ test("two areas saved from different versions of the map both draw offline", {
     await expect(saved).toHaveCount(i + 1, { timeout: 90_000 });
   }
   // the second area as if the archives had been rebuilt before it was saved
-  await page.evaluate(async () => {
+  const liveTag = await page.evaluate(async () => {
     const areas = (await caches.keys()).filter((name) => name.startsWith("owm-area-"));
     const cache = await caches.open(areas[1] as string);
+    let tag: string | null = null;
     for (const request of await cache.keys()) {
       if (!request.url.includes(".pmtiles?")) continue;
       const response = (await cache.match(request)) as Response;
       const headers = new Headers(response.headers);
+      if (request.url.includes("/tiles/basemap.pmtiles?")) tag = headers.get("etag");
       headers.set("etag", '"rebuilt"');
       await cache.put(request, new Response(await response.blob(), { headers }));
     }
+    return tag;
   });
+  expect(liveTag).toBeTruthy();
 
   const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  // The live header matches Cologne. Bonn needs a different version, and every
+  // request after the header hangs, including checks for a working connection.
+  const basemap = (url: URL) => url.pathname === "/tiles/basemap.pmtiles";
+  let release = () => {};
+  const stuck = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let waiting = false;
+  await context.route(basemap, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("r") !== "0-16383") {
+      if (url.search) waiting = true;
+      await stuck;
+    }
+    await route.continue();
+  });
+  const notice = page.locator(".offline-notice");
+  let freshTag: string | undefined;
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (
+      basemap(url) &&
+      url.searchParams.has("v") &&
+      url.searchParams.get("r") !== "0-16383" &&
+      response.ok()
+    )
+      freshTag = response.headers().etag;
+  });
+  const move = async (view: string) => {
+    await page.evaluate(() => {
+      location.hash = "#map=14/52.52/13.4";
+    });
+    await mapSize(page).toBeLessThan(200_000);
+    await page.evaluate((hash) => {
+      location.hash = `#map=${hash}`;
+    }, view);
+    await drawn(page);
+  };
+  try {
+    await page.reload();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await expect.poll(() => waiting, { timeout: 20_000 }).toBe(true);
+    await drawn(page);
+    await expect(notice).toContainText("Showing a saved map");
+    await move("14/50.9413/6.9583");
+    await move("14/50.7374/7.0982");
+  } finally {
+    release();
+    await context.unrouteAll({ behavior: "wait" });
+  }
+  // Even though the live header hasn't changed, Bonn must start reading live tiles.
+  await expect.poll(() => freshTag, { timeout: 30_000 }).toBe(liveTag);
+  await expect(notice).toBeHidden({ timeout: 20_000 });
+  await drawn(page);
+
   await cdp.send("Network.clearBrowserCache");
   await cdp.detach();
   await context.setOffline(true);
   await page.reload(); // in the second area
   await drawn(page);
   // and on to the first one in the same session, across a place that isn't saved
-  await page.evaluate(() => {
-    location.hash = "#map=14/52.52/13.4";
-  });
-  await mapSize(page).toBeLessThan(200_000);
-  await page.evaluate(() => {
-    location.hash = "#map=14/50.9413/6.9583";
-  });
-  await drawn(page);
+  await move("14/50.9413/6.9583");
 });
