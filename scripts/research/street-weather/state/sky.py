@@ -170,6 +170,11 @@ def main():
                 got = sources.cells(tiles[t][:6], *tiles[t][6:9])
                 break
             except Exception as e:  # (a file that ends early is only found when it is read)
+                if 'HTTP 404' in str(e):  # listed, but not there: that kilometre is unknown
+                    print('not there:', tiles[t][2][-90:], flush=True)
+                    missing.append(t)
+                    got = {}
+                    break
                 if tries == 3: raise
                 print('again:', tiles[t][2].rsplit('/', 1)[-1][-80:], repr(e)[:200], flush=True)
                 time.sleep(10 * 3 ** tries)
@@ -180,7 +185,7 @@ def main():
 
     t0, cores = time.time(), int(os.environ.get('CORES', len(os.sched_getaffinity(0))))
     done = total = unknown = 0
-    failed = []
+    failed, missing = [], []
     print(len(todo), 'blocks,', len(left), 'files', flush=True)
     # at most 4 downloads at a time: they are public servers
     with ThreadPoolExecutor(int(os.environ.get('NET', 4))) as net, ProcessPoolExecutor(cores, max_tasks_per_child=20) as cpu:
@@ -231,6 +236,7 @@ def main():
                     t = time.time() - t0
                     print(f"{done}/{len(todo)} blocks, {total} points, {unknown} unknown, {t:.0f} s; per block {spent.get('block', 0) / done:.0f} s of a core, "
                           f"per file {spent['seconds'] / max(1, spent['files']):.1f} s", flush=True)
+    if len(missing) > max(5, .02 * spent['files']): sys.exit(f"{len(missing)} of {spent['files']} files not there: another address?")
     if failed: sys.exit(f'{len(failed)} blocks failed: {failed}')
 
 

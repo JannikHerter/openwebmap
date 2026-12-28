@@ -7,7 +7,7 @@ A kilometre on a border has the files of both states: the later ones fill what t
 
 Licences read 2026-12-28 (de/*/RESULT.md in the notes): nobody is in here whose terms weren't. Method and months of flight decide whether trees are
 in a surface: laser points find them without leaves too, a surface matched from photos only with leaves."""
-import http.client, gzip, html, io, json, re, socket, sys, time, urllib.parse, urllib.request, zipfile, zlib
+import http.client, gzip, html, io, json, re, socket, sqlite3, ssl, sys, tempfile, threading, time, urllib.parse, zipfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ZONE = {s: 32 for s in ('ni', 'sh', 'hh', 'nw', 'he', 'rp', 'sl', 'bw', 'by', 'th', 'st')} | {s: 33 for s in ('be', 'bb', 'sn', 'mv')}
@@ -20,6 +20,9 @@ CREDIT = {
     'sl': '© GeoBasis DE/LVGL-SL 2026, changed (dl-de/by-2-0)', 'bw': 'LGL, www.lgl-bw.de, changed (dl-de/by-2-0)',
     'hb': 'Landesamt GeoInformation Bremen 2015/2017, changed (CC BY 4.0)', 'by': 'Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, changed (CC BY 4.0)',
 }
+# km2 of land: a listing that finds less is wrong (Hesse's was, twice)
+AREA = {'bb': 29654, 'be': 891, 'bw': 35748, 'by': 70542, 'he': 21116, 'hh': 755, 'mv': 23295, 'ni': 47710, 'nw': 34112, 'rp': 19858, 'sh': 15804, 'sl': 2572, 'sn': 18450,
+        'st': 20459, 'th': 16202}
 HEAD = {'User-Agent': 'height-tiles/1.0', 'X-Requested-With': 'XMLHttpRequest'}  # (Saxony's public share only answers with the second one)
 
 # Schleswig-Holstein's server has an IPv6 address where nobody answers: 90 s of waiting per file. GitHub's runners have no IPv6.
@@ -27,30 +30,55 @@ _look = socket.getaddrinfo
 socket.getaddrinfo = lambda host, port, family=0, *a, **k: _look(host, port, socket.AF_INET, *a, **k)
 
 
-def ask(url, method='GET', **head):
-    return urllib.request.Request(url, method=method, headers=HEAD | head)
+_open = threading.local()
+
+
+def ask(url, method='GET', body=None, **head):
+    """(status, headers, content). One connection per thread and server, kept for the next request: Hesse's refuses new ones after some hundred."""
+    kept = _open.__dict__.setdefault('kept', {})
+    for _ in range(6):
+        u = urllib.parse.urlsplit(url)
+        new = u.netloc not in kept
+        if new: kept[u.netloc] = {'https': http.client.HTTPSConnection, 'http': http.client.HTTPConnection}[u.scheme](u.netloc, timeout=90)
+        c = kept[u.netloc]
+        try:
+            c.request(method, (u.path or '/') + (f'?{u.query}' if u.query else ''), body, HEAD | head)
+            r = c.getresponse()
+            data = r.read()
+        except (OSError, http.client.HTTPException) as e:
+            c.close()
+            del kept[u.netloc]
+            # the server may have closed a connection that waited: that is no failure
+            if not new and isinstance(e, (ConnectionError, http.client.RemoteDisconnected, http.client.CannotSendRequest, ssl.SSLError)): continue
+            raise
+        if r.status not in (301, 302, 303, 307, 308): return r.status, r.headers, data
+        url = urllib.parse.urljoin(url, r.headers['Location'])
+    raise OSError(f'{url}: sent on and on')
 
 
 def get(url, start=None, size=None, tries=6):
     """A file, or a part of it. Some servers end early and call it a success: a known length is checked, and an unknown one by the reader."""
+    return _get(url, start, size, tries)[2]
+
+
+def _get(url, start=None, size=None, tries=6):
     for t in range(tries):
         try:
-            with urllib.request.urlopen(ask(url, **({'Range': f'bytes={start}-{start + size - 1}'} if start is not None else {})), timeout=90) as r:
-                if start is not None and r.status != 206: raise OSError('no part of the file, the whole one')
-                data, said = r.read(), r.headers['Content-Length']
-            if (said and len(data) != int(said)) or (start is not None and len(data) != size): raise OSError('cut off')
-            return data
-        except (OSError, http.client.HTTPException) as e:  # (a cut connection is the second one)
-            if t == tries - 1 or getattr(e, 'code', 0) in (403, 404, 410): raise OSError(f'{url}: {e}') from e
-            time.sleep(4 * 2 ** t)
+            status, head, data = ask(url, **({'Range': f'bytes={start}-{start + size - 1}'} if start is not None else {}))
+            if status not in (200, 206): raise OSError(f'HTTP {status}')
+            if start is not None and (status != 206 or len(data) != size): raise OSError('not that part of the file')
+            return status, head, data
+        except (OSError, http.client.HTTPException) as e:
+            if t == tries - 1 or re.search(r'HTTP 4(03|04|10)', str(e)): raise OSError(f'{url}: {e!r}') from e
+            time.sleep(5 * 2 ** t)  # 2.5 minutes in all
 
 
 class Remote(io.RawIOBase):
     """A file on a server that answers range requests, so that zipfile reads only a zip's directory."""
 
     def __init__(self, url):
-        # (not HEAD: Hesse's server doesn't allow it)
-        with urllib.request.urlopen(ask(url, Range='bytes=0-0'), timeout=60) as r: self.url, self.size, self.at = url, int(r.headers['Content-Range'].split('/')[1]), 0
+        # (not HEAD: Hesse's server doesn't allow it; and to Saarland's the first byte alone, 0-0, means the whole gigabyte)
+        self.url, self.size, self.at = url, int(_get(url, 0, 100)[1]['Content-Range'].split('/')[1]), 0
 
     def seekable(self): return True
     def readable(self): return True
@@ -144,11 +172,11 @@ def he():
         found = set()
 
         def district(uri):
-            page, out = 0, []
+            page, out = 1, set()  # (page 0 is the first one too)
             url = urllib.parse.urljoin(shop, urllib.parse.quote(html.unescape(uri), safe=':/?&=%+-_.~()'))
             while True:
                 r = json.loads(get(f'{url}{"&" if "?" in url else "?"}page={page}'))['searchresult']
-                out += [d['downloadLink']['uri'] for d in r['downloads']]
+                out |= {d['downloadLink']['uri'] for d in r['downloads']}
                 page += 1
                 if not r['downloads'] or len(out) >= r['paging']['total']: return out
 
@@ -156,12 +184,14 @@ def he():
             for l in pool.map(district, [n['uri'] for n in top['navigation'] if n['level'] == 3]): found |= {u for u in l if u.lower().endswith('.zip')}
         urls = sorted('https://gds.hessen.de' + urllib.parse.quote(u, safe='/()') for u in found)
         print('he', kind, len(urls), 'zips', flush=True)
-        yield from in_zips(layer, urls, rf'{kind}_32_(\d+)_(\d+)_1_he\.tif$', 1)
+        yield from in_zips(layer, urls, rf'(?i){kind}_32_(\d+)_(\d+)_1_he\.tif$', 1)
 
 
 def dav(share, folder=''):
     t = b''
-    with urllib.request.urlopen(ask(f'{share}/{folder}', 'PROPFIND', Depth='1'), timeout=120) as r: t = r.read().decode()
+    status, _, t = ask(f'{share}/{folder}', 'PROPFIND', Depth='1')
+    if status != 207: raise OSError(f'{share}: HTTP {status}')
+    t = t.decode()
     return [urllib.parse.unquote(h.rsplit('/', 1)[1]) for h in re.findall(r'<d:href>([^<]+)</d:href>', t) if not h.endswith('/')]
 
 
@@ -202,9 +232,15 @@ def sh():
 
 
 def bb():
-    for layer, kind in enumerate(('bdom', 'dgm')):
-        base = f'https://data.geobasis-bb.de/geobasis/daten/{kind}/tif/'
-        for x, y in set(re.findall(rf'href="{kind}_33(\d+)-(\d+)\.zip"', text(base))): yield whole(layer, x, y, 1, 0, f'{base}{kind}_33{x}-{y}.zip', r'\.tif$')
+    """The list of the state's own surface-minus-ground, with the days of the photos. (The folders' own pages need minutes for 31,000 files, or never come.)"""
+    with tempfile.NamedTemporaryFile(suffix='.gpkg') as f:
+        f.write(get('https://data.geobasis-bb.de/geobasis/daten/ndom/NDOM_meta-gds.gpkg'))
+        f.flush()
+        rows = sqlite3.connect(f.name).execute('select "Kachel", "DOM=BF-Datum" from "NDOM_meta-gds"').fetchall()
+    for name, day in rows:
+        x, y = re.search(r'33(\d{3})\D?(\d{4})', name).groups()
+        for layer, kind in enumerate(('bdom', 'dgm')):
+            yield whole(layer, x, y, 1, day, f'https://data.geobasis-bb.de/geobasis/daten/{kind}/tif/{kind}_33{x}-{y}.zip', r'\.tif$')
 
 
 def be():
@@ -250,6 +286,8 @@ def cells(tile, x, y, km):
     import numpy as np
     from rasterio.io import MemoryFile
     state, layer, url, at, size, want = tile
+    # Hesse's addresses have the day in them, and after some days nobody answers
+    url = re.sub(r'/downloadcenter/\d{8}/', time.strftime('/downloadcenter/%Y%m%d/'), url)
     data = get(url) if at is None else get(url, at, size)
 
     def grid(raw, x, y, km):
@@ -306,7 +344,7 @@ def index(states):
         both = of[0].keys() & of[1].keys()
         for k in sorted(both): files.setdefault(f'{k[0]}_{k[1]}', []).append([of[0][k], of[1][k]])
         print(f'{s}: {len(of[0])} km2 with a surface, {len(of[1])} with ground, {len(both)} with both, {time.time() - t0:.0f} s', flush=True)
-        if len(both) < 300: sys.exit(f'{s}: hardly anything found')
+        if len(both) < .95 * AREA[s]: sys.exit(f'{s}: {AREA[s]} km2 expected')
     return {'zone': zones.pop(), 'credits': {s: CREDIT[s] for s in states}, 'tiles': tiles, 'files': files}
 
 

@@ -2,7 +2,7 @@ name: Street sky Germany
 
 # Research (notes of the Street weather moonshot, scripts/research/street-weather/state): what the sky over every street needs, prepared once:
 # streets, houses and trees per state, the index of all height files, and the terrain far away. Then eleven blocks as a trial.
-# Runs only on its own branch, when this file changes. Not for main. North Rhine-Westphalia, Schleswig-Holstein, Saxony-Anhalt and Hamburg
+# Runs only on its own branch, when this file changes (second run: Hesse's and Brandenburg's lists). Not for main. North Rhine-Westphalia, Schleswig-Holstein, Saxony-Anhalt and Hamburg
 # don't answer runners (lidar-reach.yml): a machine of ours computes those.
 on:
   push:
