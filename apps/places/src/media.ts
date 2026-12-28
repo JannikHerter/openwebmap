@@ -7,6 +7,7 @@ import type {
 import { distanceM } from "@openwebmap/shared/geo";
 import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
+  COMMONS_CREDIT_FIELDS,
   type CommonsVia,
   commonsTitlesFromTags,
   fileKey,
@@ -569,7 +570,7 @@ async function loadMedia(
                 prop: "imageinfo",
                 iiprop: "url|extmetadata|size",
                 iiurlwidth: "960",
-                iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|Credit",
+                iiextmetadatafilter: COMMONS_CREDIT_FIELDS,
                 titles: titles.join("|"),
               }),
             ) as Promise<ImageInfo>,
@@ -688,11 +689,8 @@ async function loadMedia(
   const photos: PlacePhoto[] = raw.filter((p) => allowedSource(p.src)).map(signedPhoto);
 
   function signedPhoto(p: RawPhoto): PlacePhoto {
-    const { src, smallSrc, authorFromCredit, ...rest } = p;
+    const { src, smallSrc, ...rest } = p;
     const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
-    // a list row shows a photo only with its author's name ("© Own work" names nobody); the
-    // card's credit links to the file page and keeps it
-    if (q.brief && authorFromCredit) delete photo.author;
     // Commons thumbnails name their width: a phone-sized one for the card (about a third of
     // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
     // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).

@@ -18,6 +18,16 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 [December 2026 licence review](../research/2026-12-licences-media.md) records why
 other surveys, photographs, reviews and facility registers are still excluded.
 
+## Commons photo credits
+
+Before signing a gallery photo, list thumbnail or street panorama, the places service
+checks Commons’ `imageinfo`. It keeps public domain, CC0 and the CC BY and CC BY-SA
+licences both apps can link. For BY and BY-SA it needs an artist and accepts only
+an empty source, “Own work” or the standard Mapillary CC BY-SA 4.0 source line.
+A separate `Permission` or `Attribution` can ask for specific wording or a linked
+website. We skip those files, and artists with line breaks or more than 40 characters
+(the Android gallery tile’s limit). This can leave a place without a photo.
+
 ## Nearby
 
 [Public toilets and drinking water](facilities.md) lists the registers, access conditions and how both apps match the results to OSM.
