@@ -288,13 +288,18 @@ def member(data, want):
     with zipfile.ZipFile(io.BytesIO(data)) as z: return z.read(next(i for i in z.namelist() if re.search(want, i) and i.lower().endswith(('.tif', '.xyz', '.txt'))))
 
 
+def address(tile, x, y):
+    """Where to ask today. Hesse's addresses have the day in them, and after some days nobody answers. Bavaria's lists name two servers for each file."""
+    url = re.sub(r'/downloadcenter/\d{8}/', time.strftime('/downloadcenter/%Y%m%d/'), tile[2])
+    return url.replace('//download1.bayernwolke', '//download2.bayernwolke') if (x + y) % 2 else url
+
+
 def cells(tile, x, y, km):
     """The tile's square kilometres: {(km east, km north): 1000 x 1000 heights in metres from north to south, nan where there are none}."""
     import numpy as np
     from rasterio.io import MemoryFile
     state, layer, url, at, size, want = tile
-    # Hesse's addresses have the day in them, and after some days nobody answers
-    url = re.sub(r'/downloadcenter/\d{8}/', time.strftime('/downloadcenter/%Y%m%d/'), url)
+    url = address(tile, x, y)
     data = get(url) if at is None else get(url, at, size)
 
     def grid(raw, x, y, km):

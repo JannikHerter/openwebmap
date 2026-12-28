@@ -151,11 +151,22 @@ def main():
     os.makedirs('lidar', exist_ok=True)
     with gzip.open(index, 'rt') as f: d = json.load(f)
     tiles, have = d['tiles'], {tuple(map(int, k.split('_'))): v for k, v in d['files'].items()}
-    want = set(want.split(','))
-    wanted = {(k[0] // KM, k[1] // KM) for k, v in have.items() if any(tiles[p[0]][0] in want for p in v)}
-    todo = sorted(b for b in wanted if box[0] <= b[0] * KM < box[2] and box[1] <= b[1] * KM < box[3] and glob.glob(f'{streets}/*/{b[0]}_{b[1]}.pkl'))
-    # column by column, so neighbours share their files
-    todo = [b for b in todo[len(todo) * part // parts:len(todo) * (part + 1) // parts] if not os.path.exists(f'{out}/{b[0]}_{b[1]}.npz')]
+    want = want.split(',')
+    of = {}  # block -> the first of the named states that has a kilometre in it
+    for k, v in have.items():
+        for p in v:
+            if (state := tiles[p[0]][0]) in want:
+                b = k[0] // KM, k[1] // KM
+                if b not in of or want.index(state) < want.index(of[b]): of[b] = state
+    there = {b for b in of if box[0] <= b[0] * KM < box[2] and box[1] <= b[1] * KM < box[3] and glob.glob(f'{streets}/*/{b[0]}_{b[1]}.pkl')}
+    # a queue per state, as each has its own server; in it column by column, so neighbours share their files
+    queues = {}
+    for state in want:
+        q = sorted(b for b in there if of[b] == state)
+        q = [b for b in q[len(q) * part // parts:len(q) * (part + 1) // parts] if not os.path.exists(f'{out}/{b[0]}_{b[1]}.npz')]
+        if q: queues[state] = q
+        print(state, len(q), 'blocks', flush=True)
+    todo = [b for q in queues.values() for b in q]
     around = {b: [k for k in ((b[0] * KM + i, b[1] * KM + j) for i in range(-1, KM + 1) for j in range(-1, KM + 1)) if k in have] for b in todo}
     needs = {b: {t for k in ks for p in have[k] for t in p} for b, ks in around.items()}
     left = {}
@@ -187,9 +198,15 @@ def main():
     done = total = unknown = 0
     failed, missing = [], []
     print(len(todo), 'blocks,', len(left), 'files', flush=True)
-    # at most 4 downloads at a time: they are public servers
-    with ThreadPoolExecutor(int(os.environ.get('NET', 4))) as net, ProcessPoolExecutor(cores, max_tasks_per_child=20) as cpu:
-        queue, loading, running, got = list(todo), [], {}, {}
+    # at most 4 downloads at a time from each server: they are public ones
+    nets, stop = {}, float(os.environ.get('HOURS', 1000)) * 3600
+    with ProcessPoolExecutor(cores, max_tasks_per_child=20) as cpu:
+        loading, running, got = [], {}, {}
+
+        def ask(t):
+            host = sources.address(tiles[t][:6], *tiles[t][6:8]).split('/')[2]
+            if host not in nets: nets[host] = ThreadPoolExecutor(4)
+            return nets[host].submit(fetch, t)
 
         def finish(b):
             for t in needs[b]:
@@ -199,12 +216,16 @@ def main():
                     if not f.exception():
                         for x, y in f.result(): os.remove(f'lidar/{t}_{x}_{y}.npy')
 
-        while queue or loading or running:
-            while queue and len(loading) + len(running) < 2 * cores:
-                b = queue.pop(0)
-                for t in sorted(needs[b]):
-                    if t not in got: got[t] = net.submit(fetch, t)
-                loading.append(b)
+        while any(queues.values()) or loading or running:
+            if time.time() - t0 > stop and any(queues.values()):
+                print('time is up:', sum(map(len, queues.values())), 'blocks left', flush=True)
+                queues = {}
+            for state, q in queues.items():
+                while q and sum(of[b] == state for b in loading) < 2 * cores:
+                    b = q.pop(0)
+                    for t in sorted(needs[b]):
+                        if t not in got: got[t] = ask(t)
+                    loading.append(b)
             for b in list(loading):
                 if len(running) < cores and all(got[t].done() for t in needs[b]):
                     loading.remove(b)
