@@ -384,14 +384,19 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
         let own = Tags::new([("boundary", "postal_code"), ("postal_code", &*code)]);
         let middle = Thing { id: Id::Node(0), tags: own, shape: Shape::Point(at) };
         let simple = evidence.ask(&rules, &middle, country).map_or(Vec::new(), |a| town(&a));
-        Some((code.replace(' ', ""), [town(&a), simple]))
+        Some((code.replace(' ', ""), (at, [town(&a), simple])))
     });
-    let list: BTreeMap<String, [Vec<String>; 2]> = list.collect();
+    let list: BTreeMap<String, (Spot, [Vec<String>; 2])> = list.collect();
     let register = Register::read(open(register)?)?;
     let kinds = ["both right", "only where most are", "only at the middle", "both wrong", "not in the list"];
     let mut counts = [[0; 5]; 2];
+    let mut far = [Vec::new(), Vec::new()];
     for (code, (at, right)) in register.postcode_towns() {
-        let kind = list.get(code).map_or(4, |towns| {
+        if let Some((ours, _)) = list.get(code) {
+            let km = distance2(*ours, at).sqrt() * metres_per_unit(at) / 1000.0;
+            far[usize::from(held_back(at))].push(km);
+        }
+        let kind = list.get(code).map_or(4, |(_, towns)| {
             let [most, middle] = [0, 1].map(|n| same_place(&towns[n], &right));
             usize::from(!most) * 2 + usize::from(!middle)
         });
@@ -399,13 +404,22 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
         counts[usize::from(held_back(at))][kind] += 1;
         if kind > 0 && !held_back(at) {
             let towns =
-                list.get(code).map_or(String::new(), |t| t.iter().map(|t| t.join("|") + "\t").collect());
+                list.get(code).map_or(String::new(), |t| t.1.iter().map(|t| t.join("|") + "\t").collect());
             writeln!(out, "{code}\t{}\t{towns}{}", kinds[kind], right.join("|"))?;
         }
     }
-    for (name, counts) in ["seen", "held back"].iter().zip(counts) {
+    for ((name, counts), mut far) in ["seen", "held back"].iter().zip(counts).zip(far) {
         let counts: Vec<String> = kinds.iter().zip(counts).map(|(kind, n)| format!("{kind} {n}")).collect();
         writeln!(out, "{name}: {}", counts.join(", "))?;
+        far.sort_by(f64::total_cmp);
+        let share = |part: usize| far.get(far.len() * part / 100).copied().unwrap_or_default();
+        let over = |km: f64| far.iter().filter(|f| **f > km).count();
+        let (half, most) = (share(50), share(90));
+        let (two, five) = (over(2.0), over(5.0));
+        writeln!(
+            out,
+            "  from the middle of the register's: half within {half:.2} km, 90 % within {most:.2}, over 2 km {two}, over 5 km {five}"
+        )?;
     }
     out.flush()
 }
