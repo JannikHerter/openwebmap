@@ -146,6 +146,48 @@ test.each<[string, string, Straight["lines"], RegExp]>([
   await waitFor(() => expect(app.$(".route-ends-short")?.textContent).toMatch(text));
 });
 
+test("a drive that ends away from the place dots the rest and says the time is without it", async () => {
+  const START: LngLat = [6.96, 50.94];
+  const STOP: LngLat = [6.99, 50.94];
+  const HUT: LngLat = [7.05, 50.94];
+  // the road ends 1.4 km before the hut, and passes the stop 100 m away: near enough
+  const ROAD_END: LngLat = [7.03, 50.94];
+  const NEAR_STOP: LngLat = [6.99, 50.9409];
+  const lines = [
+    [START, NEAR_STOP],
+    [NEAR_STOP, ROAD_END],
+  ];
+  const app = await openApp(`/?dir=${START};${STOP};${HUT}&mode=auto`, {
+    routes: straightRoutes({ lines }),
+  });
+  const said = () => app.$(".route-ends-short")?.textContent;
+  await waitFor(() =>
+    expect(said()).toBe(
+      "The route ends 1.4 km from the destination. That part isn’t included in the time.",
+    ),
+  );
+  const dotted = () => app.map.data("owm-route-gap").map((f) => f.geometry.coordinates);
+  expect(dotted()).toEqual([[ROAD_END, HUT]]);
+  // on the way too, and gone with the route
+  await click(await screen.findByRole("button", { name: "Start" }));
+  expect(app.$(".navigation")).not.toBeNull();
+  expect(dotted()).toEqual([[ROAD_END, HUT]]);
+});
+
+test("a trip that starts away from the road dots that only while planning", async () => {
+  const START: LngLat = [6.96, 50.94];
+  const ROAD: LngLat = [6.97, 50.94];
+  const END: LngLat = [7.05, 50.94];
+  const app = await openApp(`/?dir=${START};${END}&mode=auto`, {
+    routes: straightRoutes({ lines: [[ROAD, END]] }),
+  });
+  const dotted = () => app.map.data("owm-route-gap").map((f) => f.geometry.coordinates);
+  await waitFor(() => expect(dotted()).toEqual([[START, ROAD].reverse()]));
+  await click(await screen.findByRole("button", { name: "Start" }));
+  expect(app.$(".navigation")).not.toBeNull();
+  expect(dotted()).toEqual([]);
+});
+
 test("a refreshed walk checks the new GPS fix only against the new route", async () => {
   const moved: LngLat = [VALLEY[0] + 0.01, VALLEY[1]];
   const refreshed = later<void>();

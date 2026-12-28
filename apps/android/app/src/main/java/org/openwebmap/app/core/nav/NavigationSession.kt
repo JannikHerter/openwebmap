@@ -45,6 +45,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TrafficEventKind
+import org.openwebmap.app.core.text.latinText
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.distanceReading
@@ -514,7 +515,8 @@ class NavigationSession(
     private fun say(text: String?, interrupt: Boolean = true, alert: Boolean = false) {
         val mode = _state.value?.voiceMode ?: return
         if (mode == VoiceMode.MUTED || (mode == VoiceMode.ALERTS_ONLY && !alert) || text.isNullOrBlank()) return
-        voice.speak(text, interrupt)
+        // (a landmark or a stop may have a name in letters the voice doesn't read)
+        voice.speak(latinText(text), interrupt)
     }
 
     private fun NavState.limitAt(position: Progress?): SpeedLimit? {

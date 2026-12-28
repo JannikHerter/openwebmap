@@ -424,6 +424,12 @@ if [[ ! -s $overture ]]; then
 elif [[ $overture -nt $DATA/geocoder/index/meta.json ]]; then
   need recommended "the Overture places in the search index (places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
 fi
+facilities="$DATA/facilities/places.jsonl"
+if [[ ! -s $facilities ]]; then
+  need recommended "unnamed facilities for Nearby (data/facilities/places.jsonl)" "scripts/data/build-facilities.sh, then scripts/data/import-geocoder.sh"
+elif [[ $facilities -nt $DATA/geocoder/index/meta.json ]]; then
+  need recommended "the Nearby facilities in the search index (facilities/places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
+fi
 names="$DATA/worship/names/names.jsonl"
 if [[ ! -s $names ]]; then
   need recommended "the names for churches without one, for the map and search (data/worship/names/names.jsonl)" "scripts/data/build-worship-names.sh, then scripts/data/build-overlays.sh and scripts/data/import-geocoder.sh"

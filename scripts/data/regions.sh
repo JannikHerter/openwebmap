@@ -23,6 +23,7 @@ cz
 si
 ad
 al
+am
 ba
 bg
 cy
@@ -31,6 +32,7 @@ es
 fi
 fo
 gb
+ge
 gg
 gi
 gr
@@ -66,7 +68,7 @@ xk
 # "eu" is one of them: the coaches across borders (FlixBus, BlaBlaCar Bus), in all of Europe. They
 # come in with the first import after it is added here.
 # TRANSIT_COUNTRIES="de fr" previews another set.
-TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy hu ee gr mc"
+TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy hu ee gr mc ro"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
 #   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
@@ -305,7 +307,7 @@ region_json() {
 # lean_pmtiles <command> <arguments…>: `pmtiles` in less memory, for region-update.sh's MemoryMax=2G
 # (docs/rollout-europe.md). Needs DATA (data/bin/pmtiles).
 # - Go lets the heap double before it cleans up: `extract` took more than 2 GB for the 49 countries'
-#   box, only to say how large it gets. With these two it peaks at 1.7 GB. They are no hard limit:
+#   box, only to say how large it gets. With these two it peaks at 1.8 GB (1.81 for the 51's). They are no hard limit:
 #   a larger box takes more, and longer.
 # - `convert` first writes all tile contents to a temporary file, in /tmp unless told otherwise.
 #   Where that is a tmpfs, the file is memory too and counts against the limit. So it goes into a
