@@ -9,7 +9,7 @@ jobs:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 20 # (100)
+    timeout-minutes: 25 # (100)
     env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
