@@ -12,6 +12,7 @@ import {
   tileSource,
 } from "../src/street.ts";
 import { commonsSearchUrl, parseCommonsPanorama } from "../src/street-commons.ts";
+import { mediaDeps } from "./media.ts";
 
 const ID = "e14083d7-8149-49d9-858c-285b5514ace1";
 const COLLECTION = "1cfc5bf7-f500-4b6b-8e33-ef41c71485c0";
@@ -200,9 +201,7 @@ describe("GET /v1/street", () => {
   const urls: string[] = [];
   const warmed: string[] = [];
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: { warm: (src: string) => warmed.push(src) } as never,
     fetchJson: async (url) => {
       urls.push(url);
@@ -272,9 +271,7 @@ describe("GET /v1/street/viewpoints", () => {
   it("keeps isolated panoramas alongside flat photos and sequences, with their own credits and signed URLs", async () => {
     const urls: string[] = [];
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       fetchJson: async (url) => {
         urls.push(url);
@@ -315,9 +312,7 @@ describe("GET /v1/street/viewpoints", () => {
 
   it("still shows a Commons panorama when the federation is down", async () => {
     const street = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         if (url.includes("panoramax")) throw new Error("down");
         return { query: { pages: [commonsPage(7, 50.942, 6.957), commonsPage(8, 50.943, 6.957)] } };
@@ -395,9 +390,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
   const street = (panoramax: PanoramaxItem[], commons: () => unknown) => {
     const urls: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         urls.push(url);
         if (url.startsWith("https://commons.wikimedia.org/")) return commons();
@@ -425,9 +418,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     const far360 = { ...item, geometry: { coordinates: [6.9572, 50.9425] as [number, number] } };
     const urls: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         urls.push(url);
         if (url.includes("/search?"))
@@ -452,9 +443,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     const close = { ...flat, geometry: { coordinates: [6.9572, 50.9419] as [number, number] } };
     const urls: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         urls.push(url);
         if (url.startsWith("https://commons.wikimedia.org/")) return { query: { pages: [] } };
@@ -485,9 +474,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     });
     const warmed: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       warm: (src) => warmed.push(src),
       fetchJson: async (url) => {
         if (url.includes("/search?")) return { features: [flat] };
@@ -507,9 +494,7 @@ describe("byId", () => {
   it("asks Panoramax once for a picture wanted again meanwhile, and again after a failure", async () => {
     const answers: Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
     });
     const ref = { collection: COLLECTION, id: ID };

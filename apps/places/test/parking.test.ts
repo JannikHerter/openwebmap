@@ -10,6 +10,7 @@ import {
   parseRdwStatic,
 } from "../src/parking.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 // trimmed real records (RDW Groningen "Forum", MobiData BW Esslingen)
 const rdwStatic = {
@@ -300,9 +301,7 @@ describe("parking", () => {
     const parking = new ParkingStore("test", fetchRdw as unknown as typeof fetch);
     (parking as unknown as { nl: unknown[] }).nl = [parseRdwStatic("a", rdwStatic)];
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       parking,
     });

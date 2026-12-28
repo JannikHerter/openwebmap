@@ -33,6 +33,9 @@ import {
   wikipediaSummaryImage,
   wikipediaSummaryItem,
 } from "../src/sources.ts";
+import { mediaDeps } from "./media.ts";
+
+const shortMediaDeps = { userAgent: "t", secret: "s", publicPrefix: "/p" };
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")) as never;
@@ -531,9 +534,7 @@ describe("getMedia", () => {
       });
       const requests: string[] = [];
       const app = createApp({
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         images: {} as never,
         fetchJson: async (url) => {
           requests.push(url);
@@ -618,9 +619,7 @@ describe("getMedia", () => {
         creditAsked = resolve;
       });
       const app = createApp({
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         images: {} as never,
         limits: {
           lookups: new RateLimiter(1, 0.001, true),
@@ -690,9 +689,7 @@ describe("getMedia", () => {
     await getMedia(
       { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "nl", name: "at-once" },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("list=search")) {
             // (after everything else that could be asked meanwhile)
@@ -722,9 +719,7 @@ describe("getMedia", () => {
         lang: "de",
       },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("panoramax.xyz/api/search?bbox=")) {
             events.push("street");
@@ -764,9 +759,7 @@ describe("getMedia", () => {
         lang: "de",
       },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           fetched.push(url);
           const name = Object.entries(responses).find(([k]) => url.includes(k))?.[1];
@@ -800,9 +793,7 @@ describe("getMedia", () => {
         brief: true,
       },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           fetched.push(url);
           if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
@@ -834,9 +825,7 @@ describe("getMedia", () => {
     let wikidataUp = false;
     let asked = 0;
     const deps = {
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url: string) => {
         if (url.includes("wikidata.org")) {
           asked += 1;
@@ -876,9 +865,7 @@ describe("getMedia", () => {
         }
       }
     const deps = (brief: boolean) => ({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url: string) => {
         if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
         if (url.includes("prop=imageinfo")) return noArtist;
@@ -920,9 +907,7 @@ describe("getMedia", () => {
   it("asks Wikimedia once for the same place asked twice at once", async () => {
     let asked = 0;
     const deps = {
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url: string) => {
         if (url.includes("wikidata.org")) {
           asked += 1;
@@ -942,9 +927,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { wikidata: "Q153852", lang: "fr", brief: true },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
           if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
@@ -971,9 +954,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { wikidata: "Q130324180", wikipedia: "de:Geisingen (Pfronstetten)", lang: "de" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             "wikidata.org": "wikidata-entity-geisingen.json",
@@ -1002,9 +983,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { wikipedia: "de:Cölner Hofbräu Früh", lang: "de" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             "wikidata.org": "wikidata-entity.json",
@@ -1033,9 +1012,7 @@ describe("getMedia", () => {
         lang: "de",
       },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             "wikidata.org": "wikidata-entity-geisingen.json",
@@ -1058,9 +1035,7 @@ describe("getMedia", () => {
   });
 
   const deps = (fetchJson: (url: string) => Promise<unknown>) => ({
-    userAgent: "t",
-    secret: "s",
-    publicPrefix: "/p",
+    ...shortMediaDeps,
     fetchJson,
   });
 
@@ -1434,9 +1409,7 @@ describe("getMedia", () => {
 
   it("lets the browser keep an answer whose search was skipped minutes only", async () => {
     const app = createApp({
-      userAgent: "t",
-      secret: "s",
-      publicPrefix: "/p",
+      ...shortMediaDeps,
       images: {} as never,
       fetchJson: async (url) => {
         if (/list=(search|geosearch)/.test(url)) throw new Error("too busy");
@@ -1457,9 +1430,7 @@ describe("getMedia", () => {
   it("fetches the card's first photo ahead, in the size the card shows", async () => {
     const warmed: string[] = [];
     const app = createApp({
-      userAgent: "t",
-      secret: "s",
-      publicPrefix: "/p",
+      ...shortMediaDeps,
       images: { warm: (src: string) => warmed.push(src) } as never,
       fetchJson: answer({
         "wikidata.org": "wikidata-entity.json",
@@ -1494,9 +1465,7 @@ describe("getMedia", () => {
     };
     const ask = () =>
       getMedia(q, {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: async (url) => {
           if (/list=(search|geosearch)/.test(url)) {
             searches += 1;
@@ -1531,9 +1500,7 @@ describe("getMedia", () => {
     await getMedia(
       { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             haswbstatement: "commons-search-depicts.json",
@@ -1572,9 +1539,7 @@ describe("getMedia", () => {
         // (a position of its own: not the cached answer of another test)
         { lat: FRUEH[1] + dLat, lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
         {
-          userAgent: "t",
-          secret: "s",
-          publicPrefix: "/p",
+          ...shortMediaDeps,
           fetchJson: async (url) =>
             url.includes("wikidata.org")
               ? chain
@@ -1625,9 +1590,7 @@ describe("getMedia", () => {
         // (a position of its own: not the cached answer of another test)
         { lat: RIJKS[1] + dLat, lon: RIJKS[0], wikidata: "Q190804", lang: "en", brief: true },
         {
-          userAgent: "t",
-          secret: "s",
-          publicPrefix: "/p",
+          ...shortMediaDeps,
           fetchJson: async (url) => (url.includes("wikidata.org") ? item : {}),
         },
       );
@@ -1645,9 +1608,7 @@ describe("getMedia", () => {
       await getMedia(
         { lat: FRUEH[1], lon: FRUEH[0], name, lang: "en" },
         {
-          userAgent: "t",
-          secret: "s",
-          publicPrefix: "/p",
+          ...shortMediaDeps,
           fetchJson: answer(
             {
               "list=geosearch": "commons-geosearch.json",
@@ -1683,9 +1644,7 @@ describe("getMedia", () => {
         lang: "en",
       },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer({ "search?ids=": "panoramax-tagged.json" }),
       },
     );
@@ -1717,9 +1676,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { lat: 1, lon: 1, wikidata: "Q1", lang: "en" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: async () => {
           throw new Error("down");
         },

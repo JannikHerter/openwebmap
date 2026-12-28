@@ -15,7 +15,7 @@ import {
 import { plan, withoutPointlessDrives } from "../src/plan.ts";
 import { createApp } from "../src/server.ts";
 import type { Valhalla } from "../src/valhalla.ts";
-import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+import { FakeMotis, FakeValhalla, offset, singleRidePlan } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 const T0 = Date.parse("2026-12-02T07:30:00Z");
@@ -29,58 +29,7 @@ const answer =
     const b = to[0] as PlanOffset;
     const dep = T0 + minutes * 60_000;
     const arr = dep + 20 * 60_000;
-    const leg = (
-      m: string,
-      f: { name: string; stopId?: string },
-      t: { name: string; stopId?: string },
-      s: number,
-      e: number,
-    ): MotisLeg => ({
-      mode: m,
-      from: { ...f, lat: 0, lon: 0 },
-      to: { ...t, lat: 0, lon: 0 },
-      duration: (e - s) / 1000,
-      startTime: iso(s),
-      endTime: iso(e),
-      scheduledStartTime: iso(s),
-      scheduledEndTime: iso(e),
-      realTime: false,
-      legGeometry: { points: "", precision: 7, length: 0 },
-    });
-    return {
-      direct: [],
-      itineraries: [
-        {
-          duration: 0,
-          startTime: iso(dep - a.duration * 1000),
-          endTime: iso(arr + b.duration * 1000),
-          transfers: 0,
-          legs: [
-            leg(
-              a.mode,
-              { name: "START" },
-              { name: "A", stopId: a.stopId },
-              dep - a.duration * 1000,
-              dep,
-            ),
-            leg(
-              "REGIONAL_RAIL",
-              { name: "A", stopId: a.stopId },
-              { name: "B", stopId: b.stopId },
-              dep,
-              arr,
-            ),
-            leg(
-              "WALK",
-              { name: "B", stopId: b.stopId },
-              { name: "END" },
-              arr,
-              arr + b.duration * 1000,
-            ),
-          ],
-        },
-      ],
-    };
+    return singleRidePlan(a, b, { access: a.mode, ride: "REGIONAL_RAIL", dep, arr, duration: 0 });
   };
 
 function setup() {
