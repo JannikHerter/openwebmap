@@ -1614,9 +1614,14 @@ describe("fetchRoutes: no path to a stop", () => {
       };
       // never in a tunnel under the place or on a motorway beside it
       for (const l of body.locations)
-        expect(l.search_filter).toEqual(
-          l.radius && { exclude_tunnel: true, exclude_ramp: true, max_road_class: "primary" },
-        );
+        expect(l.search_filter).toEqual({
+          exclude_ferry: true,
+          ...(l.radius && {
+            exclude_tunnel: true,
+            exclude_ramp: true,
+            max_road_class: "primary",
+          }),
+        });
       if (text.includes('"current"') === live && (live || !body.directions_type))
         asked.push(request);
       if (finds(request)) return Response.json({ trip: recorded.trip });

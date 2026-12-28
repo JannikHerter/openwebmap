@@ -249,6 +249,33 @@ class RouterTest {
     }
 
     @Test
+    fun `a stop is never put on a ferry line, nor on a road of another country far away`() = runTest {
+        val gdansk = LngLat(18.646, 54.352)
+        val border = LngLat(19.9, 54.35)
+        val kaliningrad = LngLat(20.45, 54.71)
+        val line = encodePolyline(listOf(gdansk, border), 6)
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":90,"time":4000},"legs":[{"shape":"$line","maneuvers":[{"type":1,"begin_shape_index":0,"length":90,"time":4000}]}]}}""")
+        }
+        suspend fun to(end: LngLat, underway: Boolean = false) =
+            router.liveRoute(listOf(gdansk, end), TravelMode.CAR, RouteOptions(), "live-1", underway = underway)
+        fun filters() = http.to("/api/route/route").first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() }
+        try {
+            to(kaliningrad)
+            fail("a route that ends 50 km before Kaliningrad")
+        } catch (e: RoutingException) {
+            assertTrue(e.noRoute)
+        }
+        assertEquals(List(2) { """{"exclude_ferry":true}""" }, filters())
+        // in our countries it is a hut, and the nearest road the right answer
+        to(LngLat(20.2, 54.2))
+        // on the way the first point can be on a ferry
+        http.requests.clear()
+        to(border, underway = true)
+        assertEquals(listOf("{}", """{"exclude_ferry":true}"""), filters())
+    }
+
+    @Test
     fun `native alternatives share five motorway match slots and stay in route order`() = runTest {
         val points = (0..2).map { LngLat(0.0, it.toDouble()) }
         val shape = encodePolyline(points, 6)
@@ -593,6 +620,7 @@ class RouterTest {
         assertEquals(100L, testScheduler.currentTime)
         assertEquals(450.0, route.baselineTimeS)
         assertEquals(2, routeRequests().size)
+        val offFerries = """"search_filter":{"exclude_ferry":true}"""
         val (live, baseline) = routeRequests()
         assertEquals("true", live.json["admin_crossings"].text)
         assertNull(baseline.json["admin_crossings"])
@@ -609,7 +637,7 @@ class RouterTest {
             assertEquals("""{"type":0}""", json["date_time"].toString())
             assertEquals("""{"units":"kilometers","language":"en-US"}""", json["directions_options"].toString())
             assertEquals(
-                """[{"lon":6.9183,"lat":50.9512,"type":"break"},{"lon":6.9805,"lat":50.9423,"type":"break"}]""",
+                """[{"lon":6.9183,"lat":50.9512,"type":"break",$offFerries},{"lon":6.9805,"lat":50.9423,"type":"break",$offFerries}]""",
                 json["locations"].toString(),
             )
             assertEquals("0.5", json.at("costing_options", "auto", "use_tolls").text)
@@ -1370,11 +1398,11 @@ class RouterTest {
         get() = json["locations"]!!.jsonArray.mapIndexedNotNull { i, at ->
             val filter = at.jsonObject["search_filter"]?.toString()
             if (at.jsonObject["radius"] == null) {
-                assertNull(filter)
+                assertEquals("""{"exclude_ferry":true}""", filter)
                 return@mapIndexedNotNull null
             }
             assertEquals("150", at.jsonObject["radius"].text)
-            assertEquals("""{"exclude_tunnel":true,"exclude_ramp":true,"max_road_class":"primary"}""", filter)
+            assertEquals("""{"exclude_ferry":true,"exclude_tunnel":true,"exclude_ramp":true,"max_road_class":"primary"}""", filter)
             i
         }
     private val Request.timed get() = json["date_time"] != null
@@ -2387,6 +2415,31 @@ class RouterTest {
             // a reroute as well
             assertTrue(router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
         }
+    }
+
+    @Test
+    fun `a stop far from its route is refused only as an end, and only once no closure explains it`() = runTest {
+        // east of Narva, in no country of ours
+        val beyond = LngLat(28.207, 59.376)
+        val asked = answerMoved(listOf(0, 6174), listOf(0, 283))
+        assertTrue(router.liveRoute(listOf(LngLat(27.5, 59.36), beyond), TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
+        assertEquals(1, asked().size)
+        // a round trip's point on its circle can be at sea: any way near it will do
+        answerMoved(listOf(0, -24000, 0), listOf(0, -24000, 0))
+        router.liveRoute(listOf(dom, LngLat(19.4, 54.7), dom), TravelMode.CAR, RouteOptions(), "live-2")
+        // a detour leaves the route and comes back to it on a ferry; the stop itself is on none
+        answerMoved(listOf(9000, 0, 9000), emptyList())
+        assertNotNull(router.tripTime(listOf(LngLat(19.0, 55.0), dom, LngLat(19.2, 55.0)), TravelMode.CAR, RouteOptions(), live = true))
+        assertEquals(
+            listOf("{}", """{"exclude_ferry":true}""", "{}"),
+            routeRequests().first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() },
+        )
+        // nor does a truck lose the ferry when its stop is asked for again, on a road nearby
+        http.requests.clear()
+        fun Request.ferries() = json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"]!!.jsonObject["exclude_ferry"] == null }
+        http.on("/api/route/route") { r -> if (r.json["locations"]!!.jsonArray[1].jsonObject["radius"] == null) error(442) else ok(fixture("route/koeln-car.json")) }
+        assertNotNull(router.tripTime(listOf(LngLat(19.0, 55.0), dom, LngLat(19.2, 55.0)), TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK), live = true))
+        assertEquals(List(2) { listOf(true, false, true) }, routeRequests().map { it.ferries() })
     }
 
     @Test
