@@ -362,17 +362,17 @@ fn links_and_sheets_need_no_directory() {
     assert_eq!((store.keys(&all, "nodes"), store.keys(&all, "sheets")), (Ok(vec![]), Ok(vec![])));
 
     // a link that points elsewhere, a block and a sheet with a wrong byte
-    let wrong = Link { at: links[7].at + 1, ..links[7] };
+    let wrong = Link { at: links[7].at + 1, len: links[7].len };
     assert!(
         drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
     );
-    let far = Link { at: u64::MAX, ..links[7] };
+    let far = Link { at: u64::MAX, len: links[7].len };
     assert_eq!(store.linked(id, "nodes", far), Err(Stop::Damaged));
     // a link to a sheet: the sheet that is loaded isn't taken for the block
     let first = drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 0)), 0, |r| read(&file, r));
     assert!(first.is_some());
     let start = |name| store.root(id).unwrap().section(name).unwrap().start();
-    let sheet = Link { at: start("sheets") - start("nodes"), len: SHEET as u32, ..links[7] };
+    let sheet = Link { at: start("sheets") - start("nodes"), len: SHEET as u32 };
     assert_eq!(store.linked(id, "nodes", sheet), Err(Stop::Damaged));
     let store = Store::new(1 << 20);
     let id = store.open(built.len, built.root);
