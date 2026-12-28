@@ -43,8 +43,11 @@ const around = [0, 1, 2, 3].map((i) =>
   (i < 2 ? Math.min : Math.max)(...boxes.map((box) => box[i] ?? 0)),
 );
 
-/** What the converter writes into an archive: the areas it was cut for (the zoom whole everywhere). */
-const cutFor = JSON.stringify({ "owm:coarser_tiles": `10:${boxes.join(";")}` });
+/** What the converter writes into an archive: what it was cut to and where the deep tiles are whole. */
+const cutFor = JSON.stringify({
+  "owm:coarser_tiles": `10:${boxes.join(";")}`,
+  "owm:boxes": boxes.join(";"),
+});
 
 // A PMTiles v3 WebP header and enough payload to test truncation.
 function archive(payload: string, area = around, max = 12, metadata = "") {
@@ -360,9 +363,12 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(r.code, r.out).toBe(0);
     expect(pmtilesCalls()).not.toContain("mapterhorn");
     expect(tile("terrain.pmtiles")).toMatch(/^CONV-FRM/);
-    expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
-      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp/,
+    const converted = readFileSync(join(root, "docker.log"), "utf8").match(
+      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp \d+ (\S+)/,
     );
+    // it notes what the archive was cut to: the header has only the box around the islands and all
+    const noted = converted?.[1]?.split(";").map((b) => b.split(",").map(Number));
+    expect(noted).toEqual(boxes);
     expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
       [],
     );
@@ -452,11 +458,11 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       });
       expect(code).not.toBe(0);
       expect(out).toContain("doesn't say which areas it was cut for");
-      // nor is a country in that box sure to be there
-      const inside = { ...around, OWM_COUNTRIES: "gi" };
-      expect(
-        (await run("download-terrain.sh", ["--check", file], { ...env, ...inside })).code,
-      ).not.toBe(0);
+      // nor is a smaller box in that one sure to be there
+      const part = { REGION_BBOX: "-20,35,-19,36", OWM_COUNTRIES: "", COARSE_AROUND: "" };
+      const sea = await run("download-terrain.sh", ["--check", file], { ...env, ...part });
+      expect(sea.code).not.toBe(0);
+      expect(sea.out).toContain("doesn't say which areas it was cut for");
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`)).toBe(0);
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { COARSE_AROUND: "" })).not.toBe(0);
       expect(await check('{"owm:coarser_tiles":"10:1,2,3,4"}')).not.toBe(0);
@@ -465,6 +471,30 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { OWM_COUNTRIES: "de pl" })).not.toBe(
         0,
       );
+    });
+
+    it("takes the terrain with islands again only for what it was cut to", async () => {
+      const cut = "-9.6,35.8,44.9,42.2;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2";
+      const whole =
+        "-9.6,36.9,-6.1,42.2;25.1,35.3,45.4,42.7;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2";
+      const file = join(root, "checked.pmtiles");
+      const notes = { "owm:coarser_tiles": `10:${whole}`, "owm:boxes": cut };
+      writeFileSync(file, archive("x", [-31.3, 30, 44.9, 42.2], 12, JSON.stringify(notes)));
+      const check = (more: Record<string, string>) =>
+        run("download-terrain.sh", ["--check", file], { ...env, OWM_COUNTRIES: "pt tr", ...more });
+      const same = await check({});
+      expect(same.code, same.out).toBe(0);
+      // back to the map without the islands: no download of the whole terrain
+      const without = await check({ REGION_ISLANDS: "" });
+      expect(without.code, without.out).toBe(0);
+      // the rule's areas reach half a degree further than the archive (south of Turkey's box)
+      const beyond = await check({ REGION_BBOX: "25.1,35.3,25.3,35.5" });
+      expect(beyond.code).not.toBe(0);
+      expect(beyond.out).toContain("does not cover");
+      // between the islands and the mainland there is nothing, whatever the header says
+      const sea = await check({ REGION_BBOX: "-20,37,-19,38" });
+      expect(sea.code).not.toBe(0);
+      expect(sea.out).toContain("does not cover");
     });
   });
 

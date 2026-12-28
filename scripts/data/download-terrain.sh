@@ -57,20 +57,28 @@ def corners(text): return [[round(float(c) * 1e7) for c in box.split(",")] for b
 # (with room for rounding)
 def holds(a, b): return a[0] <= b[0] + 1 and a[1] <= b[1] + 1 and a[2] >= b[2] - 1 and a[3] >= b[3] - 1
 wanted = corners(boxes)
-# (the header has only the box around the region and its islands)
-if not all(holds(struct.unpack_from("<4i", h, 102), box) for box in wanted):
-    sys.exit(f"{path}: terrain does not cover {boxes}")
-# (a country may have come into the area where tiles were left out. Back to fewer countries is fine:
-# what they need is whole)
-left_out = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}").get("owm:coarser_tiles")
-areas = corners((left_out or ":").split(":")[1])
-whole = all(any(holds(a, box) for a in areas) for box in wanted)
-if left_out and left_out != coarse and not whole:
-    sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
-# (only that rule names the areas. Without it the header's box can be one around islands, with
-# nothing between them: only an archive cut to exactly the one wanted box is sure to be whole)
-if not left_out and not cut and not (len(wanted) == 1 and holds(wanted[0], struct.unpack_from("<4i", h, 102))):
+header = struct.unpack_from("<4i", h, 102)
+notes = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}")
+left_out = notes.get("owm:coarser_tiles")
+# What it was cut to. The header has only the one box around everything: with islands the converter
+# notes them all. Not converted, it says nothing of what is missing between them: only one cut to
+# exactly the wanted box is sure to be whole
+cut_to = corners(notes.get("owm:boxes", "")) or [header]
+if not all(any(holds(a, box) for a in cut_to) for box in wanted):
+    if not (cut and all(holds(header, box) for box in wanted)):
+        sys.exit(f"{path}: terrain does not cover {boxes}")
+if not (cut or left_out or "owm:boxes" in notes or len(wanted) == 1 and holds(wanted[0], header)):
     sys.exit(f"{path}: doesn't say which areas it was cut for")
+# (a country may have come into the area where tiles were left out. Back to fewer countries, or to a
+# map without the islands, is fine: what they need whole is whole)
+def rule(text):
+    zoom, _, areas = (text or ":").partition(":")
+    return zoom, corners(areas)
+(zoom_then, areas), (zoom_now, needed) = rule(left_out), rule(coarse)
+whole = all(any(holds(a, box) for a in areas) for box in wanted)
+same = zoom_then == zoom_now and all(any(holds(a, box) for a in areas) for box in needed)
+if left_out and not whole and not same:
+    sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
 PY
 }
 if [[ ${1:-} == --check ]]; then check_terrain "$2"; exit; fi
@@ -134,7 +142,7 @@ fi
 if ((convert)); then
   echo "==> Terrain: coarser height steps at z12"
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
-  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp"
+  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp" ${TILES_ISLANDS:+"$TILES_BOXES"}
   lean_pmtiles verify "$OUT.tmp"
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp" cut
   mv "$OUT.tmp" "$OUT"

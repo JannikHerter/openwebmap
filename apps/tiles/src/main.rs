@@ -7,9 +7,9 @@ use std::path::Path;
 
 const USAGE: &str = "usage: owm-tiles slim <in.pmtiles> <out.pmtiles> <threads> <keep.json>
        owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>[;…]
-       owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads]
+       owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads [<west,south,east,north>[;…]]]
 Before the command, --coarse-outside=<zoom>:<west,south,east,north>[;…] leaves the deeper tiles out
-that touch none of these areas.";
+that touch none of these areas. The areas after terrain's threads are what the archive was cut to: only noted.";
 
 fn main() {
     if let Err(e) = run() {
@@ -37,8 +37,12 @@ fn run() -> convert::Result<()> {
             };
             slim::run(&reader, Path::new(output), threads(Some(n))?, Path::new(keep), rule)
         }
-        ["terrain", input, output, ref rest @ ..] if rest.len() < 2 => {
-            terrain::run(Path::new(input), Path::new(output), threads(rest.first())?, rule)
+        ["terrain", input, output, ref rest @ ..] if rest.len() < 3 => {
+            let boxes = rest.get(1).copied();
+            if let Some(boxes) = boxes {
+                parse_areas(boxes).map_err(|_| USAGE)?;
+            }
+            terrain::run(Path::new(input), Path::new(output), threads(rest.first())?, rule, boxes)
         }
         _ => Err(USAGE.into()),
     }
