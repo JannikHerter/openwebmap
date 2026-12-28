@@ -12,6 +12,7 @@ mod objects;
 mod postcodes;
 mod records;
 mod score;
+mod shares;
 mod tags;
 
 use std::cell::RefCell;
@@ -31,6 +32,9 @@ const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
 owm-places records [--views <qrank.csv>] <store> [<records.jsonl or -> [<time>]]
                                                             the same inside a store of owm-living: `apply` keeps them up to date
+owm-places prepare [--views <qrank.csv>] <store>            for a large store, what `records` does on several machines: this once,
+owm-places share <n>/<of> <store> <file>                    this on each of them, with a copy of the prepared store,
+owm-places join <store> <files…>                            and then this once, with the files of all
 owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
 owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
 owm-places mark <mark> <store>                              remembers in the folder <mark> how the store is now. It shares the
@@ -53,7 +57,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|a| &**a).collect();
     let (views, args) = match &args[..] {
-        [what @ ("compute" | "records"), "--views", file, rest @ ..] => {
+        [what @ ("compute" | "records" | "prepare"), "--views", file, rest @ ..] => {
             (Some(*file), [&[*what], rest].concat())
         }
         all => (None, all.to_vec()),
@@ -91,6 +95,29 @@ fn main() -> ExitCode {
                 file.into_inner().map_err(|e| e.into_error())?.sync_all()?;
                 std::fs::rename(part, out)
             })
+        })(),
+        ["prepare", dir] => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            if let Some(file) = views {
+                importance::keep(&mut store, BufReader::with_capacity(1 << 20, File::open(file)?))?;
+            }
+            living::prepare(&mut store)?;
+            store.kv.commit()?;
+            Ok(())
+        })(),
+        ["share", which, dir, out] => (|| {
+            let numbers = which.split_once('/').and_then(|(n, of)| Some((n.parse().ok()?, of.parse().ok()?)));
+            let (n, of) = numbers.ok_or_else(|| io::Error::other(format!("{which} isn't a share like 1/8")))?;
+            let mut out = BufWriter::with_capacity(1 << 20, File::create(out)?);
+            shares::share(&Store::open(Path::new(dir))?, &SETTINGS, n, of, &mut out)?;
+            out.into_inner().map_err(|e| e.into_error())?.sync_all()
+        })(),
+        ["join", dir, files @ ..] if !files.is_empty() => (|| {
+            let mut store = Store::open(Path::new(dir))?;
+            let open = |file: &&str| Ok(BufReader::with_capacity(1 << 20, File::open(file)?));
+            shares::join(&mut store, files.iter().map(open).collect::<io::Result<_>>()?)?;
+            store.kv.commit()?;
+            Ok(())
         })(),
         ["apply", dir, files @ ..] if !files.is_empty() => (|| {
             let mut store = Store::open(Path::new(dir))?;
