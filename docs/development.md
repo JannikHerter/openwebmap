@@ -374,7 +374,7 @@ memory after a job releases its slot.
 
   For scripted emulator tests take the slot before booting and shut down your emulator
   before releasing it. `light-avd.sh` above does both (choose a free even port).
-  `emulator-test.sh phone|tablet` takes its slot itself and creates the emulator CI uses.
+  `emulator-test.sh phone|phone-13|tablet` takes its slot itself and creates the emulator CI uses.
   `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
   `connected-test.sh`, `emulator-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
   Light checks need no slot, run them while you work (measured
@@ -457,7 +457,7 @@ several of them, and main can't go red because two that are fine alone don't fit
 1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
    or whose own required checks failed, loses the label (at the train's next step: GitHub starts nothing for a pull
    request with a conflict). One that conflicts with another in the train takes the next.
-2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (two phones and a tablet) if one of the
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
    gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
@@ -556,10 +556,10 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
   runs on the JVM in the `android` job, in a pull request at a phone's width:
-  [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
-  and tablet on the merge train and on main. When your change is about the map on a wide screen, run both
-  before you merge by hand:
-  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  [android.md](android.md#where-a-ui-test-runs)) run on the phone with Android 11 in a pull request, also
+  on one with Android 13 and on the tablet on the merge train and on main. When your change is about the map on a wide
+  screen, or about alarms, notifications, services or permissions, run all before you merge by hand:
+  `gh workflow run android-ui.yml --ref <branch>`. If one of main's jobs fails after your
   merge, the fix is yours.
 - **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
   cores are real ones, the x64 runners' are two cores with two threads each (`lscpu`): the same

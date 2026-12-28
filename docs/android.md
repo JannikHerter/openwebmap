@@ -1191,28 +1191,29 @@ The device tests answer the server from recorded files, so they need no stack. T
 the landmarks at a turn (the basemap's and ours), need the gateway's map tiles and run only
 with `live`.
 
-CI runs them with `apps/android/scripts/emulator-test.sh` on two emulators: a small phone on
-Android 11 and a small tablet (960 × 600 dp) on the target Android, with Google APIs images and
+CI runs them with `apps/android/scripts/emulator-test.sh` on three emulators: a small phone on
+Android 11, the same phone on Android 13 (`phone-13`: some of Android's rules hold on neither 11 nor the newest) and
+a small tablet (960 × 600 dp) on the target Android, with Google APIs images and
 software rendering. The script creates the emulator, boots it while Gradle builds the APKs, and
 throws it away afterwards. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
-phone on a pull request with the `ready-to-merge` label, both on the merge train and on main ([why](development.md#ci-runners)). To run both on a
-branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
+phone on Android 11 on a pull request with the `ready-to-merge` label, all three on the merge train and on main ([why](development.md#ci-runners)).
+To run all on a branch, for a change to the map on a wide screen, to alarms, notifications, services or permissions, or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
 ```bash
-apps/android/scripts/emulator-test.sh phone                          # or tablet
+apps/android/scripts/emulator-test.sh phone                          # or phone-13, tablet
 apps/android/scripts/emulator-test.sh tablet CarMapSurfaceTest       # one class, or Class#method
 ```
 
-The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
+The first run downloads the system image into the SDK (3 GB for a phone, 5 GB for the tablet, unpacked). The report is in
 `app/build/reports/androidTests/connected/`; in CI it is the run's `android-ui-<device>`
 artifact, with car map screenshots. Look there before queueing a local emulator.
 The phone job also publishes `android-debug-apks` for three days. Its app and test APKs
 share a debug signing key for that run. Use a disposable emulator for installation, since
 a different run or local install may use a different key.
 
-For a focused run on both devices, push the branch and select the class or method under
+For a focused run on all three, push the branch and select the class or method under
 Actions → Android UI tests → Run workflow, or use
 
 ```bash
