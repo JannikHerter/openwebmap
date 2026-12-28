@@ -108,6 +108,12 @@ pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String
     besides(&today(names), &typed, same, count).iter().any(Vec::is_empty)
 }
 
+/// More was typed than the street's name, like its town: "Hoofdstraat Haren", but not "Rue Haute".
+pub fn more_typed(names: &Names, typed: &[String], same: &[(String, Vec<String>)]) -> bool {
+    let name = word_set(today(names).values());
+    typed.iter().any(|w| !name.iter().any(|x| x.starts_with(w.as_str()) || others(same, w).contains(x)))
+}
+
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {

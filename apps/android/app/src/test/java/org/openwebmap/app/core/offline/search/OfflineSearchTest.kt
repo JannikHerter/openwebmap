@@ -247,6 +247,10 @@ class OfflineSearchTest {
             "Hauptstraße 9-Köln" to emptyList(),
             "Rue Haute 13-Köln" to emptyList(),
             "Hoofdstraat 15-HS, Haarlem" to emptyList(),
+            // (Haren's street has no numbers, Haaren's has this one)
+            "Hoofdstraat 13-ZW, Haren" to emptyList(),
+            "Haren Hoofdstraat 13-ZW" to emptyList(),
+            "Hoofdstraat 13-ZW, Haaren" to listOf("81"),
         )) {
             val answer = local.answer("/api", listOf("q" to q))
             assertEquals(answer.body, 200, answer.status)

@@ -59,6 +59,12 @@ internal fun streetTyped(names: Map<String, String>, words: List<String>, same: 
         long(it) || it.take(1).any { c -> c in '0'..'9' }
     }.any { it.isEmpty() }
 
+/** More was typed than the street's name, like its town: "Hoofdstraat Haren", but not "Rue Haute". */
+internal fun moreTyped(names: Map<String, String>, words: List<String>, same: SameWords): Boolean {
+    val name = wordsOf(today(names).values)
+    return words.any { w -> name.none { it.startsWith(w) || it in same[w].orEmpty() } }
+}
+
 /**
  * The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am
  * Main, but "Baza" isn't Cortes de Baza.

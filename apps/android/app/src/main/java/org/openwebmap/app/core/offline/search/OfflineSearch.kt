@@ -927,16 +927,21 @@ class OfflineSearch(val index: RegionIndex) {
     ): Set<Int> {
         val sets = ctx.sets
         val streets = HashSet<Int>()
-        // (a street and its town: not every Berliner Straße for "Berlin 10", nor every Rue Haute for "Rue Haute 13-Parix",
-        // whose last word may be the town)
-        for (rest in readings.filter { !hasAddition(it.second) }.map { it.third }.filter { it.size > 1 }.distinct()) {
+        // (a street and its town: not every Berliner Straße for "Berlin 10")
+        val (additions, others) = readings.filter { it.third.size > 1 }.partition { (_, hn, _) -> hasAddition(hn) }
+        val plain = others.mapTo(LinkedHashSet()) { it.third }
+        for (rest in plain + additions.map { it.third }) {
             val country = listOfNotNull(ctx.country?.let(index::ctxWord))
             val each = intersectAll(rest.map(sets::nameOrCtxOrSame) + country)
             val oneName = unionAll(rest.map(sets::namePrefixOrSame))
             val all = intersect(each, oneName).filter { KINDS.getOrNull(index.kind(it)) == "street" }.toIntArray()
             val found = HashMap<Int, Found>()
             pick(p, cells, found, filtered(all, p, includes, false, emptyList()), 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
-            found.keys.filterTo(streets) { id -> index.info(id)?.let { streetTyped(it.names, rest, ctx.same) } == true }
+            found.keys.filterTo(streets) { id ->
+                val names = index.info(id)?.names ?: return@filterTo false
+                // (nor every Rue Haute for "Rue Haute 13-Parix", where what is read as the addition may be the town)
+                streetTyped(names, rest, ctx.same) && (rest in plain || moreTyped(names, rest, ctx.same))
+            }
         }
         return streets
     }

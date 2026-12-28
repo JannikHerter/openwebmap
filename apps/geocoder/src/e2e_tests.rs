@@ -813,6 +813,9 @@ fn a_dash_after_the_house_number() {
         street(50, "fr", [2.35, 48.85], "Rue Haute", "Paris", &["13", "13bis", "15"]),
         // a street of the same name without any house number
         street(60, "fr", [3.06, 50.63], "Rue Haute", "Lille", &[]),
+        // a town whose street has no numbers, and one written almost like it
+        street(70, "nl", [5.62, 51.80], "Hoofdstraat", "Haren", &[]),
+        street(80, "nl", [5.22, 51.60], "Hoofdstraat", "Haaren", &["13-ZW"]),
     ];
     let dir = TempDir::new("addition");
     let opts = options(&dir);
@@ -834,6 +837,9 @@ fn a_dash_after_the_house_number() {
         ("Hauptstraße+9-Köln", vec![]),
         ("Rue+Haute+13-Köln", vec![]),
         ("Hoofdstraat+15-HS,+Haarlem", vec![]),
+        ("Hoofdstraat+13-ZW,+Haren", vec![]),
+        ("Haren+Hoofdstraat+13-ZW", vec![]),
+        ("Hoofdstraat+13-ZW,+Haaren", vec![81]),
     ] {
         let found: Vec<u64> = features(&e, &format!("q={q}"), false)
             .iter()

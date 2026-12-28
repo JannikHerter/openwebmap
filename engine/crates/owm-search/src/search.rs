@@ -728,9 +728,8 @@ fn streets_without_numbers(
     let filter = Filter { layers: vec!["street".into()], ..ctx.filter.clone() };
     let mut streets = Vec::new();
     let mut asked: Vec<&Vec<String>> = Vec::new();
-    // (a street and its town: not every Berliner Straße for "Berlin 10", nor every Rue Haute for "Rue Haute 13-Parix",
-    // whose last word may be the town)
-    for (_, _, rest) in readings.iter().filter(|r| r.2.len() > 1 && !has_addition(&r.1)) {
+    // (a street and its town: not every Berliner Straße for "Berlin 10")
+    for (joined, (_, _, rest)) in joined_last(readings).filter(|(_, r)| r.2.len() > 1) {
         if asked.contains(&rest) {
             continue;
         }
@@ -740,7 +739,10 @@ fn streets_without_numbers(
         g.run(ask, 0, ctx.e.weights().k_global / 2, ctx.e.weights().k_local * 2)?;
         for &id in g.found.keys() {
             let info = g.missing.now(ctx.e.info(id))?.flatten();
-            if info.is_some_and(|info| town::street_typed(&info.n, rest, &ctx.same)) {
+            // (nor every Rue Haute for "Rue Haute 13-Parix", where what is read as the addition may be the town)
+            if info.is_some_and(|Info { n, .. }| {
+                town::street_typed(&n, rest, &ctx.same) && (!joined || town::more_typed(&n, rest, &ctx.same))
+            }) {
                 streets.push(id);
             }
         }
