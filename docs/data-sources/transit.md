@@ -97,8 +97,9 @@ What an earlier trial that day and this one found, and what became of it:
   reset only once.
 
 **Realtime has its own licence** (`rt_licence`, `rt_licence_at`): DELFI's timetable is CC BY 4.0, its
-service alerts are CC BY-SA 4.0. Addresses without one aren't used. On 2026-12-23 it was read for all
-of them but Metro Bilbao's and Messina's. DELFI's is on
+service alerts are CC BY-SA 4.0. Addresses without one aren't used. See the
+[28 December review](../research/2026-12-licences-realtime.md) for the publisher terms and the
+feeds still off, including Messina. DELFI's is on
 [Mobilithek](https://mobilithek.info/offers/747118037921857536), OpenOV's
 [licence file](https://gtfs.openov.nl/LICENSE.TXT) covers "both scheduled and real-time feed", and
 the French addresses are the publisher's own in the dataset whose licence the timetable has. Third
@@ -203,10 +204,11 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | PID line alerts, trip updates need a key |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (404 feeds) | SNCF and 403 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (134), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 141 feeds, 252 addresses |
+| `fr-…` (404 feeds) | SNCF and 403 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (134), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 247 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 | `sk-zsr` | [Železnice Slovenskej republiky](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) (ŽSR) | [Slovakia's trains](#slovakias-trains): ZSSK, RegioJet, Leo Express | CC BY 1.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
+| `sk-dpmp` | [Dopravný podnik mesta Prešov, akciová spoločnosť](https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079) | [Prešov’s buses and trolleybuses](../research/2026-12-licences-east.md#slovakia) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
 | `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#seven-small-countries) | Croatian Open Licence | when it changes | not used |
 | `hr-hz` | [HŽ Passenger Transport Ltd.](https://www.hzpp.hr/api/v1/repository/download/a3696d1c-bca3-4116-afc1-9ffd3d2974ad) | [Croatia’s passenger trains](#regional-and-city-timetables) | Croatian Open Licence | checked daily | not used |
@@ -574,10 +576,10 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Licences**, read at the publishers on 2026-12-23. Prague: "Data, která lze stáhnout přímo zde z webu,
   jsou … opatřena licencí CC-BY", naming the author and any changes. Brno: "CC BY". Plzeň: "Data jsou
   opatřena licencí CC_BY. Data lze šířit dále, je potřeba uvést autora dat a případné změny".
-- **Not usable.** The national timetables (trains and buses, CIS JŘ, `portal.cisjr.cz`): we found no licence
-  for them. The conversions at Oběhy (`cz-czptt`, `cz-jdf-merged`) say that theirs covers their own rights
-  only and that "the sources' terms still apply". Olomouc and Zlín: no licence. Liberec: nothing found. The Ústí
-  region's page didn't answer.
+- **Outside those networks.** The ministry’s [national schedules](../research/2026-12-licences-east.md#czechia)
+  have open catalogue records. We still need usable stop positions and a way to apply updates and avoid
+  duplicate trips. The Oběhy conversions add OpenStreetMap data. We could not verify the rights to
+  the separate Olomouc and Zlín feeds either.
 - **Transfers between two trips** (`trip_transfers`). Prague's and Brno's files say for single pairs of
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
   at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows. Those between
@@ -814,7 +816,7 @@ Only what is open, read on 2026-12-24:
 
 All passenger trains in Slovakia, from the railway's own timetable (`sk-zsr`), read and compared on 2026-12-25: 2,069 trains on Wednesday, 20 January 2027, 907 stations,
 valid until 11 December 2027. ZSSK's trains, RegioJet's and Leo Express', those across the border for their whole run (Budapest to Kiel, Košice to Vienna, Praha to Žilina).
-City transport is there for Bratislava only, and no regional buses: `noCities`.
+We have city transport in Bratislava and Prešov. Most cities and the regional buses are missing (`noCities`).
 
 - **Licence:** the [record](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) names CC BY 1.0 for the work and the database.
 - **Address:** each upload has a new one. `dcat:` asks the catalogue's SPARQL service for the dataset's zip, and refuses if there are two.
@@ -1407,6 +1409,12 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   CC BY-SA has "dati in tempo reale", but its own copy of the delays stood still since 11 November, so we ask at the address that the same publisher names on its site.
   The price: 119,659 trips are no longer merged, `tt.bin` is 30 MB larger (of 3.46 GB) and the relay's index 36 MB.
   A round with 1,130 trips takes MOTIS 25 ms more and 16 MB of memory (28 December 2026; it knew all of them).
+- [Atoumod](https://transport.data.gouv.fr/resources/82297) publishes Normandy trip updates
+  under Licence Ouverte 2.0. Only the seven networks in the regional timetable can match.
+  The relay orders calls by the publisher's sequence, then checks unique stop IDs in
+  timetable order because those numbers can differ. Keep timestamped predictions only.
+  [Two replays](../research/2026-12-licences-realtime.md#normandy) found matches in
+  Alençon and Saint-Lô.
 - [Autolinee Toscane](https://dati.toscana.it/dataset/rt-oraritr) publishes trip updates
   and alerts separately under CC BY 4.0. Match the bus trips as above. In the 27 December
   2026 sample MOTIS matched all 610 retained trips and all 1,192 route references.
