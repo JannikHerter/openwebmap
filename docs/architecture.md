@@ -179,7 +179,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   - Bike and walking routes don't depend on the clock: no request at all.
   - Warnings: too late for a time, and a place that is closed on arrival or closes during the
     stay. Only places picked in the search have opening hours, a shared link's stops are bare
-    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+    coordinates.
+  - For planned roadworks and closures both apps ask for all reports along the route. They
+    check the schedule against the time the car passes the reported point or stretch. Each
+    leg runs from departure after the stay to arrival at the next stop. Within it the apps
+    estimate passage by distance, since the first route summary has no turn times. Each
+    detour gets its own timetable and check.
   - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
     way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
     counts as done.
@@ -269,7 +274,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
   one by name and distance, so gaps between tracks never count towards the 195 km limit.
   Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
-  scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
+  scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.

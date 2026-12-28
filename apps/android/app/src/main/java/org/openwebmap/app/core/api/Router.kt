@@ -56,6 +56,7 @@ import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Lane
+import org.openwebmap.app.core.model.PlannedLeg
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
@@ -903,6 +904,18 @@ private const val MAX_EXCLUDED = 20
 /** A car trip planned ahead: leaving at `atMs`, or arriving by it. */
 data class PlannedTime(val atMs: Long, val arriveBy: Boolean = false)
 
+/** Each detour has its own leg durations, and a wait until a time on the clock can change too. */
+private fun VTrip.plannedLegs(planned: PlannedTime, visits: List<Visit?>): List<PlannedLeg> {
+    val durations = if (legs.size > 1) knownLegs(legs.map { it.summary?.time?.takeIf { s -> s.isFinite() && s >= 0 } }) else null
+    val times = tripTimes(durations ?: listOf(summary.time), visits, planned, planned.atMs)
+    if (durations == null) return listOf(PlannedLeg(legs.sumOf { it.points.lastIndex }, times.first().leave, times.last().arrive))
+    var end = 0
+    return legs.mapIndexed { i, leg ->
+        end += leg.points.lastIndex
+        PlannedLeg(end, times[i].leave, times[i + 1].arrive)
+    }
+}
+
 /** Both of these options would require extra lookups for each departure. */
 fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
 
@@ -1527,7 +1540,7 @@ class Router(
             throw RoutingException("too far for $costing", tooFar = true)
         }
         val waitsS = if (mode == TravelMode.CAR && visits.any { it != null }) waitsAt(waypoints, options, plannedCar, visits) else emptyList()
-        val avoid = if (plannedCar != null && options.avoidPlanned) closuresToAvoid(waypoints, mode, options, plannedCar, waitsS) else Avoid()
+        val avoid = if (plannedCar != null && options.avoidPlanned) closuresToAvoid(waypoints, mode, options, plannedCar, waitsS, visits) else Avoid()
         // Enqueue the route to drive before its optional comparison, then let both run
         // together. A planned trip and the other modes don't need the extra request.
         val primary = if (mode != TravelMode.CAR || plannedCar != null) null else async(start = CoroutineStart.UNDISPATCHED) {
@@ -1559,6 +1572,7 @@ class Router(
         val trips = if (mode == TravelMode.WALK && options.wheelchair) all.filterIndexed { i, t -> i == 0 || !tripHasSteps(t) } else all
         val routes = trips.mapIndexed { i, trip ->
             val route = toRoute(trip, "r$i", mode, costing, arriveAtStop)
+            val schedule = plannedCar?.let { trip.plannedLegs(it, visits) }.orEmpty()
             route.copy(
                 timeRestricted = live.ignoredTime,
                 passesClosure = live.passesClosure,
@@ -1566,10 +1580,8 @@ class Router(
                 nearbyStops = live.nearby,
                 busyRoads = live.busyRoads,
                 onPhone = live.local,
-                departAt = plannedCar?.let {
-                    if (!it.arriveBy) it.atMs
-                    else routeTimes(route, visits, it, it.atMs)?.first()?.leave ?: (it.atMs - (route.timeS * 1000).toLong())
-                },
+                departAt = schedule.firstOrNull()?.leave,
+                plannedLegs = schedule,
                 plannedAvoided = if (plannedCar != null && options.avoidPlanned && !avoidFailed) avoid.closures else null,
                 plannedImpossible = plannedCar != null && options.avoidPlanned && avoidFailed,
                 plannedIncomplete = avoid.incomplete,
@@ -1735,7 +1747,9 @@ class Router(
      * Closures scheduled at the trip's time that the normal route would run into. The new route
      * can meet others, so this looks a few times (web: valhalla.ts `closuresToAvoid`).
      */
-    private suspend fun closuresToAvoid(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime, waitsS: List<Int>): Avoid {
+    private suspend fun closuresToAvoid(
+        waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime, waitsS: List<Int>, visits: List<Visit?>,
+    ): Avoid {
         val traffic = traffic ?: return Avoid()
         val spots = LinkedHashMap<String, ExcludedSpot>()
         val closures = HashSet<String>()
@@ -1754,19 +1768,16 @@ class Router(
             // (a request round closures doesn't look for these stops itself)
             if (nearby.isEmpty()) nearby = data.nearby
             val shape = toRoute(trip, "probe", mode, costingFor(mode, options)) { "" }.shape
-            // what is scheduled when the car is on the road: for "arrive by", the departure
-            val at = if (planned.arriveBy) planned.atMs - ((trip.summary.time + waitsS.sum()) * 1000).toLong() else planned.atMs
             val events = try {
-                traffic.eventsAlong(shape, at = at)
+                traffic.plannedOnRoute(shape, trip.plannedLegs(planned, visits))
             } catch (_: ApiException) {
                 incomplete = true
                 null
             }
             var added = 0
-            val line by lazy(LazyThreadSafetyMode.NONE) { LineIndex(shape) }
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures || !eventOnRoute(e, line)) continue
+                if (!e.routable || e.id in closures) continue
                 val found = closureSpots(e.geometry)
                 found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
                 if (found.isNotEmpty()) {
@@ -1954,11 +1965,13 @@ class Router(
         }
         // by identity: two spots can give the same route, which is offered once
         val picked = pickAlternatives(listed, candidates.map { it.second }, mode).map { r -> candidates.first { it.second === r } }
-        picked.mapIndexedTo(found) { i, (_, route) ->
+        picked.mapIndexedTo(found) { i, (trip, route) ->
+            val schedule = planned?.let { trip.plannedLegs(it, emptyList()) }.orEmpty()
             route.copy(
                 id = "r${listed.size + i}",
                 nearbyStops = best.nearbyStops,
-                departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
+                departAt = schedule.firstOrNull()?.leave,
+                plannedLegs = schedule,
             )
         }
         picked.mapIndexed { i, (trip, route) ->

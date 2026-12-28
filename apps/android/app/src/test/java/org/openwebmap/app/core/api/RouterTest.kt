@@ -1833,10 +1833,45 @@ class RouterTest {
         val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
         val coords = shape.joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
-            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable}}]}"""
+            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"startsAt":"2026-12-10T07:00:00Z","blocking":true,"routable":$routable}}]}"""
     }
 
     private val trafficRouter = Router(http, { "en-US" }, TrafficApi(http)) { "" }
+
+    @Test
+    fun `checks the second leg after a stay and again after a detour for departure and arrival plans`() = runTest {
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.1, 51.0), LngLat(7.2, 51.0))
+        fun site(lon: Double, from: String, to: String) =
+            """{"geometry":{"type":"Point","coordinates":[$lon,51]},"properties":{"id":"$lon","kind":"closure","routable":true,"active":false,"startsAt":"2026-12-10T${from}:00Z","endsAt":"2026-12-10T${to}:00Z"}}"""
+        http.on("/api/route/route") { request ->
+            val second = if (request.json["exclude_locations"] == null) 1200 else 1800
+            val legs = listOf(600, second).mapIndexed { i, time ->
+                val shape = JsonPrimitive(encodePolyline(stops.subList(i, i + 2), 6))
+                """{"summary":{"length":7,"time":$time},"shape":$shape,"maneuvers":[]}"""
+            }
+            ok("""{"trip":{"summary":{"length":14,"time":${600 + second}},"legs":[${legs.joinToString()}]}}""")
+        }
+        for (arriveBy in listOf(false, true)) {
+            http.requests.clear()
+            http.on("/api/traffic/v1/events/along") {
+                // 09:00 + 10 min driving + 60 min at the stop. Halfway along leg two at 10:20.
+                val expired = site(7.14, "08:00", "10:11")
+                val first = site(7.15, "10:19", "10:21")
+                // Three quarters along at 10:25. The detour moves that to 10:32:30 or 10:22:30.
+                val next = if (arriveBy) site(7.175, "10:22", "10:23") else site(7.175, "10:32", "10:33")
+                ok("""{"features":[$expired,$first,$next]}""")
+            }
+            val route = trafficRouter.preview(
+                stops, TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(if (arriveBy) ten + 90 * 60_000 else ten, arriveBy),
+                visits = listOf(null, Visit(stayMin = 60), null),
+            ).routes.single()
+            assertEquals(listOf(emptyList(), listOf(7.15), listOf(7.15, 7.175)), routeRequests().map { r ->
+                r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["lon"]!!.jsonPrimitive.double }
+            })
+            assertEquals(2, route.plannedAvoided)
+            assertEquals(if (arriveBy) ten - 600_000 else ten, route.departAt)
+        }
+    }
 
     @Test
     fun `routing around planned closures leaves out the spots of the closures on the way, in their direction`() = runTest {
@@ -1844,9 +1879,9 @@ class RouterTest {
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute()) }
         val route = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
 
-        // the schedule of that time, not what is in force now
+        // All schedules, including closures starting after departure.
         val asked = http.to("/api/traffic/v1/events/along").first()
-        assertEquals("2026-12-10T09:00:00Z", asked.param("at"))
+        assertNull(asked.param("at"))
         assertNull(asked.param("active"))
         assertEquals(2, http.to("/api/traffic/v1/events/along").size)
         assertEquals(2, routeRequests().size)
@@ -1878,7 +1913,7 @@ class RouterTest {
         ) { ready = it.single() }.single()
         assertEquals(listOf(0, 3, 6), routeRequests().map(::spots))
         assertTrue(routeRequests().all { it.json.at("date_time", "type").text == "2" && !it.live })
-        assertEquals(listOf("08:40", "08:37", "08:34"), http.to(along).map { it.param("at")?.substring(11, 16) })
+        assertEquals(3, http.to(along).size)
         assertEquals(ten - 1_560_000, ready.departAt)
         assertEquals(2, ready.plannedAvoided)
         assertEquals(routeFixture("route/koeln-car.json").maneuvers, ready.maneuvers)

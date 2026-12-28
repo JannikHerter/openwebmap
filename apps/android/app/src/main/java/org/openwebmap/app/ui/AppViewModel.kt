@@ -5356,12 +5356,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(planned = emptyList(), plannedFailed = false) }
         val route = _ui.value.route ?: return
         if (!route.mode.motorised) return
-        val departAt = route.departAt
-        if (departAt != null) {
-            // planned ahead: not what is in force now, but what is scheduled then
+        if (route.departAt != null) {
             incidentsJob = viewModelScope.launch {
                 val found = try {
-                    c.computeForServer(server) { c.traffic.plannedOnRoute(route.shape, departAt) }
+                    c.computeForServer(server) { c.traffic.plannedOnRoute(route.shape, route.plannedLegs) }
                 } catch (_: ApiException) {
                     null
                 }

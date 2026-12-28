@@ -299,6 +299,8 @@ data class Route(
     val elevation: ElevationProfile? = null,
     /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */
     val departAt: Long? = null,
+    /** The driving intervals of a planned route, excluding time at stops. */
+    val plannedLegs: List<PlannedLeg> = emptyList(),
     /** Planned ahead with "route around planned closures": how many it avoids. */
     val plannedAvoided: Int? = null,
     /** Those closures can't be avoided (the only way in): this is the normal route. */
@@ -316,6 +318,9 @@ data class Route(
     val trafficDelayS: Double?
         get() = baselineTimeS?.let { timeS - it }?.takeIf { it >= 60 }
 }
+
+/** Through [endIndex] of the route shape, from departure to arrival (epoch ms). */
+data class PlannedLeg(val endIndex: Int, val leave: Long, val arrive: Long)
 
 /** Heights along a route, a sample every 30 m, with what there is to climb. */
 data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int)
