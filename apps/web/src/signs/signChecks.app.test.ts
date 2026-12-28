@@ -111,6 +111,8 @@ const yes = async () => {
 };
 const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
 const card = () => screen.getByRole("region", { name: "Speed limits to check" });
+/** The card's: the notice about live traffic has such a button too, a moment later. */
+const tryAgain = () => click(within(card()).getByRole("button", { name: "Try again" }));
 
 test("the layer is offered only where the server has the list", async () => {
   const without = await openApp(HERE, {
@@ -380,7 +382,7 @@ test("a photo that doesn't load says so, and is asked for again", async () => {
   await click(await screen.findByRole("button", { name: "Start" }));
   await screen.findByText("The photo can’t be loaded.");
   up = true;
-  await click(button("Try again"));
+  await tryAgain();
   await screen.findByRole("img", { name: "The sign in the street photo" });
 });
 
@@ -419,7 +421,7 @@ test("a list that can't be loaded says so, and is asked for again", async () => 
   });
   await screen.findByText("The list of signs can’t be loaded right now.");
   up = true;
-  await click(button("Try again"));
+  await tryAgain();
   await screen.findByRole("button", { name: "Start" });
   // the list's licence, and whom it is from
   expect(card().textContent).toContain("Test source (CC BY 4.0)");
