@@ -1017,14 +1017,6 @@ def fetch(feed, old, seconds, checks):
             print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
 
 
-def about(part, stats, where, headers):
-    """What the state says of a file that was accepted."""
-    date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
-    if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
-        date = min(date, packed_on(part) or date)
-    return {**stats, **where, "sha256": sha256(part), "bytes": os.path.getsize(part), "date": date.isoformat()}
-
-
 def checked(part, checks):
     with checks:
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
@@ -1034,37 +1026,39 @@ def checked(part, checks):
     return json.loads(c.stdout)
 
 
-def accept(part, path, old, checks, compare=True):
-    """The check's result for a loaded file. Raises Refused or Waits when it is no good or worse than the one before."""
-    broken = old.get("broken")
-    if broken and broken["sha256"] == sha256(part) and os.environ.get("FORCE") != "1":
-        if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
-            raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
-    stats = checked(part, checks)
-    before = old if os.path.exists(path) and old.get("trips") else None
-    # (of a file that was joined with later ones only what was that day's counts, see fetch_from)
-    if compare and (why := refuse(stats, before and {**before, **before.get("single", {})}, today())):
-        raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
-    return stats
+def not_again(mark, digest):
+    """Raises Refused for a file that broke the import (`mark`) some days ago."""
+    if mark and mark["sha256"] == digest and os.environ.get("FORCE") != "1":
+        if (today() - dt.date.fromisoformat(mark["on"])).days < RETRY_BROKEN_DAYS:
+            raise Refused(f"still the file that broke the import on {mark['on']}: {mark['why']}")
 
 
-def take(part, path, feed, old, good, where, said, headers, checks, **how):
-    """Puts a loaded file (`part`) in its place if it is good. Returns the feed's new state and a line for the log; raises Refused."""
-    if os.path.exists(path) and sha256(part) == old.get("sha256"):
-        return {**good, **where}, "the same file again" + said
-    stats = accept(part, path, old, checks, **how)
-    new = about(part, stats, where, headers)
+def alone(st):
+    """A feed's state as if its file hadn't been joined with later ones."""
+    return {**st, **st.get("single", {})}
+
+
+def about(part, digest, stats, where, headers):
+    """What the state says of a file that was accepted."""
+    date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
+    if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
+        date = min(date, packed_on(part) or date)
+    return {**stats, **where, "sha256": digest, "bytes": os.path.getsize(part), "date": date.isoformat()}
+
+
+def put(part, path, old, good, new, said):
+    """Puts a loaded file in its place. Returns the feed's new state (`new` with the file before) and a line for the log."""
     # the file of the last import stays until the next one has worked (broken, imported)
     # (a file without a state is one from before state.json)
     if os.path.exists(path) and (old.get("imported") or not old):
         os.replace(path, path + ".prev")
-        new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", *noted(good))}
+        new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", "unjoined", *noted(good))}
     elif "prev" in old:
         new["prev"] = old["prev"]
     os.replace(part, path)
     if os.path.exists(path + ".alone"):
         os.remove(path + ".alone")
-    return new, f"new, {new['bytes'] / 1e6:.1f} MB, until {stats['last_day']}{said}"
+    return new, f"new, {new['bytes'] / 1e6:.1f} MB, until {new['last_day']}{said}"
 
 
 def fetch_from(address, feed, old, seconds, checks):
@@ -1142,28 +1136,39 @@ def fetch_from(address, feed, old, seconds, checks):
             except (zipfile.BadZipFile, KeyError, ValueError, IndexError, StopIteration, csv.Error) as e:
                 raise Refused(f"file: unreadable: {e!r}") from e
             where["filtered"] = version
-        if not later:
-            return take(part, path, feed, old, good, where, said, headers, checks)
-        # Later files are an extra: today's must be good by itself, and whatever is wrong with them or with
-        # the joined file, it comes in alone
-        single = {**where, "source": url.split(" ")[0].rsplit("#", 1)[0]}
-        stats = accept(part, path, old, checks)
-        try:
-            joined, line = join_days(url, part, stats, checks, end)
-            # (what the next file for today is compared with)
-            where["single"] = {k: stats[k] for k in ("from", "trips", "first_day", "last_day")}
-            # (the publisher's word on its age is about one of them: the zip has the newest table's)
-            new, line = take(joined, path, feed, old, good, where, line, "", checks, compare=False)
-        except (Bad, OSError) as e:
-            line = f"\n        without the next file: {e}"
+        digest = sha256(part)
+        if os.path.exists(path) and digest == old.get("sha256") and not later:
+            return {**good, **where}, "the same file again" + said
+        # Today's file is judged as if there were no later ones, and what is known of it stays as long as it does
+        before, stays = alone(old), {k: old[k] for k in ("unjoined",) if k in old}
+        if os.path.exists(path) and digest == before.get("sha256"):
+            stats, stays = checked(part, checks), {**stays, **{k: old[k] for k in ("broken",) if k in old}}
         else:
-            if line.startswith("new"):  # (in case the joined one breaks the import)
-                new["alone"] = about(part, stats, single, headers)
+            not_again(old.get("broken"), digest)
+            stats = checked(part, checks)
+            why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today())
+            if why:
+                raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
+        if later:
+            # They are an extra: whatever is wrong with them or with the joined file, today's comes in alone
+            where["source"] = url.split(" ")[0].rsplit("#", 1)[0]
+            try:
+                joined, line = join_days(url, part, stats, checks, end)
+                not_again(old.get("unjoined"), whole := sha256(joined))
+                both = {**where, **stays, "source": url, "single": {**stats, "sha256": digest}}
+                if os.path.exists(path) and whole == old.get("sha256"):
+                    return {**{k: v for k, v in good.items() if k != "broken"}, **both}, "the same file again" + line
+                # (the publisher's word on its age is about one of them: the zip has the newest table's)
+                new, line = put(joined, path, old, good, about(joined, whole, checked(joined, checks), both, ""), line)
+                # (in case the joined one breaks the import)
+                new["alone"] = {**about(part, digest, stats, where, headers), **stays}
                 os.replace(part, path + ".alone")
-            return new, line
-        new, line = take(part, path, feed, old, good, single, line, headers, checks)
-        # (a joined file that broke the import isn't tried again tomorrow)
-        return ({**new, "broken": old["broken"]} if "broken" in old else new), line
+                return new, line
+            except (Bad, OSError) as e:
+                said = f"\n        without the next file: {e}"
+            if os.path.exists(path) and digest == old.get("sha256"):
+                return {**good, **where, **stays}, "the same file again" + said
+        return put(part, path, old, good, {**about(part, digest, stats, where, headers), **stays}, said)
     finally:
         shutil.rmtree(part + ".days", ignore_errors=True)
         for f in (part, head):
@@ -1216,7 +1221,7 @@ def download_feeds(feeds):
                 if isinstance(e, Refused):
                     new.pop("next", None)
                 if isinstance(e, Waits):
-                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, old), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, alone(old)), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1435,10 +1440,10 @@ def broken(fid, why):
     state = load_state()
     st, path = state.get(fid, {}), zip_of(fid)
     mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
-    stays = {**noted(st), **({"away": st["away"]} if "away" in st else {})}
+    stays = {**noted(st), **{k: st[k] for k in ("away", "unjoined") if k in st}}
     if "alone" in st and os.path.exists(path + ".alone"):  # (joined with the next one: today's may work)
         os.replace(path + ".alone", path)
-        state[fid] = {**stays, **st["alone"], **({"prev": st["prev"]} if "prev" in st else {}), "broken": mark,
+        state[fid] = {**stays, **st["alone"], **({"prev": st["prev"]} if "prev" in st else {}), "unjoined": mark,
                       "error": f"import: with the next file: {mark['why']}"}
         print(f"==> {fid}: joined with the next file it breaks the import ({mark['why']}): only today's file")
     elif "prev" in st and os.path.exists(path + ".prev"):

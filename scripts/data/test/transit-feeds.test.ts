@@ -1146,6 +1146,37 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     expect(await second(later(55), later(54), "2026-12-30")).toContain("a: new,");
   });
 
+  it("remembers a failed file by itself apart from one that was joined", async () => {
+    list(feed());
+    const load = async (day: string) => (await run(["download"], { OWM_TODAY: day })).out;
+    const fails = (day: string) => run(["broken", "a", "no idea"], { OWM_TODAY: day });
+    // today's file fails, the next day's is good, and joined with a later one that comes then
+    const [good, bad] = [put("20261220", "20261228"), put("20261227", "20261229", undefined, 31)];
+    page(good);
+    await load("2026-12-26");
+    await run(["imported"]);
+    page(good, bad);
+    await load("2026-12-27");
+    await fails("2026-12-27");
+    await run(["imported"]);
+    expect(state().last_day).toBe("2026-12-28");
+    page(good, put("20261229", "20270103", undefined, 32));
+    expect(await load("2026-12-28")).toContain("2 files joined");
+    await run(["imported"]);
+    // back again: still the one that failed
+    page(good, bad);
+    expect(await load("2026-12-28")).toContain("FAILED: still the file that broke the import");
+    // a joined file that failed says nothing about its files
+    rmSync(feedDir(), { recursive: true });
+    page(good, bad);
+    await load("2026-12-26");
+    await fails("2026-12-26");
+    await run(["imported"]);
+    expect(state().broken).toBeUndefined();
+    expect(await load("2026-12-27")).toContain("a: new,");
+    expect(state().last_day).toBe("2026-12-29");
+  });
+
   it("takes no later file with half the trips on the days of another one", async () => {
     list(feed());
     page(put("20261227", "20261231", undefined, 100), put("20261230", "20261231", undefined, 49));
