@@ -35,6 +35,7 @@ interface Feed {
   licence_at?: string;
   credit?: string;
   credit_url?: string;
+  credit_times?: true;
   notice?: string;
   required?: boolean;
   max_age_days?: number;
@@ -74,7 +75,12 @@ describe("transit-feeds.jsonl", () => {
 
   it("names them too of every feed whose file our server passes on", () => {
     const passed = feeds.filter((f) => f.fetch);
-    expect(passed.map((f) => f.id)).toEqual(["hr-zagreb", "ro-ferotrafic", "ro-rail"]);
+    expect(passed.map((f) => f.id)).toEqual([
+      "hr-zagreb",
+      "pl-warszawa",
+      "ro-ferotrafic",
+      "ro-rail",
+    ]);
     for (const f of passed) {
       // (it goes into a header: apps/transit/src/timetables.ts)
       expect(f.url, f.id).toMatch(/^[!-~]+$/);
@@ -175,7 +181,7 @@ describe("transit-feeds.jsonl", () => {
       ..."it-sardegna-ferries it-toscana-autolinee it-toscana-tft it-trento it-trento-extraurbano lt lv-riga lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
         " ",
       ),
-      ..."pl-krakow-a pl-krakow-m pl-krakow-t pl-lodz pl-polregio pl-poznan pl-szczecin pl-transportgzm".split(
+      ..."pl-koleje-malopolskie-ald pl-koleje-malopolskie-rail pl-krakow-a pl-krakow-m pl-krakow-t pl-legnica pl-lodz pl-mpk-wroclaw pl-pabianice pl-polregio pl-poznan pl-slupsk pl-szczecin pl-torun pl-transportgzm pl-zielona-gora".split(
         " ",
       ),
       ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
@@ -194,8 +200,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 360",
-      "prepare 451",
+      "merged 368",
+      "prepare 459",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
@@ -2179,6 +2185,50 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(check.out).toMatch(
       /^b loaded, but the import had trouble with it: unreadable: KeyError/m,
     );
+  });
+
+  it("takes the latest start already in effect from Wrocław’s out-of-order list", async () => {
+    const row = (date: string, id: number) =>
+      `<tr><td>OtwartyWroclaw_rozklad_jazdy_GTFS_${date}</td>
+       <td>2026-12-28 10:32</td><td>zip</td><td>9 MB</td>
+       <td><a href="/hdb/download/${id}/">ZIP</a></td></tr>`;
+    files["/hdb/ft/6/"] = {
+      body: Buffer.from(row("30112026", 10) + row("22122026", 9) + row("25122026", 11)),
+    };
+    files["/hdb/download/9/"] = { body: gtfs(3, "20261222", "20261224") };
+    const catalogue = readFileSync(join(SCRIPTS, "transit-feeds.jsonl"), "utf8");
+    const feed = catalogue
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Feed)
+      .find((f) => f.id === "pl-mpk-wroclaw");
+    list({ id: "a", url: feed?.url.replaceAll("https://open-data.cui.wroclaw.pl", host) });
+    expect((await run(["download"])).out).toContain("1 up to date, 0 failed");
+    expect(state().a.source).toBe(`${host}/hdb/download/9/`);
+    expect((await run(["report"], { OWM_TODAY: "2026-12-24" })).code).toBe(0);
+    expect((await run(["report"], { OWM_TODAY: "2026-12-25" })).code).toBe(1);
+  });
+
+  it("credits the time of writing and acquisition even after a later confirmation", async () => {
+    list({ id: "a", credit_times: true });
+    files["/a.zip"] = {
+      body: gtfs(30, undefined, undefined, {}, "2026-12-11"),
+      date: "2026-12-20",
+      etag: '"1"',
+    };
+    expect((await run(["download"])).code).toBe(0);
+    const saved = state();
+    expect(saved.a.acquired).toBe(saved.a.checked);
+    saved.a.acquired = "2026-12-21T12:15:00+00:00";
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(saved));
+    expect((await run(["download"])).out).toContain("not modified");
+    const out = join(root, "out");
+    mkdirSync(out);
+    expect((await run(["report", out])).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(out, "feeds.json"), "utf8"))[0]).toMatchObject({
+      credit: "a & Co — ZIP: 2026-12-11 00:00:00 — pobrano: 2026-12-21T12:15:00+00:00",
+      updated: "2026-12-11",
+    });
   });
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
