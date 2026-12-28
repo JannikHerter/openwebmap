@@ -85,6 +85,8 @@ type Label = ((u32, u32), u32);
 /// A road, by block and number, and what it costs to begin or end there.
 type Side = ((BlockKey, u32), u32);
 
+type Kept = Option<(u32, Rc<Climb>)>;
+
 /// An end of the route, and the search around it.
 pub(crate) struct End {
     snap: Snap,
@@ -93,8 +95,11 @@ pub(crate) struct End {
     /// By state the milliseconds from the start to the end of its road, or from there to the destination (less than
     /// nothing on the destination's own road, which isn't driven to its end).
     times: Vec<i64>,
-    /// The search blocks a list of times was made with, and the climb over them.
-    climbed: RefCell<Option<(u32, Rc<Climb>)>>,
+    /// How much of that is because of the speeds of now. Only for a destination, and empty if none is known.
+    late: Vec<i64>,
+    /// With everyday speeds and with those of now: the search blocks a list of times was made with, and the climb
+    /// over them.
+    climbed: [RefCell<Kept>; 2],
     /// Where the search met the hierarchy, with the state there.
     labels: Vec<(Label, u32)>,
     /// All states it came to: cost, the one before, block and road.
@@ -222,10 +227,8 @@ impl RouteJob {
         was
     }
 
-    fn find_ends(&mut self, s: &Store) -> Result<(), Stop> {
-        if self.ends.is_some() {
-            return Ok(());
-        }
+    /// Does without the live file if it isn't for these files.
+    fn check_live(&mut self, s: &Store) -> Result<(), Stop> {
         if let Some(frame) = &self.live {
             match frame.fits(s, &self.data) {
                 Ok(false) => self.live = None,
@@ -234,6 +237,14 @@ impl RouteJob {
                 Err(e) => return Err(e),
             }
         }
+        Ok(())
+    }
+
+    fn find_ends(&mut self, s: &Store) -> Result<(), Stop> {
+        if self.ends.is_some() {
+            return Ok(());
+        }
+        self.check_live(s)?;
         // what a route from the places needs is known before they are
         let near = RefCell::new([None, None]);
         let snaps = [(self.ask.from, true), (self.ask.to, false)].map(|(p, leaving)| {
@@ -395,7 +406,7 @@ impl RouteJob {
             Shown::Usual(_) => arc,
             Shown::Changed(c) => match c.ways.get(arc as usize).ok_or(Stop::Damaged)? {
                 Way::Usual(arc) => *arc,
-                Way::New(i) => return c.lists.get(*i as usize).cloned().ok_or(Stop::Damaged),
+                Way::New(i, _) => return c.lists.get(*i as usize).cloned().ok_or(Stop::Damaged),
             },
         };
         self.data.way(s, up, block, arc)
@@ -577,8 +588,14 @@ impl RouteJob {
         sides.dedup();
         reached.fill(g.states.len());
         let all = (0..g.states.len() as u32).map(place).collect();
-        let times = self.times(&roads, &g, &reached, &starts, leaving);
-        Ok(End { snap, sides, times, climbed: RefCell::default(), labels, reached, roads: all, own })
+        let times = self.times(&roads, &g, &reached, &starts, &now, leaving);
+        let mut late = Vec::new();
+        if !leaving && news.fade() {
+            let usual = |r| Some(now(r)).filter(|&l| l == Live::Closed).unwrap_or(Live::Unknown);
+            late = self.times(&roads, &g, &reached, &starts, &usual, leaving);
+            late.iter_mut().zip(&times).for_each(|(l, t)| *l = t - *l);
+        }
+        Ok(End { snap, sides, times, late, climbed: Default::default(), labels, reached, roads: all, own })
     }
 
     /// How long the ways of the search around an end take: [`End::times`].
@@ -588,10 +605,11 @@ impl RouteJob {
         g: &Graph,
         reached: &Reached,
         sides: &[(u32, u32)],
+        live: &dyn Fn(u32) -> Live,
         leaving: bool,
     ) -> Vec<i64> {
         let road = |s: u32| g.states[s as usize].road;
-        let time = |way: &[u32]| roads.time(&self.ask.vehicle, &no_news, way);
+        let time = |way: &[u32]| roads.time(&self.ask.vehicle, live, way);
         let mut out: Vec<Option<i64>> = vec![None; reached.cost.len()];
         let mut way = Vec::new();
         for s in (0..reached.cost.len() as u32).filter(|&s| reached.cost[s as usize] < u32::MAX) {

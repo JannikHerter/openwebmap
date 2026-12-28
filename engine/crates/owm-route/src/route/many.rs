@@ -3,6 +3,10 @@
 //! The search from the start is made once and each destination's is small, so many cost little more than one. The
 //! time isn't what the hierarchy counts (that is what the driver minds), so its arcs have a second number for it
 //! in `times-up` and `times-down`.
+//!
+//! With a file of what is different now, there are two ways to each destination as for a route: with the speeds of every
+//! day and with those of now. No last search decides between them here, so the answer is one in between: the less
+//! of the jams counts, the later one gets to them. Closed roads are closed in both.
 
 use super::*;
 
@@ -56,6 +60,17 @@ impl ManyJob {
         }
     }
 
+    /// With what is different now, as [`RouteJob::now`].
+    pub fn now(mut self, frame: Option<Rc<Frame>>) -> Self {
+        self.one = self.one.now(frame);
+        self
+    }
+
+    /// When that was known, if it is used: once there is an answer.
+    pub fn live(&self) -> Option<u64> {
+        self.one.live()
+    }
+
     fn run(&mut self, s: &Store) -> Result<Vec<Option<Trip>>, Stop> {
         self.one.data.prefetch(s);
         self.find_ends(s)?;
@@ -75,13 +90,32 @@ impl ManyJob {
             for (_, to) in &open {
                 self.ask_above(s, [&from.snap.near, &to.snap.near], least);
             }
-            let up = self.climbed(s, from, true, least);
-            let downs = gather(open.iter().map(|x| self.climbed(s, x.1, false, least)));
-            let (up, downs) = (up?, downs?);
-            let trips = open.iter().zip(&downs).map(|(&(i, to), down)| {
-                let best = best(&up, down);
-                let done = least == 0 || proven(&up, down, best.0);
-                Ok((i, if done { Some(self.trip(s, [from, to], [&up, down], best)?) } else { None }))
+            // with the speeds of every day, and with those of now where they make a difference
+            let faster = open.iter().any(|x| self.one.faster(from, x.1));
+            let kinds = if faster { &[false, true][..] } else { &[false] };
+            let ups = kinds.iter().map(|&speeds| self.climbed(s, from, true, least, speeds));
+            let downs = gather(open.iter().map(|&(_, to)| {
+                let kinds = if self.one.faster(from, to) { &[false, true][..] } else { &[false] };
+                gather(kinds.iter().map(|&speeds| self.climbed(s, to, false, least, speeds)))
+            }));
+            let (ups, downs) = (gather(ups)?, downs?);
+            let trips = open.iter().zip(&downs).map(|(&(i, to), downs)| {
+                let mut trips = Vec::new();
+                for (speeds, (up, down)) in [false, true].into_iter().zip(ups.iter().zip(downs)) {
+                    let best = best(up, down);
+                    if least > 0 && !proven(up, down, best.0) {
+                        return Ok((i, None));
+                    }
+                    trips.push(self.trip(s, [from, to], [up, down], best, speeds));
+                }
+                let trips = gather(trips)?;
+                Ok((
+                    i,
+                    Some(match trips[..] {
+                        [Some((usual, _)), Some(now)] => Some(fade(usual, now)),
+                        _ => trips[0].map(|t| t.0),
+                    }),
+                ))
             });
             for (i, trip) in gather(trips)? {
                 self.found[i] = trip;
@@ -99,10 +133,12 @@ impl ManyJob {
         if self.close.is_some() {
             return Ok(());
         }
+        self.one.check_live(s)?;
         let vehicle = self.one.ask.vehicle;
+        let live = self.one.live().unwrap_or(0);
         for (end, &at) in self.ends.iter_mut().zip(&self.to) {
             if end.is_none() {
-                *end = self.one.data.end(at, vehicle);
+                *end = self.one.data.end((at, vehicle, live));
             }
         }
         let left: Vec<usize> = (0..self.to.len()).filter(|&i| self.ends[i].is_none()).collect();
@@ -124,7 +160,7 @@ impl ManyJob {
         for i in left {
             let mut there = None;
             match self.end(s, self.to[i], false, &mut there) {
-                Ok(end) => self.ends[i] = Some(self.one.data.keep_end(self.to[i], vehicle, end)),
+                Ok(end) => self.ends[i] = Some(self.one.data.keep_end((self.to[i], vehicle, live), end)),
                 Err(e) => missing = Err(e),
             }
             if let (Some(from), Some(to)) = (&near, &there) {
@@ -142,7 +178,8 @@ impl ManyJob {
         for (i, end) in self.ends.iter().enumerate() {
             if end.as_deref().and_then(|e| e.as_ref()).is_some_and(same) {
                 let ask = Request { to: self.to[i], ..self.one.ask.clone() };
-                close.insert(i, RouteJob::new(self.one.data.clone(), ask));
+                let job = RouteJob::new(self.one.data.clone(), ask).now(self.one.live.clone());
+                close.insert(i, job);
             }
         }
         self.close = Some(close);
@@ -158,7 +195,7 @@ impl ManyJob {
         near: &mut Option<Around>,
     ) -> Result<Option<End>, Stop> {
         let known = RefCell::new(None);
-        let snap = snap(&self.one.data, s, at, leaving, self.one.islands, None, &|n| {
+        let snap = snap(&self.one.data, s, at, leaving, self.one.islands, self.one.frame(), &|n| {
             *known.borrow_mut() = Some(n.clone());
             self.one.ask_for(s, n)
         });
@@ -173,13 +210,14 @@ impl ManyJob {
         }
     }
 
-    fn climbed(&self, s: &Store, end: &End, up: bool, least: u32) -> Result<Rc<Climb>, Stop> {
-        if let Some((_, c)) = end.climbed.borrow().as_ref().filter(|c| c.0 == least) {
+    fn climbed(&self, s: &Store, end: &End, up: bool, least: u32, speeds: bool) -> Result<Rc<Climb>, Stop> {
+        let known = &end.climbed[usize::from(speeds)];
+        if let Some((_, c)) = known.borrow().as_ref().filter(|c| c.0 == least) {
             return Ok(c.clone());
         }
         let labels: Vec<Label> = end.labels.iter().map(|l| l.0).collect();
-        let c = Rc::new(self.one.climb(s, &labels, up, least, false)?);
-        *end.climbed.borrow_mut() = Some((least, c.clone()));
+        let c = Rc::new(self.one.climb(s, &labels, up, least, speeds)?);
+        *known.borrow_mut() = Some((least, c.clone()));
         Ok(c)
     }
 
@@ -190,22 +228,92 @@ impl ManyJob {
         [from, to]: [&End; 2],
         sides: [&Climb; 2],
         best: (u32, (u32, u32)),
-    ) -> Result<Option<Trip>, Stop> {
+        speeds: bool,
+    ) -> Result<Option<(Trip, Jams)>, Stop> {
         let far = path([from, to], sides, best)?;
         let near = RouteJob::direct(from, to);
-        let (cost, time) = match (near, far) {
+        let (cost, time, jams) = match (near, far) {
             (Some((cost, state)), f) if f.as_ref().is_none_or(|f| cost <= f.cost) => {
                 let road = from.roads[state as usize];
                 let last = (0..to.roads.len()).find(|&v| to.roads[v] == road && to.reached.by[v] == NONE);
-                (cost, from.times[state as usize] + to.times[last.ok_or(Stop::Damaged)?])
+                (cost, from.times[state as usize] + to.times[last.ok_or(Stop::Damaged)?], Jams::default())
             }
             (_, Some(f)) => {
-                let arcs = f.arcs.iter().map(|&(up, block, arc)| self.one.data.time(s, up, block, arc));
-                let arcs: i64 = gather(arcs)?.into_iter().map(i64::from).sum();
-                (f.cost, from.times[f.states[0] as usize] + arcs + to.times[f.states[1] as usize])
+                let begun = from.times[f.states[0] as usize];
+                let (arcs, jams) = self.arcs(s, &f, speeds, begun)?;
+                let state = f.states[1] as usize;
+                // the jams around the destination
+                let (ms, end) = (begun + arcs, to.times[state]);
+                let late = to.late.get(state).map_or(0, |&l| l.max(0));
+                let gone = late - late * counts((end - late).max(1), end.max(1), ms) / 65536;
+                ((i64::from(f.cost) - gone).max(0) as u32, ms + end - gone, jams)
             }
             _ => return Ok(None),
         };
-        Ok(Some(Trip { cost, time: time.clamp(0, INF.into()) as u32 }))
+        Ok(Some((Trip { cost, time: time.clamp(0, INF.into()) as u32 }, jams)))
     }
+
+    /// How long the arcs of a way take that begins with so many milliseconds. What one costs more than when it was
+    /// written down how long it takes is all delay.
+    fn arcs(&self, s: &Store, f: &Found, speeds: bool, begun: i64) -> Result<(i64, Jams), Stop> {
+        // those upwards were found from the top
+        let ups = f.arcs.iter().filter(|a| a.0).count();
+        let arcs = f.arcs[..ups].iter().rev().chain(&f.arcs[ups..]);
+        let all = gather(arcs.map(|&(up, block, arc)| {
+            let part = self.one.part(s, up, block, speeds)?;
+            let cost = part.arcs.get(arc as usize).ok_or(Stop::Damaged)?.1;
+            // what an arc costs every day, and how long it takes then
+            let usual = |arc: u32| {
+                let part = self.one.data.part(s, up, block)?;
+                let cost = part.arcs.get(arc as usize).ok_or(Stop::Damaged)?.1;
+                Ok((cost, self.one.data.time(s, up, block, arc)?))
+            };
+            let (before, (then, time)) = match &part {
+                Shown::Usual(_) => (None, usual(arc)?),
+                Shown::Changed(c) => {
+                    let (Way::Usual(old) | Way::New(_, old)) = c.ways[arc as usize];
+                    let before = if old == NONE { None } else { Some(usual(old)?) };
+                    (before, c.takes[arc as usize].or(before).ok_or(Stop::Damaged)?)
+                }
+            };
+            let time = (i64::from(time) + (i64::from(cost) - i64::from(then)) * 100).clamp(0, INF.into());
+            Ok((before.map_or(time, |b| b.1.into()), time))
+        }))?;
+        let mut ms = begun;
+        let mut jams = Jams::default();
+        for (before, time) in all {
+            let delay = (time - before).max(0);
+            jams.all += delay;
+            jams.counts += delay * counts(before, time, ms + before / 2) / 65536;
+            ms += time;
+        }
+        Ok((ms - begun, jams))
+    }
+}
+
+/// How much longer a way takes now than every day, in milliseconds, and how much of that is left when one gets there.
+#[derive(Clone, Copy, Default)]
+struct Jams {
+    all: i64,
+    counts: i64,
+}
+
+/// How much of a delay is left when one gets there after so many milliseconds, in 65536ths. `before` and `now`: how
+/// long the way takes every day and now. The speed goes back to the usual one evenly, so of a bad jam little is left soon.
+fn counts(before: i64, now: i64, ms: i64) -> i64 {
+    let ms = ms.clamp(0, FADED.into());
+    let all = i64::from(FADED);
+    (before * (all - ms)) / ((before * all + (now - before) * ms) >> 16).max(1)
+}
+
+/// Between two trips, with the speeds of every day and with those of now: these say less the later one gets there.
+fn fade(usual: Trip, (now, jams): (Trip, Jams)) -> Trip {
+    // a delay that isn't on this way: it is one around a jam
+    let more = |a: u32, b: u32| i64::from(b) - i64::from(a);
+    let longer = more(usual.cost, now.cost).max(more(usual.time, now.time));
+    let around = (longer - jams.all).max(i64::from(jams.all == 0));
+    let left = jams.counts + around * counts(1, 2, i64::from(usual.time) / 2) / 65536;
+    let share = left * 65536 / (jams.all + around);
+    let between = |a, b| (i64::from(a) + more(a, b) * share / 65536).max(0) as u32;
+    Trip { cost: between(usual.cost, now.cost), time: between(usual.time, now.time) }
 }

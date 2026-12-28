@@ -19,8 +19,8 @@
 
 use crate::cost::{Live, PARTS};
 use crate::data::{Data, gather};
-use crate::files::{Input, Part, VERSION, get_keys, lists, put, put_keys, put_near};
-use crate::states::{BlockKey, Roads};
+use crate::files::{Input, Part, VERSION, get_keys, lists, put, put_keys, put_near, time};
+use crate::states::{BlockKey, NONE, Roads};
 use owm_store::{Dataset, Range, Stop, Store, Trailer, drive, retry};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -76,10 +76,12 @@ pub fn later(now: Live, free: u32, ms: u32) -> Live {
 pub enum Change {
     /// No search needs it: another way is as good.
     Gone,
-    /// The same way for another cost.
+    /// The same way for another cost. What it costs more is delay.
     Cost(u32),
-    /// Another way: its number in [`Changes::lists`].
-    Way(u32, u32),
+    /// The same blocks for another cost, and how long it takes: as in `times-up`.
+    Other(u32, u8),
+    /// Another way: its number in [`Changes::lists`], and how long it takes.
+    Way(u32, u32, u8),
 }
 
 /// What is different in one block of `up` or `down`.
@@ -87,8 +89,9 @@ pub enum Change {
 pub struct Changes {
     /// By number of the arc.
     pub old: Vec<(u32, Change)>,
-    /// Arcs that aren't there every day: the node they begin at, the depth of the node they lead to, cost, list.
-    pub new: Vec<(u32, u32, u32, u32)>,
+    /// Arcs that aren't there every day: the node they begin at, the depth of the node they lead to, cost, list, and
+    /// how long they take.
+    pub new: Vec<(u32, u32, u32, u32, u8)>,
     /// The blocks a way passes through, as in `ways-up`.
     pub lists: Vec<(Vec<BlockKey>, bool)>,
 }
@@ -98,8 +101,8 @@ pub struct Changes {
 pub enum Way {
     /// In the hierarchy's file, by the arc's number there.
     Usual(u32),
-    /// In [`Changes::lists`].
-    New(u32),
+    /// In [`Changes::lists`], and the arc of every day it is there instead of ([`NONE`]: of none).
+    New(u32, u32),
 }
 
 impl Changes {
@@ -125,27 +128,36 @@ impl Changes {
                     out.push(1);
                     put_near(&mut out, x, before);
                 }
-                Change::Way(x, _) => {
+                Change::Way(x, ..) => {
                     out.push(2);
+                    put_near(&mut out, x, before);
+                }
+                Change::Other(x, _) => {
+                    out.push(3);
                     put_near(&mut out, x, before);
                 }
             }
         }
         let mut last = 0;
-        for &(node, depth, cost, _) in &self.new {
+        for &(node, depth, cost, ..) in &self.new {
             put(&mut out, node - last);
             put(&mut out, usual.depth[node as usize] - depth - 1);
             put(&mut out, cost);
             last = node;
         }
+        out.extend(self.old.iter().filter_map(|x| match x.1 {
+            Change::Other(_, time) | Change::Way(_, _, time) => Some(time),
+            _ => None,
+        }));
+        out.extend(self.new.iter().map(|x| x.4));
         if !self.lists.is_empty() {
             out.extend(lists);
         }
         out
     }
 
-    /// A block with these changes in it.
-    pub fn apply(bytes: &[u8], before: &Changed) -> Option<Changed> {
+    /// A block with these changes in it. `whole`: [`crate::vehicle::Mode::shares`].
+    pub fn apply(bytes: &[u8], before: &Changed, whole: u32) -> Option<Changed> {
         let usual = &before.part;
         let mut b = Input(bytes);
         let (old, new) = (b.count()?, b.count()?);
@@ -158,8 +170,10 @@ impl Changes {
             })
             .collect::<Option<_>>()?;
         let known = before.lists.len() as u32;
+        // which times are given, by their place among these
+        let mut times = 0..;
         let mut lists = known;
-        let mut changed: HashMap<u32, Option<(u32, Way)>> = HashMap::new();
+        let mut changed: HashMap<u32, Option<(u32, Way, Option<usize>)>> = HashMap::new();
         for arc in old {
             let cost = usual.arcs.get(arc as usize)?.1;
             let kind = b.bytes(1)?[0];
@@ -167,49 +181,57 @@ impl Changes {
                 arc,
                 match kind {
                     0 => None,
-                    1 => Some((b.near(cost)?, ways[arc as usize])),
+                    1 => Some((b.near(cost)?, ways[arc as usize], None)),
+                    3 => Some((b.near(cost)?, ways[arc as usize], times.next())),
                     2 => {
                         lists += 1;
-                        Some((b.near(cost)?, Way::New(lists - 1)))
+                        let usual = match ways[arc as usize] {
+                            Way::Usual(arc) | Way::New(_, arc) => arc,
+                        };
+                        Some((b.near(cost)?, Way::New(lists - 1, usual), times.next()))
                     }
                     _ => return None,
                 },
             );
         }
-        let mut more: BTreeMap<u32, Vec<(u32, u32, Way)>> = BTreeMap::new();
+        let mut more: BTreeMap<u32, Vec<_>> = BTreeMap::new();
         let mut node = 0u32;
         for _ in 0..new {
             node = node.checked_add(b.get()?)?;
             let depth = usual.depth.get(node as usize)?.checked_sub(b.get()?.checked_add(1)?)?;
-            more.entry(node).or_default().push((depth, b.get()?, Way::New(lists)));
+            more.entry(node).or_default().push((depth, b.get()?, Way::New(lists, NONE), times.next()));
             lists += 1;
         }
+        let times = b.bytes(times.next()?)?;
         let mut all = before.lists.clone();
         if lists > known {
             all.extend(self::lists(b.0, (lists - known) as usize)?);
         }
         let mut part = Part { arcs: Vec::new(), first: vec![0], ..usual.clone() };
-        let mut new = Vec::new();
+        let (mut new, mut takes) = (Vec::new(), Vec::new());
         for node in 0..usual.parent.len() {
             let arcs = usual.first[node]..usual.first[node + 1];
             let here = arcs.filter_map(|a| {
-                let (depth, cost) = usual.arcs[a as usize];
-                let (cost, way) = changed.get(&a).copied().unwrap_or(Some((cost, ways[a as usize])))?;
-                Some((depth, cost, way))
+                let ((depth, cost), i) = (usual.arcs[a as usize], a as usize);
+                let (cost, way, t) = changed.get(&a).copied().unwrap_or(Some((cost, ways[i], None)))?;
+                let takes = t.map(|t| (cost, time(cost, times[t], whole)));
+                Some((depth, cost, way, takes.or(before.takes[i])))
             });
-            let mut here: Vec<(u32, u32, Way)> = here.collect();
+            let mut here: Vec<_> = here.collect();
             if let Some(more) = more.get(&(node as u32)) {
-                here.extend(more);
+                let takes = |cost, t: Option<usize>| t.map(|t| (cost, time(cost, times[t], whole)));
+                here.extend(more.iter().map(|&(depth, cost, way, t)| (depth, cost, way, takes(cost, t))));
                 // from far to near the top
                 here.sort_by_key(|x| std::cmp::Reverse(x.0));
             }
-            for (depth, cost, way) in here {
+            for (depth, cost, way, t) in here {
                 part.arcs.push((depth, cost));
                 new.push(way);
+                takes.push(t);
             }
             part.first.push(part.arcs.len() as u32);
         }
-        Some(Changed { part, ways: new, lists: all })
+        Some(Changed { part, ways: new, lists: all, takes })
     }
 }
 
@@ -219,6 +241,9 @@ pub struct Changed {
     pub part: Part,
     /// By arc.
     pub ways: Vec<Way>,
+    /// By arc how many milliseconds it takes, and at which cost: what it costs more by now is delay. None if that is in
+    /// the hierarchy's file, with the everyday cost.
+    pub takes: Vec<Option<(u32, u32)>>,
     pub lists: Vec<(Vec<BlockKey>, bool)>,
 }
 
@@ -229,6 +254,7 @@ impl Changed {
             part: part.clone(),
             ways: (0..part.arcs.len() as u32).map(Way::Usual).collect(),
             lists: Vec::new(),
+            takes: vec![None; part.arcs.len()],
         }
     }
 }
@@ -401,7 +427,7 @@ impl Frame {
             Some(b) => b,
             None => Rc::new(Changed::usual(&*data.part(s, up, block)?)),
         };
-        let changed = Rc::new(Changes::apply(bytes, &before).ok_or(Stop::Damaged)?);
+        let changed = Rc::new(Changes::apply(bytes, &before, data.mode.shares()).ok_or(Stop::Damaged)?);
         self.read.borrow_mut().insert((which, block), changed.clone());
         Ok(Some(changed))
     }
@@ -466,31 +492,54 @@ mod tests {
         let lists: [(&[u32], bool); 3] = [(&[1, 2], true), (&[], false), (&[7], false)];
         let named = lists.map(|(l, fast)| (l.iter().map(|&b| keys[b as usize]).collect(), fast)).to_vec();
         let c = Changes {
-            old: vec![(1, Change::Gone), (3, Change::Way(650, 0)), (4, Change::Cost(45))],
-            new: vec![(1, 4, 77, 1), (2, 9, 5, 2)],
+            old: vec![(1, Change::Gone), (3, Change::Way(650, 0, 200)), (4, Change::Cost(45))],
+            new: vec![(1, 4, 77, 1, 100), (2, 9, 5, 2, 50)],
             lists: named.clone(),
         };
         let bytes = c.to_bytes(&usual, &put_lists(&lists, &keys));
         let before = Changed::usual(&usual);
-        let got = Changes::apply(&bytes, &before).unwrap();
+        let got = Changes::apply(&bytes, &before, 200).unwrap();
+        assert_eq!(got.takes, [None, None, Some((77, 3_850)), Some((650, 65_000)), Some((5, 125)), None]);
         assert_eq!(got.lists, named);
         assert_eq!(got.part.first, [0, 1, 3, 6]);
         assert_eq!(got.part.arcs, [(8, 100), (9, 1), (4, 77), (10, 650), (9, 5), (3, 45)]);
-        let ways = [Way::Usual(0), Way::Usual(2), Way::New(1), Way::New(0), Way::New(2), Way::Usual(4)];
+        let ways = [
+            Way::Usual(0),
+            Way::Usual(2),
+            Way::New(1, NONE),
+            Way::New(0, 3),
+            Way::New(2, NONE),
+            Way::Usual(4),
+        ];
         assert_eq!(got.ways, ways);
         for n in 0..bytes.len() {
-            assert_eq!(Changes::apply(&bytes[..n], &before), None);
+            assert_eq!(Changes::apply(&bytes[..n], &before, 200), None);
         }
         // and more changes on top of these: the ways that stay are the same ones
         let more = Changes {
-            old: vec![(1, Change::Gone), (3, Change::Cost(640)), (5, Change::Way(50, 0))],
-            new: vec![(0, 3, 8, 1)],
+            old: vec![
+                (1, Change::Gone),
+                (2, Change::Other(70, 40)),
+                (3, Change::Cost(640)),
+                (5, Change::Way(50, 0, 200)),
+            ],
+            new: vec![(0, 3, 8, 1, 200)],
             lists: named[1..].to_vec(),
         };
-        let then = Changes::apply(&more.to_bytes(&got.part, &put_lists(&lists[1..], &keys)), &got).unwrap();
+        let bytes = more.to_bytes(&got.part, &put_lists(&lists[1..], &keys));
+        let then = Changes::apply(&bytes, &got, 200).unwrap();
+        let takes = [(8, 800), (70, 1_400), (650, 65_000), (5, 125), (50, 5_000)].map(Some);
+        assert_eq!((then.takes[0], &then.takes[1..]), (None, &takes[..]));
         assert_eq!(then.part.first, [0, 2, 3, 6]);
-        assert_eq!(then.part.arcs, [(8, 100), (3, 8), (4, 77), (10, 640), (9, 5), (3, 50)]);
-        let ways = [Way::Usual(0), Way::New(4), Way::New(1), Way::New(0), Way::New(2), Way::New(3)];
+        assert_eq!(then.part.arcs, [(8, 100), (3, 8), (4, 70), (10, 640), (9, 5), (3, 50)]);
+        let ways = [
+            Way::Usual(0),
+            Way::New(4, NONE),
+            Way::New(1, NONE),
+            Way::New(0, 3),
+            Way::New(2, NONE),
+            Way::New(3, 4),
+        ];
         assert_eq!(then.ways, ways);
         assert_eq!(then.lists, [&named[..], &named[1..]].concat());
     }

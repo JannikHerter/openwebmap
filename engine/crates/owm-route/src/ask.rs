@@ -12,7 +12,8 @@
 //! closed at certain hours; the engine doesn't know them, so a server has to say.
 //!
 //! For the times to several places at once (at most [`MOST`]), without the ways, `to` has all their coordinates. They
-//! are from and to the nearest roads that aren't islands, by everyday speeds, and say nothing of the above.
+//! are from and to the nearest roads that aren't islands, and say nothing of the above. `cost` is what the driver
+//! minds, in seconds too.
 //!
 //! ```text
 //! {"from": [6.1296, 49.6116], "to": [5.98, 49.4958, 6.07, 49.52]}
@@ -21,8 +22,9 @@
 //!
 //! `"vehicle": "bike-city"` asks for another one than a car ([`Vehicle::NAMES`]).
 //!
-//! `now` is the time on the asker's clock, UTC in milliseconds. A route by car takes closed roads and measured speeds
-//! into account if the engine has a [`Frame`] that isn't much older; `live` says when that was made, or null.
+//! `now` is the time on the asker's clock, UTC in milliseconds. Trips by car take closed roads and measured speeds
+//! into account if the engine has a [`Frame`] that isn't much older; `live` says when that was made, or null. The times
+//! to several places then are estimates, mostly within some percent of the route's.
 //!
 //! Places are longitude and latitude, times seconds, lengths metres, the line an encoded polyline with six digits.
 //! `route` is null if there is no way or no road near an end. A question with something this engine doesn't know
@@ -128,13 +130,15 @@ fn seconds(ms: u32) -> String {
     format!("{}.{}", ms / 1000, ms / 100 % 10)
 }
 
-pub fn write_times(release: &str, trips: &[Option<Trip>]) -> String {
+/// `live`: when the live file was made that the times take into account.
+pub fn write_times(release: &str, live: Option<u64>, trips: &[Option<Trip>]) -> String {
+    let live = live.map_or("null".into(), |at| at.to_string());
     let one = |t: &Option<Trip>| match t {
         Some(t) => format!("{{\"time\":{},\"cost\":{}}}", seconds(t.time), seconds(t.cost)),
         None => "null".into(),
     };
     let all: Vec<String> = trips.iter().map(one).collect();
-    format!("{{\"release\":\"{release}\",\"live\":null,\"times\":[{}]}}", all.join(","))
+    format!("{{\"release\":\"{release}\",\"live\":{live},\"times\":[{}]}}", all.join(","))
 }
 
 /// `live`: when the live file was made that the route takes into account.
@@ -192,14 +196,16 @@ impl Asked {
             Ok((data(name).ok_or_else(|| format!("no files for {name}"))?, m, now))
         });
         match ready {
-            Ok((data, m, now)) => match m.to[..] {
-                [to] => {
-                    let r = Request { from: m.from, to, vehicle: m.vehicle };
-                    let live = live.filter(|f| now.is_some_and(|now| f.fresh(now)));
-                    Asked::Route(data.clone(), Box::new(RouteJob::new(data, r).now(live)))
+            Ok((data, m, now)) => {
+                let live = live.filter(|f| now.is_some_and(|now| f.fresh(now)));
+                match m.to[..] {
+                    [to] => {
+                        let r = Request { from: m.from, to, vehicle: m.vehicle };
+                        Asked::Route(data.clone(), Box::new(RouteJob::new(data, r).now(live)))
+                    }
+                    _ => Asked::Times(data.clone(), Box::new(ManyJob::new(data, m).now(live))),
                 }
-                _ => Asked::Times(data.clone(), Box::new(ManyJob::new(data, m))),
-            },
+            }
             Err(e) => Asked::Refused(e),
         }
     }
@@ -213,7 +219,9 @@ impl Job for Asked {
             Asked::Route(data, job) => {
                 named(data, s, job.step(s), |release, a| write(release, job.live(), job.places(), a))
             }
-            Asked::Times(data, job) => named(data, s, job.step(s), |release, a| write_times(release, a)),
+            Asked::Times(data, job) => {
+                named(data, s, job.step(s), |release, a| write_times(release, job.live(), a))
+            }
         }
     }
 }

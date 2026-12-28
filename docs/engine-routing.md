@@ -47,7 +47,7 @@ of every day and with those of now. The last search has the blocks of both ways 
 jams it can be, when the best way is good only because a jam is over by then. Where all other ways on are closed Valhalla turns back; ours finds another way, which can be longer. The hierarchy would need one more connection for each road for that, and none of 800 trips close to a day's closures in Belgium was better with it.
 Like Valhalla, that search keeps one arrival per road. Keeping all that are up to 10 s dearer never found a better way: 62 short trips in Luxembourg with 40 % of the main roads jammed.
 
-A file older than ten minutes isn't used. It is for cars only, and the times to many places don't use it yet.
+A file older than ten minutes isn't used. It is for cars only.
 
 ```bash
 target/release/route-live --valhalla valhalla_tiles.tar 5.7,49.4,6.6,50.2 traffic.tar out known.txt   # what our traffic service knows, for a folder made from these tiles
@@ -78,6 +78,11 @@ say for every shortcut how much of its cost is time: one byte. That is exact to 
 
 A destination on one of the start's own roads is answered as a route of its own.
 
+**With live traffic.** Closed roads are closed here too: such times are as exact as those without. How much of a jam is left when one gets there is an estimate, because the last search that knows
+it isn't made: it takes the way with everyday speeds and the one with those of now, and answers something in between, the nearer to every day the later the jams come and the worse they are.
+For that the live file says how long a changed way takes, where its cost doesn't tell (a way round through a street for residents only costs ten minutes more than it takes). In Belgium
+with a day's traffic 383 times to places within 10 km were at most 4 % off those of single routes, 95 % within 1 %. Without live traffic it was up to 25 %. For 200 trips through the whole country it was 9 and 1 %, instead of 22 and 12 %.
+
 ## Files
 
 `graph.pack` has the road graph as `graph-pack` writes it, by map cell, plus the section `places`. `hierarchy.<vehicle>.pack` has the hierarchy for one vehicle. The sections are
@@ -94,7 +99,7 @@ target/release/route-ask out 6.13,49.61 5.98,49.49                     # with --
 target/release/route-ask out --stdin < questions.jsonl                  # {"from":[6.13,49.61],"to":[5.98,49.49]} a line; answers as the apps get them. With "to":[lon,lat,lon,lat,…] the times, for a bike with "vehicle":"bike-city" too
 target/release/route-ask out --routes 60 --truth                       # against a search over the whole graph
 target/release/route-ask out --routes 1000 --near 200 --truth          # destinations close to the start, often behind it on its road
-target/release/route-ask out --many 20 --around 5000 --here            # times to 20 places around each start, next to single routes
+target/release/route-ask out --many 20 --around 5000 --here            # times to 20 places around each start, next to single routes (or with --live)
 target/release/route-ask out --routes 100 --valhalla localhost:8002    # against a server with the same graph
 ```
 

@@ -337,13 +337,15 @@ fn main() {
             let mut cold = Files::of(&args[1], &vehicle);
             let start = cpu();
             let ask = Many { from, to: to.clone(), vehicle };
-            let (all, t) = cold.ask(&mut ManyJob::new(cold.data.clone(), ask)).expect("damaged files");
+            let (all, t) =
+                cold.ask(&mut ManyJob::new(cold.data.clone(), ask).now(live.clone())).expect("damaged files");
             ms.push(cpu() - start);
             trips.push(t.round_trips as f64);
             kb.push(t.bytes as f64 / 1024.0);
             for (trip, to) in all.iter().zip(to) {
                 let ask = Request { from, to, vehicle };
-                let one = single.ask(&mut RouteJob::new(single.data.clone(), ask)).unwrap().0;
+                let one =
+                    single.ask(&mut RouteJob::new(single.data.clone(), ask).now(live.clone())).unwrap().0;
                 let (Some(trip), Some(one)) = (trip, &one) else {
                     none += 1;
                     different += usize::from(trip.is_some() != one.is_some());

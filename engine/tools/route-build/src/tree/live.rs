@@ -50,11 +50,15 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
     let (main_now, by_closed) = weigh(&closed);
     let weights = [usual, by_closed, weigh(&known).1];
     plan.say("weights are there");
-    let step: &hierarchy::Step = &|_, t, to| {
-        to(roads.place(states.states[t as usize].road).0);
-        0
-    };
-    let ways = weights.each_ref().map(|w| Ways::new(&h, w, &l, step));
+    let news: [&dyn Fn(u32) -> Live; 3] = [&|_| Live::Unknown, &closed, &known];
+    let ways = [0, 1, 2].map(|k| {
+        Ways::new(&h, &weights[k], &l, &|s, t, to| {
+            let [r, t] = [s, t].map(|s| states.states[s as usize].road);
+            to(roads.place(t).0);
+            let (wait, along) = roads.time(&o.vehicle, news[k], &[r, t])[1];
+            wait + along
+        })
+    });
     let fast = hierarchy::fast(&h, &weights[0], &l, o.fast);
     plan.say("ways are there");
 
@@ -75,6 +79,7 @@ pub fn live(folder: &str, o: &Options, known: &Known, more: u32, at: u64) -> Vec
                 fast: &fast,
                 deep: o.fast,
                 more: if speeds { more } else { 0 },
+                whole: o.vehicle.mode().shares(),
             };
             let (mut c, lists) = layer.changes(b, up, &mut count[which]);
             if c.is_empty() {
@@ -187,6 +192,8 @@ struct Layer<'a> {
     /// Shortcuts from a node above so many states name the blocks whose fast roads are enough.
     deep: u32,
     more: u32,
+    /// Of [`files::time_share`].
+    whole: u32,
 }
 
 impl<'a> Layer<'a> {
@@ -204,8 +211,9 @@ impl<'a> Layer<'a> {
                 let [was, is] = self.weights.map(|w| w.keep[i] >> k & 1 == 1);
                 let [before, cost] = costs.map(|c| c[i]);
                 arc += u32::from(was);
-                let near =
-                    u64::from(before.abs_diff(cost)) * 1000 <= u64::from(before) * u64::from(self.more);
+                let near = |before: u32, now: u32| {
+                    u64::from(before.abs_diff(now)) * 1000 <= u64::from(before) * u64::from(self.more)
+                };
                 if !is && !was {
                     continue;
                 }
@@ -214,7 +222,7 @@ impl<'a> Layer<'a> {
                     count[0] += 1;
                     continue;
                 }
-                let list = self.ways[1].of_arc(v, i, up).0;
+                let (list, time) = self.ways[1].of_arc(v, i, up);
                 let [low, high] = [h.node[v as usize], h.node[h.c.head[i] as usize]];
                 let source = if up { low } else { high };
                 let way = hierarchy::Found { cost, source, target: NONE, arcs: vec![(i as u32, up)] };
@@ -222,12 +230,20 @@ impl<'a> Layer<'a> {
                 let deep = h.t.size[v as usize] >= self.deep;
                 let on_fast = deep && way.windows(2).all(|t| self.fast.binary_search(&(t[0], t[1])).is_ok());
                 // (a way round a closed road can be in the same blocks, but not on their fast roads)
-                let same = was && (on_fast || !deep) && self.ways[0].of_arc(v, i, up).0 == list;
-                if same && near {
+                let (list_before, time_before) =
+                    if was { self.ways[0].of_arc(v, i, up) } else { (&[][..], 0) };
+                let same = was && (on_fast || !deep) && list_before == list;
+                let share = files::time_share(cost, time, self.whole);
+                // (at a measured speed a road can take longer and cost the same)
+                if same && near(before, cost) && near(time_before, time) {
                     continue;
                 }
                 if same {
-                    c.old.push((arc - 1, Change::Cost(cost)));
+                    // (other roads in the same blocks can have the cost of a street for residents only)
+                    let delayed = i64::from(time_before) + (i64::from(cost) - i64::from(before)) * 100;
+                    let right = delayed.abs_diff(time.into()) <= u64::from(1000 + time / 50);
+                    c.old
+                        .push((arc - 1, if right { Change::Cost(cost) } else { Change::Other(cost, share) }));
                     count[1] += 1;
                     continue;
                 }
@@ -235,10 +251,10 @@ impl<'a> Layer<'a> {
                 let number = lists.len() as u32;
                 lists.push((list, on_fast));
                 if was {
-                    c.old.push((arc - 1, Change::Way(cost, number)));
+                    c.old.push((arc - 1, Change::Way(cost, number, share)));
                     count[2] += 1;
                 } else {
-                    c.new.push((n, h.t.depth[h.c.head[i] as usize], cost, number));
+                    c.new.push((n, h.t.depth[h.c.head[i] as usize], cost, number, share));
                     count[3] += 1;
                 }
             }

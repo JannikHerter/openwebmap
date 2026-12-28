@@ -24,9 +24,12 @@ const KEEP: usize = 256;
 /// Map cells, 6 km each in Germany. Between points farther apart than this, a route doesn't guess where it will pass.
 const FAR: i64 = 40;
 
+/// A destination: its place, the vehicle, and when the live file was made that counts (0 = none).
+type EndOf = (Point, Vehicle, u64);
+
 /// One release of the graph and a hierarchy made for it.
 pub struct Data {
-    mode: Mode,
+    pub(crate) mode: Mode,
     pub graph: Dataset,
     pub tree: Dataset,
     clock: Cell<u64>,
@@ -36,7 +39,7 @@ pub struct Data {
     parts: Kept<(bool, u32), Part>,
     fast: Kept<BlockKey, Fast>,
     /// The searches around destinations that were asked about, `None` where there is no road.
-    ends: Kept<(Point, Vehicle), Option<End>>,
+    ends: Kept<EndOf, Option<End>>,
 }
 
 /// All results, or what stopped them. Goes on after a miss, so that everything missing is asked for at once.
@@ -188,12 +191,12 @@ impl Data {
     }
 
     /// The search around a destination, if it has been made: `None` in it means that there is no road.
-    pub(crate) fn end(&self, at: Point, vehicle: Vehicle) -> Option<Rc<Option<End>>> {
-        known(&self.ends, (at, vehicle), &self.clock)
+    pub(crate) fn end(&self, of: EndOf) -> Option<Rc<Option<End>>> {
+        known(&self.ends, of, &self.clock)
     }
 
-    pub(crate) fn keep_end(&self, at: Point, vehicle: Vehicle, end: Option<End>) -> Rc<Option<End>> {
-        keep(&self.ends, (at, vehicle), end, &self.clock)
+    pub(crate) fn keep_end(&self, of: EndOf, end: Option<End>) -> Rc<Option<End>> {
+        keep(&self.ends, of, end, &self.clock)
     }
 
     /// How long an arc of the hierarchy takes, in milliseconds.

@@ -429,7 +429,8 @@ fn closed_roads_and_jams_count() {
         let mut files = Files::open(&folder);
         let shut: Vec<usize> =
             (0..t.at.len()).filter(|&j| t.shapes[9].positions.contains(&t.at[j])).collect();
-        let (mut found, mut other, mut worse, mut within, mut moved) = (0, 0, 0, 0, 0);
+        let (mut found, mut other, mut worse, mut within, mut moved, mut among, mut apart) =
+            (0, 0, 0, 0, 0, 0, 0);
         for i in 0..300 {
             // beside the roads: where that one is closed, the route begins or ends on another
             let mut near = |i: usize| {
@@ -471,6 +472,21 @@ fn closed_roads_and_jams_count() {
             assert!(near.contains(&got.cost), "{ask:?}: {} {}", got.cost, truth.cost);
             found += 1;
             other += usize::from(usual.roads != got.roads);
+
+            // The same trip among many. It never begins or ends on an island, as some of these routes do.
+            if i % 10 == 0 || job.places().iter().flatten().any(|p| p.missed.is_some()) {
+                continue;
+            }
+            let many = Many { from: ask.from, to: vec![ask.to], vehicle };
+            let mut many = ManyJob::new(files.data.clone(), many).now(Some(frame.clone()));
+            let trip = files.ask(&mut many).unwrap().0[0].unwrap();
+            assert_eq!(many.live(), Some(frame.at));
+            // how much of a jam is left when one gets there is a guess
+            let guess = if jams { got.cost / 5 } else { 0 };
+            let near = trip.cost.abs_diff(got.cost) <= slack + guess
+                && (jams || trip.time.abs_diff(got.time) <= slack + got.time / 50);
+            apart += usize::from(!near);
+            among += 1;
         }
         // made for another hierarchy: it doesn't count
         if let Some(old) = before.replace(frame) {
@@ -483,8 +499,9 @@ fn closed_roads_and_jams_count() {
             );
         }
         println!(
-            "town {seed}: {found} routes, {other} not as usual, {worse} not the best, {moved} ends moved"
+            "town {seed}: {found} routes, {other} not as usual, {worse} not the best, {moved} ends moved, {apart} of {among} times not the route's"
         );
+        assert!(among > 120 && apart < 6, "{apart} of {among} times not the route's");
         assert!(
             found > 240 && other > 100 && (jams || within > 10),
             "{within} in the block that is shut off"
