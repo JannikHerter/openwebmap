@@ -692,6 +692,10 @@ export interface ParkingSite {
   id: string;
   name: string;
   lngLat: Position;
+  /** At a restricted P+R the count covers ordinary spaces for this network's riders only. */
+  standardSpacesFor?: string;
+  /** Licence of the adapted database when distributed under ODbL. */
+  licenseUrl?: string;
   /** Spaces in total and free right now (free undefined = no live count). */
   capacity?: number;
   free?: number;

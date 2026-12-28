@@ -1029,6 +1029,7 @@
   "chargingPoints": "Ladepunkte",
   "parkingFree_one": "{n} Platz frei",
   "parkingFree_other": "{n} Plätze frei",
+  "parkingRiders": "Normale Stellplätze nur für Fahrgäste von {network}",
   "parkingFull": "Voll",
   "parkingUsual": "Wie voll es meist ist",
   "parkingUsualDay": "Tag",

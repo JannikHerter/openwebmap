@@ -1029,6 +1029,7 @@
   "chargingPoints": "Charge points",
   "parkingFree_one": "{n} space free",
   "parkingFree_other": "{n} spaces free",
+  "parkingRiders": "Standard spaces for {network} riders only",
   "parkingFull": "Full",
   "parkingUsual": "How full it usually is",
   "parkingUsualDay": "Day",

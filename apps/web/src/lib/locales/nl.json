@@ -1029,6 +1029,7 @@
   "chargingPoints": "Laadpunten",
   "parkingFree_one": "{n} plek vrij",
   "parkingFree_other": "{n} plekken vrij",
+  "parkingRiders": "Gewone plaatsen alleen voor reizigers van {network}",
   "parkingFull": "Vol",
   "parkingUsual": "Hoe vol het meestal is",
   "parkingUsualDay": "Dag",

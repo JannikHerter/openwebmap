@@ -1133,6 +1133,7 @@
   "parkingFree_few": "{n} أماكن شاغرة",
   "parkingFree_many": "{n} مكانًا شاغرًا",
   "parkingFree_other": "{n} مكان شاغر",
+  "parkingRiders": "المواقف العادية مخصصة لركاب {network} فقط",
   "parkingFull": "ممتلئ",
   "parkingUsual": "مدى الامتلاء المعتاد",
   "parkingUsualDay": "اليوم",

@@ -870,6 +870,7 @@
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>
     <string name="parkingFreeOne">1 space free</string>
     <string name="parkingFree">%1$s spaces free</string>
+    <string name="parkingRiders">Standard spaces for %1$s riders only</string>
     <string name="parkingFull">Full</string>
     <string name="parkingUsual">How full it usually is</string>
     <string name="parkingUsualDay">Day</string>

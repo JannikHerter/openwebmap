@@ -767,7 +767,13 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
  * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
  * total). `source`: the charging feed's id ("bfe") or the parking credit including its publisher.
  */
-data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
+data class LiveCount(
+    val free: Int,
+    val total: Int?,
+    val parking: Boolean,
+    val source: String? = null,
+    val standardSpacesFor: String? = null,
+)
 
 /**
  * A gas station's price in the list: its own (`station`'s, with its publisher `feed` unless it
@@ -2959,7 +2965,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
-                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site)) }
+                freeLabel(site)?.let {
+                    live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site), standardSpacesFor = site.standardSpacesFor)
+                }
             }
         }
         val fuel = HashMap<String, FuelBadge>()
