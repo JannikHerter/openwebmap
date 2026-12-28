@@ -10,6 +10,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { STOP_REACHED_M, tripFrom } from "./progress.ts";
+import { routeWarning } from "./traffic.ts";
 
 interface Preview {
   place: Place;
@@ -171,6 +172,7 @@ export function DriveSearch({
           {status ? <p>{t(status)}</p> : null}
           {results.map((plan) => {
             const { place, route } = plan;
+            const warning = routeWarning(route);
             const minutes = route ? Math.round((route.timeS - plan.remainingS) / 60) : 0;
             return (
               <article key={place.id}>
@@ -181,11 +183,7 @@ export function DriveSearch({
                   </div>
                 ) : null}
                 <div>{t("alongAt", { dist: formatDistance(plan.distance) })}</div>
-                {route?.timeRestricted || route?.passesClosure ? (
-                  <p className="dialog-note warning">
-                    {t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}
-                  </p>
-                ) : null}
+                {warning ? <p className="dialog-note warning">{t(warning)}</p> : null}
                 {route ? (
                   <footer>
                     <bdi>{t("minutesShort", { n: minutes >= 0 ? `+${minutes}` : minutes })}</bdi>

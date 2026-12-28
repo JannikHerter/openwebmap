@@ -461,8 +461,8 @@ A small Node process, designed to run as a **single instance per routing graph**
    the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
    all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
    with every country). The first write after a start looks up all edges (2 to 5 s);
-   later writes only new ones. As a sanity check it is skipped when the tile extract and
-   `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
+   later writes only new ones. If the index and `traffic.tar` disagree on a tile's edge count,
+   even regular edges are unsafe to write. The writer clears them and waits for a matching pair.
    On startup the writer resets what a crashed predecessor left in the archive. It reads only
    the tiles that may hold speeds: a tile's `last_update` is set before its first speed and
    cleared (with a mark in the header's unused `spare2`) once all its slots are 0 again, at
@@ -488,6 +488,18 @@ Chosen because it supports **live traffic without restarts**: `mjolnir.traffic_e
 points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed edge, which
 `valhalla_service` memory-maps. Writing a slot changes routing immediately. See
 [ADR 0002](decisions/0002-valhalla-for-routing.md).
+
+Before forwarding a `/api/route/route` request, the gateway asks the traffic service
+`GET /routing-traffic` without the route or client headers. It passes on
+`X-Owm-Traffic-Missing`, the comma-separated country codes (lower case) of feeds that
+are still polling or whose snapshot has yet to reach the **last completed write**
+on this graph. A successful empty poll counts. As for the map, a failed first poll
+or an expired snapshot leaves that feed unavailable without holding up its country.
+`none` means loading is over, without any guarantee of coverage on a particular road.
+`*` means the writer is unavailable or has no usable write yet, including during a reset.
+Routing still works. For live drives the apps keep a warning on the affected routes,
+even if the feeds recover while the directions are open. Only a fresh route can use
+closures that arrived later. An older gateway without the header keeps its old behaviour.
 
 ### Public transport: MOTIS 2
 

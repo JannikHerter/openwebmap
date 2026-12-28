@@ -114,6 +114,11 @@ export class SourceSpeeds {
     this.tables.clear();
   }
 
+  /** A successful poll may have found zero closures. That is still a snapshot. */
+  missing(): string[] {
+    return this.order.filter((id) => !this.tables.has(id));
+  }
+
   merged(): SpeedTable {
     const tables: SpeedTable[] = [];
     for (const source of this.order) {

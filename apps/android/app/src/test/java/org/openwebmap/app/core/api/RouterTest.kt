@@ -2265,6 +2265,27 @@ class RouterTest {
     }
 
     @Test
+    fun `a live route remembers which feeds had reached the router when it was calculated`() = runTest {
+        val stops = listOf(ehrenfeld, messe)
+        val trip = fixture("route/koeln-car.json").replaceFirst(
+            "\"shape\"", "\"summary\":{\"admins\":[{\"country_code\":\"DE\"}]},\"shape\"",
+        )
+        var missing = "nl,de"
+        http.on("/api/route/route") {
+            checkNotNull(validatedRoute(HttpResponse(200, trip, missingTraffic = missing)))
+        }
+        val route = router.routes(stops, TravelMode.CAR, RouteOptions()).first()
+        assertTrue(route.trafficIncomplete)
+        assertNull(route.baselineTimeS)
+        suspend fun drive() = router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1")
+        missing = "*"
+        assertTrue(drive().trafficIncomplete)
+        missing = "nl"
+        assertFalse(drive().trafficIncomplete)
+        assertTrue(route.trafficIncomplete)
+    }
+
+    @Test
     fun `the only way through a closure is taken with today's traffic, and said`() = runTest {
         http.on("/api/route/route") { request ->
             if (request.live && request.timed && !request.through) error(442) else ok(fixture("route/koeln-car.json"))
