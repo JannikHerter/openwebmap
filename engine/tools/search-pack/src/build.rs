@@ -1160,6 +1160,9 @@ fn write_area(
         let s = &sources[i];
         *counts.entry(&s.address).or_default() += by_words(i) as u32;
         *countries.entry(s.address.country).or_default() += 1;
+        if !by_words(i) {
+            continue;
+        }
         let mut own: Vec<String> =
             s.info.s.iter().flat_map(|s| s.values()).flat_map(|n| text::words(n)).collect();
         own.sort_unstable();
@@ -1944,7 +1947,8 @@ mod tests {
             if i % 3 == 0 {
                 let mut content = serde_json::json!({ "place_id": 80_000 + i, "object_type": "N",
                     "object_id": 80_000 + i, "osm_key": key, "osm_value": value, "importance": 0.01,
-                    "categories": [format!("osm.{key}.{value}")], "address_type": "house",
+                    "categories": [format!("osm.{key}.{value}")],
+                    "address_type": if i % 2 == 0 { "house" } else { "other" },
                     "address": { "city": "Köln" }, "country_code": "de", "centroid": at });
                 if i % 2 == 0 {
                     content["name"] = serde_json::json!({ "name": format!("Anlage {i}") });
@@ -1986,7 +1990,7 @@ mod tests {
             asks.push(format!("/api?q={q}&limit=50"));
             asks.push(format!("/api?q={q}&limit=50&lon={}&lat={}&zoom=15", around[0][0], around[0][1]));
         }
-        let (mut nameless, mut wrong) = (0, Vec::new());
+        let (mut nameless, mut of_a_layer, mut wrong) = (0, 0, Vec::new());
         for ask in &asks {
             let q = ask.split_once('?').unwrap().1;
             let server = match ask.starts_with("/api") {
@@ -1994,14 +1998,16 @@ mod tests {
                 false => server::handle_reverse(&e, q),
             };
             let server = whole(&server.unwrap());
-            nameless += server.iter().filter(|f| !f.contains(r#""name":"#)).count();
+            let without = server.iter().filter(|f| !f.contains(r#""name":"#)).count();
+            nameless += without;
+            of_a_layer += if ask.contains("layer=other") { without } else { 0 };
             let (answers, _) = host.round(std::slice::from_ref(ask)).unwrap();
             let pack = whole(&answers[0].1);
             if (answers[0].0, &pack) != (200, &server) {
                 wrong.push(format!("{ask}\n  server {server:?}\n  pack {pack:?}"));
             }
         }
-        assert!(nameless > 100, "{nameless}");
+        assert!(nameless > 100 && of_a_layer > 10, "{nameless} {of_a_layer}");
         let first = wrong.iter().take(3).cloned().collect::<Vec<_>>().join("\n");
         assert!(wrong.is_empty(), "{} of {}: {first}", wrong.len(), asks.len());
         // (of a whole country both show some of the places, not the same ones)
@@ -2022,9 +2028,9 @@ mod tests {
             Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
                 .unwrap();
         let kind = |answer: &str| serde_json::from_str::<Value>(answer).unwrap()["kind_word"] == true;
-        let all: Vec<String> = owm_search::kinds::words().collect();
+        let all: BTreeSet<String> = owm_search::kinds::words().collect();
+        let all: Vec<String> = all.into_iter().collect();
         assert!(all.len() > 7000);
-        // (the first and last of a page among them, whatever the pages are)
         let some = all.iter().step_by(37).cloned();
         let others =
             some.clone().flat_map(|w| [format!("{w} koln"), format!("{w}x"), w.chars().skip(1).collect()]);
@@ -2039,6 +2045,27 @@ mod tests {
             said += kind(&server) as u32;
         }
         assert!(said > 200, "{said}");
+
+        // the first and the last word of every page, and one between two pages: one block at most,
+        // and in the end each was loaded once
+        let bytes = std::fs::read(dir.join("pack")).unwrap();
+        let root = Trailer::parse(&bytes[bytes.len() - TRAILER..]).unwrap().root;
+        let store = Store::new(1 << 24);
+        let id = store.open(bytes.len() as u64, root);
+        let read = |r: Range| Some(bytes[r.offset as usize..r.offset as usize + r.len].to_vec());
+        let (pack, _) = drive(&store, &mut retry(|s| Pack::open(s, id)), 0, read).unwrap();
+        let mut loaded = 0;
+        for page in all.chunks(Options::default().kinds) {
+            let last = &page[page.len() - 1];
+            for (word, is) in [(&page[0], true), (last, true), (&format!("{last}\u{1}"), false)] {
+                let mut job = retry(|s| Searcher::new(&pack, s).is_kind(word));
+                let (said, traffic) = drive(&store, &mut job, 0, read).unwrap();
+                assert_eq!(said, is, "{word}");
+                assert!(traffic.round_trips <= 1 && traffic.requests <= 1, "{word}: {traffic:?}");
+                loaded += traffic.requests;
+            }
+        }
+        assert_eq!(loaded, all.len().div_ceil(Options::default().kinds));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

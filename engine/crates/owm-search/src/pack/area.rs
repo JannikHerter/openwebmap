@@ -363,7 +363,12 @@ impl PlacePoints {
                 out.shown = out.all.len();
             }
             let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
-            for _ in 0..r.count()? {
+            let count = r.count()?;
+            // (each of these places has one point)
+            if category_only && count > area.places as usize {
+                return None;
+            }
+            for _ in 0..count {
                 id = id.checked_add(r.varint()?.try_into().ok()?)?;
                 lon = lon.checked_add(r.signed()?)?;
                 lat = lat.checked_add(r.signed()?)?;

@@ -1553,7 +1553,8 @@ impl<'a> Searcher<'a> {
         let pending = Pending::default();
         let (mut near, mut places, mut within) = (Vec::new(), 0u32, f64::INFINITY);
         for (far, i) in areas {
-            if places >= limits.nearest_of {
+            // (a damaged pack may have many more points than places)
+            if places >= limits.nearest_of || self.out_of_time() {
                 within = far;
                 break;
             }
@@ -1915,6 +1916,9 @@ impl Index for Searcher<'_> {
             let [aw, as_, ae, an] = a.outer().map(model::dec_coord);
             if aw > e || ae < w || as_ > north || an < s {
                 continue;
+            }
+            if self.out_of_time() {
+                break;
             }
             let Some(h) = pending.now(self.header(i))? else { continue };
             if let Some(points) = pending.now(self.points_of(i, &h))? {

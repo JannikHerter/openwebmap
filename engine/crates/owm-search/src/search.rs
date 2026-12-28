@@ -203,6 +203,8 @@ pub fn dist_km(lon1: f64, lat1: f64, lon2: f64, lat2: f64) -> f64 {
     let dlat = (lat2 - lat1).to_radians() / 2.0;
     let dlon = (lon2 - lon1).to_radians() / 2.0;
     let a = sin(dlat).powi(2) + cos(p1) * cos(p2) * sin(dlon).powi(2);
+    // (rounding makes it a bit more than 1 for points on opposite sides of the earth)
+    let a = a.min(1.0);
     2.0 * 6371.0 * a.sqrt().atan2((1.0 - a).sqrt())
 }
 
@@ -2875,6 +2877,17 @@ pub const MAX_QUERY_WORDS: usize = 20;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_distance_is_always_a_number() {
+        for lat in -90..=90 {
+            for lon in -180..=180 {
+                let (lon, lat) = (lon as f64 + 0.1234567, lat as f64 * 0.9999999);
+                let km = dist_km(lon, lat, lon - 180.0, -lat);
+                assert!((km - std::f64::consts::PI * 6371.0).abs() < 0.001, "{lon} {lat}: {km}");
+            }
+        }
+    }
 
     #[test]
     fn a_typo_is_corrected_by_one_name_of_a_place() {
