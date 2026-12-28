@@ -919,6 +919,11 @@ describe("tile cache", () => {
       const r = await api.request(path);
       expect(r.headers.get("cache-control")).toBe("public, max-age=2400");
       expect(decodePng(Buffer.from(await r.arrayBuffer()), 32).width).toBe(32);
+      // The tilted map shares the original but mustn't keep the reduced colours past its expiry.
+      const ground = "/v1/imagery/16/34769/19301?ground=1";
+      const reduced = await api.request(ground);
+      expect(reduced.status).toBe(200);
+      expect(reduced.headers.get("cache-control")).toBe("no-store");
       now.mockReturnValue(Date.now() + 2399000);
       expect((await api.request(path)).headers.get("cache-control")).toBe("public, max-age=1");
       expect(urls).toEqual([
@@ -927,6 +932,7 @@ describe("tile cache", () => {
       now.mockReturnValue(Date.now() + 1000);
       expect((await api.request(path)).status).toBe(503); // never fall back to the stale parent
       expect(urls).toHaveLength(2);
+      expect((await api.request(ground)).status).toBe(503);
     } finally {
       now.mockRestore();
     }

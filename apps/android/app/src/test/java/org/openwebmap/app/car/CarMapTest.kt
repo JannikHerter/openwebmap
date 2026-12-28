@@ -222,6 +222,27 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the next turn is on the car map only while following the trip`() {
+        renderer.ready(800, 480, Rect(300, 0, 800, 400))
+        startTrip()
+        val state = container.navigation.state.value!!
+        val progress = checkNotNull(state.progress)
+        val next = state.maneuvers.first().copy(type = 15, beginShapeIndex = 1, endShapeIndex = 10)
+        map.onNav(state.copy(progress = progress.copy(next = next, after = null, distanceToNextM = 30.0)))
+        val arrow = renderer.turnArrow
+        assertTrue(arrow.isNotEmpty())
+        assertEquals(arrow.first(), arrow.last())
+        map.onMovedByUser()
+        assertTrue(renderer.turnArrow.isEmpty())
+        map.recenter()
+        assertEquals(arrow, renderer.turnArrow)
+        assertTrue(renderer.camera is Camera.Follow)
+        map.onNav(state.copy(arrived = true))
+        assertTrue(renderer.turnArrow.isEmpty())
+        assertNull(renderer.camera)
+    }
+
+    @Test
     fun `a trip is followed from behind, tilted, further out when fast`() {
         renderer.ready(800, 480, Rect(300, 0, 800, 400))
         assertEquals(listOf(300, 0, 0, 80), renderer.padding)

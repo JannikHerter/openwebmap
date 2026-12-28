@@ -208,6 +208,10 @@ class SurfaceMapRenderer(
         controller?.setCongestion(spans)
     }
 
+    override fun setTurn(points: List<LngLat>) {
+        controller?.setTurn(points)
+    }
+
     override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
         controller?.setTraveled(shape, snap)
     }
@@ -231,6 +235,10 @@ class SurfaceMapRenderer(
 
     override fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean) {
         controller?.follow(at, bearing, zoom, tilt, durationMs = if (animate) 900 else 0)
+    }
+
+    override fun stopFollowing() {
+        controller?.stopFollowing()
     }
 
     override fun fit(box: BBox, animate: Boolean) {

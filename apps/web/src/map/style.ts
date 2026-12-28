@@ -412,8 +412,10 @@ function buildings3d(
       ],
       "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
       // At exactly 1 MapLibre can write depth and colour in a single pass. Keep the
-      // translucent style for the native export (built flat), aerial photos and driving.
-      "fill-extrusion-opacity": driving3d ? 0.7 : satellite ? 0.75 : detailed ? 1 : 0.9,
+      // translucent style for aerial photos and the fallback if the models didn't load.
+      "fill-extrusion-opacity": detailed ? 1 : driving3d ? 0.7 : satellite ? 0.75 : 0.9,
+      // Replace the usual floor-to-roof gradient with a fade around the vehicle.
+      ...(detailed && driving3d && { "fill-extrusion-vertical-gradient": false }),
       ...(tilted && { "fill-extrusion-opacity-transition": { duration: 0 } }),
     },
   };
@@ -450,7 +452,7 @@ function transport(dark: boolean, terrain: boolean): LayerSpecification {
   };
 }
 
-function landscape(dark: boolean, garden: boolean): LayerSpecification {
+function landscape({ dark, driving3d }: StyleOptions, garden: boolean): LayerSpecification {
   const areas: FilterSpecification = [
     "any",
     ["in", ["get", "kind"], ["literal", ["wood", "forest", "scrub"]]],
@@ -488,8 +490,19 @@ function landscape(dark: boolean, garden: boolean): LayerSpecification {
     paint: {
       "fill-extrusion-color": dark ? "#2a5143" : "#689b55",
       "fill-extrusion-height": 8,
+      ...(driving3d && { "fill-extrusion-vertical-gradient": false }),
     },
   };
+}
+
+/** The native export uses the same sources, zoom gates, exclusions and depth
+ * order. Its existing terrain viewer also reads these layers from the APK. */
+export function modelLayers(options: StyleOptions, garden: boolean): LayerSpecification[] {
+  return [
+    landscape(options, garden),
+    buildings3d(options, true),
+    transport(options.dark, options.terrain),
+  ];
 }
 
 /** Tint the land below the water, roads and labels with the same elevations the hillshade uses. */
@@ -600,6 +613,62 @@ function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] 
  * Up to about 10.5 the tiles are a Sentinel-2 mosaic, from there aerial photos.
  */
 export const IMAGERY_FROM = 5;
+
+export function imagerySource(
+  origin: string,
+  satellite: boolean,
+  imageryYear?: number,
+): SourceSpecification {
+  return {
+    type: "raster",
+    // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
+    // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
+    // v3: at state borders the neighbours' photos stacked in, where the tiles were white;
+    // v4: Portugal's photos of 2025 instead of 2018, the Faroes; v5: Italy; v7 and history v4: partial surveys and WorldCover;
+    // v8 and history v5: Saarland and a wider Sentinel-2 overview,
+    // v11 and history v6: WorldCover in Armenia and Georgia)
+    tiles: [
+      satellite && imageryYear
+        ? `${origin}/api/places/v1/imagery/history/${imageryYear}/{z}/{x}/{y}?v=6`
+        : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11${!satellite ? "&ground=1" : ""}`,
+    ],
+    // For local colour stretch a tile over a much larger area. Only a
+    // close view uses the finer colours that separate neighbouring roofs.
+    tileSize: satellite ? 256 : 2048,
+    minzoom: satellite ? IMAGERY_FROM + 1 : GROUND_MIN_ZOOM,
+    maxzoom: satellite ? 19 : 17,
+    // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
+    bounds: desktopCameraBounds().flat() as [number, number, number, number],
+    attribution: imageryAttribution(),
+  };
+}
+
+/** Optional local colour beneath the tilted map on the web and on Android. */
+export function groundLayer(dark: boolean): Extract<LayerSpecification, { type: "raster" }> {
+  return {
+    id: GROUND_LAYER,
+    type: "raster",
+    source: IMAGERY_SOURCE,
+    minzoom: GROUND_FROM,
+    paint: {
+      "raster-opacity": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        GROUND_FROM,
+        0,
+        16.95,
+        dark ? 0.26 : 0.46,
+        19,
+        dark ? 0.16 : 0.3,
+      ],
+      "raster-brightness-min": dark ? 0.025 : 0.084,
+      "raster-brightness-max": dark ? 0.4 : 0.98,
+      "raster-saturation": 0.2,
+      "raster-fade-duration": 0,
+    },
+  };
+}
 
 function imageryLayer(): LayerSpecification {
   return { id: IMAGERY_LAYER, type: "raster", source: IMAGERY_SOURCE, minzoom: IMAGERY_FROM };
@@ -751,7 +820,7 @@ export function buildStyle(options: StyleOptions, shading = true): StyleSpecific
     options;
   const satellite = base === "satellite";
   const terrain3d = tilted && terrain;
-  const detailed3d = shading && tilted && !lite && !satellite && !options.driving3d;
+  const detailed3d = shading && tilted && !lite && !satellite;
   const origin = options.origin ?? window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best; satellite
   // takes them from the imagery's zoom on, below it is the normal map (untilImagery)
@@ -778,59 +847,16 @@ export function buildStyle(options: StyleOptions, shading = true): StyleSpecific
     extraPoiSource: OVERLAY_SOURCE,
   });
   const ground: LayerSpecification[] = [];
-  const groundPhotos = detailed3d && !savesData() && !slowConnection();
+  // Follow the road using just the vector tiles. Don't compete with guidance
+  // and live traffic for bandwidth every time the vehicle passes another tile.
+  const groundPhotos = detailed3d && !options.driving3d && !savesData() && !slowConnection();
   if (satellite || groundPhotos) {
-    sources[IMAGERY_SOURCE] = {
-      type: "raster",
-      // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
-      // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
-      // v3: at state borders the neighbours' photos stacked in, where the tiles were white;
-      // v4: Portugal's photos of 2025 instead of 2018, the Faroes; v5: Italy; v7 and history v4: partial surveys and WorldCover;
-      // v8 and history v5: Saarland and a wider Sentinel-2 overview,
-      // v11 and history v6: WorldCover in Armenia and Georgia)
-      tiles: [
-        satellite && options.imageryYear
-          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=6`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11${groundPhotos ? "&ground=1" : ""}`,
-      ],
-      // For local colour stretch a tile over a much larger area. Only a
-      // close view uses the finer colours that separate neighbouring roofs.
-      tileSize: satellite ? 256 : 2048,
-      minzoom: satellite ? IMAGERY_FROM + 1 : GROUND_MIN_ZOOM,
-      maxzoom: satellite ? 19 : 17,
-      // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
-      bounds: desktopCameraBounds().flat() as [number, number, number, number],
-      attribution: imageryAttribution(),
-    };
+    sources[IMAGERY_SOURCE] = imagerySource(origin, satellite, options.imageryYear);
   }
   if (groundPhotos) {
     // Keep the vector surface underneath, including where a publisher has no
     // coverage. Roads, water, shadows and every label still draw above it.
-    baseLayers = insertAfter(baseLayers, "landuse_parking", [
-      {
-        id: GROUND_LAYER,
-        type: "raster",
-        source: IMAGERY_SOURCE,
-        minzoom: GROUND_FROM,
-        paint: {
-          "raster-opacity": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            GROUND_FROM,
-            0,
-            16.95,
-            dark ? 0.26 : 0.46,
-            19,
-            dark ? 0.16 : 0.3,
-          ],
-          "raster-brightness-min": dark ? 0.025 : 0.084,
-          "raster-brightness-max": dark ? 0.4 : 0.98,
-          "raster-saturation": 0.2,
-          "raster-fade-duration": 0,
-        },
-      },
-    ]);
+    baseLayers = insertAfter(baseLayers, "landuse_parking", [groundLayer(dark)]);
   }
   if (satellite) {
     ground.push(imageryLayer());
@@ -949,9 +975,7 @@ export function buildStyle(options: StyleOptions, shading = true): StyleSpecific
       lite
         ? overlays
         : [
-            ...(detailed3d ? [landscape(dark, groundPhotos)] : []),
-            buildings3d(options, detailed3d),
-            ...(detailed3d ? [transport(dark, terrain)] : []),
+            ...(detailed3d ? modelLayers(options, groundPhotos) : [buildings3d(options, false)]),
             ...overlays,
           ],
     ).concat(aboveLabels),
@@ -1131,20 +1155,20 @@ export function carryOverOverlays(
   );
   // Every run of ground layers separated by a label or building costs another
   // pass of the terrain mesh. Keep traffic on the ground with the roads.
-  const canopy = next.terrain ? next.layers.findIndex((l) => l.id === CANOPY_LAYER) : -1;
+  const canopy = next.layers.findIndex((l) => l.id === CANOPY_LAYER);
   const ground: LayerSpecification[] = [];
   const below: LayerSpecification[] = [];
   const above: LayerSpecification[] = [];
   for (const layer of overlays) {
     const meta = layer.metadata as Record<string, unknown> | undefined;
-    if (canopy >= 0 && meta?.["owm:ground"] === true) ground.push(layer);
+    if (canopy >= 0 && next.terrain && meta?.["owm:ground"] === true) ground.push(layer);
     else if (meta?.["owm:below-labels"] === true) below.push(layer);
     else above.push(layer);
   }
-  // While driving, put road overlays on the ground. The translucent buildings
-  // leave a faint route visible around a blind corner without a second route layer.
+  // Keep the route above opaque buildings, trees and railways, even at a
+  // blind turn. Only the translucent driving fallback can sit on top.
   const labelIndex = next.layers.findIndex(
-    (l) => l.id === LABELS_START_LAYER || (driving3d && l.id === BUILDINGS_3D_LAYER),
+    (l) => l.id === LABELS_START_LAYER || (driving3d && canopy < 0 && l.id === BUILDINGS_3D_LAYER),
   );
   // MapLibre keeps a layer's old minimum if the style diff omits it. Switching off
   // the globe must reset the regional layers that withWorld raised to zoom 6.

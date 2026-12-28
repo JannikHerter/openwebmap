@@ -102,6 +102,8 @@ import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.gapsAhead
 import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TurnGuide
+import org.openwebmap.app.core.nav.driveCamera
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -198,6 +200,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val imagery by vm.imageryNote.collectAsStateWithLifecycle()
+    val wifi by vm.unmeteredWifi.collectAsStateWithLifecycle()
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
@@ -463,6 +466,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
+        val ground = canExplore && !exploring && !picking && wifi != null && tilted &&
+            zoom >= org.openwebmap.app.core.api.GROUND_FROM && prefs.baseLayer == BaseLayer.MAP
+        LaunchedEffect(controller, ground) {
+            controller?.setGroundColours(ground)
+            vm.setGroundColours(ground)
+        }
         MapEffects(controller, vm, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
@@ -660,7 +669,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val line = creditLine.inView(imagery)
                 if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, prefs.layers.forecast != null, imagery)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE || imagery != null, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, prefs.layers.forecast != null, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -1195,6 +1204,10 @@ private fun MotionEffects(
 ) {
     val nav = trip.value
     val navigating = nav != null
+    val turns = remember(c) { TurnGuide() }
+    LaunchedEffect(c, nav?.route, nav?.progress, nav?.turnShown, navCamera, nav3d) {
+        c.setTurn(turns.arrow(nav.takeIf { navCamera == NavCamera.FOLLOW && nav3d }))
+    }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
     // the way driven in another colour than the way ahead, up to where the position is drawn
     LaunchedEffect(c, nav?.route, nav?.progress) {
@@ -1230,10 +1243,11 @@ private fun MotionEffects(
             return@LaunchedEffect
         }
         val at = navPosition ?: return@LaunchedEffect
+        val camera = nav.driveCamera(nav3d)
         val view = RideView(
             if (snap == null && fix != null) fix.lngLat else at,
             course?.takeIf { snap == null } ?: nav.progress?.bearingDeg ?: fix?.bearingDeg, northUp,
-            if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, course,
+            camera.zoom, camera.tilt, snap, takenMs, speed, course,
         )
         c.ride(view, nav.route.shape)
     }

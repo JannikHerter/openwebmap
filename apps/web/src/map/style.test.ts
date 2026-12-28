@@ -208,12 +208,7 @@ describe("buildStyle", () => {
     expect(index(tilted, "owm-bridge-deck")).toBeGreaterThan(index(tilted, "water"));
     expect(index(tilted, "owm-bridge-deck")).toBeLessThan(index(tilted, "roads_path_cycle"));
     expect(ids(flat)).not.toContain("owm-bridge-deck");
-    for (const options of [
-      { tilted: false },
-      { lite: true },
-      { base: "satellite" as const },
-      { driving3d: true },
-    ]) {
+    for (const options of [{ tilted: false }, { lite: true }, { base: "satellite" as const }]) {
       const style = buildStyle({ ...base, tilted: true, ...options });
       expect(ids(style)).not.toContain("owm-canopy");
       expect(ids(style)).not.toContain("owm-transport-3d");
@@ -350,6 +345,18 @@ describe("carryOverOverlays", () => {
     expect(index(terrain, "owm-route")).toBeLessThan(index(terrain, "roads_labels_major"));
     // Traffic alone must not make MapLibre draw the terrain a second time.
     expect(index(terrain, "owm-flow-line")).toBeLessThan(index(terrain, "owm-canopy"));
+    // At a blind corner the driver must still see the route and lane guidance.
+    for (const relief of [false, true]) {
+      const driving = carryOverOverlays(
+        next,
+        buildStyle({ ...base, tilted: true, terrain: relief, driving3d: true }),
+        true,
+      );
+      expect(index(driving, "owm-route")).toBeGreaterThan(index(driving, "owm-transport-3d"));
+      expect(index(driving, "owm-transport-3d")).toBeGreaterThan(
+        index(driving, BUILDINGS_3D_LAYER),
+      );
+    }
   });
 });
 

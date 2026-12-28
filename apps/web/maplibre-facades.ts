@@ -1,6 +1,6 @@
 // MapLibre adds a terrain offset before projecting the vertex. Set the eaves
 // relative to that same offset, leaving the ridge at the mapped height. In a
-// translucent view (navigation or aerial) collapse the roof to its stock plane.
+// translucent view collapse the roof to its stock plane.
 export const eaves = `
 #ifndef HAS_UNIFORM_u_height
     bool pitched = normal.z < 0.;
@@ -64,12 +64,28 @@ export const eaves = `
 #endif
 `;
 
+export const driveFocus = `
+#ifdef OWM_DRIVE
+    // Clip w measures distance along the view axis. At the car it equals
+    // camera distance, even with padding. Limit the cutaway to one junction
+    // as the camera zooms out on faster roads.
+    #ifdef GLOBE
+        float riseW = u_projection_fallback_matrix[2].w;
+    #else
+        float riseW = u_projection_matrix[2].w;
+    #endif
+    float range = min(u_camera_to_center_distance*.59, 76.*abs(riseW)/max(.2,cos(u_pitch)));
+    v_focus = vec2(gl_Position.x*u_aspect_ratio, gl_Position.w-u_camera_to_center_distance) / max(1.,range);
+#endif
+`;
+
 // One high-precision varying for walls and roofs. Wall coordinates count bays
 // along the wall and storeys down from the eaves (terrain extends walls 10 m
 // below ground). Negative z values select roof faces and non-residential bays.
 export const facadeVertex = `
 #ifndef HAS_UNIFORM_u_height
     v_facade = vec4(0.);
+    ${driveFocus}
     if (u_opacity == 1.) {
         bool night = color.r < .5;
         bool upper = code == 4352;
@@ -318,5 +334,10 @@ export const facadeFragment = `
         if (uv.y <= floors) fragColor.rgb = mix(wall, mix(glass, v_color.rgb*1.1,frame),weight*pane.x*pane.y*.96);
         else fragColor.rgb *= .82;
     }
+#endif
+#ifdef OWM_DRIVE
+    float sight = smoothstep(.10,1.,v_focus.y+min(.16,abs(v_focus.x)*.16));
+    if (sight <= 0.) discard;
+    fragColor *= sight;
 #endif
 `;

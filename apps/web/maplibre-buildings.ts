@@ -7,8 +7,8 @@ import type { Part } from "./shading3d.ts";
 
 /**
  * The web map draws its detail in MapLibre's own fill, line and extrusion programs.
- * Keep stock shading on the other views, including the translucent buildings over
- * aerial photos and in navigation. See docs/map-style.md#tilted-map.
+ * Keep stock shading on the turn arrow and the translucent buildings over
+ * aerial photos. See docs/map-style.md#tilted-map.
  */
 export const WORKER_FILE = fileURLToPath(
   import.meta.resolve("maplibre-gl/dist/maplibre-gl-worker.mjs"),
@@ -102,8 +102,13 @@ function program(
   const [shaders, second] = code.matchAll(match);
   if (!shaders?.[1] || !shaders[2] || second) changed(`${name} shaders`);
   const [whole, originalFragment, originalVertex] = shaders;
-  const frag = fragment(inject(originalFragment, "void main()", `in highp ${varying};\n`, true));
-  const vert = vertex(inject(originalVertex, "void main()", `out highp ${varying};\n`, true));
+  const declarations = (direction: "in" | "out") =>
+    `${direction} highp ${varying};\n` +
+    (name === "fillExtrusion"
+      ? `#ifdef OWM_DRIVE\n${direction} highp vec2 v_focus;\n#endif\n`
+      : "");
+  const frag = fragment(inject(originalFragment, "void main()", declarations("in"), true));
+  const vert = vertex(inject(originalVertex, "void main()", declarations("out"), true));
   const prepared = whole
     .slice(name.length + 1)
     .replace(originalFragment, frag)
@@ -145,6 +150,17 @@ function surfaceProgram(
     case "roads_bridges_casing":
       return ["#define OWM_CURB"];
   }
+}
+
+function extrusionProgram(
+  layer: { id: string; paint: { get(key: string): unknown } },
+  detailed: boolean,
+) {
+  if (layer.id === "owm-turn-arrow") return ["#define OWM_TURN"];
+  if (!detailed) return;
+  return layer.paint.get("fill-extrusion-vertical-gradient")
+    ? ["#define OWM_3D"]
+    : ["#define OWM_3D", "#define OWM_DRIVE"];
 }
 
 // MapLibre has already uploaded the ground colours and a centroid for every roof.
@@ -225,7 +241,7 @@ function streetLabels(code: string) {
   );
 }
 
-function shadeBuildings(code: string): string {
+export function shadeBuildings(code: string): string {
   // Select variants when the renderer chooses a program. Keep the extra work
   // out of the flat map, routes, navigation arrows and all other lines and fills.
   const lines =
@@ -249,7 +265,7 @@ function shadeBuildings(code: string): string {
   )
     .replace(
       extrusions,
-      '$1const owmDetailed=$2.map.getLayer("owm-canopy");if(owmDetailed&&!owmReady)continue;const owmPhoto=owmColour($2,$3,$4,$5);$6,!1,owmPhoto||(owmDetailed?["#define OWM_3D"]:void 0))$7($8||owmPhoto)$9',
+      '$1const owmDetailed=$3.id!=="owm-turn-arrow"&&$2.map.getLayer("owm-canopy");if(owmDetailed&&!owmReady)continue;const owmPhoto=owmColour($2,$3,$4,$5);$6,!1,owmPhoto||owmExtrusion($3,owmDetailed))$7($8||owmPhoto)$9',
     )
     .replace(lines, "$1const owm=owmReady?owmSurface($2,$3):void 0;$4,!1,owm)")
     .replace(fills, '$1const owm=owmReady?owmSurface($2,$3):void 0;$4,!1,$5==="fill"?owm:void 0)');
@@ -283,10 +299,14 @@ function shadeBuildings(code: string): string {
       const trees = inject(source, "vec3 normal=vec3(a_normal_ed.xyz);", part("canopyVertex"));
       const heights = inject(trees, "float elevation=", part("eaves"), true);
       const structure = inject(heights, "vec2 posInTile=", part("structureHeight"), true);
+      // Keep the 3D arrow's own depth ordering within the nearest part of the
+      // depth range. A bridge deck or wall around the bend mustn't hide the tip.
       return inject(
         structure,
         "float colorvalue=",
-        part("structureVertex") + part("facadeVertex"),
+        "\n#ifdef OWM_TURN\ngl_Position.z = .05 * gl_Position.z - .94 * gl_Position.w;\n#endif\n" +
+          part("structureVertex") +
+          part("facadeVertex"),
         true,
       );
     },
@@ -297,7 +317,7 @@ function shadeBuildings(code: string): string {
         part("structureFragment") + part("canopyFragment") + part("facadeFragment"),
       ),
   );
-  return `import { registerShader as owmRegister, shaded as owmReady } from "/src/map/shading.ts";\n${buildings}\nconst owmSurface=${surfaceProgram},owmColour=${roofColour},owmQueryHeights=${queryHeights};\n`;
+  return `import { registerShader as owmRegister, shaded as owmReady } from "/src/map/shading.ts";\n${buildings}\nconst owmSurface=${surfaceProgram},owmExtrusion=${extrusionProgram},owmColour=${roofColour},owmQueryHeights=${queryHeights};\n`;
 }
 
 export function maplibreBuildings(): Plugin {

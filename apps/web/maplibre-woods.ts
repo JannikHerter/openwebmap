@@ -1,3 +1,4 @@
+import { driveFocus } from "./maplibre-facades.ts";
 import type { Bucket, Point } from "./maplibre-roofs.ts";
 
 export interface Paths {
@@ -229,6 +230,7 @@ export const canopyVertex = `
             mat4 matrix = u_projection_matrix;
     #endif
         gl_Position = matrix * vec4(a_pos, ele, 1.);
+        ${driveFocus}
         vec2 east = vec2(matrix[0].x, matrix[1].x);
         float radius = length(east) * abs(normal.x);
         float light = dot(normalize(east), normalize(u_lightpos.xy));
@@ -313,12 +315,12 @@ export const canopyFragment = `
             float shadow = coverage*.38;
             fragColor=vec4(vec3(.055,.105,.083)*shadow,shadow);
         } else discard;
-        return;
+    } else {
+        float light = .81 + .16*p.y + .11*dot(p,sun) + .17*dot(q,sun) + .19*sqrt(max(0.,1.0-a));
+        light += .085 * step(.37,dot(q,sun)) - .08 * step(.67,a);
+        if(pine)light = .79 + .18*p.y + .20*dot(q,sun) - .15*abs(q.x);
+        light += detail * .23 * leaves;
+        fragColor = vec4(v_color.rgb * light * alpha,alpha);
     }
-    float light = .81 + .16*p.y + .11*dot(p,sun) + .17*dot(q,sun) + .19*sqrt(max(0.,1.0-a));
-    light += .085 * step(.37,dot(q,sun)) - .08 * step(.67,a);
-    if(pine)light = .79 + .18*p.y + .20*dot(q,sun) - .15*abs(q.x);
-    light += detail * .23 * leaves;
-    fragColor = vec4(v_color.rgb * light * alpha,alpha);
 #endif
 `;

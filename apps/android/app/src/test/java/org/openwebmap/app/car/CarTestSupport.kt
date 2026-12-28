@@ -223,6 +223,13 @@ class RecordingRenderer : CarMapRenderer {
         congestion = spans
     }
 
+    var turnArrow: List<LngLat> = emptyList()
+        private set
+
+    override fun setTurn(points: List<LngLat>) {
+        turnArrow = points
+    }
+
     override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
         traveled = if (shape != null && snap != null) traveledPart(shape, snap) else null
     }
@@ -255,6 +262,10 @@ class RecordingRenderer : CarMapRenderer {
     override fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean) {
         camera = Camera.Follow(at, bearing, zoom, tilt, animate)
         cameraMoves++
+    }
+
+    override fun stopFollowing() {
+        if (camera is Camera.Follow) camera = null
     }
 
     override fun fit(box: BBox, animate: Boolean) {

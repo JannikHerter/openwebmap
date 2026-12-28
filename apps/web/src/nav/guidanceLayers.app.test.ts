@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { BUILDINGS_3D_LAYER } from "../map/style.ts";
+import { BUILDINGS_3D_LAYER, CANOPY_LAYER } from "../map/style.ts";
 import { click, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { DRIVE, driveRoutes, recorded, START } from "../test/drive.ts";
 
@@ -18,6 +18,11 @@ test("guidance keeps the chosen layers and a flat map at the next turn", async (
   await waitFor(() => expect(map.getLayer("owm-street-sequences")).toBeDefined());
   // The driving view is steeper close to a turn (drive3d.ts).
   await waitFor(() => expect(map.getPitch()).toBeGreaterThan(60));
+  await waitFor(() => expect(map.getLayer(CANOPY_LAYER)).toBeDefined());
+  expect(map.getPaintProperty(BUILDINGS_3D_LAYER, "fill-extrusion-opacity")).toBe(1);
+  for (const layer of [BUILDINGS_3D_LAYER, CANOPY_LAYER]) {
+    expect(map.getPaintProperty(layer, "fill-extrusion-vertical-gradient")).toBe(false);
+  }
 
   await click(screen.getByRole("button", { name: "Map layers" }));
   const panel = within(await screen.findByRole("dialog", { name: "Map layers" }));
@@ -39,6 +44,7 @@ test("guidance keeps the chosen layers and a flat map at the next turn", async (
   await waitFor(() => expect(map.getCenter().lng).toBeCloseTo(point[0], 3));
   expect(map.getPitch()).toBe(0);
   expect(map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility")).toBe("none");
+  expect(map.getLayer(CANOPY_LAYER)).toBeUndefined();
   expect($(".map-button.tilt")?.getAttribute("aria-pressed")).toBe("false");
   expect($(".map-button.traffic")?.getAttribute("aria-pressed")).toBe("false");
   expect(map.getLayer("owm-street-sequences")).toBeUndefined();

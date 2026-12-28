@@ -170,6 +170,8 @@ data class Progress(
     val remainingS: Double,
     /** Direction of the route at the position. */
     val bearingDeg: Double,
+    /** Along the route since the start of the previous turn, excluding the departure. */
+    val sinceTurnM: Double = Double.POSITIVE_INFINITY,
 ) {
     val onRoute: Boolean get() = snap.distanceM <= OFF_ROUTE_M
 }
@@ -937,6 +939,8 @@ class NavigationSession(
             remainingM = remainingM,
             remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total),
             bearingDeg = bearingDeg(a, b),
+            sinceTurnM = maneuvers.getOrNull(nextIndex - 1)?.takeIf { it.beginShapeIndex > 0 && it.stop == null }
+                ?.let { cum.getOrNull(it.beginShapeIndex) }?.let { snap.alongM - it } ?: Double.POSITIVE_INFINITY,
         )
     }
 

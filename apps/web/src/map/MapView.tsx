@@ -174,14 +174,7 @@ function MapStyle({
     };
     let disposed = false;
     const apply = () => {
-      if (
-        models &&
-        options.tilted &&
-        !lite &&
-        !driving3d &&
-        layers.base === "map" &&
-        gl.shaded === undefined
-      ) {
+      if (models && options.tilted && !lite && layers.base === "map" && gl.shaded === undefined) {
         void gl.loadShading().then(() => {
           if (disposed || !options.tilted) return;
           if (gl.shaded) map.triggerRepaint();
