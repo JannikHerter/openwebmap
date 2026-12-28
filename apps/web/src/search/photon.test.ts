@@ -473,6 +473,11 @@ describe("mergeResults (search bias)", () => {
     const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
     const both = [spring, cesme];
     expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
+    // … but not one in another country
+    const stade = { ...town("stade", "Stade"), country: "de" };
+    const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);
+    const lead = (country: string) => ids("stade", [{ ...stadium, country }], [stade])[0];
+    expect([lead("fr"), lead("de")]).toEqual(["stadium", "stade"]);
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 

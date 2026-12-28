@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.offline.search
 
 import org.openwebmap.app.core.model.KIND_ALSO_NAMES
+import org.openwebmap.app.core.model.KIND_ALSO_TAGGED
 import org.openwebmap.app.core.model.KIND_RANKING_WORDS
 import org.openwebmap.app.core.model.KIND_ROWS
 import org.openwebmap.app.core.model.normalizeQuery
@@ -22,7 +23,8 @@ internal val KIND_TAGS: Map<String, Set<String>> by lazy {
     }
     for (row in KIND_ROWS) {
         val cells = row.split('\t')
-        val tags = cells[2].split(',').filter { it.isNotEmpty() }.map { it.replaceFirst(':', '=') } + cells[0]
+        val tags = cells[2].split(',').filter { it.isNotEmpty() }.map { it.replaceFirst(':', '=') } + cells[0] +
+            KIND_ALSO_TAGGED[cells[0]]?.split(' ').orEmpty()
         for (word in cells.drop(4).flatMap { it.split('|') }) add(word, tags)
     }
     for (row in KIND_RANKING_WORDS) {
@@ -34,3 +36,7 @@ internal val KIND_TAGS: Map<String, Set<String>> by lazy {
 
 /** The whole query (`normPhrase`) is the word for a kind of place. */
 internal fun isKind(norm: String): Boolean = norm in KIND_TAGS
+
+/** Whether a place tagged so is of that kind: a building of it too ("building=school"). */
+internal fun isOne(tags: Set<String>, k: String, v: String): Boolean =
+    "$k=$v" in tags || (k == "building" && tags.any { it.substringAfter('=') == v })

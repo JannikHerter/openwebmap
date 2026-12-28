@@ -20,6 +20,7 @@ import { normalize } from "../../apps/web/src/search/intent.ts";
 import type { KindRow, KindTable } from "../../packages/shared/src/place-kinds.ts";
 import {
   ALSO_NAMES,
+  ALSO_TAGGED,
   CATEGORY_KINDS,
   KINDS,
   NEVER_KINDS,
@@ -160,6 +161,13 @@ internal val KIND_ROWS = listOf(
 ${kinds.map((row) => `    "${line(row)}",`).join("\n")}
 )
 
+/** Further tags of a kind that only the search's ranking knows. */
+internal val KIND_ALSO_TAGGED = mapOf(
+${Object.entries(ALSO_TAGGED)
+  .map(([id, tags]) => `    "${id}" to "${tags}",`)
+  .join("\n")}
+)
+
 /** Tags and words that only the search's ranking knows. */
 internal val KIND_RANKING_WORDS = listOf(
 ${RANKING_WORDS.map(({ tags, words }) => `    "${tags.join(",")}\\t${wordList(words).join("|")}",`).join("\n")}
@@ -179,7 +187,7 @@ const MIN_LETTERS = 4;
 export function searchWords({ alsoNames, kinds }: KindTable): string {
   const names = new Set(alsoNames.map(normalize));
   const rows = kinds.map(({ id, tags = [], names }) => ({
-    tags: [id, ...tags.map((tag) => tag.replace(":", "="))],
+    tags: [id, ...tags.map((tag) => tag.replace(":", "=")), ...(ALSO_TAGGED[id]?.split(" ") ?? [])],
     words: Object.values(names).join("|"),
   }));
   return [...rows, ...RANKING_WORDS]

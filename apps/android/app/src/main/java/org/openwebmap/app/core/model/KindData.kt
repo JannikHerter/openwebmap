@@ -331,6 +331,28 @@ internal val KIND_ROWS = listOf(
     "shop=cannabis\t\t\t\tCannabis shop|cbd|cbd shop|head shop\tCannabis-Shop|Cannabisgeschäft|CBD|Headshop\tCannabiswinkel|growshop|headshop|cbd\tMagasin de cannabis|cbd|magasin cbd\tEsrar dükkanı\tCannabis Shop\tTienda de cannabis|cbd|growshop\tCannabis light|Negozio di cannabis|cbd\tSklep konopny|cbd|konopie\tLoja de canábis|cbd\tKonopný obchod|Prodejna konopí|cbd\tCannabis-butik|cbd\tCannabisaffär|cbd",
 )
 
+/** Further tags of a kind that only the search's ranking knows. */
+internal val KIND_ALSO_TAGGED = mapOf(
+    "leisure=stadium" to "leisure=pitch leisure=sports_centre leisure=track leisure=ice_rink",
+    "leisure=swimming_pool" to "leisure=sports_centre leisure=water_park",
+    "leisure=pitch" to "leisure=sports_centre",
+    "railway=station" to "building=train_station building=transportation",
+    "historic=castle" to "tourism=attraction tourism=museum historic=ruins historic=archaeological_site historic=manor",
+    "shop=supermarket" to "shop=convenience shop=grocery",
+    "shop=bakery" to "shop=pastry craft=bakery",
+    "aeroway=aerodrome" to "aeroway=terminal",
+    "amenity=kindergarten" to "amenity=childcare",
+    "amenity=townhall" to "building=public building=civic building=government office=government tourism=attraction",
+    "amenity=theatre" to "amenity=cinema",
+    "amenity=cinema" to "amenity=theatre",
+    "amenity=clinic" to "amenity=hospital",
+    "amenity=doctors" to "amenity=clinic",
+    "amenity=public_bath" to "leisure=water_park",
+    "natural=beach" to "leisure=beach_resort",
+    "tourism=camp_site" to "tourism=caravan_site",
+    "tourism=museum" to "tourism=gallery",
+)
+
 /** Tags and words that only the search's ranking knows. */
 internal val KIND_RANKING_WORDS = listOf(
     "amenity=place_of_worship,building=church,building=chapel,building=cathedral,building=mosque,building=synagogue,historic=church\tchurch|churches|chapel|chapels|cathedral|cathedrals|mosque|mosques|synagogue|synagogues|kirche|kathedrale|moschee|moscheen|synagoge|synagogen|kerk|kerken|kapel|kathedraal|moskee|moskeeën|église|églises|chapelle|chapelles|cathédrale|cathédrales|mosquée|mosquées|cami|camii|camiler|kilise|kiliseler|mescit|sinagog|مسجد|جامع|مساجد|كنيسة|كنائس|كاتدرائية|iglesia|capilla|capillas|catedral|catedrales|mezquita|mezquitas|ermita|sinagoga|chiesa|chiese|cappella|cappelle|cattedrale|moschea|kościół|kościoły|kaplica|katedra|meczet|synagoga|cerkiew|igreja|igrejas|capela|capelas|mesquita|kostel|kostely|kaple|katedrála|mešita|kirke|kirker|domkirke|moské|kyrka|kyrkor|kapell|domkyrka|katedral",

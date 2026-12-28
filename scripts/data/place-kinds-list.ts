@@ -136,6 +136,35 @@ craft: brewery winery`
 );
 
 /**
+ * How places of a kind are tagged too, for the search's ranking only: a stadium is often mapped as its
+ * pitch, a castle as a sight. "Nearby" lists don't ask for these: most sports centres are no pool. What
+ * is also a building of the kind (building=school) needs no entry. Found with places that have the kind's
+ * word in their name (docs/architecture.md, "What isn't of that kind").
+ */
+export const ALSO_TAGGED: Record<string, string> = {
+  "leisure=stadium": "leisure=pitch leisure=sports_centre leisure=track leisure=ice_rink",
+  "leisure=swimming_pool": "leisure=sports_centre leisure=water_park",
+  "leisure=pitch": "leisure=sports_centre",
+  "railway=station": "building=train_station building=transportation",
+  "historic=castle":
+    "tourism=attraction tourism=museum historic=ruins historic=archaeological_site historic=manor",
+  "shop=supermarket": "shop=convenience shop=grocery",
+  "shop=bakery": "shop=pastry craft=bakery",
+  "aeroway=aerodrome": "aeroway=terminal",
+  "amenity=kindergarten": "amenity=childcare",
+  "amenity=townhall":
+    "building=public building=civic building=government office=government tourism=attraction",
+  "amenity=theatre": "amenity=cinema",
+  "amenity=cinema": "amenity=theatre",
+  "amenity=clinic": "amenity=hospital",
+  "amenity=doctors": "amenity=clinic",
+  "amenity=public_bath": "leisure=water_park",
+  "natural=beach": "leisure=beach_resort",
+  "tourism=camp_site": "tourism=caravan_site",
+  "tourism=museum": "tourism=gallery",
+};
+
+/**
  * Words only the search's ranking knows as a kind of place, for the tags (`kinds.txt`). The apps offer
  * no "Churches nearby" for them: the search index doesn't say which religion a place of worship is for.
  * Without the ones that are a town's name (Kirchen, Kapelle, Kapellen, Iglesias, Duomo, Kaplice).

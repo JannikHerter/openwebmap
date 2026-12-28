@@ -290,6 +290,11 @@ class GeocoderTest {
         assertEquals(listOf("town", "fountain"), ids("çeşme", listOf(known, fountain), emptyList()))
         val both = listOf(at("spring", "Çeşme", 9.79, 48.1, "amenity=fountain"), known)
         assertEquals(listOf("town", "spring"), ids("çeşme", both, emptyList(), native = both))
+        // … but not one in another country
+        val stade = at("stade", "Stade", 26.31, 38.32, "place=town", kind = "city").copy(country = "de")
+        val stadium = at("stadium", "Stade Lucien Desprats", 9.48, 48.2, "leisure=stadium")
+        fun lead(country: String) = ids("stade", listOf(stadium.copy(country = country)), listOf(stade))[0]
+        assertEquals(listOf("stadium", "stade"), listOf(lead("fr"), lead("de")))
         val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
         val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
         assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))

@@ -1630,8 +1630,9 @@ fn score(
     };
     // … and for not being of the kind asked for: a pub called "Airport Tavern"
     let other_kind = |(k, v): (&str, &str), imp: f64| -> f64 {
+        let less = if (k, v) == ("building", "yes") { w.some_building } else { w.other_kind };
         match kind {
-            Some(tags) if !tags.contains(&(k, v)) => w.other_kind * (1.0 - ramp(imp, w.known, w.known_by)),
+            Some(tags) if !kinds::is_one(tags, k, v) => less * (1.0 - ramp(imp, w.known, w.known_by)),
             _ => 0.0,
         }
     };
@@ -1669,7 +1670,7 @@ fn score(
                 s += w.sel_factor * (1.0 - wimp) * decay(b, lon, lat);
             }
             s -= w.sel_factor * border(place(&d, lon, lat), lon, lat, e.importance(&d));
-            if e.kv(&d).0 != "place" {
+            if !matches!(e.kv(&d), ("place", "city" | "town")) {
                 s -= w.sel_factor * other_kind(e.kv(&d), e.importance(&d));
             }
             if pc_query && d.flags & model::F_POSTCODE != 0 {
@@ -1978,7 +1979,13 @@ fn score(
             ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
             _ => Town::No,
         };
-        let unlike = if matches!(town, Town::No) { other_kind((k, v), imp) } else { 0.0 };
+        // (a town at home that is shown by that name, or one just over the border)
+        let named = matches!(town, Town::Called) && v != "village" && vw.name.as_ref() == Some(&q.norm);
+        let unlike = match away {
+            (_, false) if named => 0.0,
+            (km, true) if named => other_kind((k, v), imp) * ramp(km, 50.0, 50.0),
+            _ => other_kind((k, v), imp),
+        };
         let far = far_typed(away.0, town, geo, there, rr, imp) + unlike;
         let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
         cands.push(Cand {

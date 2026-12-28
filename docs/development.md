@@ -782,6 +782,7 @@ test fails when they differ.
   says how to get its package.
 - Which kinds, our own words for them, and words that must not name one are in
   `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `ALSO_TAGGED` there has further tags of a kind that only the ranking counts as one (a stadium mapped as its pitch).
 - `RANKING_WORDS` there are words only the ranking knows as a kind ("kirche"): the apps offer nothing for them.
 - `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
   `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or

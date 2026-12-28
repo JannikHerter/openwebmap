@@ -397,7 +397,7 @@ fun mergeResults(
     /**
      * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the
      * ones around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-     * exactly that name still leads.
+     * exactly that name in the same country still leads.
      */
     kind: Boolean = false,
 ): List<Place> {
@@ -405,13 +405,19 @@ fun mergeResults(
     // The local, global and native answers overlap. A translated name can differ even for the same id.
     val names = HashMap<String, String>()
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
-    // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain")
-    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && name(p) == q)
+    fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
+    fun around(p: Place) = near(p) || (view != null && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000)
+    // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain", but
+    // in France "stade" is no town in Germany; the country is that of the place found nearest)
+    val home = if (!kind || view == null) null
+    else biased.filter { it.country != null && around(it) }.minByOrNull { distanceM(it.lngLat, view.center) }?.country
+    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && name(p) == q &&
+        (home == null || p.country == null || p.country == home || around(p)))
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
     val exact = global
-        .filter { it.kind in MAJOR_KINDS && name(it) == q && (!accents(query.trim()) || accents(it.name)) }
+        .filter { it.kind in MAJOR_KINDS && name(it) == q && mayLead(it) && (!accents(query.trim()) || accents(it.name)) }
         .take(2)
     val others = global
         .filter { it.kind in SETTLEMENT_KINDS && it !in exact && it !in lead }
@@ -429,7 +435,6 @@ fun mergeResults(
         (allWords(name(p)) || nativeName[p.id]?.let(::allWords) == true ||
             (abbreviation && p.otherNames.any { normalize(it) == q }))
     fun wellKnown(p: Place) = p.tags["wikidata"] != null && !isStreet(p)
-    fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     // parts of a station (platforms, entrances, the railway "site") come after the station
     val aboutParking = ABOUT_PARKING.containsMatchIn(q)
     // a chain's name on what stands beside its stores (the IKEA tower, the bus stop, its car
@@ -442,7 +447,6 @@ fun mergeResults(
             besideStore(p, chainWords)
     fun part(p: Place) =
         if (p.category in PART_OF_STATION || (!aboutParking && p.category in BESIDE_PLACES)) 1 else 0
-    fun around(p: Place) = near(p) || (view != null && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000)
     // A well-known place far away stays behind those around the map the geocoder ranked before it:
     // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
     val firstAround = biased.indexOfFirst { hasWord(it) && !isStreet(it) && around(it) }

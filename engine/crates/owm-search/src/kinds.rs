@@ -29,6 +29,11 @@ pub fn of(norm: &str) -> Option<&'static Tags> {
     words.get(norm)
 }
 
+/// Whether a place tagged so is of that kind: a building of it too ("building=school").
+pub fn is_one(tags: &Tags, k: &str, v: &str) -> bool {
+    tags.iter().any(|&(key, value)| value == v && (key == k || k == "building"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,5 +66,8 @@ mod tests {
         assert!(of("airport").unwrap().contains(&("aeroway", "aerodrome")));
         assert!(of("krankenhaus").unwrap().contains(&("healthcare", "hospital")));
         assert!(of("kirche").unwrap().contains(&("amenity", "place_of_worship")));
+        let school = of("school").unwrap();
+        assert!(is_one(school, "amenity", "school") && is_one(school, "building", "school"));
+        assert!(!is_one(school, "highway", "school") && !is_one(school, "building", "yes"));
     }
 }

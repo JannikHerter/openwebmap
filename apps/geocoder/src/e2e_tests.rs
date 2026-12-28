@@ -1762,6 +1762,7 @@ fn the_nearest_in_the_country() {
     // a town called like a kind of place, farther than one of the kind, and a well-known one of a kind
     places.push(dumped("cz", 504, "place=town", 0.3, "Radnice", (13.61, 49.86)));
     places.push(dumped("de", 505, "amenity=townhall", 0.0, "Radnice", (8.4, 49.0)));
+    places.push(dumped("cz", 515, "amenity=townhall", 0.0, "Radnice", (14.0, 50.6)));
     places.push(dumped("pl", 506, "amenity=library", 0.7, "Biblioteka Narodowa", (21.0, 52.21)));
     places.push(dumped("de", 507, "amenity=library", 0.0, "Biblioteka Ulm", (9.99, 48.4)));
     // a well-known town whose name begins so
@@ -1793,8 +1794,10 @@ fn the_nearest_in_the_country() {
         cinemas[..2].sort_unstable();
         assert_eq!(cinemas[..2], [500, 501], "zoom {zoom}");
         assert_eq!(ids(&e, &format!("q=biblioteka{at}"))[0], 507, "zoom {zoom}");
-        // unless a town is called so
-        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 504, "zoom {zoom}");
+        // … and not a town abroad that is called so, only one in the map's own country
+        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 505, "zoom {zoom}");
+        let prague = format!("&lon=14.4&lat=50.1&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        assert_eq!(ids(&e, &format!("q=radnice{prague}"))[0], 504, "zoom {zoom}");
         // … or may still be being typed
         assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
         // one of the kind before what is only called so

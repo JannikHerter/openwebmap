@@ -139,8 +139,8 @@ class OfflineSearchTest {
         // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
         // near Berlin, villages in Slovakia and Czechia whose name begins so
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
-        fun ids(q: String): List<String?> {
-            val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
+        fun ids(q: String, lon: String = "9.7", lat: String = "48.3"): List<String?> {
+            val query = listOf("q" to q, "lon" to lon, "lat" to lat, "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
             val answer = local.answer("/api", query)
             assertEquals(answer.body, 200, answer.status)
             return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
@@ -159,8 +159,9 @@ class OfflineSearchTest {
         assertTrue(saysKind("Kino"))
         assertFalse(saysKind("Kino Saulgau"))
         assertEquals("507", ids("biblioteka").first())
-        // unless a town is called so
-        assertEquals("504", ids("radnice").first())
+        // … and not a town abroad that is called so, only one in the map's own country
+        assertEquals("505", ids("radnice").first())
+        assertEquals("504", ids("radnice", "14.4", "50.1").first())
         // … or may still be being typed
         assertEquals("508", ids("berge").first())
         // one of the kind before what is only called so

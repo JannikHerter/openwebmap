@@ -116,8 +116,10 @@ pub struct Weights {
     pub far_kind: f64,
     pub kind_by: f64,
     /// … and what isn't tagged as one of the kind loses this much, wherever it is: "airport" is not the
-    /// "Airport Tavern". Not a town of that name, or one that begins so, and not well-known places
+    /// "Airport Tavern". Not well-known places, nor a town of that name in the map's own country (Çeşme;
+    /// but in France "stade" is no town in Germany). A mere building=yes can be one and loses `some_building`
     pub other_kind: f64,
+    pub some_building: f64,
     /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
     /// important
     pub kind_town: f64,
@@ -184,6 +186,7 @@ impl Default for Weights {
             far_kind: 1.0,
             kind_by: 300.0,
             other_kind: 0.8,
+            some_building: 0.4,
             kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
@@ -249,6 +252,7 @@ impl Weights {
                     "far_kind" => w.far_kind = v,
                     "kind_by" => w.kind_by = v,
                     "other_kind" => w.other_kind = v,
+                    "some_building" => w.some_building = v,
                     "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
