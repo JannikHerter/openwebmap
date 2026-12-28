@@ -93,17 +93,14 @@ def complete(z, counts, named, shared):
         raise ValueError(f"tables to join that this doesn't know: {' '.join(sorted(more))}")
     if missing := NEEDED - names:
         raise ValueError(f"no complete timetable: {' '.join(sorted(missing))} missing")
-    raw = collections.defaultdict(set)
     for name in sorted(names & KNOWN):
         t = Table(z, name, trim=False)
-        cols = [(i, c.strip()) for i, c in enumerate(t.header) if c.strip().endswith("_id")]
+        cols = [i for i, c in enumerate(t.header) if c.strip().endswith("_id") or c.strip() == "parent_station"]
         for r in t.rows:
-            for i, c in cols:
-                if i < len(r):
-                    raw[c].add(r[i])
-    for c, values in raw.items():
-        if len({v.strip() for v in values}) < len(values):
-            raise ValueError(f"values of {c} that only differ in blanks")
+            for i in cols:
+                # (whether "s1 " is the stop s1 only its publisher knows)
+                if i < len(r) and r[i] != r[i].strip():
+                    raise ValueError(f"an id with blanks around it in {name}: {r[i]!r}")
     ids = {}
     for name, key in (("routes.txt", "route_id"), ("stops.txt", "stop_id"), ("trips.txt", "trip_id")):
         ids[key] = set()

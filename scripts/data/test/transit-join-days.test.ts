@@ -185,7 +185,8 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
     const a = base(d28, d28, "5,1,x,p\n", ride("x", "08"));
     a["calendar.txt"] = a["calendar.txt"]?.replace("1,1,1,", "1, 1 ,1 ,") ?? "";
     a["calendar_dates.txt"] += `1,${d28},1 \n`;
-    const b = base(d29, d29, "5,1,x ,p\n", ride("x ", "12"));
+    const b = base(d29, d29, "5,1,x,p\n", ride("x", "12"));
+    b["stop_times.txt"] = b["stop_times.txt"]?.replaceAll(":00,", ":00 ,") ?? "";
     expect(run(put(d28, d28, a), put(d29, d29, b)).code).toBe(0);
     expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 12:00"] });
   });
@@ -276,6 +277,7 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
       [swap("stop_times.txt", ",s1,", ",s9,"), "a stop or time that is none"],
       [swap("stop_times.txt", ride("x", "08"), ""), "trip x has no first or last stop"],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1,x,\n"), "trip_id x is there twice"],
+      [swap("stop_times.txt", "s2,", "s2\u00a0,"), "an id with blanks around it in stop_times.txt"],
       [swap("trips.txt", "5,1,x,p\n", "6,1,x,p\n"), "trip x has no line"],
       // (a list of trips that was cut off)
       [
@@ -283,14 +285,17 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
         "times of a trip that isn't there: gone",
       ],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,9,y,p\n"), "trip y has no days"],
-      [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1, x ,\n"), "values of trip_id that only"],
+      [
+        swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1, x ,\n"),
+        "an id with blanks around it in trips.txt: ' x '",
+      ],
       // (two services, of which only the second doesn't run on the 29th)
       [
         (t: Tables) => {
           t["calendar.txt"] += `1 ,1,1,1,1,1,1,1,20261229,20261229\n`;
           t["calendar_dates.txt"] += "1 ,20261229,2\n";
         },
-        "values of service_id that only differ in blanks",
+        "an id with blanks around it in calendar.txt: '1 '",
       ],
       [swap("stop_times.txt", "x,08:10:00,08:10:00,s2,1\n", ""), "trip x has no first or last"],
       [swap("stop_times.txt", "08:10:00,08:10:00", ","), "trip x has no first or last stop"],
