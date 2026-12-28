@@ -136,6 +136,28 @@ test("trips using a preferred mode come first, also after a reload", async () =>
   expect(again.$(".itinerary-option")?.getAttribute("aria-pressed")).toBe("true");
 });
 
+test.each(["ODM", "FLEX"])(
+  "booking is visible before choosing a trip with mode %s",
+  async (mode) => {
+    const { row, pressed } = await openPlan((plan) => {
+      Object.assign(leg(plan.itineraries[0]?.legs, 3), { mode });
+      Object.assign(plan.itineraries[1] ?? {}, { recommended: true });
+      Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "BUS", headsign: "Alt-Tegel" });
+      Object.assign(leg(plan.itineraries[2]?.legs, 1), {
+        mode: "BUS",
+        routeLongName: "Rufbus A26",
+      });
+    });
+    // The two direct buses share both stops. A name alone should neither hide the
+    // ordinary bus in a departure picker nor count as a confirmed on-call service.
+    expect(pressed()).toEqual([false, true, false]);
+    expect(button(/On-call service · Usually needs advance booking/)).toBe(row(0));
+    expect(row(1).textContent).not.toContain("booking");
+    expect(button(/Check with the operator whether advance booking is needed/)).toBe(row(2));
+    expect(row(2).textContent).not.toContain("On-call service");
+  },
+);
+
 test("a seat forecast stays with its departure when switching connections", async () => {
   // As in the Android UI test, give just the first ride a synthetic forecast.
   const { row, rides } = await openPlan((plan) => {

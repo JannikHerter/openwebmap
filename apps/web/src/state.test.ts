@@ -89,14 +89,13 @@ describe("reducer", () => {
     expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
   });
 
-  it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
+  it("a late answer belongs to its own form, even after another one opens", () => {
     const at: [number, number] = [6.95, 50.94];
     const first = reducer(initialState, { type: "openAddPlace", lngLat: at });
-    const form = first.addPlace?.form ?? 0;
-    const sending = reducer(first, { type: "addPlaceSending", form, sending: true });
+    const form = first.addPlace?.form ?? -1;
+    const sending = reducer(first, { type: "addPlaceSending", form });
     expect(sending.addPlace?.sending).toBe(true);
-    // back there later: a form waiting for an answer that went to the page of then
-    expect(snapshotOf(sending).addPlace?.sending).toBeUndefined();
+    const snapshot = structuredClone(snapshotOf(sending));
     // closed while sending, another one opened: a new form
     const second = reducer(reducer(sending, { type: "closeAddPlace" }), {
       type: "openAddPlace",
@@ -104,11 +103,12 @@ describe("reducer", () => {
     });
     expect(second.addPlace?.form).not.toBe(form);
     const sent = { url: "https://www.openstreetmap.org/note/7", name: "A" };
-    expect(reducer(second, { type: "addPlaceSent", form, sent })).toBe(second);
-    expect(reducer(second, { type: "addPlaceSending", form, sending: false })).toBe(second);
+    const answered = reducer(second, { type: "addPlaceSent", form, sent });
+    expect(answered.addPlace).toBe(second.addPlace);
+    expect(reducer(answered, { type: "restore", snapshot }).addPlace?.sent).toEqual(sent);
     // the pin stays while its note is on its way
-    const own = second.addPlace?.form ?? 0;
-    const busy = reducer(second, { type: "addPlaceSending", form: own, sending: true });
+    const own = second.addPlace?.form ?? -1;
+    const busy = reducer(second, { type: "addPlaceSending", form: own });
     expect(reducer(busy, { type: "moveAddPlace", lngLat: at }).addPlace?.lngLat).toEqual([
       6.96, 50.95,
     ]);

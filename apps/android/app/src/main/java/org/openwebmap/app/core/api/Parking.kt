@@ -32,6 +32,8 @@ data class ParkingSite(
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
+    /** Ordinary spaces reserved for this network's riders. */
+    val standardSpacesFor: String? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -103,7 +105,7 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
         }
         if (hit != null) return hit.sites.filter { box.contains(it.at) }
         val replies = http.feedReplies<ParkingResponse>("/api/places/v1/parking", boxes, cache.server,
-            parameter = if (stored) "cachedBbox" else "bbox")
+            parameter = if (stored) "cachedBbox" else "bbox", extra = listOf("riders" to "1"))
         if (replies.isEmpty() || cache !== areas.current()) return emptyList()
         val sites = replies.singleOrNull()?.sites ?: replies.flatMap { it.sites }.distinctBy { it.id }
         if (replies.size == boxes.size) synchronized(recent) {

@@ -118,10 +118,16 @@ and the Jobcenter (in central Köln 30 % of the health places and nearly all off
 named places in the region, 2026-12). `scripts/data/extra-pois.ts` makes points of them for
 `overlays.pmtiles` (layer `pois`, [map-layers.md](data-sources/map-layers.md)), drawn by
 `pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first. The
-same layer has the unnamed toilets and playgrounds mapped as areas, the places of worship whose
+same layer has unnamed toilet areas, the places of worship whose
 name only Wikidata or a monument list has ([worship-names.md](data-sources/worship-names.md)),
 and the shops, doctors and offices only Overture Maps knows (ADR 0020,
 [overture-places.md](data-sources/overture-places.md)): their kinds are marked `both`.
+
+**Playground icons come only from `pois_extra`.** The basemap's points lack access tags.
+The overlay checks the [Nearby access rules](research/2026-12-nearby-facilities.md#access-and-identity)
+on OSM nodes, ways and relations, including named playgrounds. This leaves one playground
+icon per eligible object. The land-use fill still shows the physical area regardless of access.
+
 - A kind says which layer has it (`layer`: the basemap's by default, `"extra"`, `"both"`), and
   each layer's expressions list only its kinds: the style stays within its size budget
   (`basemap.test.ts`). The extra layer starts at tier 3 at the earliest: a university's office
@@ -140,8 +146,8 @@ and the shops, doctors and offices only Overture Maps knows (ADR 0020,
   water, ATMs and parking (`unnamed` in `POI_KINDS`): people look for these without knowing a
   name.
 - The tiles carry the POIs by zoom 15 (Protomaps' `min_zoom` only thins out lower zooms), but
-  of what is mapped as an area only the named ones. The unnamed toilets and playgrounds among
-  those come from the extra layer.
+  of what is mapped as an area only the named ones. The extra layer supplies unnamed toilet
+  areas and all eligible playgrounds.
   Offline maps on Android are cut one zoom lower (14), so tier 3 and 4 POIs in dense towns
   can be missing offline.
 - Categories: food & drink, shopping, services, health, public & emergency, education,

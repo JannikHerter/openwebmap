@@ -136,11 +136,15 @@ fun liveCountText(count: LiveCount): String = when {
     else -> stringResource(R.string.chargingBusy, (count.total ?: 0).toString())
 }
 
+@Composable
+private fun riderNote(network: String?): String =
+    if (network == null) "" else " · ${stringResource(R.string.parkingRiders, network)}"
+
 /** The count under a row of the list, green while there is room. */
 @Composable
 fun LiveBadge(count: LiveCount) {
     Text(
-        liveCountText(count),
+        liveCountText(count) + riderNote(count.standardSpacesFor),
         Modifier.testTag("liveCount"),
         style = MaterialTheme.typography.bodyMedium,
         color = freeColor(count.free > 0),
@@ -251,7 +255,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
             else -> stringResource(R.string.parkingFree, label.free.toString())
         }
         Text(
-            if (site.open == false) "$count · ${stringResource(R.string.closedNow)}" else count,
+            count + riderNote(site.standardSpacesFor) + if (site.open == false) " · ${stringResource(R.string.closedNow)}" else "",
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             color = freeColor(label.free > 0),
             fontWeight = FontWeight.SemiBold,
