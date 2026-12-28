@@ -26,6 +26,10 @@
 //!   word of the address they stand for ("ag aargau": "Reinach AG"). Only this way round: "Luzern" isn't
 //!   Luxembourg's LU. The word is one of the local name, which every index has.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
+//! - `municipality`: the `admin_level` of municipalities ("LAU" in the table of
+//!   https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative). Only the build needs it: with it a
+//!   village's municipality counts as its address's town. (Not Denmark's: "Roskilde Kommune" is no name
+//!   people type. Towns that are a district of their own, such as Linz, have a lower level: not known here.)
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
@@ -66,6 +70,7 @@ struct Country {
     numbered: Vec<String>,
     #[serde(default)]
     quarters: Vec<String>,
+    municipality: Option<u8>,
     #[serde(default)]
     letters: Vec<String>,
 }
@@ -597,6 +602,11 @@ pub fn languages(cc: &str) -> &'static [String] {
 /// Houses there have two numbers, "1234/12", and either is used alone (Czechia, Slovakia).
 pub fn two_numbers(cc: &str) -> bool {
     table().get(cc).is_some_and(|c| c.two_numbers)
+}
+
+/// The `admin_level` of the country's municipalities, if the table has it.
+pub fn municipality(cc: &str) -> Option<u8> {
+    table().get(cc).and_then(|c| c.municipality)
 }
 
 #[cfg(test)]
