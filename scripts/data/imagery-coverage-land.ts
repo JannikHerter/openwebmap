@@ -56,6 +56,7 @@ export const COUNTRIES: Record<string, { relation: number; only?: Box }> = {
   // the photos are of the mainland, not of the Azores and Madeira
   PT: { relation: 295480, only: [-10, 36, -6, 43] },
   SI: { relation: 218657 },
+  SM: { relation: 54624 },
 };
 /** Only borders in here: Europe with its islands. */
 const BOX: Box = [-32, 27, 47, 72];

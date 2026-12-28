@@ -41,6 +41,10 @@ import androidx.compose.ui.test.captureToImage
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Settings
+import org.openwebmap.app.core.model.energyEstimate
+import org.openwebmap.app.core.api.formatCost
+import org.openwebmap.app.core.api.costOf
+import org.openwebmap.app.core.api.Span
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
 import androidx.compose.ui.semantics.SemanticsActions
@@ -1437,6 +1441,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun endAndBackReturnToTheChosenRouteAndItsSettings() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().trafficEvents = """{"type":"FeatureCollection","features":[{
+            "type":"Feature","geometry":{"type":"Point","coordinates":[6.9583,50.9413]},
+            "properties":{"id":"closure","source":"autobahn","kind":"closure","title":"Road closed"}}]}"""
+        val trip = "https://openwebmap.org/?dir=;6.775,51.225&names=|Düsseldorf&mode=auto&avoid=tolls"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-1")
+        val vm = vm()
+        val other = if (vm.ui.value.selectedRoute == 0) 1 else 0
+        tap("route-$other")
+        val plan = vm.ui.value
+        assertTrue(plan.linkOptions!!.avoidTolls)
+        tap("startButton")
+        waitForTag("navBanner")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom >= 16.9 } }
+
+        compose.onNodeWithTag("navStop").performClick()
+        waitForTag("directionsPanel")
+        assertNull(vm.nav.value)
+        compose.onNodeWithTag("route-$other").assertIsSelected()
+        assertSame(plan.route!!.shape, vm.ui.value.route!!.shape)
+        assertEquals(panelBesideMap(), vm.ui.value.sidePanel)
+        assertEquals(plan.linkOptions, vm.ui.value.linkOptions)
+        if (!panelBesideMap()) assertTrue(vm.ui.value.collapsed)
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom < 13 } }
+
+        tap("startButton")
+        waitForTag("navBanner")
+        compose.waitUntil(15_000) { vm.events.value.any { it.id == "closure" } }
+        compose.runOnIdle { vm.openEvent("closure") }
+        waitForTag("navEventCard")
+        pressBack()
+        compose.onNodeWithTag("navEventCard").assertDoesNotExist()
+        assertNotNull(vm.nav.value)
+        pressBack()
+        waitForTag("directionsPanel")
+        assertNull(vm.nav.value)
+        compose.onNodeWithTag("route-$other").assertIsSelected()
+        assertEquals(plan.linkOptions, vm.ui.value.linkOptions)
+        pressBack()
+        waitForTag("searchBar")
+    }
+
+    @Test
     fun directionsThenASimulatedDriveToArrival() {
         app.container.settings.update { it.copy(simulate = true) }
         launch()
@@ -1451,7 +1500,7 @@ open class AppFlowTest : AppTest() {
         assertTrue(app.container.navigation.state.value!!.arrived)
 
         compose.onNodeWithTag("navStop").performClick()
-        waitForTag("searchBar")
+        waitForTag("route-0")
         assertNull(app.container.navigation.state.value)
         assertKeyboardAllowed()
     }
@@ -1964,6 +2013,22 @@ open class AppFlowTest : AppTest() {
         assertTrue("$links", "https://www.prix-carburants.gouv.fr" in links && links.any { it.endsWith("Licence-Ouverte-v2.0.pdf") })
         // the reports are for MTS-K's stations
         compose.onNodeWithTag("fuelReport").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFuelSnapshotShowsItsCurrencyAndTimeOnTheCard() {
+        launch()
+        fakeHttp().fuelPrices = """{"stations":[{"id":"fuel:is:ao_000","name":"Baldursnes","country":"is","lngLat":[-18.13523,65.69913],
+            "prices":{"petrol":232.1},"currency":"ISK","updated":"2026-12-25T18:30+00:00","source":"is"}],
+            "sources":{"is":{"name":"Gasvaktin (MIT)","url":"https://github.com/gasvaktin/gasvaktin","snapshot":true,"names":{"petrol":"Bensín 95"}}},"max":[]}"""
+        val station = Place("fuel:is:ao_000", "Baldursnes", LngLat(-18.13523, 65.69913), category = "amenity=fuel", country = "is")
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station) }
+        waitForTag("fuelInfo")
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        compose.onNodeWithText(String.format(locale, "%.2f ISK", 232.1)).assertExists()
+        compose.onNodeWithText("18:30", substring = true).assertExists()
+        compose.onNodeWithText("Bensín 95").assertExists()
     }
 
     @Test
@@ -3035,6 +3100,91 @@ open class AppFlowTest : AppTest() {
         estimate(R.string.energyDiesel, 1.9, "5")
     }
 
+    /** The cost as the energy line says it, of the route on screen. */
+    private fun costLine(price: Double, currency: String, people: Int = 1): String {
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        val model = vm()
+        val litres = compose.runOnIdle { energyEstimate(checkNotNull(model.ui.value.route).maneuvers, false).amount }
+        fun cost(n: Int) = formatCost(costOf(Span(litres, litres), price, n), currency, locale)
+        val each = if (people > 1) " · " + app.getString(R.string.tripCostEach, cost(people)) else ""
+        return app.getString(R.string.tripCost, cost(1)) + each
+    }
+
+    private fun madeUpStation(country: String, at: String) =
+        """{"stations":[{"id":"fuel:$country:1","lngLat":[$at],"country":"$country","prices":{"e10":1.8},"updated":"2026-11-18T10:08+01:00","source":"$country"}],"sources":{"$country":{"name":"Test publisher (CC BY 4.0)"}},"max":[]}"""
+
+    @Test
+    fun aTripShowsWhatItCosts() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().routeCountry = "DE"
+        fakeHttp().fuelPrices = madeUpStation("de", "6.96,50.94")
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        waitForTag("tripCost")
+        // the published price counts until there is an own one
+        waitForText(costLine(1.8, "EUR"))
+        tap("tripCost")
+        waitForTag("tripCostDialog")
+        compose.onNode(hasText("Test publisher", substring = true)).assertExists()
+        saveScreen("trip-cost")
+        saveScreen("trip-cost-dialog", "tripCostDialog")
+        enterText("tripCostPrice", "2,1")
+        compose.onNodeWithTag("tripCostSave").performClick()
+        waitForText(costLine(2.1, "EUR"))
+    }
+
+    @Test
+    fun aTripUsesThePublishedCurrencyForItsCostAndDetails() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().routeCountry = "IS"
+        fakeHttp().fuelPrices = """{"stations":[{"id":"fuel:is:ao_000","lngLat":[6.96,50.94],"country":"is","currency":"ISK","prices":{"petrol":232.1},
+            "updated":"2026-12-25T18:30+00:00","source":"is"}],"sources":{"is":{"name":"Gasvaktin (MIT)","snapshot":true}},"max":[]}"""
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        waitForTag("tripCost")
+        waitForText(costLine(232.1, "ISK"))
+        tap("tripCost")
+        waitForTag("tripCostDialog")
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        val price = org.openwebmap.app.core.api.formatUnitPrice(232.1, "ISK", locale)
+        compose.onNode(hasTestTag("tripCostSum") and hasText(price, substring = true)).assertExists()
+        compose.onNode(hasText("Gasvaktin", substring = true) and hasText(price, substring = true)).assertExists()
+    }
+
+    @Test
+    fun aTripWithoutCurrencyInformationCostsTheOwnPrice() {
+        // Zürich–Bregenz
+        fakeHttp().routeFixture = "route/zuerich-bregenz.json"
+        fakeHttp().fuelPrices = madeUpStation("ch", "8.54,47.37")
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Bregenz", LngLat(9.747, 47.503))) }
+        waitForTag("tripCost")
+        // the station has no currency code, so we cannot assume francs
+        waitForText(app.getString(R.string.tripCostEnter))
+        tap("tripCost")
+        waitForTag("tripCostDialog")
+        compose.onNode(hasText("Test publisher", substring = true)).assertDoesNotExist()
+        compose.onNode(hasText(app.getString(R.string.tripCostBorder), substring = true)).assertExists()
+        enterText("tripCostPrice", "2,1")
+        compose.onNodeWithTag("tripCostPeople").performClick()
+        compose.onNodeWithTag("tripCostPeople-3").performClick()
+        compose.onNodeWithTag("tripCostSave").performClick()
+        // in the currency of the country the trip starts in
+        waitForText(costLine(2.1, "CHF", people = 3))
+        saveScreen("trip-cost-own")
+        val saved = Settings(app).prefs.value.tripPrices
+        assertEquals(listOf(2.1, "CHF", 3), listOf(saved.petrol?.price, saved.petrol?.currency, saved.people))
+
+        // no own price for that car's fuel: again only a way to enter one
+        tap("optionsChip")
+        tap("carEngine")
+        tap("carEngine-DIESEL")
+        waitForText(app.getString(R.string.tripCostEnter))
+    }
+
     @Test
     fun anOwnElectricCarIsSavedOnThePhoneAndFillsInTheOptions() {
         launch()
@@ -3554,15 +3704,15 @@ open class AppFlowTest : AppTest() {
     @Test
     fun transitCoverageFollowsTheRequestedLocationAcrossTripsAndRefreshes() {
         val phone = app.container.location as FakeLocation
-        runBlocking { phone.moveTo(LngLat(4.3517, 50.8503)) } // Brussels
+        runBlocking { phone.moveTo(LngLat(19.2636, 42.4411)) } // Podgorica
         launch()
         val model = vm()
-        compose.runOnIdle { model.directionsTo(Place("atomium", "Atomium", LngLat(4.3415, 50.895))) }
+        compose.runOnIdle { model.directionsTo(Place("bridge", "Millennium Bridge", LngLat(19.2582, 42.4455))) }
         waitForTag("route-0")
         tap("mode-TRANSIT")
         waitForTag("transitPartlyUncovered")
 
-        // The last drive started in Belgium. The new transit trip stays in Liechtenstein.
+        // The last drive started in Montenegro. The new transit trip stays in Liechtenstein.
         runBlocking { phone.moveTo(LngLat(9.5091, 47.1666)) }
         compose.runOnIdle { model.directionsTo(Place("castle", "Schloss Vaduz", LngLat(9.524, 47.1395))) }
         waitForText("Schloss Vaduz")
@@ -3573,9 +3723,9 @@ open class AppFlowTest : AppTest() {
         // A refresh can return no plan at all. Its explanation still belongs to the new origin.
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         fakeHttp().noTransitRoute = true
-        runBlocking { phone.moveTo(LngLat(26.1025, 44.4268)) } // Bucharest
+        runBlocking { phone.moveTo(LngLat(19.2636, 42.4411)) } // Podgorica
         refresh.performClick()
-        waitForText(app.getString(R.string.transitNotIn, "Romania"))
+        waitForText(app.getString(R.string.transitNotIn, "Montenegro"))
 
         // Only some regions' timetables: said with and without a connection.
         runBlocking { phone.moveTo(LngLat(14.4353, 50.083)) } // Prague
@@ -4350,6 +4500,42 @@ open class AppFlowTest : AppTest() {
         // off: gone
         scenario!!.onActivity { vm.setMapLayers(vm.prefs.value.layers.copy(hiking = false)) }
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("legend-hiking").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun wherePublicTransportGetsOneInTime() {
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tap("reachChip")
+        waitForTag("reachPanel")
+        tap("reach-TRANSIT")
+        waitForText(app.getString(R.string.reachTitle, 30))
+        tap("reach-60")
+        compose.waitUntil(10_000) { vm.ui.value.reach?.transitArea?.steps?.map { it.minutes } == listOf(60, 40, 20) }
+        assertEquals("20,40,60", fakeHttp().reachQueries.last()["contours"])
+        // each step is named on the map: not by colour alone
+        val names = vm.sketch.value.getValue("reach").filterIsInstance<org.openwebmap.app.map.Sketch.Label>().map { it.text }
+        assertEquals(listOf("60 min", "40 min", "20 min"), names)
+        compose.onNodeWithTag("reach-time").assertExists()
+        saveScreen("reach-transit")
+        // an hour nothing leaves in: said, instead of an empty map
+        fakeHttp().nothingLeaves = true
+        scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-17T08:00:00Z").toEpochMilli()) }
+        waitForText(app.getString(R.string.reachNoDepartures))
+        assertEquals(null, vm.sketch.value["reach"])
+        // a server from before there was this
+        fakeHttp().noReach = true
+        scenario!!.onActivity { vm.setReachTime(java.time.Instant.parse("2027-01-18T08:00:00Z").toEpochMilli()) }
+        waitForText(app.getString(R.string.reachNoTransit))
+        // 90 minutes aren't offered on foot: the area is the 60 the title says
+        tap("reach-90")
+        tap("reach-WALK")
+        waitForText(app.getString(R.string.reachHint))
+        waitForText(app.getString(R.string.reachTitle, 60))
+        compose.waitUntil(10_000) { fakeHttp().isochroneMinutes.lastOrNull() == 60 }
     }
 
     @Test

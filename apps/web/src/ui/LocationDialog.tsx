@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { namesInBothScripts } from "../lib/latin.ts";
 import { LiveShareSection, useViewingLive } from "../live/LiveShare.tsx";
 import { parkHere } from "../parking/parked.ts";
 import { reverseGeocode } from "../search/photon.ts";
@@ -56,7 +57,8 @@ function Snapshot({ at, onClose }: { at: LngLat; onClose: () => void }) {
     const place = await reverseGeocode(at).catch(() => undefined);
     // The address omits the result's own name. Include a street name but never a POI.
     const street = place?.kind === "street" && place.name !== "?" ? place.name : undefined;
-    setAddress([street, place?.address].filter(Boolean).join(", "));
+    const text = [street, place?.address].filter(Boolean).join(", ");
+    setAddress(namesInBothScripts(text, [], place?.country));
     setLoading(false);
   }
 

@@ -200,6 +200,9 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     /** "бл" of "бл. 62": part of the house number. */
     fun isBlock(w: String): Boolean = w in blocks
 
+    /** Whether a word only says that something is a street ("ulica", "Street"), and names may lack it. */
+    fun isStreetWord(w: String): Boolean = w in omit
+
     /**
      * Which words are a street's own number: the 1974 of "1974. Sokak 22", 641 and 1 in "641/1 Sk.",
      * 4800 and a in "4800/A Sokak".

@@ -340,6 +340,11 @@ impl Rules {
         out
     }
 
+    /// Whether a word only says that something is a street ("ulica", "Street"), and names may lack it.
+    pub fn is_street_word(&self, w: &str) -> bool {
+        self.omit.contains(w)
+    }
+
     /// "бл" of "бл. 62": part of the house number.
     pub fn is_block(&self, w: &str) -> bool {
         self.blocks.contains(w)

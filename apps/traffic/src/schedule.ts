@@ -87,20 +87,27 @@ export function localParts(t: number, timeZone = TZ): LocalParts {
   };
 }
 
-function offsetMs(t: number): number {
-  const p = localParts(t);
+function offsetMs(t: number, zone: string): number {
+  const p = localParts(t, zone);
   const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
   return asUtc - Math.floor(t / 60_000) * 60_000;
 }
 
 /**
- * Converts a German local time to a UTC timestamp. Minutes past the end of the day are clock
+ * Converts a wall clock time (by default German time) to a UTC timestamp. Minutes past the end of the day are clock
  * times of the next one (29 * 60 is 05:00), also when the clocks change in between.
  */
-export function germanTime(year: number, month: number, day: number, hour = 0, minute = 0): number {
+export function germanTime(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  zone = TZ,
+): number {
   const guess = Date.UTC(year, month - 1, day, hour, minute);
-  let t = guess - offsetMs(guess);
-  const corrected = guess - offsetMs(t);
+  let t = guess - offsetMs(guess, zone);
+  const corrected = guess - offsetMs(t, zone);
   if (corrected !== t) t = corrected;
   return t;
 }

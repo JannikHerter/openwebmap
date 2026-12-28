@@ -292,6 +292,14 @@ export const KINDS: Record<string, Record<Lang, string>> = {
     tr: "ATM",
     ar: "صراف آلي",
   },
+  drinking_water: {
+    en: "Drinking water",
+    de: "Trinkwasser",
+    nl: "Drinkwater",
+    fr: "Eau potable",
+    tr: "İçme suyu",
+    ar: "مياه شرب",
+  },
   toilets: {
     en: "Toilets",
     de: "Toiletten",

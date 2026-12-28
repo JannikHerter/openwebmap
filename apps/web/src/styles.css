@@ -5378,8 +5378,8 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* MeteoAlarm's texts are lists, one point per line */
-.weather-warning .meteoalarm,
-.area-warning .meteoalarm {
+.weather-warning :is(.meteoalarm, .dhmz),
+.area-warning :is(.meteoalarm, .dhmz) {
   white-space: pre-line;
 }
 

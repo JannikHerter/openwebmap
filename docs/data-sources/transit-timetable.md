@@ -19,19 +19,29 @@ The files come from the publishers' own addresses every day. Nothing is added to
 
 ## What we change
 
+At download, [transit-feeds.py](../../scripts/data/transit-feeds.py) flattens Rīga’s single folder
+and keeps trips marked `non_revenue_trip=0`. In the Generalitat Valenciana file it omits stops marked
+“demanda” and keeps trips with at least two scheduled calls. It checks the line name for
+“demanda” only if no stops on that line are marked. POLREGIO gives 25 stations one fallback position. We leave
+out trips with any such shared position, a stop outside Poland and its border region, a station with
+no known platforms at its position (an individual trip may lack the platform code), fewer than two calls, repeated sequence numbers, backwards
+times or a straight-line speed over 200 km/h even with a minute for rounding. Unused POLREGIO
+stops go too. A trip left out loses all its calls.
+
 Before the import, per file
 ([`transit-prepare-feed.py`](../../scripts/data/transit-prepare-feed.py)):
 
 1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
    stay-seated transfer names them. A file with no trip in that time stays whole.
 2. Operators that another file has are left out (`drop_agencies` in the list, or `replaces` in the other
-   file's line), or one line of an operator (`replaces_lines`: three trams across the border). Of a region's collection
+   file's line), or one line of an operator (`replaces_lines`: trams and buses across a border). Of a region's collection
    only the networks without a usable file of their own are taken, with their stops
    (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
-   the class of a long-distance train. Three more ways (`rail_class`): all plain rail in the file of an operator
+   the class of a long-distance train. Four more ways (`rail_class`): all plain rail in the file of an operator
    that has only such trains, in SNCF's file the class of the product that the stop ids name, and in ÖBB's
    the class before the train's number ("RJX 662", which becomes the line's name).
+   For HŽ we treat train numbers 10–899 and 1000–1999 as long-distance (`hzpp`).
    There a line with trains of two classes, or trains and coaches, becomes two lines. Where a file says it by
    line, the list names the lines and their class, with a name if theirs says nothing (`rail_lines`: Norway's
    F4 to F7, Ireland's "rail"). Eurostar's and
@@ -40,7 +50,8 @@ Before the import, per file
    direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
    FlixBus and BlaBlaCar Bus call their coaches plain buses (`route_type` 3), which are local transport:
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
-   column gets a name that MOTIS doesn't read (`headsigns`). In every file, a direction that is a code
+   column gets a name that MOTIS doesn't read (`headsigns`). GZM gives the line number as the
+   direction. We use it as the trip name instead of the run code, and the last stop as direction. In every file, a direction that is a code
    by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
    So is a train's direction of one word in capitals that no station of its line has in its name ("UZAR", the mission code of an RER; "CIVIS",
    a kind of train near Madrid). Buses keep theirs: theirs are often places without a stop of that name.
@@ -50,9 +61,8 @@ Before the import, per file
    all on a line "DRF": they get the class of a long-distance or night train, and their operator's name
    for a line name.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
-   So are, in files where the list says so (`trip_transfers`), transfers between two single trips:
-   MOTIS would apply their time to everybody at the stop. Where such a row is the only link between two
-   stops it stays. In DELFI's file, 180 s to change is a filler for nearly every stop
+   So are, in files where the list says so (`trip_transfers`), transfers between two single trips at
+   one stop: MOTIS would apply their time to everybody there. Between two stops they stay, after the row for everybody. In DELFI's file, 180 s to change is a filler for nearly every stop
    (`filler_transfer`): between poles that only buses call at, at most 72 m apart, it becomes 120 s.
 5. In files whose trips no realtime data names, trips that are the same in everything but their days become one trip that
    runs on all of these days, under the id of the one that ends last. In all files the ways on the map (`shapes.txt`) that
@@ -74,11 +84,17 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
    ([Walks between stops](transit.md#walks-between-stops)).
 6. **Transfer times are computed anew**, from these walks and the files' own transfers:
    - Every time between two stops is raised to both stops' own change time. That is the smallest one
-     the file gives, or 2 min.
-   - In a group of more than two linked stops the shortest chain counts, up to 15 min. So a
-     publisher's 10 min from A to B become 4 when A–C–B takes 4, and a longer transfer is gone.
-   - A transfer given in one direction counts in both. "Transfer not possible" (type 3) isn't read, so
-     a walk can link such stops.
+     the file gives, rounded down here (up only for a change at the stop itself), or 2 min.
+   - In a group of more than two linked stops the shortest chain counts, up to 15 min. But never less than
+     the time a file gives for that change
+     ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)): 10 min from A to B stay 10,
+     even when A–C–B takes 4. So a time can only get longer than the publisher's: by rounding up to whole minutes, by the 2 min, or by the
+     walk below. Where the file allows certain trips or lines a shorter change there, that time is the minimum for
+     everybody, because MOTIS can't tell them apart. A time for them alone makes none.
+   - In such a group ways of more than 15 min aren't built. (Two stops linked only with each other keep theirs.) Where a shorter one exists, it gets the time that the file gives, even one over 15 min.
+   - A transfer given in one direction links both, but its time is the minimum only in that direction. If the file
+     doesn't give the way back, that one can be shorter over other stops. "Transfer not possible" (type 3)
+     isn't read, so a walk can link such stops.
    - No transfer is shorter than the walk in a straight line (`adjust_footpaths`).
 7. **Bikes on board**: where a file says nothing, regional trains, S-Bahn, metro, trams and ferries take
    them ([transit.md](transit.md#bikes)).
@@ -141,7 +157,7 @@ timetable](https://transport.data.gouv.fr/datasets/horaires-sncf), under the sam
 names no other licence for the live feeds and no limit of requests). The table above has "Horaires temps réel des
 prochains passages" among what needn't be published again. MOTIS holds them in memory, carries a delay on to
 the stops after it, and replaces them every minute. The credits page names SNCF, the licence and the
-dataset under live data too.
+dataset under live data too. The same applies to the French access point’s live data for Angers, Rennes and Montpellier.
 
 **What we do for it:** the credits page names each publisher with its dataset and links the
 licence. It says that our changes are under the ODbL too, and links this page, which is the
@@ -195,7 +211,7 @@ Three timetables are under [CC BY-SA 4.0](https://creativecommons.org/licenses/b
 "Adapted Material" as far as our own rights in it go, "but not its individual contents". So the credits page
 says that our own rights in the merged timetable are under CC BY-SA 4.0, and that the publishers' data
 stays under their licences, as soon as such a timetable is loaded. The owner decided that on 2026-12-23.
-DELFI's service alerts are under it too, but come in while the server runs and aren't part of that database.
+DELFI's delays, cancellations and service alerts are under it too, but come in while the server runs and aren't part of that database.
 
 Estonia's (`ee`) is under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/legalcode.en). Its section 4 (read on 2026-12-25) allows an adaptation "only under: (i) the terms of this License; (ii) a
 later version of this License with the same License Elements as this License", so the same sentence about CC BY-SA 4.0 covers it. For a collection it "does not require the Collection apart from the
