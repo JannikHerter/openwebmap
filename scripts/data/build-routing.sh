@@ -214,7 +214,7 @@ build() {
     exit 1
   fi
   check_admins "$NEXT/admins.sqlite"
-  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" <<'PY'
+  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" "$variant" <<'PY'
 import json, os, sys
 c = json.load(open(sys.argv[1]))
 m = c["mjolnir"]
@@ -225,6 +225,9 @@ if sys.argv[2] == "1":
     for k in options:
         m[k] = False
 m["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
+# speeds that follow the limits (valhalla-build/speed-limits.patch): build-offline.sh asks for it
+if sys.argv[4] == "patched":
+    m["owm_limit_speeds"] = True
 # (a new file renamed into place: a cut here leaves the whole old one, never half of one)
 with open(sys.argv[1] + ".part", "w") as f:
     json.dump(c, f, indent=2)

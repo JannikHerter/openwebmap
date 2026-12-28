@@ -2,13 +2,14 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with two patches and puts it into the upstream image. The service has an image of its own with
+with three patches and puts it into the upstream image. The service has an image of its own with
 another patch (`infra/valhalla`, lower bounds for long routes,
 [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the finished
 graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patches.
 
 - `build.patch` makes large builds fast with little memory. It doesn't change the graph.
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
+- `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
 
 ## The problem
 
@@ -63,6 +64,90 @@ without any shortcuts it finds a route of the same cost for 93 of the 110 pairs,
 sample, by up to 9 %, no truck route. All routes that
 changed had a post on them, and with a fee of 0 none changes.
 
+## What speed-limits.patch does
+
+`default_speeds.json` has one speed per country, road class and density of roads: the average of all
+roads of the class. Valhalla used it for every road and ignored a tagged `maxspeed`. So a Dutch
+provincial road with a limit of 80 km/h was planned at 49 km/h, where cars drive 70, and a German motorway
+at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
+
+    speed = limit^0.7 · average^0.3, at least the average, at most the limit
+
+- Up to 50 km/h the average stays: in Rotterdam it is in the median within 8 % of what number plate cameras measure.
+- Where the average is above the limit the limit counts. On motorways with a limit of 90 that made the typical miss
+  larger (4 to 7 %, 74 stretches).
+- "No limit" counts as 130 on motorways and trunk roads.
+- Below tertiary roads the average stays: a lane's 100 is only the general limit of the countryside.
+- Trucks never get more than the average (as the edge's truck speed), nor more than a tagged `maxspeed:hgv`: only
+  cars were measured.
+- Links, roundabouts, driveways and rough surfaces keep their own values.
+- A direction without a limit of its own has the road's general one. Valhalla gave it the other direction's (`maxspeed=60` with
+  `maxspeed:backward=80`: 80 both ways; 13 such ways in the Netherlands).
+- Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
+  only one of them is tagged.
+
+**The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
+eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
+
+**The offline regions of the Android app wait.** The phone routes with a Valhalla of its own. Apps from 0.10.0 on tell it not to avoid fast roads
+(`speed_penalty_factor`, `RoutingHttp.kt`), older ones can't, and all of them read the same list of regions. So `build-offline.sh` refuses
+a graph with these speeds (`owm_limit_speeds` in its `valhalla.json`), and the phones keep the regions of the graph before. Allow it
+with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days, on 25 January 2027: apps from 0.6.0 on look for a new version every day.
+Who still has an older app after that gets detours on eco trips without a connection, until they update. Until then the disk of the server also
+holds the basemap and the packed graph the old regions are cut from.
+
+Don't run Valhalla's `valhalla_assign_speeds` on such a graph, it would put the averages back.
+
+Fitted on 558 stretches of Dutch roads that aren't motorways (NDW's travel times of 23 December 2026,
+12:15). Checked with `apps/truth` on two graphs of the Netherlands from the same map data, with and without the patch, against
+NDW's times of the next morning. "Off" is our time against the measured one in the median, without live traffic:
+
+| Dutch roads | Stretches | Time off, before | After | More than 25 % off |
+|---|---:|---:|---:|---:|
+| Above 50 km/h, Zeeland, Groningen, Gelderland (not in the fit) | 229 | +29 % | +3 % | 57 % → 6 % |
+| Above 50 km/h, elsewhere | 631 | +37 % | +3 % | 67 % → 9 % |
+| Motorways, loops in the road | 2,446 | +4 % | +2 % | 1 % → 1 % |
+| Limit of 50 or less | 469 | +18 % | +17 % | 44 % → 41 % |
+| Links | 169 | +28 % | +28 % | 56 % → 56 % |
+
+Except on the motorways the measured times come from cars' positions, which miss some of the waiting at
+lights: against cameras they are 9 % too short in town. Links are the next cause to look at.
+On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
+that 0 %, computed from the old graph's edges, not from a built one.
+
+The formula was fitted in the Netherlands only. Elsewhere it was checked on roads with a tagged limit above 50 (December 2026):
+
+| | Measured by | Stretches | Typical miss, before | After |
+|---|---|---:|---:|---:|
+| Great Britain, main roads | detectors, 2 days in June | 751 | 36 % | 10 % |
+| Flanders | detectors | 421 | 14 % | 6 % |
+| Finland, October | detectors | 329 | 15 % | 6 % |
+| Lithuania | detectors | 269 | 22 % | 9 % |
+| Luxembourg | detectors | 315 | 19 % | 10 % |
+| France, national roads | detectors | 251 | 8 % | 6 % |
+| Thessaloniki | cars under way, 3 months | 392 | 46 % | 22 % |
+| 26 countries, mostly without detectors | public GPS tracks of OpenStreetMap | 2,185 | 30 % | 15 % |
+| of these the most winding third | | 729 | 32 % | 17 % |
+
+"Typical miss" is here the mean over the stretches. Only Lithuania was measured on a built graph, the others by the formula on the
+speeds of a graph without the patch; in Lithuania the two agree within 3 km/h on 95 % of the stretches. In Luxembourg and France 33 and 36
+stretches are left out, because another rule compared there had no value for them. What got worse:
+
+- **Roads with a lower limit in winter**, which the build doesn't read yet: Lithuania's motorways 5 to 12 %, Finland's fast roads 7 to 13 %.
+  Don't use a graph with this patch in winter without them.
+- Motorways with a limit of 120 or 130 where cars drive 90 to 110: around Thessaloniki 17 to 25 % (24 stretches), in France 12 to 18 % (12).
+- Winding trunk roads with a limit of 90: 16 to 18 % (63).
+- The slowest roads: where the GPS tracks show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
+  52 %, at 40 to 50 km/h (72) 10 and 25 %.
+- For Sweden and Turkey the tracks are too few to show a gain. Where the map has no limit nothing changes: half to two thirds
+  of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
+
+It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
+shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
+speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
+Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
+The table's speeds are those of a quiet day. The rush hour is live traffic's job.
+
 ## Limits
 
 build-routing.sh is not affected by these: it merges the extracts into one file, sorted by id, and
@@ -88,6 +173,7 @@ git clone --recurse-submodules --branch <version> https://github.com/valhalla/va
 git apply --3way <this folder>/build.patch     # fix conflicts, then:
 git diff HEAD >…/scripts/data/valhalla-build/build.patch
 git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
+git commit -am border && git apply --3way <this folder>/speed-limits.patch      # and again
 ```
 
 Then check that the graph is still upstream's with build.patch alone: build a country with each
