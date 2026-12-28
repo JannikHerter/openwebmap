@@ -1,6 +1,6 @@
 //! Writes a pack from a finished index (`owm_search::pack` has the layout).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
+use owm_search::countries::indexed_names;
 use owm_search::index::Index;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use owm_search::pack::area::{Area, REACH, height, listed, tag_word, write as area_write};
@@ -108,6 +109,8 @@ struct Input<'a> {
     ids: Vec<u32>,
     houses: HashMap<u32, u64>,
     context: Context,
+    /// the folded names of each of the index's countries, and its code
+    of_country: Vec<HashSet<String>>,
 }
 
 impl Input<'_> {
@@ -120,12 +123,31 @@ impl Input<'_> {
     }
 
     fn address(&self, i: u32, info: &Info, d: &Doc) -> FullAddress {
+        let parts = info.a.map(|p| if p == 0 { Names::new() } else { self.e.part(p).unwrap_or_default() });
+        let around = self.around(info, &parts, d);
+        let known: HashSet<String> = around.iter().flat_map(|n| text::words(n)).collect();
+        let more = self.context.of(i).split(' ').filter(|w| !known.contains(*w));
         FullAddress {
-            more: self.context.of(i).to_string(),
-            parts: info.a.map(|p| if p == 0 { Names::new() } else { self.e.part(p).unwrap_or_default() }),
+            more: more.collect::<Vec<_>>().join(" "),
+            around,
+            parts,
             postcode: info.pc.clone(),
             country: self.countries[d.country as usize],
         }
+    }
+
+    /// The towns an address names besides its parts: what its terms have more than the reader makes from the
+    /// parts, the postcode and the country. A municipality called like its county is there twice.
+    fn around(&self, info: &Info, parts: &[Names; 5], d: &Doc) -> Vec<String> {
+        let mut own: HashSet<String> =
+            parts.iter().flat_map(|n| n.values()).map(|n| text::norm_phrase(n)).collect();
+        own.extend(info.pc.iter().flat_map(|pc| [text::norm_phrase(pc), text::norm_postcode(pc)]));
+        let country = &self.of_country[d.country as usize];
+        let new = |(i, t): (usize, &String)| {
+            let first = !info.r[..i].contains(t);
+            (!first || !own.contains(t) && !country.contains(t)).then(|| t.clone())
+        };
+        info.r.iter().enumerate().filter_map(new).collect()
     }
 
     /// Where a street is besides its own point: a point of each further way (1e-7°).
@@ -314,6 +336,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         list
     };
     let (kv_list, country_list) = (by_count(&kv_count), by_count(&country_count));
+    let of_country = |cc: &String| {
+        let names = e.meta.countries.get(cc).map(|n| indexed_names(&e.meta, cc, n)).unwrap_or_default();
+        names.values().chain([cc]).map(|n| text::norm_phrase(n)).collect()
+    };
     let mut input = Input {
         e: &e,
         kv: vec![0; kv_count.len()],
@@ -321,6 +347,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         ids: vec![0; docs.len()],
         houses: HashMap::new(),
         context: crate::context::read(&e, &docs)?,
+        of_country: e.meta.country_codes.iter().map(of_country).collect(),
         docs,
     };
     log(&input.context.note());
@@ -1173,7 +1200,7 @@ fn write_area(
     }
     let mut counts: Vec<(&FullAddress, u32)> = counts.into_iter().collect();
     counts.sort_by(|a, b| {
-        let key = |a: &FullAddress| (a.parts.clone(), a.postcode.clone(), a.country, a.more.clone());
+        let key = |a: &FullAddress| (a.parts.clone(), a.postcode.clone(), a.country, a.further());
         b.1.cmp(&a.1).then_with(|| key(a.0).cmp(&key(b.0)))
     });
     for (a, n) in &counts {
@@ -1184,7 +1211,7 @@ fn write_area(
         let mut own: Vec<String> =
             a.parts.iter().flat_map(|p| p.values()).flat_map(|n| text::words(n)).collect();
         own.extend(a.postcode.iter().flat_map(|p| postcode_words(p)));
-        own.extend(a.more.split_whitespace().map(str::to_string));
+        own.extend(a.further().split_whitespace().map(str::to_string));
         own.sort_unstable();
         own.dedup();
         for w in own {
@@ -2015,6 +2042,104 @@ mod tests {
         let shown = whole(&answers[0].1);
         let is_named = |f: &String| f.contains(r#""name":"#) || f.contains(r#""housenumber":"#);
         assert!(!shown.is_empty() && shown.iter().all(is_named), "{shown:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A village's municipality counts in the ranking: the pack has it with the address, in the server's order.
+    #[test]
+    fn the_municipality_of_a_village_counts_as_on_the_server() {
+        let mut places = PLACES.to_string();
+        let mut add = |id: u32, what: &str, address: &str, lon: f64| {
+            let at = format!(r#""country_code":"be","centroid":[{lon},50.6]"#);
+            let id = format!(r#""place_id":{id},"object_type":"R","object_id":{id}"#);
+            places += &format!(r#"{{"type":"Place","content":[{{{id},{what},"address":{{{address}}},{at}}}]}}"#);
+            places += "\n";
+        };
+        let towns = [
+            ("Seraing", "8", ""),
+            ("Morlanwelz", "8", ""),
+            ("Namur", "8", r#""county":"Namur""#),
+            ("Dinant", "8", r#""county":"Namur""#),
+            // (an arrondissement)
+            ("Dinant", "7", ""),
+            ("Spiere-Helkijn - Espierres-Helchin", "8", ""),
+        ];
+        for (i, (name, level, address)) in towns.into_iter().enumerate() {
+            let kind = r#""osm_key":"place","osm_value":"town","address_type":"city","importance":0.4"#;
+            let what = format!(r#"{kind},"name":{{"name":"{name}"}},"extra":{{"admin_level":"{level}"}}"#);
+            add(90_000 + i as u32, &what, address, 4.5 + 0.01 * i as f64);
+        }
+        for (i, (street, number, importance, address)) in [
+            ("Rue de Boncelles", "84", 0.00001, r#""city":"Ougrée","other":["BE-WAL","Seraing"]"#),
+            ("Rue de Fraigneux", "84", 0.00001, r#""city":"Seraing","suburb":"Boncelles""#),
+            ("Rue Abel", "11", 0.00001, r#""city":"Morlanwelz-Mariemont","other":["Morlanwelz"]"#),
+            ("Rue Haute", "1", 0.2, r#""city":"Ougrée","other":["Seraing"]"#),
+            ("Rue Haute", "1", 0.00001, r#""city":"Seraing""#),
+            ("Rue Neuve", "2", 0.00001, r#""city":"Dinant","other":["Seraing - Morlanwelz"]"#),
+            ("Rue Neuve", "2", 0.00001, r#""city":"Spiere","other":["Spiere-Helkijn - Espierres-Helchin"]"#),
+            ("Rue Basse", "5", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#),
+            ("Rue Basse", "5", 0.00001, r#""city":"Namur","county":"Namur""#),
+            ("Rue Basse", "5", 0.2, r#""city":"Dinant","county":"Namur""#),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let kind = r#""osm_key":"building","osm_value":"yes","address_type":"house""#;
+            let what = format!(r#"{kind},"importance":{importance},"housenumber":"{number}""#);
+            let address = format!(r#""street":"{street}",{address},"state":"Wallonie""#);
+            add(90_100 + i as u32, &what, &address, 5.0 + 0.01 * i as f64);
+            let kind = r#""osm_key":"highway","osm_value":"residential","address_type":"street""#;
+            let what = format!(r#"{kind},"importance":{importance},"name":{{"name":"{street}"}}"#);
+            let address = address.split_once(',').unwrap().1;
+            add(90_200 + i as u32, &what, address, 5.0 + 0.01 * i as f64);
+        }
+        let dir = packed_of("municipality", &places, &["admin_level"]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let addresses: Vec<Vec<String>> =
+            (0..e.n_docs).filter_map(|i| e.info(&e.doc(i)?)).map(|i| i.r).collect();
+        let has = |end: &[&str]| {
+            let end: Vec<String> = end.iter().map(|t| t.to_string()).collect();
+            addresses.iter().any(|r| r.ends_with(&end))
+        };
+        assert!(has(&["jambes", "namur", "wallonie", "namur"]) && has(&["ougree", "wallonie", "seraing"]));
+        let mut host =
+            Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
+                .unwrap();
+        // the first one, and which others there are
+        let list = |answer: &str| -> (Value, BTreeSet<u64>) {
+            let v: Value = serde_json::from_str(answer).unwrap();
+            (v["features"][0]["properties"]["osm_id"].clone(), found(answer))
+        };
+        let mut firsts = BTreeSet::new();
+        for q in [
+            "Rue de Boncelles 84 Seraing",
+            "Rue de Boncelles Seraing",
+            "Rue de Fraigneux 84 Seraing",
+            "Rue Abel 11 Morlanwelz",
+            "Rue Abel 11 Morlanwelz-Mariemont",
+            "Rue Haute 1 Seraing",
+            "Rue Haute Seraing",
+            "Rue Haute 1 Ougrée",
+            "Rue Haute 1 Ougrée Seraing",
+            "Rue Neuve 2 Espierres-Helchin",
+            "Rue Neuve 2 Spiere-Helkijn",
+            "Rue Basse 5 Namur",
+            "Rue Basse 5 Namur Namur",
+            "Rue Basse 5, Jambes, Namur",
+            "Rue Basse 5 Dinant",
+            "Seraing",
+            "Dinant",
+        ] {
+            let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
+            for more in ["", "&lon=4.5&lat=50.6&zoom=12"] {
+                let ask = format!("q={q}&limit=15{more}");
+                let server = list(&server::handle_search(&e, &ask).unwrap());
+                let (answers, _) = host.round(&[format!("/api?{ask}")]).unwrap();
+                assert_eq!((answers[0].0, list(&answers[0].1)), (200, server.clone()), "{ask}");
+                firsts.insert(server.0.to_string());
+            }
+        }
+        assert!(firsts.len() >= 8, "{firsts:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

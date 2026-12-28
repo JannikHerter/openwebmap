@@ -44,6 +44,7 @@ fn sources() -> Vec<Source> {
         postcode: pc.map(str::to_string),
         country: 0,
         more: if pc.is_some() { "minett sud".into() } else { String::new() },
+        around: if pc.is_some() { vec!["zolver".into(), "bieles".into(), "lu".into()] } else { Vec::new() },
     };
     vec![
         Source {
@@ -131,7 +132,9 @@ fn places_come_back_as_they_were() {
             (a, b) => assert_eq!(a, b),
         }
     }
-    assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, ["4001", "esch sur alzette", "lu", "luxemburg"]);
+    // (then the towns besides its parts, one of them called like the country's code)
+    let terms = ["4001", "esch sur alzette", "lu", "luxemburg", "zolver", "bieles", "lu"];
+    assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, terms);
     // found by its names, in one word too, and by its address
     assert!(
         back[0].named("eglise", false)
@@ -141,6 +144,7 @@ fn places_come_back_as_they_were() {
     assert!(back[0].addressed("esch", false) && back[0].addressed("4001", false));
     // … and by words that no answer shows
     assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
+    assert!(back[0].addressed("zolver", false) && !back[1].addressed("zolver", false));
     // ("ue" is folded to "u", as in "Muenchen")
     assert!(back[1].addressed("grandru", false) && !back[1].named("grandru", true));
 }

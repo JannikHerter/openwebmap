@@ -251,6 +251,8 @@ impl Place {
         // (as in the server's `terms.bin`)
         sort(&mut terms);
         terms.dedup();
+        let further = self.table.part(address.parts[5]).and_then(|p| p.names.first());
+        terms.extend(further.iter().flat_map(|(_, n)| n.split('\n').skip(1)).map(str::to_string));
         let postcode = Some(address.postcode.clone()).filter(|p| !p.is_empty());
         Some(Info {
             n: names(&self.names, &shared.name_keys)?,
@@ -577,6 +579,21 @@ pub mod write {
         /// further words that the place is found by and that no answer shows, with spaces
         /// between them
         pub more: String,
+        /// the towns it names besides its parts (a village's municipality): folded, in the order in which
+        /// the ranking takes them out of the query. No answer shows them either.
+        pub around: Vec<String>,
+    }
+
+    impl FullAddress {
+        /// `more` and `around` as they stand in the table of parts: a line each.
+        pub fn further(&self) -> String {
+            let mut out = self.more.clone();
+            for town in &self.around {
+                out.push('\n');
+                out.push_str(town);
+            }
+            out
+        }
     }
 
     /// A string without what it begins with like `last`.
@@ -635,7 +652,8 @@ pub mod write {
             }
             let mut parts = [0; 6];
             // (any key does: `info` leaves these out)
-            let more = Names::from_iter((!a.more.is_empty()).then(|| ("default".into(), a.more.clone())));
+            let more = Some(a.further()).filter(|s| !s.is_empty());
+            let more = Names::from_iter(more.map(|s| ("default".into(), s)));
             for (i, p) in a.parts.iter().chain([&more]).enumerate().filter(|(_, p)| !p.is_empty()) {
                 parts[i] = *self.part_ids.entry(p.clone()).or_insert_with(|| {
                     self.parts.push(p.clone());
