@@ -86,8 +86,8 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Roundabouts, driveways and rough surfaces keep their own values.
 - A direction without a limit of its own has the road's general one. Valhalla gave it the other direction's (`maxspeed=60` with
   `maxspeed:backward=80`: 80 both ways; 13 such ways in the Netherlands).
-- Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
-  only one of them is tagged.
+- Roads without a tagged limit keep the average in towns, and motorways everywhere. Outside towns (road density up to 3 of 15) trunk to
+  tertiary roads get `90^0.7 · average^0.3 · (1 - 0.04 · curvature)`, at least the average: see below.
 
 **The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
 eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
@@ -142,8 +142,22 @@ stretches are left out, because another rule compared there had no value for the
 - Winding trunk roads with a limit of 90: 16 to 18 % (63).
 - The slowest roads: where the GPS tracks show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
   52 %, at 40 to 50 km/h (72) 10 and 25 %.
-- For Sweden and Turkey the tracks are too few to show a gain. Where the map has no limit nothing changes: half to two thirds
+- For Sweden and Turkey the tracks are too few to show a gain. The map has no limit for half to two thirds
   of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
+
+**Roads without a limit in the map.** Outside towns the general limit counts there, 80 to 100 by country. Cars drove 64 km/h in the median where
+we planned 51. The rule was fixed on 1,101 stretches of public GPS tracks and then tested once on other places in 22 countries, the ones where the
+map lacks the most limits:
+
+| Outside towns, no limit in the map | Stretches | Typical miss, before | After | Time off in the median |
+|---|---:|---:|---:|---:|
+| All | 965 | 38 % | 21 % | +29 → +5 % |
+| The most winding third | 322 | 29 % | 21 % | +17 → +6 % |
+| The slower half of the tracks | 472 | 28 % | 22 % | +13 → -9 % |
+
+None of the 16 countries with 20 stretches or more got worse. Not shown to be better: Cyprus (24 stretches, 45 → 42 %, now 40 % too short in the median),
+Italy and Portugal. Without the bends in the rule Albania got worse (22 to 27 %). In Thessaloniki's streets without a limit, a town, the average is
+right (+2 %), so towns keep it. The tracks come from people out for a drive, some on motorbikes.
 
 It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
 shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
