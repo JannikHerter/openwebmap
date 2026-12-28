@@ -181,6 +181,13 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    re: /Dikeveien, 19 Jul 2026/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028",
+    }),
+  },
+  {
     // Croatia asks for a link to the published data as well as its open licence.
     re: /\bDOF5 2025\/26\b/g,
     url: (m) => ({ text: m[0], url: "https://geoportal.dgu.hr/cms/podaci-i-servisi/" }),

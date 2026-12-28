@@ -191,6 +191,7 @@ const PHOTO_NOTES: Record<string, Cell> = {
   hr: "part", // east and south
   is: "part", // east and Öræfi
   md: "part", // south
+  no: "part", // one drone survey
   se: "part", // Gothenburg
   va: "whole", // in Lazio's
 };

@@ -179,6 +179,15 @@ class LicensesTest {
     }
 
     @Test
+    fun `links the dated OpenAerialMap record and licence`() {
+        val title = "Dikeveien, 19 Jul 2026"
+        assertEquals(
+            listOf(title to "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028", "CC BY 4.0" to by4),
+            urls("$title · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0)"),
+        )
+    }
+
+    @Test
     fun `links both the Croatian survey and its licence`() {
         assertEquals(
             listOf(

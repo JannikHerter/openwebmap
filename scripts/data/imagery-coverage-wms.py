@@ -1,7 +1,7 @@
 """Partial orthophoto surveys, from one transparent GetMap per publisher.
 
 Run with Python 3, rasterio and shapely. Pass a directory to keep/reuse the
-PNG responses. For the individual Icelandic drone rasters use --drones instead.
+PNG responses. For the individual OpenAerialMap drone rasters use --drones instead.
 Updates only the entries below in imagery-coverage.json.
 """
 import json
@@ -17,7 +17,7 @@ from rasterio.features import shapes
 from rasterio.io import MemoryFile
 from rasterio.transform import Affine
 from rasterio.warp import transform_geom
-from shapely.geometry import LineString, Polygon, shape
+from shapely.geometry import LineString, Polygon, box, shape
 from shapely.ops import split, unary_union
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,8 +33,9 @@ SURVEYS = {
     "MD": ((27.8, 45.4, 30.4, 47.1), 1200, 250),
     "SE-GBG": ((11.5, 57.48, 12.35, 57.98), 1024, 120),
 }
-# Separate dated OpenAerialMap records in the institute's catalogue.
+# Only individually reviewed, dated OpenAerialMap records.
 DRONES = {
+    "NO-DIK-2026": "6a5d486cac94857a6f4ad028",
     "IS-AKU-2021": "663a49426049ef00013b842a",
     "IS-BUD-2022": "6633bbde6049ef00013b8250",
     "IS-HOL-2022": "663426676049ef00013b827c",
@@ -108,7 +109,31 @@ def outline(code, up, cache):
     return rings
 
 
-def drone_outline(code, up, cache):
+def crop_mask(code, template, cache, overview, left, top, zoom):
+    # Small, capped surveys: keep exactly the z19 crops with visible pixels.
+    # Work in z12 pixel coordinates, as for the overview. Never fetch above the cap.
+    size = 256 >> (zoom - 12)
+    step = 256 >> (19 - zoom)
+    blocks = []
+    w, s, e, n = overview.bounds
+    for i in range(math.floor(w / size), math.ceil(e / size)):
+        for j in range(math.floor(s / size), math.ceil(n / size)):
+            if not overview.intersects(box(i*size, j*size, (i+1)*size, (j+1)*size)):
+                continue
+            x, y = (left << (zoom - 12)) + i, (top << (zoom - 12)) + j
+            url = template.format(z=zoom, x=x, y=y)
+            body = download(url, cache and cache / f"{code}-{zoom}-{x}-{y}.img")
+            with MemoryFile(body) as mem, mem.open() as image:
+                if image.width != 256 or image.height != 256 or image.count not in (3, 4):
+                    raise ValueError(f"{code}: unexpected image")
+                visible = image.dataset_mask().reshape(256//step, step, 256//step, step).any(axis=(1,3))
+            offset = Affine.translation(i*size, j*size) * Affine.scale(2)
+            blocks.extend(shape(g) for g, _ in shapes(visible.astype("uint8"), visible, transform=offset))
+    # Tile bounds are inclusive. Move the edges just inside their cells before rounding.
+    return unary_union(blocks).buffer(-0.002, join_style="mitre").simplify(0)
+
+
+def drone_outline(code, up, cache, max_zoom):
     record = download("https://api.openaerialmap.org/meta/" + DRONES[code],
                       cache and cache / f"{code}.json")
     meta = json.loads(record)["results"]
@@ -116,7 +141,7 @@ def drone_outline(code, up, cache):
         raise ValueError(f"{code}: check the survey and grant again")
     west, south, east, north = meta["geojson"]["bbox"]
     w, s, e, n = *metres(west, south), *metres(east, north)
-    # Trace the nine z12 tiles in local pixel coordinates, keeping holes across seams.
+    # Trace the z12 tiles in local pixel coordinates, keeping holes across seams.
     half = math.pi * R
     step = 2 * half / 4096
     left, top = int((w + half) / step), int((half - n) / step)
@@ -141,6 +166,8 @@ def drone_outline(code, up, cache):
     native = shape(transform_geom("EPSG:4326", meta["projection"], meta["geojson"]))
     footprint = shape(transform_geom(meta["projection"], "EPSG:4326", native.segmentize(500)))
     mask = unary_union(parts).buffer(2).simplify(1)
+    if max_zoom:
+        mask = crop_mask(code, up["template"], cache, mask, left, top, max_zoom)
     rings = []
     for poly in getattr(mask, "geoms", [mask]):
         for line in exteriors(poly):
@@ -169,7 +196,10 @@ if __name__ == "__main__":
     areas = json.loads(file.read_text())
     for code in DRONES if drones else SURVEYS:
         source = next(src for src in sources if code in src["regions"])
-        rings = (drone_outline if drones else outline)(code, source["upstream"], cache)
+        if drones:
+            rings = drone_outline(code, source["upstream"], cache, source.get("maxZoom"))
+        else:
+            rings = outline(code, source["upstream"], cache)
         areas[code] = rings
         print(code, len(rings), "rings,", sum(map(len, rings)), "points")
     file.write_text(json.dumps(areas, sort_keys=True, separators=(",", ":")) + "\n")

@@ -133,6 +133,23 @@ describe("tile → source", () => {
       expect(tileLayers(sources, ...tileAt(lon, lat, 18))).toEqual([]);
   });
 
+  it("credits only the reviewed Norwegian survey and skips its blank edges", () => {
+    const [layer] = tileLayers(sources, 16, 34769, 19301);
+    if (!layer) throw new Error("Missing Dikeveien");
+    const { source } = layer;
+    expect(source.id).toBe("no-dik-2026");
+    expect(sourcesInView(sources, [10.99, 59.25, 10.99, 59.25], 18)).toEqual([source]);
+    expect(
+      licenseParts(source.attribution)
+        .filter((p) => typeof p !== "string")
+        .map((p) => p.url),
+    ).toEqual([source.url, source.licenseUrl]);
+    expect(tileLayers(sources, 16, 34768, 19299)).toEqual([]); // empty inside the raster
+    expect(tileLayers(sources, 17, 69529, 38589)).toEqual([]); // outside the raster (404)
+    expect(tileLayers(sources, 19, 34766 * 8, 19302 * 8)).toEqual([]); // empty crop
+    expect(tileLayers(sources, 19, 34766 * 8 + 7, 19302 * 8 + 7)).toHaveLength(1);
+  });
+
   it("limits the Icelandic drone tiles to individual survey masks, below newer imagery", () => {
     for (const [x, y, id, raster, date] of [
       [
@@ -751,6 +768,46 @@ describe("tile cache", () => {
     ]);
   });
 
+  it("crops at z16 and counts CDN and disk age against the same hour", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 28));
+    try {
+      const urls: string[] = [];
+      const tiles = cache(
+        async (url) => {
+          urls.push(String(url));
+          if (urls.length > 1) return new Response(null, { status: 503 });
+          const r = image(strip(256));
+          r.headers.set("cache-control", "public, max-age=3600");
+          r.headers.set("date", new Date(Date.now()).toUTCString());
+          r.headers.set("age", "1200");
+          return r;
+        },
+        { ttlMs: 86400000 },
+      );
+      const api = createApp({
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        images: new ImageCache(dir, 1024, "test"),
+        imagery: { sources, tiles },
+      });
+      const path = "/v1/imagery/19/278154/154410";
+      const r = await api.request(path);
+      expect(r.headers.get("cache-control")).toBe("public, max-age=2400");
+      expect(decodePng(Buffer.from(await r.arrayBuffer()), 32).width).toBe(32);
+      now.mockReturnValue(Date.now() + 2399000);
+      expect((await api.request(path)).headers.get("cache-control")).toBe("public, max-age=1");
+      expect(urls).toEqual([
+        "https://tiles.openaerialmap.org/6a5d4382ac94857a6f4ac8a8/0/6a5d4382ac94857a6f4ac8a9/16/34769/19301",
+      ]);
+      now.mockReturnValue(Date.now() + 1000);
+      expect((await api.request(path)).status).toBe(503); // never fall back to the stale parent
+      expect(urls).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("cuts a transparent tile too", async () => {
     const c = cache((async () => image(strip(192))) as unknown as typeof fetch, {
       dir: mkdtempSync(join(dir, "zoom-png-")),
@@ -826,15 +883,15 @@ describe("tile cache", () => {
     expect((await all).every((r) => r.status === "ok")).toBe(true);
   });
 
-  it("shares Iceland’s budget across the national service and all three mirrored surveys", async () => {
-    const iceland = IMAGERY_SOURCES.filter((s) => s.id.startsWith("is-"));
-    expect(iceland).toHaveLength(4);
-    for (const source of iceland) expect(source.limits?.ratePerSecond).toBe(4);
-    // No waiting or refill. One view can use all three slots, and all four
+  it("shares one budget across Iceland’s national service and OpenAerialMap surveys", async () => {
+    const group = IMAGERY_SOURCES.filter((s) => s.id.startsWith("is-") || s.id === "no-dik-2026");
+    expect(group).toHaveLength(5);
+    for (const source of group) expect(source.limits?.ratePerSecond).toBe(4);
+    // No waiting or refill. One view can use all three slots, and all five
     // sources together still spend just one burst.
-    const national = iceland.find((s) => s.id === "is-2025");
+    const national = group.find((s) => s.id === "is-2025");
     if (!national) throw new Error("Missing Icelandic imagery");
-    for (const batch of [iceland, [national, national, national]]) {
+    for (const batch of [group, [national, national, national]]) {
       let started = 0;
       let release = () => {};
       const held = new Promise<void>((resolve) => {
