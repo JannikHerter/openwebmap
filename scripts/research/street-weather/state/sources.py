@@ -7,7 +7,7 @@ A kilometre on a border has the files of both states: the later ones fill what t
 
 Licences read 2026-12-28 (de/*/RESULT.md in the notes): nobody is in here whose terms weren't. Method and months of flight decide whether trees are
 in a surface: laser points find them without leaves too, a surface matched from photos only with leaves."""
-import gzip, html, io, json, re, sys, time, urllib.parse, urllib.request, zipfile, zlib
+import gzip, html, io, json, re, socket, sys, time, urllib.parse, urllib.request, zipfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ZONE = {s: 32 for s in ('ni', 'sh', 'hh', 'nw', 'he', 'rp', 'sl', 'bw', 'by', 'th', 'st')} | {s: 33 for s in ('be', 'bb', 'sn', 'mv')}
@@ -21,6 +21,10 @@ CREDIT = {
     'by': 'Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, changed (CC BY 4.0)',
 }
 HEAD = {'User-Agent': 'height-tiles/1.0', 'X-Requested-With': 'XMLHttpRequest'}  # (Saxony's public share only answers with the second one)
+
+# Schleswig-Holstein's server has an IPv6 address where nobody answers: 90 s of waiting per file. GitHub's runners have no IPv6.
+_look = socket.getaddrinfo
+socket.getaddrinfo = lambda host, port, family=0, *a, **k: _look(host, port, socket.AF_INET, *a, **k)
 
 
 def ask(url, method='GET', **head):
