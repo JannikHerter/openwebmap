@@ -1060,8 +1060,8 @@ fn plan<I: Iterator<Item = u32>>(
         let d = input.doc(*i);
         let kv = &input.e.meta.kv[d.kv as usize];
         // (a bus stop is a `highway` too, and to the index therefore a street)
-        let is_listed = d.flags & model::F_POSTCODE == 0
-            && kv.split_once('=').is_some_and(|(k, v)| listed(k, Some(v)));
+        let is_listed =
+            d.flags & model::F_POSTCODE == 0 && kv.split_once('=').is_some_and(|(k, v)| listed(k, Some(v)));
         // one that no word finds stands only with those of its kind
         let only_there = is_listed && mine.is_empty() && d.flags & model::F_CATEGORY_ONLY != 0;
         if is_listed {
@@ -1975,13 +1975,13 @@ mod tests {
                 asks.push(format!("/reverse?{at}&radius=30&limit=50&osm_tag={kind}"));
                 asks.push(format!("/reverse?{at}&radius=0.2&limit=3&osm_tag={kind}&osm_extra=fee:no"));
             }
-            let no_kind = ["", "&layer=house", "&osm_tag=!amenity", "&layer=other", "&layer=other&osm_tag=!shop"];
+            let no_kind =
+                ["", "&layer=house", "&osm_tag=!amenity", "&layer=other", "&layer=other&osm_tag=!shop"];
             for more in no_kind {
                 asks.push(format!("/reverse?{at}&radius=1&limit=20{more}"));
             }
         }
-        let typed = ["Anlage", "Anlage 6", "Köln", "Kö", "Deutschland", "de", "toilets", "atm", "Anlage 6, Köln"];
-        for q in typed {
+        for q in ["Anlage", "Anlage 6", "Köln", "Kö", "de", "toilets", "atm", "Anlage 6, Köln"] {
             let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
             asks.push(format!("/api?q={q}&limit=50"));
             asks.push(format!("/api?q={q}&limit=50&lon={}&lat={}&zoom=15", around[0][0], around[0][1]));
@@ -1995,7 +1995,7 @@ mod tests {
             };
             let server = whole(&server.unwrap());
             nameless += server.iter().filter(|f| !f.contains(r#""name":"#)).count();
-            let (answers, _) = host.round(&[ask.clone()]).unwrap();
+            let (answers, _) = host.round(std::slice::from_ref(ask)).unwrap();
             let pack = whole(&answers[0].1);
             if (answers[0].0, &pack) != (200, &server) {
                 wrong.push(format!("{ask}\n  server {server:?}\n  pack {pack:?}"));
@@ -2004,6 +2004,11 @@ mod tests {
         assert!(nameless > 100, "{nameless}");
         let first = wrong.iter().take(3).cloned().collect::<Vec<_>>().join("\n");
         assert!(wrong.is_empty(), "{} of {}: {first}", wrong.len(), asks.len());
+        // (of a whole country both show some of the places, not the same ones)
+        let (answers, _) = host.round(&["/api?q=Deutschland&limit=50".to_string()]).unwrap();
+        let shown = whole(&answers[0].1);
+        let is_named = |f: &String| f.contains(r#""name":"#) || f.contains(r#""housenumber":"#);
+        assert!(!shown.is_empty() && shown.iter().all(is_named), "{shown:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
