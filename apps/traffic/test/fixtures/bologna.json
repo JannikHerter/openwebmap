@@ -1,0 +1,30 @@
+[
+  {
+    "pinpoint": {
+      "lon": 11.3612113,
+      "lat": 44.5222203
+    },
+    "id": 3739,
+    "status": "In corso",
+    "address": "VIA DELLA MANIFATTURA",
+    "trafficchangesmeasure": "Divieto di transito veicolare",
+    "effectivestartdate": "2021-06-10T22:00:00+00:00",
+    "effectiveenddate": "2028-03-30T22:00:00+00:00",
+    "description": "Lavori per la realizzazione del Tecnopolo",
+    "visualizationnotes": "(ingresso area parcheggio lato via Ferrarese)"
+  },
+  {
+    "pinpoint": {
+      "lon": 11.260471343994139,
+      "lat": 44.52221308916296
+    },
+    "id": 4958,
+    "status": "In corso",
+    "address": "VIALE ALCIDE DE GASPERI",
+    "trafficchangesmeasure": "Restringimenti della carreggiata",
+    "effectivestartdate": "2024-05-07T22:00:00+00:00",
+    "effectiveenddate": null,
+    "description": "Lavori di realizzazione della linea rossa del Tram",
+    "visualizationnotes": "Nuova Rotatoria intersezione via Marco Emilio Lepido e via Persicetana"
+  }
+]

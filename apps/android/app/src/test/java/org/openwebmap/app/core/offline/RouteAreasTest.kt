@@ -32,7 +32,7 @@ class RouteAreasTest {
         assertNull(larger.region(json, "Wrong box"))
         assertEquals(larger, OfflineBox.fromId(larger.id))
         assertEquals(listOf(-1441, -1440, -1, 0, 1439, 1440), larger.cells.map { it - cellAt(munich) })
-        assertFalse(OfflineBox.around(LngLat(-3.7, 40.4)).supported)
+        assertFalse(OfflineBox.around(LngLat(-74.0, 40.7)).supported)
         assertNull(OfflineBox.fromId("box-${cellAt(munich)}-16-17"))
     }
 

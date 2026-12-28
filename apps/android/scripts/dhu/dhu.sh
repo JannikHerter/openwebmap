@@ -30,8 +30,8 @@ running() { [[ -f "$state/pid" ]] && kill -0 "$(cat "$state/pid")" 2>/dev/null; 
 # libc++ and libc++abi must come from the same build: link a pair into $state/lib
 link_libcxx() {
   mkdir -p "$state/lib"
-  if ldconfig -p 2>/dev/null | grep -q 'libc++\.so\.1 ' &&
-    ldconfig -p 2>/dev/null | grep -q 'libc++abi\.so\.1 '; then
+  if ldconfig -p 2>/dev/null | grep 'libc++\.so\.1 ' >/dev/null &&
+    ldconfig -p 2>/dev/null | grep 'libc++abi\.so\.1 ' >/dev/null; then
     return
   fi
   local dir="${OWM_DHU_LIBCXX_DIR:-}"

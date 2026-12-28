@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import type { FlowSegment, TrafficSummaryResponse } from "@openwebmap/shared";
+import type { FlowSegment, TrafficEvent, TrafficSummaryResponse } from "@openwebmap/shared";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import {
   encodePolyline,
@@ -55,6 +55,29 @@ describe("plannedAt", () => {
   });
   it("ignores jams and accidents, which can't be planned", () => {
     expect(plannedAt({ ...works, kind: "jam" }, at)).toBe(false);
+  });
+});
+
+describe("the news of a source of speeds", () => {
+  it("is as new as its measurements, and none when it has no current ones", () => {
+    const state = new TrafficState();
+    state.register({
+      info: { id: "ndw-speed", pollIntervalS: 60, provides: ["flow"] },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const at = Date.parse("2026-12-24T12:00:00Z");
+    const flow = [
+      { measuredAt: "2026-12-24T10:58:00Z", geometry: { coordinates: [] } },
+      { measuredAt: "2026-12-24T11:59:00+01:00", geometry: { coordinates: [] } },
+    ].map((f) => compactFlow(f as unknown as FlowSegment));
+    state.update("ndw-speed", { ...emptySnapshot(), flow }, at);
+    const known = {
+      lastSuccessAt: "2026-12-24T12:00:00.000Z",
+      dataAt: "2026-12-24T10:59:00.000Z",
+    };
+    expect(state.statuses()[0]).toMatchObject(known);
+    state.update("ndw-speed", emptySnapshot(), at + 60_000);
+    expect(state.statuses()[0]).toMatchObject({ ...known, lastError: "no current speeds" });
   });
 });
 
@@ -298,12 +321,16 @@ describe("report times", () => {
       geometry: { type: "Point" as const, coordinates: [7, 51] as [number, number] },
       updatedAt,
     });
-    const poll = (e: ReturnType<typeof event>) =>
+    const poll = (e: TrafficEvent) =>
       state.update("autobahn", { ...emptySnapshot(), events: [e] }, Date.now());
     const first = () => state.events().features[0]?.properties.updatedAt;
     poll(event("2026-11-25T08:00:00.000Z"));
     poll(event("2026-11-25T08:05:00.000Z"));
     expect(first()).toBe("2026-11-25T08:00:00.000Z");
+    // placed on another build of the road network: still the same report
+    poll({ ...event("2026-11-25T08:07:00.000Z"), closedRoads: ["_p~iF~ps|U_ulLnnqC"] });
+    expect(first()).toBe("2026-11-25T08:00:00.000Z");
+    expect(state.event("autobahn:1")?.properties.closedRoads).toHaveLength(1);
     poll(event("2026-11-25T08:10:00.000Z", "A1 | Closure, now both directions"));
     expect(first()).toBe("2026-11-25T08:10:00.000Z");
   });
@@ -394,6 +421,19 @@ describe("bad input", () => {
     expect(body.memory.usage.heapUsed).toBeGreaterThan(0);
     expect(body.memory.heap.heap_size_limit).toBeGreaterThan(body.memory.usage.heapUsed);
   });
+});
+
+it("says why a feed can't be fetched", async () => {
+  const state = new TrafficState();
+  state.register({
+    info: { id: "sct", pollIntervalS: 300 },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
+  const cause = Object.assign(new Error("Connect Timeout Error"), {
+    code: "UND_ERR_CONNECT_TIMEOUT",
+  });
+  state.markError("sct", new TypeError("fetch failed", { cause }));
+  expect(state.statuses()[0]?.lastError).toBe("fetch failed (UND_ERR_CONNECT_TIMEOUT)");
 });
 
 describe("rate limits", () => {

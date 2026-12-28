@@ -48,7 +48,7 @@ class RegionTest {
         val europe = parseRegion(regionJson("all"))!!
         assertEquals(KNOWN_COUNTRIES, europe.countries)
         val (berlin, lisbon, warsaw) = listOf(LngLat(13.4, 52.52), LngLat(-9.14, 38.72), LngLat(21.01, 52.23))
-        assertEquals(OutsideRegion("pt"), outsideRegion(listOf(berlin, lisbon)))
+        assertEquals(OutsideRegion("pt"), outsideRegion(listOf(berlin, lisbon), parseRegion(regionJson("de"))!!))
         assertNull(outsideRegion(listOf(berlin, lisbon), more))
         assertEquals(OutsideRegion("pl"), outsideRegion(listOf(berlin, warsaw), more))
         assertNull(outsideRegion(listOf(berlin, warsaw, lisbon), europe))

@@ -8,12 +8,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.R
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.ui.laneIcon
+import org.openwebmap.app.ui.maneuverIcon
 import androidx.car.app.navigation.model.Maneuver as CarManeuver
 
 class GuidanceTest : CarTest() {
@@ -50,6 +53,20 @@ class GuidanceTest : CarTest() {
         assertEquals(CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_ENTER_CCW), carManeuverType(26, 0))
         // an exit count on anything else is not passed on: the library would refuse it
         assertNull(carManeuverType(10, 2).roundaboutExit)
+    }
+
+    @Test
+    fun `where people drive on the left, roundabouts go clockwise and a lane's U-turn to the right`() {
+        assertEquals(CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_ENTER_CW), carManeuverType(26, null, driveOnLeft = true))
+        assertEquals(CarManeuverType(CarManeuver.TYPE_ROUNDABOUT_EXIT_CW), carManeuverType(27, null, driveOnLeft = true))
+        val lane = Lane(listOf("uturn"), valid = true, driveOnLeft = true)
+        val step = carStep(carContext, maneuver(26, 2).copy(driveOnLeft = true), "en", listOf(lane))
+        assertEquals(CarManeuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW, step.maneuver?.type)
+        assertEquals(2, step.maneuver?.roundaboutExitNumber)
+        assertEquals(R.drawable.ic_roundabout_enter_clockwise, step.maneuver?.icon?.icon?.resId)
+        assertEquals(LaneDirection.SHAPE_U_TURN_RIGHT, step.lanes.single().directions.single().shape)
+        assertEquals(R.drawable.ic_uturn_right, laneIcon(lane))
+        assertEquals(R.drawable.ic_roundabout_exit_clockwise, maneuverIcon(27, driveOnLeft = true))
     }
 
     @Test

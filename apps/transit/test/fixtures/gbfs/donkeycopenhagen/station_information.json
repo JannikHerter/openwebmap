@@ -1,0 +1,67 @@
+{
+  "ttl": 60,
+  "last_updated": "2026-12-25T08:22:23Z",
+  "data": {
+    "stations": [
+      {
+        "station_id": "4778",
+        "name": [
+          {
+            "language": "en",
+            "text": "Rådhuspladsen Metro St."
+          }
+        ],
+        "lat": 55.6763609,
+        "lon": 12.5683066,
+        "region_id": "19",
+        "is_virtual_station": true,
+        "capacity": 45,
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=4778",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=4778"
+        },
+        "address": "",
+        "post_code": ""
+      },
+      {
+        "station_id": "27538",
+        "name": [
+          {
+            "language": "en",
+            "text": "Rådhuspladsen II"
+          }
+        ],
+        "lat": 55.6754495,
+        "lon": 12.568917,
+        "region_id": "19",
+        "is_virtual_station": true,
+        "capacity": 3,
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=27538",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=27538"
+        }
+      },
+      {
+        "station_id": "2160",
+        "name": [
+          {
+            "language": "en",
+            "text": "Jernbanegade"
+          }
+        ],
+        "lat": 55.6763894,
+        "lon": 12.566655,
+        "region_id": "19",
+        "is_virtual_station": true,
+        "capacity": 22,
+        "rental_uris": {
+          "android": "https://dnky.bike/deeplink_hubs?hub_id=2160",
+          "ios": "https://dnky.bike/deeplink_hubs?hub_id=2160"
+        },
+        "address": "",
+        "post_code": ""
+      }
+    ]
+  },
+  "version": "3.0"
+}
