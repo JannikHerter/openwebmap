@@ -131,6 +131,7 @@
   "inDistance": "Dans {distance}, {text}",
   "spokenMetres": "{n} mètres",
   "spokenUnder": "moins de {distance}",
+  "routeEnd": "Fin de l’itinéraire",
   "arrived": "Vous êtes arrivé",
   "directionsFromHere": "Itinéraire depuis ici",
   "directionsToHere": "Itinéraire vers ici",
