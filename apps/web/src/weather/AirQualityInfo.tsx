@@ -7,9 +7,9 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { AIR_LEVELS } from "./air.ts";
+import { AIR_LEVELS, airCredit } from "./air.ts";
 
-/** "Air quality: Good" from the nearest German measuring station (Umweltbundesamt). */
+/** "Air quality: Good" from the nearest measuring station. */
 export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
@@ -19,9 +19,12 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
   useEffect(() => {
     setAir(undefined);
     const controller = new AbortController();
-    fetch(`/api/places/v1/air?lat=${lngLat[1].toFixed(5)}&lon=${lngLat[0].toFixed(5)}`, {
-      signal: withTimeout(controller.signal),
-    })
+    fetch(
+      `/api/places/v1/air?lat=${lngLat[1].toFixed(5)}&lon=${lngLat[0].toFixed(5)}&eea=1&national=1`,
+      {
+        signal: withTimeout(controller.signal),
+      },
+    )
       .then((r) => (r.ok ? (r.json() as Promise<AirQualityResponse>) : undefined))
       .then((d) => d?.air && setAir(d.air))
       .catch(() => {});
@@ -36,14 +39,14 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
         <span className={`air-dot air-${air.index}`} aria-hidden />
         {t("airQuality")}: <strong>{t(level)}</strong>
         <span className="muted"> · {formatTimeAt(Date.parse(air.measuredAt), zoneAt(lngLat))}</span>
+        {air.provisional && <span className="muted"> · {t("airProvisional")}</span>}
       </summary>
       <p className="muted">
         {air.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")}
       </p>
       <p className="muted">
         {t("airStation", { station: air.station, distance: formatDistance(air.distanceM) })} ·{" "}
-        {t(air.source === "IRCEL-CELINE" ? "airAttributionBe" : "airAttribution")} (
-        <LicensedText text={air.license} />)
+        <LicensedText text={`${airCredit(air.source)} (${air.license})`} />
       </p>
     </details>
   );

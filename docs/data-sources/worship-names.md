@@ -25,21 +25,26 @@ Downloads are kept for 25 days (`WORSHIP_MAX_AGE_DAYS`), so a monthly update ask
 once. A source that fails keeps its previous download. A result with < 80 % of the last one's
 names is refused (`WORSHIP_ALLOW_SHRINK=1` takes it).
 
-### Lists we can't use
+### Lists left out
 
-Looked at in 2026-12:
+The [28 December review](../research/2026-12-licences-other.md#heritage-names) checked
+the publishers' terms and compared the Swiss inventory with Wikidata.
 
+- **Switzerland**: open for commercial reuse. The KGS inventory matched 19 unnamed
+  places in a point-based check. Wikidata already covered all 19.
+- **Niedersachsen**: the vector API states CC BY-SA 4.0. No compatible path established
+  for the combined ODbL names file.
+- **Austria**: CSV by state. The publisher requires permission for commercial use.
 - **Hamburg** (dl-de/by-2-0): usable, but it adds a single name.
 - **Hessen**: open, but it has addresses and descriptions, no names. **Berlin**: the service
   has no names either.
 - **Rheinland-Pfalz**: only a map image service (WMS), no data to download.
 - **Bavaria**: the BayernAtlas shows the list, but we found no download with an open licence.
-- **Brandenburg**: passing the data on needs a written permission. **Niedersachsen**: the
-  same, going by its metadata.
+- **Brandenburg**: publishing the data requires prior written permission.
 - **Nordrhein-Westfalen**: every municipality has its own list.
-- **Sachsen, Sachsen-Anhalt, Thüringen, Mecklenburg-Vorpommern, Saarland, Bremen, Austria**:
+- **Sachsen, Sachsen-Anhalt, Thüringen, Mecklenburg-Vorpommern, Saarland, Bremen**:
   no open state-wide list found.
-- Not measured: the Swiss KGS inventory (about 490 churches, terms unclear), the Dutch
+- Not measured: the Dutch
   Rijksmonumenten (only 348 churches there have no name), Wallonia and Brussels (their portals
   didn't answer).
 

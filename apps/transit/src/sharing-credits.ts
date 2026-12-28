@@ -80,5 +80,13 @@ export function sharingPublishers(feeds: FeedConfig[], status: FeedStatus[]): Sh
     if (updated && (!p.updated || updated > p.updated)) p.updated = updated;
     all.set(same(f.credit), p);
   }
+  if (feeds.some((f) => f.bikes?.dublinRacks)) {
+    const stands = {
+      name: "Dublin City Council / Dublin Public Cycle Parking Facilities",
+      licence: "CC BY 4.0",
+      url: "https://data.gov.ie/en_GB/dataset/dublin-public-cycle-parking-facilities",
+    };
+    all.set(same(stands), stands);
+  }
   return [...all.values()];
 }

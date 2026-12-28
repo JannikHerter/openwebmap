@@ -67,7 +67,11 @@ export function TripCard() {
         <div className="trip-card-text">
           <h2 tabIndex={-1}>{place.isPin ? t("droppedPin") : place.name}</h2>
           <p className="muted">
-            {pendingLabel ? t("loading") : <AddressText text={summary(place)} />}
+            {pendingLabel ? (
+              t("loading")
+            ) : (
+              <AddressText text={summary(place)} country={place.country} />
+            )}
           </p>
         </div>
         <button

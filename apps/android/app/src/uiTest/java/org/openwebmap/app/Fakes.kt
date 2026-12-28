@@ -53,6 +53,7 @@ class FakeHttp(private val context: Context) : Http {
     }
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
+        if (pathAndQuery.startsWith("/api/places/v1/weather-map/")) return forecastPictures[pathAndQuery.substringAfterLast('/')]
         val gallery = galleryHeld != null && pathAndQuery == "/api/places/v1/image/def?src=y"
         if (!gallery && pathAndQuery != "/api/places/v1/image/panorama") return null
         val image = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.RGB_565)
@@ -87,6 +88,13 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var warningAreas: String? = null
+
+    /** The hours of the wind and temperature map, and the picture of each field; without them the server fails. */
+    @Volatile
+    var forecastMap: String? = null
+
+    @Volatile
+    var forecastPictures: Map<String, ByteArray> = emptyMap()
 
     /** What `/v1/fuel` answers instead of the example's prices. */
     @Volatile
@@ -133,6 +141,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
+        if (path == "/api/transit/v6/plan" && sharesVehicles(query) && sharingHeld?.await() == false) return HttpResponse(503, "")
         if (path == "/api/transit/v6/stoptimes") {
             boardAsked += query.toMap()
             if (boardDown) return HttpResponse(503, "")
@@ -219,10 +228,26 @@ class FakeHttp(private val context: Context) : Http {
                     trip.put("legs", org.json.JSONArray().put(trip.getJSONArray("legs").getJSONObject(0))).put("duration", 3993)
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
-            path == "/api/transit/v6/plan" && ("chances" to "true") in query -> fixture(transitPlan).replaceFirst("{", """{"chancesId":"c1",""")
+            path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
+            path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withChances(withSharedBikes(fixture(transitPlan)), query, "with-bikes")
+            path == "/api/transit/v6/plan" && ("chances" to "true") in query -> withChances(fixture(transitPlan), query, "c1")
+            path == "/api/transit/v6/chances" && ("id" to "with-bikes") in query ->
+                """{"trips":[{"chances":{"likely":"2026-11-20T18:28:00Z","sure":"2026-11-20T19:07:00Z"},"recommended":true}]}"""
             path == "/api/transit/v6/chances" ->
                 """{"trips":[{"chances":{"likely":"2026-11-20T18:28:00Z","sure":"2026-11-20T18:51:00Z"},"recommended":true},{"chances":{"likely":"2026-11-20T18:35:00Z","sure":"2026-11-20T18:40:00Z","guessed":true}}]}"""
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            // where public transport gets one in time: a square per step, its edge in the north
+            path == "/api/transit/v1/reach" -> {
+                if (noReach) return HttpResponse(404, "")
+                val asked = query.toMap()
+                reachQueries += asked
+                if (nothingLeaves) return HttpResponse(200, """{"features":[],"none":"no-departures"}""")
+                val steps = asked.getValue("contours").split(",").map(String::toInt).sortedDescending().joinToString(",") { min ->
+                    val (w, e, s, n) = listOf(6.94 - min * 0.002, 6.94 + min * 0.002, 50.94 - min * 0.001, 50.94 + min * 0.001)
+                    """{"properties":{"contour":$min,"label":[$e,$n]},"geometry":{"coordinates":[[[[$w,$s],[$e,$s],[$e,$n],[$w,$n],[$w,$s]]]]}}"""
+                }
+                """{"features":[$steps]}"""
+            }
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -274,6 +299,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
+            path == "/api/places/v1/weather-map" -> forecastMap ?: return HttpResponse(503, "")
             path == "/api/places/v1/warnings/areas" -> warningAreas ?: return HttpResponse(503, "")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -329,6 +355,31 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var transitPlan = "transit-plan.json"
 
+    /** Whether a plan with shared vehicles has any; its earlier and later pages always have some. */
+    @Volatile
+    var sharedTrips = true
+
+    /** While set, plans with shared vehicles wait for it; false: they fail. */
+    @Volatile
+    var sharingHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    private fun sharesVehicles(query: List<Pair<String, String>>) = ("directModes" to "WALK,RENTAL") in query
+
+    /** The recorded connections as the service answers with shared bikes: the last walk is a ride. */
+    private fun withSharedBikes(plan: String): String {
+        val answer = org.json.JSONObject(plan)
+        val trips = answer.getJSONArray("itineraries")
+        for (i in 0 until trips.length()) {
+            val legs = trips.getJSONObject(i).getJSONArray("legs")
+            legs.getJSONObject(legs.length() - 1).put("mode", "RENTAL")
+                .put("rental", org.json.JSONObject().put("providerId", "demo").put("systemName", "DemoRad").put("formFactor", "BICYCLE"))
+        }
+        return answer.toString()
+    }
+
+    private fun withChances(plan: String, query: List<Pair<String, String>>, id: String) =
+        if (("chances" to "true") in query) plan.replaceFirst("{", """{"chancesId":"$id",""") else plan
+
     /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
     @Volatile
     var runsLate = emptyMap<String, Int>()
@@ -356,9 +407,18 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+    val isochroneMinutes = java.util.concurrent.CopyOnWriteArrayList<Int>()
+    val reachQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     @Volatile
     var noTransitRoute = false
+
+    /** A server from before the area by public transport. */
+    var noReach = false
+
+    /** By public transport one gets nowhere: nothing leaves in the hour asked for. */
+    @Volatile
+    var nothingLeaves = false
 
     /** What was asked of the router, in order (the JSON bodies). */
     val routeRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -370,6 +430,10 @@ class FakeHttp(private val context: Context) : Http {
     var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
     var routeFixture = "route-car.json"
+
+    /** The country the router names for the route ("DE"), where its recording has none. */
+    @Volatile
+    var routeCountry: String? = null
 
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -424,6 +488,22 @@ class FakeHttp(private val context: Context) : Http {
     /** The OpenStreetMap notes sent, in order (the JSON bodies): answered here, never sent to OSM. */
     val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** The recording, with `routeCountry` in the summary of each leg (a trip of one leg: the trip's own). */
+    private fun recordedRoute(): String {
+        val recorded = fixture(routeFixture)
+        val country = routeCountry ?: return recorded
+        val answer = org.json.JSONObject(recorded)
+        val others = answer.optJSONArray("alternates")
+        val trips = listOf(answer) + List(others?.length() ?: 0) { others!!.getJSONObject(it) }
+        for (trip in trips.map { it.getJSONObject("trip") }) {
+            val summary = org.json.JSONObject(trip.getJSONObject("summary").toString())
+                .put("admins", org.json.JSONArray().put(org.json.JSONObject().put("country_code", country)))
+            val legs = trip.getJSONArray("legs")
+            for (i in 0 until legs.length()) legs.getJSONObject(i).put("summary", summary)
+        }
+        return answer.toString()
+    }
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/route/route") routeRequests += body
         if (path == "/api/places/v1/fuel/complaints") fuelReports += body
@@ -451,7 +531,7 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> {
                 val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
-                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: fixture(routeFixture))
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute())
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
@@ -462,7 +542,10 @@ class FakeHttp(private val context: Context) : Http {
                 val row = List(asked.getJSONArray("targets").length()) { """{"time":300}""" }
                 HttpResponse(200, """{"sources_to_targets":${List(asked.getJSONArray("sources").length()) { row }}}""")
             }
-            "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
+            "/api/route/isochrone" -> {
+                isochroneMinutes += org.json.JSONObject(body).getJSONArray("contours").getJSONObject(0).getInt("time")
+                HttpResponse(200, fixture("isochrone.json"))
+            }
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/reviews" -> if (onReview(org.json.JSONObject(body).getString("jwt"))) HttpResponse(200, """{"ok":true}""") else HttpResponse(502, "")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")

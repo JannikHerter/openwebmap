@@ -18,7 +18,7 @@ national/state mapping agency publishes 8–40 cm orthophotos as open data throu
   source; nothing of the user's request is forwarded. Tiles that wait next to each other
   are asked for in one image where the WMS draws it just the same (amended 2026-12-20).
 - The UI shows the source note of every publisher in view (`/v1/imagery/sources`).
-- Where no open source exists (Saarland for now) the satellite style falls back to the dark
+- Where no open source exists, the satellite style falls back to the dark
   vector basemap. Below z11 (amended 2026-12-10): BKG's Sen2Europe, a seamless Sentinel-2
   mosaic of Europe (Copernicus, free with source note), through the same proxy, from z5;
   state-sized tiles of the state services would show white gaps at every border.

@@ -26,7 +26,8 @@ aerial photos and other local data vary by country and sometimes by city.
 - **Navigate** with voice prompts, lane guidance, exit signs, speed limits and automatic
   rerouting. Tap a traffic report to see its source and age.
 - **Plan a day out** with a round trip of a chosen length, a GPX track or a meeting point
-  for several people. See how far you can travel in 10–60 minutes.
+  for several people. See how far you can travel in 10–60 minutes, or in 30–90 by public
+  transport at a time you choose.
 - **Find fuel and chargers.** Check [fuel prices](docs/data-sources/fuel.md), filter chargers by
   plug type and power, see live availability and [plan charging stops](docs/data-sources/charging.md#charging-stops-on-long-drives).
 - **Explore the map** in light or dark mode with 3D terrain and buildings, aerial photos,

@@ -24,17 +24,22 @@
     <string name="attrImagerySources">Imagery sources and licences</string>
     <string name="aboutTraffic">Road authorities publish live traffic information as open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Germany – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg and LBV.SH</item>
+        <item>Germany – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, the City of Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg, LBV.SH and Stadt Dortmund</item>
         <item>Netherlands – NDW</item>
-        <item>Luxembourg – CITA</item>
+        <item>Luxembourg – CITA and Administration des ponts et chaussées</item>
         <item>Flanders – Verkeerscentrum, Meten-in-Vlaanderen and GIPOD</item>
-        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg and Département de la Charente-Maritime</item>
+        <item>France – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg, Département de la Charente-Maritime and Ville de Paris</item>
         <item>Croatia – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Lithuania – Via Lietuva</item>
         <item>Iceland – Vegagerðin</item>
-        <item>Italy – Autostrada del Brennero</item>
-        <item>Spain – Ajuntament de Barcelona</item>
+        <item>Italy – Autostrada del Brennero, Comune di Bologna, Settore Mobilità, and Provincia autonoma di Bolzano</item>
+        <item>Spain – Ajuntament de Barcelona and Ayuntamiento de Madrid</item>
+        <item>Austria – Stadt Salzburg</item>
+        <item>Switzerland – Tiefbauamt Kanton Zürich</item>
+        <item>Denmark – Københavns Kommune</item>
+        <item>Norway – Statens vegvesen</item>
+        <item>Wales – Traffic Wales © Crown copyright</item>
     </string-array>
     <string name="aboutAddressesTitle">House numbers in search</string>
     <string name="aboutAddressesIntro">Where OpenStreetMap lacks house numbers, OpenWebMap converts data from official address registers and adds the missing numbers to the search index.</string>
@@ -77,7 +82,7 @@
     <string name="aboutOvertureIntro">Where OpenStreetMap doesn\'t have a shop, doctor or office yet, OpenWebMap shows the place from Overture Maps. That selection, without the places OpenStreetMap has, is under the ODbL.</string>
     <string name="aboutOvertureNotice">Foursquare’s notice</string>
     <string-array name="aboutOvertureSources" translatable="false">
-        <item>Overture Maps Foundation (CDLA-Permissive-2.0)</item>
+        <item>Overture Maps Foundation · Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel Alliance, RenderSEO, Birdeye (CDLA-Permissive-2.0)</item>
         <item>Foursquare (Apache-2.0)</item>
         <item>All the Places (CC0)</item>
     </string-array>
@@ -497,6 +502,10 @@
     <string name="timetablePublishers">all publishers and licences</string>
     <string name="realtimeData">Delays and alerts:</string>
     <string name="to">Destination</string>
+    <string name="facilityWorking">Reported in service</string>
+    <string name="facilityOut">Reported out of service</string>
+    <string name="facilityCheck">Check local access and hours. This is a register entry, not a live update.</string>
+    <string name="facilityWater">Drinking water</string>
     <string name="toilets">Toilets</string>
     <string name="post">Post offices</string>
     <string name="toRoute">Make your way to the route on the map.</string>
@@ -652,6 +661,7 @@
     <string name="routeEndsShort">The route ends %1$s from the destination.</string>
     <string name="routeStartsFar">The route starts %1$s from your start.</string>
     <string name="routeMissesStop">The route passes %1$s from stop %2$d.</string>
+    <string name="routeGapNotInTime">That part isn’t included in the time.</string>
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
@@ -668,6 +678,22 @@
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyLitres">≈ %1$s l</string>
+    <string name="tripCost">≈ %1$s without tolls</string>
+    <string name="tripCostEach">%1$s per person</string>
+    <string name="tripCostOld">price from %1$s</string>
+    <string name="tripCostEnter">Work out the cost</string>
+    <string name="tripCostTitle">Cost of this trip</string>
+    <string name="tripCostWithout">An estimate, without tolls, vignettes, ferries and parking.</string>
+    <string name="tripCostPower">It counts every kWh at your one price. Charging on the way usually costs more than at home, and what gets lost while charging comes on top.</string>
+    <string name="tripCostBorder">The same price counts abroad too, where it may be different.</string>
+    <string name="tripCostAround">the middle price at the stations around the start, reported %1$s.</string>
+    <string name="tripCostSnapshot">the middle price at the stations around the start. Snapshot %1$s.</string>
+    <string name="tripCostYours">Your price per %1$s</string>
+    <string name="tripCostCurrency">Currency</string>
+    <string name="tripCostPeople">People in the car</string>
+    <string name="tripCostSaved">Your price is from %1$s.</string>
+    <string name="tripCostOnDevice">Your price stays on this device.</string>
+    <string name="tripCostHint">Leave it empty to use the published price around the start, where there is one.</string>
     <string name="switchToRoute">Switch to the %1$s route</string>
     <string name="lessLitres">≈ %1$s l less</string>
     <string name="lessKwh">≈ %1$s kWh less</string>
@@ -754,6 +780,14 @@
     <string name="wxOsmArea">Area in the warning: %1$s.</string>
     <string name="wxOsmOutline">Outline from OpenStreetMap.</string>
     <string name="wxAreasMissing">The warning also holds for areas that are not on the map.</string>
+    <string name="wxRoad">hazardous driving conditions</string>
+    <string name="wxPedestrian">slippery pavements</string>
+    <string name="wxDust">airborne dust</string>
+    <string name="wxMelt">snowmelt</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Adapted from · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0) · Sea areas adapted from DHMZ (Otvorena dozvola, 27 December 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapted from ANM. For information only. Check official warnings.</string>
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="wxWarnings">Weather warnings</string>
@@ -764,16 +798,35 @@
     <string name="wxMapExtreme">Extreme</string>
     <string name="wxMapNone">Not available</string>
     <string name="wxMapGaps">No warnings available here, or not all: %1$s.</string>
+    <string name="wxMapCoast">Warnings for the coast or the sea that are not on the map: %1$s.</string>
     <string name="wxMapNote">Tap an area to see its warnings. Minor warnings are left out. The areas are simplified.</string>
     <string name="wxMapSources">Sources and age</string>
     <string name="wxMapChecked">checked %1$s</string>
     <string name="wxMapTextsFailed">The texts can\'t be loaded right now.</string>
     <string name="wxGapNone">We have no weather warnings for %1$s.</string>
     <string name="wxGapAreas">%1$s: there are warnings we can\'t show on the map.</string>
+    <string name="wxGapCoast">%1$s: there are warnings for the coast or the sea, which the map doesn\'t show.</string>
     <string name="wxGapOld">%1$s: the warnings can\'t be loaded right now.</string>
     <string name="wxGapNote">An empty map here doesn\'t mean that there is no warning.</string>
     <string name="wxMapToday">Today</string>
     <string name="wxMapTomorrow">Tomorrow</string>
+    <string name="layerTemperature">Temperature</string>
+    <string name="layerWind">Wind</string>
+    <string name="wxModelTime">Time of the forecast</string>
+    <string name="wxModelPlay">Play the forecast</string>
+    <string name="wxModelPause">Pause the forecast</string>
+    <string name="wxModelHere">In the middle of the map: %1$s</string>
+    <string name="wxWindFrom">%1$s from the %2$s</string>
+    <string name="wxModelNote">Computed %1$s by the model ICON-EU, one value for about 7 km. On mountains and in valleys a place\'s own forecast is closer.</string>
+    <string name="wxModelSource">Based on data from</string>
+    <string name="dirN">north</string>
+    <string name="dirNE">north-east</string>
+    <string name="dirE">east</string>
+    <string name="dirSE">south-east</string>
+    <string name="dirS">south</string>
+    <string name="dirSW">south-west</string>
+    <string name="dirW">west</string>
+    <string name="dirNW">north-west</string>
     <string name="airQuality">Air quality</string>
     <string name="airVeryGood">Very good</string>
     <string name="airGood">Good</string>
@@ -785,7 +838,11 @@
     <string name="airAttributionBe">IRCEL-CELINE (Belgian Interregional Environment Agency)</string>
     <string name="attrAir">Air quality:</string>
     <string name="airLegend">Air quality index, from very good to very poor</string>
-    <string name="airLayerNote">Measured at stations in Germany and Belgium, hourly. Nothing is estimated between them.</string>
+    <string name="airHourlyNote">Hourly station readings. Nothing is estimated between them. Recent readings are provisional.</string>
+    <string name="airAttributionEea">Measurements © European Environment Agency (EEA), stations © European Commission. Index by OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap rounds the readings and calculates the index.</string>
+    <string name="airDatabase">When the list includes measurements from Cyprus, OpenWebMap’s rights in the combined station database are licensed under CC BY-SA 4.0. Each publisher’s data keeps its own licence.</string>
+    <string name="airProvisional">Provisional</string>
     <string name="airMeasuredAt">Measured %1$s</string>
     <string name="airLatest">Latest reading %1$s</string>
     <string name="airOld">Faded dots: reading older than 2 hours</string>
@@ -800,6 +857,7 @@
     <string name="radarHeavy">heavy</string>
     <string name="radarLegend">Rain from light to heavy</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">reprojected and recoloured</string>
     <string name="chargingLive">Charging points</string>
     <string name="chargingPoints">Charge points</string>
     <string name="plugType2">Type 2</string>
@@ -947,6 +1005,7 @@
         <item quantity="one">Import %d place</item>
         <item quantity="other">Import %d places</item>
     </plurals>
+    <string name="importTracks">This file has tracks but no places to save.</string>
     <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
     <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
     <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
@@ -1009,6 +1068,7 @@
     <string name="transitModes">Modes</string>
     <string name="transitModesNote">Show trips that use any selected mode first.</string>
     <string name="transitModesUnavailable">No trips in these results use your preferred modes. Showing alternatives.</string>
+    <string name="transitModesUnshared">No trips without shared vehicles use your preferred modes. Showing alternatives.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Suburban rail</string>
     <string name="ptSubway">Metro</string>
@@ -1172,6 +1232,7 @@
     <string name="meetingNone">No cafés or restaurants found around the middle.</string>
     <string name="meetingFailed">The meeting point could not be calculated.</string>
     <string name="trackFollow">GPX track</string>
+    <string name="trackPick">Choose a track to follow</string>
     <string name="trackChoose">Follow a GPX file</string>
     <string name="trackActive">Following your GPX track.</string>
     <string name="trackNotShared">Shared links contain the start and end only.</string>
@@ -1204,6 +1265,12 @@
     <string name="reachError">Couldn\'t calculate the area.</string>
     <string name="reachHint">The coloured area shows how far you get from here.</string>
     <string name="reachHintCar">The coloured area shows how far you get from here. Car times include live traffic.</string>
+    <string name="reachHintTransit">Leaving %1$s, by the timetable: where you can be from door to door if you leave at the best minute. An estimate, with up to 20 min on foot at each end: a river or motorway in between can make it longer.</string>
+    <string name="reachNoStops">No stop within 20 min on foot that we have a timetable of.</string>
+    <string name="reachNoDepartures">By our timetables nothing leaves near here in this hour. Try another time.</string>
+    <string name="reachNoTimetable">Our timetables only go from %1$s to %2$s.</string>
+    <string name="reachNoTransit">This server can\'t show the area for public transport yet.</string>
+    <string name="reachSteps">Steps and lifts aren\'t checked for this area.</string>
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">at %1$s</string>
     <string name="landmarkSpoken">Near %1$s.</string>
@@ -1229,6 +1296,15 @@
     <string name="licAutobahn">Public information of the road authority, no formal licence</string>
     <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
     <string name="useSharing">Shared bikes and scooters</string>
+    <plurals name="sharingTrips">
+        <item quantity="one">%1$d trip, %2$s</item>
+        <item quantity="other">%1$d trips from %2$s</item>
+    </plurals>
+    <string name="sharingSearching">Looking for trips…</string>
+    <string name="sharingSooner">there %1$s sooner</string>
+    <string name="sharingNone">No trips found</string>
+    <string name="sharingUnknown">Couldn\'t be checked just now</string>
+    <string name="sharingGone">No longer possible</string>
     <string name="directRentals">Rent a bike or scooter</string>
     <string name="noDirectRentals">No direct rental trip under an hour found. Coverage varies by area.</string>
     <string name="rentalAvailability">For departure now, including walks. Check availability and prices with the operator before you go.</string>
@@ -1278,8 +1354,8 @@
     <string name="transitIncomplete">%1$s: only some timetables are included so far, often of single regions and cities or only the trains\', and some only for the next two weeks. Connections may be missing.</string>
     <string name="transitNoTrains">%1$s: most trains are missing here, because we don\'t have their timetables. There may be a train even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
     <string name="transitNoTrainsOrMetros">%1$s: most trains and some cities\' metros are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
-    <string name="transitNoTrainsOrWarsawMetro">%1$s: most trains and Warsaw\'s metro are missing here, because we don\'t have their timetables. There may be a train or a metro even if none is shown. Only the local transport of some cities and regions is included so far, partly only for the next days.</string>
-    <string name="transitNoCities">%1$s: most trains are included, but many cities\' buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: Many trains and Warsaw\'s metro are missing here. We have some POLREGIO services and local transport in a few cities and regions, sometimes only for the next few days.</string>
+    <string name="transitNoCities">%1$s: most trains are included, but many local buses, trams and metros are still missing. There may be a better connection than the ones shown.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>
@@ -1357,6 +1433,7 @@
         <item quantity="other">%d places</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Snapshot %1$s</string>
     <string name="fuelPrices">Fuel prices</string>
     <string name="fuelMaxPrices">Maximum prices</string>
     <string name="fuelMaxNote">%1$s: official maximum prices from %2$s. Stations may charge less.</string>

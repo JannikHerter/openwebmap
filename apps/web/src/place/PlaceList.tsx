@@ -38,7 +38,7 @@ export function PlaceRows({
                   <span className="result-address">
                     {p.ownLabel ? <strong>{p.ownLabel}</strong> : null}
                     {p.ownLabel && p.address ? " · " : null}
-                    {p.address ? <AddressText text={p.address} /> : null}
+                    {p.address ? <AddressText text={p.address} country={p.country} /> : null}
                   </span>
                 ) : null}
                 {/* (notes belong to a list's own view, not to the home screen) */}
