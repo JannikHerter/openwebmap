@@ -1108,7 +1108,7 @@ fn a_dash_after_the_house_number() {
     let lines = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}},{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
-        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW"]),
+        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW", "13-AE", "13-OE2", "13-UE", "13AE"]),
         street(20, "nl", [5.12, 52.09], "Hoofdstraat", "Utrecht", &["13", "13-ZW", "15-HS"]),
         street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
         street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
@@ -1130,6 +1130,13 @@ fn a_dash_after_the_house_number() {
     build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     for (q, houses) in [
+        ("Hoofdstraat+13-A,+Haarlem", vec![12]),
+        ("Hoofdstraat+13-ae,+Haarlem", vec![14]),
+        ("Hoofdstraat+13-OE2,+Haarlem", vec![15]),
+        ("Hoofdstraat+13-UE,+Haarlem", vec![16]),
+        ("Hoofdstraat+13AE,+Haarlem", vec![17]),
+        ("Hoofdstraat+nr.+13-AE,+Haarlem", vec![14]),
+        ("Hauptstraße+5-Koeln", vec![31]),
         ("Hoofdstraat+13-ZW,+Haarlem", vec![13]),
         ("Hoofdstraat+13+Haarlem", vec![11]),
         // the town, also with a typo, and not the same number elsewhere

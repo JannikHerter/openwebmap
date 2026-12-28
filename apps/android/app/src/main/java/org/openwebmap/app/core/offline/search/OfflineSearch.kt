@@ -323,16 +323,16 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
     // another word is one (a postcode in one word, "10115", may be: "Rue du 9 mai 1944").
     fun partOfPostcode(i: Int) = postcodes.any { it.first != it.last && i in it }
     val streets = rules.streetNumbers(q)
-    val otherNumber = words.indices.any { isHnWord(words[it]) && !inPostcode(it) && !streets[it] }
+    val otherNumber = words.indices.any { isHnWord(q.numberWords[it]) && !inPostcode(it) && !streets[it] }
     // readings of "18/2" and "15-17" don't count towards the limit below ("Straße 7 12 13059 Berlin"),
     // nor do those without the postcode-looking words ("Allée de la Jeunesse Sacrifiée 1940-1945 22A")
     var uncounted = 0
-    for ((i, w) in words.withIndex()) {
+    for ((i, w) in q.numberWords.withIndex()) {
         // (a street's own number, "1974. Sokak 22": read as a house number it finds every street
         // with a 22 in its name)
         if (!isHnWord(w) || streets[i] || (otherNumber && partOfPostcode(i))) continue
         val digits = isDigits(w)
-        val next = words.getOrNull(i + 1)?.takeIf { !partOfPostcode(i + 1) || !otherNumber }
+        val next = q.numberWords.getOrNull(i + 1)?.takeIf { !partOfPostcode(i + 1) || !otherNumber }
         val variants = ArrayList<Pair<String, IntRange>>()
         // "бл. 62": the block is part of the number
         if (i > 0 && rules.isBlock(words[i - 1])) variants += "${words[i - 1]}.$w" to i - 1..i
@@ -340,7 +340,7 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
             val sep = q.seps[i + 1]
             if (digits && next.codePointCount(0, next.length) == 1 && isLetters(next)) {
                 // Latvia's "49 k-2", a block of number 49
-                val block = words.getOrNull(i + 2)?.takeIf { q.seps[i + 2] == '-' && isHnWord(it) }
+                val block = q.numberWords.getOrNull(i + 2)?.takeIf { q.seps[i + 2] == '-' && isHnWord(it) }
                 if (block != null) variants += "$w$next-$block" to i..i + 2
                 // "12 a" (both readings: in "69 's-Gravenzande" the "s" belongs to the place)
                 variants += "$w$next" to i..i + 1
@@ -410,7 +410,8 @@ private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "d
  * "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
  * (search.rs `split_street_words`)
  */
-internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): Pair<List<String>, List<List<String>>>? {
+internal fun splitStreetWords(query: QueryWords, lastPartial: Boolean, abbreviated: Boolean): Pair<QueryWords, List<List<String>>>? {
+    val words = query.words
     // "strasse" written "str"
     fun abbr(rest: String) = STREET_WORDS.any { it.removeSuffix("asse") != it && it.removeSuffix("asse") == rest }
     fun splitOne(w: String, typing: Boolean): Pair<String, String>? {
@@ -426,10 +427,10 @@ internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbrevi
         }
         return null
     }
-    val out = ArrayList<String>(words.size + 1)
+    val out = QueryWords.Builder()
     val phrases = ArrayList<List<String>>()
     for ((i, w) in words.withIndex()) {
-        val room = out.size + (words.size - i) < MAX_QUERY_WORDS
+        val room = out.words.size + (words.size - i) < MAX_QUERY_WORDS
         val typing = lastPartial && i + 1 == words.size
         val split = if (room) splitOne(w, typing) else null
         if (split != null) {
@@ -439,13 +440,13 @@ internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbrevi
                 abbr(rest) -> listOf(" $stem $rest ", " $stem ${rest}asse ")
                 else -> listOf(" $stem $rest ")
             }
-            out += split.first
-            out += split.second
+            out.append(stem, query.seps[i])
+            out.append(rest, ' ')
         } else {
-            out += w
+            out.appendFrom(query, i)
         }
     }
-    return if (phrases.isNotEmpty()) out to phrases else null
+    return if (phrases.isNotEmpty()) out.build() to phrases else null
 }
 
 /** Photon's (OpenSearch's) fuzziness "AUTO": 0 edits up to 2 characters, 1 up to 6, else 2. */
@@ -817,12 +818,12 @@ class OfflineSearch(val index: RegionIndex) {
         // a street name typed as one word ("Rastatterstraße") is found written apart too
         // ("Rastatter Straße", as German writes streets named after a place), after the same name
         // as typed
-        splitStreetWords(words, lastPartial, !first.near)?.let { (split, phrases) ->
-            val sraw = split.joinToString(" ") + if (lastPartial) "" else " "
+        splitStreetWords(typed, lastPartial, !first.near)?.let { (split, phrases) ->
+            val sraw = split.words.joinToString(" ") + if (lastPartial) "" else " "
             // the stem of a word being typed isn't complete either ("rastatter" of
             // "rastatterstraße"): as typed, the same name would score the same
-            val typing = if (lastPartial && split.last() != words.last()) 2 else ctx.typing
-            val sctx = Ctx(QueryWords.spaced(split), lastPartial, typing, phrases, Sets())
+            val typing = if (lastPartial && split.words.last() != words.last()) 2 else ctx.typing
+            val sctx = Ctx(split, lastPartial, typing, phrases, Sets())
             val (sfound, sreadings) = gather(p, sctx, short, includes, hasBias, cells)
             sfound.keys.removeAll(seen)
             // (nothing found yet, but a house number typed: the street may have none, `scoreInTown`)
@@ -1937,7 +1938,7 @@ class OfflineSearch(val index: RegionIndex) {
         val hnWanted = ArrayList<Pair<Int, String>>()
         val hnOf = IntArray(ctx.words.size) { it }
         for ((i, hn, _) in readings) {
-            if (ctx.words.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
+            if (ctx.query.numberWords.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
             hnWanted += hnOf.getOrElse(i) { i } to normHousenumber(hn)
         }
         val codes = airportCodesCount(p)
