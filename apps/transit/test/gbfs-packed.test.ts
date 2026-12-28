@@ -25,7 +25,7 @@ describe("packed feeds", () => {
       for (const [part, p] of Object.entries(parts))
         if (p) back[part] = await unpack(part as Part, p, pause);
       // all but the vehicles' ids, which nothing asks for
-      const vehicleStatus = feed.vehicleStatus?.map(({ id: _, homeStationId: __, ...v }) => v);
+      const vehicleStatus = feed.vehicleStatus?.map(({ id: _, ...v }) => v);
       expect(back).toEqual({ ...feed, vehicleStatus });
     }
   });

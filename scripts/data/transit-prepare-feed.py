@@ -46,8 +46,8 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    another name behind it "rail=2 Irish Rail", for a file that names its lines "rail".
    **Coaches coded as plain buses** (route_type 3, local transport too) likewise: an operator's file
    with nothing but coaches gets the route_type of --bus-class (`bus_class`). And where the
-   headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column a name
-   MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
+   headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column and the
+   stops' own headsigns a name MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
    its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason.
    **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
    line "DRF" (DELFI_LONG_DISTANCE). They get their operator's class, or 102, and its name:
@@ -86,14 +86,16 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    comes in was never offered, and the trip before it, an hour earlier, was. Between poles only
    buses call at, at most BUS_CHANGE_M apart, the filler becomes BUS_CHANGE_S. Rows with another
    time, or for certain lines or trips, stay.
-9. **The same trip once per set of days** (--same-trips merge, for every feed without realtime
-   data): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with the same
-   calls. In Great Britain's bus files these are half of all stop times. The one that runs until
+9. **The same trip once per set of days** (--same-trips merge, for every feed whose trips no
+   realtime data names): "Monday to Thursday", "Friday" and "Boxing Day" are often three trips with
+   the same calls. In Great Britain's bus files these are half of all stop times. The one that runs until
    the latest day stays, so that its id is still there after the next days' imports, and runs on
    the days of all. Only trips that are the same in all a passenger could notice
-   (SAME_TRIP, and every column of the stop times), and that no other row names. Trips that one
+   (SAME_TRIP, and every column of the stop times), and that no other row names. A bus's or
+   tram's own number isn't: DELFI's differs from one set of days to the next. Trips that one
    vehicle runs one after the other (block_id) are merged as a whole chain. A realtime feed
-   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one.
+   names a trip by its id, so transit-feeds.py leaves the option out for a feed that has one,
+   unless its messages name no trips (rt_trips).
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
 
@@ -206,12 +208,16 @@ def header(line):
 
 def read_rows(z, name):
     """A file of the zip row by row, as dicts by the header's names (a short row: without
-    the missing ones). Trip and line ids without the blanks around them, see filter_rows."""
+    the missing ones; no empty lines). Trip and line ids without the blanks around them, see
+    filter_rows."""
     with z.open(name) as raw:
         src = io.BufferedReader(raw, 1 << 20)
         head = header(src.readline())
         for line in src:
-            row = dict(zip(head, fields(line)))
+            values = fields(line)
+            if not values:
+                continue
+            row = dict(zip(head, values))
             for k in ("trip_id", "route_id"):
                 if k in row:
                     row[k] = trim(row[k])
@@ -596,7 +602,7 @@ def lines_by_class(types, route):
 def numbers_for_headsigns(z, keep=None):
     """Whether the headsign of every trip (of `keep`) is a number, and no column has the train's
     number."""
-    trips = [r for r in read_rows(z, "trips.txt") if r and (keep is None or r.get("trip_id") in keep)]
+    trips = [r for r in read_rows(z, "trips.txt") if keep is None or r.get("trip_id") in keep]
     return bool(trips) and all(
         "trip_short_name" not in r and trim(r.get("trip_headsign", "")).isdecimal() for r in trips)
 
@@ -628,19 +634,20 @@ BLANK = re.compile(rb',"?[ \t]+"?[,\r\n]')
 
 
 def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(), stops=None, codes=None,
-                trim_ids=False):
+                trim_ids=False, line_names=None):
     """Copies a CSV (binary files) keeping the header and the rows whose trip_id keep_trip
     accepts, byte for byte, without empty lines, except the trips that change their line (`route_of`: trip_id →
     route_id) and those with a code as their headsign, which lose it (`codes`: a list, gets
-    them), as blanks around one. A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
-    the trip's (all of Rome's metro). `headsigns`: another name for that column. Adds the stops of the trips in
+    them), as blanks around one and the line in front of it with an arrow ("197 -> Cm. Wolski", all of
+    Warsaw's; `line_names`: route_id → name). A stop's own headsign that is only blanks goes too: MOTIS shows it instead of
+    the trip's (all of Rome's metro). `headsigns`: a column's name and another one for it. Adds the stops of the trips in
     `calls_of` to `stops`, of rows left out too. `trim_ids`: writes the trip ids without the blanks
     around them, which MOTIS takes for a part of the id: Renfe pads those of trips.txt, but not the
     same ones in stop_times.txt (15 % of its trains had no stops). Line ids lose them always, as in
     classify_routes: Renfe pads those of routes.txt, and MOTIS had 78 of its 130,290 trains.
     Returns (rows, kept)."""
     first = src.readline()
-    dst.write(first.replace(b"trip_headsign", headsigns) if headsigns else first)
+    dst.write(first.replace(*headsigns) if headsigns else first)
     head = header(first)
     col = head.index("trip_id")
     sign = head.index("trip_headsign") if codes is not None and "trip_headsign" in head else None
@@ -689,6 +696,10 @@ def filter_rows(src, dst, keep_trip, route_of=None, headsigns=None, calls_of=(),
                 headsign = cell(line, sign) if r is None else r[sign] if len(r) > sign else None
                 # (Renfe's suburban trains have only blanks: without any, MOTIS shows the last stop)
                 shown = headsign.strip() if headsign else headsign
+                if shown and line_names and " -> " in shown:
+                    of, _, to = shown.partition(" -> ")
+                    if of == line_names.get(trim(fields(line)[line_col])):
+                        shown = to.strip()
                 if shown and is_code(shown):
                     codes.append(shown)
                     shown = ""
@@ -915,6 +926,20 @@ def slim_shapes(folder):
     return len(points), len(kept)
 
 
+def lines_without_numbers(z, names):
+    """The lines whose trips' own numbers nobody sees: the apps show one only for a train, or where the
+    line has no name ("?" is none to them). 403 and 404 are suburban trains to MOTIS."""
+    if "routes.txt" not in names:
+        return set()
+    lines = set()
+    for r in read_rows(z, "routes.txt"):
+        kind = (r.get("route_type") or "").strip()
+        train = not kind.isdigit() or int(kind) in (2, 403, 404) or 100 <= int(kind) < 200
+        if not train and (r.get("route_short_name") or "").strip() not in ("", "?"):
+            lines.add(r.get("route_id"))
+    return lines
+
+
 def merge_days(folder, lo, hi):
     """Makes one trip of those that are the same on different days (9. above), in an unpacked feed.
     Its days are those in [lo, hi]. Returns how many trips it left out."""
@@ -925,7 +950,7 @@ def merge_days(folder, lo, hi):
     days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
     named = named_trips(z, names)
     rows, on, looks, blocks, taken, until = collections.Counter(), {}, {}, {}, set(), {}
-    last = last_days(z, names)
+    last, unseen = last_days(z, names), lines_without_numbers(z, names)
     for r in read_rows(z, "trips.txt"):
         trip, block = r.get("trip_id"), trim(r.get("block_id") or "")
         rows[trip] += 1
@@ -934,6 +959,8 @@ def merge_days(folder, lo, hi):
         if trip and trip not in named and days.get(r.get("service_id")):
             on[trip] = days[r["service_id"]]
             until[trip] = last.get(r["service_id"], "")
+            if r.get("route_id") in unseen:
+                r["trip_short_name"] = ""
             looks[trip] = tuple(r.get(c, "") for c in SAME_TRIP)
     # A block with a trip that can't be compared stays as it is (MOTIS doesn't join any trip of a block
     # by its block_id when a stay-seated transfer names one of them), and so does a very big one
@@ -1148,6 +1175,9 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                   else "    not every headsign is a train number any more: trip_headsign stays")
         # (a column name MOTIS doesn't know: it then shows the last stop)
         headsigns = b"trip_short_name" if numbers else b"trip_headsign_code" if no_headsigns else None
+        renamed = {"trips.txt": (b"trip_headsign", headsigns)} if headsigns else {}
+        if no_headsigns:
+            renamed["stop_times.txt"] = (b"stop_headsign", b"stop_headsign_code")
         for name in sorted(names):
             # (a feed's files are flat; anything in a subfolder isn't GTFS and MOTIS doesn't read it)
             if "/" in name or name.startswith("."):
@@ -1171,17 +1201,19 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                     print(f"    {white} white lines have no colour now")
             elif (keep is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt")
                   or name == "trips.txt"
-                  or not_by_bus and name == "stop_times.txt"):
+                  or (not_by_bus or no_headsigns) and name == "stop_times.txt"):
                 with z.open(name) as raw, open(path, "wb") as dst:
                     src = io.BufferedReader(raw, 1 << 20)
                     # SNCF's numbers are the trains' names: better as a headsign than nowhere
                     codes = [] if name == "trips.txt" and not headsigns and rail_class != "sncf" else None
+                    line_names = {trim(r["route_id"]): r.get("route_short_name", "").strip()
+                                  for r in read_rows(z, "routes.txt")} if codes is not None else None
                     rows, kept = filter_rows(
                         src, dst, lambda t: keep is None or t in keep,
-                        moved if name == "trips.txt" else None, headsigns if name == "trips.txt" else None,
+                        moved if name == "trips.txt" else None, renamed.get(name),
                         not_by_bus if name == "stop_times.txt" else (), not_bus, codes,
                         # (both files, or the ids no longer match; of a frequencies row MOTIS trims it)
-                        keep is not None and name != "frequencies.txt")
+                        keep is not None and name != "frequencies.txt", line_names)
                 if keep is not None and (name != "frequencies.txt" or rows):
                     print(f"    {name}: {kept} of {rows} rows run in the imported days")
                 if codes:
@@ -1220,7 +1252,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 print(f"    shapes.txt: {shapes[1]} of {shapes[0]} shapes are used and no copies")
             if same_trips and first_day and (n := merge_days(part, lo, hi)):
                 print(f"    {n} trips left out: another one is the same and runs on their days too now")
-        except (KeyError, ValueError, IndexError, csv.Error) as e:
+        except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
             print(f"    the shapes or trips that are the same stay as they are: {e!r}")
         for name in os.listdir(part):
             if name.endswith(".new"):

@@ -1,8 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { GbfsPoller, loadFeedList, validateFeedList } from "../src/gbfs/poller.ts";
+import {
+  type FeedMemory,
+  GbfsPoller,
+  leftOut,
+  loadFeedList,
+  validateFeedList,
+} from "../src/gbfs/poller.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { FeedConfig } from "../src/gbfs/types.ts";
 import { fixtureText } from "./gbfs-fixtures.ts";
@@ -62,8 +68,10 @@ function setup(feeds = FEEDS, extra: Partial<ConstructorParameters<typeof GbfsPo
 }
 
 /** What a plan at the place sees. */
-const pickups = async (store: GbfsStore, lat: number, lon: number, radiusM: number) =>
-  (await store.near([{ lat, lon, radiusM }])).pickupsNear(lat, lon, radiusM);
+const pickups = async (store: GbfsStore, lat: number, lon: number, radiusM: number) => {
+  await store.freshen([{ lat, lon, radiusM }]);
+  return (await store.near([{ lat, lon, radiusM }])).pickupsNear(lat, lon, radiusM);
+};
 
 describe("GbfsPoller", () => {
   it("fetches discovery and the files we use, with our User-Agent", async () => {
@@ -115,7 +123,170 @@ describe("GbfsPoller", () => {
     await poller.pollDue();
     const later = server.calls.map((c) => c.url);
     expect(later.filter((u) => u.endsWith("callabike/station_status"))).toHaveLength(2);
-    expect(later.filter((u) => u.endsWith("callabike/station_information"))).toHaveLength(1); // ttl 1 day → max 1 h
+    expect(later.filter((u) => u.endsWith("callabike/station_information"))).toHaveLength(1); // ttl 1 day
+  });
+
+  it("never asks for a file before its ttl is over, however long that is", async () => {
+    const { clock, server, poller } = setup([FEEDS[0] as FeedConfig]);
+    await poller.pollDue();
+    const asked = () => server.calls.filter((c) => c.url.endsWith("/station_information")).length;
+    clock.advance(86_300); // ttl 86400
+    await poller.pollDue();
+    expect(asked()).toBe(1);
+    clock.advance(200);
+    await poller.pollDue();
+    expect(asked()).toBe(2);
+  });
+
+  it("looks at a feed nobody plans near only every idleIntervalS", async () => {
+    const [, nextbike, esel] = FEEDS as [FeedConfig, FeedConfig, FeedConfig];
+    const { clock, server, store, poller } = setup([nextbike, esel], {
+      idleIntervalS: 21_600,
+      hotS: 1200,
+      staticIntervalS: 3600,
+      tickMs: 1,
+    });
+    store.pollOnDemand((ids) => poller.want(ids), 1200);
+    const since = (n: number) => server.calls.slice(n).map((c) => c.url.split("/").slice(-1)[0]);
+    poller.start();
+    onTestFinished(() => poller.stop());
+    await vi.waitFor(() => expect(store.status().every((s) => s.lastUpdate)).toBe(true));
+    expect(store.status().map((s) => s.idle)).toEqual([true, true]);
+    await poller.want([]);
+    let n = server.calls.length;
+
+    // an hour later somebody plans in Leipzig: its two live files first, and the plan has them
+    clock.advance(3700);
+    expect((await pickups(store, 51.3446, 12.3796, 300)).length).toBe(0); // (frozen fixture)
+    expect(since(n).slice(0, 2)).toEqual(["station_status.json", "free_bike_status.json"]);
+    expect(server.calls.slice(n).every((c) => c.url.includes("nextbike"))).toBe(true);
+    expect(store.status().map((s) => s.idle)).toEqual([undefined, true]);
+
+    // the next minutes: only what changes, at its ttl
+    await vi.waitFor(() => expect(since(n)).toContain("station_information.json"));
+    await poller.pollDue();
+    n = server.calls.length;
+    clock.advance(61);
+    await poller.pollDue();
+    expect(since(n)).toEqual(["station_status.json", "free_bike_status.json"]);
+
+    // nobody asks any more
+    clock.advance(1200);
+    n = server.calls.length;
+    await poller.pollDue();
+    expect(since(n)).toEqual([]);
+    expect(store.status().map((s) => s.idle)).toEqual([true, true]);
+    clock.advance(21_600);
+    await poller.pollDue();
+    expect(new Set(since(n))).toContain("vehicle_status.json");
+  });
+
+  it("lets time pass between two requests to one host, not for a feed somebody waits for", async () => {
+    const at: number[] = [];
+    const url = (n: number) => `https://gbfs.nextbike.net/maps/gbfs/v2/nextbike_${n}/gbfs.json`;
+    const { server, poller } = setup(
+      [1, 2, 3].map((n) => ({ id: `nextbike${n}`, url: url(n) })),
+      { hostGapMs: 40, now: Date.now },
+    );
+    const inner = server.fetch;
+    const opts = (poller as unknown as { opts: { fetch: typeof fetch } }).opts;
+    opts.fetch = (...a) => {
+      at.push(Date.now());
+      return inner(...a);
+    };
+    const start = Date.now();
+    await poller.pollDue();
+    // (three times the seven files, but the two that systems may share only once)
+    expect(at.length).toBe(17);
+    // (from the start, not from the first request: on a busy machine that one may be late, and
+    // the others keep their turns. A timer is never more than its rounding early)
+    expect((at.at(-1) as number) - start).toBeGreaterThanOrEqual(16 * 40 - 5);
+  });
+
+  it("sends a feed's header with every request, and to nobody else", async () => {
+    const list = [
+      { ...(FEEDS[2] as FeedConfig), header: "X-Client" },
+      { ...(FEEDS[1] as FeedConfig) },
+    ];
+    // without a value the feed is off: it isn't asked at all
+    expect(validateFeedList(list).map((f) => f.id)).toEqual(["nextbikele"]);
+    expect(validateFeedList(list, { "X-Client": "" }).map((f) => f.id)).toEqual(["nextbikele"]);
+    expect(validateFeedList(list, { "X-Other": "a" }).map((f) => f.id)).toEqual(["nextbikele"]);
+    const { server, poller } = setup(validateFeedList(list, { "X-Client": "somebody-app" }));
+    await poller.pollDue();
+    const sent = (host: string) =>
+      new Set(server.calls.filter((c) => c.url.includes(host)).map((c) => c.headers["X-Client"]));
+    expect(sent("esel.ac")).toEqual(new Set(["somebody-app"]));
+    expect(sent("nextbike.net")).toEqual(new Set([undefined]));
+  });
+
+  it("asks once for a file that several systems list, however many they are", async () => {
+    const feeds = ["a", "b", "c"].map((id) => ({
+      id,
+      url: `https://gbfs.example.org/${id}/gbfs.json`,
+    }));
+    let types = 0;
+    let known = 0;
+    let version = 1;
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const [, id = "", file] = new URL(url).pathname.split("/");
+      const json = (data: unknown, ttl: number, headers = {}) =>
+        new Response(JSON.stringify({ last_updated: 0, ttl, version: "2.3", data }), { headers });
+      if (id === "all.json") {
+        types++;
+        const etag = `"${version}"`;
+        if (new Headers(init?.headers).get("If-None-Match") === etag) {
+          known++;
+          return new Response(null, { status: 304 });
+        }
+        const vehicle_types = Array.from({ length: version }, (_, i) => ({
+          vehicle_type_id: `t${i}`,
+          form_factor: "bicycle",
+          propulsion_type: "human",
+        }));
+        return json({ vehicle_types }, 300, { etag });
+      }
+      if (file === "gbfs.json") {
+        const files = [
+          { name: "vehicle_types", url: "https://gbfs.example.org/all.json" },
+          { name: "station_status", url: `https://gbfs.example.org/${id}/station_status.json` },
+        ];
+        return json({ en: { feeds: files } }, 60);
+      }
+      return json({ stations: [] }, 60);
+    }) as typeof globalThis.fetch;
+    const { clock, store, poller } = setup(feeds, { fetch });
+    await poller.pollDue();
+    expect(types).toBe(1);
+    expect(store.status().map((s) => s.error)).toEqual([undefined, undefined, undefined]);
+    for (let i = 0; i < 4; i++) {
+      clock.advance(61);
+      await poller.pollDue();
+    }
+    expect(types).toBe(1);
+    // the ttl is over: one asks for all, whether or not it has changed
+    clock.advance(61);
+    await poller.pollDue();
+    expect([types, known]).toEqual([2, 1]);
+    version = 2;
+    clock.advance(301);
+    await poller.pollDue();
+    expect([types, known]).toEqual([3, 1]);
+    clock.advance(301);
+    await poller.pollDue();
+    expect([types, known]).toEqual([4, 2]);
+    expect(store.status().map((s) => s.error)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("looks for a live file's new address when the old one is gone", async () => {
+    const { clock, server, poller } = setup([FEEDS[1] as FeedConfig], { staticIntervalS: 3600 });
+    await poller.pollDue();
+    server.overrides.set("nextbikele/station_status", () => new Response(null, { status: 404 }));
+    clock.advance(61);
+    const n = server.calls.length;
+    await poller.pollDue();
+    expect(server.calls.slice(n).filter((c) => c.url.endsWith("/gbfs.json"))).toHaveLength(1);
   });
 
   it("sends If-None-Match, keeps data on 304 and refreshes its age", async () => {
@@ -134,7 +305,7 @@ describe("GbfsPoller", () => {
       clock.advance(61);
       await poller.pollDue();
     }
-    // still "not modified" 15 min after last_updated + ttl: a frozen feed, vehicles dropped
+    // still "not modified" 15 min after last_updated: a frozen feed, vehicles dropped
     expect(store.status()[0]?.vehicles).toBe(0);
     expect(store.status()[0]?.stations).toBe(4);
   });
@@ -401,27 +572,114 @@ describe("GbfsPoller", () => {
     ]);
   });
 
-  it("saves a snapshot that GbfsStore.fromSnapshot serves", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "gbfs-save-"));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    const { store, poller } = setup(FEEDS, { saveDir: dir });
+  it("asks for a status in full once the store may have deleted it, not for the static files", async () => {
+    const { clock, server, store, poller } = setup([FEEDS[1] as FeedConfig]);
+    // without last_updated only the fetch tells how old it is
+    const noTime = JSON.parse(fixtureText("nextbikele", "free_bike_status"));
+    delete noTime.last_updated;
+    let down = false;
+    server.overrides.set("nextbikele/free_bike_status", (c) => {
+      if (down) return new Response("", { status: 503 });
+      if (c.headers["If-None-Match"]) return new Response(null, { status: 304 });
+      return new Response(JSON.stringify(noTime), { headers: { etag: '"same"' } });
+    });
     await poller.pollDue();
-    await poller.saveManifest();
-    const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-    expect(Object.keys(manifest.feeds[1].files)).toContain("free_bike_status");
-    const snap = await GbfsStore.fromSnapshot(dir);
-    expect(snap.status()).toEqual(store.status());
-    expect(await pickups(snap, 51.3446, 12.3796, 300)).toEqual(
-      await pickups(store, 51.3446, 12.3796, 300),
-    );
+    down = true;
+    for (let s = 0; s < 960; s += 60) {
+      clock.advance(60);
+      store.dropOld();
+      await poller.pollDue();
+    }
+    expect(store.status()[0]).toMatchObject({ vehicles: 0, stale: true });
+    down = false;
+    clock.advance(900);
+    const before = server.calls.length;
+    await poller.pollDue();
+    expect(store.status()[0]?.vehicles).toBe(12);
+    const conditional = (file: string) =>
+      server.calls
+        .slice(before)
+        .filter((c) => c.url.endsWith(`/${file}.json`))
+        .map((c) => "If-None-Match" in c.headers);
+    expect(conditional("free_bike_status")).toEqual([false]);
+    // and from then on as before
+    clock.advance(61);
+    await poller.pollDue();
+    expect(conditional("free_bike_status")).toEqual([false, true]);
+    expect(store.status()[0]?.vehicles).toBe(12);
   });
 
-  it("start/stop", async () => {
+  it("tells the store which rules a feed has, also one it can't read or mustn't fetch", async () => {
+    const { clock, server, store, poller } = setup([FEEDS[1] as FeedConfig]);
+    server.overrides.set("nextbikele/geofencing_zones", () => new Response("", { status: 500 }));
+    await poller.pollDue();
+    expect(store.status()[0]).toMatchObject({ vehicles: 12, incomplete: true });
+    expect(await pickups(store, 51.3446, 12.3796, 300)).toEqual([]);
+    server.overrides.clear();
+    clock.advance(61);
+    await poller.pollDue();
+    expect(store.status()[0]?.incomplete).toBeUndefined();
+    expect((await pickups(store, 51.3446, 12.3796, 300)).length).toBeGreaterThan(0);
+
+    const gbfs = JSON.parse(fixtureText("nextbikele", "gbfs"));
+    const lang = Object.values(gbfs.data)[0] as { feeds: Array<{ name: string; url: string }> };
+    for (const f of lang.feeds)
+      if (f.name === "geofencing_zones") f.url = "https://elsewhere.example/geofencing_zones.json";
+    const other = setup([FEEDS[1] as FeedConfig]);
+    other.server.overrides.set("nextbikele/gbfs", () => new Response(JSON.stringify(gbfs)));
+    await other.poller.pollDue();
+    expect(other.store.status()[0]?.incomplete).toBe(true);
+  });
+
+  it("the next poller asks nobody sooner than the last one would have, and leaves a feed out", async () => {
+    const memory = new Map<string, FeedMemory>();
+    const [, nextbike, esel] = FEEDS as [FeedConfig, FeedConfig, FeedConfig];
+    const feeds = [nextbike, esel];
+    const a = setup(feeds, { remember: (id, m) => memory.set(id, structuredClone(m)) });
+    await a.poller.pollDue();
+    memory.set(esel.id, leftOut(esel, memory.get(esel.id), a.clock.now() + 3_600_000));
+    const { clock, server, store } = a;
+    const n = server.calls.length;
+    const b = new GbfsPoller({
+      feeds,
+      store,
+      userAgent: "OpenWebMap-test",
+      fetch: server.fetch,
+      now: clock.now,
+      memory,
+    });
+    await b.pollDue();
+    expect(server.calls.length).toBe(n);
+    clock.advance(61);
+    await b.pollDue();
+    expect(server.calls.length).toBeGreaterThan(n);
+    expect(server.calls.slice(n).every((c) => c.url.includes("nextbike"))).toBe(true);
+    // it still knows the validators, and what the store has
+    expect(server.calls.at(-1)?.headers["If-None-Match"]).toBeDefined();
+    expect(store.status().map((s) => s.incomplete)).toEqual([undefined, undefined]);
+    // a feed that was never read can be left out as well
+    const fresh = leftOut(esel, undefined, clock.now() + 60_000);
+    const c = setup([esel], { memory: new Map([[esel.id, fresh]]) });
+    await c.poller.pollDue();
+    expect(c.server.calls).toEqual([]);
+  });
+
+  it("asks for live files as often as the publisher says, where their ttl says something else", async () => {
+    const feed = { ...(FEEDS[0] as FeedConfig), everyS: 60 };
+    const { clock, server, poller } = setup([feed]);
+    await poller.pollDue();
+    const n = server.calls.length;
+    clock.advance(61);
+    await poller.pollDue();
+    const again = server.calls.slice(n).map((c) => c.url.split("/").pop());
+    expect(again).toEqual(["station_status", "vehicle_status"]); // (ttl 240)
+  });
+
+  it("start/stop", { timeout: 60_000 }, async () => {
     const { store, poller } = setup([FEEDS[2] as FeedConfig], { tickMs: 10 });
     poller.start();
-    await new Promise((r) => setTimeout(r, 50));
+    await vi.waitFor(() => expect(store.status()[0]?.vehicles).toBe(5), { timeout: 30_000 });
     await poller.stop();
-    expect(store.status()[0]?.vehicles).toBe(5);
   });
 });
 
@@ -433,6 +691,18 @@ describe("loadFeedList", () => {
     writeFileSync(p, JSON.stringify([{ id: "teilautoschwäbischhall", url: "https://a.b/gbfs" }]));
     expect(await loadFeedList(p)).toEqual([
       { id: "teilautoschwäbischhall", url: "https://a.b/gbfs" },
+    ]);
+    const credit = { name: "nextbike", licence: "CC0", url: "https://www.nextbike.de" };
+    expect(
+      validateFeedList([
+        { id: "a", url: "https://a.b/", country: "pl", credit },
+        { id: "b", url: "https://a.b/", credit: { name: "x", url: "javascript:1" } },
+        { id: "c", url: "https://a.b/", credit: 7 },
+      ]),
+    ).toEqual([
+      { id: "a", url: "https://a.b/", country: "pl", credit },
+      { id: "b", url: "https://a.b/", credit: { name: "x", licence: "" } },
+      { id: "c", url: "https://a.b/" },
     ]);
     expect(() => validateFeedList({})).toThrow(/array/);
     expect(() => validateFeedList([{ id: "../x", url: "https://a.b" }])).toThrow(/id/);

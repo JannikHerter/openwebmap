@@ -7,8 +7,9 @@
 // - Zones covering the whole world count as global rules (unless they are the only zone), in
 //   front of the feed's `global_rules` (3.x). The first applicable global rule gives the
 //   defaults; without one everything is allowed.
-// - Station-based vehicle types (any_station / roundtrip_station) get station_parking = true
-//   by default when their return constraint is known or the feed has no zones at all.
+// - A vehicle that has to go back to a station (`stationParking`, store.ts returnRules) gets
+//   station_parking = true by default. (MOTIS: only when the feed states its return constraint
+//   or has no zones at all.)
 // - A zone rule's station_parking only overrides the default when the rule states it.
 // - A free-floating ride end is allowed where ride_end_allowed and not station_parking.
 //
@@ -22,7 +23,6 @@ import type {
   GeofencingZone,
   GeofencingZones,
   MultiPolygon,
-  ReturnConstraint,
 } from "./types.ts";
 
 export interface Restrictions {
@@ -138,8 +138,15 @@ export class Geofence {
     return this.large.length;
   }
 
+  /** Whether the feed says somewhere that the vehicle type may be left outside stations. */
+  freeParking(vehicleTypeId: string): boolean {
+    const free = (rule: GeofencingRule) =>
+      rule.stationParking === false && rule.rideEndAllowed && ruleApplies(rule, vehicleTypeId);
+    return this.globalRules.some(free) || this.zones.some((z) => z.rules.some(free));
+  }
+
   /** Restrictions outside all zones (global rules, station-parking default). */
-  defaults(vehicleTypeId: string, rc: ReturnConstraint, knownRc: boolean): Restrictions {
+  defaults(vehicleTypeId: string, stationParking: boolean): Restrictions {
     let r: Restrictions = {
       rideStartAllowed: true,
       rideEndAllowed: true,
@@ -155,21 +162,13 @@ export class Geofence {
       };
       break;
     }
-    if (rc !== "NONE" && (knownRc || this.zoneCount === 0) && r.stationParking === undefined) {
-      r.stationParking = true;
-    }
+    if (stationParking) r.stationParking ??= true;
     return r;
   }
 
   /** Restrictions at a point for a vehicle type. */
-  at(
-    lat: number,
-    lon: number,
-    vehicleTypeId: string,
-    rc: ReturnConstraint,
-    knownRc: boolean,
-  ): Restrictions {
-    const r = this.defaults(vehicleTypeId, rc, knownRc);
+  at(lat: number, lon: number, vehicleTypeId: string, stationParking: boolean): Restrictions {
+    const r = this.defaults(vehicleTypeId, stationParking);
     if (this.zones.length === 0) return r;
     const cell = this.cells.get(cellKey(Math.floor(lat / CELL_DEG), Math.floor(lon / CELL_DEG))) as
       | number[]

@@ -41,7 +41,7 @@ function fakeStore(
   stations: ReturnStation[] = [],
   noParking: LatLon[] = [],
   noRide: LatLon[] = [],
-): { near: () => Promise<GbfsView> } {
+): { freshen: () => Promise<void>; near: () => Promise<GbfsView> } {
   const view = {
     pickupsNear: (lat: number, lon: number, r: number) =>
       pickups
@@ -58,7 +58,7 @@ function fakeStore(
     rideThroughAllowed: (_f: string, _t: string, lat: number, lon: number) =>
       !noRide.some((z) => distanceM(z, { lat, lon }) < 100),
   } as unknown as GbfsView;
-  return { near: async () => view };
+  return { freshen: async () => {}, near: async () => view };
 }
 
 describe("choosePickups", () => {
@@ -228,7 +228,6 @@ describe("replanning after the duration preview", () => {
   };
   const feed: ParsedFeed = {
     vehicleStatusAt: 0,
-    vehicleStatusTtlS: 60,
     vehicleStatus: [vehicle],
     vehicleTypes: [type],
   };
@@ -289,7 +288,7 @@ describe("replanning after the duration preview", () => {
     expect(await start()).toBeUndefined();
     update({ geofencingZones: { zones: [], globalRules: [] } });
     store.setError("second", "publisher offline");
-    now = 960_000; // still the last good status, including its 60 s ttl
+    now = 890_000; // still the last good status
     expect((await start())?.offsets).toEqual(preview?.offsets);
     now++;
     expect(await start()).toBeUndefined();
@@ -337,7 +336,7 @@ describe("replanning after the duration preview", () => {
     docks(0);
     expect(await start()).toBeUndefined();
     docks(1);
-    now = 900_001; // vehicle status is fresh for 60 s longer
+    now = 890_001; // the status is too old
     expect(await start()).toBeUndefined();
   });
 

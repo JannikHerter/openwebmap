@@ -158,6 +158,9 @@ export function mergeChains(
       // (MeteoAlarm's are shown with their time of issue)
       w.issuer ?? "",
       w.issued ?? "",
+      // (nor are two areas in the service's words one)
+      w.osmArea ?? null,
+      w.areasMissing ?? false,
       where(w),
     ]);
   const start = (w: WeatherWarning) => (w.onset ? Date.parse(w.onset) : Number.NEGATIVE_INFINITY);
@@ -349,13 +352,15 @@ export class WarningStore {
   private *drawn(now: number): Generator<DrawnWarning> {
     for (const area of [...this.areas, ...this.knmi, ...this.geosphere, ...this.meteolux])
       if (!area.warning.expires || Date.parse(area.warning.expires) >= now)
-        yield { warning: area.warning, area, polygons: () => area.polygons };
+        yield { warning: area.warning, parts: [{ area, polygons: () => area.polygons }] };
     for (const { warning, shapes, coded } of this.neighbours?.store.warnings(now) ?? [])
       if (!coded)
         yield {
           warning,
-          area: shapes,
-          polygons: () => shapes.flatMap((s) => s.polygons.map((rings) => rings.map(positions))),
+          parts: shapes.map((shape) => ({
+            area: shape,
+            polygons: () => shape.polygons.map((rings) => rings.map(positions)),
+          })),
         };
   }
 
@@ -386,11 +391,13 @@ export class WarningStore {
     // (DWD has several areas with one id)
     const found = [...this.drawn(now)].filter((w) => ids.includes(w.warning.id));
     const texts = new Map(found.map(({ warning }) => [warning.id, warning]));
+    // (many warnings can share an area: it is sent once)
+    const parts = new Map(found.flatMap((w) => w.parts.map((part) => [part.area, part])));
     return {
       warnings: mergeChains([...texts.values()]).sort(
         (a, b) => ORDER[a.severity] - ORDER[b.severity],
       ),
-      areas: found.map((w) => w.polygons()),
+      areas: [...parts.values()].map((part) => part.polygons()),
     };
   }
 

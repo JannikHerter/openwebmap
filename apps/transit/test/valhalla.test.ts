@@ -1,6 +1,39 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { Valhalla } from "../src/valhalla.ts";
+import { Limiter, Valhalla } from "../src/valhalla.ts";
+
+describe("Limiter", () => {
+  it("never runs more than its maximum, whenever a call comes in", async () => {
+    const limiter = new Limiter(1);
+    let running = 0;
+    let most = 0;
+    let done = 0;
+    const job = async () => {
+      most = Math.max(most, ++running);
+      await Promise.resolve();
+      running--;
+      done++;
+    };
+    const calls = [limiter.run(job), limiter.run(job)];
+    // A new call at every step of the others: also between the end of one and the start of the next.
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+      calls.push(limiter.run(job));
+    }
+    await Promise.all(calls);
+    expect(most).toBe(1);
+    expect(done).toBe(22);
+  });
+
+  it("gives the place of a failed call to the next, and is free again at the end", async () => {
+    const limiter = new Limiter(1);
+    const failed = limiter.run(() => Promise.reject(new Error("no answer")));
+    const next = limiter.run(async () => "next");
+    await expect(failed).rejects.toThrow("no answer");
+    expect(await next).toBe("next");
+    expect(await limiter.run(async () => "later")).toBe("later");
+  });
+});
 
 describe("stepsOn", () => {
   it("places a spot in the middle of each edge with steps, as { lat, lon }", async () => {

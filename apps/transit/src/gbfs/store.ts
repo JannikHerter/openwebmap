@@ -12,33 +12,38 @@
 //   a count > 0 in vehicle_types_available. Stations are not checked against geofencing
 //   (MOTIS doesn't either).
 // - a vehicle (vehicle_status / free_bike_status): not reserved, not disabled, a known vehicle
-//   type, and ride start and ride through allowed by geofencing where it stands. Vehicles
-//   parked at a station are offered too (as MOTIS does; their return constraint is the
-//   free-floating one), but only one per vehicle type and station.
-// Return constraint of a vehicle type without one in the feed (MOTIS get_vehicle_type):
-// ANY_STATION when rented at a station, NONE (free floating) when rented as a vehicle.
+//   type, and ride start and ride through allowed by geofencing where it stands. Of the vehicles
+//   parked at a station one per vehicle type is offered, and only where the station itself
+//   doesn't offer that type already (many feeds list docked bikes in both files).
+// Return constraint of a vehicle type without one in the feed, which is most feeds (returnRules):
+// a feed with stations means that its vehicles go back to one, unless its geofencing says
+// where they may stand outside (station_parking false). MOTIS lets every vehicle that is listed
+// on its own end anywhere (get_vehicle_type): with docked bikes in that list, that is wrong.
+// Vehicles with a home station, and cars at stations, are taken to go back where they were.
 // Stations accept returns when is_returning (and installed) and, if the station lists
 // vehicle_docks_available, that list has free docks for the vehicle type. A feed without
 // station_status accepts returns at all stations (MOTIS); when its station_status is stale,
-// no station is offered, neither for pickups nor for returns.
+// no station is offered, neither for pickups nor for returns. A station without a free dock takes
+// none, where the feed's numbers can be believed (FeedConfig.docks).
+// A system is only offered once every file with rules that its gbfs.json lists was read: without
+// its zones or stations, its vehicles would seem to be allowed to stay anywhere.
 
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { setImmediate } from "node:timers/promises";
+import { setTimeout as delay, setImmediate } from "node:timers/promises";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { Limiter } from "../valhalla.ts";
 import { bboxContains, endAllowed, Geofence, multiPolygonContains } from "./geofence.ts";
 import {
+  type Area,
   areaTouches,
+  DROP_EVERY_S,
   type FeedTimes,
   type FeedUpdate,
+  MAX_STATUS_AGE_S,
   PARTS,
   type PackedPart,
   type Part,
-  packFeed,
   unpack,
 } from "./packed.ts";
-import { applyFile, isFeedFile } from "./parse.ts";
 import type {
   BBox,
   FeedStatus,
@@ -69,8 +74,10 @@ const CELL_DEG = 0.01; // ≈1.1 km north–south
 const RAD = Math.PI / 180;
 /** Grid cell entries of all station areas of a feed; areas beyond are checked linearly. */
 const MAX_AREA_CELL_ENTRIES = 200_000;
-/** Feed ttl counted towards the freshness of station/vehicle status at most. */
-const MAX_FRESH_TTL_S = 300;
+/** GbfsStoreOptions.maxWaitMs */
+const MAX_WAIT_MS = 4000;
+/** Feeds without a recent look at them may have vehicles this much further away. */
+const COLD_MARGIN_DEG = 0.05;
 /** Unpacked size of the files whose systems stay built; as objects they are about twice that. */
 const MAX_BUILT_BYTES = 16e6;
 /** Building a system lets other requests through after this long. */
@@ -174,7 +181,8 @@ interface PickupEntry {
   lon: number;
   type: VehicleType;
   rc: ReturnConstraint;
-  known: boolean;
+  /** The station offers this type too: only used while the station status is too old. */
+  docked?: boolean;
   /** The station (kind "station", or the station a vehicle is parked at); -1 if none. */
   station: number;
   vehicle?: VehicleStatus;
@@ -210,6 +218,8 @@ export interface GbfsSystem {
   /** Stations with a station_area, in the cells their polygons' bboxes overlap. */
   areaGrid: BBoxGrid;
   geofence: Geofence;
+  /** Where each vehicle type may be left. */
+  returns: (type: VehicleType) => ReturnRule;
   vehicleCount: number;
   /** Bounding box of all stations and vehicles (pickups and returns lie inside). */
   bbox: BBox;
@@ -227,16 +237,51 @@ export function resolveType(sys: Pick<GbfsSystem, "types">, id: string): Vehicle
   return sys.types.get(id) ?? (id === "" ? DEFAULT_TYPE : undefined);
 }
 
-export function returnConstraintOf(
-  type: VehicleType,
-  kind: PickupKind,
-): { rc: ReturnConstraint; known: boolean } {
-  if (type.returnConstraint) return { rc: type.returnConstraint, known: true };
-  return { rc: kind === "station" ? "ANY_STATION" : "NONE", known: false };
+export interface ReturnRule {
+  rc: ReturnConstraint;
+  /** The feed states it. */
+  known: boolean;
+  /** Outside all geofencing zones it goes back to a station. */
+  stationParking: boolean;
+}
+
+/** Where the vehicles of a type may be left; see the top of this file for feeds that don't say. */
+function returnRules(feed: ParsedFeed, geofence: Geofence): GbfsSystem["returns"] {
+  const homeTypes = new Set<string>();
+  for (const v of feed.vehicleStatus ?? []) if (v.hasHome) homeTypes.add(v.vehicleTypeId);
+  const rule = (type: VehicleType): ReturnRule => {
+    if (type.returnConstraint) {
+      const rc = type.returnConstraint;
+      return { rc, known: true, stationParking: rc !== "NONE" };
+    }
+    // Without stations it may stay anywhere. An empty list of them can also be a mistake: then only
+    // if the feed says itself that rides may end outside of its zones.
+    const anywhere = feed.geofencingZones?.globalRules.some(
+      (r) => r.rideEndAllowed && (!r.vehicleTypeIds.length || r.vehicleTypeIds.includes(type.id)),
+    );
+    if (!feed.stationInformation || (!feed.stationInformation.length && anywhere))
+      return { rc: "NONE", known: false, stationParking: false };
+    const rc =
+      homeTypes.has(type.id) || type.formFactor === "CAR"
+        ? "ROUNDTRIP_STATION"
+        : geofence.freeParking(type.id)
+          ? "NONE"
+          : "ANY_STATION";
+    return { rc, known: false, stationParking: true };
+  };
+  const rules = new Map<string, ReturnRule>();
+  return (type) => {
+    let r = rules.get(type.id);
+    if (!r) {
+      r = rule(type);
+      rules.set(type.id, r);
+    }
+    return r;
+  };
 }
 
 function startAllowed(geofence: Geofence, e: PickupEntry): boolean {
-  const r = geofence.at(e.lat, e.lon, e.type.id, e.rc, e.known);
+  const r = geofence.at(e.lat, e.lon, e.type.id, false);
   return r.rideStartAllowed && r.rideThroughAllowed;
 }
 
@@ -267,6 +312,7 @@ function* buildSteps(
   };
   const types = new Map<string, VehicleType>();
   for (const t of feed.vehicleTypes ?? []) types.set(t.id, t);
+  const returns = returnRules(feed, geofence);
   const typeOf = (id: string) => types.get(id) ?? (id === "" ? DEFAULT_TYPE : undefined);
 
   const stations = feed.stationInformation ?? [];
@@ -288,6 +334,8 @@ function* buildSteps(
   const stationPickups = new PointGrid<PickupEntry>();
   const docks = new Map<number, Map<string, number>>();
   const areaGrid = new BBoxGrid();
+  /** Station and vehicle type of the station pickups. */
+  const offered = new Set<string>();
 
   for (const [i, st] of stations.entries()) {
     if (i % STEP === 0) yield;
@@ -328,24 +376,28 @@ function* buildSteps(
     for (const type of available) {
       if (seen.has(type.id)) continue;
       seen.add(type.id);
-      const { rc, known } = returnConstraintOf(type, "station");
+      offered.add(`${i}|${type.id}`);
       stationPickups.add(st.lat, st.lon, {
         kind: "station",
         lat: st.lat,
         lon: st.lon,
         type,
-        rc,
-        known,
+        rc: returns(type).rc,
         station: i,
       });
     }
   }
 
+  // (some feeds don't say that a bike is docked, it only stands exactly where a station is)
+  const place = (p: { lat?: number; lon?: number }) => `${p.lat},${p.lon}`;
+  const stationAt = new Map<string, number>();
+  for (const [i, s] of stations.entries()) stationAt.set(place(s), i);
+
   const vehiclePickups = new PointGrid<PickupEntry>();
   const atStation = new Map<string, PickupEntry>();
   for (const [n, v] of (feed.vehicleStatus ?? []).entries()) {
     if (n % STEP === 0) yield;
-    const si = v.stationId !== undefined ? stationIdx.get(v.stationId) : undefined;
+    const si = v.stationId !== undefined ? stationIdx.get(v.stationId) : stationAt.get(place(v));
     const st = si !== undefined ? stations[si] : undefined;
     const lat = v.lat ?? st?.lat;
     const lon = v.lon ?? st?.lon;
@@ -354,14 +406,12 @@ function* buildSteps(
     if (v.isReserved || v.isDisabled) continue;
     const type = typeOf(v.vehicleTypeId);
     if (!type) continue;
-    const { rc, known } = returnConstraintOf(type, "vehicle");
     const entry: PickupEntry = {
       kind: "vehicle",
       lat,
       lon,
       type,
-      rc,
-      known,
+      rc: returns(type).rc,
       station: si ?? -1,
       vehicle: v,
     };
@@ -370,6 +420,7 @@ function* buildSteps(
       entry.allowed = true;
       // one per type and station is enough for routing; keep the one with the most range
       const key = `${si}|${type.id}`;
+      entry.docked = offered.has(key);
       const prev = atStation.get(key);
       if (prev) {
         if ((v.currentRangeMeters ?? 0) > (prev.vehicle?.currentRangeMeters ?? 0)) {
@@ -393,6 +444,7 @@ function* buildSteps(
     stationGrid,
     areaGrid,
     geofence,
+    returns,
     vehicleCount: feed.vehicleStatus?.length ?? 0,
     bbox,
     times: feed,
@@ -403,17 +455,14 @@ export interface GbfsStoreOptions {
   /** ms since epoch; default Date.now */
   now?: () => number;
   /**
-   * Station/vehicle status is ignored this long after it expired, i.e. after
-   * min(fetch time, last_updated) + ttl (default 900 s; Infinity: never).
-   */
-  maxStatusAgeS?: number;
-  /**
    * When a vehicle/station has no rental_uris, use the system's rental_apps store URIs
    * (MOTIS doesn't; default false).
    */
   rentalAppFallback?: boolean;
   /** Bound on the built systems, by the unpacked size of their files. */
   maxBuiltBytes?: number;
+  /** How long a plan waits for feeds nobody asked for lately; then it takes what is there. */
+  maxWaitMs?: number;
 }
 
 export interface PickupQueryOptions {
@@ -421,38 +470,24 @@ export interface PickupQueryOptions {
   feedIds?: string[];
 }
 
-export interface SnapshotManifest {
-  savedAt: string;
-  feeds: Array<{
-    id: string;
-    url: string;
-    /** file name → when it was fetched (ms) */
-    files: Record<string, { url: string; fetchedAt: number }>;
-  }>;
-}
-
-/** Whether a feed's status is recent enough to use. */
+/** Whether a feed's status is recent enough to use. What isn't goes with the next dropOld(). */
 class StatusAge {
   private readonly now: () => number;
-  private readonly maxMs: number;
 
   constructor(opts: GbfsStoreOptions) {
     this.now = opts.now ?? Date.now;
-    this.maxMs = (opts.maxStatusAgeS ?? 900) * 1000;
   }
 
-  private fresh(at: number | undefined, ttlS: number | undefined): boolean {
-    if (this.maxMs === Number.POSITIVE_INFINITY) return true;
-    const ttlMs = Math.min(ttlS ?? 0, MAX_FRESH_TTL_S) * 1000;
-    return at !== undefined && this.now() - at <= this.maxMs + ttlMs;
+  private fresh(at: number | undefined): boolean {
+    return at !== undefined && this.now() - at <= (MAX_STATUS_AGE_S - DROP_EVERY_S) * 1000;
   }
 
   stationsFresh(t: FeedTimes): boolean {
-    return this.fresh(t.stationStatusAt, t.stationStatusTtlS);
+    return this.fresh(t.stationStatusAt);
   }
 
   vehiclesFresh(t: FeedTimes): boolean {
-    return this.fresh(t.vehicleStatusAt, t.vehicleStatusTtlS);
+    return this.fresh(t.vehicleStatusAt);
   }
 
   /** Station/vehicle status was loaded but is too old to use. */
@@ -508,7 +543,7 @@ export class GbfsView {
       vehicleTypeId: e.type.id,
       formFactor: e.type.formFactor,
       returnConstraint: e.rc,
-      knownReturnConstraint: e.known,
+      knownReturnConstraint: sys.returns(e.type).known,
     } as Omit<Pickup, "distanceM">;
     if (st) {
       p.stationId = st.id;
@@ -537,7 +572,9 @@ export class GbfsView {
     for (const feedId of feeds) {
       const sys = this.systems.get(feedId);
       if (!sys || !this.overlaps(sys, lat, lon, radiusM)) continue;
+      const stationsFresh = this.age.stationsFresh(sys.times);
       const visit = (e: PickupEntry) => {
+        if (e.docked && stationsFresh) return;
         if (ff && !ff.has(e.type.formFactor)) return;
         const d = distanceLonLatM(lon, lat, e.lon, e.lat);
         if (!(d <= radiusM)) return; // also NaN
@@ -547,8 +584,7 @@ export class GbfsView {
         }
         out.push({ ...this.base(sys, e), distanceM: d });
       };
-      if (this.age.stationsFresh(sys.times))
-        sys.stationPickups.candidates(lat, lon, radiusM, visit);
+      if (stationsFresh) sys.stationPickups.candidates(lat, lon, radiusM, visit);
       if (this.age.vehiclesFresh(sys.times))
         sys.vehiclePickups.candidates(lat, lon, radiusM, visit);
     }
@@ -561,7 +597,7 @@ export class GbfsView {
     const s = sys.status[i];
     if (s && (!s.isInstalled || !s.isReturning)) return false;
     const d = s ? sys.docks.get(i) : undefined;
-    return !d || (d.get(vehicleTypeId) ?? 0) > 0;
+    return d ? (d.get(vehicleTypeId) ?? 0) > 0 : s?.numDocksAvailable !== 0;
   }
 
   /** Stations of a feed that accept returns of the vehicle type, nearest first. */
@@ -589,21 +625,14 @@ export class GbfsView {
   /**
    * A free-floating ride end (not at a station's point) is allowed here: geofencing allows
    * ride end without station parking, or the point lies in the station_area of a station
-   * that accepts the return. `kind` is how the rental started (it decides the guessed return
-   * constraint of vehicle types without one); default "vehicle".
+   * that accepts the return.
    */
-  canEndRide(
-    feedId: string,
-    vehicleTypeId: string,
-    lat: number,
-    lon: number,
-    kind: PickupKind = "vehicle",
-  ): boolean {
+  canEndRide(feedId: string, vehicleTypeId: string, lat: number, lon: number): boolean {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
     if (!sys || !type) return false;
-    const { rc, known } = returnConstraintOf(type, kind);
-    if (endAllowed(sys.geofence.at(lat, lon, type.id, rc, known))) return true;
+    const { stationParking } = sys.returns(type);
+    if (endAllowed(sys.geofence.at(lat, lon, type.id, stationParking))) return true;
     return sys.areaGrid.some(lat, lon, (i) => {
       const st = sys.stations[i] as StationInformation;
       return (
@@ -615,18 +644,11 @@ export class GbfsView {
     });
   }
 
-  rideThroughAllowed(
-    feedId: string,
-    vehicleTypeId: string,
-    lat: number,
-    lon: number,
-    kind: PickupKind = "vehicle",
-  ): boolean {
+  rideThroughAllowed(feedId: string, vehicleTypeId: string, lat: number, lon: number): boolean {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
     if (!sys || !type) return false;
-    const { rc, known } = returnConstraintOf(type, kind);
-    return sys.geofence.at(lat, lon, type.id, rc, known).rideThroughAllowed;
+    return sys.geofence.at(lat, lon, type.id, false).rideThroughAllowed;
   }
 }
 
@@ -643,6 +665,27 @@ export interface Circle {
 interface Feed {
   parts: Partial<Record<Part, PackedPart>>;
   times: FeedTimes;
+  /** The cells of ~5 km with vehicles at the last look: they stay when dropOld() deletes the vehicles. */
+  vehicleArea?: Area | undefined;
+  /** When the feed last had news of any vehicles or stations (ms). */
+  liveAt?: number | undefined;
+}
+
+/** Whether every file with rules that the feed lists was read (a status that got too old was). */
+const complete = ({ parts, times }: Feed): boolean =>
+  (times.rules ?? []).every(
+    (p) => parts[p as Part] || (p === "stationStatus" && times.stationStatusAt !== undefined),
+  );
+
+/** When the numbers of a feed are from that has any; the empty lists of a dead one are no news. */
+function newsAt({ parts, times }: Feed): number | undefined {
+  const at = [
+    ...(parts.vehicleStatus?.count ? [times.vehicleStatusAt] : []),
+    ...(parts.stationInformation?.count && parts.stationStatus?.count
+      ? [times.stationStatusAt]
+      : []),
+  ].filter((t) => t !== undefined);
+  return at.length ? Math.max(...at) : undefined;
 }
 
 interface Built {
@@ -666,41 +709,17 @@ export class GbfsStore {
   private readonly turn = new Limiter(1);
   private readonly opts: GbfsStoreOptions;
   private readonly age: StatusAge;
+  /** Asks the poller for feeds (pollOnDemand()). */
+  private want: ((feedIds: string[]) => Promise<void>) | undefined;
+  private hotMs = 0;
+  /** Feeds the poller keeps up to date, until when (ms). */
+  private readonly hot = new Map<string, number>();
+  /** Feeds a plan gave up waiting for: the next ones don't wait until they have answered. */
+  private readonly late = new Set<string>();
 
   constructor(opts: GbfsStoreOptions = {}) {
     this.opts = opts;
     this.age = new StatusAge(opts);
-  }
-
-  /** A store with the data of a snapshot written by GbfsPoller's `saveDir` (status never stale). */
-  static async fromSnapshot(dir: string, opts: GbfsStoreOptions = {}): Promise<GbfsStore> {
-    const manifest = JSON.parse(
-      await readFile(join(dir, "manifest.json"), "utf8"),
-    ) as SnapshotManifest;
-    const store = new GbfsStore({ maxStatusAgeS: Number.POSITIVE_INFINITY, ...opts });
-    store.registerFeeds(manifest.feeds.map((f) => f.id));
-    for (const f of manifest.feeds) {
-      let feed: ParsedFeed = {};
-      const errors: string[] = [];
-      for (const [name, info] of Object.entries(f.files)) {
-        if (!isFeedFile(name)) continue;
-        try {
-          const text = await readFile(join(dir, f.id, `${name}.json`), "utf8");
-          let root: unknown;
-          try {
-            root = JSON.parse(text);
-          } catch {
-            throw new Error("invalid JSON");
-          }
-          feed = applyFile(feed, name, root, info.fetchedAt).feed;
-        } catch (e) {
-          errors.push(`${name}: ${(e as Error).message}`);
-        }
-      }
-      store.update(f.id, packFeed(feed));
-      store.setError(f.id, errors.length > 0 ? errors.join("; ") : undefined);
-    }
-    return store;
   }
 
   registerFeeds(ids: string[]): void {
@@ -710,15 +729,40 @@ export class GbfsStore {
   /** Takes in the files of a feed that changed, all at once. */
   update(feedId: string, { parts, times }: FeedUpdate): void {
     this.registerFeeds([feedId]);
-    const next: Feed = { parts: { ...this.feeds.get(feedId)?.parts }, times };
+    const old = this.feeds.get(feedId);
+    const next: Feed = { parts: { ...old?.parts }, times };
     for (const part of PARTS) {
       const p = parts[part];
       if (p) next.parts[part] = p;
       else if (p === null) delete next.parts[part];
     }
+    next.vehicleArea = next.parts.vehicleStatus?.area;
+    if (times.vehicleStatusAt !== undefined) next.vehicleArea ??= old?.vehicleArea;
+    next.liveAt = newsAt(next) ?? old?.liveAt;
     this.feeds.set(feedId, next);
     // plans use this system: have it ready again before the next one asks
     if (this.built.has(feedId)) void this.build(feedId);
+  }
+
+  /**
+   * Deletes the stations' and vehicles' status that is too old, packed and built. Called every
+   * DROP_EVERY_S (polling.ts). That is every feed nobody plans near any more, and one whose
+   * publisher doesn't answer or whose file is old.
+   */
+  dropOld(): void {
+    for (const [feedId, feed] of this.feeds) {
+      const { parts, times } = feed;
+      const kept = { ...parts };
+      if (!this.age.stationsFresh(times)) delete kept.stationStatus;
+      if (!this.age.vehiclesFresh(times)) delete kept.vehicleStatus;
+      if (kept.stationStatus === parts.stationStatus && kept.vehicleStatus === parts.vehicleStatus)
+        continue;
+      this.feeds.set(feedId, { ...feed, parts: kept });
+      const built = this.built.get(feedId);
+      if (!built) continue;
+      this.built.delete(feedId);
+      this.builtBytes -= built.bytes;
+    }
   }
 
   setError(feedId: string, error: string | undefined): void {
@@ -727,22 +771,76 @@ export class GbfsStore {
     else this.errors.delete(feedId);
   }
 
-  /** The systems with stations or vehicles in one of the circles, ready for queries. */
-  async near(circles: Circle[]): Promise<GbfsView> {
+  /**
+   * The poller only keeps feeds up to date that `want` named in the last hotS seconds. Its
+   * promise resolves when the feeds' files are there.
+   */
+  pollOnDemand(want: (feedIds: string[]) => Promise<void>, hotS: number): void {
+    this.want = want;
+    this.hotMs = hotS * 1000;
+  }
+
+  private isHot(feedId: string): boolean {
+    return !this.want || (this.hot.get(feedId) ?? 0) > (this.opts.now ?? Date.now)();
+  }
+
+  /**
+   * Has the poller look at the systems near the circles, and waits for those it didn't keep up to
+   * date (MAX_WAIT_MS at most). Before near(), and before the plan takes a place that others wait for.
+   */
+  async freshen(circles: Circle[], feeds = EVERY_FEED): Promise<void> {
+    const feedIds = this.touching(circles, (id) => (this.isHot(id) ? 0 : COLD_MARGIN_DEG)).filter(
+      feeds,
+    );
+    if (!this.want || !feedIds.length) return;
+    const until = (this.opts.now ?? Date.now)() + this.hotMs;
+    const cold = feedIds.filter((id) => !this.isHot(id) && !this.late.has(id));
+    const asked = (ids: string[]) =>
+      this.want?.(ids).then(() => {
+        for (const id of ids) {
+          this.hot.set(id, until);
+          this.late.delete(id);
+        }
+      });
+    // (apart: a publisher that hangs doesn't make a plan wait that only needs the others)
+    const warm = feedIds.filter((id) => !cold.includes(id));
+    if (warm.length) void asked(warm);
+    if (!cold.length) return;
+    const stop = new AbortController();
+    const inTime = await Promise.race([
+      Promise.all(cold.map((id) => asked([id]))).then(() => true),
+      delay(this.opts.maxWaitMs ?? MAX_WAIT_MS, false, { signal: stop.signal }).catch(() => false),
+    ]);
+    stop.abort();
+    if (!inTime) for (const id of cold) if (!this.isHot(id)) this.late.add(id);
+  }
+
+  /** The feeds with stations or vehicles in one of the circles. */
+  private touching(circles: Circle[], margin: (feedId: string) => number): string[] {
     const boxes = circles.map(({ lat, lon, radiusM, cars }) => {
       const { dLat, dLon } = circleBox(lat, radiusM);
-      return { box: [lon - dLon, lat - dLat, lon + dLon, lat + dLat] as BBox, cars };
+      return { box: [lon - dLon, lat - dLat, lon + dLon, lat + dLat] as const, cars };
     });
-    const systems = [...this.feedIds].map((id) => {
-      const parts = this.feeds.get(id)?.parts;
-      if (!parts) return undefined;
-      const areas = [parts.stationInformation?.area, parts.vehicleStatus?.area];
-      const wanted = boxes.some(
-        ({ box, cars }) =>
-          (!cars || parts.vehicleTypes?.cars) && areas.some((a) => a && areaTouches(a, box)),
+    return [...this.feedIds].filter((id) => {
+      const feed = this.feeds.get(id);
+      if (!feed) return false;
+      const { parts, vehicleArea } = feed;
+      const m = margin(id);
+      const areas = [parts.stationInformation?.area, vehicleArea];
+      return boxes.some(
+        ({ box: [x0, y0, x1, y1], cars }) =>
+          (!cars || parts.vehicleTypes?.cars) &&
+          areas.some((a) => a && areaTouches(a, [x0 - m, y0 - m, x1 + m, y1 + m])),
       );
-      return wanted ? this.system(id) : undefined;
     });
+  }
+
+  /** The systems with stations or vehicles in one of the circles, ready for queries. */
+  async near(circles: Circle[], feeds = EVERY_FEED): Promise<GbfsView> {
+    const systems = this.touching(circles, () => 0)
+      .filter(feeds)
+      .filter((id) => complete(this.feeds.get(id) as Feed))
+      .map((id) => this.system(id));
     return new GbfsView(
       (await Promise.all(systems)).filter((s) => s !== undefined),
       this.opts,
@@ -841,20 +939,28 @@ export class GbfsStore {
       const feed = this.feeds.get(feedId);
       const error = this.errors.get(feedId);
       const lastUpdate = isoTime(feed?.times.lastUpdated);
+      const liveAt = isoTime(feed?.liveAt);
       return {
         feedId,
         ...(feed && { systemName: feed.parts.systemInformation?.name || feedId }),
         ...(lastUpdate && { lastUpdate }),
+        ...(liveAt && { liveAt }),
         vehicles:
           feed && this.age.vehiclesFresh(feed.times) ? (feed.parts.vehicleStatus?.count ?? 0) : 0,
         stations: feed?.parts.stationInformation?.count ?? 0,
         zones: feed?.parts.geofencingZones?.count ?? 0,
-        ...(feed && this.age.stale(feed.times) && { stale: true as const }),
+        ...(feed && !complete(feed) && { incomplete: true as const }),
+        ...(!this.isHot(feedId)
+          ? { idle: true as const }
+          : feed && this.age.stale(feed.times) && { stale: true as const }),
         ...(error && { error }),
       };
     });
   }
 }
+
+/** Which feeds a plan may have vehicles of, by id. */
+const EVERY_FEED = (_feedId: string): boolean => true;
 
 /** ISO time of ms since epoch, undefined when not a valid date. */
 function isoTime(ms: number | undefined): string | undefined {
