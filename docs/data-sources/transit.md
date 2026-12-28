@@ -2176,6 +2176,8 @@ question without them first, then the whole one. The service knows nothing of it
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
 - **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
   the second one is empty it has no buttons: it follows the first, page by page (`useSharedPages`, one more request each).
+- **How sure an arrival is** ([Chances](#chances), off by default) each list asks for with its own answer's id: the first at once, without
+  waiting for shared vehicles, the second only if it has trips. Those cost MOTIS a second search, over the whole answer. The second list's chances never move the first one's suggestion.
 - **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
   with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
