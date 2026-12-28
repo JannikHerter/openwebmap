@@ -478,6 +478,18 @@ describe("traveledLine", () => {
     expect(traveledLine(route.reverse(), { index: 1, point }).end).toEqual([]);
   });
 
+  it("a loop can pass its start between two vertices on the way home", () => {
+    const loop: LngLat[] = [fix(6).point, [13, 52], [13, 52.01], [13.001, 52], fix(3).point];
+    const line = traveledLine(loop, { index: 3, point: fix(8).point });
+    expect(line.end[0]?.[0]).toEqual(loop[4]);
+    // Pass home once more before ending there. The second pass is the last one past home.
+    const lap = loop.slice(1, 4);
+    const twice = [fix(6).point, ...lap, ...lap, fix(6).point];
+    expect(traveledLine(twice, { index: 3, point: fix(2).point }).end).toEqual([
+      [twice[0], fix(2).point],
+    ]);
+  });
+
   it("only replaces the long prefix occasionally, with one shared vertex and no missing segments", () => {
     let line: TraveledLine | undefined;
     let submitted = 0;

@@ -449,6 +449,7 @@ function lastPasses(shape: LngLat[]) {
     adjacent.push(b);
     return from;
   }
+  const start = shape[0] as LngLat;
   for (let i = shape.length - 2; i >= 0; i--) {
     const a = shape[i] as LngLat;
     const b = shape[i + 1] as LngLat;
@@ -456,6 +457,12 @@ function lastPasses(shape: LngLat[]) {
     const to = trim(b, a);
     if (from === b || to === a) cuts.set(i, null);
     else if (from !== a || to !== b) cuts.set(i, [from, to]);
+    // A loop may pass the parked car mid-segment, sharing neither endpoint with the way out.
+    if (
+      (a[0] - start[0]) * (b[0] - start[0]) + (a[1] - start[1]) * (b[1] - start[1]) < 0 &&
+      (snapToLine([a, b], start)?.distanceM ?? Infinity) <= 0.15
+    )
+      ends(start).push(a, b);
   }
   return cuts;
 }

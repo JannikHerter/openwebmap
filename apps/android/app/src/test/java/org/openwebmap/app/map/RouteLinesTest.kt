@@ -75,6 +75,18 @@ class RouteLinesTest {
     }
 
     @Test
+    fun `a loop can pass its start between two vertices on the way home`() {
+        val loop = listOf(shape[6], shape[0], LngLat(7.0, 51.01), shape[10], shape[3])
+        val line = TraveledLine()
+        line.update(loop, snap(8).copy(index = 3))
+        assertEquals(loop.last(), line.end.single().first())
+        val lap = loop.subList(1, 4)
+        val twice = listOf(shape[6]) + lap + lap + shape[6]
+        line.update(twice, snap(2).copy(index = 3))
+        assertEquals(listOf(listOf(shape[6], snap(2).point)), line.end)
+    }
+
+    @Test
     fun `nearby fixes keep the prefix and a reroute or dismissal clears both parts`() {
         val line = TraveledLine()
         line.update(shape, snap(4096))

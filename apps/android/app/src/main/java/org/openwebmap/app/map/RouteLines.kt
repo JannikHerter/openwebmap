@@ -48,6 +48,7 @@ private fun lastPasses(shape: List<LngLat>): Map<Int, Pair<LngLat, LngLat>?> {
         adjacent.add(b)
         return from
     }
+    val start = shape.first()
     for (i in shape.lastIndex - 1 downTo 0) {
         val a = shape[i]
         val b = shape[i + 1]
@@ -55,6 +56,10 @@ private fun lastPasses(shape: List<LngLat>): Map<Int, Pair<LngLat, LngLat>?> {
         val to = trim(b, a)
         if (from == b || to == a) cuts[i] = null
         else if (from != a || to != b) cuts[i] = Pair(from, to)
+        // A loop may pass the parked car mid-segment, sharing neither endpoint with the way out.
+        if ((a.lon - start.lon) * (b.lon - start.lon) + (a.lat - start.lat) * (b.lat - start.lat) < 0 &&
+            (snapToLine(listOf(a, b), start)?.distanceM ?: Double.MAX_VALUE) <= 0.15
+        ) ends(start).addAll(listOf(a, b))
     }
     return cuts
 }
