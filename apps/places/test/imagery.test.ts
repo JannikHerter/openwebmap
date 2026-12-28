@@ -99,6 +99,10 @@ describe("tile → source", () => {
     expect(pick(12.453, 41.903)).toBe("it-2023"); // the Vatican, in Lazio
     expect(pick(16.87, 41.12)).toBe("it-2022"); // Bari
     expect(pick(14.42, 50.088)).toBe("cz"); // Praha
+    expect(pick(21.012, 52.23, 18)).toBe("pl"); // Warsaw
+    expect(pick(19.94, 50.06, 19)).toBe("pl"); // Kraków
+    expect(pick(14.506, 46.051)).toBe("si"); // Ljubljana
+    expect(pick(15.645, 46.555, 19)).toBe("si"); // Maribor
     expect(pick(24.745, 59.437)).toBe("ee"); // Tallinn
     expect(pick(11.343, 44.494)).toBe("it-2023"); // Bologna
     expect(pick(16.587, 38.905)).toBe("it-2024"); // Catanzaro
@@ -164,9 +168,10 @@ describe("tile → source", () => {
   });
 
   it("can enable a source that is off by default", () => {
-    const more = resolveSources(IMAGERY_SOURCES, coverage, ["si"]);
-    expect(pick(14.506, 46.051)).toBeUndefined(); // Ljubljana
-    expect(selectSource(more, ...tileAt(14.506, 46.051, 16))?.id).toBe("si");
+    const more = resolveSources(IMAGERY_SOURCES, coverage, ["sk-2025"]);
+    expect(pick(17.11, 48.146)).toBeUndefined(); // Bratislava
+    expect(selectSource(more, ...tileAt(17.11, 48.146, 16))?.id).toBe("sk-2025");
+    expect(selectSource(more, ...tileAt(21.258, 48.72, 19))?.id).toBe("sk-2025"); // Košice
   });
 
   it("rejects invalid tiles", () => {
@@ -234,6 +239,9 @@ describe("tile → layers", () => {
   });
 
   it("at the coast and the region's edge, the publisher's photos and the map beside them", () => {
+    expect(layers(13.644, 45.55, 12)).toEqual(["si (transparent)"]); // Slovenian coast
+    expect(layers(16.42, 54.46, 12)).toEqual(["pl (transparent)"]); // Baltic coast
+    expect(layers(16.42, 54.68, 16)).toEqual([]); // offshore
     expect(layers(-1.558, 43.484)).toEqual(["fr (transparent)"]); // Biarritz's beach
     expect(layers(9.9, 44.0)).toEqual([]); // the sea off La Spezia
   });
@@ -299,6 +307,14 @@ describe("upstream URLs", () => {
     const [minX, minY, maxX, maxY] = (p.get("BBOX") ?? "").split(",").map(Number);
     expect((maxX ?? 0) - (minX ?? 0)).toBeCloseTo(611.5, 0); // z16 tile edge in metres
     expect((maxY ?? 0) - (minY ?? 0)).toBeCloseTo(611.5, 0);
+  });
+
+  it("uses only Poland's standard WMTS and its Web Mercator matrix ids", () => {
+    const url = new URL(upstreamUrl(byId("pl"), 18, 146372, 86317));
+    expect(url.pathname).toBe("/wss/service/PZGIK/ORTO/WMTS/StandardResolution");
+    expect(url.searchParams.get("TILEMATRIX")).toBe("EPSG:3857:18");
+    expect(url.searchParams.get("TILEROW")).toBe("86317");
+    expect(url.searchParams.get("TILECOL")).toBe("146372");
   });
 
   it("tile geometry", () => {
@@ -488,6 +504,28 @@ describe("tile cache", () => {
     const again = await c.get(bw, 15, 5, 5, true);
     expect(again.status === "ok" && again.cached && again.tile.contentType).toBe("image/png");
     expect(urls).toHaveLength(2);
+  });
+
+  it("keeps Polish WMTS transparency and clears black padding in real border JPEGs", async () => {
+    const pl = IMAGERY_SOURCES.find((s) => s.id === "pl") as ImagerySource;
+    const png = encodePng({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
+    const border = readFileSync(join(import.meta.dirname, "fixtures/jpeg/border.jpg"));
+    const c = cache(
+      async (url) =>
+        new Response(String(url).includes("TILECOL=2234") ? png : new Uint8Array(border), {
+          headers: { "content-type": "image/jpeg" },
+        }),
+    );
+    expect(await c.get(pl, 14, 8854, 5386)).toMatchObject({ tile: { contentType: "image/jpeg" } });
+    for (const cached of [false, true]) {
+      const coast = await c.get(pl, 12, 2234, 1306, true);
+      expect(coast).toMatchObject({ status: "ok", cached, tile: { contentType: "image/png" } });
+      const edge = await c.get(pl, 14, 8854, 5386, true);
+      expect(edge).toMatchObject({ status: "ok", cached, tile: { contentType: "image/png" } });
+      const { data } = decodePng(edge.status === "ok" ? edge.tile.body : jpeg);
+      expect(data[3]).toBe(255);
+      expect(data[255 * 4 + 3]).toBe(0);
+    }
   });
 
   it("makes the white around a publisher's photos transparent, in a border tile only", async () => {

@@ -47,6 +47,8 @@ hours today, so the apps don't state any.
 
 ## Limits
 
+- Germany's [UBA map](../research/2026-12-licences-geo.md#low-emission-zones) has current
+  and abolished zones. The licence for republishing its combined polygons remains unclear.
 - Dutch milieuzones say "check whether your vehicle may enter", with a link to the
   municipality's rules. The NDW map endpoint has no per-vehicle rules. NDW's DATEX II file
   (`https://opendata.ndw.nu/emissiezones.xml.gz`, CC0, daily) has them, but they can't be

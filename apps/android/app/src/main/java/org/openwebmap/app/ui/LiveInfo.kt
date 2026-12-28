@@ -87,6 +87,7 @@ internal val CHARGING_SOURCES = mapOf(
     "ocpdb" to "MobiData BW (OCPDB)",
     "hamburg" to "Bundesnetzagentur (CC BY 4.0), Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation, Elektro Ladestandorte Hamburg (dl-de/by-2-0), modified",
     "belib" to "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0), Ville de Paris / Total Marketing France, Belib’ (ODbL 1.0), modified",
+    "indigo" to "INDIGO Group (ODbL 1.0), modified",
     "letel" to "LetEl / SoftControl A/S (CC BY 4.0), modified",
     "greenmobility" to "Route220 / STA Green Mobility / NOI Open Data Hub (CC0)",
     "evolt" to "Evolt Network, modified. Contains public sector information licensed under the Open Government Licence v3.0.",

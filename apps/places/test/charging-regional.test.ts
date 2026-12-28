@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { belib, hamburg } from "../src/charging/city-states.ts";
+import { parseEcoMovement } from "../src/charging/ecomovement.ts";
 import { RegionalFeed } from "../src/charging/regional-feeds.ts";
 import { letel, NetworkPoints, route220, ukPage } from "../src/charging/regional-points.ts";
 import { SiteCollector } from "../src/charging/site-collector.ts";
@@ -298,4 +299,97 @@ it("char.gy's WORKING says nothing about occupancy and a short page is an outage
   expect(store.inBbox(-1, 51, 0, 52).locations[0]?.connectors).toEqual([
     { plug: "type2", powerKw: 5.1, dc: false, total: 1 },
   ]);
+});
+
+it("INDIGO counts cars, keeps close car parks separate and defers to matching Eco-Movement sites", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  const store = new ChargingStore("test");
+  const connector = `<egi:connector><egi:connectorType>iec62196T2</egi:connectorType>
+    <egi:chargingMode>mode3AC3p</egi:chargingMode><egi:maxPowerAtSocket>22000</egi:maxPowerAtSocket></egi:connector>`;
+  const site = (n: number) => `<egi:energyInfrastructureSite id="INDIGO-P${n}">
+    <fac:operatingHours xsi:type="fac:OpenAllHours"/>
+    <fac:locationReference>
+      <loc:pointByCoordinates><loc:pointCoordinates><loc:latitude>50.85</loc:latitude>
+        <loc:longitude>${4.35 + n / 10000}</loc:longitude></loc:pointCoordinates></loc:pointByCoordinates>
+      <loc:_pointLocationExtension><locx:facilityLocation><locx:address>
+        <locx:countryCode>BE</locx:countryCode><locx:city>Brussels</locx:city>
+      </locx:address></locx:facilityLocation></loc:_pointLocationExtension>
+    </fac:locationReference>
+    <egi:energyInfrastructureStation><egi:numberOfRefillPoints>1</egi:numberOfRefillPoints>
+      <egi:refillPoint xsi:type="egi:ElectricChargingPoint"><fac:externalIdentifier>BEPKGE${n}</fac:externalIdentifier>
+        ${connector}${connector}</egi:refillPoint>
+    </egi:energyInfrastructureStation></egi:energyInfrastructureSite>`;
+  let xml = `<d2:payload xsi:type="egi:EnergyInfrastructureTablePublication">
+    <com:publicationTime>${time}</com:publicationTime>
+    <com:publicationCreator><com:country>BE</com:country><com:nationalIdentifier>INDIGO Group</com:nationalIdentifier></com:publicationCreator>
+    <egi:energyInfrastructureTable>${site(1)}${site(2)}${site(3).replace("OpenAllHours", "ByAppointment")}</egi:energyInfrastructureTable></d2:payload>`;
+  const feed = new RegionalFeed(
+    "indigo",
+    store,
+    () => ["be"],
+    "test",
+    undefined,
+    async () => new Response(xml),
+  );
+  await feed.poll();
+  const sites = (...ids: string[]) =>
+    store.inBbox(4.3, 50.8, 4.4, 50.9, 500, 0, new Set(ids)).locations;
+  const inventory = sites("indigo");
+  expect(inventory).toHaveLength(2);
+  expect(inventory[0]?.connectors).toEqual([{ ...plug, total: 1 }]);
+  expect(inventory[0]).not.toHaveProperty("updated");
+  const eco = parseEcoMovement({
+    aegiEnergyInfrastructureTablePublication: {
+      energyInfrastructureTable: [
+        {
+          energyInfrastructureSite: [
+            {
+              idG: "eco",
+              entrance: [
+                {
+                  locAreaLocation: {
+                    coordinatesForDisplay: { latitude: 50.85, longitude: 4.3498 },
+                  },
+                },
+              ],
+              energyInfrastructureStation: [
+                {
+                  refillPoint: [
+                    {
+                      aegiElectricChargingPoint: {
+                        connector: [
+                          {
+                            connectorType: { value: "iec62196T2" },
+                            maxPowerAtSocket: 22000,
+                            externalIdentifier: [
+                              {
+                                identifier: "BE*PKG*E1",
+                                typeOfIdentifier: { extendedValueG: "evseId" },
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  store.set("ecomovement", eco);
+  expect(sites("ecomovement")[0]).not.toHaveProperty("evseIds");
+  expect(
+    sites("indigo", "ecomovement")
+      .map((l) => l.source)
+      .sort(),
+  ).toEqual(["ecomovement", "indigo"]);
+  expect(sites("ecomovement")).toHaveLength(1);
+  xml = xml.replace(time, "2025-01-01T00:00:00Z");
+  await expect(feed.poll()).rejects.toThrow("stale");
+  expect(sites("indigo")).toEqual(inventory);
 });

@@ -267,6 +267,27 @@ export class ChargingStore {
     this.fetched[source] = at.toISOString();
   }
 
+  /** Only hide an INDIGO site if Eco-Movement has all its points nearby.
+   * Keep the two inventories independent when either is requested alone. */
+  private alsoInEcoMovement(sites: PackedLocations, row: number): boolean {
+    const eco = this.bySource.get("ecomovement");
+    if (!eco) return false;
+    const lon = sites.lon(row);
+    const lat = sites.lat(row);
+    const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
+    const ky = 110_540;
+    const missing = new Set(sites.evseIdsOf(row));
+    if (!missing.size) return false;
+    for (let x = cellX(lon - 100 / kx); x <= cellX(lon + 100 / kx); x++)
+      for (let y = cellY(lat - 100 / ky); y <= cellY(lat + 100 / ky); y++)
+        for (const i of eco.inCell(cellId(x, y))) {
+          if (Math.hypot((eco.lon(i) - lon) * kx, (eco.lat(i) - lat) * ky) > 100) continue;
+          for (const id of eco.evseIdsOf(i) ?? []) missing.delete(id);
+          if (!missing.size) return true;
+        }
+    return false;
+  }
+
   /** Visits the locations in a cell from the publishers wanted (all when undefined). */
   private eachInCell(
     x: number,
@@ -277,8 +298,16 @@ export class ChargingStore {
     const cell = cellId(x, y);
     for (const [source, locations] of this.bySource) {
       if (sources && !sources.has(source)) continue;
-      for (const row of locations.inCell(cell))
-        if (source !== "bnetza" || !this.hidden[row]) visit(locations, row);
+      for (const row of locations.inCell(cell)) {
+        if (source === "bnetza" && this.hidden[row]) continue;
+        if (
+          source === "indigo" &&
+          (!sources || sources.has("ecomovement")) &&
+          this.alsoInEcoMovement(locations, row)
+        )
+          continue;
+        visit(locations, row);
+      }
     }
   }
 

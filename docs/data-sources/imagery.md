@@ -53,7 +53,7 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   out (Mecklenburg-Vorpommern below zoom 11, Thüringen below 9, Bayern below 7).
 - With a past year picked (NL history), the tiles further out are this overview as well,
   everywhere it covers.
-- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=8` (history `?v=5`), so
+- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=9` (history `?v=5`), so
   browsers don't keep showing photos they cached (for up to 7 days, history 30). Bump it
   whenever what a tile URL returns changes.
 
@@ -109,7 +109,9 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029`, `2023,2024,2025` (see below) | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
 | `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de (CC BY 4.0) | 40 cm (open DOP40; DOP20 is not open) |
 | `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, 2026 (CC BY 4.0) | 12.5–20 cm |
-| `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
+| `pl` | Poland | Główny Urząd Geodezji i Kartografii | WMTS `mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution`, `ORTOFOTOMAPA`, EPSG:3857 | [Regulamin Geoportalu § 3](https://www.geoportal.gov.pl/pl/o-geoportalu/regulamin/) | Ortofotomapa: Główny Urząd Geodezji i Kartografii (GUGiK), {year} (tiled) | varies, standard >10 cm |
+| `sk-2025` (off) | Slovakia | GKÚ Bratislava, NLC | WMS `zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get`, layer `1` | [CC BY 4.0](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html) | Ortofotomozaika SR © GKÚ Bratislava, NLC (2023–2025, tiled, CC BY 4.0) | 15 cm |
+| `si` | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto 2023–2025 (tiled, CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
 | `fi-hel-2026` | Helsinki | City of Helsinki | WMS `kartta.hel.fi/ws/geoserver/avoindata/wms`, `Ortoilmakuva_2026_5cm` | [CC BY 4.0](https://kartta.hel.fi/avoindata/dokumentit/HKI_wms-avoin-data-kuvaus.pdf) | © Helsingin kaupunki, kaupunkimittauspalvelut 2026 (tiled, CC BY 4.0) | 5 cm |
@@ -187,8 +189,18 @@ cache and proxy) with the source named:
 - **Slovenia**: GURS' [general terms](https://www.e-prostor.gov.si/fileadmin/struktura/EGP/General_terms.pdf)
   (Creative Commons 4.0): "any user is allowed to use the data […] for commercial and
   non-commercial purposes, provided they indicates the data source. It is allowed to share and
-  adapt the data." **Off by default** (`IMAGERY_ENABLE=si`): on 2026-12-23 the service was down
-  until the afternoon, then left 5 of 8 requests without an answer (the others took 0.3 s).
+  adapt the data." The [current edition](https://www.e-prostor.gov.si/podrocja/drzavni-topografski-sistem/daljinsko-zaznavanje/)
+  spans 2023–2025. Credit those years until the next edition. On 28 December 2026 the
+  WMS answered 25 of 25 sample requests after outages on 23 and 27 December.
+- **Poland**: only the [standard WMTS](https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&REQUEST=GetCapabilities).
+  Its linked service and dataset records explicitly say no conditions apply. The
+  portal terms require the source. The credit names GUGiK, gives the access year and
+  flags tiling. The standard WMS and high-resolution WMTS exclude harvesting.
+  See [the licence review](../research/2026-12-licences-imagery.md#poland) before any switch.
+  The WMTS labels even transparent PNGs as JPEG. The cache checks the signature
+  before choosing the extension and decoder and [clears black padding](#collars)
+  from border tiles in both formats. Both Poland and Slovenia use at most
+  three concurrent requests and four per second on average, with no batching.
 
 France and Czechia ask for the year of the data, not of today: 2026 is IGN's last revision
 (2026-12-21) and ČÚZK's current flights (2025–2026). Raise it in `IMAGERY_SOURCES` when they
@@ -277,8 +289,8 @@ and update ids and dates before publishing a new edition.
 ### Collars
 
 Some services paint a line of white or black around their photos, even in a transparent PNG:
-Saxony and Slovenia white, Spain and Helsinki near-black (Portugal's 2018 photos too), and France white all over where it
-has no photos. At a border that is a line across the map, or hides the neighbour. `collar` in
+Saxony and Slovenia white, Spain and Helsinki near-black (Portugal's 2018 photos too).
+Where there are no photos, France paints white and Poland paints black, even in JPEGs. At a border that is a line across the map, or hides the neighbour. `collar` in
 `IMAGERY_SOURCES` names the colour, and the cache makes it transparent before it stores a border
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
 nearly that colour connected to them or to the transparent part, and the outermost 2 px of the
@@ -344,21 +356,20 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
 
 ### Not available (yet)
 
-- **Other countries**, checked 2026-12-23 (what would unlock them:
+- **Other countries**, [reviewed 2026-12-28](../research/2026-12-licences-imagery.md) (what would unlock them:
   [licence-requests.md](licence-requests.md)):
 
   | Country | Why not |
   |---|---|
   | Rest of Croatia | The 2021/22 and 2023/24 services still print a large GEOPORTAL watermark in Zagreb. The older 2019/20 photos are visibly softer. |
-  | Poland | The [WMS](https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?SERVICE=WMS&REQUEST=GetCapabilities) excludes "automatycznego pobierania i kolekcjonowania obrazów (tzw. harvesting)", which our cache may be |
   | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
   | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
-  | Slovakia | [GKÚ lists the WMS under CC BY 4.0](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html), [credit](https://www.gku.sk/gku/produkty-sluzby/na-stiahnutie/zbgis.html) “Ortofotomozaika SR © GKÚ Bratislava, NLC”. The [WMS](https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&REQUEST=GetCapabilities) still returned HTTP 503 for maintenance on 2026-12-26 |
+  | Slovakia | The [WMS](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html) is CC BY 4.0. Back after maintenance, but 7 of 14 tile requests timed out on 28 December. Retest with `IMAGERY_ENABLE=sk-2025`. |
   | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
-  | Sweden outside Gothenburg | The current photos' [view service](https://www.lantmateriet.se/en/geodata/our-products/product-list/orthophoto-view-service/) needs an account; terms not clear |
-  | Ireland | [Tailte Éireann](https://tailte.ie/en/surveying/products/professional-mapping/licences-and-copyright): "must obtain prior permission" |
+  | Sweden outside Gothenburg | The [national view service](https://geotorget.lantmateriet.se/geodataprodukter/ortofoto-visning-api) requires ordering. No open proxy rights verified. |
+  | Ireland | [Tailte Éireann](https://tailte.ie/map-shop/map-licences-and-copyright/) requires permission. OPW publishes separate coastal archives. |
   | United Kingdom | No open photos of the whole country; the Environment Agency's are patches, without a mosaic service |
-  | Greece | The [cadastre's WMS](http://gis.ktimanet.gr/wms/wmsopen/wmsserver.aspx) states no licence |
+  | Greece | The [Hellenic Cadastre](https://ktimatologio.gov.gr/citizenwebapp/Orthophotographs_Page.aspx) prohibits commercial use of its viewer and WMS. |
   | Denmark, Finland outside Helsinki | Open, but only with a (free) API key |
 
 - Over sea and outside every area: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
@@ -380,8 +391,9 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   simplified outlines) touches gets its photos from every publisher there. Each is asked for
   a PNG that is transparent outside its photos (WMS `FORMAT=image/png&TRANSPARENT=TRUE`;
   every WMS here does that, some with a [collar](#collars)), and the places service stacks them into one
-  PNG (`apps/places/src/png.ts`; a city state over the state around it). A photo that comes as a JPEG
-  (Italy's) fills its tile: with nothing above it, it is the tile, else it is decoded
+  PNG (`apps/places/src/png.ts`; a city state over the state around it). The cache converts
+  Polish JPEGs with black padding to transparent PNGs first. A remaining JPEG fills its
+  tile. With nothing above it, it is the tile, else it is decoded
   (`jpeg-decode.ts`, 7 ms) and the others drawn over it (18 ms in all). Without that, the
   tile came from the publisher of its centre only, white where that one has no photos — at
   Ulm/Neu-Ulm (Baden-Württemberg's photos stop exactly at the state border) half the tile.
@@ -481,8 +493,8 @@ where the larger image shows the same photo in the same place:
 | de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
-| cz, si, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
-| nl, be-vlg, lu, ch, at, it-…, s2-2021 | never | WMTS: fixed tiles |
+| cz, si, sk-2025, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
+| nl, be-vlg, lu, ch, at, pl, it-…, s2-2021 | never | WMTS: fixed tiles |
 
 ## New photos of a source
 

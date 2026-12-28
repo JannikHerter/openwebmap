@@ -27,6 +27,7 @@ credit line.
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, UTF-8 with BOM, older files Windows-1252, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
 | CH, LI | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OCPI 2.3.0 API (`api.emobility-prod.prometheon.bfe.admin.ch/ocpi/`) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point, and ad-hoc prices | See [Switzerland](#switzerland). 6,060 sites, 17,900 charge points (2026-12-25). |
 | BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
+| BE | INDIGO Group, DATEX II via transportdata.be | ODbL 1.0 | ❌ static | [89 car parks](#indigo), no key required. |
 | FR | "Base nationale des IRVE" (transport.data.gouv.fr): one CSV for the charge points, one for the states | Licence Ouverte 2.0 | ✅ per charge point | See [National access points](#national-access-points). 40,500 sites, 182,000 charge points, 48 % with a state. |
 | FI | Fintraffic's AFIR API (`afir.digitraffic.fi`) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 5,500 sites, 33,900 charge points. |
 | LT | Via Lietuva (`ev.vialietuva.lt`, OCPI 2.3.0) | CC BY 4.0 | ✅ per charge point, few prices | [National access points](#national-access-points). 1,760 sites, 5,800 charge points. |
@@ -234,13 +235,13 @@ the same reason the test fixtures are written by hand.
 
 ## Belgium
 
-Belgium's charge points come from **Eco-Movement's** API for transportdata.be, the Belgian
+Alongside [INDIGO](#indigo), we use **Eco-Movement's** API for transportdata.be, the Belgian
 access point under AFIR (`apps/places/src/charging/ecomovement.ts`, source `ecomovement`):
 
-- **Licence:** CC BY 4.0, free of charge (Eco-Movement's answer of 2026-12-14; transportdata.be
-  itself states none). Cards and lists credit "Eco-Movement (CC BY 4.0)".
+- **Licence:** CC BY 4.0, free of charge (Eco-Movement's answer of 2026-12-14 and
+  [both catalogue resources](../research/2026-12-licences-ev.md#belgium-ev-be)). Cards and lists credit "Eco-Movement (CC BY 4.0)".
 - **Access:** a bearer token by e-mail from `support@eco-movement.com`, kept in the server's
-  `.env` as `PLACES_ECOMOVEMENT_TOKEN` (empty: no Belgian chargers). The fixture
+  `.env` as `PLACES_ECOMOVEMENT_TOKEN` (empty: no Eco-Movement sites). The fixture
   `test/fixtures/ecomovement-locations.json` is trimmed from the real API.
 - **Paging:** `/datex2/v1/locations` sends 1000 sites a page with a `Link: rel="next"` header
   (`limit` above 1000 is ignored; the docs say the snapshot isn't paged). 18 pages, 1–14 MB
@@ -263,20 +264,33 @@ access point under AFIR (`apps/places/src/charging/ecomovement.ts`, source `ecom
   there is no bulk status: not used.
 - Some operators pad postcodes to five digits ("07012"): written with four.
 
-Other Belgian datasets on transportdata.be (checked 2026-12-06; none states a licence,
-`isopen: false`):
+For the [other Belgian operators](../research/2026-12-licences-ev.md#belgium-ev-be),
+Monta now specifies CC BY 4.0 for positions and availability but requires a registered
+app. Road's public file and Mobiflow's two files still lack explicit reuse terms.
 
-| Dataset | Who | Access | Live | Coverage |
-|---|---|---|---|---|
-| Road Public Charging Network (OCPI locations file) | Road (E-Flux) | open URL (`roaming.road.io/files/…/locations.json`, 5.5 MB), no licence | ✅ EVSE `status` in the file | 3,580 locations, 8,500 EVSEs (E-Flux, Pluq, Smart-E-Grid, …) |
-| Public charging infrastructure Monta | Monta | OAuth app in the Monta portal; no terms published | ✅ `/api/v1/afir/charge-points/status` with a change cursor | BE and DK |
-| Tesla-API | Tesla | OCPI credentials (401 without) | ✅ | Tesla |
-| EnergyVision (AFIR / DATEX II) | EnergyVision | "communicated via email" | ✅ | EnergyVision |
-| Indigo, Gireve EVCI | Indigo, Gireve | static / commercial | ❌ | — |
+### INDIGO
 
-Road's file would work technically (a 5-minute poll) but states no licence: ask first
-([licence-requests.md](licence-requests.md)). Open Charge Map (CC BY 4.0 for its own data) has
-no live states.
+[INDIGO Group, Belgian electric vehicle charging stations](https://transportdata.be/dataset/27f1357d-71ee-48cb-84a1-96f3f4f034b8/resource/d4bc8ddd-c80f-4330-98e5-d86e5b2147c3)
+([DATEX II XML](https://transportdata.be/dataset/27f1357d-71ee-48cb-84a1-96f3f4f034b8/resource/d4bc8ddd-c80f-4330-98e5-d86e5b2147c3/download/indigo-data-evcharging-static-datexii.xml)).
+The resource specifies the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The modified INDIGO database is available under that licence. To reproduce it under
+section 4.6, use the XML above with the complete transformation in
+[`indigo` and `NetworkPoints.finish`](../../apps/places/src/charging/regional-points.ts)
+and [`SiteCollector`](../../apps/places/src/charging/site-collector.ts).
+The clients link here from the credit line.
+
+We check daily while serving Belgium (`PLACES_CHARGING_INDIGO=0` disables it).
+On 28 December 2026 the file was dated 10 December despite a weekday update schedule.
+We accept inventories up to 90 days old, keep a successful fetch in memory for up to
+seven days on error and never infer occupancy. The 89 all-hours sites had 2,485
+distinct charge points with Type 2 AC at 7.4 or 22 kW. One repeated socket on one
+point counts once. Separate car parks can be within 25 m, so each keeps its site ID.
+
+The inventories stay separate. Ask for `sources=indigo` to see just these sites.
+When a client asks for both, [the service](../../apps/places/src/charging/store.ts)
+prefers Eco-Movement where it lists all the site's charge point IDs within 100 m.
+It keeps the INDIGO site if any IDs are missing. No prices or records are copied
+between the two databases.
 
 ## National access points
 
