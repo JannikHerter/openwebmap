@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { walkAccess } from "../src/access.ts";
+import { walkAccess, walkSide } from "../src/access.ts";
 import { type Exit, extraInside, loadStationExits, nearbyExit } from "../src/exits.ts";
 import { distanceM } from "../src/geo.ts";
 import type { MotisLeg } from "../src/motis.ts";
-import { walkSide } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 // Starts Python, which can take over 5 s on a busy machine. Same timeout as the scripts
@@ -101,7 +100,6 @@ describe("the way inside a station", () => {
       O,
       900,
       reverse,
-      undefined,
       "pedestrian",
       exits &&
         new Map([
@@ -155,7 +153,7 @@ describe("the way inside a station", () => {
     v.streetM = 50;
     const exits = new Map([["p", [{ ...near, out: 800 }, far]]]);
     const motis = new FakeMotis([platform], () => ({ direct: [], itineraries: [] })).asMotis();
-    const walk = await walkAccess(motis, v, O, 900, true, undefined, "pedestrian", exits);
+    const walk = await walkAccess(motis, v, O, 900, true, "pedestrian", exits);
     const [leg] = (await walkSide(walk, exits).legsFor(walkLeg)) ?? [];
     expect(walk?.stops.get("p")?.exit).toBe(far);
     expect(leg?.nearbyExit).toBeUndefined();

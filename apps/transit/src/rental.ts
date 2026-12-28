@@ -1,11 +1,10 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { ceilMinutes, type WalkAccess } from "./access.ts";
+import { type AccessSide, ceilMinutes, streetLeg, type WalkAccess } from "./access.ts";
 import { extraInside } from "./exits.ts";
 import type { Circle, GbfsStore, GbfsView } from "./gbfs/store.ts";
 import type { Pickup, ReturnStation } from "./gbfs/types.ts";
 import { distanceM, type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
 import type { Motis, MotisItinerary, MotisLeg, MotisPlace, MotisStop } from "./motis.ts";
-import { type AccessSide, streetLeg } from "./plan.ts";
 import { RentalPathCache, type RentalPaths } from "./rental-paths.ts";
 import { type ExpansionTree, type Reach, SNAP_SLACK_M, type TreePaths } from "./tree.ts";
 import { type Costing, Limiter, type Valhalla, ValhallaError } from "./valhalla.ts";
@@ -139,12 +138,11 @@ function bearingSector(from: LatLon, to: LatLon): number {
 
 /**
  * The pickups worth a closer look: per operator/vehicle type the nearest few on foot and the
- * nearest in each direction, at most `max` overall (nearest first).
+ * nearest in each direction, at most `MAX_TREES` overall (nearest first).
  */
 export function choosePickups<T extends { pickup: Pickup; walkS: number }>(
   origin: LatLon,
   candidates: T[],
-  max = MAX_TREES,
 ): T[] {
   const groups = new Map<string, T[]>();
   for (const c of candidates) {
@@ -168,16 +166,16 @@ export function choosePickups<T extends { pickup: Pickup; walkS: number }>(
     lists.push(list);
   }
   // round robin over the groups, so that no operator or vehicle type is left out when there
-  // are more than `max` (one fleet with many vehicles nearby would otherwise take all)
+  // are more than `MAX_TREES` (one fleet with many vehicles nearby would otherwise take all)
   lists.sort((a, b) => (a[0]?.walkS ?? 0) - (b[0]?.walkS ?? 0));
   const chosen: T[] = [];
-  for (let k = 0; chosen.length < max; k++) {
+  for (let k = 0; chosen.length < MAX_TREES; k++) {
     let any = false;
     for (const list of lists) {
       const c = list[k];
       if (!c) continue;
       any = true;
-      if (chosen.length < max) chosen.push(c);
+      if (chosen.length < MAX_TREES) chosen.push(c);
     }
     if (!any) break;
   }
@@ -274,7 +272,6 @@ export interface RentalTripInput {
   arriveBy: boolean;
   /** Only vehicles of these feeds; without it of all. */
   feeds?: (feedId: string) => boolean;
-  signal?: AbortSignal;
 }
 
 export interface RentalTrip {
@@ -294,7 +291,6 @@ interface DestTarget {
   leastRideS?: (p: Pickup) => number;
   /** ride time from a pickup of the group to this target (destination side only) */
   rideFrom?: (p: Pickup) => Path | undefined;
-  costing: Costing;
 }
 
 export class RentalPlanner {
@@ -377,8 +373,7 @@ class TripPlan {
   async plan(asked: RentalTripInput): Promise<RentalTrip> {
     // when one side fails the other one stops too, and is awaited (`allDone`)
     const failed = new AbortController();
-    const signal = asked.signal ? AbortSignal.any([asked.signal, failed.signal]) : failed.signal;
-    const q = { ...asked, signal };
+    const q = { ...asked, signal: failed.signal };
     const orStop = <T>(side: Promise<T>) =>
       side.catch((e: unknown) => {
         failed.abort(e);
@@ -793,7 +788,7 @@ class TripPlan {
       carCount.set(p.feedId, n + 1);
       return n < MAX_CARS;
     });
-    const all = [...pickups, ...directPickups.filter((p) => !pickups.includes(p))];
+    const all = [...pickups, ...directPickups];
     const groups = new Map<string, Pickup[]>();
     for (const p of all) {
       const k = groupKey(p);
@@ -801,15 +796,7 @@ class TripPlan {
       if (g) g.push(p);
       else groups.set(k, [p]);
     }
-    type Pending = {
-      key: string;
-      at: LatLon;
-      station?: ReturnStation;
-      walk?: Path;
-      walkS: number;
-      costing: Costing;
-    };
-    const pending: Pending[] = [];
+    const pending: { key: string; costing: Costing; target: DestTarget }[] = [];
     // every street corner around X is checked for them: once for all types with the same rules
     const drops = new Map<string, ReturnType<TripPlan["allowedDrops"]>>();
     const dropsFor = (p: Pickup) => {
@@ -823,11 +810,11 @@ class TripPlan {
       const costing = costingOf(p);
       if (p.returnConstraint === "NONE" && costing === "bicycle") {
         if (this.store.canEndRide(p.feedId, p.vehicleTypeId, X.lat, X.lon))
-          pending.push({ key, at: X, walkS: 0, costing });
+          pending.push({ key, costing, target: { at: X, walkS: 0 } });
         // X is in a no-parking zone: end the ride at the nearest allowed places, walk on
         else
           for (const d of dropsFor(p))
-            pending.push({ key, at: d.at, walk: d.walk, walkS: d.walk.timeS, costing });
+            pending.push({ key, costing, target: { at: d.at, walk: d.walk, walkS: d.walk.timeS } });
       }
       const stations = this.store
         .returnStationsNear(p.feedId, p.vehicleTypeId, X.lat, X.lon, maxS * this.valhalla.walkSpeed)
@@ -838,14 +825,11 @@ class TripPlan {
       for (const { st, r } of stations)
         pending.push({
           key,
-          at: st,
-          station: st,
-          walk: treePath(walk.tree, r, st),
-          walkS: r.timeS,
           costing,
+          target: { at: st, station: st, walk: treePath(walk.tree, r, st), walkS: r.timeS },
         });
     }
-    pending.sort((a, b) => a.walkS - b.walkS);
+    pending.sort((a, b) => a.target.walkS - b.target.walkS);
     // bikes: one reverse tree per distinct point; cars: times from the group's cars
     const trees = new TreeShare(
       (at: LatLon, budget) =>
@@ -855,29 +839,27 @@ class TripPlan {
     );
     const targets = new Map<string, DestTarget[]>();
     await allDone(
-      pending.map(async (t) => {
+      pending.map(async ({ key, costing, target: t }) => {
         const budget = postMaxS - t.walkS - 2 * SWITCH_S;
-        let rideFrom: DestTarget["rideFrom"];
-        let leastRideS: DestTarget["leastRideS"];
         if (budget <= 0) {
           // no ride from a stop gets here in time: only for direct trips (no tree needed)
-        } else if (t.costing === "auto") {
-          const cars = (groups.get(t.key) ?? []).slice(0, MAX_CARS * 2);
+        } else if (costing === "auto") {
+          const cars = (groups.get(key) ?? []).slice(0, MAX_CARS * 2);
           const m = await this.matrix(cars, [t.at], "auto", signal);
           const times = new Map<Pickup, Path>();
           cars.forEach((c, i) => {
             const r = m[i]?.[0];
             if (r) times.set(c, this.lazyRoute(c, t.at, "auto", r.timeS, r.distM));
           });
-          rideFrom = (p) => times.get(p);
-          leastRideS = (p) => times.get(p)?.timeS ?? Number.POSITIVE_INFINITY;
+          t.rideFrom = (p) => times.get(p);
+          t.leastRideS = (p) => times.get(p)?.timeS ?? Number.POSITIVE_INFINITY;
         } else {
           const share = trees.get(t.at, budget);
           const tree = await share?.tree;
           // a shared tree ends at a point near this target: ride on to it
           if (share && tree) {
-            leastRideS = (p) => tree.leastTimeS(nearDistanceM(share.rep, p)) + share.extraS;
-            rideFrom = (p) => {
+            t.leastRideS = (p) => tree.leastTimeS(nearDistanceM(share.rep, p)) + share.extraS;
+            t.rideFrom = (p) => {
               if (nearDistanceM(share.rep, p) > budget * this.valhalla.bikeSpeed * 1.2)
                 return undefined;
               const r = this.snap(tree, p);
@@ -887,17 +869,9 @@ class TripPlan {
             };
           }
         }
-        const list = targets.get(t.key) ?? [];
-        list.push({
-          at: t.at,
-          ...(t.station ? { station: t.station } : {}),
-          ...(t.walk ? { walk: t.walk } : {}),
-          walkS: t.walkS,
-          ...(rideFrom ? { rideFrom } : {}),
-          ...(leastRideS ? { leastRideS } : {}),
-          costing: t.costing,
-        });
-        targets.set(t.key, list);
+        const list = targets.get(key) ?? [];
+        list.push(t);
+        targets.set(key, list);
       }),
     );
     return { targets, pickups };
@@ -1190,7 +1164,7 @@ class TripPlan {
   // ---- direct: O → walk → pickup → ride → X (or station → walk → X) ---------------------
 
   private async directTrips(
-    q: RentalTripInput,
+    q: RentalTripInput & { signal: AbortSignal },
     near: NearPickup[],
     d: { targets: Map<string, DestTarget[]> },
   ): Promise<MotisItinerary[]> {

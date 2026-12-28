@@ -18,7 +18,8 @@ import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, type Owner, reachOf, turnsIn } fr
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
-import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
+import { type PlanDeps, parsePlace, plan } from "./plan.ts";
+import { PlanError } from "./plan-request.ts";
 import { HOUR_MS, type ReachQuery, reachedStops, thinned } from "./reach.ts";
 import { reachAreas } from "./reach-area.ts";
 import { type RtRelay, readCopy } from "./realtime.ts";

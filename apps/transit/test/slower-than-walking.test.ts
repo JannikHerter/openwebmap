@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MotisItinerary, MotisPlan } from "../src/motis.ts";
-import { plan, raceAbort } from "../src/plan.ts";
+import { plan } from "../src/plan.ts";
+import { raceAbort } from "../src/plan-request.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const T0 = Date.parse("2026-12-28T22:30:00Z");

@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { ceilMinutes } from "./access.ts";
+import { type AccessSide, ceilMinutes, streetLeg } from "./access.ts";
 import { TtlCache } from "./cache.ts";
 import { extraInside, type StationExits } from "./exits.ts";
 import { boxAround, distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import type { Motis, MotisLeg, MotisPlace, PlanOffset } from "./motis.ts";
-import { type AccessSide, raceAbort, streetLeg } from "./plan.ts";
+import { raceAbort } from "./plan-request.ts";
 import type { Valhalla } from "./valhalla.ts";
 
 /**
@@ -237,7 +237,6 @@ async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, sign
     cache = new TtlCache<Job>(32, 60_000);
     accessByParks.set(carParks, cache);
   }
-  const abortable = <T>(p: Promise<T>) => (signal ? raceAbort(p, signal) : p);
   const calculate = (until?: AbortSignal) => parkRideAccess(deps, from, near, maxDriveS, until);
   // These matrices have no date_time. Valhalla disables current and predicted speeds
   // (including closures) for them. If that changes, they must no longer be shared.
@@ -252,11 +251,11 @@ async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, sign
     const deadline = AbortSignal.timeout(JOINED_MS);
     const leave = want(previous);
     try {
-      const [before, now] = await abortable(Promise.all([previous.graph, graph]));
-      if (!now) return await abortable(calculate(signal));
+      const [before, now] = await raceAbort(Promise.all([previous.graph, graph]), signal);
+      if (!now) return await raceAbort(calculate(signal), signal);
       if (before === now && cache.get(key) === previous) {
         try {
-          return await abortable(previous.access);
+          return await raceAbort(previous.access, signal);
         } catch {
           signal?.throwIfAborted();
           const own = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -270,7 +269,7 @@ async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, sign
 
   // Let a cancelled preview go on for the full plan. Bound that work separately from
   // the cache: even eviction must not free a slot while the matrices are still running.
-  if (active >= MAX_ACTIVE) return abortable(calculate(signal));
+  if (active >= MAX_ACTIVE) return raceAbort(calculate(signal), signal);
   const controller = new AbortController();
   const access = calculate(controller.signal);
   active++;
@@ -297,7 +296,7 @@ async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, sign
   });
   const leave = want(job);
   try {
-    return await abortable(access);
+    return await raceAbort(access, signal);
   } finally {
     leave();
   }
