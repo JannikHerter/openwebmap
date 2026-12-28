@@ -686,6 +686,18 @@ function directFactor(params: URLSearchParams): number {
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
+/** A plan with what its trips' chances can be asked for with, while the trips may still change. */
+type Askable = MotisPlan & { asking?: Parameters<typeof chancesOf>[1] };
+
+/** The plan with the id for `/v6/chances`, if they may be asked for: their answer goes by the order of its trips. */
+function withChancesId({ chances }: PlanDeps, { asking, ...res }: Askable): MotisPlan {
+  const of = asking && chancesOf(res.itineraries, asking);
+  if (!of || !chances) return res;
+  const id = randomUUID();
+  chances.set(id, of);
+  return { ...res, chancesId: id };
+}
+
 async function planBetween(
   deps: PlanDeps,
   params: URLSearchParams,
@@ -694,22 +706,28 @@ async function planBetween(
   const result = await planTrips(deps, params, signal);
   // MOTIS keeps only the faster access to each departure. If the time of a
   // filled leg rules out the bike, ask again with the walks so the bus stays.
-  if (!deps.rentalOpen) return result;
-  const open = result.itineraries.filter(deps.rentalOpen);
-  if (open.length === result.itineraries.length) return result;
-  const { rental: _, ...onFoot } = deps;
+  if (!deps.rentalOpen) return withChancesId(deps, result);
+  const { rentalOpen, following } = deps;
+  // the trip somebody is on stays, and stays the first (`Following.own`)
+  const theirs = following?.rest;
+  const open = result.itineraries.filter((it) => it === theirs || rentalOpen(it));
+  if (open.length === result.itineraries.length) return withChancesId(deps, result);
+  const { rental: _rental, ...onFoot } = deps;
   const walked = await planTrips(onFoot, params, signal).catch(() => {
     signal?.throwIfAborted();
     return undefined;
   });
-  if (!walked) return { ...result, itineraries: open };
+  // (from here on no chances with the ways of `result`: some are on the vehicles that are closed)
+  const { asking: _asking, ...found } = result;
+  if (!walked) return { ...found, itineraries: open };
   // MOTIS sizes pages by the trips it finds. Continue from the nearer
   // cursor, or the next page could skip departures only reachable on foot.
   const rides = pageOf(result, params);
   const walks = pageOf(walked, params);
   const shorter = rides && walks && (rides.back ? walks.from > rides.from : walks.to < rides.to);
   const page = shorter ? walks : rides;
-  const onPage = (it: MotisItinerary) => !page || isOn(page, timeOn(page, it));
+  // (on their way nobody pages, and to stay in the vehicle is a way that starts now)
+  const onPage = (it: MotisItinerary) => !!following || !page || isOn(page, timeOn(page, it));
   const itineraries = open.filter(onPage);
   const key = (it: MotisItinerary) =>
     JSON.stringify(
@@ -726,6 +744,7 @@ async function planBetween(
   }
   itineraries.sort(
     (a, b) =>
+      Number(b === theirs) - Number(a === theirs) ||
       Date.parse(a.startTime) - Date.parse(b.startTime) ||
       Date.parse(a.endTime) - Date.parse(b.endTime),
   );
@@ -733,14 +752,16 @@ async function planBetween(
     ...walked.direct,
     ...result.direct.filter((it) => it.legs.some((l) => l.rental)),
   ].sort((a, b) => a.duration - b.duration);
-  return { ...(shorter ? walked : result), itineraries, direct };
+  const { asking } = walked;
+  const merged = { ...(shorter ? walked : found), itineraries, direct };
+  return withChancesId(deps, { ...merged, ...(asking ? { asking } : {}) });
 }
 
 async function planTrips(
   deps: PlanDeps,
   params: URLSearchParams,
   signal?: AbortSignal,
-): Promise<MotisPlan> {
+): Promise<Askable> {
   const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
@@ -957,18 +978,16 @@ async function planTrips(
     const open = ways.filter((it) => !it.legs.some((l) => l.steps));
     return rest ? [rest, ...open.filter((it) => !isSameTrip(it, rest))] : open;
   };
-  /** The plan with the id for `/v6/chances`, if its trips' chances may be asked for. */
-  const withChancesId = async (found: MotisPlan): Promise<MotisPlan> => {
+  const askable = async (found: MotisPlan): Promise<Askable> => {
     const res = following
       ? { ...found, itineraries: await withTheirs(found.itineraries, following) }
       : found;
-    if (params.get("chances") !== "true" || !deps.chances) return res;
-    const deadline = arriveBy ? time.getTime() : following?.deadline;
-    const of = chancesOf(res.itineraries, {
+    if (params.get("chances") !== "true") return res;
+    const asking = {
       query: routed,
       fromOffsets,
       toOffsets,
-      deadline,
+      deadline: arriveBy ? time.getTime() : following?.deadline,
       ...(following
         ? {
             following: {
@@ -980,11 +999,8 @@ async function planTrips(
             },
           }
         : {}),
-    });
-    if (!of) return res;
-    const id = randomUUID();
-    deps.chances.set(id, of);
-    return { ...res, chancesId: id };
+    };
+    return { ...res, asking };
   };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
@@ -1025,7 +1041,7 @@ async function planTrips(
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
     const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
-    return withChancesId(await weighed({ ...res, itineraries }));
+    return askable(await weighed({ ...res, itineraries }));
   }
   const shown = async (found: MotisPlan) => {
     let res = found;
@@ -1061,7 +1077,7 @@ async function planTrips(
       ...it,
       legs: it.legs.map((leg) => walks.get(leg) ?? leg),
     }));
-    return withChancesId({ ...chosen, itineraries });
+    return askable({ ...chosen, itineraries });
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
