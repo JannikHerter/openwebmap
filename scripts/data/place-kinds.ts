@@ -218,10 +218,14 @@ function townReport(rows: KindRow[], file: string) {
     if (served.has(country) && !towns.has(normalize(name)))
       towns.set(normalize(name), `${name} (${country}, ${people})`);
   }
-  const words = rows.flatMap((row) =>
-    Object.entries(row.names).flatMap(([lang, list]) =>
-      list.split("|").map((w) => ({ key: normalize(w), word: `${lang} ${w} = ${row.id}` })),
+  const lists = [
+    ...rows.flatMap(({ id, names }) =>
+      Object.entries(names).map(([lang, list]) => ({ id: `${lang} ${id}`, list })),
     ),
+    ...RANKING_WORDS.map(({ tags, words }) => ({ id: `ranking ${tags[0]}`, list: words })),
+  ];
+  const words = lists.flatMap(({ id, list }) =>
+    wordList(list).map((w) => ({ key: normalize(w), word: `${id}: ${w}` })),
   );
   const known = new Set(ALSO_NAMES);
   console.log("Also a town's name:");

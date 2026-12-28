@@ -167,7 +167,7 @@ export const ALSO_TAGGED: Record<string, string> = {
 /**
  * Words only the search's ranking knows as a kind of place, for the tags (`kinds.txt`). The apps offer
  * no "Churches nearby" for them: the search index doesn't say which religion a place of worship is for.
- * Without the ones that are a town's name (Kirchen, Kapelle, Kapellen, Iglesias, Duomo, Kaplice).
+ * Without the ones that are a town's name (Kirchen, Kapelle, Kapellen, Kerken, Iglesias, Duomo, Kaplice).
  */
 export const RANKING_WORDS: { tags: string[]; words: string }[] = [
   {
@@ -177,7 +177,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
       "historic=church",
     ],
     words: `church|churches|chapel|chapels|cathedral|cathedrals|mosque|mosques|synagogue|synagogues|kirche|kathedrale
-      |moschee|moscheen|synagoge|synagogen|kerk|kerken|kapel|kathedraal|moskee|moskeeën|église|églises|chapelle|chapelles
+      |moschee|moscheen|synagoge|synagogen|kerk|kapel|kathedraal|moskee|moskeeën|église|églises|chapelle|chapelles
       |cathédrale|cathédrales|mosquée|mosquées|cami|camii|camiler|kilise|kiliseler|mescit|sinagog|مسجد|جامع|مساجد|كنيسة
       |كنائس|كاتدرائية|iglesia|capilla|capillas|catedral|catedrales|mezquita|mezquitas|ermita|sinagoga|chiesa|chiese
       |cappella|cappelle|cattedrale|moschea|kościół|kościoły|kaplica|katedra|meczet|synagoga|cerkiew|igreja|igrejas|capela
