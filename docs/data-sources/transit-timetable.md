@@ -52,7 +52,7 @@ Before the import, per file
    they get the class of a coach (`bus_class`). BlaBlaCar's directions are codes ("NCE" for Nice), so that
    column gets a name that MOTIS doesn't read (`headsigns`). GZM gives the line number as the
    direction. We use it as the trip name instead of the run code, and the last stop as direction. In every file, a direction that is a code
-   by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   by its shape ("5802", "R462-03-R", "310_1-4_Retour"), or only says "Aller" or "Retour" (outbound and return), is left out, and MOTIS shows the last stop.
    So is a train's direction of one word in capitals that no station of its line has in its name ("UZAR", the mission code of an RER; "CIVIS",
    a kind of train near Madrid). Buses keep theirs: theirs are often places without a stop of that name.
    One that names places stays as it is ("7h05 NIORT - LA ROCHELLE"). One that is only blanks counts as none, also

@@ -1558,6 +1558,7 @@ describe("transit-prepare-feed.py", () => {
 
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
     const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
+    codes.push("Aller", "RETOUR");
     const places = [
       "Lyon",
       "7h05 NIORT - LA ROCHELLE",
@@ -1566,6 +1567,7 @@ describe("transit-prepare-feed.py", () => {
       "Eu",
       "HÍ",
       "Place Darche Mercy-E1S",
+      "Allerheiligen",
       "100 Vjetori",
       "ZI SUD_4TILLEULS",
       "Gare Quai A1",
