@@ -43,6 +43,11 @@ it.each([
   ["Th 18:00-02:00; Fr 00:00-24:00", "Th 18:00-00:00"],
   // hours of its own after midnight are the day's
   ["Th 18:00-02:00; Fr 00:00-04:00,20:00-22:00", "Th 18:00-04:00 Fr 20:00-22:00"],
+  // a fallback is for the rest of the time
+  [
+    'Th 18:00-02:00; Fr 10:00-12:00 || "ask"',
+    "Mo 00:00-18:00? Th 18:00-02:00 Fr 02:00-10:00? Fr 10:00-12:00 Fr 12:00-00:00?",
+  ],
   ["Th-Fr 18:00-02:00; Fr 00:00-02:00 off", "Th 18:00-00:00 Fr 18:00-02:00"],
 ])("%s", (value, expected) => {
   expect(text(value)?.join(" ")).toBe(expected);
@@ -62,6 +67,7 @@ it("leaves to the library what no other rule can cut off", () => {
     "Mo-Su 18:00-02:00",
     "Tu-Th 18:00-01:00, Fr-Sa 18:00-02:00",
     'Mo-Fr 09:00-18:00; Sa "18:00-02:00"',
+    '07:00-24:00 open "Restaurant" || 07:00-01:00; Fr,Sa 07:00-03:00 open "Drive-in"',
   ])
     expect(nights(value), value).toBeUndefined();
 });

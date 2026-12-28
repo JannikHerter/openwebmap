@@ -67,6 +67,10 @@ export function openNights(
   if (!/;|\|\||\b(?:off|closed)\b/.test(value)) return undefined;
   const cut = withoutNights(value);
   if (cut === value) return undefined;
+  // A fallback with a night of its own ("07:00-24:00 || 07:00-01:00", a restaurant and its
+  // drive-in) isn't the rule that holds at midnight: the library knows both.
+  const fallback = value.split("||").slice(1).join("||");
+  if (withoutNights(fallback) !== fallback) return undefined;
   const to = plusDays(from, days);
   const ruleAt = (at: number) => {
     const index = oh.getMatchingRule(new Date(at));
