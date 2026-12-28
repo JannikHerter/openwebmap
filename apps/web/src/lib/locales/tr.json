@@ -756,6 +756,7 @@
   "privacyPolicy": "Gizlilik",
   "sourceCode": "Kaynak kodu",
   "openSourceLicenses": "Açık kaynak lisansları",
+  "mapFontLicense": "Harita yazı tipi lisansı (Noto)",
   "settings": "Ayarlar",
   "language": "Dil",
   "languageAuto": "Otomatik (tarayıcı dili)",

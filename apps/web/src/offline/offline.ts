@@ -48,6 +48,7 @@ const MAX_TILES = 4000;
 const PARALLEL = 6;
 /** Mean size of a basemap tile in a city, measured on our archive; for the estimate only. */
 const AVERAGE_TILE_BYTES = 45_000;
+export const FONT_LICENSE = "/map-assets/fonts/OFL.txt";
 const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
@@ -173,6 +174,9 @@ async function saveStyleAssets(
       .filter((u) => u.origin === window.location.origin && u.pathname.startsWith("/assets/"))
       .map((u) => u.pathname),
   ];
+  // The glyphs come with a separate copyright and licence file. Keep it with every
+  // download, even on a first save where missing individual ranges are tolerated.
+  await cache.add(new Request(new URL(FONT_LICENSE, window.location.origin), { signal }));
   const urls = [
     "/",
     ...new Set(app),

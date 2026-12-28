@@ -756,6 +756,7 @@
   "privacyPolicy": "Confidentialité",
   "sourceCode": "Code source",
   "openSourceLicenses": "Licences open source",
+  "mapFontLicense": "Licence des polices de la carte (Noto)",
   "settings": "Paramètres",
   "language": "Langue",
   "languageAuto": "Automatique (langue du navigateur)",
