@@ -104,6 +104,11 @@ const seePhoto = async () => {
   });
   return photo;
 };
+/** Yes, after a look below the sign. */
+const yes = async () => {
+  await click(screen.getByRole("radio", { name: "Nothing" }));
+  await click(button("Yes"));
+};
 const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
 const card = () => screen.getByRole("region", { name: "Speed limits to check" });
 
@@ -135,7 +140,7 @@ test("one question after the other, from the nearest; the answers stay here", as
   // the road it is about, as an arrow
   expect(app.map.data("owm-sign-road")).toHaveLength(1);
   const before = app.requests.length;
-  await click(button("Yes"));
+  await yes();
   expect(answers()).toEqual(["Hauptstraße: right (photo)"]);
   // one person's yes: no more a question for them, but not "confirmed"
   await waitFor(() => expect(drawn(app)).toEqual(["30 said", "70 open", "70 confirmed"]));
@@ -163,15 +168,43 @@ test("Yes and No wait for the photo, or for somebody who knows the place", async
   await screen.findByRole("img", { name: "The sign in the street photo" });
   expect([disabled("Yes"), disabled("No"), disabled("Can’t tell")]).toEqual([true, true, false]);
   await seePhoto();
-  expect([disabled("Yes"), disabled("No")]).toEqual([false, false]);
+  expect([disabled("Yes"), disabled("No")]).toEqual([true, false]);
   expect(screen.queryByRole("checkbox", { name: /I know this place/ })).toBeNull();
-  await click(button("Yes"));
+  await yes();
   // no photo here: only what the person knows. The next question asks again
   expect(card().textContent).toContain("Kerkstraat");
   expect(disabled("Yes")).toBe(true);
   await click(screen.getByRole("checkbox", { name: /I know this place/ }));
-  await click(button("Yes"));
+  await yes();
   expect(answers()).toEqual(["Hauptstraße: right (photo)", "Kerkstraat: right (place)"]);
+});
+
+test("Yes needs a look below the sign, and a panel with hours rules it out", async () => {
+  await open([near, { ...near, id: "30@50.70100,6.10000/20", way: 5, lngLat: [6.1, 50.701] }]);
+  await click(await screen.findByRole("button", { name: "Start" }));
+  const choose = (name: RegExp) => click(screen.getByRole("radio", { name }));
+  expect(screen.getByRole("group", { name: "What hangs below the sign?" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  await seePhoto();
+  expect(disabled("Yes")).toBe(true);
+  await choose(/Hours/);
+  expect([disabled("Yes"), disabled("No")]).toEqual([true, false]);
+  expect(card().textContent).toContain("the answer is no");
+  await choose(/Something else/);
+  expect(disabled("Yes")).toBe(false);
+  await choose(/Hours/);
+  await click(button("No"));
+  // the next sign is a question of its own
+  await seePhoto();
+  expect(disabled("Yes")).toBe(true);
+  await choose(/Something else/);
+  await click(button("Yes"));
+  expect(stored()?.answers.map((a) => [a.answer, a.below])).toEqual([
+    ["wrong", "limits"],
+    ["right", "other"],
+  ]);
 });
 
 test("answers stay with their sign when a later list has another one on the road", async () => {
@@ -194,7 +227,7 @@ test("answers the browser has no room for aren't lost: a warning, and all of the
   await click(await screen.findByRole("button", { name: "Start" }));
   for (const n of [2, 3]) {
     await click(screen.getByRole("checkbox", { name: /I know this place/ }));
-    await click(button("Yes"));
+    await yes();
     expect(screen.getByRole("alert").textContent).toContain("no room for your answers");
     expect(button(`Save answers (${n})`)).not.toBeNull();
   }
@@ -262,10 +295,10 @@ test("one answer stays with one of two signs that look alike", async () => {
   const app = await open([near, beside]);
   await click(await screen.findByRole("button", { name: "Start" }));
   await seePhoto();
-  await click(button("Yes"));
+  await yes();
   expect(drawn(app)).toEqual(["30 said", "30 open"]);
   await seePhoto();
-  await click(button("Yes"));
+  await yes();
   expect(answers()).toHaveLength(2);
   expect(drawn(app)).toEqual(["30 said", "30 said"]);
 });
@@ -368,7 +401,7 @@ test("taking back the only answer can be saved too: it replaces an older file", 
   await click(await screen.findByRole("button", { name: "Start" }));
   expect(screen.queryByRole("button", { name: /Save answers/ })).toBeNull();
   await click(screen.getByRole("checkbox", { name: /I know this place/ }));
-  await click(button("Yes"));
+  await yes();
   await click(button("Undo"));
   await click(button("Save answers (0)"));
   const file = JSON.parse((await files[0]?.blob.text()) ?? "");
