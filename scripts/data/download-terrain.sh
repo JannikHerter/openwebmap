@@ -142,7 +142,10 @@ fi
 if ((convert)); then
   echo "==> Terrain: coarser height steps at z12"
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
-  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp" ${TILES_ISLANDS:+"$TILES_BOXES"}
+  # (an outline is cut to none of the boxes)
+  boxes=()
+  [[ -z $TILES_ISLANDS || -n $TILES_REGION ]] || boxes=("$TILES_BOXES")
+  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp" "${boxes[@]}"
   lean_pmtiles verify "$OUT.tmp"
   [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp" cut
   mv "$OUT.tmp" "$OUT"

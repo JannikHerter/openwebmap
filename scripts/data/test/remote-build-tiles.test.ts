@@ -666,6 +666,25 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("terrain.pmtiles")).toMatch(/^new from/);
   });
 
+  it("notes no boxes in a terrain that was cut to an outline", async () => {
+    const outline = join(root, "outline.geojson");
+    writeFileSync(outline, "{}");
+    const env = {
+      OWM_DATA: serveData(),
+      FORCE: "1",
+      TILES_IMAGE: "registry.example/owm/tiles:abc",
+    };
+    const args = async (more = {}) => {
+      rmSync(join(root, "docker.log"), { force: true });
+      const r = await run("download-terrain.sh", [], { ...env, ...more });
+      expect(r.code, r.out).toBe(0);
+      const log = readFileSync(join(root, "docker.log"), "utf8");
+      return log.match(/terrain\.pmtiles\.tmp \d+(.*)/)?.[1]?.trim();
+    };
+    expect(await args()).toMatch(/^-?\d.*;/);
+    expect(await args({ TILES_REGION: outline })).toBe("");
+  });
+
   it("says when Mapterhorn has a source our legal pages don't credit, and goes on", async () => {
     const known = JSON.parse(readFileSync(join(SCRIPTS, "terrain-sources.json"), "utf8"));
     const list = join(root, "attribution.json");
