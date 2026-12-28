@@ -1,5 +1,7 @@
 # Flights (2026-12-10)
 
+See the [28 December licence review](2026-12-licences-other.md#aircraft-positions-and-airport-schedules) for updated publisher terms.
+
 Google Maps has "Flight" as a travel mode in directions, next to driving, transit, walking
 and cycling ([help page](https://support.google.com/maps/answer/144339)). It lists flight
 options with times and prices from Google Flights, which gets its offers from 300+ airline

@@ -1,0 +1,14 @@
+<Document>
+  <name>PTINFO.kml</name>
+  <Placemark>
+    <ExtendedData>
+      <Data name="Nombre">
+        <Value>Túnel de Puerta de Toledo. Previsión de corte total del túnel en horario nocturno de 22:00 a 6:00 horas por trabajos de mantenimiento. [Inicio: 27/12/2026 22:00] [Final: 30/12/2026 06:00]</Value>
+      </Data>
+    </ExtendedData>
+    <Point>
+      <altitudeMode>relativeToGround</altitudeMode>
+      <coordinates>-3.71057486264636,40.4064802483735,10 </coordinates>
+    </Point>
+  </Placemark>
+</Document>
