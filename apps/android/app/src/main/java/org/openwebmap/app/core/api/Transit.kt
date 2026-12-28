@@ -757,6 +757,19 @@ fun rentalKind(formFactor: String?): RentalKind = when {
 class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null, val busy: Boolean = false) :
     Exception(message, cause)
 
+/** Restrictions shared by trip searches and travel-time areas. */
+@Serializable
+data class TransitFilters(
+    val excludedModes: Set<VehicleKind> = emptySet(),
+) {
+    /** null leaves all modes available. An empty list must never be sent as "all". */
+    internal fun allowedModes(regionalOnly: Boolean): String? {
+        if (excludedModes.isEmpty()) return if (regionalOnly) REGIONAL_MODES.joinToString(",") else null
+        val modes = if (regionalOnly) REGIONAL_MODES else MODES_OF.values.flatMap { it.split(",") }
+        return modes.filterNot { vehicleKind(it) in excludedModes }.joinToString(",")
+    }
+}
+
 data class TransitQuery(
     val from: LngLat,
     val to: LngLat,
@@ -781,6 +794,7 @@ data class TransitQuery(
     val parkRide: Boolean = false,
     /** What each missed change costs, and which connection to suggest (more work for the server). */
     val missedChanges: Boolean = false,
+    val filters: TransitFilters = TransitFilters(),
 )
 
 /**
@@ -793,7 +807,8 @@ data class TransitQuery(
  * transport only". Port of apps/web/src/transit/motis.ts.
  */
 internal val REGIONAL_MODES = listOf(
-    "TRAM", "SUBWAY", "METRO", "FERRY", "BUS", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN",
+    // In a MOTIS request METRO also allows SUBURBAN, even when trains are excluded.
+    "TRAM", "SUBWAY", "FERRY", "BUS", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN",
     "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR", "OTHER",
 )
 
@@ -900,7 +915,7 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         // we name the publisher on each rental leg (without this only those old apps name come)
         if (q.sharing) add("credits" to "1")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
-        if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
+        q.filters.allowedModes(q.regionalOnly)?.let { add("transitModes" to it) }
         if (q.bike) add("requireBikeTransport" to "true")
         if (q.missedChanges) add("missedChanges" to "true")
     }
@@ -965,6 +980,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     suspend fun planOnce(q: TransitQuery): TransitPlan {
         // (the service would still answer with the walk between two stops in the same area)
         if (listOf(q.from, q.to).any { inClosedArea(it, servedRegion.value.countries) }) throw TransitException("a stop is in a closed area", noRoute = true)
+        if (q.filters.allowedModes(q.regionalOnly) == "") return TransitPlan(emptyList())
         return parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
     }
 
@@ -1019,8 +1035,11 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
 
     /** Where one gets to in time, leaving within an hour from `time` (web: transitArea.ts `fetchTransitArea`). */
-    suspend fun area(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean): TransitArea =
-        get<TransitAreaDto>("/api/transit/v1/reach", transitAreaQuery(at, minutes, time, regionalOnly)).also { keep(it.credits) }.area()
+    suspend fun area(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean, filters: TransitFilters = TransitFilters()): TransitArea {
+        val modes = filters.allowedModes(regionalOnly)
+        if (modes == "") return TransitArea(emptyList(), NoTransitArea.NO_MODES)
+        return get<TransitAreaDto>("/api/transit/v1/reach", transitAreaQuery(at, minutes, time, modes)).also { keep(it.credits) }.area()
+    }
 
     /**
      * Stages of waymarked hiking routes, for [org.openwebmap.app.core.outing.hikesRequest]'s

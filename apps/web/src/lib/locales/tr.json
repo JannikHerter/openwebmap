@@ -825,6 +825,7 @@
   "reachHint": "Renkli alan buradan ne kadar uzağa gidebileceğinizi gösterir.",
   "reachHintTransit": "Kalkış {hour}, tarifeye göre: en uygun dakikada yola çıkarsanız kapıdan kapıya nereye varabileceğiniz. Bu, her iki uçta en fazla 20 dk yürüyüşle bir tahmindir: aradaki bir nehir veya otoyol süreyi uzatabilir.",
   "reachNoStops": "20 dk yürüme mesafesinde tarifesi bizde olan bir durak yok.",
+  "reachNoModes": "Alanı görmek için en az bir toplu taşıma türüne izin verin.",
   "reachNoDepartures": "Tarifelerimize göre bu saat içinde buradan hiçbir şey kalkmıyor. Başka bir saat deneyin.",
   "reachNoTimetable": "Tarifelerimiz yalnızca {from} ile {until} arasını kapsıyor.",
   "reachNoTransit": "Bu sunucu toplu taşıma için alanı henüz gösteremiyor.",

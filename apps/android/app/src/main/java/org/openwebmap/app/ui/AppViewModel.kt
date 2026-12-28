@@ -3911,9 +3911,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val server = c.settings.serverUrl
         val minutes = reachChoice(true, reach.minutes).second
         val regionalOnly = prefs.value.regionalOnly
+        val filters = routing.transitFilters
         reachJob = viewModelScope.launch {
             val area = try {
-                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly) }
+                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly, filters) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -4808,7 +4809,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun transitQuery(start: LngLat, to: Place, s: UiState, cursor: String? = null) =
-        TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+        TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, filters = routing.transitFilters, missedChanges = true)
 
     /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
@@ -4922,7 +4923,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
+                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide, filters = options.transitFilters)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e
