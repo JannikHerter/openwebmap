@@ -71,6 +71,10 @@ struct Kept {
     used: u64,
 }
 
+/// Bytes of blocks that the running jobs may need above the budget. None needs nearly that many: a
+/// small damaged pack can name many blocks that get a thousand times larger when unpacked.
+const JOBS: usize = 256 << 20;
+
 /// Unpacked blocks, up to a number of bytes. Blocks used since the oldest running job began are
 /// never dropped, so a job that starts again after each load always gets further.
 pub struct Store {
@@ -78,6 +82,8 @@ pub struct Store {
     kept: RefCell<HashMap<(PackId, u64), Kept>>,
     bytes: Cell<usize>,
     budget: usize,
+    /// bytes of blocks at most, the running jobs' own included
+    most: usize,
     /// jobs begun so far
     clock: Cell<u64>,
     /// the jobs that aren't over, ascending
@@ -98,12 +104,18 @@ impl Store {
             kept: RefCell::default(),
             bytes: Cell::new(0),
             budget,
+            most: budget.saturating_add(JOBS),
             clock: Cell::new(0),
             running: RefCell::default(),
             wants: RefCell::default(),
             asked: RefCell::default(),
             damaged: RefCell::default(),
         }
+    }
+
+    /// Another limit for all blocks, those that running jobs need included.
+    pub fn at_most(self, most: usize) -> Store {
+        Store { most, ..self }
     }
 
     /// Adds a pack: its file's length and where its root starts, as the manifest says.
@@ -202,6 +214,12 @@ impl Store {
             .borrow_mut()
             .insert((r.pack, r.offset), Kept { data, what, against, applied: false, used: self.clock.get() });
         self.shrink();
+        if self.bytes.get() > self.most
+            && let Some(k) = self.kept.borrow_mut().remove(&(r.pack, r.offset))
+        {
+            self.bytes.set(self.bytes.get() - k.data.len());
+            return None;
+        }
         Some(())
     }
 
