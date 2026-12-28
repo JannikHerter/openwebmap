@@ -6,6 +6,7 @@
 For a publisher whose files are for some days and have those in the name (`days:` in transit-feeds.py).
 On each day only the trips of one file run: of those with the day in their name the one that starts last,
 and of those the one that ends last. Where the next file is there already, tomorrow has departures too.
+A day that no name has belongs to the file before it, whose timetable can go on longer than its name says.
 
 The files share the ids of stops, lines and trips. A trip that is the same in two files is there once
 and keeps its id, by which the live data names it. One that differs gets another id in the later file
@@ -61,6 +62,12 @@ def day(s):
     return dt.datetime.strptime(s, "%Y%m%d").date()
 
 
+def last_day(z):
+    """The last day in a file's calendars."""
+    found = [day(c["end_date"]) for c in Table(z, "calendar.txt").dicts()]
+    return max(found + [day(c["date"]) for c in Table(z, "calendar_dates.txt").dicts()], default=dt.date.min)
+
+
 def services(z, counts):
     """The days of each service, of those in `counts`."""
     on = collections.defaultdict(set)
@@ -76,9 +83,9 @@ def services(z, counts):
     return {s: frozenset(d for d in days if d in counts) for s, days in on.items()}
 
 
-def complete(z, counts, shared):
-    """Raises ValueError when a file isn't a whole timetable for the days on which it counts. On those that are
-    `shared` with another file it must have trips: that one's don't run then."""
+def complete(z, counts, named, shared):
+    """Raises ValueError when a file isn't a whole timetable for the days on which it counts. On one of those
+    in its name it must have trips (`named`), and on all that are `shared` with another file: that one's don't run then."""
     names = {n for n in z.namelist() if not n.endswith("/")}
     if more := {n for n in names if n.lower().endswith(".txt")} - KNOWN:
         raise ValueError(f"tables to join that this doesn't know: {' '.join(sorted(more))}")
@@ -109,7 +116,7 @@ def complete(z, counts, shared):
         if r["service_id"] not in on:
             raise ValueError(f"trip {r['trip_id']} has no days")
         runs |= on[r["service_id"]]
-    if not runs:
+    if not runs & named:
         raise ValueError("none of its trips runs on its days")
     if without := sorted(shared - runs):
         raise ValueError(f"no trips on {without[0]}, a day that another file has too")
@@ -152,14 +159,17 @@ def join(out, files):
     """files: (path, first day, last day) of each."""
     zips = [zipfile.ZipFile(path) for path, _, _ in files]
     counts, shared = [set() for _ in files], set()  # the days on which each file counts, and those of several
-    for i in range((max(f[2] for f in files) - min(f[1] for f in files)).days + 1):
-        d = min(f[1] for f in files) + dt.timedelta(days=i)
+    begin = min(f[1] for f in files)
+    for i in range((max([f[2] for f in files] + [last_day(z) for z in zips]) - begin).days + 1):
+        d = begin + dt.timedelta(days=i)
         if having := [(first, last, n) for n, (_, first, last) in enumerate(files) if first <= d <= last]:
             counts[max(having)[2]].add(d)
             if len(having) > 1:
                 shared.add(d)
-    for z, ds in zip(zips, counts):
-        complete(z, ds, ds & shared)
+        else:
+            counts[max((last, first, n) for n, (_, first, last) in enumerate(files) if last < d)[2]].add(d)
+    for z, ds, (_, first, last) in zip(zips, counts, files):
+        complete(z, ds, {d for d in ds if first <= d <= last}, ds & shared)
 
     # The ids: the first file to have one keeps it, another content under it gets its own.
     first_with, own = {}, []  # (kind, id, content) → its id in the joined file; per file {(kind, id): that}

@@ -218,16 +218,19 @@ describe("build", () => {
       .filter((line) => /^(\w+ (alone|prev)|imported|the import failed.*)$/.test(line));
   };
 
-  it("goes back with every new or joined file when the import fails and blames none", () => {
+  it("goes back with the joined files first when the import fails and blames none", () => {
     const files = ["a.gtfs.zip", "a.gtfs.zip.alone", "b.gtfs.zip", "b.gtfs.zip.alone"];
-    expect(goesBack(1, ...files, "b.gtfs.zip.prev", "c.gtfs.zip", "c.gtfs.zip.prev")).toEqual([
+    const prev = ["b.gtfs.zip.prev", "c.gtfs.zip", "c.gtfs.zip.prev"];
+    expect(goesBack(1, ...files, ...prev)).toEqual(["a alone", "b alone", "imported"]);
+    // (it wasn't the joining: every new file)
+    expect(goesBack(1)).toEqual(["b prev", "c prev", "imported"]);
+    expect(goesBack(9, ...files, ...prev)).toEqual([
       "a alone",
       "b alone",
+      "b prev",
       "c prev",
-      "imported",
+      "the import failed, and not in a feed",
     ]);
-    // (b has one more to go back to)
-    expect(goesBack(9)).toEqual(["b prev", "the import failed, and not in a feed"]);
   });
 });
 

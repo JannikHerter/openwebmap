@@ -190,6 +190,15 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
     expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 12:00"] });
   });
 
+  it("leaves a day that no name has to the file before it", () => {
+    const [d27, d28, d29, d30, d31] = ["20261227", "20261228", "20261229", "20261230", "20261231"];
+    const a = put(d27, d28, base(d27, d30, "5,1,x,p\n", ride("x", "08")));
+    const b = put(d30, d30, base(d30, d31, "5,1,y,p\n", ride("y", "09")));
+    expect(run(a, b).code).toBe(0);
+    const [x, y] = [["x 08:00"], ["y 09:00"]];
+    expect(days()).toEqual({ [d27]: x, [d28]: x, [d29]: x, [d30]: y, [d31]: y });
+  });
+
   it("lets no file take a day over on which it has no trips", () => {
     const [d28, d29, d30, d31] = ["20261228", "20261229", "20261230", "20261231"];
     const a = put(d28, d30, base(d28, d30, "5,1,x,p\n", ride("x", "08")));

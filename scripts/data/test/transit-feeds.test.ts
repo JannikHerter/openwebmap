@@ -999,7 +999,7 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     const other = "route_id,agency_id,route_short_name,route_type\nr,A,2,3\n";
     for (const [file, why] of [
       [undefined, "without the next file: "],
-      [{ body: Buffer.from("no zip") }, "without the next file: file: unreadable: BadZipFile"],
+      [{ body: Buffer.from("no zip") }, "without the next file: BadZipFile"],
       [body({ "stop_times.txt": null }), "no complete timetable: stop_times.txt missing"],
       [body({ "routes.txt": other }), "route_id r is another one in the next file"],
     ] as const) {
@@ -1181,7 +1181,7 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     list(feed());
     page(put("20261227", "20261231", undefined, 100), put("20261230", "20261231", undefined, 49));
     const { out } = await run(["download"], { OWM_TODAY: "2026-12-28" });
-    expect(out).toContain("without the next file: 49 trips on 2026-12-30, another file has 100");
+    expect(out).toContain("without the next file: 49 trips on 2026-12-30, today's file has 100");
     expect(state().trips.slice(0, 5)).toEqual([100, 100, 100, 100, 0]);
     // nor one with all on one day and nearly none on the next
     const name = put("20261230", "20261231");
@@ -1193,7 +1193,7 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     });
     files[`/get?file=${name}`] = { body };
     expect((await run(["download"], { OWM_TODAY: "2026-12-28" })).out).toContain(
-      "without the next file: 1 trips on 2026-12-31, another file has 100",
+      "without the next file: 1 trips on 2026-12-31, today's file has 100",
     );
   });
 

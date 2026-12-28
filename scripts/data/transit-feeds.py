@@ -840,13 +840,14 @@ def romania(url, part, head, same, end):
 NEXT_FILE_MB = 300
 
 
-def join_days(url, part, stats, checks, end):
-    """The file in `part` (the first of the addresses that resolve found, with its check's result) and the later
-    ones as one GTFS file. Returns its path in the folder `part`.days and a line for the log; raises Bad."""
+def join_days(url, part, alone, checks, end):
+    """The file in `part` (the first of the addresses that resolve found, `alone` is its check's result) and the
+    later ones as one GTFS file. Returns its path in the folder `part`.days, its check's result and a line for the
+    log; raises Bad."""
     folder = part + ".days"
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    files, others = [], []
+    files = []
     for n, address in enumerate(url.split(" ")):
         address, days = address.rsplit("#", 1)
         path = os.path.join(folder, f"{n}.zip") if n else part
@@ -854,14 +855,6 @@ def join_days(url, part, stats, checks, end):
             curl(address, "--max-time", "120", "--max-filesize", str(NEXT_FILE_MB << 20), "-o", path, end=end)
             if os.path.getsize(path) > NEXT_FILE_MB << 20:  # (older versions of curl only know it beforehand)
                 raise Bad(f"over {NEXT_FILE_MB} MB")
-            stats = checked(path, checks)
-            # (nobody would see it if it took most trips of a day away that another file has too)
-            first, last = (dt.datetime.strptime(d, "%Y%m%d").date() for d in days.split("-"))
-            for d in (today() + dt.timedelta(days=i) for i in range(HORIZON)):
-                was, now = max(trips_on(s, d) for s in others), trips_on(stats, d)
-                if first <= d <= last and halved(was, now):
-                    raise Bad(f"{now} trips on {d}, another file has {was}")
-        others.append(stats)
         files.append(f"{path}:{days.replace('-', ':')}")
     out = os.path.join(folder, "joined.zip")
     try:
@@ -872,7 +865,13 @@ def join_days(url, part, stats, checks, end):
         raise Bad("joining them took too long") from None
     if r.returncode:
         raise Bad((r.stderr.strip().splitlines() or ["they can't be joined"])[-1][:200])
-    return out, f"\n        {r.stdout.strip()}"
+    # (nobody would see it if a later file took the trips of a day away)
+    stats = checked(out, checks)
+    for d in (today() + dt.timedelta(days=i) for i in range(HORIZON)):
+        was, now = trips_on(alone, d), trips_on(stats, d)
+        if halved(was, now) or was and not now:
+            raise Bad(f"{now} trips on {d}, today's file has {was}")
+    return out, stats, f"\n        {r.stdout.strip()}"
 
 
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
@@ -1153,13 +1152,13 @@ def fetch_from(address, feed, old, seconds, checks):
             # They are an extra: whatever is wrong with them or with the joined file, today's comes in alone
             where["source"] = url.split(" ")[0].rsplit("#", 1)[0]
             try:
-                joined, line = join_days(url, part, stats, checks, end)
+                joined, all_days, line = join_days(url, part, stats, checks, end)
                 not_again(old.get("unjoined"), whole := sha256(joined))
                 both = {**where, **stays, "source": url, "single": {**stats, "sha256": digest}}
                 if os.path.exists(path) and whole == old.get("sha256"):
                     return {**{k: v for k, v in good.items() if k != "broken"}, **both}, "the same file again" + line
                 # (the publisher's word on its age is about one of them: the zip has the newest table's)
-                new, line = put(joined, path, old, good, about(joined, whole, checked(joined, checks), both, ""), line)
+                new, line = put(joined, path, old, good, about(joined, whole, all_days, both, ""), line)
                 # (in case the joined one breaks the import)
                 new["alone"] = {**about(part, digest, stats, where, headers), **stays}
                 os.replace(part, path + ".alone")
