@@ -870,17 +870,24 @@ export function CategoryPanel() {
 
   // Back between lists restores a snapshot without remounting. Searching a new area
   // drops that snapshot but keeps the same categories, filters and sort.
-  const previous = useRef({ defs, categoryOpens, nearbyIntent, resumeCenter });
+  const previous = useRef({ defs, brand, categoryOpens, nearbyIntent, resumeCenter });
   useEffect(() => {
     const last = previous.current;
-    previous.current = { defs, categoryOpens, nearbyIntent, resumeCenter };
+    previous.current = { defs, brand, categoryOpens, nearbyIntent, resumeCenter };
     if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
     const returned = saved && last.resumeCenter !== resumeCenter;
     if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent || returned) {
       setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
-      setQuickestFirst(saved?.quickestFirst ?? false);
       if (saved) setCheapestFirst(saved.cheapestFirst);
       else if (nearbyIntent?.nearest) setCheapestFirst(false);
+    }
+    if (
+      last.categoryOpens !== categoryOpens ||
+      last.nearbyIntent !== nearbyIntent ||
+      last.brand !== brand ||
+      returned
+    ) {
+      setQuickestFirst(saved?.quickestFirst ?? false);
     }
     if (last.nearbyIntent !== nearbyIntent || returned) {
       setHours(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
@@ -889,7 +896,7 @@ export function CategoryPanel() {
       setAskCuisine(saved ? saved.askCuisine : nearbyIntent?.cuisine);
       setAskFilters(saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
     }
-  }, [defs, categoryOpens, nearbyIntent, saved, resumeCenter]);
+  }, [defs, brand, categoryOpens, nearbyIntent, saved, resumeCenter]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {

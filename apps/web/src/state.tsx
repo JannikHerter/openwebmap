@@ -900,7 +900,6 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "category",
         categories: [],
-        categoryOpens: (state.categoryOpens ?? 0) + 1,
         brand: action.brand,
         ...(action.anchor ? { anchor: action.anchor } : {}),
       };

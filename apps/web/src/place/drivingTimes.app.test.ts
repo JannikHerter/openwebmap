@@ -126,9 +126,9 @@ test("a new list in the same panel has its own order", async () => {
   await waitFor(() => expect(lines()[1]).toContain("drive 2 min"));
   expect(pressed("Shortest drive first")).toBe("false");
   expect(screen.getByText("Nearest first")).toBeTruthy();
-  const nearest = names();
+  const nearest = lines();
   await click(button("Shortest drive first"));
-  expect(names()).toEqual(nearest.toReversed());
+  expect(lines()).toEqual(nearest.toReversed());
   expect(screen.queryByText("Nearest first")).toBeNull();
 
   device.drive = seconds(400, 0, 95);
