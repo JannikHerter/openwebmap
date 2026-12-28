@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   STORE_RUN: '52236240077'
   STORE: store-without-tiles
   BRANCH: t3/own-addresses-in-shares
@@ -49,15 +49,15 @@ jobs:
         with: { path: qrank.csv.gz, key: qrank-2026-12 }
       - if: steps.qrank.outputs.cache-hit != 'true'
         run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
-      - run: time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store; ls -l store; df -h /
+      - run: time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store; ls -l store store/old; program/owm-living info store/old; df -h /
       - name: Prepare
         run: |
           set -o pipefail
           mkdir -p out; gzip -dc qrank.csv.gz > qrank.csv; touch stamp; sleep 1
-          /usr/bin/time -f "%E, %U s of all cores, %M KB: prepare" -a -o out/times-1.txt program/owm-places prepare --views qrank.csv store
-          mkdir new; find store -type f -newer stamp -exec cp --parents {} new/ \;; ls -lR new; program/owm-living info store; df -h /
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: prepare" -a -o out/times-1.txt program/owm-places prepare --views qrank.csv store/old
+          mkdir new; find store/old -type f -newer stamp -exec cp --parents {} new/ \;; ls -lR new; program/owm-living info store/old; df -h /
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: prepared, path: new/store, compression-level: 0, retention-days: 3, include-hidden-files: true, if-no-files-found: error }
+        with: { name: prepared, path: new/store/old, compression-level: 0, retention-days: 3, include-hidden-files: true, if-no-files-found: error }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: times-1, path: out/, retention-days: 30 }
   share:
@@ -76,11 +76,11 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n program -D program; chmod +x program/*
           time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/; rm -r new; ls -l store; df -h /
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/old/; rm -r new; ls -l store; df -h /
       - name: A share of the records
         run: |
           mkdir -p out share
-          /usr/bin/time -f "%E, %U s of all cores, %M KB: share ${{ matrix.n }}" -a -o out/times-2-${{ matrix.n }}.txt program/owm-places share ${{ matrix.n }}/4 store share/${{ matrix.n }}
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: share ${{ matrix.n }}" -a -o out/times-2-${{ matrix.n }}.txt program/owm-places share ${{ matrix.n }}/4 store/old share/${{ matrix.n }}
           ls -l share; cat out/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "share-${{ matrix.n }}", path: share/, compression-level: 0, retention-days: 3, if-no-files-found: error }
@@ -97,15 +97,15 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n program -D program; chmod +x program/*
           time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/; rm -r new
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/old/; rm -r new
           for n in 1 2 3 4; do gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n share-$n -D shares; done; ls -l store shares; df -h /
       - name: Join
         run: |
           set -o pipefail
           mkdir -p out ours; timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times-3.txt "${@:2}"; }
-          timed "join" program/owm-places join store shares/1 shares/2 shares/3 shares/4; rm -r shares
-          program/owm-living info store | tee out/store.txt; du -sh store; df -h /
-          timed "writing them out" program/owm-places records store - | tee >(zstd -q -T2 -o ours/europe.jsonl.zst) | LC_ALL=C grep -aoP '"country_code":"[a-z]{2}"' | sort | uniq -c | sort -rn > out/countries.txt
+          timed "join" program/owm-places join store/old shares/1 shares/2 shares/3 shares/4; rm -r shares
+          program/owm-living info store/old | tee out/store.txt; du -sh store; df -h /
+          timed "writing them out" program/owm-places records store/old - | tee >(zstd -q -T2 -o ours/europe.jsonl.zst) | LC_ALL=C grep -aoP '"country_code":"[a-z]{2}"' | sort | uniq -c | sort -rn > out/countries.txt
           sleep 5; ls -l ours; cat out/countries.txt; cat out/times-3.txt
           zstd -dc ours/europe.jsonl.zst | LC_ALL=C grep -a '"osm.place.postcode"' | LC_ALL=C grep -avcE '"country_code":"[a-z]{2}"' | sed 's/$/ postcodes without a country/' | tee -a out/countries.txt
       - if: always()
