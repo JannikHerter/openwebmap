@@ -389,7 +389,7 @@ pub struct Table {
     idx: Option<Mmap>,
 }
 
-fn map(path: &Path) -> io::Result<Option<Mmap>> {
+pub fn map_file(path: &Path) -> io::Result<Option<Mmap>> {
     let f = File::open(path)?;
     if f.metadata()?.len() == 0 {
         return Ok(None);
@@ -403,10 +403,6 @@ fn map(path: &Path) -> io::Result<Option<Mmap>> {
     Ok(Some(m))
 }
 
-pub fn map_file(path: &Path) -> io::Result<Option<Mmap>> {
-    map(path)
-}
-
 impl Table {
     pub fn empty() -> Table {
         Table { data: None, idx: None }
@@ -414,8 +410,8 @@ impl Table {
 
     pub fn open(dir: &Path, name: &str) -> io::Result<Table> {
         Ok(Table {
-            data: map(&dir.join(format!("{name}.bin")))?,
-            idx: map(&dir.join(format!("{name}.idx")))?,
+            data: map_file(&dir.join(format!("{name}.bin")))?,
+            idx: map_file(&dir.join(format!("{name}.idx")))?,
         })
     }
 

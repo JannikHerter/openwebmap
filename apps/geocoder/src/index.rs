@@ -268,7 +268,7 @@ impl Index for Engine {
     }
 
     fn house_parts(&self, i: u64) -> Answer<(Option<Names>, Option<Names>)> {
-        Ok(self.hn_parts(i))
+        Ok(self.hn_parts(self.hn_parts_id(i)))
     }
 
     fn house_number(&self, i: u64) -> Answer<Option<String>> {

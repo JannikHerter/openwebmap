@@ -636,7 +636,7 @@ impl Engine {
     }
 
     /// id + 1 in hnparts of a house number's own [locality, district] (0 = none).
-    fn hn_parts_id(&self, i: u64) -> u32 {
+    pub fn hn_parts_id(&self, i: u64) -> u32 {
         if self.v2 {
             let at = i as usize * 4;
             return self
@@ -661,8 +661,7 @@ impl Engine {
     }
 
     /// The house's own locality and district, if the dump had them.
-    pub fn hn_parts(&self, i: u64) -> (Option<Names>, Option<Names>) {
-        let id = self.hn_parts_id(i);
+    pub fn hn_parts(&self, id: u32) -> (Option<Names>, Option<Names>) {
         if id == 0 {
             return (None, None);
         }
@@ -854,11 +853,6 @@ impl Engine {
         }
         println!("all postings: {} MB", total >> 20);
         Ok(())
-    }
-
-    /// All ids matching `query`, up to `max`.
-    pub fn all(&self, searcher: &Searcher, query: &dyn Query, max: usize) -> Vec<u32> {
-        self.first_k(searcher, query, max)
     }
 }
 
