@@ -4261,16 +4261,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseTour(s: TourSuggestion) {
         val design = _ui.value.tourDesign ?: return
         designJob?.cancel()
+        // The Outing leaves when the Tour was designed to.
+        startHike(s.start.place, s.end.place, s.leave, design.approach, via = listOf(design.goal))
+    }
+
+    private fun startHike(
+        from: Place, to: Place, leave: Long, approach: ApproachMode, via: List<Place> = emptyList(), track: List<LngLat>? = null,
+    ) {
         c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
         _ui.update {
             it.copy(
-                from = s.start.place, via = listOf(design.goal), to = s.end.place,
+                from = from, via = via, to = to, track = track,
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                // the Outing leaves when the Tour was designed to
-                tripTime = s.leave, arriveBy = false,
+                tripTime = leave, arriveBy = false,
                 linkOptions = newHikeOptions, tripOnly = true,
-                outing = OutingSettings(design.approach), tourDesign = null,
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                outing = OutingSettings(approach), tourDesign = null,
+                meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -4349,19 +4355,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val hikes = _ui.value.hikes ?: return
         hikesJob?.cancel()
         val (from, to, track) = stageTrip(stage)
-        c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
-        _ui.update {
-            it.copy(
-                from = from, via = emptyList(), to = to, track = track,
-                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                tripTime = hikes.timeMs, arriveBy = false,
-                linkOptions = newHikeOptions, tripOnly = true,
-                outing = OutingSettings(ApproachMode.TRANSIT), tourDesign = null,
-                meeting = emptyList(), meetingLoad = Load.IDLE,
-            )
-        }
-        push(Panel.DIRECTIONS)
-        loadRoutes()
+        startHike(from, to, hikes.timeMs, ApproachMode.TRANSIT, track = track)
     }
 
     // (after the fields above) the Outing is planned again when its Tour, its time or how it goes changes
