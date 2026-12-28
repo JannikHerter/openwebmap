@@ -581,6 +581,7 @@ export function routeRequestKey(state: AppState): string {
           sharing: options.sharing,
           wheelchair: options.wheelchair,
           regionalOnly: options.regionalOnly,
+          excludedModes: options.excludedModes,
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
         }

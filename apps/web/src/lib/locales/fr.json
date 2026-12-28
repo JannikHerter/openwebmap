@@ -828,6 +828,7 @@
   "reachHint": "La zone colorée montre jusqu'où vous allez depuis ici.",
   "reachHintTransit": "Départ {hour}, selon les horaires : où vous pouvez être, de porte à porte, en partant à la meilleure minute. Une estimation avec jusqu’à 20 min à pied à chaque bout : un fleuve ou une autoroute entre les deux peut rallonger le trajet.",
   "reachNoStops": "Aucun arrêt à moins de 20 min à pied dont nous ayons les horaires.",
+  "reachNoModes": "Autorisez au moins un mode de transport en commun pour voir la zone.",
   "reachNoDepartures": "Selon nos horaires, rien ne part d’ici pendant cette heure. Essayez une autre heure.",
   "reachNoTimetable": "Nos horaires vont seulement du {from} au {until}.",
   "reachNoTransit": "Ce serveur ne peut pas encore montrer la zone en transports en commun.",

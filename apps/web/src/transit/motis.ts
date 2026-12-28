@@ -808,6 +808,7 @@ export interface TransitQuery {
   wheelchair?: boolean;
   /** Local and regional transport only (REGIONAL_MODES). */
   regionalOnly?: boolean;
+  excludedModes?: VehicleKind[];
   /** Own bike along: only trips that carry bikes (MOTIS' `requireBikeTransport`). */
   bike?: boolean;
   /** What each missed change costs, and which connection to suggest (more work for the server). */
@@ -817,12 +818,11 @@ export interface TransitQuery {
 }
 
 /** The parts of a plan the route options set (all the panels ask with the same ones). */
-export function optionsQuery(
-  o: Pick<RouteOptions, "sharing" | "wheelchair" | "regionalOnly" | "bikeOnBoard" | "parkRide">,
-): Pick<TransitQuery, "sharing" | "wheelchair" | "regionalOnly" | "bike" | "parkRide"> {
+export function optionsQuery(o: RouteOptions) {
   return {
     ...(o.sharing ? { sharing: true } : {}),
     ...(o.wheelchair ? { wheelchair: true } : {}),
+    ...(o.excludedModes.length ? { excludedModes: o.excludedModes } : {}),
     ...(o.regionalOnly ? { regionalOnly: true } : {}),
     ...(o.bikeOnBoard ? { bike: true } : {}),
     // the walk from the car park isn't checked for steps: not in a wheelchair
@@ -842,7 +842,7 @@ export function optionsQuery(
 export const REGIONAL_MODES: MotisMode[] = [
   "TRAM",
   "SUBWAY",
-  "METRO",
+  // In a MOTIS request METRO also allows SUBURBAN, even when trains are excluded.
   "FERRY",
   "BUS",
   "REGIONAL_FAST_RAIL",
@@ -853,6 +853,16 @@ export const REGIONAL_MODES: MotisMode[] = [
   "CABLE_CAR",
   "OTHER",
 ];
+
+/** Plans and areas use the same modes. Undefined means all, an empty string means none. */
+export function allowedModes({
+  regionalOnly,
+  excludedModes,
+}: Pick<TransitQuery, "regionalOnly" | "excludedModes">): string | undefined {
+  if (!excludedModes?.length) return regionalOnly ? REGIONAL_MODES.join(",") : undefined;
+  const modes = regionalOnly ? REGIONAL_MODES : Object.values(MODES_OF).join(",").split(",");
+  return modes.filter((m) => !excludedModes.includes(vehicleKind(m as MotisMode))).join(",");
+}
 
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 const LONG_WALK = "long:";
@@ -893,7 +903,8 @@ export function planUrl(query: TransitQuery): string {
     params.set("postTransitModes", "WALK,RENTAL");
   }
   if (q.wheelchair) params.set("pedestrianProfile", "WHEELCHAIR");
-  if (q.regionalOnly) params.set("transitModes", REGIONAL_MODES.join(","));
+  const modes = allowedModes(q);
+  if (modes !== undefined) params.set("transitModes", modes);
   if (q.bike) params.set("requireBikeTransport", "true");
   if (q.missedChanges) params.set("missedChanges", "true");
   // the car stays at the car park: only at the start (shared vehicles stay at the end)
@@ -979,6 +990,8 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
   await refuseClosed(q.from, q.to);
+  // An empty list can mean "all" to a planner. Never relax an exclusion.
+  if (allowedModes(q) === "") return { itineraries: [] };
   // shared bikes and scooters make MOTIS search many more ways: give it longer
   return parsePlan(
     await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
