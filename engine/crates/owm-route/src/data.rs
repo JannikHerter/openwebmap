@@ -285,10 +285,11 @@ impl Data {
 
     /// The roads of a block that long ways use.
     pub fn fast(&self, s: &Store, key: BlockKey) -> Result<Rc<Fast>, Stop> {
+        // first the block, also if its roads are known: the lines are read from it after the search
+        let bytes = s.block(&self.tree, "fast", key)?.ok_or(Stop::Damaged)?;
         if let Some(f) = known(&self.fast, key, &self.clock) {
             return Ok(f);
         }
-        let bytes = s.block(&self.tree, "fast", key)?.ok_or(Stop::Damaged)?;
         let f = fast::both(&bytes).and_then(|b| Fast::from_bytes(b.0)).ok_or(Stop::Damaged)?;
         Ok(keep(&self.fast, key, f, &self.clock))
     }

@@ -136,6 +136,7 @@ pub fn copy(pack: &str, folder: &str, notes: &str) {
     let same = std::fs::canonicalize(&to).is_ok_and(|to| to == std::fs::canonicalize(pack).unwrap());
     if same {
         // for another vehicle
+        assert!(!notes.contains("\"tiles\""), "--tiles is for a new folder: this one has its manifest");
         return;
     }
     let mut files = Files::graph(pack);

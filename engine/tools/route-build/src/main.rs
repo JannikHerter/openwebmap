@@ -5,7 +5,8 @@
 //!     [--cell states] [--kb size of a search block] [--fast states] [--part junctions] [--limits]
 //!     [--vehicle name] [--tiles valhalla_tiles.tar]
 //! `--vehicle`: `car`, or `bike-city` and so on ([`Vehicle::NAMES`]).
-//! `--tiles`: what the pack was made from, noted for `route-live` and for comparing with a server that has the same.
+//! `--tiles`: what the pack was made from, noted for `route-live` and for comparing with a server that has the same
+//! (with `--block`, if it wasn't made with 1024).
 //! `--part`: works on parts of so many junctions, one after the other, which takes less memory.
 //! `--limits`: driving speeds follow the tagged speed limit. The order is kept in the folder for the next time.
 
@@ -26,9 +27,11 @@ fn main() {
         |tiles: &File, block: usize| format!(",\"tiles\":{},\"block\":{block}", speeds::written(tiles));
     std::fs::create_dir_all(folder).unwrap();
     if args[1].ends_with(".pack") {
-        let late = ["--name", "--block", "--limits"].into_iter().find(|&o| args.iter().any(|a| a == o));
+        let has = |o: &str| args.iter().any(|a| a == o);
+        let late = ["--name", "--limits"].into_iter().find(|o| has(o));
+        let late = late.or(Some("--block").filter(|o| has(o) && !has("--tiles")));
         assert!(late.is_none(), "{} is for graph-pack: this graph is finished", late.unwrap());
-        let made = option("--tiles").map(|t| made(&File::open(t).unwrap(), 1024));
+        let made = option("--tiles").map(|t| made(&File::open(t).unwrap(), number("--block", 1024)));
         graph::copy(&args[1], folder, &notes(made.unwrap_or_default()));
     } else {
         let file = File::open(&args[1]).unwrap();
