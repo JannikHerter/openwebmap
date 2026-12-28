@@ -112,6 +112,11 @@ const NOTHING: Routes = {
   "/api/search/*": { type: "FeatureCollection", features: [] },
   // a server with older tiles: the region the app was built with
   "/tiles/region.json": () => new Response(null, { status: 204 }),
+  // Traffic is on by default: down, it would put its own notice with a "Try again" on the page,
+  // 300 ms after the map, so before or after a test's click.
+  "/api/traffic/v1/flow/shapes": { epoch: "", precision: 5, sources: [], features: [] },
+  "/api/traffic/v1/flow/speeds": { epoch: "", speeds: [], measuredAt: {} },
+  "/api/traffic/v1/events": { type: "FeatureCollection", features: [] },
 };
 
 export interface AppOptions {
