@@ -58,9 +58,27 @@ class TripLinkTest {
         assertEquals(mapOf("veh" to "truck", "th" to "3.8", "tw" to "18", "avoid" to "tolls"), truck.toMap())
         val back = routeOptionsFrom(truck.toMap(), "auto", RouteOptions())
         assertEquals(Vehicle.TRUCK, back.vehicle)
-        assertEquals(3.8, back.truckHeightM, 0.0)
+        assertEquals(3.8, back.truckHeightM)
         assertTrue(back.avoidTolls)
         assertFalse(back.avoidHighways)
+    }
+
+    @Test
+    fun `only missing truck dimensions use the receiving truck`() {
+        val mine = RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 3.2, truckWeightT = 7.5)
+        fun open(fields: String): RouteOptions {
+            val trip = directionsLinkIn("https://owm.example/?dir=6,50;7,51&mode=auto&veh=truck$fields")!!
+            return routeOptionsFrom(trip.params, trip.mode, mine)
+        }
+        assertEquals(mine, open(""))
+        assertEquals(mine.copy(truckHeightM = 4.1), open("&th=4.1"))
+        val height = open("&th=&tw=20")
+        assertNull(height.truckHeightM)
+        assertEquals("", routeOptionParams(height, "auto").toMap()["th"])
+        val weight = open("&th=3.8&tw=90")
+        assertNull(weight.truckWeightT)
+        assertEquals("", routeOptionParams(weight, "auto").toMap()["tw"])
+        assertEquals(mine.copy(truckHeightM = 3.8, truckWeightT = 20.0), open("&th=3.8&tw=20"))
     }
 
     @Test
@@ -106,7 +124,7 @@ class TripLinkTest {
         assertEquals(emptyList<Pair<String, String>>(), routeOptionParams(RouteOptions(), "auto"))
         val o = routeOptionsFrom(mapOf("veh" to "tank", "th" to "99"), "auto", RouteOptions())
         assertEquals(Vehicle.CAR, o.vehicle)
-        assertEquals(4.0, o.truckHeightM, 0.0)
+        assertEquals(4.0, o.truckHeightM)
     }
 
     @Test

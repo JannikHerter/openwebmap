@@ -6,6 +6,7 @@ import { PLACE_KINDS } from "../../../packages/shared/src/place-kinds.ts";
 import { KOTLIN_DATA, kotlinData, SEARCH_WORDS, searchWords } from "../place-kinds.ts";
 import {
   ALSO_NAMES,
+  ALSO_TAGGED,
   CATEGORY_KINDS,
   KINDS,
   ONE_PER_TOWN,
@@ -28,7 +29,8 @@ describe("the table of the kinds of place", () => {
   });
 
   it("has words, marks and categories only for kinds and categories that exist", () => {
-    for (const id of [...Object.keys(WORDS), ...RANKED, ...ONE_PER_TOWN]) expect(ids).toContain(id);
+    const named = [WORDS, ALSO_TAGGED].flatMap(Object.keys);
+    for (const id of [...named, ...RANKED, ...ONE_PER_TOWN]) expect(ids).toContain(id);
     const categories = CATEGORIES.map((c) => c.id as string);
     for (const { category } of kinds) if (category) expect(categories).toContain(category);
   });

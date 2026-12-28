@@ -35,6 +35,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 `androidTest/assets/fixtures/transit-plan.json` adds both `"steps": true` and an example
 `nearbyExit` to the last walk of the first Köln → Düsseldorf connection to check that the
 exit hint leaves the warning visible. The service omits exit hints on step-free plans.
+The first walk has `"stepsUnchecked": true` so the card must distinguish the two warnings.
 The connection's first train has a synthetic second-class forecast to test its placement
 (real forecasts are available in Switzerland only).
 
