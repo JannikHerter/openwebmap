@@ -701,8 +701,9 @@ Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 Decembe
   [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow) code.
 - **A slow state counts only where the street was free within the last 24 h.** Some sections are broken: one on the
   Ronda de Dalt was "very dense" for all of December, others change between "no data" and a jam, at night too.
-  This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. After a restart jams are
-  missing until their street has been free once.
+  This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. To keep that evidence
+  across restarts, `barcelona-free.json` in the traffic state directory holds only the last free time in
+  that window for each section. A change to its number, street, endpoints or directed line starts it afresh.
 - 6 isn't used: it stays for weeks where nothing is closed. Half of the states are 0.
 
 Measured on a graph of Catalonia (2026-12-23): of the 476 sections 418 find their road the way the names say.

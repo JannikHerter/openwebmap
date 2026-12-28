@@ -49,7 +49,13 @@ const matcher = new Matcher(
   join(config.stateDir, "match-cache.sqlite"),
   config.matchConcurrency,
 );
-const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
+const ctx: SourceContext = {
+  userAgent: config.userAgent,
+  stateDir: config.stateDir,
+  matcher,
+  log,
+  now: Date.now,
+};
 
 if (live.status.shortcutIndex) {
   const s = live.status.shortcutIndex;
