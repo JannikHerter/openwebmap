@@ -128,9 +128,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the way back). And a spot beyond a stop that isn't reached is not taken when the route
   passes the car's last spot again on the way there (within 40 m, and within half the
   distance from that spot to the stop): the car got there directly, not by way of the stop.
-  It is then behind on the way out or off the route, and gets a new route to the stop. That
-  also holds for a car that did visit the stop, all of it without a position, and is back
-  behind its last one: it is sent to the stop again. The same in the web app.
+  On a loop the way back can be another street. If the new spot is less than half as far
+  from the last one as the stop is, it counts only if it is more than 100 m away and the
+  car is heading along that street in the right direction. A shorter move could just be
+  a driver correcting a wrong start. If the match is rejected, the car stays on the way
+  out or goes off the route and gets a new route to the stop. That can send a driver
+  back to a stop visited entirely without a position, on a loop or on a shared road.
+  The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to

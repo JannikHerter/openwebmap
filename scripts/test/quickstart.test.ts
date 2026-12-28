@@ -95,7 +95,7 @@ esac`,
   write(
     join(bin, "docker"),
     `${note("docker")}case "$*" in
-  info*) echo "\${DOCKER_ROOT:-/}" ;;
+  info*) echo "\${DOCKER_ROOT:-$HOME}" ;;
   "ps -a"*) cat "${tmp}/stacks" 2>/dev/null ;;
   "image inspect"*) [[ -e "${tmp}/images" && "$*" != *--format* ]] ;;
   "manifest inspect"*) [[ -e "${tmp}/registry" ]] || { cat "${tmp}/registry-error" 2>/dev/null || echo "manifest unknown"; exit 1; } >&2 ;;
@@ -289,7 +289,8 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     });
 
     it("another checkout's stack", () => {
-      write(join(tmp, "stacks"), "/elsewhere/infra\n");
+      // Include our own containers too, so the script doesn't probe the host's real ports.
+      write(join(tmp, "stacks"), `${root}/infra\n/elsewhere/infra\n`);
       refuses("another checkout's stack is on this machine (/elsewhere/infra)");
     });
   });
