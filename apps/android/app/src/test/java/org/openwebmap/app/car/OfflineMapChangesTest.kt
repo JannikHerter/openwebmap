@@ -2,6 +2,7 @@ package org.openwebmap.app.car
 
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -14,6 +15,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.encodeRegions
+import org.openwebmap.app.testing.RegionServer
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.io.File
@@ -30,8 +32,7 @@ class OfflineMapChangesTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    @Test
-    fun `the map file follows the first position, offline mode and the regions on the phone`() {
+    private fun installedRegion(): File {
         // a region on the phone, as a download leaves it
         val dir = File(app.cacheDir, "offline-map-test").apply {
             deleteRecursively()
@@ -40,6 +41,40 @@ class OfflineMapChangesTest {
         File(dir, "${koeln.files}.pmtiles").writeText("map!!")
         File(dir, "${koeln.files}.routing.tar").writeText("routing")
         File(dir, "installed.json").writeText(encodeRegions(listOf(koeln)))
+        return dir
+    }
+
+    @Test
+    fun `the car returns to the larger region after a smaller one arrived between fixes`() {
+        val dir = installedRegion()
+        val server = RegionServer().apply { arrive.complete(true) }
+        val location = FakeLocation(at = LngLat(6.96, 50.94))
+        val container = AppContainer(app, server, location, onlineOverride = true, offlineDirOverride = dir)
+        container.settings.update { it.copy(offline = true) }
+        val centre = koeln.copy(id = "centre", bbox = listOf(6.94, 50.92, 6.98, 50.96))
+        val cityMap = container.offline.mapFile(koeln).path
+        val centreMap = container.offline.mapFile(centre).path
+        val seen = ArrayList<String?>()
+        val job = container.scope.launch { container.offlineMapChanges.collect { seen += it } }
+        try {
+            idle()
+            assertEquals(listOf(cityMap), seen)
+            container.offline.start(centre)
+            runBlocking { withTimeout(30_000) { container.offline.download.first { it == null || it.problem != null } } }
+            idle()
+            assertEquals(listOf(cityMap, centreMap), seen)
+
+            location.emit(Fix(LngLat(7.05, 50.94), speedMps = 10.0, accuracyM = 5.0))
+            idle()
+            assertEquals(listOf(cityMap, centreMap, cityMap), seen)
+        } finally {
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun `the map file follows the first position, offline mode and the regions on the phone`() {
+        val dir = installedRegion()
         val map = File(dir, "${koeln.files}.pmtiles").path
 
         // the car connects in a garage: no position yet
