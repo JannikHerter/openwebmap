@@ -1,7 +1,7 @@
 //! Hash tables that are small in WASM: the standard library's are compiled once for every pair of
-//! types, 70 times in the search module. There (and with the feature `small`, for tests), one table
-//! of places in a list is used for all types, and only the lists of keys and of values are compiled
-//! for each. Elsewhere they are the standard library's. As there, no order is promised.
+//! types, 70 times in the search module. There (and with the feature `small`, for tests), one tree
+//! of hashes says for all types where a key stands in a list, and only the lists of keys and of values
+//! are compiled for each. Elsewhere they are the standard library's. As there, no order is promised.
 
 #[cfg(not(any(feature = "small", target_arch = "wasm32")))]
 pub use std::collections::{HashMap, HashSet, hash_map::Entry};
@@ -19,97 +19,79 @@ mod small {
     use std::ops::Index;
     use std::{slice, vec};
 
-    /// Which element of a list has a hash.
+    /// Which element of a list has a hash: a tree with a node for each element, in which two bits of the
+    /// hash after the other lead on. It never has more than 32 steps to elements of different hashes, however
+    /// a pack chooses its keys, where a table with free slots could be filled so that each search is long.
     #[derive(Clone, Default)]
-    struct Table {
-        /// 0: free, else the element's number + 1. A power of two of them, a quarter free at least.
-        slots: Vec<u32>,
+    struct Tree {
+        /// where each node leads (0: nowhere). Element i is node i + 1, node 0 leads to the first one.
+        next: Vec<[u32; 4]>,
         /// of each element
-        hashes: Vec<u32>,
+        hashes: Vec<u64>,
     }
 
-    impl Table {
-        /// The slot after one, and round to the first.
-        fn next(&self, slot: usize) -> usize {
-            (slot + 1) & (self.slots.len() - 1)
-        }
-
-        fn home(&self, hash: u32) -> usize {
-            hash as usize & (self.slots.len() - 1)
-        }
-
+    impl Tree {
         #[inline(never)]
-        fn find(&self, hash: u32, is: &mut dyn FnMut(usize) -> bool) -> Option<usize> {
-            if self.slots.is_empty() {
-                return None;
-            }
-            let mut slot = self.home(hash);
-            while let Some(i) = (self.slots[slot] as usize).checked_sub(1) {
+        fn find(&self, hash: u64, is: &mut dyn FnMut(usize) -> bool) -> Option<usize> {
+            let mut node = self.next.first()?[0] as usize;
+            let mut rest = hash;
+            while let Some(i) = node.checked_sub(1) {
                 if self.hashes[i] == hash && is(i) {
                     return Some(i);
                 }
-                slot = self.next(slot);
+                node = self.next[node][(rest >> 62) as usize] as usize;
+                rest <<= 2;
             }
             None
         }
 
-        fn take_slot(&mut self, i: usize) {
-            let mut slot = self.home(self.hashes[i]);
-            while self.slots[slot] != 0 {
-                slot = self.next(slot);
+        /// What leads to a node that has this hash (0: where a new one would be).
+        fn link(&mut self, hash: u64, to: usize) -> &mut u32 {
+            let (mut node, mut way, mut rest) = (0, 0, hash);
+            while self.next[node][way] as usize != to {
+                node = self.next[node][way] as usize;
+                way = (rest >> 62) as usize;
+                rest <<= 2;
             }
-            self.slots[slot] = i as u32 + 1;
+            &mut self.next[node][way]
         }
 
         /// One more element, the last one of the list.
         #[inline(never)]
-        fn push(&mut self, hash: u32) {
+        fn push(&mut self, hash: u64) {
+            if self.next.is_empty() {
+                self.next.push([0; 4]);
+            }
+            let node = self.next.len();
+            *self.link(hash, 0) = u32::try_from(node).expect("fewer elements");
+            self.next.push([0; 4]);
             self.hashes.push(hash);
-            let n = self.hashes.len();
-            assert!(n < u32::MAX as usize);
-            if n * 4 > self.slots.len() * 3 {
-                self.slots = vec![0; (n * 2).next_power_of_two().max(8)];
-                (0..n).for_each(|i| self.take_slot(i));
-            } else {
-                self.take_slot(n - 1);
-            }
-        }
-
-        fn slot_of(&self, i: usize) -> usize {
-            let mut slot = self.home(self.hashes[i]);
-            while self.slots[slot] as usize != i + 1 {
-                slot = self.next(slot);
-            }
-            slot
         }
 
         /// An element is gone, and the last one has its place in the list (`swap_remove`).
         #[inline(never)]
         fn swap_remove(&mut self, i: usize) {
-            let mut free = self.slot_of(i);
-            let last = self.hashes.len() - 1;
-            if i != last {
-                let slot = self.slot_of(last);
-                self.slots[slot] = i as u32 + 1;
+            let node = i + 1;
+            // a node without others below it takes its place in the tree: it has the same bits up to there
+            let mut end = node;
+            while let Some(below) = self.next[end].iter().find(|n| **n != 0) {
+                end = *below as usize;
             }
+            *self.link(self.hashes[end - 1], end) = 0;
+            if end != node {
+                *self.link(self.hashes[i], node) = end as u32;
+                self.next[end] = self.next[node];
+            }
+            let last = self.hashes.len();
+            if last != node {
+                *self.link(self.hashes[last - 1], last) = node as u32;
+            }
+            self.next.swap_remove(node);
             self.hashes.swap_remove(i);
-            // those after it that would have stood there move up: a search ends at a free slot
-            let mut slot = self.next(free);
-            while let Some(k) = (self.slots[slot] as usize).checked_sub(1) {
-                let home = self.home(self.hashes[k]);
-                let round = self.slots.len() - 1;
-                if slot.wrapping_sub(home) & round >= slot.wrapping_sub(free) & round {
-                    self.slots[free] = self.slots[slot];
-                    free = slot;
-                }
-                slot = self.next(slot);
-            }
-            self.slots[free] = 0;
         }
     }
 
-    /// Fast, and the same in each run. (One search's tables are small: nobody gains from words made to
-    /// have the same hash.)
+    /// Fast, and the same in each run. Two numbers never have the same hash.
     struct Quick(u64);
 
     impl Hasher for Quick {
@@ -122,14 +104,14 @@ mod small {
         }
 
         fn finish(&self) -> u64 {
-            (self.0 ^ self.0 >> 32).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32
+            (self.0 ^ self.0 >> 32).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         }
     }
 
-    fn hash<Q: Hash + ?Sized>(key: &Q) -> u32 {
+    fn hash<Q: Hash + ?Sized>(key: &Q) -> u64 {
         let mut h = Quick(0);
         key.hash(&mut h);
-        h.finish() as u32
+        h.finish()
     }
 
     /// The keys, in a list, and where each stands. All that needs them compared or hashed is here, so
@@ -137,26 +119,26 @@ mod small {
     #[derive(Clone)]
     struct Keys<K> {
         list: Vec<K>,
-        table: Table,
+        tree: Tree,
     }
 
     impl<K> Keys<K> {
         #[inline(never)]
-        fn add(&mut self, key: K, hash: u32) {
-            self.table.push(hash);
+        fn add(&mut self, key: K, hash: u64) {
+            self.tree.push(hash);
             self.list.push(key);
         }
 
         #[inline(never)]
         fn swap_remove(&mut self, i: usize) -> K {
-            self.table.swap_remove(i);
+            self.tree.swap_remove(i);
             self.list.swap_remove(i)
         }
     }
 
     impl<K: Hash + Eq> Keys<K> {
         #[inline(never)]
-        fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Result<usize, u32>
+        fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Result<usize, u64>
         where
             K: Borrow<Q>,
         {
@@ -165,7 +147,7 @@ mod small {
                 let own: &Q = self.list[i].borrow();
                 own == key
             };
-            self.table.find(hash, is).ok_or(hash)
+            self.tree.find(hash, is).ok_or(hash)
         }
     }
 
@@ -178,7 +160,7 @@ mod small {
 
     impl<K, V> Default for HashMap<K, V> {
         fn default() -> Self {
-            HashMap { keys: Keys { list: Vec::new(), table: Table::default() }, values: Vec::new() }
+            HashMap { keys: Keys { list: Vec::new(), tree: Tree::default() }, values: Vec::new() }
         }
     }
 
@@ -188,8 +170,21 @@ mod small {
         }
 
         #[cfg(test)]
-        pub fn first_hash(&self) -> u32 {
-            self.keys.table.hashes[0]
+        pub fn first_hash(&self) -> u64 {
+            self.keys.tree.hashes[0]
+        }
+
+        /// The most steps from the first node to one of the others.
+        #[cfg(test)]
+        pub fn longest(&self) -> usize {
+            let tree = &self.keys.tree;
+            let mut nodes = vec![(0, 0)];
+            let mut most = 0;
+            while let Some((node, steps)) = nodes.pop() {
+                most = most.max(steps);
+                nodes.extend(tree.next[node].iter().filter(|n| **n != 0).map(|n| (*n as usize, steps + 1)));
+            }
+            most
         }
 
         pub fn len(&self) -> usize {
@@ -295,7 +290,7 @@ mod small {
     pub struct Vacant<'a, K, V> {
         map: &'a mut HashMap<K, V>,
         key: K,
-        hash: u32,
+        hash: u64,
     }
 
     impl<'a, K, V> Occupied<'a, K, V> {
@@ -396,7 +391,7 @@ mod small {
 
     impl<T> Default for HashSet<T> {
         fn default() -> Self {
-            HashSet(Keys { list: Vec::new(), table: Table::default() })
+            HashSet(Keys { list: Vec::new(), tree: Tree::default() })
         }
     }
 
@@ -566,10 +561,46 @@ mod tests {
             for i in 0..1024u64 {
                 let mut m = HashMap::new();
                 m.insert(i << shift, ());
-                slots.insert(m.first_hash() & 1023);
+                slots.insert(m.first_hash() >> 54);
             }
             // (thrown at random they would hit 647 of the 1,024)
             assert!(slots.len() > 550, "{} with {shift}", slots.len());
         }
+    }
+    /// Keys whose hashes begin with the same bits (found by trying many): a table with free slots would look
+    /// at half of them for each new one. And keys that all have the same hash.
+    #[test]
+    fn chosen_keys_dont_make_a_search_long() {
+        let hash = |i: u32| {
+            let mut m = HashMap::new();
+            m.insert(i, ());
+            m.first_hash()
+        };
+        let chosen: Vec<u32> = (0..1 << 20).filter(|i| hash(*i) >> 59 == 0).collect();
+        assert!(chosen.len() > 30_000);
+        let mut m = HashMap::new();
+        chosen.iter().for_each(|i| assert_eq!(m.insert(*i, i + 1), None));
+        assert!(m.longest() <= 34, "{}", m.longest());
+        for (n, i) in chosen.iter().enumerate() {
+            assert_eq!(m.get(i), Some(&(i + 1)));
+            if n % 3 != 0 {
+                assert_eq!(m.remove(i), Some(i + 1));
+            }
+        }
+        assert!(m.longest() <= 34 && m.len() == chosen.len().div_ceil(3));
+        assert!(chosen.iter().enumerate().all(|(n, i)| m.contains_key(i) == (n % 3 == 0)));
+
+        #[derive(Clone, PartialEq, Eq, Debug)]
+        struct Same(u32);
+        impl std::hash::Hash for Same {
+            fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+                h.write_u32(7);
+            }
+        }
+        let mut s: HashSet<Same> = (0..300).map(Same).collect();
+        assert!((0..300).all(|i| s.contains(&Same(i)) && !s.insert(Same(i))) && !s.contains(&Same(300)));
+        let mut m: HashMap<Same, u32> = (0..300).map(|i| (Same(i), i)).collect();
+        assert!((0..300).rev().step_by(2).all(|i| m.remove(&Same(i)) == Some(i)));
+        assert!((0..300).all(|i| m.get(&Same(i)) == Some(&i).filter(|i| *i % 2 == 0)));
     }
 }
