@@ -8,7 +8,7 @@
                             [--bus-class TYPE] [--bus-lines LINE=TYPE,…]
                             [--headsigns none|line] [--trip-transfers drop]
                             [--filler-transfer SECONDS] [--not-in OTHER.gtfs.zip [--not-in-m METRES]]
-                            [--same-trips merge|any-number]
+                            [--not-in-bus-line LINE@NAME]… [--same-trips merge|any-number]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
 what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
@@ -25,8 +25,8 @@ what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
    With --not-in (`not_in`) neither are the trips that another file of the same publisher has
    for all their passengers: some of Renfe's regional trains are in its file of the suburban ones too.
    With --not-in-m (`not_in_m`) the other file is another publisher's, whose stops have other ids: a
-   station is the same one at most that far away. Only trains are compared then, a bus may leave two
-   stations at a train's minutes by chance.
+   station is the same one at most that far away. Only trains are compared by default. With --not-in-bus-line
+   (`not_in_bus_lines`), compare the named lines to the other file's buses and coaches instead.
 3. **Long-distance trains coded as plain rail** (route_type 2): the Dutch feed has NS
    International's ICE, Eurostar, EuroCity, Nightjet and GoVolta, Luxembourg's has CFL's
    TGV. MOTIS takes route_type 2 as regional, so "local and regional transport only" kept
@@ -124,7 +124,9 @@ what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
    its stops in no order, and nobody can say which calls are right. The first and last call have only one neighbour, and
    which of the two is wrong is less sure: they only go when they are more than END_KM away and no plane is that fast. The
    first call of a trip of frequencies.txt stays, because its times count from there. Calls at latitude 0, longitude 0
-   always go, unless fewer than two others are left. The line this prints is for the publisher.
+   always go, unless fewer than two others are left. A file that would lose more than MISPLACED_FILE_SHARE of its calls
+   stays as it is. The line this prints is for the publisher, in the day's report, which also says when there are many
+   more than the day before (transit-feeds.py).
 
 Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
 at the first one, without a word (one that ends in CRLF it takes for a row without values).
@@ -218,6 +220,9 @@ ROUNDED_S = 120
 PLANE_KMH = 1200
 # Where more of a trip's calls are out of reach, its order or its times are wrong, or it runs on demand
 MISPLACED_SHARE = 1 / 3
+# Where more of a file's calls would go, and more than a few, its positions or times are wrong as a whole: nothing is
+# left out. (Guadeloupe's has 4 %, the next one 0.7 %)
+MISPLACED_FILE_SHARE, MISPLACED_FEW = 0.1, 100
 # A block with more trips isn't one vehicle's day, and comparing them all takes long
 BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -478,14 +483,71 @@ def stops_near(z, other, metres):
     return near
 
 
-def trips_in(z, other, keep, lo, hi, metres=None):
+def bus_copies(z, other, keep, lines, near, running, days, blocks):
+    """A local bus may cover just part of a regional coach's route. Match its calls in order:
+    two nearby stops at the same minute must not both match a single call, even on a loop."""
+    routes = routes_left_out(z, (), (), lines)
+    compare = {r["trip_id"] for r in read_rows(z, "trips.txt")
+               if r.get("trip_id") in keep and r.get("route_id") in routes}
+    compare -= trips_not_by_bus(z)
+
+    def calls(feed, trips):
+        result = collections.defaultdict(list)
+        for r in read_rows(feed, "stop_times.txt"):
+            if r.get("trip_id") in trips:
+                times = tuple(trim(r[k]).zfill(8)[:5] if trim(r[k]) else "" for k in ("arrival_time", "departure_time"))
+                access = tuple(trim(r.get(k, "")) or "0" for k in ("pickup_type", "drop_off_type"))
+                result[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"], times, access))
+        for stops in result.values():
+            stops.sort()
+        return result
+
+    local = calls(z, days)
+    # Keep through rides. A block can also contain unrelated trips of the same vehicle.
+    ends = {t: (cs[0][2][1], cs[0][1], cs[-1][1]) for t, cs in local.items()}
+    for block in blocks.values():
+        for group in chains(block, ends, days):
+            if len(group) > 1:
+                compare.difference_update(group)
+
+    coaches = calls(other, running.keys() - trips_not_by_bus(other))
+    at = collections.defaultdict(set)
+    for t, stops in coaches.items():
+        for _, stop, times, _ in stops:
+            at[stop, times].add(t)
+
+    def covers(stops, coach):
+        remaining = iter(coach)
+        for i, (_, stop, times, (board, leave)) in enumerate(stops):
+            if not all(times):
+                return False
+            if not any(s in near.get(stop, ()) and times == when
+                       and (i == len(stops) - 1 or board == "1" or pick == board)
+                       and (i == 0 or leave == "1" or drop == leave)
+                       for _, s, when, (pick, drop) in remaining):
+                return False
+        return True
+
+    found = set()
+    for t in compare:
+        stops = local[t]
+        if len(stops) < 2:
+            continue
+        _, first, times, _ = stops[0]
+        candidates = {u for s in near.get(first, ()) for u in at.get((s, times), ())}
+        if days[t] <= set().union(*(running[u] for u in candidates if covers(stops, coaches[u]))):
+            found.add(t)
+    return found
+
+
+def trips_in(z, other, keep, lo, hi, metres=None, bus_lines=()):
     """The trips of `keep` that another file has too, for everybody who takes them:
     with every stop (by its id) at the same minute in one of its trips, on each of their days in [lo, hi],
     and boarding and leaving allowed wherever they allow it. (Renfe's regional trains often don't between
     a city's stations: the suburban file has those rides.) Where people can stay on from one trip to the
     next (block_id), that trip also needs every ride between this one and the others of its block. With
     `metres` the other file is another publisher's: only trains, and its stops at most that far away
-    instead of those with the same id. A trip of frequencies.txt stands for many: it stays, and has none."""
+    instead of those with the same id (for buses see bus_copies). A trip of frequencies.txt stands for many: it stays, and has none."""
 
     def times(r):
         return {trim(r[c]).zfill(8)[:5] for c in ("arrival_time", "departure_time") if trim(r.get(c, ""))}
@@ -496,17 +558,30 @@ def trips_in(z, other, keep, lo, hi, metres=None):
     def allows(r):
         return tuple(trim(r.get(c, "")) != "1" for c in ("pickup_type", "drop_off_type"))
 
-    near = None
+    near = trains = None
+    if bus_lines and not metres:
+        raise ValueError("--not-in-bus-line needs --not-in-m")
     if metres is not None:
-        near, trains, keep = stops_near(z, other, metres), trains_of(other), keep & trains_of(z)
+        near = stops_near(z, other, metres)
+        if not bus_lines:
+            trains, keep = trains_of(other), keep & trains_of(z)
     names = {i.filename for i in other.infolist()}
     often, their_often = ({r.get("trip_id") for r in read_rows(f, "frequencies.txt")}
                           if "frequencies.txt" in f.namelist() else set() for f in (z, other))
     keep = keep - often
     theirs, running = service_days(other, names, lo, hi), {}
     for r in read_rows(other, "trips.txt"):
-        if r.get("trip_id") and r["trip_id"] not in their_often and theirs.get(r.get("service_id")) and (near is None or r["trip_id"] in trains):
+        if r.get("trip_id") and r["trip_id"] not in their_often and theirs.get(r.get("service_id")) and (trains is None or r["trip_id"] in trains):
             running[r["trip_id"]] = theirs[r["service_id"]]
+    ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
+    days, blocks = {}, {}
+    for r in read_rows(z, "trips.txt"):
+        if r.get("trip_id") and ours.get(r.get("service_id")):
+            days[r["trip_id"]] = ours[r["service_id"]]
+            if block := trim(r.get("block_id", "")):
+                blocks.setdefault(block, []).append(r["trip_id"])
+    if bus_lines:
+        return bus_copies(z, other, keep, bus_lines, near, running, days, blocks)
     # (at the last stop of the one trip the other one may wait: the arrival counts as well)
     at = {}  # (stop, minute) → {trip: (boarding, leaving, its arrival and departure)}
     for r in read_rows(other, "stop_times.txt"):
@@ -536,13 +611,6 @@ def trips_in(z, other, keep, lo, hi, metres=None):
         if trip in keep and same.get(trip) != set():
             here = set(there(r["stop_id"], times(r)))
             same[trip] = here & same[trip] if trip in same else here
-    ours = service_days(z, {i.filename for i in z.infolist()}, lo, hi)
-    days, blocks = {}, {}
-    for r in read_rows(z, "trips.txt"):
-        if r.get("trip_id") and ours.get(r.get("service_id")):
-            days[r["trip_id"]] = ours[r["service_id"]]
-            if block := trim(r.get("block_id", "")):
-                blocks.setdefault(block, []).append(r["trip_id"])
     same = {t: us for t, us in same.items() if us and t in days}
     rest = {t: [] for t in same}  # the other trips of its block on its days
     for block in blocks.values():
@@ -609,7 +677,7 @@ def routes_left_out(z, drop, only, lines=()):
     if only and not kept:
         raise ValueError("the agencies to import have no route")
     if missing := {*lines} - found:
-        print(f"    no line is {', '.join(sorted(missing))} any more: see `replaces_lines` in transit-feeds.jsonl")
+        print(f"    no line is {', '.join(sorted(missing))} any more: see transit-feeds.jsonl")
     return left
 
 
@@ -1172,10 +1240,11 @@ def misplaced(calls, at, kmh, fixed_start=False):
 
 def leave_out_misplaced(folder):
     """Leaves the calls at stops in a wrong place out of an unpacked feed (11. above). Returns
-    {stop_id: [calls left out, its km to the next stop its vehicle did get to, that stop's id, a trip_id]}."""
+    {stop_id: [calls left out, its km to the next stop its vehicle did get to, that stop's id, a trip_id]}, how many calls
+    the feed has, and whether they were left out: not when they are too many."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"} <= names:
-        return {}
+        return {}, 0, False
     at, number = {}, {}
     for r in read_rows(z, "stops.txt"):
         try:
@@ -1222,13 +1291,14 @@ def leave_out_misplaced(folder):
         def cells(line, last):
             return line.rstrip(b"\r\n").split(b",", last + 1) if b'"' not in line else [x.encode() for x in fields(line)]
 
-        trip, order, stops, start, here = None, -1, [], 0, len(first)
+        trip, order, stops, start, here, total = None, -1, [], 0, len(first), 0
         for line in raw:
             at_line = here
             here += len(line)
             c = cells(line, last)
             if len(c) <= last:
                 continue
+            total += 1
             if c[col] != trip:
                 if worth(stops):
                     maybe[trip] = [(start, at_line)]
@@ -1264,7 +1334,7 @@ def leave_out_misplaced(folder):
         del rows
     del distance, looks
     if not maybe:
-        return {}
+        return {}, total, False
 
     kind = {r.get("route_id"): r.get("route_type") for r in read_rows(z, "routes.txt")}
     kmh = {r["trip_id"].encode(): fastest(kind.get(r.get("route_id"))) for r in read_rows(z, "trips.txt")
@@ -1295,14 +1365,15 @@ def leave_out_misplaced(folder):
                 n[0] += 1
                 if (km := km_between(at[stop_id], at[rows[near][1]])) > n[1]:
                     n[1:] = km, rows[near][1], trip.decode()
-    if gone:
+    left_out = 0 < len(gone) <= max(MISPLACED_FEW, MISPLACED_FILE_SHARE * total)
+    if left_out:
         with open(path, "rb") as src, open(path + ".new", "wb") as dst:
             for start, end in sorted(gone):
                 copy(src, dst, start - src.tell())
                 src.seek(end)
             shutil.copyfileobj(src, dst, 1 << 20)
         os.replace(path + ".new", path)
-    return found
+    return found, total, left_out
 
 
 def copy(src, dst, size):
@@ -1312,7 +1383,7 @@ def copy(src, dst, size):
         size -= len(some)
 
 
-def misplaced_line(wrong, folder):
+def misplaced_line(wrong, total, left_out, folder):
     """What leave_out_misplaced() found, as one line for the import's log and report. (The names are the publisher's:
     without the characters that mean something there)"""
     def plain(text):
@@ -1320,7 +1391,9 @@ def misplaced_line(wrong, folder):
 
     names = {r.get("stop_id"): plain(r.get("stop_name")) for r in read_rows(Folder(folder), "stops.txt")}
     worst = sorted(wrong.items(), key=lambda s: -s[1][1])
-    return (f"    {sum(n for n, *_ in wrong.values())} calls left out at {len(wrong)} stops in a wrong place: "
+    return (f"    {sum(n for n, *_ in wrong.values())} of {total} calls "
+            + ("left out, " if left_out else "NOT left out, too many to be single mistakes, ")
+            + f"at {len(wrong)} stops in a wrong place: "
             + "; ".join(f"{names.get(stop)} ({plain(stop)}) {km:.0f} km from {names.get(near)}, trip {plain(trip)}"
                         for stop, (_, km, near, trip) in worst[:8])
             + (" …" if len(worst) > 8 else ""))
@@ -1567,7 +1640,7 @@ def without_empty_lines(path):
 
 def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencies=(), rail_class=None,
             rail_name=None, bus_class=None, headsign_mode=None, trip_transfers=None, drop_lines=(),
-            filler=None, rail_lines=None, not_in=None, same_trips=None, not_in_m=None, bus_lines=None):
+            filler=None, rail_lines=None, not_in=None, same_trips=None, not_in_m=None, bus_lines=None, not_in_bus_lines=()):
     part = out + ".part"
     shutil.rmtree(part, ignore_errors=True)
     os.makedirs(part)
@@ -1618,7 +1691,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 twice = None
                 try:
                     with zipfile.ZipFile(not_in) as other:
-                        twice = trips_in(z, other, keep - seated, lo, hi, not_in_m)
+                        twice = trips_in(z, other, keep - seated, lo, hi, not_in_m, not_in_bus_lines)
                 except (zipfile.BadZipFile, zlib.error, OSError, EOFError, KeyError, ValueError, csv.Error) as e:
                     # (better twice than not at all)
                     print(f"    all trips kept, {os.path.basename(not_in)} can't be compared: {e!r}")
@@ -1716,8 +1789,9 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             print(f"    {name}: empty lines left out, MOTIS would not read the {n} rows after the first")
     # (whatever can't be read stays as it is)
     try:
-        if wrong := leave_out_misplaced(part):
-            print(misplaced_line(wrong, part))
+        wrong, *numbers = leave_out_misplaced(part)
+        if wrong:
+            print(misplaced_line(wrong, *numbers, part))
     except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
         print(f"    no stop's position is checked: {e!r}")
     if keep:
@@ -1734,7 +1808,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 os.remove(os.path.join(part, name))
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name}"
-                          f" {bus_class} {headsign_mode} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips} {not_in_m} {bus_lines}".encode()) % 100_000
+                          f" {bus_class} {headsign_mode} {trip_transfers} {drop_lines} {filler} {rail_lines} {not_in and os.path.exists(not_in) and os.stat(not_in).st_mtime_ns} {same_trips} {not_in_m} {bus_lines} {not_in_bus_lines}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
     for name in os.listdir(part):
         os.utime(os.path.join(part, name), ns=(t, t))
@@ -1746,6 +1820,7 @@ def main(argv):
     args, first_day, days, drop, only, rail_class, rail_name = [], None, None, [], [], None, None
     bus_class, headsign_mode, trip_transfers, lines, filler, rail_lines, not_in = None, None, None, [], None, None, None
     same_trips = not_in_m = bus_lines = None
+    not_in_bus_lines = []
     it = iter(argv)
     for a in it:
         if a == "--first-day":
@@ -1781,6 +1856,8 @@ def main(argv):
             not_in = next(it)
         elif a == "--not-in-m":
             not_in_m = int(next(it))
+        elif a == "--not-in-bus-line":
+            not_in_bus_lines.append(next(it))
         elif a == "--same-trips":
             same_trips = next(it)
             if same_trips not in ("merge", "any-number"):
@@ -1792,7 +1869,7 @@ def main(argv):
         return 2
     try:
         prepare(args[0], args[1], first_day, days, drop, only, rail_class, rail_name, bus_class, headsign_mode,
-                trip_transfers, lines, filler, rail_lines, not_in, same_trips, not_in_m, bus_lines)
+                trip_transfers, lines, filler, rail_lines, not_in, same_trips, not_in_m, bus_lines, not_in_bus_lines)
     except (OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration, csv.Error) as e:
         print(f"    could not prepare {args[0]}: {e!r}", file=sys.stderr)
         shutil.rmtree(args[1] + ".part", ignore_errors=True)
