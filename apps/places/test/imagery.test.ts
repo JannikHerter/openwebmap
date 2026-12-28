@@ -133,6 +133,58 @@ describe("tile → source", () => {
       expect(tileLayers(sources, ...tileAt(lon, lat, 18))).toEqual([]);
   });
 
+  it("limits the Icelandic drone tiles to individual survey masks, below newer imagery", () => {
+    for (const [x, y, id, raster, date] of [
+      [
+        58949,
+        33515,
+        "is-aku-2021",
+        "663a45886049ef00013b8428/0/663a45886049ef00013b8429",
+        "10–30 Aug 2021, Svarmi",
+      ],
+      [
+        57611,
+        34016,
+        "is-bud-2022",
+        "6633b7da6049ef00013b8249/0/6633b7da6049ef00013b824a",
+        "1 Jun 2022",
+      ],
+      [
+        57642,
+        33495,
+        "is-hol-2022",
+        "663421596049ef00013b827a/0/663421596049ef00013b827b",
+        "6 Jul 2022",
+      ],
+    ] as const) {
+      const [layer] = tileLayers(sources, 17, x, y);
+      if (!layer) throw new Error(id);
+      const { source } = layer;
+      expect(source.id).toBe(id);
+      expect(upstreamUrl(source, 17, x, y)).toBe(
+        `https://tiles.openaerialmap.org/${raster}/17/${x}/${y}`,
+      );
+      const [lon, lat] = tileCenter(17, x, y).map((v) => Number(v.toFixed(2))) as [number, number];
+      expect(sourcesInView(sources, [lon, lat, lon, lat], 16)).toEqual([source]);
+      expect(source.attribution).toContain(date);
+      expect(
+        licenseParts(source.attribution)
+          .filter((p) => typeof p !== "string")
+          .map((p) => p.url),
+      ).toEqual([source.url, source.licenseUrl]);
+    }
+    expect(tileLayers(sources, 12, 1841, 1047)[0]?.transparent).toBe(true);
+    expect(tileLayers(sources, 14, 7364, 4194)).toEqual([]); // inside the extent but empty
+    expect(tileLayers(sources, 17, 57605, 34016)).toEqual([]); // just west of the raster (404)
+    expect(tileLayers(sources, 19, 230465, 136038)).toEqual([]); // inside bbox, outside rotated raster (404)
+    expect(tileLayers(sources, 19, 235797, 134215)).toEqual([]); // beyond Akureyri’s curved southern edge
+    const overlap = resolveSources(IMAGERY_SOURCES, {
+      ...coverage,
+      IS: coverage["IS-AKU-2021"] ?? [],
+    });
+    expect(tileLayers(overlap, 17, 58949, 33515).at(-1)?.source.id).toBe("is-2025");
+  });
+
   it("prefers city states over the state around them", () => {
     expect(pick(13.405, 52.52)).toBe("de-be"); // Berlin, inside Brandenburg's outline
     expect(pick(13.064, 52.396)).toBe("de-bb"); // Potsdam
@@ -772,6 +824,41 @@ describe("tile cache", () => {
     expect(running).toBe(2);
     release();
     expect((await all).every((r) => r.status === "ok")).toBe(true);
+  });
+
+  it("shares Iceland’s budget across the national service and all three mirrored surveys", async () => {
+    const iceland = IMAGERY_SOURCES.filter((s) => s.id.startsWith("is-"));
+    expect(iceland).toHaveLength(4);
+    for (const source of iceland) expect(source.limits?.ratePerSecond).toBe(4);
+    // No waiting or refill. One view can use all three slots, and all four
+    // sources together still spend just one burst.
+    const national = iceland.find((s) => s.id === "is-2025");
+    if (!national) throw new Error("Missing Icelandic imagery");
+    for (const batch of [iceland, [national, national, national]]) {
+      let started = 0;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const c = cache(
+        async () => {
+          if (++started === 3) release();
+          await held;
+          return image(photo);
+        },
+        {
+          dir: mkdtempSync(join(dir, "iceland-")),
+          concurrency: 6,
+          burst: 3,
+          now: () => 0,
+          maxWaitMs: 0,
+        },
+      );
+      const results = await Promise.all(
+        batch.map((source, x) => c.get(source, 17, x, 0).finally(release)),
+      );
+      expect(results.filter((r) => r.status === "ok")).toHaveLength(3);
+    }
   });
 
   it("a source that fails doesn't pause the others of its server", async () => {

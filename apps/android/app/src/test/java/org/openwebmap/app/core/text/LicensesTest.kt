@@ -164,6 +164,21 @@ class LicensesTest {
     }
 
     @Test
+    fun `links each Icelandic drone survey and its licence`() {
+        for ((town, record) in listOf(
+            "Akureyri" to "f2fd04a5-e4f6-4a98-802b-b3b9077dde43",
+            "Búðardalur" to "1f72f031-d911-4514-be4f-43522aa1677d",
+            "Hólmavík" to "e0b4e0b0-7a03-4a52-a336-5f562b725210",
+        )) {
+            val title = "Drone imagery from Náttúrufræðistofnun – $town"
+            assertEquals(
+                listOf(title to "https://gatt.natt.is/geonetwork/srv/api/records/$record?language=eng", "CC BY 4.0" to by4),
+                urls("$title (tiled, CC BY 4.0)"),
+            )
+        }
+    }
+
+    @Test
     fun `links both the Croatian survey and its licence`() {
         assertEquals(
             listOf(

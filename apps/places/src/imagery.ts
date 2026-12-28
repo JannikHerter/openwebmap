@@ -73,7 +73,9 @@ export interface ImagerySource extends ImagerySourceInfo {
    */
   maxZoom?: number;
   /** For a small publisher: less than the service asks the others for (config.ts `imagery`). */
-  limits?: { concurrency: number; ratePerSecond: number };
+  limits?: { concurrency: number; ratePerSecond: number; group?: string };
+  /** The survey mask already includes its margin and ends at the server's request bounds. */
+  strictCoverage?: boolean;
   /** Off by default, and why (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
   disabled?: string;
 }
@@ -102,6 +104,33 @@ const agea = (year: number, record: string, regions: string[]): ImagerySource =>
   },
   // z19 answers HTTP 400
   maxZoom: 18,
+});
+
+// Even through the mirror the four surveys share one request budget.
+const icelandLimits = { concurrency: 3, ratePerSecond: 4, group: "gis.natt.is" };
+
+// The drone WMS mixes flights. Use only the individual rasters linked by the publisher.
+const droneSurvey = (
+  id: string,
+  town: string,
+  flight: string,
+  record: string,
+  raster: string,
+): ImagerySource => ({
+  id,
+  regions: [id.toUpperCase()],
+  name: "Náttúrufræðistofnun",
+  attribution: `Drone imagery from Náttúrufræðistofnun – ${town}, ${flight} · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0)`,
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: `https://gatt.natt.is/geonetwork/srv/api/records/${record}?language=eng`,
+  upstream: {
+    kind: "wmts",
+    template: `https://tiles.openaerialmap.org/${raster}/{z}/{x}/{y}`,
+    contentType: "image/jpgpng",
+  },
+  strictCoverage: true,
+  limits: icelandLimits,
 });
 
 /**
@@ -536,8 +565,29 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       format: "image/png",
     },
     maxZoom: 18,
-    limits: { concurrency: 3, ratePerSecond: 4 },
+    limits: icelandLimits,
   },
+  droneSurvey(
+    "is-aku-2021",
+    "Akureyri",
+    "10–30 Aug 2021, Svarmi",
+    "f2fd04a5-e4f6-4a98-802b-b3b9077dde43",
+    "663a45886049ef00013b8428/0/663a45886049ef00013b8429",
+  ),
+  droneSurvey(
+    "is-bud-2022",
+    "Búðardalur",
+    "1 Jun 2022",
+    "1f72f031-d911-4514-be4f-43522aa1677d",
+    "6633b7da6049ef00013b8249/0/6633b7da6049ef00013b824a",
+  ),
+  droneSurvey(
+    "is-hol-2022",
+    "Hólmavík",
+    "6 Jul 2022",
+    "e0b4e0b0-7a03-4a52-a336-5f562b725210",
+    "663421596049ef00013b827a/0/663421596049ef00013b827b",
+  ),
   {
     id: "hr-2025",
     regions: ["HR"],
@@ -972,17 +1022,19 @@ export function tileLayers(
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return [];
   if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y);
   const centre = selectSource(sources, z, x, y);
-  const [w, s, e, n] = tileBounds(z, x, y);
+  const bounds = tileBounds(z, x, y);
+  const [w, s, e, n] = bounds;
   const mLat = BORDER_MARGIN_DEG;
   const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
   const box: Box = [w - mLon, s - mLat, e + mLon, n + mLat];
   const touching: ResolvedSource[] = [];
   let inside = false;
   for (const src of sources) {
-    if (!src.rings.some((r) => touchesBox(r, box))) continue;
+    const area = src.source.strictCoverage ? bounds : box;
+    if (!src.rings.some((r) => touchesBox(r, area))) continue;
     touching.push(src);
     // nothing below a source that has the whole tile (a city state's surroundings)
-    if (src.rings.some((r) => containsBox(r, box))) {
+    if (src.rings.some((r) => containsBox(r, area))) {
       inside = touching.length === 1;
       break;
     }
