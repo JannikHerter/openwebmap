@@ -1,11 +1,6 @@
 import { expect, type Page, test } from "./fixtures.ts";
 
-/**
- * The service worker only exists in the production build (test:e2e:prod). Without
- * OWM_BASE_URL Playwright always starts the dev server; with it, the URL can be a dev server
- * too (a worktree's own Vite), so the test also looks at the page (below).
- */
-test.skip(!process.env.OWM_BASE_URL, "needs the production build's service worker");
+test.skip(({ devBuild }) => devBuild, "needs the production build's service worker");
 test.use({ serviceWorkers: "allow" });
 // clearing the HTTP cache needs the Chrome DevTools protocol
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
@@ -18,16 +13,11 @@ const mapSize = (page: Page) =>
 const drawn = (page: Page) => mapSize(page).toBeGreaterThan(200_000);
 
 test("a save goes on after the page was closed; the area opens on a stuck connection and without one, finds places by name, and can be deleted", {
-  tag: ["@desktop", "@draws"],
+  tag: ["@desktop", "@draws", "@production"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
   // saved on the very first visit, before the service worker controlled the page
   await page.goto("/#map=13/48.139/11.566");
-  // only the dev build has __owmLoadAll (main.tsx), and it registers no service worker
-  test.skip(
-    await page.evaluate(() => "__owmLoadAll" in window),
-    "needs the production build's service worker (OWM_BASE_URL is a dev server)",
-  );
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
   await page.getByRole("button", { name: "Settings" }).click();
@@ -165,14 +155,10 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
 });
 
 test("two areas saved from different versions both draw on a stuck connection and offline", {
-  tag: ["@desktop", "@draws"],
+  tag: ["@desktop", "@draws", "@production"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.goto("/#map=14/50.9413/6.9583");
-  test.skip(
-    await page.evaluate(() => "__owmLoadAll" in window),
-    "needs the production build's service worker (OWM_BASE_URL is a dev server)",
-  );
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   const saved = page.locator(".offline-areas li");
   const wifiOnly = page.getByRole("checkbox", { name: /only on detected Wi-Fi/ });
