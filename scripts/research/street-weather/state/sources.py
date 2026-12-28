@@ -1,5 +1,6 @@
 """Where the heights of a German state are, and how to read any of them as one clean square kilometre at 1 m.
 sources.py <out.json.gz> <state> [<state> ...]      the index of these states (all of one map zone, see ZONE)
+sources.py <out.json.gz> <index.json.gz> [...]       such indexes of single states as one
 
 Out: {"zone": 32, "credits": {"by": ...}, "tiles": [[state, layer, url, offset, bytes, member], ...], "files": {"<km east>_<km north>":
 [[surface tile, ground tile], ...]}}. A tile is a file or, with an offset, the part of a zip on the server that holds one member; it can hold 4 km2.
@@ -213,7 +214,13 @@ def sn():
 
 def st():
     root = 'https://www.geodatenportal.sachsen-anhalt.de/gfds_webshare/download/LVermGeo/Geodatenportal/Online-Bereitstellung-LVermGeo'
-    for layer, kind in enumerate(('DOM', 'DGM')): yield from in_zips(layer, [f'{root}/{kind}/{kind}1_{i}.zip' for i in (1, 2, 3, 4)], rf'{kind.lower()}1_32_(\d+)_(\d+)_2_st_(\d+)\.tif$', 2)
+    days = text('https://geodatenportal.sachsen-anhalt.de/ows_lvermgeo_wfs_st_geobasis?service=WFS&version=2.0.0&request=GetFeature&typeNames=atkis_geobasis_bestand:bdom_aktualitaet_zyklus')
+    # photos of days without leaves: half of the trees are missing, so there is no surface (the notes, "Rule for photo surfaces")
+    bare = {f for f, day in re.findall(r'Dateiname>(dom1_\w+)</.*?Aktualitae>([\d-]+)<', days) if day in ('2025-04-03', '2025-04-16')}
+    if len(bare) < 400: sys.exit(f'Saxony-Anhalt: {len(bare)} tiles without leaves, 435 expected')
+    for layer, kind in enumerate(('DOM', 'DGM')):
+        for t in in_zips(layer, [f'{root}/{kind}/{kind}1_{i}.zip' for i in (1, 2, 3, 4)], rf'{kind.lower()}1_32_(\d+)_(\d+)_2_st_(\d+)\.tif$', 2):
+            if t[-1].rsplit('/', 1)[-1][:-4] not in bare: yield t
 
 
 def hh():
@@ -344,10 +351,24 @@ def index(states):
         both = of[0].keys() & of[1].keys()
         for k in sorted(both): files.setdefault(f'{k[0]}_{k[1]}', []).append([of[0][k], of[1][k]])
         print(f'{s}: {len(of[0])} km2 with a surface, {len(of[1])} with ground, {len(both)} with both, {time.time() - t0:.0f} s', flush=True)
-        if len(both) < .95 * AREA[s]: sys.exit(f'{s}: {AREA[s]} km2 expected')
+        if len(both) < (.88 if s == 'st' else .95) * AREA[s]: sys.exit(f'{s}: {AREA[s]} km2 expected')
     return {'zone': zones.pop(), 'credits': {s: CREDIT[s] for s in states}, 'tiles': tiles, 'files': files}
 
 
+def merge(paths):
+    """Indexes of single states as one."""
+    out = {'zone': None, 'credits': {}, 'tiles': [], 'files': {}}
+    for p in paths:
+        with gzip.open(p, 'rt') as f: d = json.load(f)
+        if out['zone'] not in (None, d['zone']): sys.exit('one map zone at a time')
+        n = len(out['tiles'])
+        out['zone'] = d['zone']
+        out['credits'] |= d['credits']
+        out['tiles'] += d['tiles']
+        for k, pairs in d['files'].items(): out['files'].setdefault(k, []).extend([a + n, b + n] for a, b in pairs)
+    return out
+
+
 if __name__ == '__main__':
-    d = index(sys.argv[2:])
+    d = merge(sys.argv[2:]) if sys.argv[2].endswith('.gz') else index(sys.argv[2:])
     with gzip.open(sys.argv[1], 'wt') as f: json.dump(d, f)
