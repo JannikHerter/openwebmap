@@ -13,6 +13,7 @@ describe("licenseParts", () => {
   });
 
   it("knows the fuel prices' licences", () => {
+    expect(licenseUrl("etalab-2.0")).toBe(licenseUrl("Licence Ouverte 2.0"));
     expect(licenseUrl("MIT")).toBe("https://opensource.org/license/mit");
     expect(licenseUrl("CeCarburant")).toBe("https://cecarburant.ro");
     expect(licenseUrl("www.cyfuel.online")).toBe("https://www.cyfuel.online/data/prices.json");
