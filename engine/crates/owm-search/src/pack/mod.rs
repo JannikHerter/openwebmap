@@ -13,6 +13,7 @@
 //! |---|---|---|
 //! | `search` | its `meta`: names of countries, key=value table, areas, what the pages begin with | with the root |
 //! | `pages`  | the entries of the tree (`tree.rs`) and the words of addresses (`words.rs`) | per word |
+//! |          | the words for a kind of place ("kino", `kinds.rs`), which the ranking asks for | one page per search |
 //! | `tree`   | places by word, the best known first | per letter |
 //! | `areas`  | places by area and word (`area.rs`) | around the map, and in a town the query names |
 //! |          | their websites, phone numbers and the like (`details.rs`) | for the places shown |
