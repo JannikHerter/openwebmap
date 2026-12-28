@@ -2648,7 +2648,8 @@ fn near_village(
                     .map(|(km, here, mut h)| {
                         let score = best - w.split - 0.05 * km - (most - here);
                         if let Some(d) = &mut h.debug {
-                            d.push_str(&format!("; {km:.1} km from {:?}: {:+.3}", village.join(" "), score - h.score));
+                            let (km, more) = (thousandths(km), thousandths(score - h.score));
+                            d.push_str(&format!("; {km} km from {}: {more}", village.join(" ")));
                         }
                         h.score = score;
                         h
