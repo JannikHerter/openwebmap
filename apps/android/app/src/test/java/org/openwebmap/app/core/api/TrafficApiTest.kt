@@ -20,6 +20,7 @@ import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.PlannedLeg
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.testing.FakeHttp
@@ -209,6 +210,27 @@ class TrafficApiTest {
         // the same answers as the web app's eventOnRoute
         assertEquals(listOf(true, true, true, false), events.map { eventOnRoute(it.geometry, towardsEssen) })
         assertEquals(listOf(false, false, false, true), events.map { eventOnRoute(it.geometry, towardsDuesseldorf) })
+    }
+
+    @Test
+    fun `checks a road on the return drive too, including work starting partway along it`() = runTest {
+        fun at(time: String) = java.time.Instant.parse("2026-12-10T${time}:00Z").toEpochMilli()
+        val shape = listOf(LngLat(7.0, 51.0), LngLat(7.1, 51.0), LngLat(7.0, 51.0))
+        val legs = listOf(PlannedLeg(1, at("09:00"), at("09:20")), PlannedLeg(2, at("11:00"), at("11:20")))
+        fun report(id: String, kind: String, times: String) =
+            """{"geometry":{"type":"LineString","coordinates":[[7.08,51],[7.02,51]]},"properties":{"id":"$id","kind":"$kind",$times}}"""
+        // Westbound between 11:04 and 11:16. A site active only during the stay doesn't count.
+        val reports = listOf(
+            report("return", "roadworks", """"active":false,"startsAt":"2026-12-10T11:10:00Z""""),
+            report("stay", "roadworks", """"startsAt":"2026-12-10T09:30:00Z","endsAt":"2026-12-10T10:45:00Z""""),
+            report("jam", "jam", """"active":true"""),
+            report("inactive", "closure", """"active":false"""),
+        )
+        http.on("/api/traffic/v1/events/along") { ok("""{"features":[${reports.joinToString()}]}""") }
+        assertEquals(listOf("return"), traffic.plannedOnRoute(shape, legs).map { it.id })
+        // The same report spans a stop at 7.05. Only the time spent driving counts.
+        val across = listOf(shape[1], LngLat(7.05, 51.0), shape[0])
+        assertEquals(listOf("return"), traffic.plannedOnRoute(across, legs).map { it.id })
     }
 
     // east along 51° N, 70 m per 0.001°

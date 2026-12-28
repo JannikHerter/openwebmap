@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatCount, formatDecimal, formatDuration, formatPercent } from "../lib/format.ts";
-import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
@@ -239,6 +239,48 @@ function arrival({ stops, arrive }: ReturnType<typeof chargePlan>, reservePct: n
   return `${t("evArrive", { charge: charges(arrive) })}${low ? ` ${t("evBelowReserve")}` : ""}`;
 }
 
+// A leg ends at each waypoint. Use that visit even if the route passes the same
+// station twice. The planner and guidance need the same distances.
+function placedStops(points: Place[], route: Route, cum: number[]) {
+  if (points.length <= 2) return [];
+  const arrivals = new Map(route.maneuvers.map((m) => [m.stop, cum[m.beginShapeIndex]]));
+  return points.slice(1, -1).map((place, i) => ({
+    place,
+    alongM: arrivals.get(i + 1) ?? alongOf(route.shape, cum, place.lngLat),
+  }));
+}
+
+/** At Start, use only stops on the selected route. A reroute doesn't know the battery left. */
+export function chargingVisits(
+  waypoints: Array<Place | null>,
+  route: Route,
+  options: RouteOptions,
+  { use }: TripUse,
+) {
+  const battery = batteryOf(options);
+  if (!needsCharging(use, battery) || !waypoints.some((w) => w?.charger)) return;
+  const plan = placedStops(
+    waypoints.filter((w) => w !== null),
+    route,
+    use.cum,
+  ).filter((s) => isChargingStation(s.place));
+  const inputs = plan.map(({ place, alongM }) => ({
+    alongM,
+    powerKw: place.charger?.powerKw,
+    stayMin: place.visit?.stayMin,
+  }));
+  const charging = chargePlan(inputs, use, battery);
+  const visits = new Map<Place, { stayMin: number }>();
+  for (const [i, { place }] of plan.entries()) {
+    const minutes = charging.stops[i]?.minutes;
+    if (!minutes || place.visit?.stayMin !== undefined) continue;
+    // One time for the clock, as on Android. A stay the driver set covers charging.
+    const stayMin = Math.floor((minutes[0] + minutes[1]) / 2);
+    if (stayMin) visits.set(place, { ...place.visit, stayMin });
+  }
+  return visits.size ? visits : undefined;
+}
+
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them. */
 export function EvStops({
   route,
@@ -261,18 +303,8 @@ export function EvStops({
   const { use, ready } = trip;
   const needed = needsCharging(use, battery);
   useStopsLayer(stops);
-  // A leg ends at each waypoint. Use that visit even if the route passes the same
-  // station twice. The planner and the estimate need the same distances.
   const points = useMemo(() => waypoints.filter((w) => w !== null), [waypoints]);
-  const placed = useMemo(() => {
-    if (points.length <= 2) return [];
-    const cum = cumulative(route.shape);
-    const arrivals = new Map(route.maneuvers.map((m) => [m.stop, cum[m.beginShapeIndex]]));
-    return points.slice(1, -1).map((place, i) => ({
-      place,
-      alongM: arrivals.get(i + 1) ?? alongOf(route.shape, cum, place.lngLat),
-    }));
-  }, [points, route.shape, route.maneuvers]);
+  const placed = useMemo(() => placedStops(points, route, use.cum), [points, route, use.cum]);
 
   // A dropped pin getting its address doesn't change where the car can charge.
   const chargedAt = JSON.stringify(

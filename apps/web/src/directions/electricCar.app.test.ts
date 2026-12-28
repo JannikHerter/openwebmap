@@ -37,6 +37,7 @@ function chargerOn(url: URL): ChargingResponse {
 
 test("an electric car gets charging stops on a long drive, and can add them", async () => {
   const options = {
+    position: [6.9603, 50.9375] as LngLat,
     routes: {
       ...straightRoutes((body) => {
         const stops = stopsOf(body);
@@ -74,12 +75,17 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
   const added = await estimates();
   expect(added).toEqual([
-    expect.stringMatching(/^Charger .*150 kW.*≈ \d+–\d+ min charging/),
-    expect.stringMatching(/^Charger .*150 kW.*≈ \d+–\d+ min charging/),
+    expect.stringMatching(/^Charger .*150 kW.*≈ 5–10 min charging/),
+    expect.stringMatching(/^Charger .*150 kW.*≈ 5–10 min charging/),
   ]);
 
+  const link = location.pathname + location.search;
+  await click(screen.getByRole("button", { name: "Start" }));
+  // 4 h 45 min driving plus 7 min per charge, the middle of each range in whole minutes.
+  await waitFor(() => expect(app.$(".nav-eta")?.textContent).toContain("4 h 59 min"));
+
   // the link keeps the stops, what they charge with and so their times
-  app = await openApp(location.pathname + location.search, { ...options, keepStorage: true });
+  app = await openApp(link, { ...options, keepStorage: true });
   await waitFor(async () => expect(await estimates()).toEqual(added));
   expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
 });
@@ -237,4 +243,36 @@ test("a city route counts the traffic lights on the way", async () => {
     expect(app.$(".route-signals")?.textContent).toBe("2 traffic lights on the way"),
   );
   await waitFor(() => expect(app.map.data("owm-route-signals")).toHaveLength(2));
+});
+
+test("guidance counts charging only at stops still ahead, once with a stay", async () => {
+  // A shared plan with three one-hour legs. The first charge fits in a 45-minute visit.
+  const app = await openApp(
+    "/?dir=10,50;10.84,50;11.68,50;12.52,50&names=Home|First|Second|End&mode=auto&ev=110&chg=1,2&chgKw=bnetza:40,bnetza:50&stay=1-45",
+    {
+      now: "2026-12-28T07:00:00Z",
+      timeZone: "Europe/Berlin",
+      position: [10, 50],
+      routes: straightRoutes(),
+    },
+  );
+  await screen.findByText(/Charging stops: 2/);
+  expect(app.$(".ev-stops li:last-child")?.textContent).toContain("10–15 min charging");
+  await click(screen.getByRole("button", { name: "Start" }));
+  const eta = () => app.$(".nav-eta")?.textContent;
+  // As on Android, the clock uses the middle of the range (12 min).
+  await waitFor(() => expect(eta()).toMatch(/^11:57 AM3 h 12 min/));
+  await app.device.move([10.84, 50]);
+  await waitFor(() => expect(eta()).toMatch(/^10:12 AM2 h 12 min/));
+  // A reroute from beside the first charger must carry only the second one's wait.
+  for (let i = 0; i < 3; i++) await app.device.move([10.84, 50.002 + i * 0.00001]);
+  await waitFor(async () => {
+    const drive = (await askedRouter(app)).findLast((b) => b.costing === "auto");
+    expect(drive.locations.map((l: { waiting?: number }) => l.waiting ?? 0)).toEqual([0, 720, 0]);
+  });
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  expect(eta()).toMatch(/^10:12 AM2 h 12 min/);
+  await app.device.move([11.68, 50]);
+  await waitFor(() => expect(eta()).toMatch(/^9:00 AM1 h/));
+  expect(new URL(location.href).searchParams.get("stay")).toBe("1-45");
 });

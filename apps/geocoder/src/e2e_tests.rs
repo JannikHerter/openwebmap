@@ -1108,7 +1108,7 @@ fn a_dash_after_the_house_number() {
     let lines = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}},{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
-        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW"]),
+        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW", "13-AE", "13-OE2", "13-UE", "13AE"]),
         street(20, "nl", [5.12, 52.09], "Hoofdstraat", "Utrecht", &["13", "13-ZW", "15-HS"]),
         street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
         street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
@@ -1130,6 +1130,13 @@ fn a_dash_after_the_house_number() {
     build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     for (q, houses) in [
+        ("Hoofdstraat+13-A,+Haarlem", vec![12]),
+        ("Hoofdstraat+13-ae,+Haarlem", vec![14]),
+        ("Hoofdstraat+13-OE2,+Haarlem", vec![15]),
+        ("Hoofdstraat+13-UE,+Haarlem", vec![16]),
+        ("Hoofdstraat+13AE,+Haarlem", vec![17]),
+        ("Hoofdstraat+nr.+13-AE,+Haarlem", vec![14]),
+        ("Hauptstraße+5-Koeln", vec![31]),
         ("Hoofdstraat+13-ZW,+Haarlem", vec![13]),
         ("Hoofdstraat+13+Haarlem", vec![11]),
         // the town, also with a typo, and not the same number elsewhere
@@ -2610,6 +2617,22 @@ fn out_of_time_between_two_rounds() {
     let filter = Filter::default();
     let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, number: "", filter: &filter };
     ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
+}
+
+#[test]
+fn nearby_can_ask_for_the_next_fifty_places() {
+    let pharmacies = (1..=101)
+        .map(|id| dumped("de", id, "amenity=pharmacy", 0.1, &format!("Pharmacy {id}"), (9.0, 48.0 + id as f64 / 10000.0)))
+        .collect();
+    let (_dir, e) = index_of("nearby-limit", pharmacies);
+    let near = |params: &str| features(&e, &format!("lon=9&lat=48&radius=2&{params}"), true);
+    let first = near("osm_tag=amenity:pharmacy&limit=50");
+    let more = near("osm_tag=amenity:pharmacy&limit=101");
+    assert_eq!(first.len(), 50);
+    assert_eq!(more.len(), 100);
+    assert_eq!(first, more[..50]);
+    assert_eq!(more[50]["properties"]["osm_id"], 51);
+    assert_eq!(near("limit=101").len(), 50);
 }
 
 #[test]

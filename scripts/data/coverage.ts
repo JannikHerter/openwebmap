@@ -118,6 +118,7 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
     pl: "part",
   },
   air: {
+    am: "part", // AirGradient, indicative outdoor sensor points only
     ...Object.fromEntries(NETWORKS.map((n) => [n.country.toLowerCase(), "part" as const])),
     ...Object.fromEntries(EEA_COUNTRIES.map((c) => [c, "part" as const])),
     be: "whole",
@@ -191,6 +192,7 @@ const PHOTO_NOTES: Record<string, Cell> = {
   hr: "part", // east and south
   is: "part", // east and Öræfi
   md: "part", // south
+  no: "part", // one drone survey
   se: "part", // Gothenburg
   va: "whole", // in Lazio's
 };

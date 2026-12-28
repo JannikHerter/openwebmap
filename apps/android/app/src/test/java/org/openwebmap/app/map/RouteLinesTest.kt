@@ -33,11 +33,57 @@ class RouteLinesTest {
         for (i in listOf(0, 1, 254, 255, 256, 257, 383, 384, 4500, 4499, 4300, 0, 4998)) {
             val fix = snap(i)
             line.update(shape, fix)
-            if (line.prefix.isNotEmpty()) assertEquals(line.prefix.last(), line.end.first())
-            val joined = if (line.prefix.isEmpty()) line.end else line.prefix + line.end.drop(1)
+            val prefix = line.prefix.singleOrNull().orEmpty()
+            val end = line.end.single()
+            if (prefix.isNotEmpty()) assertEquals(prefix.last(), end.first())
+            val joined = if (prefix.isEmpty()) end else prefix + end.drop(1)
             assertEquals(traveledPart(shape, fix), joined)
-            assertTrue(line.end.size <= 257)
+            assertTrue(end.size <= 257)
         }
+    }
+
+    @Test
+    fun `the way out leaves the return and its traffic visible across both sources`() {
+        val out = shape.take(501)
+        val route = out + out.dropLast(1).reversed()
+        val line = TraveledLine()
+        line.update(route, snap(450))
+        assertTrue(line.prefix.isEmpty() && line.end.isEmpty())
+        val back = snap(449).copy(index = 550)
+        line.update(route, back)
+        assertTrue(line.prefix.isEmpty())
+        assertEquals(listOf(route.subList(500, 551) + back.point), line.end)
+    }
+
+    @Test
+    fun `a return ending part way along a segment leaves two separate grey stretches`() {
+        val route = listOf(shape[0], shape[10], shape[2])
+        val line = TraveledLine()
+        line.update(route, null)
+        line.update(route, snap(5).copy(index = 1))
+        assertEquals(listOf(listOf(shape[0], shape[2]), listOf(shape[10], snap(5).point)), line.end)
+    }
+
+    @Test
+    fun `stops can divide just one pass of a shared segment`() {
+        val route = listOf(0, 1, 2, 3, 6, 3, 0).map { shape[it] }
+        val line = TraveledLine()
+        line.update(route, snap(5).copy(index = 4))
+        assertEquals(listOf(listOf(shape[6], snap(5).point)), line.end)
+        line.update(route.reversed(), snap(5).copy(index = 1))
+        assertTrue(line.end.isEmpty())
+    }
+
+    @Test
+    fun `a loop can pass its start between two vertices on the way home`() {
+        val loop = listOf(shape[6], shape[0], LngLat(7.0, 51.01), shape[10], shape[3])
+        val line = TraveledLine()
+        line.update(loop, snap(8).copy(index = 3))
+        assertEquals(loop.last(), line.end.single().first())
+        val lap = loop.subList(1, 4)
+        val twice = listOf(shape[6]) + lap + lap + shape[6]
+        line.update(twice, snap(2).copy(index = 3))
+        assertEquals(listOf(listOf(shape[6], snap(2).point)), line.end)
     }
 
     @Test
