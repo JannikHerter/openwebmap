@@ -63,6 +63,8 @@ function checkout(java: string) {
         ...process.env,
         PATH: `${root}:${process.env.PATH}`,
         GRADLE_USER_HOME: root,
+        // The compiler's cleanup scans TMPDIR. Keep other worktrees' files out of the recording.
+        TMPDIR: root,
         OWM_HEAVY_LOCKED: "1",
         OWM_CORE_TEST_FULL: "",
         ...env,

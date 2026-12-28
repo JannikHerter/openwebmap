@@ -167,7 +167,7 @@ export function useOldGuide({
       last === undefined
         ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
         : undefined;
-    // (the direction decides only near a stop, where the route may turn back)
+    // (the direction decides only near a stop, where the route may turn back, and after a gap)
     const snap =
       last === undefined
         ? first?.snap

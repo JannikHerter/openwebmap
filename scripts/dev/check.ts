@@ -72,6 +72,8 @@ if (
     // terrain-credits.ts writes its table
     "docs/data-sources/terrain.md",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/api/TransitCredits.kt",
+    "apps/transit/src/publishers.ts",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",

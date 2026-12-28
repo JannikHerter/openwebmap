@@ -354,7 +354,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         val last = lastAlong
         val deg = fix.heading() ?: movedDeg
         val first = if (last == null) firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM ?: 0.0, deg) else null
-        // (the direction decides only near a stop, where the route may turn back)
+        // (the direction decides only near a stop, where the route may turn back, and after a gap)
         val snap = first?.snap
             ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops)
             ?: return null
