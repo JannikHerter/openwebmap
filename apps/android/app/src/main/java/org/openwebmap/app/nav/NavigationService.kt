@@ -10,27 +10,37 @@ import androidx.car.app.notification.CarAppExtender
 import androidx.car.app.notification.CarPendingIntent
 import org.openwebmap.app.car.OwmCarAppService
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import org.openwebmap.app.MainActivity
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TripBar
 import org.openwebmap.app.core.nav.TurnShown
+import org.openwebmap.app.core.nav.tripBar
 import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.map.NavigationIcon
+import org.openwebmap.app.map.vehicleIcon
 import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.maneuverIcon
 import org.openwebmap.app.ui.routeStatusText
@@ -50,8 +60,25 @@ private const val NOTIFICATION_ID = 1
 const val ACTION_STOP_NAVIGATION = "org.openwebmap.app.STOP_NAVIGATION"
 const val ACTION_STOP_LIVE = "org.openwebmap.app.STOP_LIVE"
 
+/** The user swiped the trip's live update away. */
+private const val ACTION_SWIPED = "org.openwebmap.app.SWIPED_TRIP"
+
+/** Android's bar draws the first four points it is given and drops the others. */
+private const val STOPS_ON_BAR = 4
+
 /** What the notification shows: compared before posting, so it isn't posted every second. */
-private data class Shown(val icon: Int, val title: String, val text: String?, val mode: TravelMode? = null, val live: Boolean = false)
+private data class Shown(
+    val icon: Int,
+    val title: String,
+    val text: String?,
+    val mode: TravelMode? = null,
+    val live: Boolean = false,
+    /** Beside the icon in the status bar (Android 16+): how far the turn of the icon is. */
+    val chip: String? = null,
+    /** Moves with every position: no reason of its own to post. */
+    val bar: TripBar? = null,
+    val vehicle: NavigationIcon? = null,
+)
 
 /**
  * Keeps the position coming (and with it navigation and its spoken directions) while the app
@@ -64,6 +91,12 @@ class NavigationService : LifecycleService() {
 
     /** The newest start: stopping only up to it leaves a start that is still on its way alone. */
     private var lastStartId = 0
+
+    /** Where the trip goes whose live update was swiped away: it doesn't get another one. */
+    private var swipedFor: Place? = null
+
+    /** The vehicle on the bar, facing the way the bar goes: one drawing per trip, not per post. */
+    private var tracker: Pair<NavigationIcon, IconCompat>? = null
 
     private val navigation get() = (application as OwmApp).container.navigation
     private val live get() = (application as OwmApp).container.live
@@ -84,7 +117,7 @@ class NavigationService : LifecycleService() {
         )
         lifecycleScope.launch {
             combine(navigation.state, navigation.serviceWanted, live.state) { state, wanted, _ -> if (wanted) shown(state) else null }
-                .distinctUntilChanged()
+                .distinctUntilChangedBy { it?.copy(bar = null) }
                 .collect { shown ->
                     if (!promoted) return@collect
                     if (shown == null) finish() else manager.notify(NOTIFICATION_ID, notification(shown))
@@ -95,6 +128,13 @@ class NavigationService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         lastStartId = startId
+        if (intent?.action == ACTION_SWIPED) {
+            // from here on an ordinary notification again, with the next change of the turn
+            // (a plain start, not startForegroundService: it may end without a notification)
+            swipedFor = navigation.state.value?.destination
+            if (!promoted) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP_NAVIGATION) navigation.stop()
         if (intent?.action == ACTION_STOP_LIVE) live.stop()
         // Always first: a service started with startForegroundService that stops without
@@ -171,7 +211,15 @@ class NavigationService : LifecycleService() {
         }
         val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type, next.driveOnLeft) else R.drawable.ic_navigation
         // a trip while the location is shared: said too, and it can be stopped from here
-        return Shown(icon, title, if (sharing != null) listOfNotNull(text, getString(R.string.liveLocationShared)).joinToString(" · ") else text, mode = state.route.mode, live = sharing != null)
+        return Shown(
+            icon, title,
+            if (sharing != null) listOfNotNull(text, getString(R.string.liveLocationShared)).joinToString(" · ") else text,
+            mode = state.route.mode,
+            live = sharing != null,
+            chip = if (turn == TurnShown.LIVE && progress != null) formatDistance(progress.distanceToNextM, locale, strings.distanceUnits) else null,
+            bar = state.tripBar,
+            vehicle = state.vehicleIcon,
+        )
     }
 
     private fun notification(shown: Shown): Notification {
@@ -226,6 +274,37 @@ class NavigationService : LifecycleService() {
             )
             builder.addAction(0, getString(R.string.liveStop), stopLive)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && shown.bar != null && shown.vehicle != null) liveUpdate(builder, shown.bar, shown.vehicle, shown.chip)
         return builder.build()
+    }
+
+    /**
+     * Android 16+: the trip on a bar, and the request to show the turn as a live update (in the
+     * status bar over other apps, and at the top of the lock screen). Android decides, and the
+     * user can switch it off for the app: then it is the notification of before with the bar.
+     */
+    private fun liveUpdate(builder: NotificationCompat.Builder, bar: TripBar, vehicle: NavigationIcon, chip: String?) {
+        builder.setStyle(
+            NotificationCompat.ProgressStyle()
+                .addProgressSegment(NotificationCompat.ProgressStyle.Segment(bar.lengthM))
+                .setProgressPoints(bar.stopsM.take(STOPS_ON_BAR).map { NotificationCompat.ProgressStyle.Point(it) })
+                .setProgress(bar.doneM)
+                .setProgressTrackerIcon(trackerIcon(vehicle)),
+        )
+        if (navigation.state.value?.destination.let { it != null && it == swipedFor }) return
+        val swiped = PendingIntent.getService(
+            this, 4,
+            Intent(this, NavigationService::class.java).setAction(ACTION_SWIPED),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        builder.setRequestPromotedOngoing(true).setShortCriticalText(chip).setDeleteIntent(swiped)
+    }
+
+    /** The map draws its vehicles from above, facing north. The bar goes to the right. */
+    private fun trackerIcon(vehicle: NavigationIcon): IconCompat {
+        tracker?.takeIf { it.first == vehicle }?.let { return it.second }
+        val north = checkNotNull(ContextCompat.getDrawable(this, vehicle.drawable)).toBitmap()
+        val east = Bitmap.createBitmap(north, 0, 0, north.width, north.height, Matrix().apply { setRotate(90f) }, true)
+        return IconCompat.createWithBitmap(east).also { tracker = vehicle to it }
     }
 }

@@ -75,6 +75,7 @@ import org.openwebmap.app.testing.text
 import org.openwebmap.app.testing.withTripTime
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -465,6 +466,45 @@ class NavigationSessionTest {
         assertFalse(atStop.arrived)
         assertTrue(state.arrived)
     }
+
+    @Test
+    fun `the trip's bar has the stops ahead on it, and waits at one while the trip stays there`() = navTest {
+        fun stop(m: Double) = start.copy(name = "Shop", lngLat = onRoute(m), visit = Visit(stayMin = 45))
+        session.start(route, listOf(start, stop(1_500.0), stop(4_000.0), goal), RouteOptions())
+        assertEquals(TripBar(route.lengthM.roundToInt(), 0, state.tripBar.stopsM), state.tripBar)
+        assertEquals(listOf(1_500.0, 4_000.0), state.tripBar.stopsM.map { it.toDouble() }, 5.0)
+        session.onFix(fix(onRoute(1_000.0)))
+        assertEquals(1_000.0, state.tripBar.doneM.toDouble(), 5.0)
+        assertEquals(totalM, state.tripBar.lengthM.toDouble(), 1.0)
+        session.onFix(fix(onRoute(1_500.0)))
+        val there = state.tripBar
+        assertEquals(listOf(4_000.0), there.stopsM.map { it.toDouble() }, 5.0)
+        driveOn(20 * 60_000L)
+        assertEquals(there, state.tripBar)
+    }
+
+    @Test
+    fun `the trip's bar goes on after a reroute, it doesn't begin again`() = navTest {
+        val stop = start.copy(name = "Shop", lngLat = onRoute(4_000.0))
+        session.start(route, listOf(start, stop, goal), RouteOptions())
+        session.onFix(fix(onRoute(2_000.0)))
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        repeat(3) { session.onFix(fix(beside(2_100.0))) }
+        settle()
+        assertNotSame(route, state.route)
+        // 2 km of the first route, then the new one (the recorded answer: the whole way once more)
+        assertEquals(2_000.0, state.drivenM, 5.0)
+        assertEquals(2_000 + totalM, state.tripBar.lengthM.toDouble(), 5.0)
+        assertEquals(listOf(6_000.0), state.tripBar.stopsM.map { it.toDouble() }, 5.0)
+        session.onFix(fix(onRoute(500.0)))
+        assertEquals(2_500.0, state.tripBar.doneM.toDouble(), 5.0)
+        // another trip begins at its start
+        session.start(route, trip, RouteOptions())
+        assertEquals(TripBar(route.lengthM.roundToInt(), 0, emptyList()), state.tripBar)
+    }
+
+    private fun assertEquals(expected: List<Double>, actual: List<Double>, delta: Double) =
+        org.junit.Assert.assertArrayEquals(expected.toDoubleArray(), actual.toDoubleArray(), delta)
 
     // ---- off the route ----
 
