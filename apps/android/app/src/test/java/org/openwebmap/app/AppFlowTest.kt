@@ -3740,6 +3740,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun preferredMetroMovesTheU5AheadOfTheS5InBerlin() {
         fakeHttp().transitPlan = "transit-berlin-metro.json"
+        app.container.clock = { java.time.Instant.parse("2026-12-20T10:50:00Z").toEpochMilli() }
         launch()
         val vm = vm()
         scenario!!.onActivity {
