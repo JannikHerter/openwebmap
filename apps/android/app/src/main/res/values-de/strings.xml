@@ -713,6 +713,9 @@
     <string name="evFromTo">Akku %1$s → %2$s</string>
     <string name="evArrive">Ankunft mit ca. %1$s Akku.</string>
     <string name="evBelowReserve">Der Akku kann unter das fallen, was Sie behalten wollen.</string>
+    <string name="evStayShort">Aufenthalt zu kurz. Für die Reserve etwa %1$s Min. länger laden.</string>
+    <string name="evStayUnknown">Ladeleistung unbekannt. Prüfen Sie, ob Ihr Aufenthalt lang genug ist.</string>
+    <string name="evTotalStays">%1$s an Stopps. Insgesamt ca. %2$s.</string>
     <string name="evTimeUnknown">Ladezeit und Gesamtdauer unbekannt. Die Ladeleistung fehlt.</string>
     <string name="evNoStop">Die Reichweite reicht ohne Laden.</string>
     <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>

@@ -713,6 +713,9 @@
     <string name="evFromTo">batterie %1$s → %2$s</string>
     <string name="evArrive">Arrivée avec ≈ %1$s de batterie.</string>
     <string name="evBelowReserve">La batterie peut descendre sous ce que vous voulez garder.</string>
+    <string name="evStayShort">Arrêt trop court. Prévoyez environ %1$s min de recharge en plus pour garder votre réserve.</string>
+    <string name="evStayUnknown">Puissance inconnue. Vérifiez si la durée de votre arrêt suffit.</string>
+    <string name="evTotalStays">%1$s aux arrêts. Total ≈ %2$s.</string>
     <string name="evTimeUnknown">Temps de recharge et durée totale inconnus. La puissance de recharge manque.</string>
     <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
