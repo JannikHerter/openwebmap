@@ -143,9 +143,11 @@ feeds, n = [], {}
 for l in sys.stdin:
     if not l.strip():
         continue
-    tag, url = l.rstrip("\n").split("|")[:2]
+    tag, url, gap, adapter, *_ = [*l.rstrip("\n").split("|"), "", ""]
     n[tag] = n.get(tag, 0) + 1
     feeds.append({"id": f"{tag}-{n[tag]}", "url": url})
+    if adapter:
+        feeds[-1]["adapter"] = adapter
 json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
 print()' >"$out"
 }
@@ -371,7 +373,7 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url rt rt_id rt_url n
+    local line id url rt rt_id rt_url adapter n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
       IFS='|' read -r id url _ <<<"$line"
@@ -388,8 +390,9 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url _ <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url _ adapter <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
+          [[ $RT_RELAY == 1 || -z $adapter ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds
           if [[ $RT_RELAY == 1 ]]; then rt_url="$RT_RELAY_URL/internal/gtfs-rt/$id-$n"; fi
@@ -556,12 +559,13 @@ build() {
     failed="$(feed_that_failed)"
     id="${failed%% *}"
     if [[ -z $id ]]; then
-      # not in one feed (e.g. while joining them): once more with every file of the last import
-      new=("$T"/feeds/*.gtfs.zip.prev)
-      [[ -e ${new[0]} ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
-      for id in "${new[@]}"; do
-        id="${id##*/}"
-        feed_broken "${id%.gtfs.zip.prev}" "the import failed after loading the feeds" || exit 1
+      # not in one feed (e.g. while joining them): once more with today's files alone where the next
+      # ones were joined with them, and then with every file of the last import
+      new="$(find "$T/feeds" -maxdepth 1 -name '*.gtfs.zip.alone' -printf '%f\n' | sort)"
+      [[ -n $new ]] || new="$(find "$T/feeds" -maxdepth 1 -name '*.gtfs.zip.prev' -printf '%f\n' | sort)"
+      [[ -n $new ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
+      for id in $new; do
+        feed_broken "${id%%.*}" "the import failed after loading the feeds" || exit 1
       done
       continue
     fi
@@ -572,6 +576,15 @@ build() {
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  # Match live predictions and notices only to this import. A failed index loses
+  # those updates, never a timetable or a day of other publishers' predictions.
+  local calls="$T/build/data/gtfsrt.sqlite"
+  rm -f "$calls"
+  if grep -q '"adapter"' "$T/build/data/gtfsrt-feeds.json" &&
+     ! python3 -I "$ROOT/scripts/data/transit-realtime.py" "$T/build" "$FIRST_DAY"; then
+    echo "    realtime index unavailable" >&2
+    rm -f "$calls"
+  fi
   # Only the DELFI folder used for this import. No stale exits on a build without it.
   local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
   rm -f "$exits"
@@ -605,6 +618,8 @@ build() {
   # doesn't read them, and tomorrow's window differs. (the folder itself stays: it may be a disk
   # of its own, scripts/ci/runner-disk.sh)
   rm -rf "$T/build/feeds"/*
+  # our times to change, for the publishers whose portal asks for them (never fails the import)
+  python3 -I "$ROOT/scripts/data/transit-feeds.py" transfers "$T/build/data/transfer-times" || true
   # the day's report, the credits page's feeds and what the monitor should alert about
   python3 -I "$ROOT/scripts/data/transit-feeds.py" report "$T/build/data" || true
   date -Is >"$T/build/data/.import-done"

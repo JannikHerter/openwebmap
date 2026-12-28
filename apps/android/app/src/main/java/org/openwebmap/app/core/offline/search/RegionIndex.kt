@@ -52,6 +52,7 @@ const val F_STREET = 1
 const val F_HIDDEN = 2
 const val F_POSTCODE = 4
 const val F_HAS_HN = 8
+const val F_NO_NEARBY = 16
 
 @Serializable
 internal class DocJson(
