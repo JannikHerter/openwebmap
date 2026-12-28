@@ -244,7 +244,7 @@ function shadeBuildings(code: string): string {
   const variants = inject(
     streetLabels(code),
     loadLayers,
-    "if(this.owmHeights)owmQueryHeights(this.vtLayers?.buildings,this.owmHeights,this.owmRings,this.owmBorderHeights);",
+    "if(this.owmHeights)owmQueryHeights(this.vtLayers?.buildings,this.owmHeights,this.owmRings,this.owmBorderHeights,this.owmChurchIds);",
     true,
   )
     .replace(

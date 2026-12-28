@@ -364,8 +364,17 @@ back to plain buildings and the usual platform fills and railway markings.
 * Parts replace an outline only if at least one reaches the ground and their
   combined area accounts for half the footprint. Areas can overlap. This protects
   the main building when only a porch or rooftop extension is mapped.
+  A broad upper part with room for several storeys can carry windows and house
+  numbers above a podium. A stack of occupied floors can include shallow
+  or round sections. Look for adjoining storeys and shafts through the centre.
+  A nearly circular upper part can get a low dome when it carries no other
+  storey and no shaft passes through its centre. A cut through
+  the outline rules out a dome. Where the cut hides the floor plan, require
+  at least 24 m of upper floors and as much height as the podium beneath them.
 * Use Christian places of worship to recognise churches. Tall narrow parts can
-  become steeples and wide round drums can carry domes. A small chapel with a
+  become steeples and wide round drums can carry domes. When a point and its
+  enclosing building share an id, a tower across a source tile boundary
+  can use the same church outline after the map settles. A small chapel with a
   recognisable entrance and apse can get a ridge turret when it has no height.
   A projecting square front can suggest a tower. At a crossing, the roof of
   the transept can join the nave along four valleys.
