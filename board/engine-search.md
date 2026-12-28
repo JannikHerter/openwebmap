@@ -547,4 +547,10 @@ The owner said yes to the test in Firefox (Chrome is switched off on this phone)
 - GPT-6.3 Astra asked for changes on #1282 and on the merge in #901. Fixed the same day, second round to follow:
   - in the store: a loaded block remembers what it was read as (another kind at the same byte is damage); an id covers linked blocks from #901 on; running jobs hold at most 256 MiB above the budget, then the block counts as damaged (`Store::at_most`);
   - in the search: `nearest` and `points` stop when `Limits::work` is used up; street words of facilities without a name don't count; `dist_km` of opposite points.
+- **main 066758bd5** (evening) brought three more rules; all nine levels contain it and pass their tests (run 52335085116):
+  - #1108, municipalities: the pack keeps a village's municipality after the address lines (`FullAddress.around`, writer `Input::around`), the reader appends them in the server's order;
+  - #1161, a house near a village that its address doesn't name: `Searcher::middle(cells)`, only for words too common to be searched everywhere, at most `Limits.village_places` (12,000) places. Found on the way: a pack always searched around the map, whichever cells were asked;
+  - #1163, numbers with an addition (13-ZW): the shared ranking only, nothing in the format.
+  - Size: the rules took the module to 235,631 B. `{:.1}` and `{:+.3}` in one debug text pull in the standard library's decimal printing; `thousandths()` instead (892a24346, being measured). **A format string with a precision costs about 15 kB.**
+  - A search holds its blocks in one table, not in ten (84cb68ade).
 - Next: a Europe pack of format 8 from a data release after 28 December (with facilities), compared strictly.
