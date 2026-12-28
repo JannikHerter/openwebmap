@@ -4948,6 +4948,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Keep the card, pinned time and charging plan on the same route as details arrive. */
+    private fun UiState.withRouteDetails(shown: List<Route>): UiState =
+        copy(routes = shown, ev = ev?.copy(route = shown[selectedRoute]))
+
+    suspend fun compareAlternative(routes: List<Route>, index: Int, server: String) {
+        if (c.offlineActive) return
+        val options = routing
+        val baseline = c.computeForServer(server) { c.router.alternativeWithoutTrafficS(routes, index, options) } ?: return
+        _ui.update { ui ->
+            val route = ui.routes.getOrNull(index) ?: return@update ui
+            if (ui.routeServer != server || route.shape !== routes[index].shape) return@update ui
+            ui.withRouteDetails(ui.routes.toMutableList().apply { this[index] = route.copy(baselineTimeS = baseline) })
+        }
+    }
+
     fun selectRoute(index: Int) {
         if (index !in _ui.value.routes.indices) return
         if (keepsRoutesShown(_ui.value.routeLoad, _ui.value.routes.size, prefs.value.transit)) return
@@ -5274,7 +5289,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val shown = if (nav.value != null) routes.take(it.routes.size) else routes
                         // Keep the selection and work in progress for its exact geometry, even
                         // when the user chose an alternative before the primary labels arrived.
-                        it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
+                        // Walking and cycling reuse the exact list cached for the mode tab.
+                        if (lone || mode != TravelMode.CAR) return@update it.withRouteDetails(shown)
+                        // The explanation of an avoided closure can arrive after a comparison.
+                        it.withRouteDetails(shown.mapIndexed { i, route ->
+                            val old = it.routes.getOrNull(i)
+                            if (i > 0 && old?.baselineTimeS != null && old.shape === route.shape)
+                                route.copy(baselineTimeS = old.baselineTimeS)
+                            else route
+                        })
                     }
                     // Alternatives only follow a lone route, so nobody has chosen between them yet.
                     // Keep a trip already being inspected in Steps or a search along that route.

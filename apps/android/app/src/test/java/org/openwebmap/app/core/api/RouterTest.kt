@@ -1318,6 +1318,32 @@ class RouterTest {
     }
 
     @Test
+    fun `a slower choice counts only traffic on its own roads`() = runTest {
+        val main = routeFixture("route/koeln-car.json").copy(timeS = 1_200.0, baselineTimeS = 1_080.0)
+        val other = main.copy(id = "r1", timeS = 1_500.0, shape = listOf(dom, messe), baselineTimeS = null)
+        var usual = 1_500
+        val trace = "/api/route/trace_route"
+        http.on(trace) { ok("""{"trip":{"summary":{"time":$usual}}}""") }
+        suspend fun compare(choice: Route) = router.alternativeWithoutTrafficS(listOf(main, choice), 1, RouteOptions())
+        assertNull(compare(other.copy(speedIncomplete = true)))
+        assertNull(compare(other.copy(trafficIncomplete = true)))
+        assertTrue(http.to(trace).isEmpty())
+        assertEquals(1_500.0, compare(other))
+        val asked = http.to(trace).single()
+        assertFalse(asked.live)
+        assertEquals(dom, decodePolyline(asked.json["encoded_polyline"].text!!, 6).first())
+        usual = 1_320
+        assertEquals(1_320.0, compare(other))
+        // Only a fastest alternative counts a detour from the usual way as well.
+        val fastest = other.copy(timeS = 1_140.0)
+        assertEquals(1_080.0, compare(fastest))
+        usual = 900
+        assertEquals(900.0, compare(fastest))
+        http.on(trace) { ok("""{"trip":{"summary":{"time":30}},"alternates":[{}]}""") }
+        assertNull(compare(other))
+    }
+
+    @Test
     fun `a delay under a minute is not worth saying`() {
         val route = routeFixture("route/koeln-car.json")
         assertNull(route.trafficDelayS)
