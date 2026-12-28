@@ -515,6 +515,13 @@ def addresses(feed):
     return [*([f"{base}/{feed['id']}.zip"] if base and feed.get("fetch") else []), feed["url"]]
 
 
+def is_day(s):
+    try:
+        return bool(dt.datetime.strptime(s, "%Y%m%d"))
+    except ValueError:
+        return False
+
+
 def resolve(url, end=math.inf):
     """Today's address of a feed's file.
 
@@ -587,7 +594,9 @@ def resolve(url, end=math.inf):
             page, name, address = url[5:].split("#", 2)
             files = {f[0]: (f[1], f[2], f[0]) for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values()
             days = [f"{today() + dt.timedelta(days=i):%Y%m%d}" for i in range(HORIZON)]
-            of_day = [max((f for f in files if f[0] <= day <= f[1]), default=None) for day in days]
+            # (a later file whose name says a day that there isn't is left out: joining needs real days)
+            real = [f for f in files if is_day(f[0]) and is_day(f[1])]
+            of_day = [max((f for f in (real if n else files) if f[0] <= day <= f[1]), default=None) for n, day in enumerate(days)]
             if not of_day[0]:
                 raise Bad(f"address: none of the {len(files)} files in {page} has {today()} in it")
             used = list(dict.fromkeys(f for f in of_day if f))

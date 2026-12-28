@@ -560,11 +560,12 @@ build() {
     id="${failed%% *}"
     if [[ -z $id ]]; then
       # not in one feed (e.g. while joining them): once more with every file of the last import
-      new=("$T"/feeds/*.gtfs.zip.prev)
-      [[ -e ${new[0]} ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
-      for id in "${new[@]}"; do
-        id="${id##*/}"
-        feed_broken "${id%.gtfs.zip.prev}" "the import failed after loading the feeds" || exit 1
+      # (or today's file of a feed that was joined with its next one: `broken` knows which)
+      new="$(find "$T/feeds" -maxdepth 1 \( -name '*.gtfs.zip.prev' -o -name '*.gtfs.zip.alone' \) -printf '%f\n' |
+        sed 's/\.gtfs\.zip\..*//' | sort -u)"
+      [[ -n $new ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
+      for id in $new; do
+        feed_broken "$id" "the import failed after loading the feeds" || exit 1
       done
       continue
     fi

@@ -190,6 +190,22 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
     expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 12:00"] });
   });
 
+  it("lets no file take a day over on which it has no trips", () => {
+    const [d28, d29, d30, d31] = ["20261228", "20261229", "20261230", "20261231"];
+    const a = put(d28, d30, base(d28, d30, "5,1,x,p\n", ride("x", "08")));
+    // named from the 29th, but it begins on the 30th
+    const late = run(a, put(d29, d30, base(d30, d30, "5,1,y,p\n", ride("y", "09"))));
+    expect(late.code).toBe(1);
+    expect(late.out).toContain("no trips on 2026-12-29, a day that another file has too");
+    // (a service without a trip is none)
+    const empty = base(d30, d30, "5,1,y,p\n", ride("y", "09"));
+    empty["calendar.txt"] += `2,1,1,1,1,1,1,1,${d29},${d30}\n`;
+    expect(run(a, put(d29, d30, empty)).out).toContain("no trips on 2026-12-29");
+    // a day that only this one has takes nothing away
+    expect(run(a, put(d30, d31, base(d30, d30, "5,1,y,p\n", ride("y", "09")))).code).toBe(0);
+    expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x 08:00"], [d30]: ["y 09:00"] });
+  });
+
   it("takes a name that says decades without the days of decades", () => {
     const trips = Array.from({ length: 1000 }, (_, i) => `t${i}`);
     const a = put(
@@ -238,7 +254,15 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1,x,\n"), "trip_id x is there twice"],
       [swap("trips.txt", "5,1,x,p\n", "6,1,x,p\n"), "trip x has no line"],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,9,y,p\n"), "trip y has no days"],
-      [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1, x ,\n"), "trip_id x is there twice"],
+      [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1, x ,\n"), "values of trip_id that only"],
+      // (two services, of which only the second doesn't run on the 29th)
+      [
+        (t: Tables) => {
+          t["calendar.txt"] += `1 ,1,1,1,1,1,1,1,20261229,20261229\n`;
+          t["calendar_dates.txt"] += "1 ,20261229,2\n";
+        },
+        "values of service_id that only differ in blanks",
+      ],
       [swap("stop_times.txt", "x,08:10:00,08:10:00,s2,1\n", ""), "trip x has no first or last"],
       [swap("stop_times.txt", "08:10:00,08:10:00", ","), "trip x has no first or last stop"],
       [

@@ -11,7 +11,8 @@ The files share the ids of stops, lines and trips. A trip that is the same in tw
 and keeps its id, by which the live data names it. One that differs gets another id in the later file
 (so it has no live data until that file is the current one). Exit 1 with a word about it when a file isn't
 whole or they don't fit together: a table this doesn't know, a trip without a line, stops or proper times,
-an id twice, or one that means another line or stop. The caller then takes today's file alone.
+an id twice, or one that means another line or stop, or a day without trips that another file has too. The
+caller then takes today's file alone.
 
 The same files give the same zip, dated like the newest table in them.
 """
@@ -44,10 +45,12 @@ TIME = re.compile(r"\d{1,3}:[0-5]\d:[0-5]\d")
 class Table:
     """A table's rows as lists, with its header. Without blanks around the values, as the import reads them."""
 
-    def __init__(self, z, name):
+    def __init__(self, z, name, trim=True):
         self.header, self.rows = [], iter(())
         if name in z.namelist():
-            self.rows = ([c.strip() for c in r] for r in csv.reader(io.TextIOWrapper(z.open(name), "utf-8-sig", newline="")))
+            self.rows = csv.reader(io.TextIOWrapper(z.open(name), "utf-8-sig", newline=""))
+            if trim:
+                self.rows = ([c.strip() for c in r] for r in self.rows)
             self.header = next(self.rows, [])
 
     def dicts(self):
@@ -73,13 +76,25 @@ def services(z, counts):
     return {s: frozenset(d for d in days if d in counts) for s, days in on.items()}
 
 
-def complete(z, counts):
-    """Raises ValueError when a file isn't a whole timetable for the days on which it counts."""
+def complete(z, counts, shared):
+    """Raises ValueError when a file isn't a whole timetable for the days on which it counts. On those that are
+    `shared` with another file it must have trips: that one's don't run then."""
     names = {n for n in z.namelist() if not n.endswith("/")}
     if more := {n for n in names if n.lower().endswith(".txt")} - KNOWN:
         raise ValueError(f"tables to join that this doesn't know: {' '.join(sorted(more))}")
     if missing := NEEDED - names:
         raise ValueError(f"no complete timetable: {' '.join(sorted(missing))} missing")
+    raw = collections.defaultdict(set)
+    for name in sorted(names & KNOWN):
+        t = Table(z, name, trim=False)
+        cols = [(i, c.strip()) for i, c in enumerate(t.header) if c.strip().endswith("_id")]
+        for r in t.rows:
+            for i, c in cols:
+                if i < len(r):
+                    raw[c].add(r[i])
+    for c, values in raw.items():
+        if len({v.strip() for v in values}) < len(values):
+            raise ValueError(f"values of {c} that only differ in blanks")
     ids = {}
     for name, key in (("routes.txt", "route_id"), ("stops.txt", "stop_id"), ("trips.txt", "trip_id")):
         ids[key] = set()
@@ -87,15 +102,17 @@ def complete(z, counts):
             if r[key] in ids[key]:
                 raise ValueError(f"{key} {r[key]} is there twice")
             ids[key].add(r[key])
-    on, runs = services(z, counts), 0
+    on, runs = services(z, counts), set()
     for r in Table(z, "trips.txt").dicts():
         if r["route_id"] not in ids["route_id"]:
             raise ValueError(f"trip {r['trip_id']} has no line")
         if r["service_id"] not in on:
             raise ValueError(f"trip {r['trip_id']} has no days")
-        runs += bool(on[r["service_id"]])
+        runs |= on[r["service_id"]]
     if not runs:
         raise ValueError("none of its trips runs on its days")
+    if without := sorted(shared - runs):
+        raise ValueError(f"no trips on {without[0]}, a day that another file has too")
     t = Table(z, "stop_times.txt")
     trip, stop, seq, arr, dep = map(t.header.index, ("trip_id", "stop_id", "stop_sequence", "arrival_time", "departure_time"))
     ends = {}  # each trip's first and last stop: (its place, whether it has both times)
@@ -132,13 +149,15 @@ def metres(a, b):
 def join(out, files):
     """files: (path, first day, last day) of each."""
     zips = [zipfile.ZipFile(path) for path, _, _ in files]
-    counts = [set() for _ in files]  # the days on which each file counts
+    counts, shared = [set() for _ in files], set()  # the days on which each file counts, and those of several
     for i in range((max(f[2] for f in files) - min(f[1] for f in files)).days + 1):
         d = min(f[1] for f in files) + dt.timedelta(days=i)
         if having := [(first, last, n) for n, (_, first, last) in enumerate(files) if first <= d <= last]:
             counts[max(having)[2]].add(d)
+            if len(having) > 1:
+                shared.add(d)
     for z, ds in zip(zips, counts):
-        complete(z, ds)
+        complete(z, ds, ds & shared)
 
     # The ids: the first file to have one keeps it, another content under it gets its own.
     first_with, own = {}, []  # (kind, id, content) → its id in the joined file; per file {(kind, id): that}

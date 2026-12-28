@@ -1026,6 +1026,15 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     expect(state().last_day).toBe("2026-12-29");
   });
 
+  it("leaves a later file out whose name says a day that there isn't", async () => {
+    list(feed());
+    page(put("20270227", "20270228"), "20270229_20270301.zip", put("20270302", "20270305"));
+    const { out } = await run(["download"], { OWM_TODAY: "2027-02-28" });
+    expect(out).toContain("2 files joined");
+    expect(out).toContain("0 failed");
+    expect(state().last_day).toBe("2027-03-05");
+  });
+
   it("falls back to today's file when the joined one breaks the import", async () => {
     list(feed());
     page(put("20261227", "20261229", undefined, 20), put("20261230", "20270103", undefined, 100));

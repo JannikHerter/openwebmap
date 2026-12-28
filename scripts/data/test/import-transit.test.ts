@@ -183,6 +183,54 @@ describe("prepare_feeds", () => {
   });
 });
 
+describe("build", () => {
+  const build = script.match(/^build\(\) \{\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+  /** Which feeds it goes back with when the import fails `fails` times without blaming one. */
+  const goesBack = (fails: number, ...names: string[]) => {
+    mkdirSync(join(dir, "feeds"), { recursive: true });
+    for (const name of names) writeFileSync(join(dir, "feeds", name), "");
+    return spawnSync(
+      "bash",
+      [
+        "-euo",
+        "pipefail",
+        "-c",
+        `T="$1" ROOT=x WALKS="$1/walks" WALKS_WANTED="$1/wanted" STREET_GRAPH=0 KILLED=0 n=0
+        mkdir -p "$T/build"
+        python3() { [[ \${!#} != imported ]] || { echo imported; exit 0; }; }
+        prepare_feeds() { :; }; disk_full() { false; }; feed_that_failed() { :; }
+        write_config() { echo "    a:" >"$1"; }
+        run_import() { ((++n > ${fails})); }
+        # (as transit-feeds.py does: today's file first, then the one of the last import)
+        feed_broken() {
+          for kept in alone prev; do
+            [[ -e $T/feeds/$1.gtfs.zip.$kept ]] || continue
+            echo "$1 $kept"; rm "$T/feeds/$1.gtfs.zip.$kept"; return
+          done
+        }
+        ${build}build 2>&1`,
+        "_",
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+      .stdout.split("\n")
+      .filter((line) => /^(\w+ (alone|prev)|imported|the import failed.*)$/.test(line));
+  };
+
+  it("goes back with every new or joined file when the import fails and blames none", () => {
+    const files = ["a.gtfs.zip", "a.gtfs.zip.alone", "b.gtfs.zip", "b.gtfs.zip.alone"];
+    expect(goesBack(1, ...files, "b.gtfs.zip.prev", "c.gtfs.zip", "c.gtfs.zip.prev")).toEqual([
+      "a alone",
+      "b alone",
+      "c prev",
+      "imported",
+    ]);
+    // (b has one more to go back to)
+    expect(goesBack(9)).toEqual(["b prev", "the import failed, and not in a feed"]);
+  });
+});
+
 it("tells MOTIS whose copy of a trip in two files stays", () => {
   const run = script.match(/^run_import\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
   mkdirSync(join(dir, "build/data"), { recursive: true });
