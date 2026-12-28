@@ -1,0 +1,117 @@
+name: Trial - search in a large country with our own addresses
+# Two indexes, of GraphHopper's dump and of our records (made by address-registers.yml, RECORDS_RUN): the same questions of the eval,
+# and addresses of the official register, which come from neither. Without page views: sights and rare languages don't count here.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-large-search.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+  RECORDS_RUN: 52225459353
+  COUNTRY: nl
+  DUMP: netherlands
+  # a town the register calls otherwise than our records do: both forms have to find its addresses (asked as sums)
+  REGISTER_SAYS: "'s-Gravenhage"
+  WE_SAY: "Den Haag"
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 90 }
+  search:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@v7
+        with: { ref: t3/own-addresses-rules-astra, persist-credentials: false }
+      # the search with #1108, #1144 and #1161
+      - uses: actions/checkout@v7
+        with: { ref: 3a589b4768357589fde2af2033630af5df0dc1ff, path: main, persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/cache/restore@v6
+        with: { path: data/photon, key: "registers-photon-${{ env.COUNTRY }}-2026-52", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@v6
+        with: { path: register.jsonl, key: "register-sample-${{ env.COUNTRY }}-2026-12-1", fail-on-cache-miss: true }
+      - run: gh run download "$RECORDS_RUN" --repo "$GITHUB_REPOSITORY" -n "own-$COUNTRY-261226" -D records; ls -l records data/photon
+      - run: cargo build --release --locked
+        working-directory: main/apps/geocoder
+      - name: The questions
+        run: |
+          mkdir -p out
+          cat > dump-order.py <<'P'
+          """Our records with their fields in the order GraphHopper's dumps have them: the eval's question makers read a line's
+          start and end only (apps/geocoder/eval/dump.ts). stdin -> stdout. Moves the address behind the names, nothing else."""
+          import json, sys
+          FIRST = ["place_id", "object_type", "object_id", "osm_type", "osm_id", "osm_key", "osm_value", "categories", "rank_address", "address_type",
+                   "importance", "names", "name", "housenumber"]
+          LAST = ["address", "extra", "postcode", "country_code", "centroid", "bbox", "geometry"]
+          def ordered(place):
+              middle = [k for k in place if k not in FIRST and k not in LAST]
+              return {k: place[k] for k in FIRST + middle + LAST if k in place}
+          for line in sys.stdin.buffer:
+              row = json.loads(line)
+              if row["type"] == "Place":
+                  row["content"] = [ordered(p) for p in row["content"]]
+              sys.stdout.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+          P
+          mkdir -p drawn; zstd -dcq records/ours.jsonl.zst | python3 -I dump-order.py | zstd -q -T2 -3 > "drawn/$DUMP.jsonl.zst" &
+          order=$!
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files "$DUMP" --n 300 --out out/europe.jsonl | tail -3
+          wait $order
+          node apps/geocoder/eval/gen-europe.ts --dumps drawn --files "$DUMP" --n 300 --out out/from-ours.jsonl | tail -3
+          cat > samples.py <<'P'
+          """Addresses of the register as questions: any of them, with the postcode too, and those of the town with two names, under each."""
+          import json, os, random
+          all_of = [json.loads(l) for l in open("register.jsonl")]; r = random.Random(1)
+          theirs, ours = os.environ["REGISTER_SAYS"], os.environ["WE_SAY"]
+          def write(name, rows):
+              with open(f"out/register-{name}.jsonl", "w") as out:
+                  for src, a, town in rows: out.write(json.dumps({**a, "src": src, "city": {"default": town}}, ensure_ascii=False) + "\n")
+          some = r.sample(all_of, 3000)
+          write("town", [("any", a, a.get("loc") or a["city"]["default"]) for a in some])
+          write("postcode", [("any", a, f"{a['pc']} {a.get('loc') or a['city']['default']}") for a in some if a.get("pc")])
+          if theirs:
+              there = [a for a in all_of if a["city"]["default"] == theirs]; there = r.sample(there, min(1000, len(there)))
+              write("two-names", [(f"{who}", a, town) for who, town in (("register", theirs), ("ours", ours)) for a in there])
+          P
+          python3 -I samples.py; wc -l out/*.jsonl
+      - name: Two indexes
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
+          build() {
+            /usr/bin/time -f "%E, %M KB: index $1" -a -o out/times.txt main/apps/geocoder/target/release/geocoder build --out "index-$1" --tmp "tmp-$1" --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+              --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
+          }
+          zstd -dcq "data/photon/$DUMP.jsonl.zst" | build dump
+          zstd -dcq records/ours.jsonl.zst | build ours
+          du -sb index-* | tee out/sizes.txt
+      - name: The same questions to both
+        run: |
+          engines=(); port=2401
+          for i in dump ours; do
+            main/apps/geocoder/target/release/geocoder serve --index "index-$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            curl -fsS --retry 60 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
+          done
+          for s in europe from-ours; do node apps/geocoder/eval/run.ts --queries "out/$s.jsonl" "${engines[@]}" --out "out/$s-report.json" | tee "out/$s.txt"; done
+          port=2401
+          for i in dump ours; do
+            for s in out/register-*.jsonl; do
+              n=$(basename "$s" .jsonl); echo "== $i, $n"
+              node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --samples "$s" --out "out/$n-$i.json"
+            done
+            port=$((port + 1))
+          done | tee out/register.txt
+          { echo '```'; cat out/{europe,from-ours,register,times,sizes}.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "address-large-search-${{ env.COUNTRY }}", path: out/, retention-days: 30 }
