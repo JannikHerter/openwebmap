@@ -10,7 +10,7 @@ import {
   partialTransitCoverage,
   TRANSIT_GAP_TEXTS,
 } from "../transit/coverage.ts";
-import { TransitAttribution } from "../transit/TransitPanel.tsx";
+import { TransitAttribution } from "../transit/TransitAttribution.tsx";
 import { fromLocalInput, toLocalInput } from "../transit/time.ts";
 import type { TransitArea } from "./transitArea.ts";
 

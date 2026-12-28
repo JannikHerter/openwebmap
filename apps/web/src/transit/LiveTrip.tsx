@@ -13,8 +13,8 @@ import {
   refreshTrip,
   runsToAsk,
 } from "./live.ts";
-import type { TransitItinerary, TransitLeg } from "./motis.ts";
-import { trackLabel } from "./TransitPanel.tsx";
+import { firstTransit, type TransitItinerary, type TransitLeg } from "./motis.ts";
+import { trackLabel } from "./TransitLabels.tsx";
 import "./liveTrip.css";
 
 /** What is known of a connection since it was found. */
@@ -124,7 +124,7 @@ function ChangeText({ change }: { change: Change }) {
 
 function WayOnText({ trip }: { trip: TransitItinerary }) {
   const zoneAt = useZoneAt();
-  const first = trip.legs.find((l) => l.kind === "transit");
+  const first = firstTransit(trip);
   const last = trip.legs.at(-1);
   if (!first || !last) return null;
   return t("tripGoOnWith", {

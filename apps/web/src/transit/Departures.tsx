@@ -21,15 +21,9 @@ import {
 } from "./board.ts";
 import { type Departure, fetchTripStops } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
-import {
-  LineChip,
-  LocalTimesNote,
-  roundedNow,
-  TransitAttribution,
-  trackLabel,
-  VEHICLE_ICON,
-} from "./TransitPanel.tsx";
-import { fromLocalInput, toLocalInput } from "./time.ts";
+import { TransitAttribution } from "./TransitAttribution.tsx";
+import { LineChip, LocalTimesNote, trackLabel } from "./TransitLabels.tsx";
+import { fromLocalInput, roundedNow, toLocalInput } from "./time.ts";
 import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
@@ -220,7 +214,7 @@ export function Departures({ place }: { place: Place }) {
                 aria-pressed={kind === k}
                 onClick={() => choose({ time, kind: kind === k ? undefined : k })}
               >
-                <Icon name={VEHICLE_ICON[k]} size={16} />
+                <Icon name={k} size={16} />
                 {t(KIND_LABEL[k])}
               </button>
             ))
