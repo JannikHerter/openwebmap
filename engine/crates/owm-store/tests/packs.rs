@@ -308,6 +308,83 @@ fn memory_stays_in_its_budget() {
     // the next job isn't concerned
     let mut job = retry(|s: &Store| s.block(&data, "dense", 99));
     assert!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.is_some());
+    // what jobs before this one left makes room, also if the limit is below the budget
+    let store = Store::new(1 << 20).at_most(20_000);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    for i in 0..100 {
+        let mut job = retry(|s: &Store| s.block(&data, "dense", i));
+        assert!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.is_some());
+        assert!(store.held() <= 20_000, "{} bytes", store.held());
+    }
+}
+
+/// A patch is small, the block that it makes isn't.
+#[test]
+fn a_patched_block_stays_in_the_limit() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let files = Files(vec![old, new]);
+    let held = |most: usize| {
+        let store = Store::new(1 << 20).at_most(most);
+        let ids = [a, b].map(|p| store.open(p.len, p.root));
+        let data = Dataset(vec![ids[1], ids[0]]);
+        let mut job = retry(|s: &Store| s.block(&data, "dense", 700));
+        let got = drive(&store, &mut job, 0, |r| files.read(r)).map(|(b, _)| b.unwrap().to_vec());
+        (got, store.held())
+    };
+    let (got, all) = held(1 << 20);
+    assert_eq!(got, Some(changed(700)));
+    assert_eq!(held(all), (Some(changed(700)), all));
+    let (got, less) = held(all - 1);
+    assert!(got.is_none() && less < all, "{less} of {all} bytes");
+}
+
+/// Two sections of a crafted pack have one directory page, but not the same first key.
+#[test]
+fn a_page_of_two_sections_is_read_for_each() {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    for (name, key) in [("a", 10), ("b", 20)] {
+        w.section(name, 1, Kind::Keyed, Codec::Raw);
+        w.block(key, b"some").unwrap();
+    }
+    let built = w.finish().unwrap();
+    // in the table after a name: version, codec, kind, count, place, length of the meta, then the
+    // page's length and CRC
+    let place = |name: u8| file.windows(2).rposition(|w| w == [1, name]).unwrap() + 7;
+    let (a, b) = (place(b'a'), place(b'b'));
+    assert_eq!((file[a] as u64, file[b] as u64), (built.root, built.root + file[a + 2] as u64));
+    file.copy_within(a..a + 7, b);
+    let end = file.len() - 4;
+    let crc = crc32(&file[built.root as usize..end]);
+    file[end..].copy_from_slice(&crc.to_le_bytes());
+    let store = Store::new(1 << 20);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    let files = Files(vec![file]);
+    let mut job = retry(|s: &Store| Ok((s.keys(&data, "a")?, s.keys(&data, "b")?)));
+    assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0, (vec![10], vec![20]));
+}
+
+/// A link of a crafted pack names the first part of another block, with the right checksum.
+#[test]
+fn overlapping_blocks_are_counted_once() {
+    let mut long = block(3);
+    let crc = crc32(&long[4..54]);
+    long[..4].copy_from_slice(&crc.to_le_bytes());
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("nodes", 1, Kind::Linked, Codec::Raw);
+    let first = w.linked(&block(1)).unwrap();
+    w.section("all", 1, Kind::Dense, Codec::Raw);
+    w.block(0, &long).unwrap();
+    let built = w.finish().unwrap();
+    let part = Link { at: first.len as u64, len: 54, crc: crc32(&long[..54]) };
+    let files = Files(vec![file]);
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let data = Dataset(vec![id]);
+    let mut job = retry(|s: &Store| Ok((s.linked(id, "nodes", part), s.block(&data, "all", 0)?)));
+    drive(&store, &mut job, 0, |r| files.read(r));
+    assert!((1..=long.len()).contains(&store.held()), "{} bytes", store.held());
 }
 
 #[test]
