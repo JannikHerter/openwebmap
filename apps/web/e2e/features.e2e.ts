@@ -288,12 +288,23 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   await expect(total).not.toHaveText("0 m");
   const first = (await total.textContent()) ?? "";
   if (touch) await finger("touchMove", -120);
-  else await page.mouse.move(x, y - 120, { steps: 6 });
+  else {
+    // Let go over the panel. The drag must end without another mouse move or a click on Add.
+    const end = await add.boundingBox();
+    if (!end) throw new Error("no Add point button");
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 6 });
+  }
   await expect(total).not.toHaveText(first);
   if (touch) {
     await finger("touchEnd");
     await touch.detach();
-  } else await page.mouse.up();
+  } else {
+    await page.mouse.up();
+    const dragging = await page.evaluate(() =>
+      (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.dragPan.isActive(),
+    );
+    expect(dragging).toBe(false);
+  }
   await mapIdle(page);
   const covered = await page
     .locator(".measure-aim circle")
