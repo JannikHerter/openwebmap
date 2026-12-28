@@ -846,6 +846,7 @@
   "pinnedRoutesN": "Vastgezette routes: {n}.",
   "routePinFailed": "Kan de vastgezette routes niet bijwerken in deze browser.",
   "saveConnection": "Deze reis bewaren",
+  "connectionWithStops": "Met tussenstops kun je de route vastzetten, maar niet deze specifieke reis bewaren.",
   "unsaveConnection": "Bewaarde reis verwijderen",
   "savedConnections": "Bewaarde reizen",
   "savedConnectionsN": "Bewaarde reizen: {n}.",

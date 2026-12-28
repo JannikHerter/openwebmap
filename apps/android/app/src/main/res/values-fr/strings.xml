@@ -1046,6 +1046,7 @@
     <string name="pinnedRoutesN">Itinéraires épinglés : %1$s.</string>
     <string name="pinTripNow">Épingler l’itinéraire (départ toujours immédiat)</string>
     <string name="saveConnection">Enregistrer ce trajet</string>
+    <string name="connectionWithStops">Avec des étapes, vous pouvez épingler l’itinéraire, mais pas enregistrer ce trajet précis.</string>
     <string name="unsaveConnection">Supprimer le trajet enregistré</string>
     <string name="savedConnections">Trajets enregistrés</string>
     <string name="savedConnectionsN">Trajets enregistrés : %1$s.</string>

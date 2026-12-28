@@ -918,6 +918,7 @@
   "pinnedRoutesN": "المسارات المثبّتة: {n}.",
   "routePinFailed": "تعذّر تحديث المسارات المثبّتة في هذا المتصفح.",
   "saveConnection": "حفظ هذه الرحلة",
+  "connectionWithStops": "عند إضافة محطات وسيطة، يمكنك تثبيت المسار ولكن لا يمكنك حفظ هذه الرحلة بعينها.",
   "unsaveConnection": "إزالة الرحلة المحفوظة",
   "savedConnections": "الرحلات المحفوظة",
   "savedConnectionsN": "الرحلات المحفوظة: {n}.",

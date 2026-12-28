@@ -846,6 +846,7 @@
   "pinnedRoutesN": "Itinéraires épinglés : {n}.",
   "routePinFailed": "Impossible de mettre à jour les itinéraires épinglés dans ce navigateur.",
   "saveConnection": "Enregistrer ce trajet",
+  "connectionWithStops": "Avec des étapes, vous pouvez épingler l’itinéraire, mais pas enregistrer ce trajet précis.",
   "unsaveConnection": "Supprimer le trajet enregistré",
   "savedConnections": "Trajets enregistrés",
   "savedConnectionsN": "Trajets enregistrés : {n}.",

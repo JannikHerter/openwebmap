@@ -112,8 +112,12 @@ private fun ConnectionNameDialog(vm: AppViewModel, c: SavedConnection, onDismiss
 
 /** Keeps exactly the connection that is open: its day and trains, not the way in general. */
 @Composable
-internal fun SaveConnectionButtons(vm: AppViewModel, found: TransitItinerary) {
+internal fun SaveConnectionButtons(vm: AppViewModel, found: TransitItinerary, hasStops: Boolean) {
     if (found.legs.none { it.run != null } || vm.tripPin() == null) return
+    if (hasStops) {
+        Text(stringResource(R.string.connectionWithStops), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     val places by vm.places.collectAsStateWithLifecycle()
     val key = remember(found) { keyOf(found) }
     val own = places.connections.firstOrNull { it.key == key }

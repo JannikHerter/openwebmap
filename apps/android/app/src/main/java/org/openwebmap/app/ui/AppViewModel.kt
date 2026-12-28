@@ -2240,8 +2240,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun followTrip(found: TransitItinerary) {
         while (true) {
-            val server = _ui.value.routeServer ?: return
-            val known = _ui.value.transitSearch?.live(found) ?: return
+            val state = _ui.value
+            val server = state.routeServer ?: return
+            val known = state.transitSearch?.live(found) ?: return
             if (runsToAsk(known.trip, now(), known.at).isEmpty()) return
             delay((known.askedAt + refreshMs(known.trip, now()) - now()).coerceAtLeast(0))
             val live = c.computeForServer(server) { c.transit.refresh(known, now()) }
@@ -2250,7 +2251,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val search = it.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
                 it.copy(transitSearch = search.copy(live = search.live + (found.id to live)))
             }
-            keepLive(found, live)
+            // The same trains without the added stops can have the same saved connection key.
+            if (state.via.isEmpty()) keepLive(found, live)
         }
     }
 
@@ -3077,6 +3079,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Keeps exactly this connection of the search, on this phone. */
     fun saveConnection(found: TransitItinerary) {
+        if (_ui.value.via.isNotEmpty()) return
         val query = tripPin() ?: return
         val foundAt = _ui.value.transitSearch?.foundAt ?: return
         val new = SavedConnection(query = query, found = kept(found), foundAt = foundAt)

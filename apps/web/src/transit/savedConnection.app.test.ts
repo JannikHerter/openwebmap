@@ -114,6 +114,28 @@ test("saving one connection and pinning the way are two things, and say so", asy
   expect(stored()).toEqual([]);
 });
 
+test("adding a stop keeps pinning available without touching the same trains saved earlier", async () => {
+  await save();
+  const before = stored();
+  const via = "/?dir=6.9583,50.9430;6.9751,50.9408;6.7942,51.2199&mode=transit&stay=1-2";
+  await openApp(via, { ...berlin, now: "2026-11-20T17:45:00Z", routes: service() });
+  const pin = await screen.findByRole("button", { name: "Pin route (always leaves now)" });
+  expect(
+    screen.queryAllByRole("button", {
+      name: /^(Save this connection|Remove saved connection|Name connection)/,
+    }),
+  ).toHaveLength(0);
+  expect(
+    screen.getByText(
+      "With added stops, you can pin the route but can’t save this exact connection.",
+    ),
+  ).toBeTruthy();
+  await click(pin);
+  const [query] = JSON.parse(localStorage.getItem("owm:pinned-routes") ?? "[]");
+  expect(new URLSearchParams(query).get("stay")).toBe("1-2");
+  expect(stored()).toEqual(before);
+});
+
 test("it opens as exactly those trains, says what changed, and keeps that for offline", async () => {
   await save();
   const { status, searches, $$, asked } = await reopen(

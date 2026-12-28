@@ -846,6 +846,7 @@
   "pinnedRoutesN": "Angepinnte Routen: {n}.",
   "routePinFailed": "Die angepinnten Routen konnten in diesem Browser nicht aktualisiert werden.",
   "saveConnection": "Diese Verbindung speichern",
+  "connectionWithStops": "Mit Zwischenstopps kannst du die Route anpinnen, aber nicht genau diese Verbindung speichern.",
   "unsaveConnection": "Gespeicherte Verbindung entfernen",
   "savedConnections": "Gespeicherte Verbindungen",
   "savedConnectionsN": "Gespeicherte Verbindungen: {n}.",

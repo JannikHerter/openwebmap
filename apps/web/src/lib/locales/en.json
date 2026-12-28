@@ -846,6 +846,7 @@
   "pinnedRoutesN": "Pinned routes: {n}.",
   "routePinFailed": "Couldn’t update pinned routes in this browser.",
   "saveConnection": "Save this connection",
+  "connectionWithStops": "With added stops, you can pin the route but can’t save this exact connection.",
   "unsaveConnection": "Remove saved connection",
   "savedConnections": "Saved connections",
   "savedConnectionsN": "Saved connections: {n}.",
