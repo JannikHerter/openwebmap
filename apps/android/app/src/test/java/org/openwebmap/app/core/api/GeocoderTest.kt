@@ -779,6 +779,8 @@ class GeocoderTest {
         assertEquals("city", place.kind)
         assertEquals("nl", place.country)
         assertEquals(listOf(4.7287776, 52.2781742, 5.0791622, 52.4310638), place.bbox)
+        // (at sea the geocoder says "": unknown, as on the web)
+        assertNull(placeFromPhoton(amsterdam.copy(properties = amsterdam.properties.copy(countrycode = "")), "de")!!.country)
     }
 
     private fun feature(properties: PhotonProperties, lon: Double = 6.95, lat: Double = 50.94) =

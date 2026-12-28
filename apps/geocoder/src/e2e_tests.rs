@@ -2052,6 +2052,10 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 512, "highway=bus_stop", 0.0, "Kirche", (9.58, 48.21)));
     places.push(dumped("de", 513, "amenity=place_of_worship", 0.0, "Heilig-Kreuz-Kirche", (9.6, 48.21)));
     places.push(dumped("de", 514, "place=town", 0.4, "Kirchen (Sieg)", (7.88, 50.81)));
+    // the airport here isn't called "Flughafen", only its terminal is
+    places.push(dumped("de", 590, "aeroway=aerodrome", 0.4, "Albrecht-Dürer-Airport Nürnberg", (11.078, 49.498)));
+    places.push(dumped("de", 591, "aeroway=terminal", 0.0, "Flughafen-Terminal", (11.079, 49.495)));
+    places.push(dumped("de", 592, "aeroway=aerodrome", 0.55, "Flughafen München", (11.79, 48.35)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -2077,6 +2081,8 @@ fn the_nearest_in_the_country() {
         // one of the kind before what is only called so
         assert_eq!(ids(&e, &format!("q=airport{at}"))[0], 510, "zoom {zoom}");
         assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
+        let nuremberg = format!("&lon=11.077&lat=49.452&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        assert_eq!(ids(&e, &format!("q=flughafen{nuremberg}"))[0], 591, "zoom {zoom}");
         // the nearer one of the kind, wherever the word is in its name
         assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }

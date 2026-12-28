@@ -178,7 +178,8 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
         // Photon's extent is [minLon, maxLat, maxLon, minLat]
         bbox = p.extent?.takeIf { it.size == 4 }?.let { (w, n, e, s) -> listOf(w, s, e, n) },
         kind = p.type,
-        country = p.countrycode?.lowercase(Locale.ROOT),
+        // (the geocoder says "" where it doesn't know it)
+        country = p.countrycode?.lowercase(Locale.ROOT)?.ifEmpty { null },
         city = p.city?.takeIf { it != name },
     )
 }
