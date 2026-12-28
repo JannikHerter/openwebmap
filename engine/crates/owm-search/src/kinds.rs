@@ -1,5 +1,5 @@
 //! The words for a kind of place ("kino", "hastane", "apteka"), in the apps' 13 languages, and the
-//! OSM tags of those places: `kinds.txt`, one a line, made by scripts/data/place-kinds.ts from the
+//! OSM tags of those places: `kinds.txt`, a line a kind, made by scripts/data/place-kinds.ts from the
 //! table the apps look them up in. Without those that are a town's name too, and without short ones
 //! ("bar"). Most are from iD's tagging schema: Copyright (c) iD Contributors, ISC License
 //! (packages/shared/src/place-kinds.LICENSE.md).
@@ -16,15 +16,15 @@ pub type Tags = Vec<(&'static str, &'static str)>;
 pub fn of(norm: &str) -> Option<&'static Tags> {
     static WORDS: OnceLock<HashMap<String, Tags>> = OnceLock::new();
     let words = WORDS.get_or_init(|| {
-        let mut words: HashMap<String, Tags> = HashMap::new();
-        for (word, tags) in include_str!("kinds.txt").lines().filter_map(|line| line.split_once('\t')) {
-            // (two spellings can be one word here, "cafe" and "café")
-            words
-                .entry(text::norm_phrase(word))
-                .or_default()
-                .extend(tags.split(',').filter_map(|t| t.split_once('=')));
+        let mut found: HashMap<String, Tags> = HashMap::new();
+        for (tags, words) in include_str!("kinds.txt").lines().filter_map(|line| line.split_once('\t')) {
+            for word in words.split('|') {
+                // (one word can be several kinds', and two spellings one word here: "cafe", "café")
+                let of_word = found.entry(text::norm_phrase(word)).or_default();
+                of_word.extend(tags.split(',').filter_map(|tag| tag.split_once('=')));
+            }
         }
-        words
+        found
     });
     words.get(norm)
 }

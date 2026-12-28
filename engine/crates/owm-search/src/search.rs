@@ -1975,9 +1975,7 @@ fn score(
             _ if fuzzy => Town::No,
             ("place", "city" | "town") if rr >= 0.95 => Town::Called,
             ("place", "village") if rr >= 0.95 && imp >= w.kind_town => Town::Called,
-            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => {
-                Town::Begun
-            }
+            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
             _ => Town::No,
         };
         let unlike = if matches!(town, Town::No) { other_kind((k, v), imp) } else { 0.0 };

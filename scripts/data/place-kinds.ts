@@ -1,7 +1,7 @@
 /**
  * Regenerate the table of the kinds of place a word in the search can ask for ("Spielplatz",
  * "apteka", "dentist"): id, OSM tags and names in the apps' languages. The web app reads the JSON
- * file, the Android app the Kotlin one, and the search's ranking a list of the words. The kinds and our own words are in place-kinds-list.ts;
+ * file, the Android app the Kotlin one, and the search's ranking a list of the words with their tags. The kinds and our own words are in place-kinds-list.ts;
  * most names come from iD's tagging schema (ISC licence, © iD Contributors). Run it by hand after
  * a change of the list or for a new release of the schema:
  *
@@ -173,27 +173,25 @@ const wordList = (words: string) => words.split("|").map((word) => word.trim());
 const MIN_LETTERS = 4;
 
 /**
- * The words for the ranking (kinds.rs; Kinds.kt picks the same ones from its table), a line each with
- * the tags of its kinds: whatever the language, so without the towns' names.
+ * The words for the ranking (kinds.rs; Kinds.kt picks the same ones from its table), a line a kind with
+ * its tags first: whatever the language, so without the towns' names.
  */
 export function searchWords({ alsoNames, kinds }: KindTable): string {
   const names = new Set(alsoNames.map(normalize));
-  const tagsOf = new Map<string, Set<string>>();
-  const add = (word: string, tags: string[]) => {
-    const key = normalize(word);
-    if ([...key].length < MIN_LETTERS || names.has(key)) return;
-    // (with their accents: the search folds them its own way, and not the Arabic ones)
-    const line = word.toLowerCase().normalize("NFC");
-    tagsOf.set(line, new Set([...(tagsOf.get(line) ?? []), ...tags]));
-  };
-  for (const { id, tags = [], names } of kinds)
-    for (const list of Object.values(names))
-      for (const word of list.split("|"))
-        add(word, [id, ...tags.map((tag) => tag.replace(":", "="))]);
-  for (const { tags, words } of RANKING_WORDS) for (const word of wordList(words)) add(word, tags);
-  return [...tagsOf]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([word, tags]) => `${word}\t${[...tags].join(",")}\n`)
+  const rows = kinds.map(({ id, tags = [], names }) => ({
+    tags: [id, ...tags.map((tag) => tag.replace(":", "="))],
+    words: Object.values(names).join("|"),
+  }));
+  return [...rows, ...RANKING_WORDS]
+    .map(({ tags, words }) => {
+      const kept = wordList(words).filter((word) => {
+        const key = normalize(word);
+        return [...key].length >= MIN_LETTERS && !names.has(key);
+      });
+      // (with their accents: the search folds them its own way, and not the Arabic ones)
+      const lower = new Set(kept.map((word) => word.toLowerCase().normalize("NFC")));
+      return lower.size ? `${[...new Set(tags)].join(",")}\t${[...lower].join("|")}\n` : "";
+    })
     .join("");
 }
 

@@ -683,9 +683,14 @@ An index of many countries needs five more rules, none of them about single plac
   exactly that name (Çeşme, "fountain"; also a village from importance 0.4) loses it from 600 km on, and a well-known town
   whose shown name begins so (Bergen, "berge") nothing. On 4,644 such searches in 13 languages the first place is
   within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
-  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey. It
-  looks at names and distance, not at the kind: "krankenhaus" may begin with Krankenhausweg. The apps offer the kind
-  itself first ("Hospitals nearby").
+  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey.
+  The apps offer the kind itself first ("Hospitals nearby").
+- **What isn't of that kind loses up to 0.8**, wherever it is, by the tags in `kinds.txt`: "airport" in the middle of
+  Edinburgh is the airport, not the stops called "Airport (Stance 5)", and "kirche" the Lukaskirche, not the bus stop
+  "Kirche". So much because a name that begins with the word has 0.42 more than one that ends with it, and an exact one
+  0.72. Not for a town called so or whose name begins so, and less for well-known places (nothing from importance 0.6). Words
+  such as "kirche" or "mosque" are kinds for the ranking only: the index doesn't have a place of worship's religion, so
+  the apps have no "Churches nearby".
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.
@@ -701,7 +706,8 @@ when the word is one of several in its name and it is something every town has (
 in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
 When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
 Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
-without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name (Çeşme), leads.
+without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name (Çeşme), leads,
+and the geocoder's order of the others stays: the apps don't know which are of the kind.
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,

@@ -436,28 +436,11 @@ describe("mergeResults (search bias)", () => {
       mergeResults([fuel("own", [9.7, 48.2])], [], "petrol", 8, view, [], [], chain, kind);
     expect(petrol(true).map((p) => p.id)).toEqual(["km50", "own", "km120"]);
     expect(petrol(false).map((p) => p.id)).toEqual(["km50", "km120", "own"]);
-    // a well-known one around still comes before what is only named after it
-    const tavern = at("tavern", "Airport Tavern", [9.6, 48.2], { category: "amenity=pub" });
-    const stuttgart = at(
-      "stuttgart",
-      "Stuttgart Airport",
-      [9.22, 48.69],
-      known("aeroway=aerodrome"),
-    );
-    expect(ids("airport", [tavern, stuttgart], [])).toEqual(["stuttgart", "tavern"]);
-    // … also when only the search for airports has it, but after a nearer one
-    const only = { airports: [stuttgart] };
-    expect(ids("airport", [tavern], [stuttgart], only)).toEqual(["stuttgart", "tavern"]);
-    const laupheim = at("laupheim", "Laupheim Airport", [9.91, 48.22], known("aeroway=aerodrome"));
-    expect(ids("airport", [tavern, laupheim], [stuttgart], only)).toEqual([
-      "laupheim",
-      "stuttgart",
-      "tavern",
-    ]);
-    // (not one that only has a short word in its name)
-    const park = at("park", "Riverside Park", [9.48, 48.15], { category: "leisure=park" });
-    const airPark = at("airPark", "Air Park", [9.91, 48.22], known("aeroway=aerodrome"));
-    expect(ids("park", [park], [], { airports: [airPark] })).toEqual(["park"]);
+    // the geocoder's order stays: it knows which ones are of the kind, whatever they are called
+    const lukas = at("lukas", "Lukaskirche", [9.6, 48.2], { category: "amenity=place_of_worship" });
+    const busStop = at("busStop", "Kirche", [9.48, 48.15], { category: "highway=bus_stop" });
+    expect(ids("kirche", [lukas, busStop], [])).toEqual(["lukas", "busStop"]);
+    expect(ids("kirche", [lukas, busStop], [], { kind: false })).toEqual(["busStop", "lukas"]);
 
     // an airport is one of them as well: the search for airports knows no position
     const heathrow = at(

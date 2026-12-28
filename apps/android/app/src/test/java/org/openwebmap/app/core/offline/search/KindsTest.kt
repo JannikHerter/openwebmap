@@ -12,8 +12,8 @@ class KindsTest {
     fun `the words for kinds of place and their tags are the server's`() {
         val server = HashMap<String, Set<String>>()
         for (line in File("../../../engine/crates/owm-search/src/kinds.txt").readLines()) {
-            val (word, tags) = line.split('\t')
-            server.merge(normPhrase(word), tags.split(',').toSet()) { a, b -> a + b }
+            val (tags, words) = line.split('\t')
+            for (word in words.split('|')) server.merge(normPhrase(word), tags.split(',').toSet()) { a, b -> a + b }
         }
         assertEquals(server, KIND_TAGS)
     }

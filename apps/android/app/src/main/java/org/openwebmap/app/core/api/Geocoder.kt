@@ -451,13 +451,9 @@ fun mergeResults(
         wellKnown(p) && (firstAround < 0 || i < firstAround || around(p)) -> 3
         else -> 2
     }
-    // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
-    // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
-    fun airportNamed(p: Place) = hasWord(p) && (q.length >= 5 || exact.isNotEmpty())
-    // an airport around but outside the view, of the search without a position, is one of them:
-    // from the middle of London "airport" is Heathrow too
-    val beyondView = if (kind) airports.filter { airportNamed(it) && !near(it) && around(it) }.take(1) else emptyList()
-    val ranked = (biased + beyondView)
+    // (of a kind of place the geocoder's order stays: it knows which ones are of the kind, whatever
+    // they are called: "Lukaskirche" before the bus stop "Kirche")
+    val ranked = if (kind) biased else biased
         .mapIndexed { i, p -> Triple(p, i, score(p, i) - part(p) * 2) }
         .sortedWith(
             compareByDescending<Triple<Place, Int, Int>> { it.third }
@@ -524,8 +520,10 @@ fun mergeResults(
         (biased + global + native).any { (it.kind in SETTLEMENT_KINDS || wellKnown(it)) && name(it).startsWith(q) }
     fun byCode(p: Place) =
         code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
+    // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+    // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
     val airport = airports
-        .filter { byCode(it) || (airportNamed(it) && (!kind || near(it))) }
+        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it))) }
         .take(1)
     val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
