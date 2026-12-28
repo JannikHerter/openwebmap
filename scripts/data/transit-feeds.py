@@ -996,14 +996,19 @@ def fetch(feed, old, seconds, checks):
             print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
 
 
-def take(part, path, feed, old, good, where, said, headers, checks):
-    """Puts a loaded file (`part`) in its place if it is good. Returns the feed's new state and a line for the log; raises Refused."""
-    force = os.environ.get("FORCE") == "1"
-    digest = sha256(part)
-    if os.path.exists(path) and digest == old.get("sha256"):
-        return {**good, **where}, "the same file again" + said
+def about(part, stats, where, headers):
+    """What the state says of a file that was accepted."""
+    date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
+    if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
+        date = min(date, packed_on(part) or date)
+    return {**stats, **where, "sha256": sha256(part), "bytes": os.path.getsize(part), "date": date.isoformat()}
+
+
+def accept(part, path, feed, old, checks, until=None, compare=True):
+    """The check's result for a loaded file. Raises Refused or Waits when it is no good or worse than the one before.
+    `until`: the last day on which a file of a `days:` address counts, when a later one follows."""
     broken = old.get("broken")
-    if broken and broken["sha256"] == digest and not force:
+    if broken and broken["sha256"] == sha256(part) and os.environ.get("FORCE") != "1":
         if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
             raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
     with checks:
@@ -1013,26 +1018,35 @@ def take(part, path, feed, old, good, where, said, headers, checks):
         raise Refused(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
     stats = json.loads(c.stdout)
     before = old if os.path.exists(path) and old.get("trips") else None
-    if before and feed["url"].startswith("days:"):  # (this file is for its days, the older one had some after them)
-        days = (dt.date.fromisoformat(stats["last_day"]) - dt.date.fromisoformat(old["from"])).days + 1
-        before = {**old, "trips": old["trips"][:max(0, days)]}
-    why = refuse(stats, before, today())
+    if feed["url"].startswith("days:"):  # (this file is for its days: those after them aren't compared)
+        end = min(dt.date.fromisoformat(stats["last_day"]), until or dt.date.max)
+        within = lambda s: {**s, "trips": s["trips"][:max(0, (end - dt.date.fromisoformat(s["from"])).days + 1)]}
+        before = before and within(before)
+        why = refuse(within(stats), before, today()) if compare else None
+    else:
+        why = refuse(stats, before, today())
     if why:
         raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
-    size = os.path.getsize(part)
-    date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
-    if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
-        date = min(date, packed_on(part) or date)
-    new = {**stats, **where, "sha256": digest, "bytes": size, "date": date.isoformat()}
+    return stats
+
+
+def take(part, path, feed, old, good, where, said, headers, checks, **how):
+    """Puts a loaded file (`part`) in its place if it is good. Returns the feed's new state and a line for the log; raises Refused."""
+    if os.path.exists(path) and sha256(part) == old.get("sha256"):
+        return {**good, **where}, "the same file again" + said
+    stats = accept(part, path, feed, old, checks, **how)
+    new = about(part, stats, where, headers)
     # the file of the last import stays until the next one has worked (broken, imported)
     # (a file without a state is one from before state.json)
     if os.path.exists(path) and (old.get("imported") or not old):
         os.replace(path, path + ".prev")
-        new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken", *noted(good))}
+        new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", *noted(good))}
     elif "prev" in old:
         new["prev"] = old["prev"]
     os.replace(part, path)
-    return new, f"new, {size / 1e6:.1f} MB, until {stats['last_day']}{said}"
+    if os.path.exists(path + ".alone"):
+        os.remove(path + ".alone")
+    return new, f"new, {new['bytes'] / 1e6:.1f} MB, until {stats['last_day']}{said}"
 
 
 def fetch_from(address, feed, old, seconds, checks):
@@ -1112,14 +1126,24 @@ def fetch_from(address, feed, old, seconds, checks):
             where["filtered"] = version
         if not later:
             return take(part, path, feed, old, good, where, said, headers, checks)
-        # Later files are an extra: whatever is wrong with them or with the joined file, today's comes in alone
+        # Later files are an extra: today's must be good by itself, and whatever is wrong with them or with
+        # the joined file, it comes in alone
+        starts = [dt.datetime.strptime(a.rsplit("#", 1)[1][:8], "%Y%m%d").date() for a in url.split(" ")[1:]]
+        until = min((d for d in starts if d > today()), default=dt.date.max) - dt.timedelta(days=1)
+        single = {**where, "source": url.split("#")[0]}
+        stats = accept(part, path, feed, old, checks, until)
         try:
             joined, line = join_days(url, part, checks, end)
             # (the publisher's word on its age is about one of them: the zip has the newest table's)
-            return take(joined, path, feed, old, good, where, line, "", checks)
+            new, line = take(joined, path, feed, old, good, where, line, "", checks, compare=False)
         except (Bad, OSError) as e:
-            alone = f"\n        without the next file: {e}"
-        new, line = take(part, path, feed, old, good, {**where, "source": url.split("#")[0]}, alone, headers, checks)
+            line = f"\n        without the next file: {e}"
+        else:
+            if line.startswith("new"):  # (in case the joined one breaks the import)
+                new["alone"] = about(part, stats, single, headers)
+                os.replace(part, path + ".alone")
+            return new, line
+        new, line = take(part, path, feed, old, good, single, line, headers, checks, until=until)
         # (a joined file that broke the import isn't tried again tomorrow)
         return ({**new, "broken": old["broken"]} if "broken" in old else new), line
     finally:
@@ -1394,7 +1418,12 @@ def broken(fid, why):
     st, path = state.get(fid, {}), zip_of(fid)
     mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
     stays = {**noted(st), **({"away": st["away"]} if "away" in st else {})}
-    if "prev" in st and os.path.exists(path + ".prev"):
+    if "alone" in st and os.path.exists(path + ".alone"):  # (joined with the next one: today's may work)
+        os.replace(path + ".alone", path)
+        state[fid] = {**stays, **st["alone"], **({"prev": st["prev"]} if "prev" in st else {}), "broken": mark,
+                      "error": f"import: with the next file: {mark['why']}"}
+        print(f"==> {fid}: joined with the next file it breaks the import ({mark['why']}): only today's file")
+    elif "prev" in st and os.path.exists(path + ".prev"):
         os.replace(path + ".prev", path)
         state[fid] = {**stays, **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid}: the new file breaks the import ({mark['why']}): back to the file before")
@@ -1417,9 +1446,10 @@ def imported():
         if os.path.exists(zip_of(f["id"])):
             st = state.setdefault(f["id"], {})
             st["imported"] = True
-            st.pop("prev", None)
-            if os.path.exists(zip_of(f["id"]) + ".prev"):
-                os.remove(zip_of(f["id"]) + ".prev")
+            for kept in ("prev", "alone"):
+                st.pop(kept, None)
+                if os.path.exists(f"{zip_of(f['id'])}.{kept}"):
+                    os.remove(f"{zip_of(f['id'])}.{kept}")
     save_state(state)
 
 

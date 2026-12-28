@@ -38,17 +38,17 @@ LINE = ("agency_id", "route_short_name", "route_type")
 MOVED_M = 300
 # (Poznań's take 0.1 GB. More than this is no timetable for some days)
 MEMORY = 4 << 30
-TIME = re.compile(r"\s*\d{1,3}:[0-5]\d:[0-5]\d\s*")
+TIME = re.compile(r"\d{1,3}:[0-5]\d:[0-5]\d")
 
 
 class Table:
-    """A table's rows as lists, with its header."""
+    """A table's rows as lists, with its header. Without blanks around the values, as the import reads them."""
 
     def __init__(self, z, name):
         self.header, self.rows = [], iter(())
         if name in z.namelist():
-            self.rows = csv.reader(io.TextIOWrapper(z.open(name), "utf-8-sig", newline=""))
-            self.header = [c.strip() for c in next(self.rows, [])]
+            self.rows = ([c.strip() for c in r] for r in csv.reader(io.TextIOWrapper(z.open(name), "utf-8-sig", newline="")))
+            self.header = next(self.rows, [])
 
     def dicts(self):
         return (dict(zip(self.header, r)) for r in self.rows if r)
@@ -62,7 +62,7 @@ def services(z, counts):
     """The days of each service, of those in `counts`."""
     on = collections.defaultdict(set)
     for c in Table(z, "calendar.txt").dicts():
-        first, last = day(c["start_date"]), day(c["end_date"])
+        first, last, _ = day(c["start_date"]), day(c["end_date"]), on[c["service_id"]]
         for d in counts:
             if not first <= d <= last:
                 continue
@@ -91,20 +91,26 @@ def complete(z, counts):
     for r in Table(z, "trips.txt").dicts():
         if r["route_id"] not in ids["route_id"]:
             raise ValueError(f"trip {r['trip_id']} has no line")
-        runs += bool(on.get(r["service_id"]))
+        if r["service_id"] not in on:
+            raise ValueError(f"trip {r['trip_id']} has no days")
+        runs += bool(on[r["service_id"]])
     if not runs:
         raise ValueError("none of its trips runs on its days")
     t = Table(z, "stop_times.txt")
     trip, stop, seq, arr, dep = map(t.header.index, ("trip_id", "stop_id", "stop_sequence", "arrival_time", "departure_time"))
-    without = set(ids["trip_id"])
+    ends = {}  # each trip's first and last stop: (its place, whether it has both times)
     for r in t.rows:
         if not r:
             continue
-        without.discard(r[trip])
-        if r[stop] not in ids["stop_id"] or not r[seq].strip().isdecimal() or any(r[i].strip() and not TIME.fullmatch(r[i]) for i in (arr, dep)):
+        if r[stop] not in ids["stop_id"] or not r[seq].isdecimal() or any(r[i] and not TIME.fullmatch(r[i]) for i in (arr, dep)):
             raise ValueError(f"trip {r[trip]} has a stop or time that is none: {','.join(r)[:80]}")
-    if without:
-        raise ValueError(f"trip {min(without)} has no stops")
+        call = int(r[seq]), bool(r[arr] and r[dep])
+        first, last = ends.get(r[trip], (call, call))
+        ends[r[trip]] = min(first, call), max(last, call)
+    for i in sorted(ids["trip_id"]):
+        first, last = ends.get(i, ((0, False), (0, False)))
+        if first[0] == last[0] or not first[1] or not last[1]:
+            raise ValueError(f"trip {i} has no first or last stop with a time")
 
 
 def contents(z, name, key, skip=()):

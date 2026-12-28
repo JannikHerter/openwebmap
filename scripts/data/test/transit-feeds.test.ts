@@ -1026,24 +1026,60 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     expect(state().last_day).toBe("2026-12-29");
   });
 
-  it("takes today's file alone while the joined one is known to break the import", async () => {
+  it("falls back to today's file when the joined one breaks the import", async () => {
     list(feed());
     page(put("20261227", "20261229", undefined, 20), put("20261230", "20270103", undefined, 100));
     const load = async (day = "2026-12-28") => (await run(["download"], { OWM_TODAY: day })).out;
     expect(await load()).toContain("2 files joined: 100 trips");
     // (there was no import before it)
-    await run(["broken", "a", "no idea"], { OWM_TODAY: "2026-12-28" });
-    expect(existsSync(join(feedDir(), "a.gtfs.zip"))).toBe(false);
-    for (const line of ["a: new,", "a: the same file again"]) {
-      const out = await load("2026-12-29");
-      expect(out).toContain(line);
-      expect(out).toContain("without the next file: still the file that broke the import");
-      expect(out).toContain("0 failed");
-      expect(state().last_day).toBe("2026-12-29");
-    }
+    const why = await run(["broken", "a", "no idea"], { OWM_TODAY: "2026-12-28" });
+    expect(why.out).toContain("only today's file");
+    expect(why.code).toBe(0);
+    expect(state().last_day).toBe("2026-12-29");
+    expect((await run(["report"], { OWM_TODAY: "2026-12-28" })).out).toContain(
+      "import: with the next file: no idea",
+    );
+    await run(["imported"]);
+    const out = await load("2026-12-29");
+    expect(out).toContain("a: the same file again");
+    expect(out).toContain("without the next file: still the file that broke the import");
+    expect(out).toContain("0 failed");
     // its day has come
     expect(await load("2026-12-30")).toContain("a: new,");
     expect(state().last_day).toBe("2027-01-03");
+    // (today's alone breaks it too: the file of the last import)
+    await run(["imported"]);
+    page(put("20261230", "20270103", undefined, 101), put("20270104", "20270110"));
+    expect(await load("2026-12-31")).toContain("2 files joined");
+    await run(["broken", "a", "both"], { OWM_TODAY: "2026-12-31" });
+    expect((await run(["broken", "a", "alone"], { OWM_TODAY: "2026-12-31" })).out).toContain(
+      "back to the file before",
+    );
+    expect(state().trips.slice(0, 5)).toEqual([100, 100, 100, 100, 100]);
+    await run(["imported"]);
+    expect(readdirSync(feedDir()).sort()).toEqual(["a.gtfs.zip", "state.json"]);
+  });
+
+  it("compares today's file by itself, on its own days", async () => {
+    list(feed());
+    const load = async () => await run(["download"], { OWM_TODAY: "2026-12-28" });
+    const next = () => put("20261230", "20270103", undefined, 100);
+    page(put("20261227", "20261229", undefined, 100), next());
+    await load();
+    await run(["imported"]);
+    // tomorrow's many trips don't hide that today's are gone
+    put("20261227", "20261229", undefined, 1);
+    expect((await load()).out).toContain("collapsed: 1 trips");
+    expect(state().trips.slice(0, 2)).toEqual([100, 100]);
+    // a small file for holidays is no collapse, whatever comes after it
+    rmSync(feedDir(), { recursive: true });
+    page(put("20261227", "20261231", undefined, 30), next());
+    await load();
+    await run(["imported"]);
+    put("20261227", "20261231", undefined, 21);
+    files["/get?file=20261230_20270103.zip"] = { body: Buffer.from("no zip") };
+    expect((await load()).out).toContain("without the next file");
+    expect(state().trips.slice(0, 5)).toEqual([21, 21, 21, 21, 0]);
   });
 
   it("counts a file that begins later than its name says as a failure", async () => {

@@ -180,6 +180,16 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
     expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 11:00", "x~3 10:00"] });
   });
 
+  it("reads values with blanks around them like the import does", () => {
+    const [d28, d29] = ["20261228", "20261229"];
+    const a = base(d28, d28, "5,1,x,p\n", ride("x", "08"));
+    a["calendar.txt"] = a["calendar.txt"]?.replace("1,1,1,", "1, 1 ,1 ,") ?? "";
+    a["calendar_dates.txt"] += `1,${d28},1 \n`;
+    const b = base(d29, d29, "5,1,x ,p\n", ride("x ", "12"));
+    expect(run(put(d28, d28, a), put(d29, d29, b)).code).toBe(0);
+    expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 12:00"] });
+  });
+
   it("takes a name that says decades without the days of decades", () => {
     const trips = Array.from({ length: 1000 }, (_, i) => `t${i}`);
     const a = put(
@@ -224,9 +234,13 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
       [swap("calendar.txt", "20261229,20261229", "20270101,20270101"), "none of its trips runs"],
       [swap("stop_times.txt", "08:00:00", "xx:00:00"), "a stop or time that is none"],
       [swap("stop_times.txt", ",s1,", ",s9,"), "a stop or time that is none"],
-      [swap("stop_times.txt", ride("x", "08"), ""), "trip x has no stops"],
+      [swap("stop_times.txt", ride("x", "08"), ""), "trip x has no first or last stop"],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1,x,\n"), "trip_id x is there twice"],
       [swap("trips.txt", "5,1,x,p\n", "6,1,x,p\n"), "trip x has no line"],
+      [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,9,y,p\n"), "trip y has no days"],
+      [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1, x ,\n"), "trip_id x is there twice"],
+      [swap("stop_times.txt", "x,08:10:00,08:10:00,s2,1\n", ""), "trip x has no first or last"],
+      [swap("stop_times.txt", "08:10:00,08:10:00", ","), "trip x has no first or last stop"],
       [
         (t: Tables) => {
           t["TRIPS.TXT"] = t["trips.txt"] ?? "";
