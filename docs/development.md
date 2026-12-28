@@ -246,6 +246,12 @@ memory after a job releases its slot.
     stable files. Installing or deleting another worktree doesn't count, although the packages'
     files are shared (hard links): they are compared with pnpm's store. Two processes asking for
     the same share one run.
+  - Keep generated files outside the folders Vitest walks. Local Playwright results go in
+    `data/test-results/` so a browser test can run alongside the web unit tests. Give script
+    tests their own temporary files and servers. A connection to an unrelated port, even a
+    refused one, makes the whole test file depend on the broad list in `check.ts`. Put checks
+    of a frequently edited list in a separate file from tests with fixtures, as in
+    `transit-catalogue.test.ts` and `transit-feeds.test.ts`.
   - Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` always run everything.
   - The cache lives under the clone's common Git directory in `owm-cache/recorded`, with at most
     30 files per check (about 50 checks) of up to 0.1 MB. TypeScript's incremental state stays
@@ -561,7 +567,13 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   before you merge by hand:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
   merge, the fix is yours.
-- **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
+- **`check`** on a pull request into main leaves out the web unit tests and the web build
+  (including the gateway smoke test and bundle sizes) for changes confined to known independent
+  paths such as traffic service code. [web-checks.ts](../scripts/ci/web-checks.ts) keeps web tests
+  for Places and Android assets they read. Update it if the app gains another input.
+  Lint, typechecking, the other tests and map style budgets still run. The merge train, main
+  and pull requests into another branch run everything in `check`.
+  It runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
   cores are real ones, the x64 runners' are two cores with two threads each (`lscpu`): the same
   steps took 61, 64 and 66 s there, on x64 81, 90 and 96 s (2026-12-22). A tool it downloads
   has to exist for arm64 (`scripts/ci/install-test-tools.sh`). `images` and `android` stay on
@@ -1577,7 +1589,8 @@ the tests started, and Chrome would drop their first requests for it.
     dev-build tests ask the server itself whether it serves the dev build (`devBuild` in
     `e2e/fixtures.ts`). For a second dev server of your own (e.g. other backends), set the
     same `OWM_WEB_PORT` for `pnpm dev:web` and `test:e2e` instead.
-  - two Playwright runs at once in one checkout: both write `apps/web/test-results/`, which
+  - two Playwright runs at once in one checkout: both write `data/test-results/` locally
+    (`apps/web/test-results/` on CI), which
     each run empties when it starts, so the error context you read may be the other run's.
   - the servers differed in more than age (one sent `/api/search` to a geocoder of its own),
     or the code changed between the failing and the passing run.
