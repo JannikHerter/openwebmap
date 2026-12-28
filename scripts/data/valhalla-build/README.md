@@ -115,6 +115,31 @@ lights: against cameras they are 9 % too short in town. Links are the next cause
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
+The formula was fitted in the Netherlands only. Elsewhere it was checked on roads with a tagged limit above 50 (December 2026):
+
+| | Measured by | Stretches | Typical miss, before | After |
+|---|---|---:|---:|---:|
+| Great Britain, main roads | detectors, 2 days in June | 751 | 36 % | 10 % |
+| Flanders | detectors | 429 | 14 % | 6 % |
+| Finland, October | detectors | 335 | 15 % | 7 % |
+| Lithuania | detectors | 269 | 22 % | 9 % |
+| Luxembourg | detectors | 315 | 19 % | 10 % |
+| France, national roads | detectors | 251 | 8 % | 6 % |
+| Thessaloniki | cars under way, 3 months | 392 | 46 % | 22 % |
+| 26 countries, mostly without detectors | public GPS tracks of OpenStreetMap | 2,339 | 31 % | 15 % |
+| of these the most winding third | | 780 | 33 % | 17 % |
+
+"Typical miss" is here the mean over the stretches. Only Lithuania was measured on a built graph, the others by the formula on the
+speeds of a graph without the patch; in Lithuania the two agree within 3 km/h on 95 % of the stretches. What got worse:
+
+- **Roads with a lower limit in winter**, which the build doesn't read yet: Lithuania's motorways 5 to 12 %, Finland's fast roads 7 to 13 %.
+  Don't use a graph with this patch in winter without them.
+- Motorways with a limit of 120 or 130 where cars drive 90 to 110: around Thessaloniki 17 to 25 % (24 stretches), in France 12 to 18 % (12).
+- Winding trunk roads with a limit of 90: 17 to 19 % (68). On the few roads where cars really drive below 40 km/h the time is now 21 % too
+  short in the median (41 stretches, before: 1 % too long).
+- For Sweden and Turkey the tracks are too few to show a gain. Where the map has no limit nothing changes: half to two thirds
+  of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
+
 It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
 shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
 speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
