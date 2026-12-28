@@ -25,9 +25,10 @@ import {
 import { ASSUMED_C, climbM, type Span } from "./evUse.ts";
 import { energyEstimate } from "./fuel.ts";
 import { TripCost } from "./TripCost.tsx";
+import { EV_RESERVE_PCT, EV_START_PCT, type RouteOptions } from "./travelOptions.ts";
 import { energyOf } from "./tripCost.ts";
 import type { TripUse } from "./useTripUse.ts";
-import { EV_RESERVE_PCT, EV_START_PCT, type Route, type RouteOptions } from "./valhalla.ts";
+import type { Route } from "./valhalla.ts";
 
 /** "20–30", or one number when both look the same. */
 function between([low, high]: Span, format: (n: number) => string): string {

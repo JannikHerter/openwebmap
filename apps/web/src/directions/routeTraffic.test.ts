@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import { stopShapeIndices } from "./routeDetails.ts";
 import { congestionLevel, congestionSpans, departure, fetchLiveTimeS } from "./routeTraffic.ts";
-import { DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS } from "./travelOptions.ts";
 
 describe("congestionLevel", () => {
   it("compares the live speed with the usual one", () => {

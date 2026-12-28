@@ -7,7 +7,8 @@ import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import type { Height } from "./evUse.ts";
 import { type Breakdown, fetchRoadBreakdown, type RoadBreakdown } from "./routeDetails.ts";
-import { coversRoute, isMotorised, type Route, recentRoute } from "./valhalla.ts";
+import { isMotorised } from "./travelOptions.ts";
+import { coversRoute, type Route, recentRoute } from "./valhalla.ts";
 
 const LABELS: Record<string, MessageKey> = {
   paved: "surfacePaved",

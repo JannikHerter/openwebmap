@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS } from "../directions/travelOptions.ts";
 import { overtureParams } from "../place/overture.ts";
-import { queryFromState, shareableUrl, stateFromUrl } from "./url.ts";
+import {
+  queryFromState,
+  routeOptionParams,
+  routeOptionsFrom,
+  shareableUrl,
+  stateFromUrl,
+} from "./url.ts";
 
 describe("stop names in trip links", () => {
   it("reads Android's link and writes the same names, including the empty start", () => {
@@ -105,17 +112,13 @@ describe("route options in links", () => {
     }
   });
 
-  it("moped links ignore the old fuel-saving flag and leave it out when shared", async () => {
-    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
-    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+  it("moped links ignore the old fuel-saving flag and leave it out when shared", () => {
     const scooter = { ...DEFAULT_ROUTE_OPTIONS, vehicle: "scooter" as const, eco: true };
     expect(routeOptionParams(scooter, "auto").toString()).toBe("veh=scooter");
     expect(routeOptionsFrom(new URLSearchParams("veh=scooter&eco=1"), "auto").eco).toBe(false);
   });
 
-  it("a wheelchair walk and a truck route keep their options", async () => {
-    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
-    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+  it("a wheelchair walk and a truck route keep their options", () => {
     const walk = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, wheelchair: true }, "pedestrian");
     expect(walk.toString()).toBe("wc=1");
     expect(routeOptionsFrom(walk, "pedestrian").wheelchair).toBe(true);
@@ -150,9 +153,7 @@ describe("route options in links", () => {
       avoidHighways: false,
     });
   });
-  it("a hike keeps its SAC limit, the default one stays out of the link", async () => {
-    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
-    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+  it("a hike keeps its SAC limit, the default one stays out of the link", () => {
     const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const };
     expect(routeOptionParams(hike, "pedestrian").toString()).toBe("walk=hike");
     const t4 = routeOptionParams({ ...hike, hikeDifficulty: 4 }, "pedestrian");
@@ -172,9 +173,7 @@ describe("route options in links", () => {
     // a wheelchair route is never a hike
     expect(routeOptionParams({ ...hike, wheelchair: true }, "pedestrian").toString()).toBe("wc=1");
   });
-  it("adds nothing for the defaults and ignores nonsense", async () => {
-    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
-    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+  it("adds nothing for the defaults and ignores nonsense", () => {
     expect(routeOptionParams(DEFAULT_ROUTE_OPTIONS, "auto").toString()).toBe("");
     expect(routeOptionsFrom(new URLSearchParams("veh=tank&th=99"), "auto")).toMatchObject({
       vehicle: "car",
@@ -196,8 +195,7 @@ describe("shareableUrl", () => {
 });
 
 describe("shared route options", () => {
-  it("a link without options means the defaults, not this device's preferences", async () => {
-    const { routeOptionsFrom } = await import("./url.ts");
+  it("a link without options means the defaults, not this device's preferences", () => {
     expect(routeOptionsFrom(new URLSearchParams("dir=1,2;3,4"), "auto")).toMatchObject({
       vehicle: "car",
       avoidTolls: false,
@@ -209,9 +207,7 @@ describe("shared route options", () => {
 });
 
 describe("planned closures in shared links", () => {
-  it("keeps 'route around planned closures'", async () => {
-    const { routeOptionParams, routeOptionsFrom } = await import("./url.ts");
-    const { DEFAULT_ROUTE_OPTIONS } = await import("../directions/valhalla.ts");
+  it("keeps 'route around planned closures'", () => {
     const p = routeOptionParams({ ...DEFAULT_ROUTE_OPTIONS, avoidPlanned: true }, "auto");
     expect(p.get("avoid")).toBe("planned");
     expect(routeOptionsFrom(p, "auto").avoidPlanned).toBe(true);
@@ -219,8 +215,7 @@ describe("planned closures in shared links", () => {
 });
 
 describe("broken coordinates in links", () => {
-  it("ignores empty parts instead of reading them as 0", async () => {
-    const { stateFromUrl } = await import("./url.ts");
+  it("ignores empty parts instead of reading them as 0", () => {
     const state = stateFromUrl("?dir=,;6.7735,51.2277&mode=auto");
     expect(state.waypoints[0]).toBeNull();
     expect(state.waypoints[1]?.lngLat).toEqual([6.7735, 51.2277]);
@@ -244,8 +239,7 @@ describe("charging stops in shared links", () => {
     expect(options("&evs=0&evr=abc")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
   });
 
-  it("keep being charging stations", async () => {
-    const { stateFromUrl } = await import("./url.ts");
+  it("keep being charging stations", () => {
     const state = stateFromUrl(
       "?dir=6.96,50.94;9.0,51.5;13.4,52.5&names=K|Ionity|B&chg=1&mode=auto&ev=250",
     );
@@ -256,8 +250,7 @@ describe("charging stops in shared links", () => {
 
 describe("an Outing in links", () => {
   // writing the link is in the app tests (urlFromState reads the page's URL)
-  it("keeps how it goes and its time, and a home of its own when one was given", async () => {
-    const { stateFromUrl } = await import("./url.ts");
+  it("keeps how it goes and its time, and a home of its own when one was given", () => {
     const s = stateFromUrl(
       "?dir=10.663,51.7656;10.6157,51.7991&mode=pedestrian&outing=car&at=2026-12-12T08:00:00",
     );
@@ -271,8 +264,7 @@ describe("an Outing in links", () => {
       approach: "parkride",
     });
   });
-  it("is only for a walk or a ride", async () => {
-    const { stateFromUrl } = await import("./url.ts");
+  it("is only for a walk or a ride", () => {
     expect(stateFromUrl("?dir=1,2;3,4&mode=auto&outing=car").outing).toBeUndefined();
     expect(stateFromUrl("?dir=1,2;3,4&mode=bicycle&outing=boat").outing).toBeUndefined();
   });

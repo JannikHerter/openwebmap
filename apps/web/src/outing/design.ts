@@ -6,12 +6,8 @@
  * Choosing one makes start → goal → end the trip, with an Outing around it (OutingCard plans
  * it again, the same way). Kotlin port: core/outing/Design.kt.
  */
-import {
-  DEFAULT_ROUTE_OPTIONS,
-  fetchLiveRoute,
-  type Route,
-  type RouteOptions,
-} from "../directions/valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "../directions/travelOptions.ts";
+import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";

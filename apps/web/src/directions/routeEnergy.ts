@@ -1,7 +1,8 @@
 import { batteryOf, rangeCovers } from "./ev.ts";
 import type { Use } from "./evUse.ts";
 import { energyEstimate } from "./fuel.ts";
-import type { Route, RouteOptions } from "./valhalla.ts";
+import type { RouteOptions } from "./travelOptions.ts";
+import type { Route } from "./valhalla.ts";
 
 /** Match Android's RouteEnergy.kt. Compare what the cards show, including rounded minutes. */
 export function routeEnergy(

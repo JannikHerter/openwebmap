@@ -20,13 +20,12 @@ import {
 import { useSharedPages } from "../transit/pages.ts";
 import { routeChoices } from "./alternatives.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
+import { invalidTruck, type RouteOptions } from "./travelOptions.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
   forgetTabRide,
-  invalidTruck,
   type Route,
-  type RouteOptions,
   RoutingError,
   recentRoute,
 } from "./valhalla.ts";

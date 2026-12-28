@@ -1,13 +1,8 @@
 import { cumulative, pointAlong } from "../lib/geo.ts";
 import type { AlongPlace } from "./alongRoute.ts";
 import { MAX_MATRIX_PAIRS, travelTimes } from "./stopPlanning.ts";
-import {
-  type Route,
-  type RouteOptions,
-  routeSpeed,
-  type StreetMode,
-  tripTime,
-} from "./valhalla.ts";
+import { type RouteOptions, routeSpeed, type StreetMode } from "./travelOptions.ts";
+import { type Route, tripTime } from "./valhalla.ts";
 
 /**
  * How much longer the trip gets with a stop: the way from a point of the route before the place

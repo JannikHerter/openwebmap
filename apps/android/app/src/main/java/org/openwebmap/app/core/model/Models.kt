@@ -111,7 +111,7 @@ enum class TravelMode(val costing: String) {
     val motorised: Boolean get() = this == CAR
 }
 
-/** What drives on the car tab (web: valhalla.ts `Vehicle`); `costing` is Valhalla's name. */
+/** What drives on the car tab (web: travelOptions.ts `Vehicle`); `costing` is Valhalla's name. */
 enum class Vehicle(val costing: String) {
     CAR("auto"),
     MOTORCYCLE("motorcycle"),
@@ -123,7 +123,7 @@ enum class Vehicle(val costing: String) {
     val supportsEco: Boolean get() = this == CAR || this == MOTORCYCLE
 }
 
-/** The bike's kind, for Valhalla's `bicycle_type` and speed (web: valhalla.ts `BikeType`). */
+/** The bike's kind, for Valhalla's `bicycle_type` and speed (web: travelOptions.ts `BikeType`). */
 enum class BikeType { CITY, ROAD, MOUNTAIN, EBIKE }
 
 /** On foot: a walk keeps to plain paths (SAC T1 at most), a hike takes mountain paths too (web: hiking.ts). */
@@ -214,7 +214,7 @@ data class RouteOptions(
     val electric: Boolean get() = vehicle == Vehicle.CAR && evRangeKm > 0
 }
 
-/** Steps of five: nobody knows their battery better. The links take the same ones (web: valhalla.ts). */
+/** Steps of five: nobody knows their battery better. The links take the same ones (web: travelOptions.ts). */
 val EV_START_PCT = 10..100 step 5
 val EV_RESERVE_PCT = 5..50 step 5
 

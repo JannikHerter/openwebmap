@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { tripUse } from "./evUse.ts";
 import { routeEnergy } from "./routeEnergy.ts";
-import { DEFAULT_ROUTE_OPTIONS, type Route, type RouteOptions } from "./valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./travelOptions.ts";
+import type { Route } from "./valhalla.ts";
 
 function drive(km: number, minutes: number): Route {
   const lengthM = km * 1000;

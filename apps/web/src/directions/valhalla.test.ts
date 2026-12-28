@@ -6,10 +6,15 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 import {
-  climb,
-  closureSpots,
   costingOptions,
   DEFAULT_ROUTE_OPTIONS,
+  type RouteOptions,
+  type TravelMode,
+  valhallaDateTime,
+} from "./travelOptions.ts";
+import {
+  climb,
+  closureSpots,
   distinctVia,
   fetchDepartureDuration,
   fetchLiveRoute,
@@ -22,12 +27,9 @@ import {
   mphAt,
   pickVia,
   type Route,
-  type RouteOptions,
   routeLimitM,
   routeTimeoutMs,
   smoothHeights,
-  type TravelMode,
-  valhallaDateTime,
 } from "./valhalla.ts";
 
 /**

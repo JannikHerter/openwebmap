@@ -3,9 +3,9 @@ import {
   costingFor,
   costingOptions,
   type RouteOptions,
-  RoutingError,
   type StreetMode,
-} from "../directions/valhalla.ts";
+} from "../directions/travelOptions.ts";
+import { RoutingError } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 

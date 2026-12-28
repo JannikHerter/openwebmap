@@ -3,10 +3,10 @@ import type { ChargerFilter } from "./charging/filters.ts";
 import { routeChoices } from "./directions/alternatives.ts";
 import {
   DEFAULT_ROUTE_OPTIONS,
-  type Route,
   type RouteOptions,
   type TravelMode,
-} from "./directions/valhalla.ts";
+} from "./directions/travelOptions.ts";
+import type { Route } from "./directions/valhalla.ts";
 import { withOwnVehicle } from "./directions/vehicles.ts";
 import type { TripTime, Visit } from "./directions/visits.ts";
 import type { GpxTrack } from "./importer/gpx.ts";

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/travelOptions.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf, stateFromUrl } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";

@@ -5,11 +5,11 @@ import { adjustMotorwayTime, type TimedTrip } from "./motorway.ts";
 import { chunkShape, post } from "./trace.ts";
 import {
   costingOptions,
-  type Route,
   type RouteOptions,
   routeSpeed,
   valhallaDateTime,
-} from "./valhalla.ts";
+} from "./travelOptions.ts";
+import type { Route } from "./valhalla.ts";
 
 /**
  * How busy each stretch of a car route is now, for colouring the route line: Valhalla's

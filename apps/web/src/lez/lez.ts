@@ -1,5 +1,5 @@
 import { type LezFeature, type LezProperties, lezActive } from "@openwebmap/shared";
-import type { Vehicle } from "../directions/valhalla.ts";
+import type { Vehicle } from "../directions/travelOptions.ts";
 import { bboxOf, inPolygon, type LngLat } from "../lib/geo.ts";
 
 /** Low-emission zones (built by scripts/data/download.sh lez), loaded once when needed. */

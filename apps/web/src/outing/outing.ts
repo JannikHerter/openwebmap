@@ -6,11 +6,10 @@
  */
 import {
   DEFAULT_ROUTE_OPTIONS,
-  fetchLiveRoute,
-  type Route,
   type RouteOptions,
   type StreetMode,
-} from "../directions/valhalla.ts";
+} from "../directions/travelOptions.ts";
+import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { loadZones } from "../lib/zone.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";

@@ -78,7 +78,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /*
- * Routing (/api/route: Valhalla). A port of the web app's directions/valhalla.ts,
+ * Routing (/api/route: Valhalla). A port of the web app's directions/valhalla.ts, travelOptions.ts,
  * routeTraffic.ts and the speed limits and lanes of routeDetails.ts: the same requests, so the same
  * routes, times and live-traffic handling.
  */
@@ -481,7 +481,7 @@ internal fun toElevation(trip: VTrip): ElevationProfile? {
 
 private val LIVE_SPEEDS = listOf("freeflow", "constrained", "predicted", "current")
 
-/** Valhalla's costing for a mode and the vehicle or bike chosen (web: valhalla.ts `costingFor`). */
+/** Valhalla's costing for a mode and the vehicle or bike chosen (web: travelOptions.ts `costingFor`). */
 fun costingFor(mode: TravelMode, options: RouteOptions): String =
     if (mode == TravelMode.CAR) options.vehicle.costing else mode.costing
 
@@ -509,14 +509,14 @@ private fun JsonObjectBuilder.bike(type: BikeType) {
 /**
  * A hike: mountain paths up to the chosen SAC level (Valhalla's default is T1), forest and field
  * tracks rather than roads, and climbs taken as they come. `use_hills` only changes which way is
- * chosen, not the walking time (web: valhalla.ts `hiking`).
+ * chosen, not the walking time (web: travelOptions.ts `hiking`).
  */
 private fun JsonObjectBuilder.hiking(difficulty: Int) {
     put("max_hiking_difficulty", difficulty.coerceIn(SAC_LEVELS))
     put("use_hills", 0.8)
 }
 
-/** Valhalla `costing_options` for a request (web: valhalla.ts `costingOptions`). */
+/** Valhalla `costing_options` for a request (web: travelOptions.ts `costingOptions`). */
 internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boolean): JsonObject {
     val ferry = if (options.avoidFerries) 0.0 else 0.5
     return buildJsonObject {

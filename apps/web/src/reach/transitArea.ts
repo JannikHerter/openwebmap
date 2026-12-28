@@ -1,5 +1,5 @@
 import type { Feature, FeatureCollection, Position } from "geojson";
-import type { RouteOptions } from "../directions/valhalla.ts";
+import type { RouteOptions } from "../directions/travelOptions.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";

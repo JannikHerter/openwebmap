@@ -155,7 +155,7 @@ function toGeometry(trip: Trip): RouteGeometry & { names: string } {
   };
 }
 
-/** The app's costing options (valhalla.ts costingOptions): auto with live traffic, a city bike. */
+/** The app's costing options (travelOptions.ts costingOptions): auto with live traffic, a city bike. */
 function costingOptions(weights: Record<string, unknown> = {}) {
   if (mode === "bicycle")
     return { bicycle: { use_ferry: 0.5, bicycle_type: "Hybrid", ...weights } };

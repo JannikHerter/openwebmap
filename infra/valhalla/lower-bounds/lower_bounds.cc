@@ -27,8 +27,8 @@ namespace valhalla {
 namespace thor {
 
 const std::vector<LowerBoundsMetric>& LowerBoundsMetrics() {
-  // The clients' profiles: apps/web/src/directions/valhalla.ts (its test compares them). A
-  // request gets the first one that fits, so the ones with the higher costs come first.
+  // The profiles match apps/web/src/directions/travelOptions.ts. valhalla.test.ts compares them.
+  // A request gets the first one that fits, so the ones with the higher costs come first.
   // Its file may be missing (a graph built before it had one): then the next one that fits. Trucks
   // stay in the cars' file for that. With only that one they look at twice the roads, as cars are
   // faster on most of them. Bicycles differ more: one file for all four would mean six times.

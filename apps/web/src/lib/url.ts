@@ -11,7 +11,7 @@ import {
   type TravelMode,
   truckDimension,
   type Vehicle,
-} from "../directions/valhalla.ts";
+} from "../directions/travelOptions.ts";
 import { anyVehicle } from "../directions/vehicles.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
 import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
