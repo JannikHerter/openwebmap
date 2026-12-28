@@ -6,7 +6,7 @@
  * Bytes are Brotli at the build's own quality (vite.config.ts `precompress`): what the
  * gateway sends.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { BASEMAP_SOURCE, buildStyle, type StyleOptions } from "../src/map/style.ts";
@@ -94,6 +94,12 @@ export function webMetrics(dist: string): Metrics {
     "web.initial.files": initial.length,
     "web.app.total": sum(appFiles(dist)),
     "web.core": sum(appFiles(dist).filter((f) => f.endsWith(".wasm"))),
+    // (off for everyone: the service worker doesn't keep it)
+    "web.routes": sum(
+      readdirSync(join(dist, "assets"))
+        .filter((f) => /^route-.*\.wasm$/.test(f))
+        .map((f) => `assets/${f}`),
+    ),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the shared logic (owm-core behind owm-ffi) as the apps load it, and copies it to a folder:
 #
-#   engine/build.sh wasm <folder>      core.wasm for the browser
+#   engine/build.sh wasm <folder>      core.wasm and route.wasm (docs/engine-routing.md) for the browser
 #   engine/build.sh android <folder>   <abi>/libowm.so for each processor, needs ANDROID_NDK_HOME
 #   engine/build.sh host <folder>      libowm.so for this computer (the Android app's JVM tests)
 #
@@ -73,13 +73,15 @@ target_dir="${CARGO_TARGET_DIR:-$PWD/target}"
 new="$kept.$$"
 trap 'rm -rf "$new"' EXIT
 mkdir -p "$new"
-# the core alone: the engine for the data files is another module
-build() { cargo build --locked -p owm-ffi --no-default-features --features core "$@" >&2; }
+# the core alone: the engine for the data files is another module, one for each area
+build() { cargo build --locked -p owm-ffi --no-default-features --features "${feature:-core}" "$@" >&2; }
 
 case $what in
   wasm)
-    build --profile wasm --target wasm32-unknown-unknown
-    cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/core.wasm"
+    for feature in core route; do
+      build --profile wasm --target wasm32-unknown-unknown
+      cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/$feature.wasm"
+    done
     ;;
   host)
     build --profile phone

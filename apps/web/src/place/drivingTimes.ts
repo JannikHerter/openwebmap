@@ -5,8 +5,8 @@ import { readStored } from "../lib/storage.ts";
 
 /**
  * Off for everyone: driving times in lists, worked out on the device from static files. They are on in
- * a browser whose localStorage has their manifest's URL (docs/engine-routing.md#in-the-web-app):
- * `localStorage["owm:routeFiles"] = '"/tiles/manifest.json"'`.
+ * a browser whose localStorage says where they are (docs/engine-routing.md#in-the-web-app):
+ * `localStorage["owm:routeFiles"] = '"/data/current.json"'`.
  */
 const files = () => readStored<string | null>("routeFiles", null);
 
@@ -15,8 +15,8 @@ const AT_ONCE = 100;
 
 let device: Promise<DeviceDriving> | undefined;
 
-function onDevice(manifest: string) {
-  device ??= import("../engine/driving.ts").then((m) => new m.DeviceDriving(manifest));
+function onDevice(current: string) {
+  device ??= import("../engine/driving.ts").then((m) => new m.DeviceDriving(current));
   device.catch(() => {
     device = undefined;
   });
@@ -39,12 +39,12 @@ export function useDrivingTimes(
   const [known, setKnown] = useState<{ from?: LngLat; times: Times }>({ times: NONE });
   const times = known.from === from ? known.times : NONE;
   useEffect(() => {
-    const manifest = files();
-    if (!manifest || !from) return;
+    const current = files();
+    if (!current || !from) return;
     const asked = places.filter((p) => !times.has(p.id)).slice(0, AT_ONCE);
     if (!asked.length) return;
     const controller = new AbortController();
-    onDevice(manifest)
+    onDevice(current)
       .then((d) =>
         d.times(
           from,
