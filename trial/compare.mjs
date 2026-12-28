@@ -63,6 +63,12 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at, words }) => {
     add("address near", url({ q: a, lang: "de", ...near }));
     add("address, houses only", url({ q: `${a}, ${town}`, lang: "de", layer: "house" })); add("address, typo, houses only", url({ q: `${swap(p.street)} ${p.housenumber} ${town}`, lang: "de", layer: "house", ...near }));
     add("address, no such number", url({ q: `${p.street} ${900 + Math.floor(rnd() * 90)} ${town}`, lang: "de" }));
+    // main's rules of 28 December, evening: a house near a village that isn't in its address, numbers with an addition
+    for (const v of (await props(`/reverse?lon=${near.lon}&lat=${near.lat}&radius=6&limit=2&osm_tag=place:village`)).filter((v) => v.properties.name && v.properties.name !== town)) {
+      add("address with a village near", url({ q: `${a}, ${v.properties.name}`, lang: "de" })); add("address with a village near", url({ q: `${a} ${v.properties.name}`, lang: "en", ...near }));
+      add("address with a village near", url({ q: `${v.properties.name} ${a}`, lang: "de" }));
+    }
+    for (const more of ["-ZW", "-bis", " a", `-${town}`]) add("number with an addition", url({ q: `${a}${more}${more.includes(town) ? "" : `, ${town}`}`, lang: "de" }));
     for (let k = 3; k < a.length; k += 3) add("typing an address", url({ q: a.slice(0, k), lang: "de", ...near }));
     if (p.street.length > 4) add("address, typo", url({ q: `${swap(p.street)} ${p.housenumber} ${town}`, lang: "de" }));
   }
