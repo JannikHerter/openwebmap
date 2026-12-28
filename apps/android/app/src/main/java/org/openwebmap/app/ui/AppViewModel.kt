@@ -4738,7 +4738,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = s.to ?: return null
         if (!prefs.value.chances || Panel.RENTALS in s.stack || !canFollow(itinerary)) return null
         return {
-            val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, longWalk = itinerary.longWalk)
+            val query = transitQuery(from, to, s).copy(longWalk = itinerary.longWalk)
             c.following.start(itinerary, c.transit.paramsOf(query), server)
             TripService.start(getApplication())
             openFollowing()
