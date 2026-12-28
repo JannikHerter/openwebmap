@@ -155,7 +155,8 @@ COARSE_AROUND="${COARSE_AROUND-tr ge am}"
 # without editing the list, for tests and checks: set it for every script of a build or for none.
 # REGION_COUNTRIES="be lu" does the same for a run of .github/workflows/region-data.yml and the
 # update that fetches it (region-update.sh), and REGION_BBOX=w,s,e,n takes another box than the
-# countries' own.
+# countries' own. REGION_ISLANDS="w,s,e,n;…" says which islands far from it a published build has
+# (generation.json); empty: none, as in every build from before they came.
 eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" -v around="${COARSE_AROUND//$'\n'/ }" '
   function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
   function min(a, b) { return a < b ? a : b }
@@ -206,6 +207,11 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
 # (another box than the countries' own is wanted whole, and alone)
 [[ ${REGION_BBOX:-$TILES_BBOX} == "$TILES_BBOX" ]] || COARSE_OUTSIDE="" TILES_ISLANDS=""
 TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
+if [[ -n ${REGION_ISLANDS+set} && $REGION_ISLANDS != "$TILES_ISLANDS" ]]; then
+  [[ -z $COARSE_OUTSIDE ]] ||
+    COARSE_OUTSIDE="${COARSE_OUTSIDE%"${TILES_ISLANDS:+;$TILES_ISLANDS}"}${REGION_ISLANDS:+;$REGION_ISLANDS}"
+  TILES_ISLANDS="$REGION_ISLANDS"
+fi
 # All boxes with full detail, the large one first
 TILES_BOXES="$TILES_BBOX${TILES_ISLANDS:+;$TILES_ISLANDS}"
 if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
@@ -215,6 +221,24 @@ if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   done
   unset code
 fi
+
+# offline_regions <offline-regions.tsv>: the rows of the served countries that are on this map (an
+# island's isn't in a build from before the islands): id, name, box, and the countries whose whole
+# land it is, if any
+offline_regions() {
+  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " -v boxes="$TILES_BOXES" '
+    function on_map(row, box, all, i, b) {
+      split(row, box, ",")
+      for (i = split(boxes, all, ";"); i; i--) {
+        split(all[i], b, ",")
+        if (box[1] + 0 < b[3] + 0 && box[3] + 0 > b[1] + 0 && box[2] + 0 < b[4] + 0 && box[4] + 0 > b[2] + 0) return 1
+      }
+      return 0
+    }
+    /^#/ || !NF { next }
+    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
+        if (on_map($3)) print $1 "\t" $2 "\t" $3 "\t" $5; next } }' "$1"
+}
 
 # <code>: the (first) Geofabrik extract of a served country, nothing for another one
 country_extract() {

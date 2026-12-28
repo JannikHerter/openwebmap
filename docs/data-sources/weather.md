@@ -749,8 +749,8 @@ returned HTTP 403 on 2026-12-27. We extracted the EEA columns from
 [EEAaq's 2025-11-25 snapshot](https://github.com/PaoloMaranzano/EEAaq_R/blob/521f1f8bfe7ec7864af632638383419d1251bfaf/Support_files/stations.rds)
 (2024 reports, 2025 for Austria). Its [conversion](https://github.com/PaoloMaranzano/EEAaq_R/blob/main/R/get_stations.R)
 keeps the original coordinates and adds a municipality prefix to each local ID. We use the
-reporting country from the station's EoI code instead. The snapshot contains 6,761 selected sampling
-points at 2,554 stations. Keep fixed points with a known
+reporting country from the station's EoI code instead. The snapshot contains 6,789 selected sampling
+points at 2,562 stations, eight of them on the Azores, Madeira and Svalbard. Keep fixed points with a known
 opening date, no closure and unambiguous coordinates inside our region. The [EEA reporting guide](https://eeadata.github.io/AQ.Documentation.ReportingGuide/tables/SamplingPoint.html)
 requires ending a point on relocation. Demand an exact match on country, sampling point
 and pollutant after the opening day. Never infer a site from a station name or a nearby

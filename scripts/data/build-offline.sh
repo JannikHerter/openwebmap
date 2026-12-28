@@ -267,15 +267,16 @@ take_search() { # id build bbox
   mv "$file.part" "$file"
 }
 
-# the regions of the countries we serve (regions.sh): id, name, box, and the countries whose
-# whole land it is, if any
+# the regions of the countries we serve, on the map that is live here: one from before the islands
+# came has none
+if [[ -z ${REGION_ISLANDS+set} && -s data/tiles/region.json ]]; then
+  REGION_ISLANDS="$(python3 -I -c 'import json, sys
+print(";".join(",".join(map(str, box)) for box in json.load(open(sys.argv[1])).get("islands", [])))' data/tiles/region.json)"
+fi
 regions=$(
   # shellcheck source=regions.sh
   source "$scripts/regions.sh"
-  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " '
-    /^#/ || !NF { next }
-    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
-        print $1 "\t" $2 "\t" $3 "\t" $5; next } }' "$scripts/offline-regions.tsv"
+  offline_regions "$scripts/offline-regions.tsv"
 )
 if [[ -n ${REGION:-} ]]; then
   # one entry per region: a second one of an id would be built and listed twice

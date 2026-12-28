@@ -677,14 +677,18 @@ What Protomaps and Mapterhorn have for them, before slimming (`pmtiles extract -
   (`africa/canary-islands`, 61 MB). The search dumps have all of them.
 - **`region.json`** has the boxes in a field of its own, `islands`. `bounds` stays the large box, so apps from before it work as they did. An old
   Android app also shows the islands' detailed tiles, only with the world overview's coarse outlines drawn with them.
-- **Another `REGION_BBOX`** than the countries' own is taken alone, without islands.
+- **Another `REGION_BBOX`** than the countries' own is taken alone, without islands. `REGION_ISLANDS` names others, or none when it is empty.
 - **Offline regions** for the islands are rows made by hand in `offline-regions.tsv`; a test fails for an island without one.
 - **Not there:** aerial photos (the overview mosaic is of the mainland, `imagery-coverage-land.ts`), weather warnings' outlines for Madeira and
   the western Azores ([weather.md](data-sources/weather.md)), and timetables except Madeira's buses.
 
 **To put them live**, deploy first, then update the data: `region-update.sh` as every month. Until the data is there, the server's
 `region.json` has no `islands` and nothing changes for anybody. The terrain is downloaded again although it is new, because its box is a wider
-one: that step needs the most room. Nothing has to be undone to go back: the previous data has no `islands` either.
+one: that step needs the most room.
+
+**To go back** to a release from before, as always: `GENERATION=data-europe51-… scripts/data/region-update.sh wait …`. A release's
+`generation.json` has the boxes it was made with, as `islands`. An older one has none, so its graph, map and offline regions are taken without
+them, whatever `regions.sh` lists by then. Go back with all parts: a map with the islands on a graph without them would offer routes that aren't there.
 
 ### Timetables
 

@@ -43,6 +43,9 @@ const around = [0, 1, 2, 3].map((i) =>
   (i < 2 ? Math.min : Math.max)(...boxes.map((box) => box[i] ?? 0)),
 );
 
+/** What the converter writes into an archive: the areas it was cut for (the zoom whole everywhere). */
+const cutFor = JSON.stringify({ "owm:coarser_tiles": `10:${boxes.join(";")}` });
+
 // A PMTiles v3 WebP header and enough payload to test truncation.
 function archive(payload: string, area = around, max = 12, metadata = "") {
   const b = Buffer.alloc(127);
@@ -67,8 +70,17 @@ const tile = (name: string) => {
   const f = join(serveData(), "tiles", name);
   if (!existsSync(f)) return;
   const content = readFileSync(f);
-  return content.toString("utf8", name === "terrain.pmtiles" ? 127 : 0).trim();
+  if (name !== "terrain.pmtiles") return content.toString("utf8").trim();
+  // (only the tiles: the metadata comes after them)
+  return content.toString("utf8", 127, Number(content.readBigUInt64LE(24))).trim();
 };
+/** curl: Protomaps' list of builds, and a web app that can show maps with tiles left out. */
+const stubWeb = () =>
+  stub(
+    join(root, "bin/curl"),
+    `case "$*" in *coarser-tile.txt*) printf owm:coarser ;;
+*) echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]' ;; esac`,
+  );
 const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
   return existsSync(f) ? readFileSync(f, "utf8") : "";
@@ -150,7 +162,10 @@ if [[ $from == https:* ]]; then echo "slim new from $from"; else sed "s/new from
   // The serve host gives live services priority. At nice 19 even the stub downloads can
   // starve on a busy test machine. Keep the command and its exit status at normal priority.
   stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
-  writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), archive("old terrain"));
+  writeFileSync(
+    join(serveData(), "tiles/terrain.pmtiles"),
+    archive("old terrain", around, 12, cutFor),
+  );
   writeFileSync(
     join(root, "terrain.next"),
     archive("new from https://download.mapterhorn.com/planet.pmtiles"),
@@ -427,6 +442,16 @@ describe("remote-build.sh, TILES_ON=serve", () => {
         return (await run("download-terrain.sh", ["--check", file], { ...env, ...more })).code;
       };
       expect(await check("{}")).toBe(0);
+      // the box around Portugal and its islands: it doesn't say what was cut between them
+      const around = { OWM_COUNTRIES: "pt", COARSE_AROUND: "" };
+      const file = join(root, "checked.pmtiles");
+      writeFileSync(file, archive("x", [-31.3, 30, -6.1, 42.3], 12, "{}"));
+      const { code, out } = await run("download-terrain.sh", ["--check", file], {
+        ...env,
+        ...around,
+      });
+      expect(code).not.toBe(0);
+      expect(out).toContain("doesn't say which areas it was cut for");
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`)).toBe(0);
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { COARSE_AROUND: "" })).not.toBe(0);
       expect(await check('{"owm:coarser_tiles":"10:1,2,3,4"}')).not.toBe(0);
@@ -442,7 +467,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     stub(join(root, "bin/curl"), "exit 22");
     const failed = await remoteBuild({}, ["tiles"]);
     expect(failed.code).not.toBe(0);
-    stub(join(root, "bin/curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
+    stubWeb();
     const r = await remoteBuild({}, ["fetch", "swap"]);
     expect(r.code, r.out).toBe(0);
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP);
@@ -638,7 +663,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(invalid.code).not.toBe(0);
     expect(invalid.out).toContain("truncated");
     expect(readFileSync(live)).toEqual(previous);
-    writeFileSync(join(root, "terrain.next"), archive("z12"));
+    writeFileSync(join(root, "terrain.next"), archive("z12", around, 12, cutFor));
     const valid = await run("download-terrain.sh", [], env);
     expect(valid.code, valid.out).toBe(0);
     expect(tile("terrain.pmtiles")).toBe("z12");
@@ -648,6 +673,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
   });
 
   it("swaps only its own stage in, and a second swap is a no-op", async () => {
+    stubWeb();
     expect((await remoteBuild({}, ["tiles"])).code).toBe(0);
     const foreign = await remoteBuild({ STEPS: "tiles" }, ["swap"]);
     expect(foreign.code).not.toBe(0);

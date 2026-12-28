@@ -135,6 +135,24 @@ describe("regions.sh", () => {
     expect(run('echo "$TILES_BOXES"', { OWM_COUNTRIES: "es", REGION_BBOX: "1,2,3,4" })).toBe(
       "1,2,3,4",
     );
+    // a published build has the islands it was made with, or none
+    const boxes = 'echo "$TILES_BOXES|$COARSE_OUTSIDE"';
+    const own = "-9.4,35.2,44.9,43.9";
+    const whole = "10:-9.4,35.2,4.4,43.9;25.1,35.3,45.4,42.7";
+    for (const REGION_BBOX of ["", own]) {
+      const env = { OWM_COUNTRIES: "es tr", REGION_BBOX };
+      expect(run(boxes, { ...env, REGION_ISLANDS: "" })).toBe(`${own}|${whole}`);
+      expect(run(boxes, { ...env, REGION_ISLANDS: "1,2,3,4" })).toBe(
+        `${own};1,2,3,4|${whole};1,2,3,4`,
+      );
+    }
+    // and only the offline regions that are on its map
+    const offline = (env: Record<string, string>) =>
+      run('offline_regions "$(dirname "$1")/offline-regions.tsv" | cut -f1', env).split("\n");
+    const today = offline({ OWM_COUNTRIES: "es" });
+    const mainland = offline({ OWM_COUNTRIES: "es", REGION_ISLANDS: "" });
+    expect(mainland).toEqual(today.filter((id) => id !== "canarias"));
+    expect(mainland).toHaveLength(today.length - 1);
     // one box goes to pmtiles as it is, several as an outline
     expect(run("tiles_area", { OWM_COUNTRIES: "de", DATA: "/nowhere" })).toBe(
       "--bbox=5.8,47.2,15.1,55.1",

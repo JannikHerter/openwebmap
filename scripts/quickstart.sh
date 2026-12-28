@@ -85,8 +85,13 @@ for d in "$DATA" "$DATA"/{osm,photon,tiles,geocoder,valhalla,valhalla-elevation}
 done
 if [[ -s $DATA/tiles/region.json ]] && ! grep -qF "\"countries\":[\"$country\"]" "$DATA/tiles/region.json"; then
   problems+=("data/ holds the map of other countries ($(sed 's/.*"countries":\[\([^]]*\)\].*/\1/; s/"//g' "$DATA/tiles/region.json")): move data/ away, or use a clone of its own")
-elif [[ -s $DATA/valhalla/region.inputs && $(<"$DATA/valhalla/region.inputs") != "$(printf '%s-latest.osm.pbf\n' "${GEOFABRIK_EXTRACTS[@]##*/}" | paste -sd ' ')" ]]; then
-  problems+=("data/ holds the roads of other countries ($(<"$DATA/valhalla/region.inputs")): move data/ away, or use a clone of its own")
+elif [[ -s $DATA/valhalla/region.inputs ]]; then
+  # (fewer files than the country has now are from before its islands came: only the steps run again)
+  for file in $(<"$DATA/valhalla/region.inputs"); do
+    [[ " ${GEOFABRIK_EXTRACTS[*]##*/} " != *" ${file%-latest.osm.pbf} "* ]] || continue
+    problems+=("data/ holds the roads of other countries ($(<"$DATA/valhalla/region.inputs")): move data/ away, or use a clone of its own")
+    break
+  done
 fi
 mine=0
 while IFS= read -r dir; do
@@ -108,8 +113,11 @@ fi
 
 # ---- which programs ----
 osm_file="$DATA/valhalla/region.osm.pbf" ready=0
-# everything was built before: this run starts it again
-if [[ -s $STATE/routing && -s $osm_file ]]; then ready=1; fi
+# what the roads and the maps are made for (islands far from the country came to some later)
+roads_of="$country" map_of="$country${TILES_ISLANDS:+ $TILES_ISLANDS}"
+((${#GEOFABRIK_EXTRACTS[@]} == 1)) || roads_of+=" ${GEOFABRIK_EXTRACTS[*]:1}"
+# everything was built before, for the same area: this run starts it again
+if [[ -s $STATE/routing && -s $osm_file && -s $STATE/terrain && $(<"$STATE/terrain") == "$map_of" ]]; then ready=1; fi
 
 # shellcheck source=dev/lib/stack.sh
 source "$ROOT/scripts/dev/lib/stack.sh"
@@ -343,16 +351,16 @@ setting PLACES_UPSTREAM places:8091
 
 run packages pnpm install --frozen-lockfile
 step fonts 1 "$DATA/assets/fonts" scripts/data/download.sh assets
-step roads "$country${CLOSED_STAMP:+ $CLOSED_STAMP}" "$osm_file" scripts/data/download.sh osm
+step roads "$roads_of${CLOSED_STAMP:+ $CLOSED_STAMP}" "$osm_file" scripts/data/download.sh osm
 step addresses "$country" "$DATA/photon/${dump##*/}.jsonl.zst" scripts/data/download.sh photon
 # (a warning only: nobody's quickstart should wait for a publisher's server)
 ((ready)) && [[ -s $DATA/tiles/lez.geojson ]] || scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
   echo "WARNING: no low-emission zones (data/logs/quickstart-zones.log)"
 
 export TILES_IMAGE=openwebmap/tiles:local
-step map "$country $(key apps/tiles/keep.json apps/web/scripts/build-shield-tiles.ts --)" "$DATA/tiles/region.json" \
+step map "$map_of $(key apps/tiles/keep.json apps/web/scripts/build-shield-tiles.ts --)" "$DATA/tiles/region.json" \
   scripts/data/download.sh tiles
-step terrain "$country" "$DATA/tiles/terrain.pmtiles" scripts/data/download-terrain.sh
+step terrain "$map_of" "$DATA/tiles/terrain.pmtiles" scripts/data/download-terrain.sh
 
 # Towns of the country to try search and routes with
 photon_file="$DATA/photon/${dump##*/}.jsonl.zst"

@@ -47,7 +47,7 @@ package org.openwebmap.app.core.geo
 
 val REGION_CODES = setOf(${list})
 val REGION_BOUNDS = ${bbox(bounds)}
-val REGION_ISLANDS = listOf(${islands.map(bbox).join(", ")})
+val REGION_ISLANDS: List<BBox> = listOf(${islands.map(bbox).join(", ")})
 internal const val ROAD_ROUTE_LIMIT_M = ${roadLimit}.0
 `;
   return { ts, kt };

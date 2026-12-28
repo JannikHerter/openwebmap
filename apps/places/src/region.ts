@@ -30,6 +30,9 @@ export function region(): Bounds {
   return { west, south, east, north };
 }
 
+/** The region as it is now, to compare with later or to ask about once it has changed. */
+export const servedRegion = (): ServedRegion => served;
+
 /** ISO codes in lower case: the countries with roads, places and addresses. */
 export const servedCountries = (): readonly string[] => served.countries;
 
@@ -37,8 +40,8 @@ export const servedCountries = (): readonly string[] => served.countries;
  * Whether our detailed map is at a point, or at most `margin` degrees away (places just across a
  * box's edge). Elsewhere isn't ours to proxy, keep or pass on.
  */
-export const inRegion = (lat: number, lon: number, margin = 0): boolean =>
-  isIn(served, lon, lat, margin);
+export const inRegion = (lat: number, lon: number, margin = 0, of = served): boolean =>
+  isIn(of, lon, lat, margin);
 
 /** Whether an area touches our detailed map. */
 export const touchesRegion = (b: Bounds): boolean =>

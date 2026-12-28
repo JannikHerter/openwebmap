@@ -324,7 +324,7 @@ layers() {
 # tiles_stage <"terrain" | "basemap">: data/tiles/.next, swap-staged.sh's staged-tiles
 STAGE="$DATA/tiles/.next"
 # what the stage was made for (COARSE_AROUND: with or without the tiles around a country at the edge)
-stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}"; }
+stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}${REGION_ISLANDS:+-islands-$REGION_ISLANDS}"; }
 # Is every file of the stage still there, or in service from it? (Not after going back with a copy
 # of the previous map: then they have to come again.)
 tiles_staged() { [[ $(cat "$STAGE/.request" 2>/dev/null) == "$(stage_request "$1")" ]] && stage_whole "$STAGE"; }
@@ -546,6 +546,9 @@ for step in "${steps[@]}"; do
       export REGION_COUNTRIES="$COUNTRIES"
       REGION_BBOX="$(field bbox)"
       export REGION_BBOX
+      # (none in a generation from before the islands came)
+      REGION_ISLANDS="$(field islands)"
+      export REGION_ISLANDS
       # A map that needs a newer web app than the one that runs: said before any part goes live
       if [[ $step != offline && $step != graph-back ]]; then
         (source "$SCRIPTS/regions.sh" && coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}") ||
