@@ -136,7 +136,7 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
       ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-sardegna-trenitalia it-toscana-autolinee it-toscana-tft".split(
+      ..."it-sardegna-ferries it-sardegna-trenitalia it-sta it-toscana-autolinee it-toscana-tft".split(
         " ",
       ),
       ..."it-trento it-trento-extraurbano it-venezia-actv-aut it-venezia-actv-nav".split(" "),
@@ -161,8 +161,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 385",
-      "prepare 476",
+      "merged 386",
+      "prepare 477",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

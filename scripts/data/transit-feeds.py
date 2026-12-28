@@ -901,7 +901,7 @@ def join_days(url, part, alone, checks, end):
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
 # source is downloaded again, including in the trial import.
 PASSENGER_FILTERS = {
-    "lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1,
+    "lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1, "it-sta": 1,
     "fr-hdf-aisne": 1, "fr-hdf-nord-1": 1, "fr-hdf-nord-2": 1, "fr-hdf-nord-3a": 1,
     "fr-hdf-nord-4": 1, "pt-metro-transportes-do-sul": 1,
     "es-amb": 1, "es-catalonia-intercity-bus": 1,
@@ -922,16 +922,52 @@ def polregio_trips(z, files):
             stops[r["stop_id"]] = pos
     stops = {k: pos for k, pos in stops.items() if pos in platforms and len(names[pos]) == 1}
 
+    return plausible_trips(z, files, stops)
+
+
+def sta_trips(z, files):
+    """STA lists all operators as one agency. Keep local rail (3), leaving the
+    other trains to ÖBB and Trenord. Trentino has B140, Switzerland 273 and 811."""
+    routes = {r["route_id"]: r for r in rows(z, files["routes.txt"])}
+    # ÖBB's through trains on 124 and 400 have different stops or times, and
+    # sometimes other numbers (e.g. STA's 16225 is ÖBB's 1883). See transit.md.
+    through = {"1826", "1827", "1828", "1829", "1840", "1856", "1863", "1864",
+               "1876", "1880", "1887", "16225", "16308", "16719"}
+    limits = {}
+    for r in rows(z, files["trips.txt"]):
+        route = r["route_id"]
+        kind = routes[route]["route_type"]
+        if kind == "2":
+            if not route.startswith("3-"):
+                continue
+            if route.startswith(("3-124-", "3-400-")) and r["trip_short_name"] in through:
+                continue
+        elif routes[route]["route_short_name"] in ("140", "273", "811", "B400", "SEV223"):
+            continue
+        limits[r["trip_id"]] = 120 if kind == "3" else 200
+    stops, parents = {}, {}
+    for r in rows(z, files["stops.txt"]):
+        stops[r["stop_id"]] = float(r["stop_lat"]), float(r["stop_lon"])
+        if r.get("parent_station"):
+            parents[r["stop_id"]] = r["parent_station"]
+    trips, used = plausible_trips(z, files, stops, limits)
+    return trips, used | {parents[s] for s in used if s in parents}
+
+
+def plausible_trips(z, files, stops, limits=None):
+    """Only complete trips between known stops, allowing one minute for rounded times."""
     def seconds(s):
         h, m, sec = map(int, s.split(":"))
         return h * 3600 + m * 60 + sec
 
     trips = collections.defaultdict(list)
     for r in rows(z, files["stop_times.txt"]):
+        if limits is not None and r["trip_id"] not in limits:
+            continue
         trips[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"],
                                     seconds(r["arrival_time"]), seconds(r["departure_time"])))
 
-    def usable(calls):
+    def usable(calls, kmh):
         if len(calls) < 2:
             return False
         previous = None
@@ -941,14 +977,13 @@ def polregio_trips(z, files):
             lat, lon = stops[stop]
             if previous:
                 y, x, left, last = previous
-                # Straight line even at 200 km/h, allowing one minute for rounded times.
                 km = 111 * math.hypot(lat - y, (lon - x) * math.cos(math.radians(lat)))
-                if seq == last or arrival < left or km > (arrival - left + 60) * 200 / 3600:
+                if seq == last or arrival < left or km > (arrival - left + 60) * kmh / 3600:
                     return False
             previous = lat, lon, departure, seq
         return True
 
-    keep = {t for t, calls in trips.items() if usable(calls)}
+    keep = {t for t, calls in trips.items() if usable(calls, 200 if limits is None else limits[t])}
     return keep, {stop for t in keep for _, stop, _, _ in trips[t]}
 
 
@@ -982,6 +1017,8 @@ def passenger_trips(z, files, fid):
         return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["route_id"] in regular}, None
     if fid == "pl-polregio":
         return polregio_trips(z, files)
+    if fid == "it-sta":
+        return sta_trips(z, files)
     if fid == "lv-riga":
         # Depot trips can allow boarding at every stop even though they are marked non-revenue.
         return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["non_revenue_trip"] == "0"}, None
