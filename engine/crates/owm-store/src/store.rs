@@ -43,8 +43,8 @@ struct Pack {
     root_at: u64,
     len: u64,
     root: Option<Arc<Root>>,
-    /// the pages of the small directories, which come with the root, by their place in the file
-    near: HashMap<u64, Block>,
+    /// the pages of the small directories, which come with the root, by their section and number
+    near: HashMap<(usize, usize), Block>,
 }
 
 /// What a wanted range is.
@@ -115,7 +115,7 @@ impl Store {
 
     /// Another limit for all blocks, those that running jobs need included.
     pub fn at_most(self, most: usize) -> Store {
-        Store { most, ..self }
+        Store { most, budget: self.budget.min(most), ..self }
     }
 
     /// Adds a pack: its file's length and where its root starts, as the manifest says.
@@ -179,7 +179,7 @@ impl Store {
                         let Some(at) = page.offset.checked_sub(r.offset) else { continue };
                         rest = rest.checked_sub(page.len)?;
                         let stored = bytes.get(usize::try_from(at).ok()?..)?.get(..page.len)?;
-                        pack.near.insert(page.offset, s.unpack_page(i, stored)?.into());
+                        pack.near.insert((s.number, i), s.unpack_page(i, stored)?.into());
                     }
                 }
                 pack.root = Some(Arc::new(root));
@@ -209,18 +209,22 @@ impl Store {
             },
             What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
         };
-        self.bytes.set(self.bytes.get() + data.len());
-        self.kept
-            .borrow_mut()
-            .insert((r.pack, r.offset), Kept { data, what, against, applied: false, used: self.clock.get() });
+        self.keep((r.pack, r.offset), Kept { data, what, against, applied: false, used: self.clock.get() })
+    }
+
+    /// Holds a block, instead of what was held there before; `None` if the running jobs need too much.
+    fn keep(&self, at: (PackId, u64), new: Kept) -> Option<()> {
+        self.bytes.set(self.bytes.get() + new.data.len());
+        let old = self.kept.borrow_mut().insert(at, new);
+        self.bytes.set(self.bytes.get() - old.map_or(0, |k| k.data.len()));
         self.shrink();
-        if self.bytes.get() > self.most
-            && let Some(k) = self.kept.borrow_mut().remove(&(r.pack, r.offset))
-        {
-            self.bytes.set(self.bytes.get() - k.data.len());
-            return None;
+        if self.bytes.get() <= self.most {
+            return Some(());
         }
-        Some(())
+        if let Some(k) = self.kept.borrow_mut().remove(&at) {
+            self.bytes.set(self.bytes.get() - k.data.len());
+        }
+        None
     }
 
     fn shrink(&self) {
@@ -301,7 +305,7 @@ impl Store {
         read: impl FnOnce(&[u8]) -> T,
     ) -> Result<T, Stop> {
         let at = s.pages[page];
-        let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
+        let near = self.packs.borrow()[id.0 as usize].near.get(&(s.number, page)).cloned();
         let bytes = match near {
             Some(bytes) => bytes,
             None => self.read(id, at.offset, at.len, What::Page(s.number, page))?,
@@ -446,11 +450,13 @@ impl Store {
         }
         let Some(old) = old else { return Ok(patch) };
         let new: Block = patch::apply(&old, &patch).ok_or(Stop::Damaged)?.into();
-        if let Some(k) = self.kept.borrow_mut().get_mut(&(id, e.offset)) {
-            self.bytes.set(self.bytes.get() - k.data.len() + new.len());
-            (k.data, k.applied) = (new.clone(), true);
+        let what = What::Stored(Codec::Patch, e.crc, MAX_BLOCK);
+        let used = self.clock.get();
+        let whole = Kept { data: new.clone(), what, against: Some(crc), applied: true, used };
+        if self.keep((id, e.offset), whole).is_none() {
+            self.damaged.borrow_mut().insert(Range { pack: id, offset: e.offset, len: e.len });
+            return Err(Stop::Damaged);
         }
-        self.shrink();
         Ok(new)
     }
 
