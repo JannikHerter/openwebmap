@@ -376,8 +376,8 @@ http://:8080 {$OWM_SITE} {
 	handle @askOff {
 		header Cache-Control no-store
 		header Content-Type application/json
-		@status path /api/ask/v1/status
-		respond @status `{"off":true}`
+		@askStatus path /api/ask/v1/status
+		respond @askStatus `{"off":true}`
 		respond 404
 	}
 	handle_path /api/ask/* {
