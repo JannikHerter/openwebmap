@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
+use crate::angle::{cos, sin};
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
 use crate::model::{self, Doc, Info, Names};
@@ -201,7 +202,7 @@ pub fn dist_km(lon1: f64, lat1: f64, lon2: f64, lat2: f64) -> f64 {
     let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
     let dlat = (lat2 - lat1).to_radians() / 2.0;
     let dlon = (lon2 - lon1).to_radians() / 2.0;
-    let a = dlat.sin().powi(2) + p1.cos() * p2.cos() * dlon.sin().powi(2);
+    let a = sin(dlat).powi(2) + cos(p1) * cos(p2) * sin(dlon).powi(2);
     2.0 * 6371.0 * a.sqrt().atan2((1.0 - a).sqrt())
 }
 
@@ -612,7 +613,7 @@ fn add(found: &mut HashMap<u32, Found>, ids: Vec<u32>, rank: u8, hn: bool) {
 /// the next coarser one.
 fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
     let radius = 2.2f64.powi(18 - zoom) * 0.1;
-    let size = |z: u32| 40075.0 * lat.to_radians().cos() / (1u64 << z) as f64;
+    let size = |z: u32| 40075.0 * cos(lat.to_radians()) / (1u64 << z) as f64;
     let mut levels: Vec<u32> = model::CELL_LEVELS.to_vec();
     levels.reverse();
     // a 3×3 block reaches at least one cell beyond the point's own: half the radius is enough
@@ -2492,7 +2493,7 @@ fn sort_of(key: &str, value: &str) -> String {
 pub(crate) fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
     e.is_some_and(|[w, n, e, s]| {
         let g = 0.002;
-        let gx = g / lat.to_radians().cos().max(0.1);
+        let gx = g / cos(lat.to_radians()).max(0.1);
         lon >= w - gx && lon <= e + gx && lat >= s - g && lat <= n + g
     })
 }
@@ -2706,7 +2707,7 @@ pub fn reverse(e: &dyn Index, p: &ReverseParams) -> Answer<Vec<Hit>> {
     let (cx, cy) = model::tile(p.lon, p.lat, z);
     // cell size at this latitude (km), for the nearest-first ring order
     // (tiles end at 85.05°: nearer the poles cos(lat) would give thousands of rings)
-    let cell_km = 40075.0 * p.lat.clamp(-85.05, 85.05).to_radians().cos() / (1u64 << z) as f64;
+    let cell_km = 40075.0 * cos(p.lat.clamp(-85.05, 85.05).to_radians()) / (1u64 << z) as f64;
     let rings = ((radius / cell_km).ceil() as i64 + 1).min(MAX_RINGS);
     let mut scanned = 0usize;
     let mut best: TopK<(Target, f64, f64)> = TopK::new(p.limit);
@@ -2815,7 +2816,7 @@ const MAX_SCAN: usize = 300_000;
 /// Cells for a tag query around a point: the finest level whose 3×3 block, or 5×5 block, covers
 /// the radius (so 25 km stays on z10 instead of jumping to the much larger z7 cells).
 fn tag_cells(lon: f64, lat: f64, radius: f64) -> Cells {
-    let size = |z: u32| 40075.0 * lat.clamp(-85.05, 85.05).to_radians().cos() / (1u64 << z) as f64;
+    let size = |z: u32| 40075.0 * cos(lat.clamp(-85.05, 85.05).to_radians()) / (1u64 << z) as f64;
     for z in model::CELL_LEVELS.iter().rev().copied() {
         if size(z) >= radius {
             return Cells::around(lon, lat, z, 1);

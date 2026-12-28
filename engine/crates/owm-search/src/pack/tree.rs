@@ -658,8 +658,9 @@ pub mod write {
             }
             let size = self.shape.part;
             if pairs.len() > size {
-                let middle = crate::model::dec_coord(b[1] / 2 + b[3] / 2).to_radians().cos();
-                let wide = (b[2] as f64 - b[0] as f64) * middle > b[3] as f64 - b[1] as f64;
+                let middle = crate::model::dec_coord(b[1] / 2 + b[3] / 2);
+                let across = (b[2] as f64 - b[0] as f64) * crate::angle::cos(middle.to_radians());
+                let wide = across > b[3] as f64 - b[1] as f64;
                 pairs.sort_unstable_by_key(|p| {
                     let (lon, lat) = (self.at)(p.1);
                     (if wide { lon } else { lat }, *p)

@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::angle;
+
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
 /// ("alt", "int", "loc", "old", "reg", "housename"), or one of ours that are never shown ("short",
 /// "official", "latn", "iata", "icao", "joined").
@@ -185,7 +187,7 @@ pub fn tile(lon: f64, lat: f64, z: u32) -> (u32, u32) {
     let n = (1u64 << z) as f64;
     let lat = lat.clamp(-85.0511, 85.0511);
     let x = ((lon + 180.0) / 360.0 * n).floor().max(0.0).min(n - 1.0);
-    let y = ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+    let y = ((1.0 - angle::mercator(lat.to_radians()) / std::f64::consts::PI) / 2.0 * n)
         .floor()
         .max(0.0)
         .min(n - 1.0);

@@ -40,6 +40,7 @@ use std::sync::Arc;
 
 use owm_store::{Codec, Link, PackId, Reader, Stop, Store, unpack};
 
+use crate::angle;
 use crate::api;
 use crate::countries::{Rules, country_words, indexed_names, texts};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typo, Typos};
@@ -353,7 +354,7 @@ struct Session {
     words: HashMap<u64, Rc<Vec<Rc<Word>>>>,
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
     /// whether a phrase is the word for a kind of place
-    kinds: HashMap<String, bool>,
+    kind: Option<(String, bool)>,
     starts: HashMap<u64, Rc<Starts>>,
     /// whether no place has a word (or one that starts like it)
     nowhere: HashMap<(String, bool), bool>,
@@ -1466,7 +1467,7 @@ impl<'a> Searcher<'a> {
             (Some((lon, lat)), Some(a)) => a.distance(lon, lat),
             _ => 0.0,
         };
-        let weight = |a: &(u32, u32)| (a.1 as f64).ln_1p() - 0.7 * (1.0 + km(a.0) / 50.0).ln();
+        let weight = |a: &(u32, u32)| (1.0 + a.1 as f64).ln() - 0.7 * (1.0 + km(a.0) / 50.0).ln();
         for list in [&mut areas, &mut longer] {
             sort_by(list, |a, b| {
                 others(b.0).cmp(&others(a.0)).then(weight(b).total_cmp(&weight(a))).then(a.0.cmp(&b.0))
@@ -1588,7 +1589,7 @@ impl<'a> Searcher<'a> {
     fn tagged(&self, tags: &[TagFilter], cells: Cells) -> Answer<Places> {
         let n = (1u64 << cells.z) as f64;
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
-        let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
+        let lat = |y: u32| angle::latitude(std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).to_degrees();
         let (w, e, north, s) = (lon(cells.x.0), lon(cells.x.1 + 1), lat(cells.y.0), lat(cells.y.1 + 1));
         let there = |a: &Area| {
             let b = a.bounds.map(model::dec_coord);
@@ -1867,12 +1868,12 @@ impl Index for Searcher<'_> {
     fn is_kind(&self, norm: &str) -> Answer<bool> {
         let kinds = &self.pack.kinds;
         let Some(page) = kinds.page_of(norm) else { return Ok(false) };
-        if let Some(is) = self.session.borrow().kinds.get(norm) {
+        if let Some((_, is)) = self.session.borrow().kind.as_ref().filter(|k| k.0 == norm) {
             return Ok(*is);
         }
         let list = self.unpacked("pages", kinds.0[page].1, area::vocabulary)?;
         let is = list.binary_search_by(|w| w.as_str().cmp(norm)).is_ok();
-        self.session.borrow_mut().kinds.insert(norm.to_string(), is);
+        self.session.borrow_mut().kind = Some((norm.to_string(), is));
         Ok(is)
     }
 
@@ -1902,7 +1903,7 @@ impl Index for Searcher<'_> {
     fn points(&self, x: u32, y0: u32, y1: u32, out: &mut Vec<Point>) -> Answer<()> {
         let n = (1u64 << REV_ZOOM) as f64;
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
-        let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
+        let lat = |y: u32| angle::latitude(std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).to_degrees();
         let (w, s, e, north) = (lon(x), lat(y1 + 1), lon(x + 1), lat(y0));
         let pending = Pending::default();
         let inside = |lon: i32, lat: i32| {
