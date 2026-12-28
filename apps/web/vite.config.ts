@@ -175,7 +175,7 @@ function localTiles(dir: string | undefined): Plugin {
       // added before Vite's own middlewares, so before the proxy to the gateway
       server.middlewares.use((req, res, next) => {
         // The junction planner also has one directory of smaller files.
-        const match = /^\/(tiles|data)\/([a-z]+\/)?([^/?]+)(?:\?|$)/.exec(req.url ?? "");
+        const match = /^\/(tiles|data)\/([a-z][a-z0-9-]*\/)?([^/?]+)(?:\?|$)/.exec(req.url ?? "");
         if (!match?.[3] || (match[1] === "tiles" && (match[2] ?? "junctions/") !== "junctions/"))
           return next();
         const file = join(

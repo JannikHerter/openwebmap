@@ -58,8 +58,10 @@ async function ask(id: number, from: [number, number], to: [number, number][]) {
   running.set(id, controller);
   engine ??= open();
   const asked = engine;
+  let opened = false;
   try {
     const { host, live } = await asked;
+    opened = true;
     if (live) await refreshLive(host, live);
     // (one place alone would be answered with its route)
     const places = to.length === 1 ? [...to, ...to] : to;
@@ -78,7 +80,7 @@ async function ask(id: number, from: [number, number], to: [number, number][]) {
   } catch (error) {
     // The next question begins with the release that is in service then: the server keeps the files of
     // one that isn't any more for a day.
-    if (!controller.signal.aborted && engine === asked) {
+    if (engine === asked && !(opened && controller.signal.aborted)) {
       engine = undefined;
       liveAt = Number.NEGATIVE_INFINITY;
     }
