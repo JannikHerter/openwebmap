@@ -15,7 +15,7 @@ for (const [town, [lon, lat]] of Object.entries(towns)) {
       try {
         const out = execFileSync("bin/search-pack", ["ask", "--pack", "files/new.pack", path], { encoding: "utf8", maxBuffer: 1 << 28 }).trim().split("\n");
         const t = /memory: (\d+)/.exec(out.at(-1)), b = / bytes: (\d+)/.exec(out.at(-1)), n = /round_trips: (\d+)/.exec(out.at(-1));
-        const ids = new Set(out.slice(0, -1).map((l) => { const p = JSON.parse(l.slice(l.indexOf("] ") + 2)); return p.osm_type + p.osm_id; }));
+        const ids = new Set(out.filter((l) => l.includes("] {")).map((l) => { const p = JSON.parse(l.slice(l.indexOf("] ") + 2)); return p.osm_type + p.osm_id; }));
         const same = right.filter((f) => ids.has(id(f))).length;
         row = `${same}/${right.length} the same, ${(b[1] / 1000).toFixed(0)} kB, ${n[1]} round trips, ${(t[1] / 1e6).toFixed(1)} MB of memory`;
       } catch (e) { row = `FAILED ${String(e.stderr || e.message).slice(0, 300)}`; }
