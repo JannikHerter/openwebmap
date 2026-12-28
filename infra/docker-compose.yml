@@ -102,7 +102,7 @@ services:
       retries: 3
       start_period: 20s
 
-  # What one client may ask of routing, search and the map's tiles (ADR 0030,
+  # What one client may ask of routing, search, the map's tiles and the engine's packs (ADR 0030,
   # docs/hosting.md#limits-per-client). The gateway asks it before it passes such a request on, and
   # passes everything on when it doesn't answer. The geocoder's image, without an index.
   limits:
@@ -119,6 +119,8 @@ services:
       - "${LIMIT_SEARCH:-2400/80}"
       - "--tiles"
       - "${LIMIT_TILES:-10000/200}"
+      - "--packs"
+      - "${LIMIT_PACKS:-10000/200}"
     environment:
       RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
     mem_limit: "${LIMITS_MEMORY:-32m}"
