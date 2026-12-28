@@ -291,6 +291,18 @@ describe("build-routing.sh", () => {
     });
   });
 
+  it("builds with the limits of the season in which the graph is used", async () => {
+    expect((await buildRouting()).code).toBe(0);
+    expect(calls()).toMatch(/-e VALHALLA_SEASON=(0[1-9]|1[0-2])[0-3]\d /);
+    expect((await buildRouting({ VALHALLA_SEASON: "0" })).code).toBe(0);
+    expect(calls()).toContain("-e VALHALLA_SEASON=0 ");
+    for (const VALHALLA_SEASON of ["2026-12-01", "0100", "0431", "1239"]) {
+      const wrong = await buildRouting({ VALHALLA_SEASON });
+      expect(wrong.code).toBe(1);
+      expect(wrong.out).toContain("VALHALLA_SEASON must be a day as MMDD, or 0");
+    }
+  });
+
   it("checks cache and storage options before removing a pending graph", async () => {
     writeFileSync(join(root, "bin/stat"), "#!/bin/sh\necho ext4\n", { mode: 0o755 });
     const next = join(root, "data/valhalla-next");
