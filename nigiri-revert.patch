@@ -1,5 +1,5 @@
 diff --git a/src/rt/frun.cc b/src/rt/frun.cc
-index d2d3ab54..a46f0430 100644
+index d2d3ab54..0795e717 100644
 --- a/src/rt/frun.cc
 +++ b/src/rt/frun.cc
 @@ -512,6 +512,12 @@ std::optional<date::sys_days> run_stop::looped_calendar_since(
@@ -21,7 +21,7 @@ index d2d3ab54..a46f0430 100644
    if (is_rt()) {
 -    return rtt_->rt_transport_is_cancelled_[to_idx(rt_)];
 +    auto const it = rtt_->cancelled_sections_.find(rt_);
-+    if (it == rtt_->cancelled_sections_.end() || stop_range_.size() < 2U) {
++    if (it == rtt_->cancelled_sections_.end() || stop_range_.size() < 2) {
 +      return rtt_->rt_transport_is_cancelled_[to_idx(rt_)];
 +    }
 +    for (auto i = stop_range_.from_; i + 1U < stop_range_.to_; ++i) {
