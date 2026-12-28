@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 4
+  asked: 5
   GH_TOKEN: ${{ github.token }}
   RECORDS_RUN: 52237678924
   COUNTRY: nl
@@ -31,9 +31,9 @@ jobs:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with: { ref: t3/own-addresses-rules-astra, persist-credentials: false }
-      # the search with #1108 and a town's other name (t3/search-second-town-name)
+      # the search with #1108, #1144 and #1161
       - uses: actions/checkout@v7
-        with: { ref: 9092b0baed67149a098c95db45e39544c8601fb8, path: main, persist-credentials: false }
+        with: { ref: befc91ecdb7296fe4b3b6b7896baad85637eb248, path: main, persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - uses: actions/cache/restore@v6
