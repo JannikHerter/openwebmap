@@ -1,8 +1,77 @@
-import type { Bucket, Outline, Point } from "./maplibre-roofs.ts";
+import type { Bucket, Feature, Outline, Point } from "./maplibre-roofs.ts";
 import { inside, type Sites, unit } from "./maplibre-sites.ts";
 import { type Frame, frame, mesh, owns, pointAt, post, sourceEdge } from "./maplibre-structures.ts";
 
 type Tile = Point & { z: number };
+
+/** A large playing field that fills the opening in a single building.
+ * Keep the original triangulation, including the hole. Slope its seats
+ * towards the field by marking each vertex with its distance to the rim.
+ * Always measure from the uncut ring, even on a tile with no field. */
+export function stands(
+  tile: Tile,
+  feature: Feature,
+  polygon: Point[][],
+  whole: Outline | undefined,
+  pitches: Outline[],
+) {
+  const { kind, height, min_height } = feature.properties;
+  if (kind !== "building" || min_height || (height ?? 8) < 3) return;
+  const [outside, hole] = whole?.rings ?? polygon;
+  if (!outside || !hole || outside.length > 193 || hole.length < 5 || hole.length > 129) return;
+  const factor = whole?.factor ?? 1,
+    metres = unit(tile);
+  const field = frame(hole.slice().reverse(), factor, metres);
+  if (!field || field.width < 38 || field.width * field.length * field.fill < 2400) return;
+  const arena = frame(outside, factor, metres);
+  if (!arena || sourceEdge(arena, tile)) return;
+  if (
+    !pitches.some(({ ring, factor }) => {
+      const p = frame(ring, factor, metres);
+      return (
+        p &&
+        Math.max(
+          Math.abs(p.west - field.west),
+          Math.abs(p.north - field.north),
+          Math.abs(p.east - field.east),
+          Math.abs(p.south - field.south),
+        ) *
+          metres <
+          0.08 * field.width &&
+        Math.abs((p.fill * p.width * p.length) / (field.fill * field.width * field.length) - 1) <
+          0.16
+      );
+    })
+  )
+    return;
+
+  // The outermost corner on the widest side is at least this far from
+  // the pitch. Make sure a narrow stand reaches its full mapped height.
+  const depth =
+    height == null
+      ? 16
+      : Math.max(
+          field.west - arena.west,
+          field.north - arena.north,
+          arena.east - field.east,
+          arena.south - field.south,
+        ) * metres;
+  if (depth <= 0) return;
+  return (x: number, y: number) => {
+    let d = Infinity;
+    for (let i = 1; i < hole.length; i++) {
+      const a = hole[i - 1] as Point,
+        b = hole[i] as Point;
+      const dx = b.x - a.x,
+        dy = b.y - a.y,
+        px = x / factor - a.x,
+        py = y / factor - a.y;
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      d = Math.min(d, (px - t * dx) ** 2 + (py - t * dy) ** 2);
+    }
+    return 6144 + Math.round(255 * Math.min(1, (Math.sqrt(d) * factor * metres) / depth));
+  };
+}
 
 /** The map has many kinds of pitches but rarely a sport. Only draw the
  * markings if the complete rectangle has the right dimensions. A different

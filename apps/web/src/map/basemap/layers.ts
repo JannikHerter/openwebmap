@@ -6,6 +6,7 @@
  * `places_*` and the backdrop list in style.ts.
  */
 import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import { BRIDGE } from "../../../maplibre-bridges.ts";
 import type { Palette } from "./palette.ts";
 import { poiLayer } from "./pois.ts";
 
@@ -19,7 +20,7 @@ export interface BasemapOptions {
   driving3d?: boolean;
   /** Full-detail, tilted map outside navigation and aerial imagery. */
   detailed3d?: boolean;
-  drapedRails?: boolean;
+  drapedTransport?: boolean;
   /** Road number shields: from tiles on the web, from expressions on Android. */
   shields: LayerSpecification[];
   /** Label language (en, de, nl, fr). */
@@ -633,6 +634,40 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       {},
       15,
     ),
+    // On terrain the deck belongs to the ground pass, underneath the
+    // path markings, traffic and directions. The shader converts metres
+    // to pixels at the latitude of the tile, including at high zooms.
+    ...(o.drapedTransport
+      ? [
+          line(
+            "owm-bridge-deck",
+            [
+              "all",
+              ["has", "is_bridge"],
+              notTunnel,
+              ["in", KIND, ["literal", ["path", "minor_road", "major_road", "highway"]]],
+            ],
+            {
+              "line-color": o.dark ? "#414d5e" : "#c4c0b9",
+              "line-width": [
+                "*",
+                ["case", ["has", "is_link"], BRIDGE.link, 1],
+                [
+                  "match",
+                  KIND,
+                  "path",
+                  2 * BRIDGE.path,
+                  "minor_road",
+                  2 * BRIDGE.minor,
+                  2 * BRIDGE.major,
+                ],
+              ],
+            },
+            { "line-cap": "butt" },
+            16,
+          ),
+        ]
+      : []),
     // paths: dashed, by type
     ...PATHS.map((path) =>
       line(
@@ -728,7 +763,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       [
         "all",
         ["==", KIND, "rail"],
-        ...(o.drapedRails ? [["any", ["<", ["zoom"], 16], ["!", surfaceTracks]] as E] : []),
+        ...(o.drapedTransport ? [["any", ["<", ["zoom"], 16], ["!", surfaceTracks]] as E] : []),
         [
           "!",
           [
@@ -847,7 +882,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
   );
   // The ballast gives way to pavement on shared streets. Continue the
   // steel rails through the crossing in the same pass as the roadway.
-  if (o.drapedRails)
+  if (o.drapedTransport)
     out.push(
       line(
         "owm-rails",
@@ -995,14 +1030,10 @@ function labelLayers(o: BasemapOptions): LayerSpecification[] {
       minzoom: o.detailed3d ? 18 : 17,
       filter: ["has", "addr_housenumber"],
       layout: {
-        // Sit just below the eaves. A number on the ground behind a house
-        // otherwise appears on the wall across the street when tilted.
+        // Anchor the number on its own roof. Street labels test this
+        // depth against the buildings between them and the camera.
         ...(o.detailed3d && {
-          "symbol-height-offset": [
-            "*",
-            0.66,
-            ["coalesce", ["get", "owmHeight"], 0],
-          ] as ExpressionSpecification,
+          "symbol-height-offset": ["coalesce", ["get", "owmHeight"], 0] as ExpressionSpecification,
         }),
         "text-field": ["get", "addr_housenumber"],
         "text-font": ["Noto Sans Regular"],

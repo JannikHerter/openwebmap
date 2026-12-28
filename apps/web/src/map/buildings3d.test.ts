@@ -126,6 +126,42 @@ describe("matching 3D buildings at rest", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shares the strongest height across cuts but leaves parts and surveyed heights alone", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", {});
+    const listeners = new Map<string, () => void>();
+    const setFeatureState = vi.fn();
+    const slice = (id: number, hint: number, height?: number) => ({
+      id,
+      properties: { kind: "building", height },
+      geometry: { type: "Polygon", coordinates: [] },
+      _vectorTileFeature: { owmBorderHeight: hint },
+    });
+    const map = {
+      on: (type: string, fn: () => void) => listeners.set(type, fn),
+      isMoving: () => false,
+      getLayer: () => ({}),
+      getLayoutProperty: () => "visible",
+      getFeatureState: ({ id }: { id: number }) =>
+        id === 2 ? { hasParts: true } : id === 4 ? { borderHeight: 15 } : {},
+      querySourceFeatures: () => [
+        slice(1, 13),
+        slice(1, 11),
+        slice(2, 12),
+        slice(3, 14, 7),
+        slice(4, 12),
+      ],
+      setFeatureState,
+    };
+    trackBuildingParts(map as unknown as MapLibreMap, vi.fn());
+    listeners.get("idle")?.();
+    vi.runAllTimers();
+    expect(setFeatureState).toHaveBeenCalledExactlyOnceWith(
+      { source: "protomaps", sourceLayer: "buildings", id: 1 },
+      { borderHeight: 13 },
+    );
+  });
+
   it("discards interrupted scans and publishes the completed set once before checking labels", () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", { requestIdleCallback: setTimeout, cancelIdleCallback: clearTimeout });

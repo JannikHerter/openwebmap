@@ -1,3 +1,4 @@
+import { halfWidth, sharedEdges, spans } from "./maplibre-bridges.ts";
 import { type Bucket, bufferOnly, type Outline, type Point } from "./maplibre-roofs.ts";
 import { inside, unit } from "./maplibre-sites.ts";
 import { mesh } from "./maplibre-structures.ts";
@@ -37,6 +38,13 @@ interface Road {
   kind_detail?: string;
   is_bridge?: boolean;
   is_link?: boolean;
+}
+
+export interface Transport extends Paths {
+  terrain?: boolean;
+  passages?: Outline[];
+  viaducts?: Viaducts;
+  bridges?: ReturnType<typeof spans>;
 }
 
 /** Give short crossings a shallow ramp at the mapped abutments. At a
@@ -85,10 +93,9 @@ export function transport(
   tile: Point & { z: number },
   road: Road,
   lines: Point[][],
-  passages?: Outline[],
-  spans?: Viaducts,
-  terrain?: Paths,
+  local?: Transport,
 ) {
+  const { terrain, passages, viaducts } = local ?? {};
   const { kind, kind_detail: detail } = road;
   const rail = kind === "rail",
     tram = detail === "tram",
@@ -98,11 +105,7 @@ export function transport(
   const profile = tram ? embedded : tile.z >= 19 ? track : ballast;
   const metres = unit(tile);
   const gauge = detail === "narrow_gauge" ? 0.75 : 1;
-  const width = pier
-    ? 0.94
-    : rail
-      ? 2.16
-      : (major ? 4.6 : kind === "minor_road" ? 2.9 : 1.35) * (road.is_link ? 0.6 : 1);
+  const width = pier ? 0.94 : rail ? 2.16 : halfWidth(road);
   // With terrain MapLibre drapes routes and traffic on the ground.
   // Keep the road surface in that pass so it cannot hide the directions.
   const ramp = bridge && (rail || !terrain);
@@ -110,6 +113,8 @@ export function transport(
   // Same buffer as the overzoomed road mask.
   const pad = Math.min(8190, Math.max(256, 64 * 2 ** (tile.z - 15)));
   const guard = bridge && !rail && tile.z >= 17;
+  if (guard && local?.roads) local.bridges ??= spans(local.roads, metres);
+  const adjacent = guard && local?.bridges;
   if (!rail && !ramp && !pier && !guard) return;
   // The bisector at a bend can extend to twice the profile width.
   const radius = (2 * width) / metres;
@@ -118,7 +123,7 @@ export function transport(
   const cells = Math.ceil((8192 * metres) / 1.52);
   const margin = Math.ceil((pad * cells) / 8192) + 1;
   const size = cells + 2 * margin;
-  const streets = rail && terrain?.roads ? terrain : undefined;
+  const streets = rail && terrain && local?.roads ? local : undefined;
   if (streets) streets.clear ??= clearPaths(streets, size, margin);
   const cell = (x: number) => margin + Math.floor((x * cells) / 8192);
   for (const raw of lines) {
@@ -134,9 +139,9 @@ export function transport(
       ? approaches(raw, metres, pad)
       : raw;
     let deck = ramp || pier;
-    const arches = rail && !tram ? spans : undefined;
+    const arches = rail && !tram ? viaducts : undefined;
     if (arches || terrain) {
-      const sampled = raisedTrack(line, arches, metres, terrain && (streets ? 4.5 : 9));
+      const sampled = raisedTrack(line, arches, metres, terrain ? (streets ? 4.5 : 9) : undefined);
       line = sampled.line;
       deck ||= sampled.raised;
     }
@@ -147,7 +152,7 @@ export function transport(
       my = 0,
       remaining = 0;
     let m: ReturnType<typeof mesh>;
-    const section = (p: typeof a, nx: number, ny: number, v: number, join: boolean) => {
+    const section = (p: typeof a, nx: number, ny: number, v: number, join: boolean, shared = 0) => {
       const street = streets?.clear?.[cell(p.y) * size + cell(p.x)];
       const below = bridge ? street === 2 : street;
       const h = below && !p.deck ? -0.5 : Math.max(lift * (p.lift ?? 1), p.deck ?? 0);
@@ -187,7 +192,7 @@ export function transport(
       if (guard)
         for (const side of [-width, width]) {
           add(side, 0, 36, 22, 0, false);
-          add(side, 1.08, 58, 22, 1, true, true);
+          add(side, 1.08, 58, 22, 1, !(shared & (side < 0 ? 1 : 2)), true);
         }
     };
     for (let i = 1; i < line.length; i++) {
@@ -213,23 +218,32 @@ export function transport(
       }
       let nx = x,
         ny = y;
-      const c = line[i + 1];
+      let split = false;
+      let c = line[i + 1];
+      while (c && c.x === b.x && c.y === b.y) c = line[++i + 1];
       if (c) {
         const vx = b.y - c.y,
           vy = c.x - b.x;
         const next = Math.sqrt(vx * vx + vy * vy);
-        if (next > 0) {
-          const divisor = Math.max(0.5 * next, next + vx * x + vy * y);
+        // A switch can be encoded as a single line doubling back along
+        // another branch. Beyond the mitre limit the bisector pinches the
+        // bed to a point. End this strip and start the next at full width.
+        const sum = next + vx * x + vy * y;
+        split = rail && sum < 0.5 * next;
+        if (!split) {
+          const divisor = Math.max(0.5 * next, sum);
           nx = (x * next + vx) / divisor;
           ny = (y * next + vy) / divisor;
         }
       }
       along += distance;
-      section(b, nx, ny, along, true);
-      remaining--;
+      const shared =
+        adjacent && adjacent.length > 1 ? sharedEdges(adjacent, a, b, x, y, width / metres) : 0;
+      section(b, nx, ny, along, true, shared);
+      remaining = split ? 0 : remaining - 1;
       a = b;
-      mx = nx;
-      my = ny;
+      mx = split ? 0 : nx;
+      my = split ? 0 : ny;
     }
   }
 }

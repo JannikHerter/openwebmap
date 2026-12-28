@@ -122,6 +122,22 @@ export const structureFragment = `
         } else if (material < 8.5) {
             surface = vec3(.47,.52,.56);
         #ifndef HAS_UNIFORM_u_height
+        } else if (material > 38.5) {
+            float row = uv.y;
+            float riser = clamp((.136-abs(fract(row)-.5))/pixel.y+.5,0.,1.);
+            float walk = mix(smoothstep(.405,.479,abs(fract(row/12.)-.5)),.116,smoothstep(1.,5.,pixel.y));
+            surface = mix(vec3(.185,.36,.457),vec3(.69,.69,.66),walk);
+            surface += .015+(.13*fract(row)-.18*riser-.015)*(1.-smoothstep(.22,.62,pixel.y));
+        } else if (material > 37.5) {
+            float bay = abs(fract(uv.x*.33)-.5);
+            surface = mix(vec3(.39,.405,.42),vec3(.76,.735,.68),smoothstep(.405,.44,bay));
+            if (uv.y<.33) surface = vec3(.76,.75,.73);
+        } else if (material > 36.5) {
+            // A painted hull under the narrow band of cabin windows.
+            vec2 pane = clamp((vec2(.356,.135)-abs(fract(uv)-vec2(.5,.36)))/pixel+.5,0.,1.);
+            surface = mix(vec3(.891,.876,.793),vec3(.14,.245,.31),smoothstep(.597,.628,uv.y));
+            surface = mix(surface,vec3(.201,.312,.369),pane.x*pane.y);
+            if (uv.y>.78 && uv.y<.85)surface = vec3(.75,.35,.226);
         } else if (material > 35.5) {
             surface=vec3(.39,.375,.362);
         } else if (material > 34.5) {

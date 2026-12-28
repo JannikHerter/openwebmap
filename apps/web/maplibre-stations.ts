@@ -1,7 +1,15 @@
 import { type Bucket, estimate, type Feature, type Outline, type Point } from "./maplibre-roofs.ts";
 import { cover, kiosk, stairwell } from "./maplibre-shelters.ts";
 import { inside, type Sites, unit } from "./maplibre-sites.ts";
-import { cutEdge, type Frame, frame, mesh, pointAt, sourceEdge } from "./maplibre-structures.ts";
+import {
+  cutEdge,
+  type Frame,
+  frame,
+  mesh,
+  pointAt,
+  section,
+  sourceEdge,
+} from "./maplibre-structures.ts";
 import { platformLevel, viaducts } from "./maplibre-viaducts.ts";
 
 type Tile = Point & { z: number };
@@ -143,6 +151,28 @@ export function stationContext(sites: Sites | undefined, tile: Tile, index: obje
   return context;
 }
 
+/** A curved canopy can occupy only a sliver of its bounding box. Confirm
+ * that its narrow strip follows the same platform along the entire bend. */
+function followsPlatform(f: Frame, ring: Point[], factor: number, context: Context) {
+  if (f.fill >= 0.8 || f.length < 45 || f.length < 4 * f.width || f.fill * f.width > 11) return;
+  let platform: Context["platforms"][number] | undefined;
+  for (const part of [-0.4, -0.2, 0, 0.2, 0.4]) {
+    const u = part * f.length;
+    const { min, max, crossings } = section(f, ring, factor, u);
+    if (crossings !== 2 || max - min < 1.3 || max - min > 13) return;
+    const p = pointAt(f, u, (min + max) * 0.5);
+    if (!platform)
+      platform = context.platforms.find(
+        (q) =>
+          q.length >= f.length * 0.68 &&
+          Math.abs(f.dx * q.dx + f.dy * q.dy) > 0.84 &&
+          inside(p, q.ring, q.factor, 0.45 / f.metres),
+      );
+    if (!platform || !inside(p, platform.ring, platform.factor, 0.45 / f.metres)) return;
+  }
+  if (platform) return { shelter: platform.lift };
+}
+
 /** Intersect three sections of the footprint with parallel platforms.
  * A station pin can be on a track, a forecourt or even underground. It
  * isn't enough evidence to open up a building or put an arch over it. */
@@ -219,24 +249,7 @@ function classify(
     }
     for (const part of [-0.32, 0, 0.32]) {
       const along = length * part;
-      let min = Infinity,
-        max = -Infinity;
-      let lastU = 0,
-        lastV = 0;
-      for (let i = 0; i < p.ring.length; i++) {
-        const point = p.ring[i] as Point;
-        const x = point.x * p.factor - f.x,
-          y = point.y * p.factor - f.y;
-        const u = (x * dx + y * dy) * metres,
-          v = (y * dx - x * dy) * metres;
-        if (i && u > along !== lastU > along) {
-          const cut = lastV + ((v - lastV) * (along - lastU)) / (u - lastU);
-          min = Math.min(min, cut);
-          max = Math.max(max, cut);
-        }
-        lastU = u;
-        lastV = v;
-      }
+      const { min, max } = section(f, p.ring, p.factor, along);
       const overlap = Math.min(width / 2, max) - Math.max(-width / 2, min);
       if (overlap > 0.5) {
         coverage += overlap / width;
@@ -471,7 +484,9 @@ export function station(
     model = "bus";
   else {
     const cut = edge === "cut";
-    model = classify(f, local, height, base, cut);
+    if (base < 4 && (height ?? 5) >= 2.5 && (height ?? 5) <= 9)
+      model = followsPlatform(f, ring, factor, local);
+    model ??= classify(f, local, height, base, cut);
     if (
       cut &&
       f.width >= 25 &&
@@ -522,6 +537,7 @@ export function station(
       : model === "pavilion"
         ? "pavilion"
         : "shelter",
+    typeof model === "object" && f.fill < 0.8 ? { ring, factor } : undefined,
   );
   return true;
 }

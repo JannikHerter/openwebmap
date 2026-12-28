@@ -8,7 +8,8 @@ import type { Bucket, Point } from "./maplibre-roofs.ts";
  * 10–12 counter, sheet roof and door. 13–18 playing surfaces, nets and timber decking.
  * 19–22 bridge decks and rails. 23–28 station wing, tanks and service buildings.
  * 29 tiled station roof, 29 + number of storeys for the station walls.
- * 35 and 36 viaduct arches and deck. Adding 64 to a material selects the
+ * 35 and 36 viaduct arches and deck. 37 cabin, 38 and 39 stands.
+ * Adding 64 to a material selects the
  * viaduct's grade, for the whole mesh or one cross-section of a track. */
 export function mesh(bucket: Bucket, capacity: number, viaduct = false) {
   const offset = 512 + (viaduct ? 4096 : 0);
@@ -159,6 +160,33 @@ export function sourceEdge(f: Frame, tile: Point & { z: number }) {
 
 export function pointAt({ x, y, dx, dy, metres }: Frame, u: number, v: number) {
   return { x: x + (u * dx - v * dy) / metres, y: y + (u * dy + v * dx) / metres };
+}
+
+/** A cross-section in metres, perpendicular to a building's long axis.
+ * The outermost pair is the span. Only a single interval gives us a
+ * reliable centre for a post on a curved platform. */
+export function section(f: Frame, ring: Point[], factor: number, along: number) {
+  let min = Infinity,
+    max = -Infinity,
+    crossings = 0;
+  let lastU = 0,
+    lastV = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const point = ring[i] as Point;
+    const x = point.x * factor - f.x,
+      y = point.y * factor - f.y;
+    const u = (x * f.dx + y * f.dy) * f.metres,
+      v = (y * f.dx - x * f.dy) * f.metres;
+    if (i && u > along !== lastU > along) {
+      const cut = lastV + ((v - lastV) * (along - lastU)) / (u - lastU);
+      min = Math.min(min, cut);
+      max = Math.max(max, cut);
+      crossings++;
+    }
+    lastU = u;
+    lastV = v;
+  }
+  return { min, max, crossings };
 }
 
 /** One square support per site, owned by the tile containing its centre. */

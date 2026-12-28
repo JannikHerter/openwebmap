@@ -1,6 +1,13 @@
-import { belfry, chapelFront } from "./maplibre-belfry.ts";
-import { gable, setback } from "./maplibre-gables.ts";
-import { type Neighbours, unit } from "./maplibre-sites.ts";
+import { belfry, chapelFront, towerFront } from "./maplibre-belfry.ts";
+import { crossing, gable, setback } from "./maplibre-gables.ts";
+import {
+  inside,
+  MAX_BORDER_HEIGHT,
+  type Neighbours,
+  type Sites,
+  unit,
+  within,
+} from "./maplibre-sites.ts";
 
 /** MapLibre's worker uses integer tile coordinates, 8192 units to a tile. */
 export interface Point {
@@ -35,6 +42,65 @@ export interface Outline {
   ring: Point[];
   factor: number;
   rings?: Point[][];
+}
+
+/** Give a complex block one direction for its roof covering. Measure
+ * the original, including sides outside this child tile. */
+export function covering(tile: Point & { z: number }, rings: Point[][], factor: number) {
+  const ring = rings[0];
+  if (!ring || ring.length < 5 || ring.length > 128 || rings.length > 32) return false;
+  const scale = 2 ** (tile.z - 15);
+  const u = (tile.x % scale) * 8192,
+    v = (tile.y % scale) * 8192;
+  let length = 0,
+    x = 0,
+    y = 0,
+    px = 0,
+    py = 0;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1] as Point,
+      b = ring[i] as Point;
+    minX = Math.min(minX, a.x);
+    maxX = Math.max(maxX, a.x);
+    minY = Math.min(minY, a.y);
+    maxY = Math.max(maxY, a.y);
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      d = dx * dx + dy * dy;
+    if (d > length) {
+      length = d;
+      x = dx;
+      y = dy;
+      px = (a.x + b.x) * 0.5;
+      py = (a.y + b.y) * 0.5;
+    }
+  }
+  const left = (minX * factor + u) / scale,
+    right = (maxX * factor + u) / scale;
+  const top = (minY * factor + v) / scale,
+    bottom = (maxY * factor + v) / scale;
+  if (!length || left < 0 || top < 0 || right >= 8192 || bottom >= 8192) return false;
+  // The top two bits of z15 coordinates select one of sixteen z17 photos.
+  // Only sample at a zoom where all corners still use the same texture.
+  const span = (left ^ right) | (top ^ bottom);
+  const maxZoom = span & 4096 ? 0 : span & 2048 ? 1 : 2;
+  // Move a couple of metres in from the longest wall. A centroid can
+  // land in a courtyard. Leave the default colour if the inset does too.
+  const inset = Math.min((0.18 * factor) / scale, 24 / Math.sqrt(length));
+  const anchor = {
+    x: Math.round((px * factor + u) / scale - y * inset),
+    y: Math.round((py * factor + v) / scale + x * inset),
+  };
+  const p = { x: (anchor.x * scale - u) / factor, y: (anchor.y * scale - v) / factor };
+  if (!inside(p, ring) || rings.some((hole, i) => i && inside(p, hole))) return false;
+  return {
+    ...anchor,
+    code: 16384 + 2048 * maxZoom + (Math.round((Math.atan2(y, x) * 2048) / Math.PI) & 2047),
+  };
 }
 
 /** A clipped buffer can contain a roof that just touches the tile. The
@@ -82,8 +148,32 @@ export function keepOutline(
   properties: Building,
   extent: number,
   outlines: WeakMap<Building, Outline>,
+  sites: Sites | undefined,
+  reach: number,
 ) {
   const ring = original[0];
+  // A terrace can cross the cut while the neighbour touching its long
+  // wall lies entirely outside it. Retain the same nearby candidates on
+  // both sides, without adding them to the tile's drawn or queried features.
+  if (
+    !cut.length &&
+    sites &&
+    properties.kind === "building" &&
+    original.length === 1 &&
+    ring?.[0] &&
+    ring.length >= 5 &&
+    ring.length <= 13 &&
+    (properties.height ?? 8) >= 7 &&
+    (properties.height ?? 8) <= 25
+  ) {
+    const factor = 8192 / extent;
+    const pad = (3 * reach) / factor;
+    const { x, y } = ring[0];
+    if (x >= -pad && y >= -pad && x <= extent + pad && y <= extent + pad) {
+      sites.outside ??= [];
+      sites.outside.push({ ring, factor, height: properties.height });
+    }
+  }
   if (
     cut.length &&
     (properties.kind === "building" ||
@@ -206,6 +296,23 @@ export function roof(
   const extent = 8192 * scale,
     pad = 128 * scale;
   const shared = west < 0 || north < 0 || east > extent || south > extent;
+  // Only one half may have the entrance or enough of the footprint.
+  // Suggest a height for a large addressed block on a tall street. Leave
+  // both halves at the default until the map can set it once for the id.
+  if (
+    shared &&
+    !part &&
+    !church &&
+    !tagged &&
+    feature.id != null &&
+    feature.index !== undefined &&
+    nearby &&
+    nearby.typical >= 9 &&
+    twiceArea * nearby.metres ** 2 >= 220
+  ) {
+    const top = Math.min(MAX_BORDER_HEIGHT, Math.round(nearby.typical + 2));
+    if (nearby.addressed(ring, minX, minY, maxX, maxY)) nearby.borderHeights[feature.index] = top;
+  }
   if (
     shared &&
     (part ||
@@ -260,8 +367,15 @@ export function roof(
       short = length;
     }
   }
-  const width = (maxV - minV) * norm * metres,
+  let width = (maxV - minV) * norm * metres,
     length = (maxU - minU) * norm * metres;
+  // Buttresses can break both long walls into short sections. In that
+  // case the longest intact wall is the gable end.
+  if (church && count > 4 && width > length * 1.15) {
+    [axisX, axisY] = [axisY, -axisX];
+    [minU, maxU, minV, maxV] = [-maxV, -minV, minU, maxU];
+    [width, length] = [length, width];
+  }
   const size = twiceArea * 0.5 * metres * metres;
   if (size < 1.5 || !(width > 0 && length > 0)) return flat;
   const span = (height ?? 8) - base;
@@ -317,8 +431,8 @@ export function roof(
     );
   const address =
     !church &&
-    (tile.z >= 18 || !tagged || span <= 6 || (count === 4 && length <= 1.36 * width)) &&
-    area?.addressed(ring, minX, minY, maxX, maxY, tile.z >= 18 ? house : undefined);
+    (!tagged || span <= 6 || (count === 4 && length <= 1.36 * width)) &&
+    area?.addressed(ring, minX, minY, maxX, maxY);
   const bay =
     !tagged &&
     !church &&
@@ -329,15 +443,30 @@ export function roof(
     length < 10 &&
     size < 19 &&
     area.adjoining(ring, cx, cy, longest, width);
+  const school =
+    !church &&
+    area?.schools &&
+    size >= 300 &&
+    width >= 8 &&
+    length >= 16 &&
+    within(area.schools, { x: cx, y: cy });
   const shed =
     !church &&
+    !school &&
     !bay &&
     !address &&
     (height === undefined || span <= 6) &&
     (size < 29 ||
       (width < 4.2 && size < 48) ||
       (area?.numbered && length < 7.9 && width < 7.9 && size < 53) ||
-      (area?.rural && (size < 85 || (length > 16 && width >= 8 && size > 125))));
+      (area?.rural &&
+        (size < 85 ||
+          (length > 16 &&
+            width >= 8 &&
+            size > 125 &&
+            size < 2400 &&
+            count <= 12 &&
+            fullness >= 0.73))));
   const large = shed && size > 100;
   const low = shed && size < 60;
   let decimetres = 0;
@@ -352,7 +481,12 @@ export function roof(
             : Math.min(9, 2.6 + 0.42 * width - city)),
       );
     else if (church) decimetres = Math.round(10 * Math.min(16, 6 + width * 0.57));
+    else if (school) decimetres = size > 1500 ? 115 : 85;
     else if (address) decimetres = Math.round(10 * house);
+    // Large unnumbered wings in a high-rise block are often lower than
+    // the street front. Do not apply a city average to isolated sheds.
+    else if (area && city >= 0.6 && area.typical >= 13 && size >= 120 && size < 1200 && width >= 8)
+      decimetres = Math.min(150, Math.round(8.5 * area.typical));
     // An unnumbered wing may still be habitable. Keep its windows,
     // but give a small back building a single floor and loft.
     else if (area?.numbered && size < 112) decimetres = Math.round(10 * (3 + 0.045 * size));
@@ -363,32 +497,96 @@ export function roof(
   // In a dense block these may be garages, workshops, or the back of
   // another house. Use neutral masonry, reserving timber for rural sheds.
   if (shed && city > 0.5) flags |= 128;
+  if (school) flags |= 4224;
   flat = flags || false;
   const limit = church ? 85 : large ? 65 : 43;
   const compact =
-    ring.length <= 33 &&
-    width <= (church ? 26 : large ? 29 : 18) &&
+    (church || ring.length <= 33) &&
+    width <= (church ? 32 : large ? 29 : 18) &&
     length <= limit &&
-    fullness >= 0.54 &&
+    fullness >= (church && length > 1.7 * width ? 0.46 : 0.54) &&
     (width >= 3.6 || shed);
-  const panels =
+  // The ridge of a terrace typically runs *between* its party walls.
+  // Rotate the cut for a stepped plan as well as a plain rectangle.
+  const row =
     compact &&
+    square &&
+    !church &&
+    !shed &&
+    count <= 12 &&
+    fullness >= 0.76 &&
+    width < 14 &&
+    length <= 24 &&
+    length > 1.08 * width &&
+    area?.terrace(
+      ring,
+      axisX * norm,
+      axisY * norm,
+      (minX + maxX) / 2,
+      (minY + maxY) / 2,
+      length,
+      size,
+    );
+  if (row) {
+    if (count === 4) start = (start + 1) % 4;
+    else {
+      [axisX, axisY] = [axisY, -axisX];
+      minV = minU;
+      maxV = maxU;
+    }
+  }
+  // Infer a tower only on a distinctive plan without a measured height.
+  // A building id can indicate separately mapped parts.
+  const front =
+    compact && church && !tagged && !part && !dome && count > 4
+      ? width >= 4 && width <= 12 && length <= 26
+        ? chapelFront(ring, width / metres, length / metres)
+        : feature.id == null
+          ? towerFront(ring, width / metres, length / metres, metres)
+          : undefined
+      : undefined;
+  // A transept can be much wider than the nave. A long, continuous
+  // wall on a tall, single-volume church still gives a clear ridge axis.
+  const nave =
+    church &&
+    !part &&
+    feature.id == null &&
+    tagged &&
+    count >= 8 &&
+    width > 32 &&
+    width <= 56 &&
+    length <= 105 &&
+    length > width * 1.3 &&
+    span >= width * 0.45 &&
+    fullness >= 0.54 &&
+    metres / norm > length * 0.4;
+  const cross =
+    church &&
+    !front &&
+    !part &&
+    !spire &&
+    !dome &&
+    feature.id == null &&
+    count >= 8 &&
+    width >= 13 &&
+    length >= 24 &&
+    (compact || nave)
+      ? crossing(ring, axisX, axisY, minV, maxV)
+      : undefined;
+  const panels =
+    cross ??
+    ((compact || nave) &&
     count > 4 &&
     (tile.z > 15 || count <= 12 || church) &&
     (square || (church && length > 1.15 * width)) &&
     !spire &&
     !dome
-      ? gable(ring, axisX, axisY, minV, maxV)
-      : undefined;
-  // Only infer a little ridge turret where the outline identifies the
-  // front of a chapel and no mapped height or tower constrains the roof.
-  const entrance =
-    panels && church && !tagged && !part && width >= 4 && width <= 12 && length <= 26
-      ? chapelFront(ring, (maxV - minV) * norm, (maxU - minU) * norm)
-      : undefined;
+      ? gable(front?.nave ?? ring, axisX, axisY, minV, maxV)
+      : undefined);
+  const entrance = panels && front;
   if (entrance) {
-    flags |= 256;
-    decimetres = Math.round(decimetres / 0.69);
+    flags |= 256 | (entrance.corners ? 128 : 0);
+    decimetres = Math.min(255, Math.round(decimetres / (entrance.corners ? 0.63 : 0.69)));
   }
   if (decimetres) estimate(feature, estimates, decimetres / 10);
   if (bay || (!spire && !shed && !church && (length < 6.4 || span < 5.5))) return flat;
@@ -400,15 +598,27 @@ export function roof(
     !shed &&
     tile.z >= 17 &&
     count > 4 &&
-    count <= 24 &&
+    count <= (school ? 32 : 24) &&
     size > 100 &&
-    size < 1100 &&
+    size < (school ? 6000 : 1100) &&
     span >= 8 &&
-    width < 44 &&
-    length < 60
+    (school || (width < 44 && length < 60))
       ? setback(ring, Math.min(2.4, (size / (2 * (width + length))) * 0.63) / metres)
       : undefined;
   if (!panels && !simple && !hip && !spire && !dome) return flat;
+  // Only infer a flat roof from imagery when every copy can sample
+  // the same z17 photo. A roof shared by two photos must keep its shape
+  // even when one of the tiles has no imagery or is still loading.
+  if (!flags && tile.z >= 17 && !shared && width >= 6) {
+    const side = 2048 * scale;
+    if (
+      minX + (x % side) >= 0 &&
+      maxX + (x % side) < side &&
+      minY + (y % side) >= 0 &&
+      maxY + (y % side) < side
+    )
+      flags |= 16384;
+  }
   axisX *= norm;
   axisY *= norm;
   if (dome) flags |= 1024;
@@ -435,7 +645,7 @@ export function roof(
     crown
       ? (4 + 2 * crown.length) * count
       : panels
-        ? 10 * count + 24
+        ? 10 * count + (cross ? 56 : 24)
         : hip
           ? 9 * count
           : 7 * count + 2,
@@ -452,7 +662,7 @@ export function roof(
   };
 
   const gabled =
-    count === 4 && !spire && square && (length > 1.36 * width || church || address || shed);
+    count === 4 && !spire && square && (row || length > 1.36 * width || church || address || shed);
   const ridge = (i: number) => {
     if (count !== 4 || spire || !square) return { x: cx, y: cy };
     const inset = gabled ? 0 : 0.36 * short * norm;
@@ -545,9 +755,11 @@ export function roof(
   if (panels) {
     // Top five bits of the pattern distance hold the fractional rise.
     for (const [i, side] of panels.sides.entries()) {
-      const sign = i === 0 ? 1 : -1;
-      const nx = Math.floor(sign * axisX * 8192) * 2 + 1,
-        ny = sign * axisY * 16384;
+      const slope = panels.slopes[i] as number,
+        sign = Math.sign(slope);
+      const across = Math.abs(slope) === 2;
+      const nx = Math.floor(sign * (across ? axisY : axisX) * 8192) * 2 + 1,
+        ny = sign * (across ? -axisX : axisY) * 16384;
       const v = segment.vertexLength;
       for (const p of side) emit(p, nx, ny, 2, seed + (p.rise << 10));
       const faces = panels.faces[i] as number[];
@@ -587,6 +799,25 @@ export function roof(
 /** On a flat roof or a building with buttresses keep MapLibre's own triangles.
  * The solid-colour shader doesn't read pattern distance, which is positive or
  * zero. Each vertex is six signed shorts in fill_extrusion_attributes.ts. */
-export function mark(vertices: { length: number; int16: Int16Array }, from: number, flags: number) {
-  for (let i = from * 6 + 5; i < vertices.length * 6; i += 6) vertices.int16[i] = -flags;
+export function mark(
+  vertices: { length: number; int16: Int16Array },
+  from: number,
+  flags: number | ((x: number, y: number) => number) | (Point & { code: number }),
+) {
+  const data = vertices.int16;
+  if (typeof flags === "object") {
+    // On a horizontal face only z and the top bit in x are needed.
+    // Keep a shared z15 photo sample point through every overzoom cut.
+    for (let i = from * 6; i < vertices.length * 6; i += 6)
+      if (data[i + 4] === 16384) {
+        data[i + 2] = flags.x * 2 + 1;
+        data[i + 3] = flags.y;
+        data[i + 5] = -flags.code;
+      }
+    return;
+  }
+  for (let i = from * 6 + 5; i < vertices.length * 6; i += 6) {
+    data[i] =
+      typeof flags === "number" ? -flags : -flags(data[i - 5] as number, data[i - 4] as number);
+  }
 }

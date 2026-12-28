@@ -343,10 +343,14 @@ back to plain buildings and the usual platform fills and railway markings.
   the outline, the addresses in it and the density and heights of the neighbourhood.
   A small unnumbered building may be a shed, a long one in a farmyard a barn.
   In a tall street check for narrow bays attached along one side of a house.
-  Use the default 8 m where there is little to go on. The worker keeps estimates in
-  the feature index for taps and labels. It never writes them to the source tiles.
+  At a source boundary, an addressed block can have more evidence on one side.
+  Share the taller estimate across slices with the same id when matching parts,
+  capped at 18 m. Use 8 m where there is little to go on. Estimates live in the
+  feature index and feature state. The source tiles stay unchanged.
 * Fit gables, sloping sides or a recessed top to intact outlines. Keep a plain
   extrusion for courtyards, uncertain shapes and outlines cut by the source tile.
+  A house usually has a ridge along its length. In a row of narrow houses, look
+  for a long wall shared with a similar neighbour and turn the ridge across it.
   When MapLibre cuts the tile again at higher zooms, retain the original ring
   and neighbourhood so both sides agree, even without a building id. A copy
   that only touches the edge from the buffer must add no walls.
@@ -356,6 +360,8 @@ back to plain buildings and the usual platform fills and railway markings.
 * Use Christian places of worship to recognise churches. Tall narrow parts can
   become steeples and wide round drums can carry domes. A small chapel with a
   recognisable entrance and apse can get a ridge turret when it has no height.
+  A projecting square front can suggest a tower. At a crossing, the roof of
+  the transept can join the nave along four valleys.
   These forms, the materials, windows and lighting are **illustrations**.
   The tiles do not carry the roof type, use or architectural details.
 * Use nearby tracks and platforms to tell a long platform roof from a station
@@ -363,11 +369,14 @@ back to plain buildings and the usual platform fills and railway markings.
   footprint for the vault and cut its surface at the tile boundaries. Keep
   unmeasured rooms under low vaults. Give smaller station buildings alongside
   the tracks upper floors and a pitched roof. A station pin alone proves none
-  of these shapes.
+  of these shapes. Check several sections along a curved canopy against the
+  same platform and place the posts along the bend.
 * A small outline containing a matching stop can become a shelter. A food
   counter needs a detached outline for a kiosk. Check neighbouring walls
   before cutting the tile. Industrial areas help identify round storage tanks and
-  broad warehouses. A building over water at a pier may be a boathouse.
+  broad warehouses. A school site can distinguish a classroom block from a
+  barn. A building over water at a pier may be a boathouse. A long tapered
+  outline wholly in the water can be a vessel.
 
 The window pattern is calculated in the building shader from the position on the wall.
 It fades before individual windows become too small to draw. There are no window meshes
@@ -385,8 +394,13 @@ style so Terrain can draw them together without drawing the ground twice.
 
 From 16.5 a [small colour tile](data-sources/imagery.md#ground-colours-in-3d)
 blends into the ground under roads, water, shadows and labels. Where there are
-orthophotos, the building shader reads the same texture at the roof centre for a
-clay or slate tint. From 17, dark green patches can also pick out crowns in gardens
+orthophotos, the shader samples the same point for all vertices of a roof to
+choose a clay or slate tint. Flat blocks use a point inset from the longest
+wall. Pitched roofs use the average of their corners, which can fall outside
+a concave footprint. At 17 a bright neutral sample can trigger four more
+samples per vertex. Little contrast along both axes suggests a flat roof
+and can flatten an inferred gable. Skip this test across photo tile edges. From 17,
+dark green patches can also pick out crowns in gardens
 and parks. Coarse satellite colours only tint the ground. Data Saver and slow
 connections skip the source entirely. In its absence the vector fills and mapped
 woods still work.
@@ -397,12 +411,18 @@ has no mapped surface. Road widths and stripes indicate road class. They don't g
 lane counts or legal restrictions. The route shields, one-way arrows and dotted
 pedestrian crossings come from the tiles. At close zooms the worker keeps more of
 each road beyond the tile edge so the whole carriageway fits across a seam.
-Street names and one-way arrows draw above routes and traffic. With Terrain selected,
-draw traffic lines before the canopy to keep them in the same pass as the road.
+Street names and one-way arrows draw above routes and traffic. From 35° of tilt,
+street names and house numbers test against the depth of foreground buildings.
+Give each number the height of its own building, even for flat roofs.
+Leave courtyard openings clear. The text faces the screen, but its depth
+follows a horizontal plane just above the roof so the near edge of a building
+cannot cut its own number in half. With Terrain selected, draw traffic
+lines before the canopy to keep them in the same pass as the road.
 Traffic report icons still draw above the buildings.
 
-From zoom 16 the tracks follow the rail lines, except in tunnels. The shader
-draws sleepers and rails on the ballast. At 19 the rails have their own profile
+From zoom 16 the tracks follow the rail lines, except in tunnels. When a line
+doubles back at a switch, end each branch at full width. The shader draws
+sleepers and rails on the ballast. At 19 the rails have their own profile
 too. Match each platform edge to a nearby parallel track on its outside, so
 an island served by underground tracks can stay below the square. A small grid
 keeps this search local even at a terminus. Some viaducts are mapped as
@@ -410,7 +430,9 @@ buildings under the rails. Look for a pair of tracks running the length of a
 low structure, with bridge tags at multiple points. Show masonry arches
 under these tracks and carry them across gaps between supports. Raise
 adjoining platforms and their unmeasured shelters with the tracks.
-Bridge decks, ramps and guardrails follow the mapped lines. With Terrain on,
+Bridge decks, ramps and guardrails follow the mapped lines. Skip an inside
+guard where parallel spans overlap. With Terrain on, draw solid road and path
+decks on the ground beneath the dashed markings and directions. For railways,
 sample heights along the tracks. Give viaducts, their rails, platforms and
 shelters a common slope sampled every 16 elevation pixels. At street crossings
 and along shared roads, recess the ballast and continue the rails on the
@@ -420,7 +442,8 @@ Heights, gauges, widths and clearances are approximate.
 
 Piers follow the shoreline polygons or lines. The map adds football goals and
 tennis nets on rectangular pitches whose dimensions fit, unless a mapped sport
-contradicts the estimate. The lines and surface patterns are calculated on the
+contradicts the estimate. A large courtyard matching a mapped pitch can have
+sloped stands facing the field. The lines and surface patterns are calculated on the
 GPU. These features share the landscape and transport layers with platforms
 and rails and need no extra tiles.
 
@@ -442,8 +465,8 @@ Changing only the bounds in the browser would leave the extra area empty.
 
 **When updating MapLibre**, check `apps/web/maplibre-buildings.ts`. Like the label rule
 below, it changes the installed code as Vite loads it. If a hook moves, compare the
-`fill`, `line` and `fill_extrusion` shaders, `drawFillTiles`, `drawLineTiles`,
-`drawExtrusionTiles`, `WorkerTile.parse`, `FeatureIndex.loadVTLayers`,
+`fill`, `line`, `symbol` and `fill_extrusion` shaders, `drawFillTiles`, `drawLineTiles`,
+`drawExtrusionTiles`, `drawSymbolElements`, `WorkerTile.parse`, `FeatureIndex.loadVTLayers`,
 `FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
 MapLibre's `src/`. Keep the extrusion vertex format in sync with `maplibre-roofs.ts`,
 `maplibre-woods.ts` and `maplibre-structures.ts`. The renderer selects the extra

@@ -42,7 +42,102 @@ export function gable(ring: Point[], axisX: number, axisY: number, bottom: numbe
   const first = triangulate(sides[0]),
     second = triangulate(sides[1]);
   if (!first || !second) return;
-  return { edge, sides, faces: [first, second] };
+  return { edge, sides, faces: [first, second], slopes: [1, -1] };
+}
+
+/** Look for a nave with substantial, opposing transepts. In coordinates
+ * normalised by the half-widths of the two arms, the roof is the higher
+ * of the two gables. Its four valleys run along the diagonals. */
+export function crossing(ring: Point[], x: number, y: number, bottom: number, top: number) {
+  const centre = (bottom + top) / 2;
+  const points = ring.map((p) => ({ u: p.x * y - p.y * x, v: p.x * x + p.y * y - centre }));
+  const wings = [
+    points.filter((p) => p.v < -0.38 * (top - bottom)),
+    points.filter((p) => p.v > 0.38 * (top - bottom)),
+  ];
+  if (wings.some((a) => a.length < 2)) return;
+  const starts = wings.map((a) => Math.min(...a.map((p) => p.u)));
+  const ends = wings.map((a) => Math.max(...a.map((p) => p.u)));
+  const left = Math.min(...starts),
+    right = Math.max(...ends);
+  const width = (right - left) / 2,
+    middle = (right + left) / 2;
+  if (width <= 0 || Math.min(...ends) - Math.max(...starts) < width) return;
+  let half = 0,
+    length = 0;
+  for (const p of points) {
+    p.u -= middle;
+    length = Math.max(length, Math.abs(p.u));
+    if (Math.abs(p.u) > width) half = Math.max(half, Math.abs(p.v));
+  }
+  if (length < 2 * width || half < 0.18 * (top - bottom) || half > 0.36 * (top - bottom)) return;
+  const factor = 1 / (x * x + y * y);
+  const peak = {
+    x: Math.round((centre * x + middle * y) * factor),
+    y: Math.round((centre * y - middle * x) * factor),
+    rise: 31,
+  };
+  const edge: Level[] = [],
+    directions: number[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1] as (typeof points)[number],
+      b = points[i] as typeof a;
+    const u = a.u / width,
+      v = a.v / half,
+      s = b.u / width,
+      t = b.v / half;
+    const cuts = [0, 1];
+    const split = (p: number, q: number) => {
+      if (p * q < 0) cuts.push(p / (p - q));
+    };
+    split(u, s);
+    split(v, t);
+    split(u - v, s - t);
+    split(u + v, s + t);
+    cuts.sort((p, q) => p - q);
+    const from = ring[i - 1] as Point,
+      to = ring[i] as Point;
+    for (let j = 1; j < cuts.length; j++) {
+      const start = cuts[j - 1] as number;
+      const mid = (start + (cuts[j] as number)) / 2;
+      const du = u + mid * (s - u),
+        dv = v + mid * (t - v);
+      directions.push(Math.abs(du) < Math.abs(dv) ? (du < 0 ? 2 : -2) : dv < 0 ? 1 : -1);
+      const drop = Math.min(Math.abs(u + start * (s - u)), Math.abs(v + start * (t - v)));
+      // A diagonal shoulder can leave both arms between two valid corners.
+      const rise = Math.round(31 * (1 - drop));
+      if (rise < 0) return;
+      edge.push({
+        x: from.x + Math.round((to.x - from.x) * start),
+        y: from.y + Math.round((to.y - from.y) * start),
+        rise,
+      });
+    }
+  }
+  // Each ridge and valley should leave the outline exactly once. Reject
+  // a fork or a crossing outside the building, even on a concave plan.
+  const n = edge.length;
+  const cuts = directions.flatMap((d, i) => (d === directions[(i + n - 1) % n] ? [] : [i]));
+  if (cuts.length !== 8 || edge.length > ring.length + 7) return;
+  const sides: Level[][] = [],
+    faces: number[][] = [],
+    slopes: number[] = [];
+  for (const i of cuts) {
+    const slope = directions[i] as number;
+    const side = [peak, edge[i] as Level];
+    let j = i;
+    do {
+      j = (j + 1) % n;
+      side.push(edge[j] as Level);
+    } while (directions[j] === slope);
+    if (cross(peak, side[1] as Level, side[side.length - 1] as Level) <= 0) return;
+    const indices = triangulate(side);
+    if (!indices) return;
+    sides.push(side);
+    faces.push(indices);
+    slopes.push(slope);
+  }
+  return { edge, sides, faces, slopes };
 }
 
 const cross = (a: Point, b: Point, c: Point) =>

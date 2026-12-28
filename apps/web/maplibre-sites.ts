@@ -16,6 +16,7 @@ interface SourceFeature {
   extent: number;
   id?: number;
   owmRings?: Point[][];
+  owmBorderHeight?: number;
   loadGeometry(): Point[][];
 }
 
@@ -26,8 +27,20 @@ type BuildingBounds = Outline & {
   halfX: number;
   halfY: number;
 };
+type Block = Outline & { height: number | undefined };
 type Area = { rings: Point[][]; factor: number };
-type Address = Point & { label?: Tags };
+type Address = Point & { label?: Tags; onRoof?: boolean };
+
+export const MAX_BORDER_HEIGHT = 18;
+
+/** Use even/odd containment to respect holes and separate outer rings. */
+export function within(areas: Area[] | undefined, point: Point) {
+  return areas?.some(({ rings, factor }) => {
+    let hit = false;
+    for (const ring of rings) if (inside(point, ring, factor)) hit = !hit;
+    return hit;
+  });
+}
 
 // A cell and its eight neighbours in the 32-column address grid.
 const ADJACENT = [-33, -32, -31, -1, 0, 1, 31, 32, 33];
@@ -38,8 +51,10 @@ export function sites(landuse?: { _values?: unknown[] }, roads?: { _values?: unk
     churches: [] as Point[],
     attractions: undefined as Set<number> | undefined,
     sports: undefined as (Point & { sport: string })[] | undefined,
+    pitches: undefined as Outline[] | undefined,
     platforms: undefined as Outline[] | undefined,
     works: undefined as Area[] | undefined,
+    schools: undefined as Area[] | undefined,
     water: undefined as Area[] | undefined,
     harbour: !!(landuse?._values?.includes("pier") || roads?._values?.includes("pier")),
     station: landuse?._values?.includes("platform") ?? true,
@@ -52,6 +67,7 @@ export function sites(landuse?: { _values?: unknown[] }, roads?: { _values?: unk
     stops: undefined as Point[] | undefined,
     shops: undefined as Point[] | undefined,
     houses: undefined as BuildingBounds[] | undefined,
+    outside: undefined as Block[] | undefined,
     numbers: 0,
     buildings: 0,
     measured: 0,
@@ -72,7 +88,13 @@ export function hasSites(
       (local.station || layer._keys?.includes("is_bridge")) && (!values || values.includes("rail"))
     );
   if (layer.name === "landuse")
-    return !values || values.includes("platform") || values.includes("industrial");
+    return (
+      !values ||
+      values.includes("platform") ||
+      values.includes("pitch") ||
+      values.includes("industrial") ||
+      values.includes("school")
+    );
   if (layer.name === "water") return local.harbour;
   if (layer.name !== "pois") return layer.name === "buildings";
   return (
@@ -119,9 +141,20 @@ export interface Neighbours {
   numbered: boolean;
   metres: number;
   typical: number;
+  borderHeights: Record<number, number>;
+  schools: Sites["schools"];
   hasSteeples: boolean;
   churches: Point[];
   attractions: Set<number> | undefined;
+  terrace(
+    ring: Point[],
+    nx: number,
+    ny: number,
+    x: number,
+    y: number,
+    length: number,
+    size: number,
+  ): boolean;
   adjoining(
     ring: Point[],
     x: number,
@@ -129,14 +162,8 @@ export interface Neighbours {
     longest: number,
     width: number,
   ): number | undefined;
-  addressed(
-    ring: Point[],
-    x: number,
-    y: number,
-    right: number,
-    bottom: number,
-    height?: number,
-  ): boolean;
+  addressed(ring: Point[], x: number, y: number, right: number, bottom: number): boolean;
+  label(polygon: Point[][], height: number): void;
   church(ring: Point[], part: boolean, rings: Point[][], factor?: number): boolean;
 }
 
@@ -224,8 +251,24 @@ export function site(
     }
     return;
   }
-  if ((water || kind === "industrial") && geometry && geometry[0] && geometry[0].length >= 4) {
-    const key = water ? "water" : "works";
+  if (
+    kind === "pitch" &&
+    geometry?.length === 1 &&
+    geometry[0] &&
+    geometry[0].length >= 5 &&
+    geometry[0].length <= 129
+  ) {
+    sites.pitches ??= [];
+    sites.pitches.push({ ring: geometry[0], factor: 8192 / extent });
+    return;
+  }
+  if (
+    (water || kind === "industrial" || kind === "school") &&
+    geometry &&
+    geometry[0] &&
+    geometry[0].length >= 4
+  ) {
+    const key = water ? "water" : kind === "school" ? "schools" : "works";
     sites[key] ??= [];
     sites[key].push({ rings: geometry, factor: 8192 / extent });
     return;
@@ -332,6 +375,20 @@ export function unit(tile: { z: number; y: number }, row = 0.5) {
   return 40075016.7 / (8192 * 32768 * scale * Math.cosh(2 * Math.PI * (y - 0.5)));
 }
 
+function bounds(ring: Point[], factor = 1) {
+  let west = Infinity,
+    north = Infinity,
+    east = -Infinity,
+    south = -Infinity;
+  for (const p of ring) {
+    west = Math.min(west, p.x);
+    north = Math.min(north, p.y);
+    east = Math.max(east, p.x);
+    south = Math.max(south, p.y);
+  }
+  return { west: west * factor, north: north * factor, east: east * factor, south: south * factor };
+}
+
 /** Match a church to its outline first so the choir, nave and individual
  * sections of a steeple share one material. Only build an address index if
  * the map is drawing the extrusion bucket. */
@@ -387,6 +444,11 @@ export function neighbours(
   const cell = (x: number, y: number) => Math.floor(y / step) * 32 + Math.floor(x / step);
   const cells = new Map<number, Address[]>();
   for (const p of addresses) {
+    // A cached child can be laid out again after a style change.
+    if (p.label?.owmHeight !== undefined) {
+      delete p.label.owmHeight;
+      p.onRoof = false;
+    }
     const key = cell(p.x, p.y);
     let list = cells.get(key);
     if (!list) {
@@ -395,8 +457,32 @@ export function neighbours(
     }
     list.push(p);
   }
-  type Block = Outline & { height: number | undefined };
+  // Share one local grid between terraces and projecting bays. Avoid
+  // decoding outlines at all on tiles where neither requires a lookup.
   let blocks: Map<number, Block[]> | undefined;
+  const nearbyBlocks = () => {
+    if (blocks) return blocks;
+    const index = new Map<number, Block[]>();
+    const add = (b: Block) => {
+      const p = b.ring[0] as Point;
+      const key = cell(p.x * b.factor, p.y * b.factor);
+      const list = index.get(key) ?? [];
+      list.push(b);
+      index.set(key, list);
+    };
+    for (const { feature: f } of buildings) {
+      const { height, kind } = f.properties;
+      if (kind !== "building" || (height != null && (height < 7 || height > 25))) continue;
+      const whole = shapes.get(f.properties);
+      const rings = whole?.rings ?? f.loadGeometry();
+      const ring = rings[0];
+      if (rings.length === 1 && ring?.length && ring.length <= 64)
+        add({ ring, factor: whole?.factor ?? 8192 / f.extent, height });
+    }
+    if (local.outside) for (const b of local.outside) add(b);
+    blocks = index;
+    return index;
+  };
   const places: (Outline & {
     holes: Point[][];
     west: number;
@@ -418,26 +504,46 @@ export function neighbours(
         !churches.some((p) => inside(p, ring, factor) && !holes.some((h) => inside(p, h, factor)))
       )
         continue;
-      let west = Infinity,
-        north = Infinity,
-        east = -Infinity,
-        south = -Infinity;
-      for (const p of ring) {
-        west = Math.min(west, p.x);
-        north = Math.min(north, p.y);
-        east = Math.max(east, p.x);
-        south = Math.max(south, p.y);
-      }
-      places.push({
-        ring,
-        factor,
-        holes,
-        west: west * factor,
-        north: north * factor,
-        east: east * factor,
-        south: south * factor,
-      });
+      places.push({ ring, factor, holes, ...bounds(ring, factor) });
     }
+  }
+  // An entrance can sit just outside the wall. Limit the search to a
+  // doorstep and the rounding error in the original tile.
+  function addressed(
+    ring: Point[],
+    x: number,
+    y: number,
+    right: number,
+    bottom: number,
+    height?: number,
+    polygon?: Point[][],
+  ) {
+    if (!cells.size) return false;
+    const door = step / 72;
+    for (let j = Math.floor((y - door) / step); j <= Math.floor((bottom + door) / step); j++) {
+      for (let i = Math.floor((x - door) / step); i <= Math.floor((right + door) / step); i++) {
+        const points = cells.get(j * 32 + i);
+        if (!points) continue;
+        for (const p of points) {
+          if (p.x < x - door || p.y < y - door || p.x > right + door || p.y > bottom + door)
+            continue;
+          if (height === undefined) {
+            if (inside(p, ring, 1, door)) return true;
+            continue;
+          }
+          if (!p.label) continue;
+          // Prefer the block containing this point over a taller neighbour
+          // within doorstep distance, regardless of the order of the features.
+          const hit = inside(p, ring);
+          if (!hit && (p.onRoof || !inside(p, ring, 1, door))) continue;
+          if (polygon?.some((hole, k) => k && inside(p, hole))) continue;
+          const previous = hit && !p.onRoof ? 0 : (p.label.owmHeight ?? 0);
+          p.onRoof = hit;
+          p.label.owmHeight = Math.max(previous, height);
+        }
+      }
+    }
+    return false;
   }
   return {
     metres,
@@ -447,30 +553,57 @@ export function neighbours(
     hasSteeples: places.length > 0,
     churches,
     attractions: local.attractions,
+    schools: local.schools,
     typical: measured >= 12 ? total / measured : 0,
-    adjoining(ring, x, y, longest, width) {
-      // Only a narrow projection in a tall neighbourhood needs this
-      // search. Build the neighbourhood index only on first use.
-      if (!blocks) {
-        blocks = new Map();
-        for (const { feature: f } of buildings) {
-          const { height, kind } = f.properties;
-          if (kind !== "building" || (height != null && (height < 7 || height > 25))) continue;
-          const whole = shapes.get(f.properties);
-          const rings = whole?.rings ?? f.loadGeometry();
-          const outer = rings[0],
-            p = outer?.[0];
-          if (rings.length !== 1 || !outer || !p || outer.length > 64) continue;
-          const factor = whole?.factor ?? 8192 / f.extent;
-          const key = cell(p.x * factor, p.y * factor);
-          const list = blocks.get(key) ?? [];
-          list.push({ ring: outer, factor, height });
-          blocks.set(key, list);
+    borderHeights: {},
+    terrace(ring, nx, ny, x, y, length, size) {
+      // Ignore returns and entrances. A long wall can be split by a
+      // vertex where the building next door has a shallower plan.
+      const sides: number[] = [];
+      for (let i = 1; i < ring.length; i++) {
+        const a = ring[i - 1] as Point,
+          b = ring[i] as Point;
+        if (Math.abs((b.x - a.x) * ny - (b.y - a.y) * nx) * metres >= 0.45 * length) sides.push(i);
+      }
+      if (!sides.length) return false;
+      const grid = nearbyBlocks();
+      const key = cell(x, y);
+      // The first corner can be up to 28 m away. Even when the subject
+      // straddles the cut, this fits inside the 48 m border in keepOutline.
+      const radius = Math.min(step, 28 / metres);
+      let budget = 96;
+      let matched = false;
+      for (const offset of ADJACENT) {
+        const list = grid.get(key + offset);
+        if (!list) continue;
+        for (const b of list) {
+          const corner = b.ring[0] as Point;
+          if (
+            b.ring.length < 5 ||
+            b.ring.length > 13 ||
+            Math.abs(corner.x * b.factor - x) > radius ||
+            Math.abs(corner.y * b.factor - y) > radius
+          )
+            continue;
+          // A clipped-out neighbour moves to the end of the list. Count
+          // candidates even after a hit so both cuts respect the same cap.
+          if (--budget < 0) return false;
+          if (matched) continue;
+          for (const i of sides) {
+            if (partyWall(ring[i - 1] as Point, ring[i] as Point, b, metres, size, length)) {
+              matched = true;
+              break;
+            }
+          }
         }
       }
+      return matched;
+    },
+    adjoining(ring, x, y, longest, width) {
+      const grid = nearbyBlocks();
       const key = cell(x, y);
       for (const offset of ADJACENT) {
-        const list = blocks.get(key + offset);
+        const list = grid.get(key + offset);
         if (!list) continue;
         for (const b of list) {
           const corner = b.ring[0] as Point;
@@ -500,30 +633,14 @@ export function neighbours(
         }
       }
     },
-    addressed(ring, x, y, right, bottom, height) {
-      let hit = false;
-      // Some addresses mark the entrance. Allow for the width of a doorstep
-      // and the rounding of points in the source tile.
-      if (!cells.size) return false;
-      const door = step / 72;
-      for (let j = Math.floor((y - door) / step); j <= Math.floor((bottom + door) / step); j++) {
-        for (let i = Math.floor((x - door) / step); i <= Math.floor((right + door) / step); i++) {
-          const points = cells.get(j * 32 + i);
-          if (points)
-            for (const p of points) {
-              if (p.x < x - door || p.y < y - door || p.x > right + door || p.y > bottom + door)
-                continue;
-              if (!inside(p, ring, 1, door)) continue;
-              if (!height) return true;
-              hit = true;
-              // Symbol layout follows extrusion layout. Only the worker's
-              // sliced address features need the height, including multiple
-              // entrances to a single apartment building.
-              if (p.label) p.label.owmHeight = height;
-            }
-        }
-      }
-      return hit;
+    addressed,
+    label(polygon, height) {
+      // Only this child's own numbers are laid out here. Its clipped
+      // polygon already includes a margin wider than the doorstep.
+      const ring = polygon[0];
+      if (!ring || !cells.size) return;
+      const { west, north, east, south } = bounds(ring);
+      addressed(ring, west, north, east, south, height, polygon);
     },
     church(ring, part, rings, factor = 1) {
       if (!churches.length) return false;
@@ -561,6 +678,7 @@ export function queryHeights(
   layer: { feature(i: number): SourceFeature } | undefined,
   heights: Uint8Array,
   rings?: Record<number, Point[][]>,
+  borderHeights?: Record<number, number>,
 ) {
   if (!layer) return;
   const read = layer.feature.bind(layer);
@@ -569,6 +687,7 @@ export function queryHeights(
     const height = heights[i];
     if (height) feature.properties.owmHeight = height / 10;
     if (rings?.[i]) feature.owmRings = rings[i];
+    if (borderHeights?.[i]) feature.owmBorderHeight = borderHeights[i];
     return feature;
   };
 }
@@ -599,3 +718,45 @@ export const inside = (p: Point, ring: Point[], factor = 1, door = 0) => {
   }
   return hit;
 };
+
+/** Opposite windings along one wall distinguish two neighbours from the
+ * same house. Allow a small step in the frontage and one survey grid unit
+ * side to side. A garage or a long retaining wall is weak evidence. */
+function partyWall(a: Point, b: Point, other: Block, metres: number, size: number, depth: number) {
+  const { ring, factor } = other;
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const norm = Math.sqrt(length) / metres;
+  const tolerance = 0.28 * norm;
+  for (let i = 1; i < ring.length; i++) {
+    const p = ring[i - 1] as Point,
+      q = ring[i] as Point;
+    const x = p.x * factor - a.x,
+      y = p.y * factor - a.y;
+    if (Math.abs(x * dy - y * dx) > tolerance) continue;
+    const u = q.x * factor - a.x,
+      v = q.y * factor - a.y;
+    if (Math.abs(u * dy - v * dx) > tolerance) continue;
+    const lo = u * dx + v * dy,
+      hi = x * dx + y * dy;
+    // Two straight walls should agree at both ends. Only a subdivided
+    // boundary needs a partial match along its longer run.
+    if (
+      other.ring.length === 5 &&
+      (Math.abs(lo) > 0.3 * length || Math.abs(hi - length) > 0.3 * length)
+    )
+      continue;
+    const common = Math.min(length, hi) - Math.max(0, lo);
+    if (common < 0.45 * depth * norm || common < 0.65 * Math.min(length, hi - lo)) continue;
+    let twiceArea = 0;
+    for (let j = 1; j < ring.length; j++) {
+      const c = ring[j - 1] as Point,
+        d = ring[j] as Point;
+      twiceArea += c.x * d.y - c.y * d.x;
+    }
+    const ratio = (twiceArea * (factor * metres) ** 2) / (2 * size);
+    return ratio >= 0.5 && ratio <= 2;
+  }
+  return false;
+}

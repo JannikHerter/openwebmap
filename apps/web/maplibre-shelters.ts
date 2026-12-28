@@ -1,6 +1,6 @@
-import type { Bucket, Point } from "./maplibre-roofs.ts";
+import type { Bucket, Outline, Point } from "./maplibre-roofs.ts";
 import { inside } from "./maplibre-sites.ts";
-import { cutEdge, type Frame, mesh, owns, pointAt, post } from "./maplibre-structures.ts";
+import { cutEdge, type Frame, mesh, owns, pointAt, post, section } from "./maplibre-structures.ts";
 
 type Tile = Point & { z: number };
 
@@ -53,6 +53,7 @@ export function cover(
   height: number,
   base: number,
   form: "hall" | "pavilion" | "shelter",
+  curve?: Outline,
 ) {
   const hall = form === "hall";
   const pavilion = form === "pavilion";
@@ -168,19 +169,23 @@ export function cover(
   const posts = Math.max(2, Math.ceil(length / (hall ? 10 : 8)));
   for (let j = 0; j < posts; j++) {
     const u = ((j + 0.5) / posts - 0.5) * length;
-    for (const v of hall ? [-width * 0.485, width * 0.485] : [0]) {
+    const span = curve && section(f, curve.ring, curve.factor, u);
+    if (span && span.crossings !== 2) continue;
+    const centre = span ? (span.min + span.max) * 0.5 : 0;
+    for (const v of hall ? [-width * 0.485, width * 0.485] : [centre]) {
       const p = coords(u, v);
       if (!owns(p) || !inside(p, ring)) continue;
       const top = rise(v);
       post(bucket, f, u, v, base, top, hall ? 0.42 : 0.155, false, viaduct);
       if (!hall && tile.z >= 17) {
         const truss = mesh(bucket, 4, viaduct);
-        const w = width * 0.38;
-        const start = truss.add(p.x, p.y, top - Math.min(1.45, width * 0.21), 8, 34);
-        const e = coords(u, -w),
-          g = coords(u, w);
-        truss.add(e.x, e.y, rise(w) - 0.16, 8, 46);
-        truss.add(g.x, g.y, rise(w) - 0.16, 8, 46);
+        const breadth = span ? span.max - span.min : width;
+        const w = breadth * 0.38;
+        const start = truss.add(p.x, p.y, top - Math.min(1.45, breadth * 0.21), 8, 34);
+        const e = coords(u, v - w),
+          g = coords(u, v + w);
+        truss.add(e.x, e.y, rise(v - w) - 0.16, 8, 46);
+        truss.add(g.x, g.y, rise(v + w) - 0.16, 8, 46);
         truss.tri(start, start + 1, start + 2);
         truss.tri(start, start + 2, start + 1);
       }

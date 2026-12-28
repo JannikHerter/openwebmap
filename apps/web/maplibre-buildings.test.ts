@@ -3,10 +3,13 @@ import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
 import { roofWorker, WORKER_FILE } from "./maplibre-buildings.ts";
 import { setback } from "./maplibre-gables.ts";
+import { stands } from "./maplibre-grounds.ts";
+import { covering, mark } from "./maplibre-roofs.ts";
 import {
   finishSites,
   type Neighbours,
   neighbours,
+  queryHeights,
   type Sites,
   sites,
   unit,
@@ -70,7 +73,7 @@ function rectangle(x: number, y: number, right: number, bottom: number) {
 }
 
 function draw(
-  feature = building(),
+  feature: ReturnType<typeof building> & { properties: { height?: number } } = building(),
   at = tile,
   {
     id = "owm-buildings-3d",
@@ -100,17 +103,28 @@ function draw(
     centroidVertexArray: { emplaceBack() {} },
     programConfigurations: { populatePaintArrays() {} },
   };
-  const info: { owmHeights?: Uint8Array } = {};
+  const info: { owmHeights?: Uint8Array; owmBorderHeights?: Record<number, number> } = {};
   const heights = new Uint8Array(1);
   contexts.set(
     layer,
     parent
       ? models.prepare(layer, [{ feature }], {}, info, at, parent, shapes)
-      : { nearby, heights, ...(id === "owm-canopy" && { paths: paths ?? {} }) },
+      : {
+          nearby,
+          heights,
+          transport: paths && { ...paths, terrain: true },
+          ...(id === "owm-canopy" && { paths: paths ?? {} }),
+        },
   );
   addFeature.call(layer, { ...feature, index: 0 }, feature.loadGeometry(), 0, at);
   expect(segment).toEqual({ vertexLength: vertices.length, primitiveLength: faces.length });
-  return { fallback, vertices, faces, height: (info.owmHeights ?? heights)[0] };
+  return {
+    fallback,
+    vertices,
+    faces,
+    height: (info.owmHeights ?? heights)[0],
+    borders: info.owmBorderHeights,
+  };
 }
 
 test.each([
@@ -151,6 +165,51 @@ test("zooming in cuts the footprint but both halves keep the same ridge and colo
       true,
     );
     expect(peaks(part, x, 4)).toEqual(whole);
+  }
+});
+
+test("a terrace keeps one ridge across the cut, even on the side without its neighbour", () => {
+  const across = (x: number, start: number, end: number, column: number) => {
+    const child = { z: 20, x: tile.x * 32 + column, y: tile.y * 32 };
+    const parent = sites();
+    const layer = sliceTile(
+      {
+        extent: 8192,
+        name: "buildings",
+        length: 2,
+        feature: (i: number) =>
+          i ? rectangle(x, start, x + 68, end) : rectangle(220, 60, 288, 190),
+      },
+      tile,
+      child,
+      parent,
+    );
+    expect(layer.length).toBe(column ? 2 : 1);
+    const features = Array.from({ length: layer.length }, (_, i) => ({
+      feature: layer.feature(i),
+    }));
+    const nearby = neighbours(features, undefined, parent, shapes, child);
+    const roof = draw(layer.feature(0), child, { nearby });
+    return roof.vertices
+      .filter((v) => (-v.nz & 16383) === 6)
+      .map((v) => [(v.x + column * 8192) / 32, v.y / 32]);
+  };
+  for (const column of [0, 1]) {
+    // Both an exact wall and a stepped frontage join the row.
+    for (const start of [60, 75])
+      expect(across(288, start, start + 130, column)).toEqual([
+        [288, 125],
+        [220, 125],
+      ]);
+    // A gap and a short abutting outbuilding do not turn the ridge.
+    expect(across(297, 60, 190, column)).toEqual([
+      [254, 60],
+      [254, 190],
+    ]);
+    expect(across(288, 60, 102, column)).toEqual([
+      [254, 60],
+      [254, 190],
+    ]);
   }
 });
 
@@ -205,9 +264,46 @@ test("a rail junction shares each bend but never connects independent ways", () 
   expect(near.faces.every((face) => Math.max(...face) < 36 || Math.min(...face) >= 36)).toBe(true);
   expect(Math.max(...near.vertices.map((v) => v.nx))).toBe(31);
   expect(tracks(16).vertices).toHaveLength(5 * 4);
+
+  // Two branches can also arrive as a single folded LineString.
+  junction.loadGeometry = () => [[new Point(30, 500), new Point(2100, 500), new Point(30, 550)]];
+  const fork = tracks(19);
+  for (const i of [12, 24]) {
+    const a = fork.vertices[i],
+      b = fork.vertices[i + 11];
+    if (!a || !b) throw new Error("Missing track end");
+    expect(Math.hypot(a.x - b.x, a.y - b.y) * unit({ ...tile, z: 19, y: tile.y * 16 })).toBeCloseTo(
+      3.64,
+      1,
+    );
+  }
+  expect(fork.faces.every((face) => Math.max(...face) < 24 || Math.min(...face) >= 24)).toBe(true);
 });
 
 const stationTile = { z: 17, x: tile.x * 4, y: tile.y * 4 };
+
+test("overlapping decks share outer guards, distinct and crossing spans keep their own", () => {
+  const point = (x: number, y: number) =>
+    new Point(4000 + x / unit(stationTile), 4000 + y / unit(stationTile));
+  const span = (kind: string, a: Point, b: Point) => ({
+    ...building(),
+    type: 2,
+    properties: { kind, is_bridge: true },
+    loadGeometry: () => [[a, b]],
+  });
+  const road = span("minor_road", point(0, 0), point(8, 0));
+  const guards = (a: Point, b: Point) => {
+    const path = span("path", a, b);
+    const paths = { roads: { length: 2, extent: 8192, feature: (i: number) => (i ? road : path) } };
+    return [road, path].map(
+      (feature) => draw(feature, stationTile, { id: "owm-transport-3d", paths }).faces.length / 4,
+    );
+  };
+  expect(guards(point(8, 3), point(0, 3))).toEqual([1, 1]);
+  expect(guards(point(0, 5), point(8, 5))).toEqual([2, 2]);
+  expect(guards(point(4, -4), point(4, 4))).toEqual([2, 2]);
+  expect(guards(point(3, 3), point(5, 3))[0]).toBe(2);
+});
 
 function stationLayers(local: Sites) {
   return (
@@ -263,6 +359,36 @@ test("only parallel tracks on a bridge rise onto the building they follow", () =
   expect(crossing(true, true)).toBeGreaterThan(800);
   expect(crossing(false, true)).toBeLessThan(200);
   expect(crossing(true, false)).toBe(15);
+});
+
+test("canopy posts follow the bend of a platform, but not a building cutting across it", () => {
+  const shelter = (bend: number) => {
+    const local = sites();
+    const slice = stationLayers(local);
+    const strip = (rise: number, half: number) =>
+      building([
+        [150, 1000 - half],
+        [650, 1000 - rise - half],
+        [1330, 1000 - rise - half],
+        [1830, 1000 - half],
+        [1830, 1000 + half],
+        [1330, 1000 - rise + half],
+        [650, 1000 - rise + half],
+        [150, 1000 + half],
+        [150, 1000 - half],
+      ]);
+    slice("landuse", [{ ...strip(bend, 42), properties: { kind: "platform" } }]);
+    const roof = slice("buildings", [strip(150, 22)]);
+    const { vertices } = draw(roof.feature(0), stationTile, { parent: local });
+    return vertices.filter((v) => v.nx === 0 && v.nz === 512 + 64 * 8 + 27);
+  };
+  const feet = shelter(150);
+  expect(feet.length).toBeGreaterThan(60);
+  for (const p of feet) {
+    const along = Math.max(0, 650 - p.x / 4, p.x / 4 - 1330);
+    expect(Math.abs(p.y / 4 - (850 + 0.3 * along))).toBeLessThan(3);
+  }
+  expect(shelter(-150)).toHaveLength(0);
 });
 
 test("a train hall spans surface platforms, tunnel platforms stay underground", () => {
@@ -346,6 +472,58 @@ test("a service building on the water keeps its height when a source tile cuts o
     expect(result.height).toBe(50);
     expect(draw(buildingOnWater, at).height).not.toBe(50);
   }
+});
+
+test("a tapered hull requires water along both sides and at the bow", () => {
+  const parent = sites();
+  const hull = building([
+    [1000, 1000],
+    [1140, 1000],
+    [1210, 1030],
+    [1140, 1060],
+    [1000, 1060],
+    [1000, 1000],
+  ]);
+  parent.water = [{ factor: 1, rings: rectangle(0, 0, 1800, 1800).loadGeometry() }];
+  expect(draw(hull, tile, { parent }).height).toBe(32);
+  expect(draw(rectangle(1000, 1000, 1210, 1060), tile, { parent }).height).toBe(50);
+  parent.water = [{ factor: 1, rings: rectangle(0, 0, 1190, 1800).loadGeometry() }];
+  expect(draw(hull, tile, { parent }).height).not.toBe(32);
+});
+
+test("a school campus distinguishes a classroom wing from a rural shed", () => {
+  const parent = { ...sites(), buildings: 70, numbers: 21 };
+  const wing = rectangle(1000, 1000, 1390, 1180);
+  const rural = draw(wing, tile, { parent });
+  expect(rural.vertices.some((v) => (-v.nz & 8) !== 0)).toBe(true);
+  parent.schools = [{ rings: rectangle(500, 500, 2000, 2000).loadGeometry(), factor: 1 }];
+  const school = draw(wing, tile, { parent });
+  expect(school.height).toBe(85);
+  expect(school.vertices.some((v) => v.nz === -4225)).toBe(true);
+  parent.schools[0]?.rings.push(...rectangle(800, 800, 1600, 1300).loadGeometry());
+  expect(draw(wing, tile, { parent }).height).toBe(rural.height);
+});
+
+test("only the building following a large pitch slopes down to the field, including on a cut", () => {
+  const arena = rectangle(1000, 1000, 2500, 2040);
+  const [outside = []] = arena.loadGeometry();
+  const [field = []] = rectangle(1200, 1200, 2300, 1840).loadGeometry();
+  const rings = [outside, field.slice().reverse()];
+  const match = stands(tile, arena, rings, undefined, [{ ring: field, factor: 1 }]);
+  expect(match?.(1200, 1500)).toBe(6144);
+  expect(match?.(1000, 1500)).toBe(6399);
+  const tall = { properties: { kind: "building", height: 24 } };
+  const measured = stands(tile, tall, rings, undefined, [{ ring: field, factor: 1 }]);
+  // Even the corners of this narrow stand are less than 48 m from the pitch.
+  expect(measured?.(1000, 1000)).toBe(6399);
+  const cut = rectangle(1050, 1240, 1150, 1590).loadGeometry();
+  const partial = stands(tile, arena, cut, { ring: outside, rings, factor: 1 }, [
+    { ring: field, factor: 1 },
+  ]);
+  expect(partial?.(1120, 1300)).toBe(match?.(1120, 1300));
+  const [small = []] = rectangle(1310, 1290, 1920, 1660).loadGeometry();
+  expect(stands(tile, arena, rings, undefined, [{ ring: small, factor: 1 }])).toBeUndefined();
+  expect(stands(tile, arena, rings, undefined, [])).toBeUndefined();
 });
 
 test("a tennis net fits the full court and a conflicting sport rules it out", () => {
@@ -536,6 +714,49 @@ test("an address across a child tile edge is still inside the original building"
   expect(next.feature(1).properties.owmHeight).toBeCloseTo((height ?? 0) / 10, 0);
 });
 
+test("numbers follow tall and courtyard blocks even when no roof is fitted", () => {
+  const block = rectangle(1390, 1000, 5210, 6000);
+  const court = rectangle(2000, 2000, 4000, 4000)
+    .loadGeometry()
+    .map((r) => r.reverse());
+  const child = { z: 18, x: 8 * tile.x, y: 8 * tile.y };
+  const parent = sites();
+  for (const x of [1400, 3000, 5200])
+    parent.addresses.push({ x, y: 3000, label: { kind: "address" } });
+  parent.numbers = parent.addresses.length;
+  const top = () => parent.addresses.map((p) => p.label?.owmHeight);
+  const nearby = neighbours([], undefined, parent, new WeakMap(), child);
+  const tower = (x: number, kind = "building") =>
+    draw({ ...rectangle(x, 1000, x + 1200, 6000), properties: { kind, height: 25 } }, child, {
+      nearby,
+    });
+  // An entrance within the doorstep tolerance of two roofs belongs
+  // to the one containing the point, in either draw order.
+  tower(190);
+  draw({ ...block, loadGeometry: () => [...block.loadGeometry(), ...court] }, child, { nearby });
+  tower(5210);
+  expect(top()).toEqual([8, undefined, 8]);
+  tower(2400, "building_part");
+  expect(top()).toEqual([8, 25, 8]);
+});
+
+test("a cut block proposes a height for the shared id without raising just one half", () => {
+  const parent = { ...sites(), measured: 20, total: 240, buildings: 25, numbers: 12 };
+  parent.addresses.push({ x: 8110, y: 1100 });
+  const source = { ...rectangle(8000, 1000, 8320, 1180), id: 14 };
+  const { height, borders } = draw(source, tile, { parent });
+  expect(height).toBe(0);
+  expect(borders).toEqual({ 0: 14 });
+  const layer = { feature: (_i: number) => ({ ...source }) };
+  queryHeights(layer, new Uint8Array(1), undefined, borders);
+  expect(layer.feature(0)).toHaveProperty("owmBorderHeight", 14);
+  expect(layer.feature(0).properties).not.toHaveProperty("owmHeight");
+  const measured = { ...source, properties: { kind: "building", height: 6 } };
+  expect(draw(measured, tile, { parent }).borders).toEqual({});
+  parent.addresses.length = 0;
+  expect(draw(source, tile, { parent }).borders).toEqual({});
+});
+
 test("only estimate a chapel turret above an identifiable entrance, within its estimated height", () => {
   const nave = building([
     [300, 100],
@@ -570,6 +791,97 @@ test("only estimate a chapel turret above an identifiable entrance, within its e
     ),
   ).toHaveLength(0);
   expect(draw(nave).vertices.some((v) => (-v.nz & 512) !== 0)).toBe(false);
+});
+
+test("opposed transepts share a peak and cover the cross exactly once", () => {
+  const parent = sites();
+  parent.churches.push(new Point(1450, 1500));
+  const church = (offset: number) =>
+    draw(
+      {
+        ...building([
+          [1040, 1426],
+          [1365, 1426],
+          [1365, 1345],
+          [1535, 1345],
+          [1535, 1426],
+          [1680, 1426],
+          [1680, 1574],
+          [1535 - offset, 1574],
+          [1535 - offset, 1655],
+          [1365 - offset, 1655],
+          [1365 - offset, 1574],
+          [1040, 1574],
+          [1040, 1426],
+        ]),
+        properties: { kind: "building", height: 23 },
+      },
+      tile,
+      { parent },
+    );
+  const result = church(0);
+  const peaks = (model: typeof result) =>
+    model.vertices.filter(
+      (v) => v.nz === -18 && v.seed >> 10 === 31 && v.x === 1450 && v.y === 1500,
+    );
+  expect(peaks(result)).toHaveLength(8);
+  let twiceArea = 0;
+  for (const [i, j, k] of result.faces) {
+    const [a, b, c] = [i, j, k].map((n) => (n == null ? undefined : result.vertices[n]));
+    if (!a || !b || !c) throw new Error("Missing roof vertex");
+    if (a.nz !== -18) continue;
+    const area = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+    expect(area).toBeGreaterThan(0);
+    twiceArea += area;
+  }
+  expect(twiceArea / 2).toBe(640 * 148 + 170 * (310 - 148));
+  expect(peaks(church(170))).toHaveLength(0);
+});
+
+test("a buttressed nave ends at the square tower, never at an ordinary porch", () => {
+  const parent = sites();
+  parent.churches.push(new Point(1200, 1100));
+  // The longest unbroken wall is the gable end. Split both side walls.
+  const wall = Array.from({ length: 4 }, (_, i) => 1000 + i * 80).flatMap(
+    (x) =>
+      [
+        [x, 1000],
+        [x, 980],
+        [x + 18, 980],
+        [x + 18, 1000],
+      ] as const,
+  );
+  const church = (end: number) =>
+    building([
+      ...wall,
+      [1320, 1000],
+      [1320, 1200],
+      ...wall
+        .slice()
+        .reverse()
+        .map(([x, y]) => [x, 2200 - y] as const),
+      [1000, 1150],
+      [end, 1150],
+      [end, 1050],
+      [1000, 1050],
+      [1000, 1000],
+    ]);
+  const nave = church(900);
+  const { vertices, height } = draw(nave, tile, { parent });
+  const tower = vertices.filter((v) => (-v.nz & 512) !== 0);
+  expect(height).toBeGreaterThan(200);
+  expect(tower.some((v) => v.x === 950 && v.y === 1100 && v.seed >> 10 === 31)).toBe(true);
+  expect(
+    vertices.filter((v) => (-v.nz & 7) === 2 && !(-v.nz & 512)).every((v) => v.x >= 1000),
+  ).toBe(true);
+  for (const other of [
+    church(970),
+    { ...nave, id: 3 },
+    { ...nave, properties: { kind: "building", height: 5 } },
+  ]) {
+    const roof = draw(other, tile, { parent });
+    expect(roof.vertices.some((v) => (-v.nz & 512) !== 0)).toBe(false);
+  }
 });
 
 test("a high, narrow part takes its steeple from the surrounding church, never a courtyard", () => {
@@ -643,6 +955,43 @@ test("the two roof panels of an L house leave the outside corner open", () => {
   expect(area).toBe(160 * 100 - 80 * 30);
 });
 
+test("a roof crossing the imagery boundary keeps its geometry in both photo tiles", () => {
+  const across = (x: number) => {
+    const child = { z: 17, x: tile.x * 4 + x, y: tile.y * 4 };
+    const layer = sliceTile(
+      {
+        extent: 8192,
+        name: "buildings",
+        length: 1,
+        feature: () => rectangle(1960, 120, 2120, 220),
+      },
+      tile,
+      child,
+      sites(),
+    );
+    return draw(layer.feature(0), child).vertices.map((v) => v.nz);
+  };
+  for (const x of [0, 1]) {
+    const codes = across(x);
+    expect(codes).toContain(-6);
+    expect(codes.every((code) => code > -16384)).toBe(true);
+  }
+});
+
+test("the two halves of a flat block sample the same roof covering, outside the courtyard", () => {
+  const child = { z: 18, x: tile.x * 8, y: tile.y * 8 };
+  const block = (dx: number) => rectangle(6400 - dx, 800, 9904 - dx, 3200).loadGeometry();
+  const sample = covering(child, block(0), 1);
+  if (!sample) throw new Error("Missing roof covering");
+  expect(covering({ ...child, x: child.x + 1 }, block(8192), 1)).toEqual(sample);
+  expect(sample).toMatchObject({ x: 1019, y: 124 });
+  const courtyard = rectangle(7904, 880, 8400, 2400).loadGeometry();
+  expect(covering(child, [...block(0), ...courtyard], 1)).toBe(false);
+  const data = new Int16Array([0, 0, 1, 80, 0, 7, 0, 0, 1, 0, 16384, 0]);
+  mark({ int16: data, length: 2 }, 0, sample);
+  expect([...data]).toEqual([0, 0, 1, 80, 0, 7, 0, 0, 2039, 124, 16384, -sample.code]);
+});
+
 test("a recessed roof follows both street wings and leaves the courtyard open", () => {
   const shape = building([
     [1100, 1100],
@@ -656,12 +1005,13 @@ test("a recessed roof follows both street wings and leaves the courtyard open", 
     [1100, 1100],
   ]);
   const { vertices, faces } = draw(shape, { z: 17, x: 4 * tile.x + 1, y: 4 * tile.y + 1 });
-  expect(vertices.some((v) => v.nz === -67)).toBe(true);
+  expect(vertices.every((v) => v.nz <= -16384)).toBe(true);
+  expect(vertices.some((v) => (-v.nz & 16383) === 67)).toBe(true);
   let area = 0;
   for (const face of faces) {
     const [a, b, c] = face.map((i) => vertices[i]);
     if (!a || !b || !c) throw new Error("Missing roof vertex");
-    if (a.nz === -65) continue;
+    if ((-a.nz & 16383) === 65) continue;
     const twice = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
     expect(twice).toBeGreaterThan(0);
     area += twice / 2;

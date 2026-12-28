@@ -1,4 +1,5 @@
 import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
+import { MAX_BORDER_HEIGHT } from "../../maplibre-sites.ts";
 import { inPolygon } from "../lib/geo.ts";
 import { EXTRA_POI_LAYER, OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
 import { bboxOf, extraChurches, polygonsOf, representativePoint } from "./buildings3d.ts";
@@ -11,10 +12,10 @@ import {
 } from "./style.ts";
 
 /**
- * MapLibre draws every label above the 3D buildings: a café behind a church tower shows its
- * name on the tower. It has no way to hide labels behind extrusions (Mapbox GL has one,
- * MapLibre doesn't), so we hide those POIs ourselves, through feature-state
- * (`OCCLUDED_STATE`, the POI layer's opacity).
+ * A café behind a church tower can put its name on the tower. Use feature-state
+ * (`OCCLUDED_STATE`, the POI layer's opacity) to hide the whole label and icon
+ * together. Street names and house numbers use the depth buffer in the detailed
+ * view instead (maplibre-buildings.ts).
  *
  * A POI counts as being on the roof of its own building, not on the ground: tilted far, the
  * buildings in front cover nearly every street, and hiding all ground points would empty the
@@ -214,11 +215,13 @@ export function screenPointAt(
   );
 }
 
-function building(f: GeoJSONFeature, hasParts: boolean): Hit {
+function building(f: GeoJSONFeature, hasParts: boolean, borderHeight?: number): Hit {
   return {
     id: f.id,
     polygons: polygonsOf(f),
-    height: hasParts ? 0 : Number(f.properties.height ?? f.properties.owmHeight ?? 8),
+    height: hasParts
+      ? 0
+      : Number(f.properties.height ?? f.properties.owmHeight ?? borderHeight ?? 8),
     base: Number(f.properties.min_height ?? 0),
   };
 }
@@ -226,7 +229,13 @@ function building(f: GeoJSONFeature, hasParts: boolean): Hit {
 function hitsAt(map: MapLibreMap, point: { x: number; y: number }): Hit[] {
   return map
     .queryRenderedFeatures([point.x, point.y], { layers: [BUILDINGS_3D_LAYER] })
-    .map((f) => building(f, f.state?.hasParts));
+    .map((f) =>
+      building(
+        f,
+        f.state?.hasParts,
+        f.state?.borderHeight && map.getLayer(CANOPY_LAYER) ? f.state.borderHeight : undefined,
+      ),
+    );
 }
 
 interface Poi {
@@ -284,13 +293,20 @@ function* collectCandidates(
       (f.properties.height ?? 0) < SKYLINE_METRES
     )
       continue;
+    const shared =
+      detailed &&
+      f.id !== undefined &&
+      f.properties.height == null &&
+      f.properties.owmHeight == null;
     const hit = building(f, false);
     const [w, s, e, n] = bboxOf(hit.polygons);
     if (!tile || tile.x !== f._x || tile.y !== f._y || tile.z !== f._z) tile = tileBounds(f);
     // MapLibre indexes only rings overlapping the tile, not the copies in its buffer.
     if (w >= tile.east || e < tile.west || s > tile.north || n <= tile.south) continue;
-    const scale =
-      hit.height >= camera.u ? Infinity : camera.u / (camera.u - Math.max(0, hit.height));
+    // Bound the shadow first. Query feature-state only when a label
+    // could be hidden, including by a taller slice in an adjacent tile.
+    const height = shared ? MAX_BORDER_HEIGHT : hit.height;
+    const scale = height >= camera.u ? Infinity : camera.u / (camera.u - Math.max(0, height));
     const west = w < x ? x + (w - x) * scale : w;
     const east = e > x ? x + (e - x) * scale : e;
     const south = s < y ? y + (s - y) * scale : s;
@@ -307,15 +323,15 @@ function* collectCandidates(
       const poi = sorted[i];
       if (!poi || poi.anchor[0] > east) break;
       if (poi.anchor[1] < south || poi.anchor[1] > north) continue;
-      if (!checked) {
+      if (!checked && f.id !== undefined) {
         checked = true;
-        if (
-          f.id !== undefined &&
-          map.getFeatureState({ source: BASEMAP_SOURCE, sourceLayer: "buildings", id: f.id })
-            .hasParts
-        ) {
-          hit.height = 0;
-        }
+        const state = map.getFeatureState({
+          source: BASEMAP_SOURCE,
+          sourceLayer: "buildings",
+          id: f.id,
+        });
+        if (state.hasParts) hit.height = 0;
+        else if (shared && state.borderHeight) hit.height = state.borderHeight;
       }
       // MapLibre selects tiles by the bounds from camera to query point, with padding.
       // A buffered copy may be outside that selection, even when it contains the anchor.
