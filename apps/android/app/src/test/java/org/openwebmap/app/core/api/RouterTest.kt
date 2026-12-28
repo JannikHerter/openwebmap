@@ -1680,6 +1680,31 @@ class RouterTest {
     }
 
     @Test
+    fun `optimising to an inaccessible destination uses a nearby road only there and keeps the place`() = runTest {
+        val stops = listOf(suedtiroler, LngLat(16.36, 48.215), westbahnhof, stephansdom)
+        answerNoPath { 3 in it.nearby }
+        http.on("/api/route/optimized_route") {
+            if (3 !in it.nearby) error(442)
+            else ok("""{"trip":{"locations":[{"original_index":0},{"original_index":2},{"original_index":1},{"original_index":3}]}}""")
+        }
+        assertEquals(listOf(0, 2, 1, 3), router.optimizeStopOrder(stops, TravelMode.CAR, RouteOptions()))
+        val asked = http.to("/api/route/optimized_route")
+        assertEquals(listOf(emptyList(), listOf(3)), asked.map { it.nearby })
+        val destination = asked.last().json["locations"]!!.jsonArray.last().jsonObject
+        assertEquals(stephansdom, LngLat(destination["lon"]!!.jsonPrimitive.double, destination["lat"]!!.jsonPrimitive.double))
+        assertTrue(routeRequests().all { !it.timed && !it.live })
+    }
+
+    @Test
+    fun `optimisation leaves a temporarily closed stop alone`() = runTest {
+        answerNoPath { !it.timed && !it.live }
+        http.on("/api/route/optimized_route") { error(442) }
+        failure { router.optimizeStopOrder(listOf(ehrenfeld, dom, messe, rheinpark), TravelMode.CAR, RouteOptions()) }
+        assertTrue(http.to("/api/route/optimized_route").single().nearby.isEmpty())
+        assertTrue(routeRequests().single().nearby.isEmpty())
+    }
+
+    @Test
     fun `the stops in between are put in the quickest order, start and destination stay`() = runTest {
         http.on("/api/route/optimized_route") {
             ok("""{"trip":{"locations":[{"original_index":0},{"original_index":2},{"original_index":1},{"original_index":3}]}}""")

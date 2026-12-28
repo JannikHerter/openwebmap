@@ -12,7 +12,8 @@ import {
   screen,
   waitFor,
 } from "../test/app.tsx";
-import { askedRouter, straightRoutes } from "../test/router.ts";
+import { bodyOf } from "../test/drive.ts";
+import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const TRIP = "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf";
 const routes = straightRoutes();
@@ -175,4 +176,66 @@ test("optimise stop order takes the order the router found", async () => {
     expect((await askedRouter(app)).at(-1).locations[1]).toMatchObject({ lon: 6.7735 }),
   );
   await planned(app);
+});
+
+test("optimising to an inaccessible destination keeps the place and approaches only it by a nearby road", async () => {
+  const app = await openApp(
+    "/?dir=16.376,48.185;16.36,48.215;16.3371,48.1966;16.37385,48.20817&names=Start|A|B|Stephansdom&mode=auto",
+    {
+      routes: {
+        ...straightRoutes((body) =>
+          body.locations[3]?.radius ? { trip: straightTrip(stopsOf(body)) } : noPath(),
+        ),
+        "/api/route/optimized_route": async (request) => {
+          if (!(await bodyOf(request)).locations[3].radius) return noPath();
+          return {
+            trip: { locations: [0, 2, 1, 3].map((original_index) => ({ original_index })) },
+          };
+        },
+      },
+    },
+  );
+  await click(button("Optimise stop order"));
+  await waitFor(() => expect(param("names")).toBe("Start|B|A|Stephansdom"));
+  expect(param("dir")?.split(";").at(-1)).toBe("16.373850,48.208170");
+  const [first, retry] = await askedRouter(app, "optimized_route");
+  const offFerries = { exclude_ferry: true };
+  expect(first.locations.map((l: { search_filter: unknown }) => l.search_filter)).toEqual(
+    Array(4).fill(offFerries),
+  );
+  expect(retry.locations).toEqual([
+    { lon: 16.376, lat: 48.185, search_filter: offFerries },
+    { lon: 16.36, lat: 48.215, search_filter: offFerries },
+    { lon: 16.3371, lat: 48.1966, search_filter: offFerries },
+    {
+      lon: 16.37385,
+      lat: 48.20817,
+      radius: 150,
+      search_filter: {
+        ...offFerries,
+        exclude_tunnel: true,
+        exclude_ramp: true,
+        max_road_class: "primary",
+      },
+    },
+  ]);
+});
+
+test("optimisation leaves a temporarily closed stop alone", async () => {
+  const app = await openApp(
+    "/?dir=16.376,48.185;16.36,48.215;16.3371,48.1966;16.37385,48.20817&mode=auto",
+    {
+      routes: {
+        ...straightRoutes((body) =>
+          body.date_time && !body.costing_options.auto?.ignore_closures
+            ? noPath()
+            : { trip: straightTrip(stopsOf(body)) },
+        ),
+        "/api/route/optimized_route": noPath,
+      },
+    },
+  );
+  await click(button("Optimise stop order"));
+  await waitFor(() => screen.getByText("Couldn't optimise the stops."));
+  expect(await askedRouter(app, "optimized_route")).toHaveLength(1);
 });

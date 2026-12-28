@@ -776,6 +776,18 @@ const NEARBY = {
   search_filter: { exclude_tunnel: true, exclude_ramp: true, max_road_class: "primary" },
 };
 
+function stopSearch(nearby = false, passing = false) {
+  return {
+    ...(nearby ? { radius: NEARBY.radius } : {}),
+    // A stop far from every road would be put on a ferry line, however far away: 6 km across
+    // Tenerife without its roads were 2,626 km, to Huelva and back.
+    search_filter: {
+      ...(passing ? {} : { exclude_ferry: true }),
+      ...(nearby ? NEARBY.search_filter : {}),
+    },
+  };
+}
+
 /**
  * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
  * destination for an arrival, whatever zone the browser is in.
@@ -886,13 +898,7 @@ async function request(
       // the clock of the next leg moves on by it: that leg gets the usual traffic of then, and
       // today's jams fade out as they do along a long drive (Valhalla: within an hour)
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
-      ...(extra.nearby?.includes(i) ? { radius: NEARBY.radius } : {}),
-      // A stop far from every road would be put on a ferry line, however far away: 6 km across
-      // Tenerife without its roads were 2,626 km, to Huelva and back.
-      search_filter: {
-        ...(passing(i) ? {} : { exclude_ferry: true }),
-        ...(extra.nearby?.includes(i) ? NEARBY.search_filter : {}),
-      },
+      ...stopSearch(extra.nearby?.includes(i), passing(i)),
     })),
     costing,
     costing_options: costingOpts,
@@ -1203,6 +1209,7 @@ async function unreachableStops(
   options: RouteOptions,
   underway: boolean | undefined,
   signal?: AbortSignal,
+  checkOriginal = false,
 ): Promise<number[] | undefined> {
   const found = (nearby: number[]) =>
     request(
@@ -1219,6 +1226,9 @@ async function unreachableStops(
       false,
       { nearby, underway },
     ).catch(noPath);
+  // Ordinary routing already tried the exact stops without time restrictions. Optimisation
+  // hasn't: if that trip works, there's no reason to widen the search at any stop.
+  if (checkOriginal && (await found([]))) return undefined;
   const all = waypoints.map((_, i) => i);
   if (!(await found(all))) return undefined;
   let stops = all;
@@ -2266,28 +2276,40 @@ export async function optimizeStopOrder(
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<number[]> {
-  const res = await fetch("/api/route/optimized_route", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      locations: waypoints.map(([lon, lat]) => ({
-        lon,
-        lat,
-        search_filter: { exclude_ferry: true },
-      })),
-      costing: costingFor(mode, options),
-      costing_options: costingOptions(mode, options, true),
-    }),
-    signal: withTimeout(signal),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    trip?: { locations?: Array<{ original_index?: number }> };
-  };
+  const costing = costingFor(mode, options);
+  async function ask(nearby: number[] = []) {
+    const res = await fetch("/api/route/optimized_route", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        locations: waypoints.map(([lon, lat], i) => ({
+          lon,
+          lat,
+          ...stopSearch(nearby.includes(i)),
+        })),
+        costing,
+        costing_options: costingOptions(mode, options, true),
+      }),
+      signal: withTimeout(signal),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error_code?: number;
+      trip?: { locations?: Array<{ original_index?: number }> };
+    };
+    return { res, data };
+  }
+  let { res, data } = await ask();
+  if (data.error_code === 442 && mode === "auto" && costing !== "truck") {
+    const nearby = await unreachableStops(waypoints, mode, options, false, signal, true);
+    if (nearby) ({ res, data } = await ask(nearby));
+  }
   const order = (data.trip?.locations ?? []).map((l) => l.original_index);
   if (
     !res.ok ||
     order.length !== waypoints.length ||
-    order.some((i) => i === undefined) ||
+    order[0] !== 0 ||
+    order.at(-1) !== waypoints.length - 1 ||
+    order.some((i) => i === undefined || !waypoints[i]) ||
     new Set(order).size !== waypoints.length
   ) {
     throw new RoutingError(`optimisation failed: HTTP ${res.status}`, false);
