@@ -184,7 +184,6 @@ impl Data {
                 |a: u32, b: u32, i: i64| (i64::from(a) + (i64::from(b) - i64::from(a)) * i / steps) as u32;
             let line = (1..steps).map(|i| (at(a.0, b.0, i), at(a.1, b.1, i))).collect();
             pages(s, &self.tree, "fast", &line);
-            pages(s, &self.tree, "fast-shapes", &line);
         }
     }
 
@@ -290,19 +289,14 @@ impl Data {
             return Ok(f);
         }
         let bytes = s.block(&self.tree, "fast", key)?.ok_or(Stop::Damaged)?;
-        let f = Fast::from_bytes(&bytes).ok_or(Stop::Damaged)?;
+        let f = fast::both(&bytes).and_then(|b| Fast::from_bytes(b.0)).ok_or(Stop::Damaged)?;
         Ok(keep(&self.fast, key, f, &self.clock))
     }
 
     /// Their lines, in the order of [`Fast::edges`].
     pub fn fast_lines(&self, s: &Store, key: BlockKey) -> Result<Vec<Vec<Point>>, Stop> {
-        let bytes = s.block(&self.tree, "fast-shapes", key)?.ok_or(Stop::Damaged)?;
-        fast::lines(&bytes).ok_or(Stop::Damaged)
-    }
-
-    /// Asks for these lines without unpacking them.
-    pub fn prefetch_fast_lines(&self, s: &Store, keys: &BTreeSet<BlockKey>) {
-        s.prefetch(&self.tree, "fast-shapes", keys.iter().copied());
+        let bytes = s.block(&self.tree, "fast", key)?.ok_or(Stop::Damaged)?;
+        fast::both(&bytes).and_then(|b| fast::lines(b.1)).ok_or(Stop::Damaged)
     }
 
     /// The blocks of the graph that an arc of the hierarchy passes through after its first road, and whether their

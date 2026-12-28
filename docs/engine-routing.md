@@ -32,7 +32,7 @@ Roads that a usual car (1.6 m high, 1.9 m wide, 2.7 m long, 0.8 t) doesn't fit t
 4. Search exactly in those blocks. That gives the roads and the line.
 
 **Fast roads.** In the middle of a long route almost no road matters: long ways use one in fifteen. So a hierarchy's shortcut says whether it begins high up (at least 65,536 states
-below its lower end, `--fast`). All turns behind such shortcuts are in the sections `fast` and `fast-shapes`, by block of the graph, with their costs worked out. In the middle the last
+below its lower end, `--fast`). All turns behind such shortcuts are in the section `fast`, by block of the graph, with their costs worked out and with their lines. In the middle the last
 search reads only these, near the ends whole blocks, and where the way changes from one to the other both. The route is the same one as from whole blocks.
 
 ## Closed roads and live speeds

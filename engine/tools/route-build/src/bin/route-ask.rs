@@ -1,10 +1,10 @@
 //! Asks for routes from files as an app does, and counts what that loads.
 //!   route-ask <folder> <lon,lat> <lon,lat>                       one route
 //!   route-ask <folder> --stdin                                   questions and answers as the apps get them, one a line
-//!   route-ask <folder> --routes <n> [--near metres] [--truth] [--valhalla host:port] [--warm]
+//!   route-ask <folder> --routes <n> [--near metres | --km n] [--truth] [--valhalla host:port] [--warm]
 //!   route-ask <folder> --many <n> [--routes <n>] [--around metres [--here]]   times to n places at once, next to single routes
 //! `--near`: the destination is at most so far from the start, so often on the same road.
-//! `--truth`: also searches the whole graph, by the same rules: it doesn't notice a wrong one. `--valhalla`: also asks a
+//! `--km`: the places are about so far apart. `--truth`: also searches the whole graph, by the same rules: it doesn't notice a wrong one. `--valhalla`: also asks a
 //! server for the same routes, whether or not there is one here.
 //! `--live <file>`: with closed roads and measured speeds as `route-live` wrote them, however old. The server then takes
 //! into account those it has.
@@ -17,7 +17,7 @@ use owm_route::route::{Request, RouteJob};
 use owm_route::snap::metres;
 use owm_route::states::BlockKey;
 use owm_route::vehicle::Vehicle;
-use owm_store::retry;
+use owm_store::{cell, retry};
 use route_build::packs::{Files, number};
 use route_build::util::{Rng, pct};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -272,8 +272,16 @@ fn main() {
     let all: BTreeSet<BlockKey> = keys.iter().copied().collect();
     let mut rng = Rng(11);
     let mut places: BTreeMap<BlockKey, Vec<Point>> = BTreeMap::new();
-    let mut pick = |files: &mut Files| {
-        let b = keys[rng.below(keys.len())];
+    // anywhere, or in the block next to a point
+    let mut pick = |files: &mut Files, near: Option<Point>| {
+        let b = match near {
+            None => keys[rng.below(keys.len())],
+            Some(p) => {
+                let (x, y) = cell::mercator(p.0, p.1);
+                let code = cell::morton(x, y);
+                keys[keys.partition_point(|&k| k < code).min(keys.len() - 1)]
+            }
+        };
         let list = places.entry(b).or_insert_with(|| {
             let data = files.data.clone();
             files.ask(&mut retry(move |s| data.shapes(s, b))).unwrap().0.positions
@@ -282,7 +290,28 @@ fn main() {
         // a few metres beside the road
         (p.0 + rng.below(400) as i32 - 200, p.1 + rng.below(400) as i32 - 200)
     };
-    let mut asked: Vec<(Point, Point)> = (0..n).map(|_| (pick(&mut files), pick(&mut files))).collect();
+    // `--km`: about so far apart in a straight line
+    let km = option("--km").map(|v| v.parse::<f64>().unwrap());
+    let mut turn = Rng(13);
+    let mut far = |from: Point, km: f64| {
+        let angle = turn.below(360) as f64 * std::f64::consts::PI / 180.0;
+        let north = km * 1000.0 / 111_320.0 * 1e7;
+        let east = north / (f64::from(from.1) * 1e-7).to_radians().cos();
+        ((f64::from(from.0) + east * angle.cos()) as i32, (f64::from(from.1) + north * angle.sin()) as i32)
+    };
+    let mut asked: Vec<(Point, Point)> = Vec::new();
+    for _ in 0..n * 1000 {
+        if asked.len() == n {
+            break;
+        }
+        let a = pick(&mut files, None);
+        let b = pick(&mut files, km.map(|km| far(a, km)));
+        // the sea, or outside the map
+        if km.is_none_or(|km| (km * 0.8..km * 1.2).contains(&(metres(a, b) as f64 / 1000.0))) {
+            asked.push((a, b));
+        }
+    }
+    assert_eq!(asked.len(), n, "no places so far apart");
     if let Some(many) = option("--many") {
         // a start, and destinations around another place (all over the graph without --around)
         let many: usize = many.parse().unwrap();
@@ -298,7 +327,7 @@ fn main() {
             }
             let to: Vec<Point> = (0..many)
                 .map(|_| match around {
-                    None => pick(&mut files),
+                    None => pick(&mut files, None),
                     Some(m) => {
                         let mut by = |v: i32| v + beside.below(2 * m) as i32 - m as i32;
                         (by(middle.0), by(middle.1))

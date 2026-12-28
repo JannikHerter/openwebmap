@@ -316,7 +316,6 @@ impl RouteJob {
         let Some(corridor) = &self.corridor else { return Ok(None) };
         // asked for together with the roads, unpacked where the way goes
         self.data.prefetch_shapes(s, &corridor.whole);
-        self.data.prefetch_fast_lines(s, &corridor.fast);
         let fast = gather(corridor.fast.iter().map(|&k| Ok((k, self.data.fast(s, k)?))));
         let mut whole = corridor.whole.clone();
         if let Ok(fast) = &fast {

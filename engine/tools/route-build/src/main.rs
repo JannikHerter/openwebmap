@@ -3,8 +3,9 @@
 //! `--block` and `--limits` are that program's. The folder's own `graph.pack` stays as it is: for another vehicle.
 //!   route-build <valhalla_tiles.tar | graph.pack> <west,south,east,north> <folder> [--name release] [--block junctions]
 //!     [--cell states] [--kb size of a search block] [--fast states] [--part junctions] [--limits]
-//!     [--vehicle name]
+//!     [--vehicle name] [--tiles valhalla_tiles.tar]
 //! `--vehicle`: `car`, or `bike-city` and so on ([`Vehicle::NAMES`]).
+//! `--tiles`: what the pack was made from, noted for `route-live` and for comparing with a server that has the same.
 //! `--part`: works on parts of so many junctions, one after the other, which takes less memory.
 //! `--limits`: driving speeds follow the tagged speed limit. The order is kept in the folder for the next time.
 
@@ -20,11 +21,15 @@ fn main() {
     let bbox: Vec<f64> = args[2].split(',').map(|v| v.parse().unwrap()).collect();
     let folder = &args[3];
     let notes = |text: String| format!("\"box\":[{}]{text}", args[2]);
+    // with these two the roads of a block can be found in Valhalla's files again
+    let made =
+        |tiles: &File, block: usize| format!(",\"tiles\":{},\"block\":{block}", speeds::written(tiles));
     std::fs::create_dir_all(folder).unwrap();
     if args[1].ends_with(".pack") {
         let late = ["--name", "--block", "--limits"].into_iter().find(|&o| args.iter().any(|a| a == o));
         assert!(late.is_none(), "{} is for graph-pack: this graph is finished", late.unwrap());
-        graph::copy(&args[1], folder, &notes(String::new()));
+        let made = option("--tiles").map(|t| made(&File::open(t).unwrap(), 1024));
+        graph::copy(&args[1], folder, &notes(made.unwrap_or_default()));
     } else {
         let file = File::open(&args[1]).unwrap();
         // the file isn't written while this runs
@@ -46,9 +51,7 @@ fn main() {
             shapes: &|b, x| c.shapes(&a, b, x, &mut Default::default()),
             guide: &|b, x| c.guide(&a, &more, b, x).to_bytes(),
         };
-        // with these two the roads of a block can be found in Valhalla's files again
-        let made = format!(",\"tiles\":{},\"block\":{block}", speeds::written(&file));
-        graph::write(&source, folder, &option("--name").unwrap_or("try".into()), &notes(made));
+        graph::write(&source, folder, &option("--name").unwrap_or("try".into()), &notes(made(&file, block)));
     }
     let o = tree::Options::default();
     tree::write(

@@ -196,6 +196,20 @@ impl Fast {
     }
 }
 
+/// A block of the section `fast`: the roads, then their lines. A route needs both.
+pub fn join(roads: &[u8], lines: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    put(&mut out, roads.len() as u32);
+    [&out[..], roads, lines].concat()
+}
+
+/// The roads and the lines of such a block.
+pub fn both(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let mut b = Input(bytes);
+    let n = b.get()?;
+    Some((b.bytes(n as usize)?, b.0))
+}
+
 /// The lines of a block's fast roads, each from its first junction to the point before its last one. A road whose
 /// other direction comes before it says which one that is, and its own first point.
 pub fn put_lines(lines: &[(Vec<Point>, Option<u32>)]) -> Vec<u8> {

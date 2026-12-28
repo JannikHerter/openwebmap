@@ -14,7 +14,7 @@
 //! - `ways-up`, `ways-down`: which blocks an arc passes through ([`ways_key`], [`put_lists`]), and whether their
 //!   fast roads are enough for it
 //! - `times-up`, `times-down`, by search block: how long an arc takes, one byte each ([`time`])
-//! - `fast`, `fast-shapes`, by block of the graph: the roads that long ways use ([`crate::fast`])
+//! - `fast`, by block of the graph: the roads that long ways use, and their lines ([`crate::fast`])
 //!
 //! Pack `live.<vehicle>`: [`crate::live`]
 
@@ -421,8 +421,9 @@ pub fn time_share(cost: u32, time: u32, whole: u32) -> u8 {
     (share.min(FULL.into()) as u32 + (more + STEP / 2) / STEP).min(255) as u8
 }
 
-/// So many arcs' lists are in one block of `ways-up` and `ways-down`.
-pub const LISTS: u32 = 256;
+/// So many arcs' lists are in one block of `ways-up` and `ways-down`. A route needs few of them, but each 128 blocks
+/// cost a line in the pack's root, which every device loads.
+pub const LISTS: u32 = 1024;
 
 /// Where the list of an arc is: the block's key, and the place in it.
 pub fn ways_key(block: u32, arc: u32) -> (u64, usize) {

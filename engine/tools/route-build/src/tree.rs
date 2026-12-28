@@ -980,9 +980,7 @@ pub fn write(folder: &str, o: &Options) {
         section(&mut p, name, times);
     }
     plan.say(&format!("{turns} fast turns in {} of {} blocks", fast.len(), plan.keys.len()));
-    let shapes: Vec<_> = fast.iter().map(|(key, _, own)| (*key, lines(&mut files, *key, own))).collect();
-    keyed(&mut p, "fast", fast.into_iter().map(|(k, f, _)| (k, f)));
-    keyed(&mut p, "fast-shapes", shapes);
+    keyed(&mut p, "fast", fast.iter().map(|(k, f, own)| (*k, fast::join(f, &lines(&mut files, *k, own)))));
     let built = close(p, &path);
     let manifest = std::fs::read_to_string(format!("{folder}/manifest.json")).unwrap();
     // in place of the one there was
