@@ -20,6 +20,8 @@ made of them (docs/data-sources/transit.md#feeds).
                                         (the "shell" output of the branch before), or has another
                                         address there, has no file, or when any feed's file loaded
                                         but couldn't be read or unpacked, or broke the import
+    transit-feeds.py transfers DIR      the import: writes the transfers.txt of the feeds marked `share_transfers`
+                                        with the times to change that we use, for our server to give out
     transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
                                         With DIR also for the box and the apps (see report)
 
@@ -63,6 +65,8 @@ The list is transit-feeds.jsonl, one feed per line:
     headsigns     "none": they are codes, MOTIS shows the last stop instead. "line": they are the line numbers
     trip_transfers "drop": its transfers between two trips would change the time to change for
                   everybody (transit-prepare-feed.py, 6.)
+    share_transfers    true: its publisher's portal asks for changed times to change again. The import writes them
+                  (see share_transfers; docs/data-sources/transit-timetable.md#the-times-to-change-we-use-as-files)
     filler_transfer    the seconds it gives as the time to change whatever the stop; shorter between
                   bus poles next to each other (transit-prepare-feed.py, 8.)
     not_in        another feed of the same publisher, with the same stop ids: trips that are whole in
@@ -163,6 +167,9 @@ LICENCES = {
     # the same, and the day of the file and that we processed it: both on the credits page
     "ZTM-Poznan-open-data": ("open data", "https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
+    # the French transport authorities' own (Paris), share-alike too, and it says itself what that covers
+    # (docs/data-sources/transit-timetable.md#what-the-licence-mobilités-asks)
+    "Licence-Mobilites-2021": ("Licence Mobilités", "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
     "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
@@ -190,9 +197,9 @@ PASSED_ON = {
 QUESTIONS = {
     # Asked at France's access point, transport.data.gouv.fr: MOTIS computes all transfer times anew,
     # also those a file gives itself. Is that the "ajustement des temps de correspondance" which
-    # its conditions for the ODbL want published again? Waiting: the ODbL files with a
-    # transfers.txt of their own (docs/data-sources/transit-timetable.md#files-that-wait-for-an-answer)
-    "transfer-times": False,
+    # its conditions for the ODbL want published again? For the ODbL files with a transfers.txt of
+    # their own (docs/data-sources/transit-timetable.md#files-with-times-to-change-of-their-own)
+    "transfer-times": True,
 }
 
 # a zip must at least have these
@@ -515,6 +522,13 @@ def addresses(feed):
     return [*([f"{base}/{feed['id']}.zip"] if base and feed.get("fetch") else []), feed["url"]]
 
 
+def is_day(s):
+    try:
+        return bool(dt.datetime.strptime(s, "%Y%m%d"))
+    except ValueError:
+        return False
+
+
 def resolve(url, end=math.inf):
     """Today's address of a feed's file.
 
@@ -532,7 +546,9 @@ def resolve(url, end=math.inf):
                                         alphabet, at its {}: for files with a date in the address
     days:https://PAGE#RE#ADDRESS        the same for files with their first and last day in the name, each a
                                         (YYYYMMDD) of RE: the last to start of those with today in them. For a
-                                        publisher who puts the next file there days before it begins
+                                        publisher who puts the next file there days before it begins: then
+                                        "ADDRESS#DAY-DAY ADDRESS#DAY-DAY…", all that count on some day from
+                                        today on (transit-join-days.py makes one file of them)
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
                                         resource ID (it looks for a new file four times a day):
                                         for a publisher whose server doesn't answer GitHub's
@@ -583,11 +599,17 @@ def resolve(url, end=math.inf):
             return address.replace("{}", max(versions))
         elif url.startswith("days:"):
             page, name, address = url[5:].split("#", 2)
-            files, day = {f[0]: f for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values(), f"{today():%Y%m%d}"
-            now_in = [f for f in files if f[1] <= day <= f[2]]
-            if not now_in:
+            files = {f[0]: (f[1], f[2], f[0]) for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values()
+            days = [f"{today() + dt.timedelta(days=i):%Y%m%d}" for i in range(HORIZON)]
+            # (a later file whose name says a day that there isn't is left out: joining needs real days)
+            real = [f for f in files if is_day(f[0]) and is_day(f[1])]
+            of_day = [max((f for f in (real if n else files) if f[0] <= day <= f[1]), default=None) for n, day in enumerate(days)]
+            if not of_day[0]:
                 raise Bad(f"address: none of the {len(files)} files in {page} has {today()} in it")
-            return address.replace("{}", max(now_in, key=lambda f: (f[1], f[2]))[0])
+            used = list(dict.fromkeys(f for f in of_day if f))
+            if len(used) == 1:
+                return address.replace("{}", used[0][2])
+            return " ".join(f"{address.replace('{}', file)}#{first}-{last}" for first, last, file in used)
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             why = None
@@ -749,6 +771,11 @@ def follows(feed, st, day):
     return (full - thin).days <= 3
 
 
+def halved(was, now):
+    # (a handful of trips halves easily)
+    return was >= 20 and now < was / 2
+
+
 def refuse(new, old, day):
     """Why a new file (its check's result) mustn't replace the old one, or None."""
     if new["last_day"] < day.isoformat():
@@ -761,8 +788,7 @@ def refuse(new, old, day):
             return f"starts on {new['first_day']}, the older file has {trips_on(old, d)} trips on {d}"
     span = [day + dt.timedelta(days=i) for i in range(COMPARE_DAYS)]
     was, now = (max(trips_on(s, d) for d in span) for s in (old, new))
-    # (a handful of trips halves easily)
-    if was >= 20 and now < was / 2:
+    if halved(was, now):
         return f"collapsed: {now} trips on its busiest day of the next {COMPARE_DAYS}, {was} before"
     return None
 
@@ -815,6 +841,44 @@ def romania(url, part, head, same, end):
         raise NoTime("download: no time left") from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+# a later file of a `days:` address mustn't be larger (Poznań's have up to 15 MB)
+NEXT_FILE_MB = 300
+
+
+def join_days(url, part, alone, checks, end):
+    """The file in `part` (the first of the addresses that resolve found, `alone` is its check's result) and the
+    later ones as one GTFS file. Returns its path in the folder `part`.days, its check's result and a line for the
+    log; raises Bad."""
+    folder = part + ".days"
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    files = []
+    for n, address in enumerate(url.split(" ")):
+        address, days = address.rsplit("#", 1)
+        path = os.path.join(folder, f"{n}.zip") if n else part
+        if n:
+            curl(address, "--max-time", "120", "--max-filesize", str(NEXT_FILE_MB << 20), "-o", path, end=end)
+            if os.path.getsize(path) > NEXT_FILE_MB << 20:  # (older versions of curl only know it beforehand)
+                raise Bad(f"over {NEXT_FILE_MB} MB")
+        files.append(f"{path}:{days.replace('-', ':')}")
+    out = os.path.join(folder, "joined.zip")
+    try:
+        with checks:
+            r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-join-days.py"), out, *files],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=min(300, time_left(end)))
+    except subprocess.TimeoutExpired:
+        raise Bad("joining them took too long") from None
+    if r.returncode:
+        raise Bad((r.stderr.strip().splitlines() or ["they can't be joined"])[-1][:200])
+    # (nobody would see it if a later file took the trips of a day away)
+    stats = checked(out, checks)
+    for d in (today() + dt.timedelta(days=i) for i in range(HORIZON)):
+        was, now = trips_on(alone, d), trips_on(stats, d)
+        if halved(was, now) or was and not now:
+            raise Bad(f"{now} trips on {d}, today's file has {was}")
+    return out, stats, f"\n        {r.stdout.strip()}"
 
 
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
@@ -959,11 +1023,56 @@ def fetch(feed, old, seconds, checks):
             print(f"    {feed['id']}: not from our server ({e}), asking the publisher", flush=True)
 
 
+def checked(part, checks):
+    with checks:
+        c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if c.returncode:
+        raise Refused(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
+    return json.loads(c.stdout)
+
+
+def not_again(mark, digest):
+    """Raises Refused for a file that broke the import (`mark`) some days ago."""
+    if mark and mark["sha256"] == digest and os.environ.get("FORCE") != "1":
+        if (today() - dt.date.fromisoformat(mark["on"])).days < RETRY_BROKEN_DAYS:
+            raise Refused(f"still the file that broke the import on {mark['on']}: {mark['why']}")
+
+
+def alone(st):
+    """A feed's state as if its file hadn't been joined with later ones."""
+    return {**st, **st.get("single", {})}
+
+
+def about(part, digest, stats, where, headers):
+    """What the state says of a file that was accepted."""
+    date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
+    if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
+        date = min(date, packed_on(part) or date)
+    return {**stats, **where, "sha256": digest, "bytes": os.path.getsize(part), "date": date.isoformat()}
+
+
+def put(part, path, old, good, new, said):
+    """Puts a loaded file in its place. Returns the feed's new state (`new` with the file before) and a line for the log."""
+    # the file of the last import stays until the next one has worked (broken, imported)
+    # (a file without a state is one from before state.json)
+    if os.path.exists(path) and (old.get("imported") or not old):
+        os.replace(path, path + ".prev")
+        new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", "unjoined", *noted(good))}
+    elif "prev" in old:
+        new["prev"] = old["prev"]
+    os.replace(part, path)
+    if os.path.exists(path + ".alone"):
+        os.remove(path + ".alone")
+    return new, f"new, {new['bytes'] / 1e6:.1f} MB, until {new['last_day']}{said}"
+
+
 def fetch_from(address, feed, old, seconds, checks):
     path = zip_of(feed["id"])
     end = time.monotonic() + seconds
     url = files = resolve(address, end)
     xml, said, notes = address.startswith("ro-xml:"), "", {}
+    later = address.startswith("days:") and " " in url
     if xml:  # (a better converter or a position more makes a new file too)
         made = [sha256(os.path.join(HERE, name))[:12] for name in ("transit-ro-gtfs.py", "transit-ro-stations.csv")]
         url += " " + "-".join(made)
@@ -973,7 +1082,8 @@ def fetch_from(address, feed, old, seconds, checks):
     # (the next timetable year, a newer resource) is a new file, whatever its date: on
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
     version = PASSENGER_FILTERS.get(feed["id"])
-    same = os.path.exists(path) and old.get("source") == url and old.get("filtered") == version and not force
+    # (of several files that are joined each may have changed)
+    same = os.path.exists(path) and old.get("source") == url and old.get("filtered") == version and not force and not later
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
     args = ["--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
@@ -995,7 +1105,7 @@ def fetch_from(address, feed, old, seconds, checks):
                 notes = {"notes": [line[6:300] for line in lines if line.startswith("LOOK: ")]}
         else:
             try:
-                status = curl(url, *args).decode()
+                status = curl(url.split("#")[0] if later else url, *args).decode()
             except Away as e:
                 raise Away(f"download: {e}") from e
         with open(head, encoding="latin-1") as f:
@@ -1033,36 +1143,41 @@ def fetch_from(address, feed, old, seconds, checks):
                 raise Refused(f"file: unreadable: {e!r}") from e
             where["filtered"] = version
         digest = sha256(part)
-        if os.path.exists(path) and digest == old.get("sha256"):
+        if os.path.exists(path) and digest == old.get("sha256") and not later:
             return {**good, **where}, "the same file again" + said
-        broken = old.get("broken")
-        if broken and broken["sha256"] == digest and not force:
-            if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
-                raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
-        with checks:
-            c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if c.returncode:
-            raise Refused(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
-        stats = json.loads(c.stdout)
-        why = refuse(stats, old if os.path.exists(path) and old.get("trips") else None, today())
-        if why:
-            raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
-        size = os.path.getsize(part)
-        date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
-        if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
-            date = min(date, packed_on(part) or date)
-        new = {**stats, **where, "sha256": digest, "bytes": size, "date": date.isoformat()}
-        # the file of the last import stays until the next one has worked (broken, imported)
-        # (a file without a state is one from before state.json)
-        if os.path.exists(path) and (old.get("imported") or not old):
-            os.replace(path, path + ".prev")
-            new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken", *noted(good))}
-        elif "prev" in old:
-            new["prev"] = old["prev"]
-        os.replace(part, path)
-        return new, f"new, {size / 1e6:.1f} MB, until {stats['last_day']}{said}"
+        # Today's file is judged as if there were no later ones, and what is known of it stays as long as it does
+        before, stays = alone(old), {k: old[k] for k in ("unjoined",) if k in old}
+        if os.path.exists(path) and digest == before.get("sha256"):
+            stats, stays = checked(part, checks), {**stays, **{k: old[k] for k in ("broken",) if k in old}}
+        else:
+            not_again(old.get("broken"), digest)
+            stats = checked(part, checks)
+            why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today())
+            if why:
+                raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
+        if later:
+            # They are an extra: whatever is wrong with them or with the joined file, today's comes in alone
+            where["source"] = url.split(" ")[0].rsplit("#", 1)[0]
+            try:
+                joined, all_days, line = join_days(url, part, stats, checks, end)
+                not_again(old.get("unjoined"), whole := sha256(joined))
+                both = {**where, **stays, "source": url, "single": {**stats, "sha256": digest}}
+                if os.path.exists(path) and whole == old.get("sha256"):
+                    new, line = {**{k: v for k, v in good.items() if k != "broken"}, **both}, "the same file again" + line
+                else:
+                    # (the publisher's word on its age is about one of them: the zip has the newest table's)
+                    new, line = put(joined, path, old, good, about(joined, whole, all_days, both, ""), line)
+                # (in case the joined one breaks the import)
+                new["alone"] = {**about(part, digest, stats, where, headers), **stays}
+                os.replace(part, path + ".alone")
+                return new, line
+            except (Bad, OSError) as e:
+                said = f"\n        without the next file: {e}"
+            if os.path.exists(path) and digest == old.get("sha256"):
+                return {**good, **where, **stays}, "the same file again" + said
+        return put(part, path, old, good, {**about(part, digest, stats, where, headers), **stays}, said)
     finally:
+        shutil.rmtree(part + ".days", ignore_errors=True)
         for f in (part, head):
             if os.path.exists(f):
                 os.remove(f)
@@ -1113,7 +1228,7 @@ def download_feeds(feeds):
                 if isinstance(e, Refused):
                     new.pop("next", None)
                 if isinstance(e, Waits):
-                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, old), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, alone(old)), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1246,6 +1361,43 @@ def serve():
     return 1 if failed else 0
 
 
+def share_transfers(out):
+    """After an import: for each feed in use that is marked `share_transfers`, its transfers.txt with the times
+    to change that this timetable has (transit-transfer-times.py), and files.json with their source and licence.
+    The folder goes to the server with the timetable, and the transit service gives them out like the files of
+    `serve` (apps/transit/src/timetables.ts). One that can't be written is left out: an import doesn't
+    fail for it, and no older one stays, whose times would be others."""
+    shutil.rmtree(out, ignore_errors=True)
+    state, entries = load_state(), []
+    for f in active():
+        if not f.get("share_transfers") or not os.path.exists(zip_of(f["id"])):
+            continue
+        fid, st, part = f"{f['id']}-transfers", state.get(f["id"], {}), os.path.join(out, "part")
+        os.makedirs(out, exist_ok=True)
+        try:
+            subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-transfer-times.py"), zip_of(f["id"]), part], check=True)
+            name, text = LICENCES[f["licence"]]
+            entry = {
+                "id": fid, "sha256": sha256(part), "bytes": os.path.getsize(part),
+                "changes": "OpenWebMap: times to change (min_transfer_time) rounded up to whole minutes, longer where a stop or the walk "
+                           "needs more (scripts/data/transit-transfer-times.py)",
+                "publisher": f["credit"], "source": st.get("listed") or f["url"], "sourcePage": f.get("credit_url") or f["licence_at"],
+                "licence": name, "licenceUrl": text, "licenceReadAt": f["licence_at"],
+                "fileOf": st["date"], "confirmed": st["checked"],
+            }
+            os.replace(part, os.path.join(out, f"{fid}.{entry['sha256']}.txt"))
+            entries.append(entry)
+        except (OSError, subprocess.CalledProcessError, KeyError) as e:
+            print(f"    {f['id']}: its times to change could not be written: {e!r}", flush=True)
+            if os.environ.get("GITHUB_ACTIONS"):
+                print(f"::warning::the times to change of {f['id']} could not be written")
+            if os.path.exists(part):
+                os.remove(part)
+    if entries:
+        with open(os.path.join(out, "files.json"), "w", encoding="utf-8") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=1)
+
+
 def message_fields(b):
     """(number, value) of a protobuf message's fields: bytes, or a number."""
     i = 0
@@ -1332,8 +1484,13 @@ def broken(fid, why):
     state = load_state()
     st, path = state.get(fid, {}), zip_of(fid)
     mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
-    stays = {**noted(st), **({"away": st["away"]} if "away" in st else {})}
-    if "prev" in st and os.path.exists(path + ".prev"):
+    stays = {**noted(st), **{k: st[k] for k in ("away", "unjoined") if k in st}}
+    if "alone" in st and os.path.exists(path + ".alone"):  # (joined with the next one: today's may work)
+        os.replace(path + ".alone", path)
+        state[fid] = {**stays, **st["alone"], **({"prev": st["prev"]} if "prev" in st else {}), "unjoined": mark,
+                      "error": f"import: with the next file: {mark['why']}"}
+        print(f"==> {fid}: joined with the next file it breaks the import ({mark['why']}): only today's file")
+    elif "prev" in st and os.path.exists(path + ".prev"):
         os.replace(path + ".prev", path)
         state[fid] = {**stays, **st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
         print(f"==> {fid}: the new file breaks the import ({mark['why']}): back to the file before")
@@ -1356,9 +1513,10 @@ def imported():
         if os.path.exists(zip_of(f["id"])):
             st = state.setdefault(f["id"], {})
             st["imported"] = True
-            st.pop("prev", None)
-            if os.path.exists(zip_of(f["id"]) + ".prev"):
-                os.remove(zip_of(f["id"]) + ".prev")
+            for kept in ("prev", "alone"):
+                st.pop(kept, None)
+                if os.path.exists(f"{zip_of(f['id'])}.{kept}"):
+                    os.remove(f"{zip_of(f['id'])}.{kept}")
     save_state(state)
 
 
@@ -1653,6 +1811,8 @@ def main(argv):
         trial(*args)
     elif command == "new" and len(args) == 1:
         return new(args[0])
+    elif command == "transfers" and len(args) == 1:
+        share_transfers(args[0])
     elif command == "report" and len(args) <= 1:
         return report(args[0] if args else None)
     elif command == "check" and len(args) == 2:  # (its own process per file: see fetch)

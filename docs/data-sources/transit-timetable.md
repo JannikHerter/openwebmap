@@ -11,7 +11,7 @@ alterations" that the ODbL asks for ([below](#what-the-odbl-asks)).
   with its address, its licence, the page where the licence was read and, when it isn't used, the
   reason (`off`). An import takes those of the countries in
   [`regions.sh`](../../scripts/data/regions.sh) that have no `off` and don't wait for an answer
-  (`waits_for`, [below](#files-that-wait-for-an-answer)).
+  (`waits_for`, [below](#files-with-times-to-change-of-their-own)).
 - `/api/transit/v1/credits` on the server: the files of the running timetable, with publisher,
   licence and date.
 
@@ -53,6 +53,8 @@ Before the import, per file
    column gets a name that MOTIS doesn't read (`headsigns`). GZM gives the line number as the
    direction. We use it as the trip name instead of the run code, and the last stop as direction. In every file, a direction that is a code
    by its shape ("5802", "R462-03-R", "310_1-4_Retour") is left out, and MOTIS shows the last stop.
+   So is a train's direction of one word in capitals that no station of its line has in its name ("UZAR", the mission code of an RER; "CIVIS",
+   a kind of train near Madrid). Buses keep theirs: theirs are often places without a stop of that name.
    One that names places stays as it is ("7h05 NIORT - LA ROCHELLE"). One that is only blanks counts as none, also
    where a stop has one of its own: Rome's metro then shows the direction of the train.
    DELFI's file (Germany) calls the long-distance trains of small operators regional (`route_type` 106),
@@ -123,7 +125,7 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 
 We may use 142 files under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
 France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, of which 33
-[wait for an answer](#files-that-wait-for-an-answer), and those of [FlixBus and BlaBlaCar
+[have times to change of their own](#files-with-times-to-change-of-their-own), and those of [FlixBus and BlaBlaCar
 Bus](#coaches-across-borders). This is our reading of the texts, not legal advice.
 
 **The licence** (read 2026-12-23): a database made from theirs "must be only under the terms of"
@@ -146,7 +148,7 @@ Its table says what has to be published again there, and what doesn't:
 | "Correction ou ajout de coordonnées géographiques", "… de noms des arrêts" | | We change neither |
 | "Corrections des horaires théoriques planifiés" | "Horaires temps réel des prochains passages" | We change no planned time. Delays are realtime |
 | "Ajout d'une ligne manquante appartenant au même réseau" | "Ajout d'une ligne […] d'un autre réseau que celui du producteur du GTFS initial" | We add other networks' files, no lines of the same one |
-| "Ajustement des temps de correspondance" | "Ajout des cheminements piéton géolocalisés pour une correspondance" | **Open**: MOTIS computes all transfer times anew, up or down (6 above). Whether such a computed step counts as an adjustment is a question to the access point. Until it is answered, files with transfers of their own [stay off](#files-that-wait-for-an-answer) |
+| "Ajustement des temps de correspondance" | "Ajout des cheminements piéton géolocalisés pour une correspondance" | MOTIS computes all transfer times anew, but none gets shorter than the publisher's (6 above). [Which files give some](#files-with-times-to-change-of-their-own) |
 
 So other countries' timetables next to the French ones don't come under the ODbL.
 
@@ -162,26 +164,73 @@ licence. It says that our changes are under the ODbL too, and links this page, w
 method. If we ever correct a French file ourselves (a stop's name, a time), the corrected file has to
 go to transport.data.gouv.fr. Don't add such a step without that.
 
-### Files that wait for an answer
+### Files with times to change of their own
 
-33 of the 140 French files have a `transfers.txt` of their own. They stay off until the access point
-says whether step 6 above is an "ajustement des temps de correspondance" (the owner asks). In the list
-they have `"waits_for": "transfer-times"`. After a yes, `"transfer-times": True` in `QUESTIONS` in
-[`transit-feeds.py`](../../scripts/data/transit-feeds.py) switches all of them on.
+33 of the 140 French files have a `transfers.txt` of their own. They waited for the question whether step 6 above is an "ajustement des
+temps de correspondance". What the owner decided is in `QUESTIONS` in [`transit-feeds.py`](../../scripts/data/transit-feeds.py), and the files have
+`"waits_for": "transfer-times"` in the list: `False` there switches all of them off again. Only Toulouse, Belfort, Concarneau and Rochefort
+give any *times* (the last one is off, below). The others only list pairs of stops. No time that a file gives gets shorter (6 above).
 
-Until then these have no timetable, by departures at stops on their busiest day (2026-12-23 to
-2027-02-28), 495,000 in all:
+All were read again on 2026-12-26: each has the ODbL at the access point, and each file was compared trip by trip with all
+French files in use, FlixBus' and BlaBlaCar's. **27 are on:** Toulouse (`fr-tisseo`, 10,564 trips on 29 December), Belfort, Concarneau, Roanne, Aurillac,
+Landerneau, Lannion, Oyonnax, Valserhône, Tain-Tournon, Douarnenez, Miribel, Trévoux, and the regional coaches of Isère, Loire, Ardèche, Puy-de-Dôme, Drôme,
+Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Région Express and the ski shuttles of Isère.
 
-- Over 100,000: Toulouse (287,714).
-- 10,000 to 35,000: Belfort, Roanne and the regional coaches of Isère, Loire, Ardèche, Puy-de-Dôme and Drôme.
-- 5,000 to 10,000: Concarneau, Aurillac, Rochefort and the coaches of Haute-Savoie, Ain and Allier.
-- 1,000 to 5,000: Landerneau, Lannion, Oyonnax, Thiers, Valserhône, Tain-Tournon, Albertville, Douarnenez, Le
-  Péage-de-Roussillon, Miribel, Ambérieu, the Cars Région Express and the coaches of Cantal and Haute-Loire and
-  to Savoie's resorts.
-- Fewer: Savoie's other coaches, Trévoux, Liancourt (on demand), the ski shuttles of Isère.
+**Six are off, because their file is about to end** and there was no newer one: Le Péage-de-Roussillon, Rochefort, Ambérieu, Albertville and Liancourt (on demand)
+on 31 December, Thiers on 2 January. Once their publisher has a new file, take the `off` away.
 
-Only four give any transfer *times*: Toulouse, Belfort, Rochefort and Concarneau. The other 29 only list
-pairs of stops, without a time. The list is fixed: a file that gets a `transfers.txt` later isn't noticed.
+**Lines in two files.** The complete copy stays (`replaces_lines`), and the other comes back if that file is missing or about to end:
+
+| Line | Stays | Left out |
+|---|---|---|
+| E18 Montélimar – Privas | Montélimar's file: the same trips, and it has delays | Ardèche's |
+| 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's, which has the whole way to Valence and Dieulefit | Montélimar's, which has only the part near the city. One trip on school days is only there (8:57 from Montboucher) |
+| 283 Mende – Clermont-Ferrand | Lio's (Occitanie), which has more trips and stops | Cantal's |
+| LTP01 near La Tour-du-Pin | The local network's (`fr-va`) | Isère's, the same trips |
+| X Belfort – Montbéliard | Belfort's: both files have six trips a day that the other lacks or has twice | Montbéliard's, which has each trip twice |
+| X33 Bellegarde – Divonne | The Cars Région Express', which has it all year | The Swiss file's, which has the same trips now and none in March and June |
+| 272 Annecy – Geneva, 274 Sallanches – Geneva airport | Haute-Savoie's: 272 has two trips more on Saturdays and Sundays, 274 is the same | The Swiss file's |
+
+A few single school trips between Ardèche, Drôme and Isère are still in two of the files (three on 7 January).
+
+Line 283 stays in SNCF's file too, as K150: all of its trips are in Lio's, but only SNCF reports delays (seen on 2026-12-27, 7 of the 31 coaches
+in its feed were late).
+
+### The times to change we use, as files
+
+The access point's [guide](https://doc.transport.data.gouv.fr/reutilisations-des-donnees/procedures-de-repartage-des-donnees)
+(read on 2026-12-26) asks for changed ODbL data "sous le même format". Four of our French files give times: Paris, Toulouse, Belfort
+and Concarneau. Our server gives out the `transfers.txt` of each with the times we use, and the dataset's page there links it once:
+
+- `share_transfers` in [`transit-feeds.jsonl`](../../scripts/data/transit-feeds.jsonl) marks the feeds. While a feed is `off` it has no such file.
+- **The import writes the files** (`transit-feeds.py transfers`, `transfer-times/` in the timetable's folder), so they always belong to the
+  timetable in use. If one can't be written, it is missing that day, and the import goes on.
+- **The transit service gives them out** at `/api/transit/v1/timetables/<id>-transfers.txt`, for example `fr-tisseo-transfers.txt`. The source,
+  the licence, the day and what we changed are in `<id>-transfers.json`.
+
+[`transit-transfer-times.py`](../../scripts/data/transit-transfer-times.py) applies the rule of 6 above to the publisher's own file. It was compared with
+the changes in a timetable MOTIS built (2026-12-26, files of Denmark, Sweden and Luxembourg): all 112,076 between
+two stops or at one that MOTIS offers have the same time, but for two Swedish stops over MOTIS' 255 minutes. A change of more than
+15 minutes can be in the file though MOTIS doesn't offer it.
+
+## What the Licence Mobilités asks
+
+The timetable of Paris' region (`fr-idfm`) is under the [Licence Mobilités](https://cloud.fabmob.io/s/CJCEzKosfqqNBEx) (version of
+February 2021, read on 2026-12-26). The owner accepted its terms on 2026-12-26. This is our reading of them, not legal advice.
+
+| Article | It asks | What we do |
+|---|---|---|
+| 4.1 | Whoever publishes the file may ask who uses it | We load it from the national access point, which asks for nothing |
+| 5.2 | No use "incompatible avec la stratégie de mobilité" of the authority: safety, less road traffic, more public transport, walking and cycling, less emissions. It names a use it objects to and gives at least three working days | We show public transport, walks and bikes next to the car. If such a letter comes: `off` in the list, and the next import is without it |
+| 5.4 | A notice with every use, both names linked | The credits page has the licence's own sentence ("Contient des informations de …", `mobilites` in [`credits.ts`](../../apps/transit/src/credits.ts)) |
+| 5.5, 5.6 d | Share alike, but only information of the same nature, detail, time and area, published at the access point | As for the [ODbL](#what-the-odbl-asks): we change no planned time and no stop's name, and add no line to the network. What we change is below |
+| 5.6 d | Tell the publisher about errors | None known so far. Whoever finds one tells them |
+| 5.7 | No misleading use, up-to-date and complete data, no operator favoured | A new file every day, its date on the credits page. All operators' trips are searched alike. Delays are missing, and the apps show planned times as planned |
+| 5.8 | Give the changed database or the method of changing it | This page and the scripts it links are the method |
+
+What we change in it: the regional trains (TER) are left out, because SNCF's file has them. The RER and Transilien get the class
+of suburban trains, and their mission codes ("UZAR") are left out as directions. No time to change that the file gives gets shorter
+([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)), but some get longer (6 above).
 
 ## What CC BY-SA asks
 
@@ -263,6 +312,5 @@ network has to leave the collection's `only_agencies`.
   `pt-metro-mondego-metrobus`, `pt-metrobus-porto`, `ro-brasov`, the bus shapes of
   `pl-warsaw-mkuran`): the whole merged timetable would have to be under the ODbL, and other
   publishers' licences don't allow that.
-- **Paris**: the Licence Mobilités (see its `off`).
 - **CC BY-SA 4.0**: `es-autobus-urbano-de` and `si-kranjska-gora`, and three Romanian feeds that others
   list as CC BY-SA, are off for other reasons (their `off`).

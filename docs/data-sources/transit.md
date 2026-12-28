@@ -47,13 +47,14 @@ every feed makes every trip search slower
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
 our use are on. ODbL feeds are on only from France's national access point, whose conditions narrow
 the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)), and CC BY-SA timetables
-because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
+because the credits page then puts our own rights under it too. Paris' is on under the Licence Mobilités
+([what it asks](transit-timetable.md#what-the-licence-mobilités-asks)). Off are ODbL feeds from elsewhere, feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
 Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb) and [Vienna](#regional-and-city-timetables).
 
-**France**: 376 feeds are on (Monaco's buses are `mc`'s feed), and 33 more once [a question about their
-transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
+**France**: 404 feeds are on (Monaco's buses are `mc`'s feed), 27 of them [with times to change of their
+own](transit-timetable.md#files-with-times-to-change-of-their-own). All 409 were tried on a GitHub runner on
 2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
 | | Original four | With France |
@@ -120,7 +121,10 @@ It loads only the new feeds, the others are the daily import's stored files ([ho
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
-`days:https://PAGE#REGEX#ADDRESS` is for files with their first and last day in the name (Poznań's): of those with today in them the one that starts last.
+`days:https://PAGE#REGEX#ADDRESS` is for files with their first and last day in the name (Poznań's): of those with today in them the one that starts last. Files
+for the days after are joined with it (`transit-join-days.py`): each day has the trips of one file only, chosen the same way. Lines, stops and trips keep their ids, by which the live
+data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded, isn't whole, leaves a day with less than half the trips that today's has, or doesn't fit (a table that the script doesn't know, an id with blanks around it, or an id that means another
+line or stop there), or if the joined file breaks the import, today's comes in alone. The log says so.
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day. `dcat:https://…/sparql#DATASET` (Slovakia's) asks a catalogue for a dataset's zip.
 
@@ -199,7 +203,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | PID line alerts, trip updates need a key |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 141 feeds, 252 addresses |
+| `fr-…` (404 feeds) | SNCF and 403 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (134), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 141 feeds, 252 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 | `sk-zsr` | [Železnice Slovenskej republiky](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) (ŽSR) | [Slovakia's trains](#slovakias-trains): ZSSK, RegioJet, Leo Express | CC BY 1.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
@@ -593,12 +597,12 @@ downloaded daily, and the import's report calls for a look when most of its trip
 **France is covered in part**, and the apps say so under every result there (`GAPS`, as for Czechia).
 
 - **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
-  city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
+  local transport of Paris and its region ([below](#paris-and-its-region)); the
+  city networks of Marseille, Toulouse, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
   others; most regional coaches; some ferries.
-- **Missing:** the local transport of **Paris** and its region (metro, RER, Transilien, trams, buses:
-  the licence's "compatible use" clause, the owner decides), of **Lyon** (the open file is a changed copy from a third party, the
-  operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
-  times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
+- **Missing:** the local transport of **Lyon** (the open file is a changed copy from a third party, the
+  operator's own asks for a login), and [six small networks](transit-timetable.md#files-with-times-to-change-of-their-own) whose
+  files are about to end. 17 files have no licence.
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
   on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
 - **Names.** SNCF's file has internal line codes for the TGVs and Intercités ("601A", "631B"). The transit service shows
@@ -690,6 +694,25 @@ No errors, never out of memory.
   MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
+
+#### Paris and its region
+
+`fr-idfm` is Île-de-France Mobilités' file of all networks: metro, RER, Transilien, trams, buses, the
+funicular of Montmartre and the cable car C1.
+
+- **No delays, no notices.** The live times are only at IDFM's own platform PRIM, with an account and a key. So the times shown are the planned ones.
+- **TER** are in SNCF's file too, with delays: IDFM's copies are left out (`drop_agencies`). Of 330 on 29 December 2026 SNCF's file has 328 at the
+  same times and the other two up to 4 minutes apart.
+- **Doubles:** none between the two files at 15 stations checked.
+- **Directions:** RER and Transilien have a mission code there ("UZAR"). MOTIS shows the last stop
+  ([what we change](transit-timetable.md#what-we-change)).
+- **Times to change** come from the file (193,577 pairs of stops), and none is made shorter
+  ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)).
+- **Size** (GitHub's runner, 2026-12-26, all 474 files): the timetable's file grows from 2.95 to 3.11 GB (5 %), the import's peak heap from 3,820 to 3,990 MiB.
+- **Speed** (720 questions, live data, MOTIS with 2,560 MB, three runs): searches with the same answer take 8 to 13 % longer. It depends
+  on the distance, because the search really goes through Paris' network: 1.6 times the processor time within 200 km of Paris, 1.08 times up to 400 km,
+  1.01 times beyond 1,300 km. Both were measured with MOTIS before it stored equal times once. With that change and Paris (2026-12-27) the same questions take
+  24 % less processor time than before it without Paris, and the file has 2.73 GB.
 
 ### Seven small countries
 
@@ -984,13 +1007,14 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 `pl-poznan` is ZTM Poznań's file: 21 tram lines and 185 bus lines of the city and the towns around it, among them the night buses. Read, counted and tried on 2026-12-26.
 
 - **Short files:** each covers from one day (Christmas) to some weeks, half of them eight days or less. The next one comes on [ZTM's page](https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/) usually one to three days before it
-  begins. ZTM's plain address gives the newest file, which often hasn't begun yet. So the import looks at the page and takes the file with today in it (`days:` in [Feeds](#feeds)).
+  begins. ZTM's plain address gives the newest file, which often hasn't begun yet. So the import looks at the page, takes the file with today in it and joins the later ones that are there already (`days:` in [Feeds](#feeds)).
   By the page's list of all files, the plain address would have had no timetable for the day itself on 9 of the 360 days of 2026, this way it is none.
-- **What that means for a search:** Poznań has departures only up to the last day of the file, less than a week ahead on half the days of 2026. On 29 days it was the same evening: until the next morning's import
-  there is nothing for the next day. If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended") and calls for a look. It doesn't before that day: files that end within days are the rule here.
+- **What that means for a search:** Poznań has departures only up to the last day of the newest file. By the dates on ZTM's page, an import at 6:05 would have had nothing for the next day on 4 of the 361 days from 2 January to 28 December 2026
+  (29 with today's file alone), nothing for the day after that on 13 (57), and nothing for six days ahead on 113 (156). If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended") and calls for a look. It doesn't before that day: files that end within days are the rule here.
 - **Terms**, read at ZTM on [its page for developers](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/): the source, the day of the last update and that the data was processed must be named. All three are on the credits page
   that the apps link under every result: "ZTM Poznań", "File of …" and that we join and change the timetables. The server doesn't say how old a file is, so the day is that of the newest table in the zip.
   The logos of ZTM and the city mustn't be used, and we don't.
+- **Joined** on 2026-12-28 as a test: the files of 23, 26 and 27 December. All six days had the same trips as in ZTM's own files, with the same times, stops and ways, and no trip needed another id.
 - **Compared with ZTM's own site** on 2026-12-26: 14 of its stop boards for Monday, 28 December (lines 14, 18, 159, 213 and 603, 904 departures) are the file's to the minute.
 - **Live data** (GTFS-RT, the same terms) gives delays. The credits page shows the time of the live file.
 - **Not `required`:** if it can't be loaded, the import goes on without it.
