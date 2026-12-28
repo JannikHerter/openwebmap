@@ -1388,9 +1388,12 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
-- [Rome](https://romamobilita.it/it/tecnologie/open-data)'s delays are matched the same way. All its trips have a date, but some a wrong one at night:
-  in three samples of 25 and 26 December 2026, 20 of 926 named the day after or had times of it. The check of the times refuses those. 879 were kept, none on another
-  night than its own. Alerts and positions aren't used: no page gives the alerts a licence. The [dataset](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) with
+- [Rome](https://romamobilita.it/it/tecnologie/open-data)'s delays (buses and trams, no metro) are matched the same way, but some trips have a wrong date at night: for buses that
+  began the evening before it names the new day, and may move their next predictions by a day too. The check of the times refuses that only while the
+  update still has an old call. So Rome has an adapter of its own, `running`, for feeds that only report trips on their way or about to leave: it also
+  leaves out what would start more than three hours after the feed's timestamp, cancellations too. In nine samples of 25 to 27 December 2026 this kept
+  4,161 of 4,287 trips, none on another night than its own, also with the first one to five calls cut off (11 wrong matches without the rule).
+  Alerts and positions aren't used: no page gives the alerts a licence. The [dataset](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) with
   CC BY-SA has "dati in tempo reale", but its own copy of the delays stood still since 11 November, so we ask at the address that the same publisher names on its site.
   The price: 119,659 trips are no longer merged, `tt.bin` is 30 MB larger (of 3.46 GB) and the relay's index 36 MB.
   A round with 1,130 trips takes MOTIS 25 ms more and 16 MB of memory (28 December 2026; it knew all of them).

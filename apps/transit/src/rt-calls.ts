@@ -65,6 +65,9 @@ function stop(buf: Uint8Array, from: number, to: number) {
   return { seq, id, relation, arr, dep };
 }
 
+/** How the calls are checked. "running": the feed has only trips that are on their way or leave soon. */
+export type CallsMode = "calls" | "renfe" | "running";
+
 /** One scheduled trip or cancellation, on a day it actually runs. */
 function checkedTrip(
   buf: Uint8Array,
@@ -73,8 +76,9 @@ function checkedTrip(
   at: number,
   feed: string,
   index: RtIndex,
-  renfe: boolean,
+  mode: CallsMode,
 ) {
+  const renfe = mode === "renfe";
   let id = "",
     route = "",
     date = "",
@@ -104,6 +108,10 @@ function checkedTrip(
   const trip = index.trip(feed, id);
   const midnight = trip?.days[date];
   if (!trip || !midnight || (route && route !== trip.route)) return;
+  // Rome names the calendar day for some buses that began the evening before, and
+  // may move their predictions by a day too. Then only the start gives them away:
+  // nearly a day ahead, for a bus that is on the road.
+  if (mode === "running" && midnight + (trip.calls[0]?.[3] ?? 0) > at + 3 * 3600) return;
   const parts = [
     field(1, [field(1, id), field(3, date), field(4, relation), field(5, trip.route)]),
   ];
@@ -158,7 +166,7 @@ export function checkedCalls(
   at: number,
   feed: string,
   index: RtIndex,
-  renfe: boolean,
+  mode: CallsMode,
 ) {
   const out: Uint8Array[] = [];
   fields(buf, 0, buf.length, (n, w, a, b) => {
@@ -169,7 +177,7 @@ export function checkedCalls(
     fields(buf, a, b, (key, wire, v, end) => {
       if (wire !== 2) return;
       if (key === 1) id = buf.subarray(v, end);
-      if (key === 3) update = checkedTrip(buf, v, end, at, feed, index, renfe);
+      if (key === 3) update = checkedTrip(buf, v, end, at, feed, index, mode);
     });
     if (id && update) out.push(field(2, [field(1, id), update]));
   });

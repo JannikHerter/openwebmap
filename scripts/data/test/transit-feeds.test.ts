@@ -2455,7 +2455,7 @@ it("indexes the prepared calls on their service days and only unambiguous AVL li
   writeFileSync(
     join(dir, "data", "gtfsrt-feeds.json"),
     JSON.stringify([
-      { id: "buses-1", adapter: "calls" },
+      { id: "buses-1", adapter: "running" },
       { id: "buses-2", adapter: "alerts" },
       { id: "lu-1", adapter: "avl" },
     ]),
