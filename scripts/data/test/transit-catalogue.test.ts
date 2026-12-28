@@ -163,7 +163,8 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de de nl nl nl lu at-wiener-linien bg-sofia bg-sofia bg-sofia".split(" "),
       ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
-      ..."cz-pid cz-pid es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
+      ..."cz-pid cz-pid es-euskadi-euskotren es-euskadi-tuvisa".split(" "),
+      ..."es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
       ..."es-renfe-cercanias es-renfe-cercanias hu-mor".split(" "),
       ..."it-roma it-toscana-autolinee it-toscana-autolinee no no".split(" "),
       ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-a pl-krakow-m pl-krakow-m".split(" "),
@@ -171,8 +172,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 386",
-      "prepare 479",
+      "merged 384",
+      "prepare 477",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
