@@ -5053,7 +5053,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val route = _ui.value.route
         _ui.update { it.copy(along = search.takeIf { route != null }) }
         if (search == null || route == null) return
-        val query = search.category?.let { AlongQuery(it.osmTags) } ?: alongQuery(search.text.orEmpty())
         val server = c.settings.serverUrl
         val options = routing
         fun show(change: (AlongSearch) -> AlongSearch) = _ui.update {
@@ -5063,7 +5062,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         alongJob = viewModelScope.launch {
             try {
-                val found = c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, query) }
+                val found = c.computeForServer(server) {
+                    val query = search.category?.let { AlongQuery(it.osmTags) }
+                        ?: alongQuery(search.text.orEmpty(), c.strings.language)
+                    searchAlongRoute(c.geocoder, route.shape, query)
+                }
                 show { it.copy(load = Load.DONE, places = found.places, total = found.total, complete = found.complete) }
                 // (the phone's own router has no answer to this)
                 if (route.onPhone) return@launch
