@@ -3,7 +3,7 @@ import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
   fetchRouteDetails,
   laneIcon,
-  missedStop,
+  missedStops,
   type SpeedLimitSpan,
   signalPositions,
   speedLimitAt,
@@ -289,7 +289,7 @@ describe("signalPositions", () => {
   });
 });
 
-describe("missedStop", () => {
+describe("missedStops", () => {
   const a: LngLat = [11, 47.4];
   const b: LngLat = [11.01, 47.4];
   const c: LngLat = [11.02, 47.4];
@@ -301,17 +301,20 @@ describe("missedStop", () => {
   const off = (p: LngLat, m: number): LngLat => [p[0], p[1] + m / 111_320];
 
   it("finds the stop the router moved, also one on the way", () => {
-    expect(missedStop(route([a, b, c]), [a, b, c])).toBeUndefined();
-    const moved = missedStop(route([a, off(b, -2000), c]), [a, b, c]);
+    expect(missedStops(route([a, b, c]), [a, b, c])).toEqual([]);
+    const [moved] = missedStops(route([a, off(b, -2000), c]), [a, b, c]);
     expect(moved?.index).toBe(1);
     expect(moved?.meters).toBeGreaterThan(1900);
-    expect(missedStop(route([off(a, 500), b, c]), [a, b, c])?.index).toBe(0);
-    expect(missedStop(route([a, b, off(c, 900)]), [a, b, c])?.index).toBe(2);
+    // drawn from the route to the stop
+    expect(moved?.line).toEqual([off(b, -2000), b]);
+    expect(missedStops(route([off(a, 500), b, c]), [a, b, c])[0]?.index).toBe(0);
+    expect(missedStops(route([a, b, off(c, 900)]), [a, b, c])[0]?.index).toBe(2);
   });
 
-  it("names the worst one, skips unchecked stops and keeps small moves quiet", () => {
-    expect(missedStop(route([off(a, 500), off(b, 900), c]), [a, b, c])?.index).toBe(1);
-    expect(missedStop(route([a, off(b, 900), c]), [a, null, c])).toBeUndefined();
-    expect(missedStop(route([a, off(b, MISSED_STOP_M - 20), c]), [a, b, c])).toBeUndefined();
+  it("gives the worst one first, skips unchecked stops and keeps small moves quiet", () => {
+    const both = missedStops(route([off(a, 500), off(b, 900), c]), [a, b, c]);
+    expect(both.map((m) => m.index)).toEqual([1, 0]);
+    expect(missedStops(route([a, off(b, 900), c]), [a, null, c])).toEqual([]);
+    expect(missedStops(route([a, off(b, MISSED_STOP_M - 20), c]), [a, b, c])).toEqual([]);
   });
 });

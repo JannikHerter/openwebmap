@@ -253,6 +253,7 @@ function returnRules(feed: ParsedFeed, geofence: Geofence): GbfsSystem["returns"
   const homeTypes = new Set<string>();
   for (const v of feed.vehicleStatus ?? []) if (v.hasHome) homeTypes.add(v.vehicleTypeId);
   const rule = (type: VehicleType): ReturnRule => {
+    if (feed.dublinRacks) return { rc: "ANY_STATION", known: true, stationParking: true };
     if (type.returnConstraint) {
       const rc = type.returnConstraint;
       return { rc, known: true, stationParking: rc !== "NONE" };
@@ -364,6 +365,7 @@ function* buildSteps(
     if (s.vehicleTypesAvailable) {
       const resolved = s.vehicleTypesAvailable.filter((a) => typeOf(a.vehicleTypeId));
       // All listed types unknown: MOTIS then offers the station for every product.
+      if (feed.checkedStations && !resolved.length) continue;
       available =
         resolved.length > 0
           ? resolved.filter((a) => a.count > 0).map((a) => typeOf(a.vehicleTypeId) as VehicleType)
@@ -400,7 +402,11 @@ function* buildSteps(
   const atStation = new Map<string, PickupEntry>();
   for (const [n, v] of (feed.vehicleStatus ?? []).entries()) {
     if (n % STEP === 0) yield;
-    const si = v.stationId !== undefined ? stationIdx.get(v.stationId) : stationAt.get(place(v));
+    const si = feed.dublinRacks
+      ? undefined
+      : v.stationId !== undefined
+        ? stationIdx.get(v.stationId)
+        : stationAt.get(place(v));
     const st = si !== undefined ? stations[si] : undefined;
     const lat = v.lat ?? st?.lat;
     const lon = v.lon ?? st?.lon;
@@ -479,6 +485,10 @@ class StatusAge {
 
   constructor(opts: GbfsStoreOptions) {
     this.now = opts.now ?? Date.now;
+  }
+
+  reportFresh(at: number | undefined): boolean {
+    return at !== undefined && at <= this.now() + 60_000 && this.fresh(at);
   }
 
   private fresh(at: number | undefined): boolean {
@@ -581,7 +591,13 @@ export class GbfsView {
         if (ff && !ff.has(e.type.formFactor)) return;
         const d = distanceLonLatM(lon, lat, e.lon, e.lat);
         if (!(d <= radiusM)) return; // also NaN
-        if (e.kind === "vehicle") {
+        if (sys.times.checkedStations) {
+          if (e.kind === "station" && !this.age.reportFresh(sys.status[e.station]?.reportedAt))
+            return;
+          if (e.vehicle?.reportedAt !== undefined && !this.age.reportFresh(e.vehicle.reportedAt))
+            return;
+        }
+        if (e.kind === "vehicle" || sys.times.checkedStations) {
           e.allowed ??= startAllowed(sys.geofence, e);
           if (!e.allowed) return;
         }
@@ -597,7 +613,17 @@ export class GbfsView {
   private returnable(sys: GbfsSystem, i: number, vehicleTypeId: string): boolean {
     // no station_status at all: every station accepts returns; a stale one: none does
     if (sys.times.stationStatusAt !== undefined && !this.age.stationsFresh(sys.times)) return false;
+    if (sys.times.dublinRacks) {
+      const rack = sys.stations[i];
+      return !!rack && sys.geofence.permitsRack(rack.lat, rack.lon, vehicleTypeId);
+    }
     const s = sys.status[i];
+    if (sys.times.checkedStations) {
+      const station = sys.stations[i];
+      if (!station || !this.age.reportFresh(s?.reportedAt)) return false;
+      const r = sys.geofence.at(station.lat, station.lon, vehicleTypeId, true);
+      if (!r.rideThroughAllowed || !r.rideEndAllowed) return false;
+    }
     if (s && (!s.isInstalled || !s.isReturning)) return false;
     const d = s ? sys.docks.get(i) : undefined;
     return d ? (d.get(vehicleTypeId) ?? 0) > 0 : s?.numDocksAvailable !== 0;
@@ -633,7 +659,7 @@ export class GbfsView {
   canEndRide(feedId: string, vehicleTypeId: string, lat: number, lon: number): boolean {
     const sys = this.systems.get(feedId);
     const type = sys && resolveType(sys, vehicleTypeId);
-    if (!sys || !type) return false;
+    if (!sys || !type || sys.times.checkedStations) return false;
     const { stationParking } = sys.returns(type);
     if (endAllowed(sys.geofence.at(lat, lon, type.id, stationParking))) return true;
     return sys.areaGrid.some(lat, lon, (i) => {
@@ -687,6 +713,7 @@ interface Feed {
 
 /** Whether every file with rules that the feed lists was read (a status that got too old was). */
 const complete = ({ parts, times }: Feed): boolean =>
+  !times.unverified &&
   (times.rules ?? []).every(
     (p) => parts[p as Part] || (p === "stationStatus" && times.stationStatusAt !== undefined),
   );

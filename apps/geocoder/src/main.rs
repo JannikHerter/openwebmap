@@ -3,6 +3,7 @@
 //!   zstd -dc a.jsonl.zst b.jsonl.zst | geocoder build --out DIR [--tmp DIR] [--mem-mb 2048]
 //!       [--threads 2] [--languages de,nl,en,fr] [--extra-tags name,opening_hours,...]
 //!       [--names FILE]   (names for churches OSM has none for; names.rs)
+//!       [--facilities FILE]   (facilities and access tags from OSM; facilities.rs)
 //!   geocoder serve --index DIR [--listen 0.0.0.0:2322] [--workers N] [--deadline-ms 1500] [--log-slow-ms 1000]
 //!       [--venues FILE]   (venue outlines for /inside; default: venues.geojsonl next to the index)
 //!       [--keep-mb N]     (keep up to N MB of the index that searches use in memory; keep.rs)
@@ -71,7 +72,7 @@ fn load_venues(args: &[String], index: &std::path::Path) -> venues::Venues {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--place-languages es,tr] [--extra-tags a,b] [--names FILE] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N] [--venues FILE] [--keep-mb N]\n  geocoder limits [--listen ADDR] [--route BURST/PER_SECOND] [--search …] [--tiles …]\n  geocoder health [ADDR]\n  geocoder query|reverse|inside|brand|along --index DIR [--venues FILE] 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--place-languages es,tr] [--extra-tags a,b] [--names FILE] [--facilities FILE] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N] [--venues FILE] [--keep-mb N]\n  geocoder limits [--listen ADDR] [--route BURST/PER_SECOND] [--search …] [--tiles …]\n  geocoder health [ADDR]\n  geocoder query|reverse|inside|brand|along --index DIR [--venues FILE] 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
     );
     std::process::exit(2)
 }
@@ -92,6 +93,7 @@ fn main() -> io::Result<()> {
                 extra_tags: list(arg(&args, "--extra-tags"), ""),
                 max_bad_ratio: arg(&args, "--max-bad-ratio").and_then(|s| s.parse().ok()).unwrap_or(0.001),
                 names: arg(&args, "--names").map(PathBuf::from),
+                facilities: arg(&args, "--facilities").map(PathBuf::from),
             };
             let stdin = io::stdin();
             build::build(stdin.lock(), &opts)?;
