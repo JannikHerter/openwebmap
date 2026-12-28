@@ -1,0 +1,62 @@
+name: Street sky states
+
+# Research (notes of the Street weather moonshot, scripts/research/street-weather/state): the sky over every street of the ten states whose
+# servers answer GitHub's runners, in 16 parts of up to four hours, four a night: 23:00 to 7:00 (docs/development.md on main, "Experiments").
+# Streets, height lists and far terrain come from street-sky-germany.yml. Runs only on its own branch, when this file changes. Not for main.
+# Each night: the next four parts. What a part doesn't finish in time ("time is up" in its log) is taken up at the end.
+on:
+  push:
+    branches: [t3/moonshot-street-weather]
+    paths: [.github/workflows/street-sky-states.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  TOOLS: scripts/research/street-weather/state
+
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 235 }
+
+  sky:
+    needs: slots
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        include: [{ part: 0, slot: 0 }, { part: 1, slot: 1 }, { part: 2, slot: 0 }, { part: 3, slot: 1 }]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 260
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pip install --quiet numpy==2.5.5 rasterio
+      - run: cd "$TOOLS" && gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: sky-heights, path: h, run-id: 52327557953, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: streets-*, path: s, run-id: 52327557953, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: streets-*, path: s, run-id: 52310230628, github-token: "${{ github.token }}" }
+      - run: |
+          for d in s/*; do mkdir -p "${d:0:12}x" && tar --zstd -xf "$d/streets.tar.zst" -C "${d:0:12}x" && rm -r "$d"; done; ls s/*/streets | head -30; df -h . | tail -1
+          mkdir -p w32 w33 sky
+          # one process per map zone, each in a folder of its own: they load from different servers
+          sky() {
+            cd "w$1"
+            HOURS=3.5 CORES=$3 PYTHONUNBUFFERED=1 python "../$TOOLS/sky.py" "../h/index-$1.json.gz" "../s/streets-$1x/streets" "../h/far-$1.npy" \
+              "../sky/$1" "${{ matrix.part }}/16" "$2" 2>&1 | sed -u "s/^/$1: /"
+          }
+          set -o pipefail
+          (sky 32 by,bw,rp,he,sl 3) & a=$!
+          (sky 33 bb,sn,mv,be 2) & b=$!
+          (while sleep 600; do df -h . | tail -1; free -m | sed -n 2p; done) & c=$!
+          bad=0; wait $a || bad=1; wait $b || bad=1; kill $c; exit $bad
+      - if: always()
+        run: find sky -name '*.part.npz' -delete; find sky -name '*.npz' | wc -l; du -sh sky/*; df -h . | tail -1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: "sky-${{ matrix.part }}", path: sky, retention-days: 30, compression-level: 0 }
