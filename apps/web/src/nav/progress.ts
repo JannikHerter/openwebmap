@@ -408,29 +408,115 @@ export function stopsReached(
   return Math.min(n, stops);
 }
 
+/** On a road taken more than once, only the last pass can turn it grey. Index
+ * the later segments at both ends, once per shape. A stop can cut the same
+ * road at a different point, so keep the part outside the overlap. */
+function lastPasses(shape: LngLat[]) {
+  const later = new Map<string, LngLat[]>();
+  // No entry means the whole segment, null means none of it.
+  const cuts = new Map<number, [LngLat, LngLat] | null>();
+  function ends(at: LngLat) {
+    const key = String(at);
+    let list = later.get(key);
+    if (!list) {
+      list = [];
+      later.set(key, list);
+    }
+    return list;
+  }
+  function trim(a: LngLat, b: LngLat) {
+    const adjacent = ends(a);
+    let from = a;
+    // Stops can divide just one pass. Follow the later pass through them,
+    // always getting closer to b, or record where it continues past b.
+    let at: LngLat;
+    do {
+      at = from;
+      for (const c of at === a ? adjacent : ends(at)) {
+        if (c[0] === b[0] && c[1] === b[1]) return b;
+        // Same ray from at, within the rounding of the router's six decimal places.
+        if ((b[0] - at[0]) * (c[0] - at[0]) + (b[1] - at[1]) * (c[1] - at[1]) <= 0) continue;
+        const shorter = distanceM(at, c) < distanceM(at, b);
+        const hit = shorter ? snapToLine([at, b], c) : snapToLine([at, c], b);
+        if (!hit || hit.distanceM > 0.15) continue;
+        if (!shorter) {
+          ends(b).push(c);
+          return b;
+        }
+        if (distanceM(c, b) < distanceM(from, b)) from = c;
+      }
+    } while (from !== at);
+    adjacent.push(b);
+    return from;
+  }
+  for (let i = shape.length - 2; i >= 0; i--) {
+    const a = shape[i] as LngLat;
+    const b = shape[i + 1] as LngLat;
+    const from = trim(a, b);
+    const to = trim(b, a);
+    if (from === b || to === a) cuts.set(i, null);
+    else if (from !== a || to !== b) cuts.set(i, [from, to]);
+  }
+  return cuts;
+}
+
 export interface TraveledLine {
-  prefix: LngLat[] | undefined;
-  end: LngLat[];
+  prefix: LngLat[][] | undefined;
+  end: LngLat[][];
+  split: number;
+  cuts: ReturnType<typeof lastPasses>;
 }
 
 const TRAVELED_STEP = 128;
 
 /** From the start of this shape to the snapped position. As on Android, the two map
- * sources share the vertex at the split. Reuse the prefix so only the short end needs
+ * sources split at a route vertex. Each holds separate lines across gaps where
+ * the route comes back. Reuse the prefix so only the short end needs
  * retiling on most fixes. Pass the previous line only for the same shape. */
 export function traveledLine(
   shape: LngLat[],
   snap: Pick<Snap, "index" | "point">,
   previous?: TraveledLine,
 ): TraveledLine {
+  const cuts = previous?.cuts ?? lastPasses(shape);
+  function parts(start: number, end: number, point?: LngLat) {
+    const lines: LngLat[][] = [];
+    let line: LngLat[] | undefined;
+    for (let i = start; i < end + (point ? 1 : 0); i++) {
+      const cut = cuts.get(i);
+      if (cut === null) {
+        line = undefined;
+        continue;
+      }
+      const a = shape[i] as LngLat;
+      const b = shape[i + 1] as LngLat;
+      const from = cut?.[0] ?? a;
+      let to = i === end && point ? point : b;
+      if (cut) {
+        if (from !== a) line = undefined;
+        if (distanceM(a, cut[1]) < distanceM(a, to)) to = cut[1];
+        if (distanceM(a, from) >= distanceM(a, to)) {
+          line = undefined;
+          continue;
+        }
+      }
+      if (!line) {
+        line = [from];
+        lines.push(line);
+      }
+      line.push(to);
+      if (to !== b) line = undefined;
+    }
+    return lines;
+  }
   let prefix = previous?.prefix;
-  let split = prefix ? prefix.length - 1 : 0;
+  let split = previous?.split ?? 0;
   if (!previous || snap.index < split || snap.index >= split + 2 * TRAVELED_STEP) {
     // Leave room on both sides so GPS jitter across the boundary doesn't move it back.
     split = Math.max(0, snap.index - TRAVELED_STEP);
-    prefix = split ? shape.slice(0, split + 1) : undefined;
+    prefix = split ? parts(0, split) : undefined;
   }
-  return { prefix, end: [...shape.slice(split, snap.index + 1), snap.point] };
+  return { prefix, end: parts(split, snap.index, snap.point), split, cuts };
 }
 
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */

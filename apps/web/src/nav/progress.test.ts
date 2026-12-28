@@ -429,7 +429,7 @@ describe("traveledLine", () => {
   it("runs from the start of the route to the position on it", () => {
     const snap = snapAhead(shape, [13.025, 52.001], undefined, 50);
     expect(snap?.index).toBe(2);
-    expect(traveledLine(shape, snap as NonNullable<typeof snap>).end).toEqual([
+    expect(traveledLine(shape, snap as NonNullable<typeof snap>).end[0]).toEqual([
       [13, 52],
       [13.01, 52],
       [13.02, 52],
@@ -438,7 +438,7 @@ describe("traveledLine", () => {
   });
 
   it("is only the start point at the start", () => {
-    expect(traveledLine(shape, { index: 0, point: [13, 52] }).end).toEqual([
+    expect(traveledLine(shape, { index: 0, point: [13, 52] }).end[0]).toEqual([
       [13, 52],
       [13, 52],
     ]);
@@ -447,18 +447,51 @@ describe("traveledLine", () => {
   const long = Array.from({ length: 6000 }, (_, i): LngLat => [13 + i / 10000, 52]);
   const fix = (index: number) => ({ index, point: [13 + (index + 0.5) / 10000, 52] as LngLat });
 
+  it("leaves the return visible even where the way out is in the long prefix", () => {
+    const out = long.slice(0, 501);
+    const route = [...out, ...out.slice(0, -1).reverse()];
+    const there = traveledLine(route, fix(450));
+    expect(there.prefix).toEqual([]);
+    expect(there.end).toEqual([]);
+    const point = fix(449).point;
+    const back = traveledLine(route, { index: 550, point }, there);
+    expect(back.cuts).toBe(there.cuts);
+    expect(back.prefix).toBe(there.prefix);
+    expect(back.end).toEqual([[...route.slice(500, 551), point]]);
+  });
+
+  it("leaves separate grey stretches when the return ends part way along a segment", () => {
+    const a: LngLat = [13, 52];
+    const home: LngLat = [13.0002, 52];
+    const b: LngLat = [13.001, 52];
+    const point = fix(5).point;
+    expect(traveledLine([a, b, home], { index: 1, point }).end).toEqual([
+      [a, home],
+      [b, point],
+    ]);
+  });
+
+  it("follows a shared segment through stops that divide just one pass", () => {
+    const route = [0, 1, 2, 3, 6, 3, 0].map((i) => long[i] as LngLat);
+    const point = fix(5).point;
+    expect(traveledLine(route, { index: 4, point }).end).toEqual([[long[6], point]]);
+    expect(traveledLine(route.reverse(), { index: 1, point }).end).toEqual([]);
+  });
+
   it("only replaces the long prefix occasionally, with one shared vertex and no missing segments", () => {
     let line: TraveledLine | undefined;
     let submitted = 0;
     for (let i = 5500; i < 5800; i++) {
       const snap = fix(i);
       const next = traveledLine(long, snap, line);
-      if (next.prefix !== line?.prefix) submitted += next.prefix?.length ?? 0;
-      submitted += next.end.length;
+      const prefix = next.prefix?.[0] ?? [];
+      const end = next.end[0] ?? [];
+      if (next.prefix !== line?.prefix) submitted += prefix.length;
+      submitted += end.length;
       line = next;
-      expect(line.prefix?.at(-1)).toBe(line.end[0]);
-      expect(line.end.at(-1)).toBe(snap.point);
-      expect((line.prefix?.length ?? 1) + line.end.length - 1).toBe(i + 2);
+      expect(prefix.at(-1)).toBe(end[0]);
+      expect(end.at(-1)).toBe(snap.point);
+      expect(prefix.length + end.length - 1).toBe(i + 2);
     }
     expect(submitted).toBeLessThan(100_000);
   });
@@ -471,7 +504,7 @@ describe("traveledLine", () => {
     expect(back.prefix).toBe(after.prefix);
     for (const i of [627, 499, 10]) {
       const { prefix, end } = traveledLine(long, fix(i), back);
-      expect([...(prefix?.slice(0, -1) ?? []), ...end]).toEqual([
+      expect([...(prefix?.[0]?.slice(0, -1) ?? []), ...end.flat()]).toEqual([
         ...long.slice(0, i + 1),
         fix(i).point,
       ]);
