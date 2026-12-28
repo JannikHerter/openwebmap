@@ -2182,6 +2182,12 @@ mod tests {
             let at = [3.0 + 0.1 * (i % 25) as f64, 50.0 + 0.03 * (i / 25) as f64];
             street(91_000 + 10 * i, "Kerkstraat", &town, at, &["15"]);
         }
+        for i in 0..600u32 {
+            let kind = r#""osm_key":"amenity","osm_value":"restaurant","address_type":"other""#;
+            let what = format!(r#"{kind},"importance":0.01,"name":{{"name":"Eethuis {i}"}}"#);
+            let at = [3.0 + 0.1 * (i % 25) as f64, 50.0 + 0.03 * (i / 25) as f64];
+            add(99_000 + i, &what, r#""city":"Meise""#, at);
+        }
         add(90_001, &village("Steenhuffel"), r#""city":"Londerzeel""#, [4.3, 51.0]);
         add(90_002, &village("Heilige Kruis"), r#""city":"Meise""#, [4.4, 51.0]);
         // (longer than what the beginning of a word is compared with)
@@ -2218,19 +2224,39 @@ mod tests {
                 assert_eq!((answers[0].0, first(&answers[0].1)), (200, Some(house)), "{ask}");
             }
         }
-        // a pack with more places or houses than a search may hold is refused, whatever is asked for
+        // a search that would take more memory than it may is refused, whatever it asks for: names and
+        // places, houses in lists of streets, points, lists of a tag. What the search before it left counts too
         for ask in [
             "/api?q=Steenhuffel",
             "/api?q=Kerkstraat%2015%20Steenhuffel&lon=4.31&lat=51.01&zoom=13",
-            "/reverse?lon=4.3&lat=51&radius=5&osm_tag=place:village",
             "/reverse?lon=4.301&lat=51.001&radius=1",
+            "/reverse?lon=4.3&lat=50.6&radius=5&osm_tag=amenity:restaurant",
         ] {
-            assert_eq!(host.round(&[ask.to_string()]).unwrap().0[0].0, 200, "{ask}");
-            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
-            let mut few = Host::open(file, 1 << 24, Limits { memory: 100, ..Limits::default() }).unwrap();
-            let e = few.round(&[ask.to_string()]).unwrap_err();
-            assert!(e.to_string().ends_with("the pack is damaged"), "{ask}: {e}");
+            let ask = [ask.to_string()];
+            let open = |memory: usize| {
+                let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+                Host::open(file, 1 << 24, Limits { memory, ..Limits::default() }).unwrap()
+            };
+            let mut host = open(1 << 28);
+            let (first, t) = host.round(&ask).unwrap();
+            let (again, u) = host.round(&ask).unwrap();
+            assert!(first[0].0 == 200 && first == again, "{ask:?}");
+            assert!(t.memory > 1000 && u.memory * 4 > t.memory * 3, "{ask:?}: {} {}", t.memory, u.memory);
+            assert_eq!(open(t.memory).round(&ask).unwrap().0, first);
+            let e = open(t.memory - 1).round(&ask).unwrap_err();
+            assert!(e.to_string().ends_with("the pack is damaged"), "{ask:?}: {e}");
         }
+        // the nearest areas' lists of a tag first, and only so many bytes of them
+        let near = |tagged: usize| {
+            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+            let mut host = Host::open(file, 1 << 24, Limits { tagged, ..Limits::default() }).unwrap();
+            let ask = "/reverse?lon=4.2&lat=50.4&radius=50&limit=50&osm_tag=amenity:restaurant";
+            let (answers, _) = host.round(&[ask.to_string()]).unwrap();
+            let v: Value = serde_json::from_str(&answers[0].1).unwrap();
+            v["features"].as_array().unwrap().len()
+        };
+        let (all, some) = (near(4 << 20), near(2 << 10));
+        assert!(all > 20 && some < all && near(0) == 0, "{some} of {all}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -31,6 +31,8 @@ pub struct Traffic {
     pub ms: f64,
     /// places and points looked at (`Limits::work`), the most of one request
     pub work: u64,
+    /// bytes of memory that the blocks of one request take (`Limits::memory`), the most of one
+    pub memory: usize,
 }
 
 impl std::ops::AddAssign for Traffic {
@@ -41,6 +43,7 @@ impl std::ops::AddAssign for Traffic {
         self.steps += t.steps;
         self.ms += t.ms;
         self.work = self.work.max(t.work);
+        self.memory = self.memory.max(t.memory);
     }
 }
 
@@ -140,6 +143,7 @@ impl Host {
         store.end(id);
         result?;
         t.work = jobs.iter().map(Request::work).max().unwrap_or(0);
+        t.memory = jobs.iter().map(Request::memory).max().unwrap_or(0);
         Ok((out.into_iter().flatten().collect(), t))
     }
 
@@ -266,6 +270,7 @@ fn table(name: &str, list: &[Traffic]) {
     println!("  kB           {}", col(&|t| t.bytes as f64 / 1000.0));
     println!("  CPU ms       {}", col(&|t| t.ms));
     println!("  work         {}", col(&|t| t.work as f64));
+    println!("  memory, MB   {}", col(&|t| t.memory as f64 / 1e6));
 }
 
 const TYPED: [&str; 7] =
