@@ -319,11 +319,12 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       }),
     };
     files["/es-catalonia-intercity-bus.zip"] = {
-      body: gtfs(3, undefined, undefined, {
-        "routes.txt": "route_id,agency_id,route_long_name,route_type\nr,A,Bus,3\nd,A,Bus (TAD),3\n",
-        "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\n",
+      body: gtfs(4, undefined, undefined, {
+        "routes.txt":
+          "route_id,agency_id,route_long_name,route_type\nr,A,Bus,3\nd,A,Bus (TAD),3\nc,A,R2 Clic.cat,3\n",
+        "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\nc,d,t3\n",
         "nota.txt": 'route_id,trip_id,nota\nr,t1,"Reserva\nprèvia"\n',
-        "stop_times.txt": times(["s2", "s2", "s2"]),
+        "stop_times.txt": times(["s2", "s2", "s2", "s2"]),
       }),
     };
     files["/es-generalitat-valenciana.zip"] = {

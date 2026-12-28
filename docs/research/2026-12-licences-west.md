@@ -46,7 +46,10 @@ the region and link the licence and our method. No planned time, coordinate or n
 | [Aisne](https://geocatalogue.hautsdefrance.fr/geonetwork/opendata/fre/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http%3A%2F%2Fwww.isotc211.org%2F2005%2Fgmd&elementSetName=full&id=e3ac67b5-75db-4990-9076-d59bd5c4aa26) | [82170](https://www.data.gouv.fr/api/1/datasets/66d25e446c064cce497093a1/) | On, scheduled services only |
 | [Aisne schools](https://geocatalogue.hautsdefrance.fr/geonetwork/opendata/fre/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http%3A%2F%2Fwww.isotc211.org%2F2005%2Fgmd&elementSetName=full&id=a7db96bc-d6b1-4578-8f61-dc69ca729216) | [82276](https://www.data.gouv.fr/api/1/datasets/667005d113503ed936c4be56/) | Off, school transport |
 
-- All seven selected files run through 31 August 2027. Compare [Nord's lines](https://www.hautsdefrance-mobilites.fr/se-deplacer/transports-interurbains/nord/)
+- All seven calendars run through 31 August 2027. Nord 3A and 4 declare 3 January in
+  `feed_info.txt`. We use their later dated term and holiday schedules, including explicit
+  exceptions through July. This differs from AMB's rolling six-day publication over
+  multi-year calendars. Compare [Nord's lines](https://www.hautsdefrance-mobilites.fr/se-deplacer/transports-interurbains/nord/)
   with [school services](https://www.hautsdefrance-mobilites.fr/se-deplacer/transport-scolaire/).
   Keep 8xx and 9xx with optional E, omit S. Keep Aisne 5xx without the reservation suffix
   `_TAD`. No general passenger access verified for the three school files.
@@ -169,7 +172,8 @@ The importer filters demand-responsive service. Don't infer a grant for separate
   Credit Generalitat de Catalunya and the department with the update date. No sublicensing,
   added restrictions or use of logos. In 932 lines some bookings are only in `nota.txt`
   (2,952 notes, 25 multiline). Omit trips with notes, including service-day qualifications,
-  on-demand lines and calls requiring prior contact.
+  on-demand lines and calls requiring prior contact. Clic.cat is identified as on-demand
+  in the notes. Exclude the whole service, even where individual trips have no such note.
 - **On.** [AMB Informació](https://www.amb.cat/ca/web/area-metropolitana/dades-obertes/cataleg/detall/-/dataset/informacio-de-companyies--linies-i-recorreguts/1033377/11692)
   specifies free authorisation under [Law 37/2007, art. 4](https://www.boe.es/buscar/act.php?id=BOE-A-2007-19814#a4)
   for this daily GTFS. Commercial and noncommercial reuse covered. [AMB's conditions](https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html)
@@ -254,6 +258,6 @@ trips in the files, before merging duplicate trips in the import.
 | Nord 1, 2, 3A, 4 | 233, 328, 187, 177 | 31 August 2027 |
 | Aisne, Pas-de-Calais, Somme | 163, 315, 179 | 31 August 2027 |
 | AMB | 12,508 | 2 January 2027 |
-| Catalan intercity | 16,156 | 1 June 2027 |
+| Catalan intercity | 16,094 | 1 June 2027 |
 | Lisbon metro, Coimbra | 1,443, 755 | 31 July 2027 |
 | MTS | 676 | 31 December 2032 (weekends) |

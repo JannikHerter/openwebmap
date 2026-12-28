@@ -34,7 +34,7 @@ stops go too. A trip left out loses all its calls.
   optionally followed by E. In Aisne we keep three digits beginning with 5. This leaves out
   school circuits and on-demand variants. No stops or planned times are corrected.
 - In the Barcelona metropolitan and Catalan intercity files, leave out trips with fewer
-  than two calls or pickup or drop-off codes 2 or 3. In the latter we also leave out lines marked TAD or demanda
+  than two calls or pickup or drop-off codes 2 or 3. In the latter we also leave out lines marked TAD, demanda or Clic.cat
   and trips qualified by separate notes. For AMB we limit regular days and exceptions
   to the dates confirmed by `feed_info.txt`.
 - In Metro Transportes do Sul's file we skip macOS metadata and read the misspelled

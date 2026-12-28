@@ -970,7 +970,7 @@ def passenger_trips(z, files, fid):
             with z.open(files["nota.txt"]) as raw:
                 omit.update(r["trip_id"] for r in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig")))
             demand = {r["route_id"] for r in rows(z, files["routes.txt"])
-                      if re.search(r"\bTAD\b|demanda", r["route_long_name"], re.I)}
+                      if re.search(r"\bTAD\b|demanda|clic\.cat", r["route_long_name"], re.I)}
         return {r["trip_id"] for r in rows(z, files["trips.txt"])
                 if calls[r["trip_id"]] >= 2 and r["trip_id"] not in omit and r["route_id"] not in demand}, None
     if fid.startswith("fr-hdf-"):
