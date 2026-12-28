@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import { useModal } from "./useModal.ts";
 
 /** QR code as SVG rects (no innerHTML): one path of all dark modules. The encoder loads on use. */
 export function QrCode({ text }: { text: string }) {
@@ -40,11 +41,7 @@ export function QrDialog({
   note?: string;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
+  const ref = useModal();
   return (
     <dialog
       ref={ref}

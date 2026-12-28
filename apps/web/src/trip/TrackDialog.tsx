@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { StreetMode } from "../directions/travelOptions.ts";
 import { type GpxTrack, MAX_TRACK_M } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
@@ -6,6 +6,7 @@ import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { useModal } from "../ui/useModal.ts";
 import "./trackDialog.css";
 
 export const pin = (lngLat: LngLat, name: string): Place => ({
@@ -79,10 +80,7 @@ export function TrackDialog({
   const follow = useFollowTrack();
   const current = useAppState().mode;
   const [mode, setMode] = useState<StreetMode>(current === "transit" ? "pedestrian" : current);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
-  }, []);
+  const dialog = useModal();
   const choose = tracks.some((track) => track.distanceM <= MAX_TRACK_M);
   const title = t(choose && tracks.length > 1 ? "trackPick" : "trackFollow");
   return (

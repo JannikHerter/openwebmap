@@ -1,7 +1,8 @@
 import type { FuelComplaint, FuelComplaintType, FuelStation } from "@openwebmap/shared";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useModal } from "../ui/useModal.ts";
 import { FUEL_LABELS } from "./fuel.ts";
 
 /** What can be wrong, in MTS-K's complaint types (the prices it publishes, the master data). */
@@ -38,15 +39,10 @@ export function FuelComplaintDialog({
   station: FuelStation;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const [type, setType] = useState<FuelComplaintType>("wrongPriceE10");
   const [value, setValue] = useState("");
   const [status, setStatus] = useState<Status>("idle");
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
 
   const isPrice = type.startsWith("wrongPrice");
   const price = isPrice ? parsePumpPrice(value) : undefined;

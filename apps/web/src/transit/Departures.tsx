@@ -6,6 +6,7 @@ import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { useModal } from "../ui/useModal.ts";
 import {
   type BoardAnswer,
   type BoardFilter,
@@ -336,16 +337,13 @@ function TripStops({
   at: LngLat;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [trip, setTrip] = useState<Trip>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const zoneAt = useZoneAt();
   // of an arrival the stops before this one are what is left of the trip
   const [earlier, setEarlier] = useState(departure.arrival);
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
+  const ref = useModal();
 
   // Keep the selected run even after it leaves the board. Refresh on return to the tab.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Try again restarts the request immediately.

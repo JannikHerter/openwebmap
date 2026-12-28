@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { parseMenuLink, reportNoteText } from "./reportNote.ts";
+import { useModal } from "./useModal.ts";
 
 type Status =
   | { kind: "idle" }
@@ -18,14 +19,9 @@ type Status =
 export function ReportDialog() {
   const { report } = useAppState();
   const dispatch = useDispatch();
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const [text, setText] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
 
   if (!report) return null;
   const close = () => ref.current?.close();

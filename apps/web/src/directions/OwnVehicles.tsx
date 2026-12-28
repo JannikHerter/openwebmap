@@ -1,7 +1,8 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useDispatch } from "../state.tsx";
+import { useModal } from "../ui/useModal.ts";
 import {
   type EvPlug,
   type RouteOptions,
@@ -131,14 +132,11 @@ function VehicleDialog({
   onDelete: (() => void) | undefined;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const { kmPerUnit, symbol } = useDistances();
   const [kind, setKind] = useState(vehicle.kind);
   const [fuel, setFuel] = useState(vehicle.fuel);
   const [plugs, setPlugs] = useState(vehicle.plugs);
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
+  const ref = useModal();
   const range = Math.round(vehicle.rangeKm / kmPerUnit);
   const electric = kind === "car" && fuel === "electric";
 

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { t } from "../lib/i18n.ts";
+import { useModal } from "./useModal.ts";
 
 /**
  * Asks before something that can't be taken back. `run` does it and closes the dialog; when it
@@ -20,11 +21,8 @@ export function ConfirmDialog({
   run: () => void | Promise<void>;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  useEffect(() => {
-    if (ref.current && !ref.current.open) ref.current.showModal();
-  }, []);
 
   return (
     <dialog ref={ref} className="report-dialog" aria-label={title} onClose={onClose}>

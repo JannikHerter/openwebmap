@@ -6,6 +6,7 @@ import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
 import { useDispatch } from "../state.tsx";
 import { TrackDialog } from "../trip/TrackDialog.tsx";
+import { useModal } from "../ui/useModal.ts";
 import { chosenItems, type ImportItem, reviewLists, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
@@ -71,12 +72,9 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
   /** The lists not to import, and the rough places to import all the same. */
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   const [wanted, setWanted] = useState<ReadonlySet<number>>(new Set());
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   /** What `onDone` gets once the dialog has closed (and the focus is back where it was). */
   const outcome = useRef<string>(undefined);
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
-  }, []);
 
   const { ready, lists, rough, missing } = useMemo(() => {
     // The first list still sets the merge order when copies have different notes or space runs out.
