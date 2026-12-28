@@ -58,6 +58,12 @@ interface Open {
 const GONE_MS = 10 * 60_000;
 /** … and one that is still in it, unchanged, this long after its last stop (cancelled ones stay for days). */
 const DONE_MS = 60 * 60_000;
+/**
+ * Until this hour (UTC) a trip without a date can be one of yesterday's timetable ("25:30") or of
+ * today's, and its feed doesn't say which.
+ */
+const NIGHT_ENDS = 4;
+const CANCELLED = 3;
 /** Finished trips are written together: a small frame compresses badly. */
 const WRITE_EVERY_MS = 30 * 60_000;
 const WRITE_AT = 5000;
@@ -203,9 +209,12 @@ export class TripsRecorder {
     const { timestamp, trips } = readTripUpdates(Buffer.from(await res.arrayBuffer()));
     this.lastModified = modified;
     const feedAt = timestamp || Math.round(now / 1000);
-    const today = new Date(feedAt * 1000).toISOString().slice(0, 10).replaceAll("-", "");
+    const feedDate = new Date(feedAt * 1000);
+    const today = feedDate.toISOString().slice(0, 10).replaceAll("-", "");
+    const night = feedDate.getUTCHours() < NIGHT_ENDS;
     for (const next of trips) {
-      // as MOTIS takes it (docs/data-sources/transit.md#delays-on-the-wrong-day)
+      // (undated cancellations are mostly Renfe's long-distance trains, which run by day)
+      if (!next.date && night && next.rel !== CANCELLED) continue;
       next.date ||= today;
       const said = Math.min(next.said || feedAt, feedAt, Math.round(now / 1000));
       const key = keyOf(next);

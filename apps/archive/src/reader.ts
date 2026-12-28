@@ -31,7 +31,7 @@ export async function* linesOf(file: string): AsyncGenerator<unknown> {
     rest = lines.pop() ?? "";
     for (const line of lines) yield JSON.parse(line);
   }
-  // (Node 24.18 ends quietly after the first frame)
+  // (Node 24.18 and 25.9 end quietly after the first frame)
   if (unzstd.bytesWritten < packed.bytesRead)
-    throw new Error(`Node ${process.version} can't read all of ${file}: use 24.22 or newer`);
+    throw new Error(`Node ${process.version} can't read all of ${file}: use 24.22 or a later 24`);
 }

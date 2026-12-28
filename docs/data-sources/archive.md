@@ -22,7 +22,7 @@ switches it off without any effect on the other services.
 
 `data/archive/<stream>/<year-month>/<start of the file>.ndjson.zst`, times in UTC. Read it with `zstdcat` or `linesOf`
 (`apps/archive/src/reader.ts`).
-`linesOf` needs Node 24.22 or newer and throws on an older one: those stop after a file's first round.
+`linesOf` needs Node 24.22 or a later 24, and throws where Node stops after a file's first round (24.18, 25.9).
 A file is readable while it grows. A new one starts every day and with every start of the service.
 
 | Stream | One line is | Type |
@@ -36,9 +36,9 @@ A file is readable while it grows. A new one starts every day and with every sta
   until the id's next one. (Speeds recorded before 26 December 2026, 10:00 can lack theirs: the roads came every six hours then.)
 - `-1` is "not measured in this round", 0 is a standing queue. `free` is the publisher's speed without traffic, else the limit.
 - Speeds are single readings every 5 minutes (most feeds publish the mean of the last minute), not means over the 5 minutes.
-- `date` is the timetable's day. Many feeds leave it out (about 90 French networks, Sofia): then it is the feed's day in UTC, as MOTIS takes it.
-  From midnight UTC to 5:00 the transit service passes on only the cancellations of those trips, and their `date` can be
-  a day late ([transit.md](transit.md#delays-on-the-wrong-day)). (Empty in trips recorded before 26 December 2026, 10:15.)
+- `date` is the timetable's day. Many feeds leave it out (about 90 French networks, Sofia): then it is the feed's day in UTC.
+  From midnight to 4:00 UTC only the cancellations of those trips are recorded, and their `date` can be a day late: a bus at 1:30 belongs to
+  the timetable of the day before ([transit.md](transit.md#delays-that-cant-be-right)), and the recorder doesn't know the timetable. (Empty in trips recorded before 26 December 2026, 10:15.)
 - `seen` is when the feed knew it, by the trip's own time (SNCF's can be hours old) or else the feed's, not when we asked. A trip's time later than `seen` was still a forecast when the feed last had it, and so were those in `ahead`: many feeds
   leave out a stop shortly before or after the vehicle was there, and `ahead` says how many seconds before. 0 there: past, but the feed itself calls the time uncertain (16 French networks). (Trips recorded before
   26 December 2026, 10:00 don't have it: there a time of a stop that isn't the last one can be a forecast.) A trip that was running when the service

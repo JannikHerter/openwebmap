@@ -255,6 +255,29 @@ describe("TripsRecorder", () => {
     expect(dates).toEqual(["20261224", "20261225"]);
   });
 
+  it("leaves out a trip without a date at night, when it can be yesterday's", async () => {
+    const { recorder, round, lines } = await setup();
+    // (T0 is 8:00 UTC)
+    const say = (hour: number, trip: string, more = {}) => {
+      const min = (hour - 8) * 60;
+      return round(min, { trip, date: "", stops: [{ id: "A", dep: at(min + 1, 0) }], ...more });
+    };
+    await say(23, "evening");
+    await say(24, "evening");
+    await say(27, "night");
+    await say(27, "cancelled", { rel: 3 });
+    await say(27, "dated", { date: "20261224" });
+    await say(28, "morning");
+    await recorder.stop(T0 + 20 * 60 * MIN);
+    const trips = (await lines()).flatMap((l) => ("trip" in l ? [`${l.trip} ${l.date}`] : []));
+    expect(trips.sort()).toEqual([
+      "cancelled 20261225",
+      "dated 20261224",
+      "evening 20261224",
+      "morning 20261225",
+    ]);
+  });
+
   it("writes a cancelled trip that stays in the feed for days once", async () => {
     const { recorder, round, lines } = await setup();
     const cancelled = {
