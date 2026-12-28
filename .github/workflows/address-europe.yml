@@ -29,9 +29,9 @@ jobs:
       sha: ${{ steps.program.outputs.sha }}
     steps:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g; nproc
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: "${{ env.BRANCH }}", persist-credentials: false }
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -41,10 +41,10 @@ jobs:
         run: |
           (cd engine && cargo build --release --locked -p owm-places -p owm-living)
           mkdir program; cp engine/target/release/{owm-places,owm-living} program/; echo "sha=$(git rev-parse HEAD)" | tee "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: program, path: program/, retention-days: 3 }
       # page views (CC0), one download for all runs
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: qrank
         with: { path: qrank.csv.gz, key: qrank-2026-12 }
       - if: steps.qrank.outputs.cache-hit != 'true'
@@ -56,9 +56,9 @@ jobs:
           mkdir -p out; gzip -dc qrank.csv.gz > qrank.csv; touch stamp; sleep 1
           /usr/bin/time -f "%E, %U s of all cores, %M KB: prepare" -a -o out/times-1.txt program/owm-places prepare --views qrank.csv store
           mkdir new; find store -type f -newer stamp -exec cp --parents {} new/ \;; ls -lR new; program/owm-living info store; df -h /
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: prepared, path: new/store, compression-level: 0, retention-days: 3, include-hidden-files: true, if-no-files-found: error }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: times-1, path: out/, retention-days: 30 }
   share:
     needs: [slots, prepare]
@@ -82,9 +82,9 @@ jobs:
           mkdir -p out share
           /usr/bin/time -f "%E, %U s of all cores, %M KB: share ${{ matrix.n }}" -a -o out/times-2-${{ matrix.n }}.txt program/owm-places share ${{ matrix.n }}/4 store share/${{ matrix.n }}
           ls -l share; cat out/*
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "share-${{ matrix.n }}", path: share/, compression-level: 0, retention-days: 3, if-no-files-found: error }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: "times-2-${{ matrix.n }}", path: out/, retention-days: 30 }
   join:
     needs: [slots, share]
@@ -111,9 +111,9 @@ jobs:
       - if: always()
         run: |
           { echo '```'; cat out/{times-3,store,countries}.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: address-europe, path: out/, retention-days: 30 }
       # for the search comparison: the next run builds an index of them
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: own-europe-261226, path: ours/, compression-level: 0, retention-days: 7, if-no-files-found: error }
