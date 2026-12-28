@@ -2,7 +2,7 @@
 //! `--mem-mb` (external sorts), so all of Europe is built in minutes on a machine with 4 cores
 //! and the planet on one with a few GB of RAM. (Outside that bound, growing with the region:
 //! the distinct addresses with their names, see [`Addresses`], the distinct postcodes and long
-//! house numbers, and 16 bytes per named place with a house number.)
+//! house numbers, the facility ids during parsing, and 16 bytes per named place with a house number.)
 //!
 //! 1. parse: named places → sorter B, a street's ways and the house numbers → sorter A under
 //!    the street's key (country/city/name)
@@ -39,6 +39,7 @@ use crate::brand::{self, BrandClasses, BrandStats};
 use crate::countries::indexed_names;
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::{Runs, Writer};
+use crate::facilities;
 use crate::names;
 use crate::scratch::Scratch;
 use crate::store::{self, DocRec, HnRec, Info, Meta, Rev};
@@ -51,13 +52,15 @@ pub struct Options {
     pub mem_mb: usize,
     pub threads: usize,
     pub languages: Vec<String>,
-    /// more languages for towns, regions, countries and well-known places
+    /// more languages for towns, villages, regions, countries and well-known places
     pub place_languages: Vec<String>,
     pub extra_tags: Vec<String>,
     /// fail when more than this share of the input lines can't be parsed (truncated dump)
     pub max_bad_ratio: f64,
     /// names for objects without one: JSON lines (names.rs)
     pub names: Option<PathBuf>,
+    /// Facilities and their access tags from the OSM extract (facilities.rs).
+    pub facilities: Option<PathBuf>,
 }
 
 /// Index fields (see `Fields::new`).
@@ -282,7 +285,7 @@ fn put_house(out: &mut Vec<u8>, hn: &str, p: &Place, place: Option<u64>, addr: u
     wire::put_str(out, hn);
     wire::put_point(out, p.lon, p.lat);
     wire::put_opt_str(out, p.postcode.as_deref());
-    let osm = store::enc_osm(&p.osm);
+    let osm = if p.on_line { store::HN_ON_LINE } else { store::enc_osm(&p.osm) };
     wire::put_varint(out, osm << 2 | osm >> 62);
     wire::put_varint(out, place.map_or(0, |p| p + 1));
     wire::put_varint(out, addr as u64);
@@ -375,6 +378,9 @@ fn flags_of(p: &Place) -> u8 {
     let mut f = 0;
     if is_street(p) {
         f |= store::F_STREET;
+    }
+    if p.names.is_empty() && p.housenumber.is_none() && facilities::id(&p.osm, &p.key, &p.value).is_some() {
+        f |= store::F_CATEGORY_ONLY;
     }
     if p.value == "postcode" {
         f |= store::F_POSTCODE;
@@ -498,6 +504,7 @@ impl NormCache {
 /// What a parser thread counts.
 #[derive(Default)]
 struct Parsed {
+    facilities: Vec<(facilities::Id, u64, bool)>,
     places: u64,
     houses: u64,
     dropped: u64,
@@ -638,7 +645,11 @@ impl<'a> Parser<'a> {
         let poi = !named
             && p.housenumber.is_some()
             && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr");
-        let is_doc = named || poi;
+        let facility = facilities::id(&p.osm, &p.key, &p.value);
+        if let Some(fid) = facility {
+            self.out.facilities.push((fid, id, facilities::public(&p.value, &p.extra)));
+        }
+        let is_doc = named || poi || facility.is_some();
         if !is_doc && p.housenumber.is_none() {
             return Ok(());
         }
@@ -667,8 +678,10 @@ impl<'a> Parser<'a> {
         }
         if is_doc {
             let kv = format!("{}={}", p.key, p.value);
-            for b in brand::of_place(&p) {
-                self.out.brands.add(&b, &kv);
+            if named || poi {
+                for b in brand::of_place(&p) {
+                    self.out.brands.add(&b, &kv);
+                }
             }
             self.out.places += 1;
             if let Some(key) = way_key {
@@ -1482,6 +1495,7 @@ const DOC_PARTITIONS: usize = 16;
 struct Indexer<'a> {
     addresses: &'a Addresses,
     brands: &'a BrandClasses,
+    no_nearby: &'a std::collections::HashSet<u64>,
     /// first house number and first street of each group partition
     hn_base: &'a [u64],
     street_base: &'a [usize],
@@ -1589,7 +1603,15 @@ impl Indexer<'_> {
                 .ok()
                 .filter(|i| *i < store::REV_HN)
                 .ok_or_else(|| other("more than 2^31 documents"))?;
-            let d = Doc::read(record)?;
+            let mut d = Doc::read(record)?;
+            // The OSM supplement arrives after the dump. At this point we know about
+            // restrictions missing from Photon, and still have the original dump position.
+            if key[8] != 0
+                && facilities::id(&d.p.osm, &d.p.key, &d.p.value).is_some()
+                && self.no_nearby.contains(&u64::from_be_bytes(key[13..].try_into().unwrap()))
+            {
+                d.f |= store::F_NO_NEARBY;
+            }
             let p = &d.p;
             let country = country_ids.get(&self.addresses.list[d.addr as usize].country) as usize;
             if country == out.counts.len() {
@@ -1628,7 +1650,7 @@ impl Indexer<'_> {
 
             // reverse points: the document itself (not hidden streets); its house numbers
             // follow in step 4
-            if d.f & store::F_HIDDEN == 0 {
+            if d.f & (store::F_HIDDEN | store::F_CATEGORY_ONLY) == 0 {
                 for (lon, lat) in std::iter::once((p.lon, p.lat)).chain(d.pts.iter().copied()) {
                     put_point(&mut points, store::enc_coord(lon), store::enc_coord(lat), id)?;
                 }
@@ -1715,7 +1737,9 @@ impl Indexer<'_> {
         if !country.code.is_empty() {
             tags.push(format!("cc:{}", country.code));
         }
-        tags.extend(brand::terms(p, self.brands));
+        if d.f & store::F_CATEGORY_ONLY == 0 {
+            tags.extend(brand::terms(p, self.brands));
+        }
         let mut cells: Vec<String> = store::CELL_LEVELS
             .iter()
             .map(|&z| {
@@ -1727,8 +1751,10 @@ impl Indexer<'_> {
         let mut doc = TantivyDocument::default();
         doc.add_text(f.n, n.join(" "));
         doc.add_text(f.nf, nf.join(" "));
-        doc.add_text(f.c, c);
-        doc.add_text(f.cf, cf);
+        if d.f & store::F_CATEGORY_ONLY == 0 {
+            doc.add_text(f.c, c);
+            doc.add_text(f.cf, cf);
+        }
         doc.add_text(f.t, tags.join(" "));
         doc.add_text(f.g, cells.join(" "));
         doc.add_u64(f.id, id as u64);
@@ -2043,13 +2069,37 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
         )));
     }
     let mut parsed = parsed;
+    let mut facilities = facilities::Facilities::default();
+    for (id, pos, public) in parsed.iter_mut().flat_map(|p| std::mem::take(&mut p.facilities)) {
+        facilities.record(id, pos, public);
+    }
+    let mut added_facilities = 0;
+    if let Some(path) = &opts.facilities {
+        let mut parser = Parser::new(&shared);
+        facilities.add_missing(BufReader::new(File::open(path)?), &cfg, |p| {
+            added_facilities += 1;
+            let pos = place_id(n_lines + added_facilities, 0);
+            let addr = parser.address(&p)?;
+            parser.document(p, addr, pos)?;
+            Ok(pos)
+        })?;
+        parsed.push(parser.finish()?);
+    }
+    let no_nearby = facilities.into_excluded();
+    log(
+        &start,
+        &format!(
+            "{added_facilities} facilities added, {} restricted or duplicate records excluded from Nearby",
+            no_nearby.len()
+        ),
+    );
     if extra_names.len() > 0 {
         let shared = Parse { extra_names: &names::Names::default(), ..shared };
         let mut parser = Parser::new(&shared);
         let (n_names, mut added) = (extra_names.len(), 0u64);
         for p in extra_names.missing() {
             added += 1;
-            parser.place(p, place_id(n_lines + added, 0))?;
+            parser.place(p, place_id(n_lines + added_facilities + added, 0))?;
         }
         parsed.push(parser.finish()?);
         log(
@@ -2135,6 +2185,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
     let mut indexer = Indexer {
         addresses: &addresses,
         brands: &brand_classes,
+        no_nearby: &no_nearby,
         hn_base: &hn_base,
         street_base: &street_base,
         street_docs: &street_docs,

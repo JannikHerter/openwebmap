@@ -1,0 +1,107 @@
+{
+  "result": {
+    "records": [
+      {
+        "Description": "VDS E-15-2",
+        "Roadname": "E-15A-2",
+        "Device No.": "1",
+        "Y": "4206564",
+        "Numlanes": "1",
+        "Device ID": "3001",
+        "X": "488326",
+        "_id": 1
+      },
+      {
+        "Description": "VDS E 35.80",
+        "Roadname": "ESS_Westbound",
+        "Device No.": "2",
+        "Y": "4206399",
+        "Numlanes": "2",
+        "Device ID": "3002",
+        "X": "488351",
+        "_id": 2
+      },
+      {
+        "Description": "VDS E 36.30",
+        "Roadname": "ESS_Westbound",
+        "Device No.": "3",
+        "Y": "4205907",
+        "Numlanes": "2",
+        "Device ID": "3003",
+        "X": "488484",
+        "_id": 3
+      },
+      {
+        "Description": "VDS E 36.70",
+        "Roadname": "ESS_Westbound",
+        "Device No.": "5",
+        "Y": "4205484",
+        "Numlanes": "3",
+        "Device ID": "3005",
+        "X": "488580",
+        "_id": 5
+      },
+      {
+        "Description": "VDS A 35.80",
+        "Roadname": "ESS_Eastbound",
+        "Device No.": "6",
+        "Y": "4206389",
+        "Numlanes": "3",
+        "Device ID": "3006",
+        "X": "488325",
+        "_id": 6
+      },
+      {
+        "Description": "VDS A 36.30",
+        "Roadname": "ESS_Eastbound",
+        "Device No.": "8",
+        "Y": "4205926",
+        "Numlanes": "2",
+        "Device ID": "3008",
+        "X": "488452",
+        "_id": 8
+      },
+      {
+        "Description": "VDS E 37.20",
+        "Roadname": "ESS_Westbound",
+        "Device No.": "10",
+        "Y": "4205041",
+        "Numlanes": "2",
+        "Device ID": "3010",
+        "X": "488682",
+        "_id": 10
+      },
+      {
+        "Description": "VDS A 36.90",
+        "Roadname": "ESS_Eastbound",
+        "Device No.": "17",
+        "Y": "4205254",
+        "Numlanes": "2",
+        "Device ID": "3017",
+        "X": "488602",
+        "_id": 17
+      },
+      {
+        "Description": "VDS M-3-2 (7)",
+        "Roadname": "M-3-2",
+        "Device No.": "498",
+        "Y": "4205518",
+        "Numlanes": "1",
+        "Device ID": "3887",
+        "X": "484971",
+        "_id": 498
+      },
+      {
+        "Description": "VDS M-3-2 (5)",
+        "Roadname": "M-3-2",
+        "Device No.": "500",
+        "Y": "4205446",
+        "Numlanes": "1",
+        "Device ID": "3889",
+        "X": "484874",
+        "_id": 500
+      }
+    ],
+    "total": 10
+  }
+}

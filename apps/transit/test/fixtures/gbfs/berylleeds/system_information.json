@@ -1,0 +1,26 @@
+{
+  "last_updated": 1798186223,
+  "ttl": 120,
+  "version": "2.2",
+  "data": {
+    "system_id": "beryl_leeds",
+    "language": "en",
+    "name": "Beryl",
+    "operator": "4.14, The Frames, 1 Phipp St, London EC2A 4PS",
+    "url": "https://beryl.cc/",
+    "phone_number": "02031965244",
+    "email": "support@beryl.cc",
+    "timezone": "Europe/London",
+    "license_url": "https://cdla.dev/permissive-2-0/",
+    "rental_apps": {
+      "android": {
+        "store_uri": "https://play.google.com/store/apps/details?id=cc.beryl.basis",
+        "discovery_uri": "beryl-basis://"
+      },
+      "ios": {
+        "store_uri": "https://apps.apple.com/app/id1386768364",
+        "discovery_uri": "beryl-basis://"
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Cuisine
 import org.openwebmap.app.core.model.Filter
+import org.openwebmap.app.core.model.ListedKind
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.extraParams
 import org.openwebmap.app.core.model.matchesIntent
@@ -21,7 +22,7 @@ private const val ENOUGH = 3
 
 /** The nearby list and, when live feeds can add to it, the radius searched (web: CategoryPanel). */
 internal suspend fun Geocoder.nearbyPlaces(
-    categories: List<Category>, center: LngLat, radiusKm: Double,
+    categories: List<ListedKind>, center: LngLat, radiusKm: Double,
     cuisine: Cuisine?, filters: List<Filter>, hasIndex: Boolean, open: ((Place) -> Boolean)?,
 ): Pair<Found, Double?> = coroutineScope {
     val tags = categories.flatMap { it.osmTags }.distinct()
@@ -95,6 +96,6 @@ internal suspend fun Geocoder.nearbyPlaces(
     }
     // No live feeds offline, and their places have no OSM tags to pass a filter.
     val feeds = !answer.fromPhone && extra.isEmpty() &&
-        (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories)
+        (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories || tags.any(::facilityTag))
     answer to usedKm.takeIf { feeds }
 }

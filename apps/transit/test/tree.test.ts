@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { distanceM } from "../src/geo.ts";
-import { ExpansionTree } from "../src/tree.ts";
-import { offset, star } from "./fakes.ts";
+import { distanceM, nearDistanceM } from "../src/geo.ts";
+import { ExpansionTree, parseExpansion } from "../src/tree.ts";
+import { compactFromGeoJson, expansionPbf, inPieces, offset, star, starGeoJson } from "./fakes.ts";
 
 const O = { lat: 52.52, lon: 13.4 };
 
@@ -21,7 +21,7 @@ describe("ExpansionTree", () => {
     const a = offset(O, 0, 300);
     const b = offset(O, 400, 300);
     const t = new ExpansionTree(
-      {
+      compactFromGeoJson({
         features: [
           {
             geometry: {
@@ -42,7 +42,7 @@ describe("ExpansionTree", () => {
             properties: { duration: 583, distance: 700, edge_id: 2, pred_edge_id: 1 },
           },
         ],
-      },
+      }),
       O,
       false,
       1.2,
@@ -86,15 +86,70 @@ describe("ExpansionTree", () => {
     expect(times).toEqual([...times].sort((a, b) => a - b));
     expect(times.map((x) => Math.round(x / 100))).toEqual([1, 5, 9]);
   });
+
+  it("knows a time that nothing at a distance is reached before", () => {
+    // Streets of any speed, in all directions, and the origin 60 m along the first one.
+    const at = (r: number, deg: number) =>
+      offset(O, r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180));
+    const features = Array.from({ length: 24 }, (_, i) =>
+      starGeoJson(O, [at(300 + 80 * i, 15 * i)], 1 + ((7 * i) % 17)),
+    ).flatMap((f) => f.features);
+    const tree = new ExpansionTree(
+      compactFromGeoJson(inPieces({ features }, 40)),
+      offset(O, 60, 0),
+      false,
+      1.2,
+    );
+    let reached = 0;
+    for (let north = -2200; north <= 2200; north += 50)
+      for (let east = -2200; east <= 2200; east += 50) {
+        const p = offset(O, north, east);
+        const r = tree.snap(p.lat, p.lon);
+        if (!r) continue;
+        reached++;
+        expect(tree.leastTimeS(nearDistanceM(tree.origin, p))).toBeLessThanOrEqual(r.timeS);
+      }
+    expect(reached).toBeGreaterThan(500);
+    expect(tree.leastTimeS(1500)).toBeGreaterThan(60);
+    expect(tree.leastTimeS(9000)).toBe(Number.POSITIVE_INFINITY);
+  });
 });
 
 describe("parseExpansion", () => {
-  it("reads Valhalla's layout like JSON.parse would", async () => {
-    const { compactFromGeoJson, parseExpansion } = await import("../src/tree.ts");
-    const text =
-      '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.413644,52.52192],[13.413191,52.521666]]},"properties":{"duration":15,"distance":17,"edge_status":"s","edge_id":19158446393898,"pred_edge_id":70368744177663}},{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.413191,52.521666],[13.413191,52.521621],[1.5e1,-5.2E1]]},"properties":{"duration":18.5,"distance":22,"edge_id":19156634454570,"pred_edge_id":19158446393898}}]}';
-    expect(parseExpansion(text)).toEqual(compactFromGeoJson(JSON.parse(text)));
-    expect(parseExpansion('{"type":"FeatureCollection","features":[]}').n).toBe(0);
-    expect(() => parseExpansion('{"features":[{"geometry":{"coordinates":[[1,x]]}}]}')).toThrow();
+  it("reads Valhalla's protocol buffer as its GeoJSON has it", () => {
+    const edge = (coordinates: number[][], duration: number, edge_id: number, pred: number) => ({
+      geometry: { coordinates },
+      properties: { duration, distance: 2 * duration, edge_id, pred_edge_id: pred },
+    });
+    const json = {
+      features: [
+        edge(
+          [
+            [13.413644, 52.52192],
+            [13.413191, 52.521666],
+          ],
+          15,
+          19158446393898,
+          70368744177663,
+        ),
+        edge(
+          [
+            [13.413191, 52.521666],
+            [0, 0],
+            [-15.5, -52.000001],
+          ],
+          300,
+          5,
+          19158446393898,
+        ),
+      ],
+    };
+    const pbf = expansionPbf(json);
+    expect(parseExpansion(pbf)).toEqual(compactFromGeoJson(json));
+    expect(parseExpansion(expansionPbf({ features: [] })).n).toBe(0);
+    expect(() => parseExpansion(pbf.subarray(0, 40))).toThrow("expansion");
+    expect(() => parseExpansion(new TextEncoder().encode(JSON.stringify(json)))).toThrow(
+      "expansion",
+    );
   });
 });

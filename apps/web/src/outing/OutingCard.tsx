@@ -7,7 +7,7 @@ import { useZoneAt } from "../lib/zone.ts";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { useSaved } from "../place/saved.ts";
+import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { type TransitTime, useDispatch } from "../state.tsx";

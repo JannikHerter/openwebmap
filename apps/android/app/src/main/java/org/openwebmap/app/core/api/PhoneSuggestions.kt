@@ -68,7 +68,7 @@ internal class PhoneSuggestions(
         allowPreview: Boolean,
         find: suspend (SuggestionKey) -> Found,
         done: (Found) -> Unit,
-        failed: () -> Unit,
+        failed: (Exception) -> Unit,
     ) {
         // A postcode like 50667 would match "Domkloster 5" even at house 4.
         // Leave numbers to the exact search, which understands addresses.
@@ -124,8 +124,8 @@ internal class PhoneSuggestions(
                 find(request)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                if (isActive) failed()
+            } catch (e: Exception) {
+                if (isActive) failed(e)
                 return@launch
             }
             if (!isActive) return@launch

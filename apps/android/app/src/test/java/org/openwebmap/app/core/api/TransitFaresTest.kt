@@ -1,7 +1,9 @@
 package org.openwebmap.app.core.api
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 
@@ -108,6 +110,8 @@ class TransitFaresTest {
         val duesseldorf = stop("Düsseldorf Hbf", 6.794, 51.22, "de_de:05111:18235")
         assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf)))))
         assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf), ride("BUS", duesseldorf, duesseldorf)))))
+        assertTrue(deutschlandticketCovers(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf)))))
+        assertFalse(deutschlandticketCovers(trip(listOf(ride("HIGHSPEED_RAIL", koeln, duesseldorf)))))
         // railways the Deutschlandticket doesn't cover; Eurobahn is excluded in the Netherlands only
         val garmisch = stop("Garmisch-Partenkirchen", 11.096, 47.491, "de_de:09180:1")
         val eibsee = stop("Eibsee", 10.99, 47.457, "de_de:09180:2")

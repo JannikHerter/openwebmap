@@ -1,0 +1,57 @@
+{
+  "last_updated": "2026-12-25T07:49:19.305365542Z",
+  "ttl": 3600,
+  "version": "3.0",
+  "data": {
+    "system_id": "lyon",
+    "languages": ["fr", "en"],
+    "name": [
+      {
+        "text": "Vélov",
+        "language": "fr"
+      },
+      {
+        "text": "Vélov",
+        "language": "en"
+      }
+    ],
+    "opening_hours": "Mo-Su,PH 00:00-24:00",
+    "url": "https://velov.grandlyon.com/",
+    "purchase_url": "https://velov.grandlyon.com/fr/offers/groups",
+    "feed_contact_email": "developer@jcdecaux.com",
+    "timezone": "Europe/Paris",
+    "license_url": "https://developer.jcdecaux.com/files/Open-Licence-fr.pdf",
+    "terms_url": [
+      {
+        "text": "https://velov.grandlyon.com/fr/documents/cgau/vls",
+        "language": "fr"
+      },
+      {
+        "text": "https://velov.grandlyon.com/en/documents/cgau/vls",
+        "language": "en"
+      }
+    ],
+    "terms_last_updated": "2025-06-13",
+    "privacy_url": [
+      {
+        "text": "https://velov.grandlyon.com/fr/legal-information/privacy-policy",
+        "language": "fr"
+      },
+      {
+        "text": "https://velov.grandlyon.com/en/legal-information/privacy-policy",
+        "language": "en"
+      }
+    ],
+    "privacy_last_updated": "2026-12-16",
+    "rental_apps": {
+      "android": {
+        "store_uri": "https://play.google.com/store/apps/details?id=com.jcdecaux.vls.lyon",
+        "discovery_uri": "com.jcdecaux.vls.lyon://"
+      },
+      "ios": {
+        "store_uri": "https://itunes.apple.com/app/id1356108037",
+        "discovery_uri": "com.jcdecaux.vls.lyon://"
+      }
+    }
+  }
+}

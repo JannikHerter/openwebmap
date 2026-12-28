@@ -33,7 +33,11 @@ export function PinRoute() {
   )
     return null;
   // A reusable trip always leaves now, even when pinned from a scheduled journey.
-  const query = queryFromState({ ...state, transitTime: { arriveBy: false } });
+  // The stays belong to it, the times on the clock were for that day.
+  const waypoints = state.waypoints.map(
+    (w) => w && { ...w, visit: w.visit?.stayMin ? { stayMin: w.visit.stayMin } : undefined },
+  );
+  const query = queryFromState({ ...state, waypoints, transitTime: { arriveBy: false } });
   const pinned = pins.includes(query);
   return (
     <>

@@ -39,8 +39,8 @@ class CarChargersTest {
 
     @Test
     fun `the car skips bike chargers along the route, the phone keeps them`() = runTest {
-        val car = searchAlongRoute(geocoder, line, tags, aheadOfM = 0.0, carChargersOnly = true)
+        val car = searchAlongRoute(geocoder, line, AlongQuery(tags), aheadOfM = 0.0, carChargersOnly = true).places
         assertEquals(listOf("Shared", "Mixed plugs", "Public"), car.map { it.place.name })
-        assertEquals(5, searchAlongRoute(geocoder, line, tags).size)
+        assertEquals(5, searchAlongRoute(geocoder, line, AlongQuery(tags)).places.size)
     }
 }

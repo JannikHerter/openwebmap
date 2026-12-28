@@ -1,7 +1,9 @@
 import { type MessageKey, t } from "../lib/i18n.ts";
-import { cuisineLabel } from "../place/osmLabels.ts";
-import { CATEGORIES } from "../ui/categories.ts";
+import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
+import type { ListedId } from "../state.tsx";
+import { CATEGORIES, isKind } from "../ui/categories.ts";
 import type { FilterId, NoteId, QueryIntent } from "./intent.ts";
+import { kindOf } from "./placeKinds.ts";
 
 export const FILTER_LABEL: Record<FilterId, MessageKey> = {
   open: "openNow",
@@ -23,11 +25,15 @@ export const NOTE_TEXT: Record<NoteId, MessageKey> = {
   duty: "noteDuty",
 };
 
+/** "Pharmacies"; "Playground" for a kind of place without a category. */
+export function categoryName(id: ListedId): string {
+  if (isKind(id)) return kindOf(id)?.name ?? kindLabel(id) ?? id;
+  const def = CATEGORIES.find((c) => c.id === id);
+  return def ? t(def.label) : id;
+}
+
 const categoryLabels = (intent: Pick<QueryIntent, "categories">) =>
-  intent.categories.map((id) => {
-    const def = CATEGORIES.find((c) => c.id === id);
-    return def ? t(def.label) : id;
-  });
+  intent.categories.map(categoryName);
 
 /** "Pizza", "Pharmacies", "Bakeries · Cafés": the search option's name. */
 export function intentTitle(intent: QueryIntent): string {
