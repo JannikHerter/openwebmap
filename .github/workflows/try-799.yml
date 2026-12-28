@@ -1,0 +1,61 @@
+name: Trial - skipped platform and replacement
+on:
+  push:
+    branches: [t3/try-799-platform]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 45 }
+  test:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - name: Pinned sources and patches
+        run: |
+          set -euo pipefail
+          sed '/^echo "==> Build/,$d' scripts/data/build-transit-motis.sh >scripts/data/prep.sh
+          bash scripts/data/prep.sh
+      - name: Replay the same fixture with the original and fixed matcher
+        run: |
+          set -euo pipefail
+          image=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          src=$PWD/data/transit/motis-src
+          nigiri=$src/motis/deps/nigiri
+          inside() {
+            docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$src:/w" -w /w/motis --entrypoint bash "$image" -eo pipefail -c "$1"
+          }
+          build_tests() {
+            inside "cmake --build build --target nigiri-test -j4 > /w/$1.log 2>&1" || { tail -100 "$src/$1.log"; exit 1; }
+          }
+          inside 'cmake -G Ninja -S . -B build --preset=linux-amd64-release'
+          patch=scripts/data/transit-motis/nigiri-days.patch
+          cp "$nigiri/src/rt/gtfsrt_update.cc" "$src/fixed.cc"
+          git -C "$nigiri" apply -R --include=src/rt/gtfsrt_update.cc "$PWD/$patch"
+          git show "HEAD^:$patch" | git -C "$nigiri" apply --include=src/rt/gtfsrt_update.cc -
+          build_tests original
+          rc=0
+          inside 'cd deps/nigiri; ../../build/deps/nigiri/nigiri-test --gtest_filter=rt.merged_copy_update_platform_change > /w/original.txt 2>&1' || rc=$?
+          tail -70 "$src/original.txt"
+          cp "$src/fixed.cc" "$nigiri/src/rt/gtfsrt_update.cc"
+          build_tests fixed
+          inside 'cd deps/nigiri; ../../build/deps/nigiri/nigiri-test --gtest_filter=rt.merged_copy_update_platform_change 2>&1 | tee /w/fixed.txt'
+          inside 'cd deps/nigiri; ../../build/deps/nigiri/nigiri-test --gtest_brief=1 > /w/all.txt 2>&1' || { grep -aE 'Failure|FAILED|PASSED|tests from' "$src/all.txt"; exit 1; }
+          grep -aE 'PASSED|tests from' "$src/all.txt"
+          [[ $rc == 1 ]]
+          grep -aF '[  FAILED  ] rt.merged_copy_update_platform_change' "$src/original.txt"
+          grep -aF '[       OK ] rt.merged_copy_update_platform_change' "$src/fixed.txt"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-results
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            data/transit/motis-src/*.txt
+            data/transit/motis-src/*.log

@@ -94,7 +94,13 @@ otherwise a stop is the closest of the train's remaining ones. Both only up to 6
 apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
 stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled. The later one still counts when the other
 feed numbers its stops or cancels the whole train, and between two feeds when a third one's copy stayed.
-An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
+An update that numbers its stops or assigns a platform explicitly works as before.
+
+SNCF sometimes marks a platform as skipped and gives the station immediately afterwards at the same time.
+Before choosing the service day or matching stops, `nigiri-days.patch` counts these two entries as one call,
+using the scheduled stop ID and the second entry's prediction. This works whichever copy stayed. Both IDs must
+belong to the same station, with at least one matching arrival or departure timestamp and no conflicting one.
+Distance or an equal delay alone would also match separate calls (`rt.merged_copy_update_platform_change`).
 
 nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
 images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
