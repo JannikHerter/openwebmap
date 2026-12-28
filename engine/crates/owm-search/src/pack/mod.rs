@@ -343,36 +343,30 @@ enum Typed {
 /// Places of one word of the query, or of all of them.
 type Places = Vec<Rc<Place>>;
 
+/// `Session::held` has these besides the sections' names: blocks of places of which each stands in
+/// `Session::by_id`, too.
+const KNOWN_BUCKETS: &str = "buckets";
+const KNOWN_BLOCKS: &str = "blocks";
+const KNOWN_SHEETS: &str = "sheets";
+
 /// What one search has unpacked so far.
 #[derive(Default)]
 struct Session {
     parts: Parts,
-    headers: HashMap<usize, Rc<Header>>,
-    /// by where the block is
-    blocks: HashMap<u64, Rc<Places>>,
-    buckets: HashMap<u64, Rc<Places>>,
-    pages: HashMap<u64, Rc<Page>>,
-    /// what stands below a node, by where its block is
-    below: HashMap<u64, Rc<Vec<Entry>>>,
-    words: HashMap<u64, Rc<Vec<Rc<Word>>>>,
-    vocabularies: HashMap<u64, Rc<Vec<String>>>,
+    /// the blocks taken apart that it uses: the shelf may drop them when another search begins
+    held: Shelf,
     /// whether a phrase is the word for a kind of place
     kind: Option<(String, bool)>,
-    starts: HashMap<u64, Rc<Starts>>,
-    /// whether no place has a word (or one that starts like it)
-    nowhere: HashMap<(String, bool), bool>,
-    /// whether an address of an area has it
+    /// whether an address of an area has a word (or one that starts like it); for `usize::MAX`: whether
+    /// no place at all has it
     in_address: HashMap<(usize, String, bool), bool>,
     /// what a word with a slip may mean
     meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
-    sheets: HashMap<u32, Rc<Sheet>>,
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
     streets: BTreeMap<u64, u32>,
     /// streets around the map that came with their houses, for a question of this pass
     at_hand: HashSet<u32>,
-    /// where an area's places are
-    points: HashMap<usize, Rc<PlacePoints>>,
     /// the areas' points and the sheets (false, true) that this pass has counted
     counted: HashSet<(bool, u32)>,
     /// the places that have the words of a question
@@ -550,6 +544,22 @@ impl<'a> Searcher<'a> {
         }
     }
 
+    /// What this search or one before it made of a block.
+    fn kept<T: 'static>(&self, section: &'static str, at: u64) -> Option<Rc<T>> {
+        let session = self.session.borrow();
+        session.held.get(section, at).or_else(|| {
+            let t: Rc<T> = self.shelf.get(section, at)?;
+            session.held.put(section, at, t.clone(), 0);
+            Some(t)
+        })
+    }
+
+    fn keep<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, bytes: usize) -> Rc<T> {
+        self.shelf.put(section, at, what.clone(), bytes);
+        self.session.borrow().held.put(section, at, what.clone(), 0);
+        what
+    }
+
     /// A block taken apart, by this search or one before it.
     fn unpacked<T: 'static>(
         &self,
@@ -557,76 +567,49 @@ impl<'a> Searcher<'a> {
         link: Link,
         parse: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Answer<Rc<T>> {
-        if let Some(t) = self.shelf.get(section, link.at) {
+        if let Some(t) = self.kept(section, link.at) {
             return Ok(t);
         }
         let bytes = self.store.linked(self.pack.id, section, link)?;
         let t = Rc::new(parse(&bytes).ok_or(Stop::Damaged)?);
-        self.shelf.put(section, link.at, t.clone(), bytes.len());
-        Ok(t)
+        Ok(self.keep(section, link.at, t, bytes.len()))
     }
 
     fn header(&self, area: usize) -> Answer<Rc<Header>> {
-        if let Some(h) = self.session.borrow().headers.get(&area) {
-            return Ok(h.clone());
-        }
         let a = &self.pack.areas[area];
-        let h = self.unpacked("areas", a.header, |b| Header::parse(b, a, &self.pack.shared))?;
-        self.session.borrow_mut().headers.insert(area, h.clone());
-        Ok(h)
+        self.unpacked("areas", a.header, |b| Header::parse(b, a, &self.pack.shared))
     }
 
     /// All words of an area.
     fn vocabulary(&self, h: &Header) -> Answer<Rc<Vec<String>>> {
-        if let Some(w) = self.session.borrow().vocabularies.get(&h.words.at) {
-            return Ok(w.clone());
-        }
-        let words = self.unpacked("areas", h.words, area::vocabulary)?;
-        self.session.borrow_mut().vocabularies.insert(h.words.at, words.clone());
-        Ok(words)
+        self.unpacked("areas", h.words, area::vocabulary)
     }
 
     /// Where an area's places are.
     fn points_of(&self, area: usize, h: &Header) -> Answer<Rc<PlacePoints>> {
-        let known = self.session.borrow().points.get(&area).cloned();
-        let points = match known {
-            Some(p) => p,
-            None => {
-                let p =
-                    self.unpacked("areas", h.points, |b| PlacePoints::parse(b, &self.pack.areas[area]))?;
-                self.session.borrow_mut().points.insert(area, p.clone());
-                p
-            }
-        };
+        let points = self.unpacked("areas", h.points, |b| PlacePoints::parse(b, &self.pack.areas[area]))?;
         self.worked_once((false, area as u32), points.all.len());
         Ok(points)
     }
 
     /// How the streets in an area's sheets begin.
     fn starts(&self, h: &Header) -> Answer<Rc<Starts>> {
-        if let Some(s) = self.session.borrow().starts.get(&h.starts.at) {
-            return Ok(s.clone());
-        }
-        let starts = self.unpacked("areas", h.starts, |b| Starts::parse(b, h.sheets.len()))?;
-        self.session.borrow_mut().starts.insert(h.starts.at, starts.clone());
-        Ok(starts)
+        self.unpacked("areas", h.starts, |b| Starts::parse(b, h.sheets.len()))
     }
 
     /// The places of a block of an area.
     fn bucket(&self, h: &Header, link: Link) -> Answer<Rc<Places>> {
-        if let Some(p) = self.session.borrow().buckets.get(&link.at) {
-            return Ok(p.clone());
+        if let Some(p) = self.session.borrow().held.get(KNOWN_BUCKETS, link.at) {
+            return Ok(p);
         }
         let places = self.unpacked("areas", link, |b| h.places(b, &self.pack.shared).map(place::counted))?;
-        let places = self.known(&places);
-        self.session.borrow_mut().buckets.insert(link.at, places.clone());
-        Ok(places)
+        Ok(self.known(&places, KNOWN_BUCKETS, link.at))
     }
 
     /// The places of a block of the tree.
     fn block(&self, link: Link) -> Answer<Rc<Places>> {
-        if let Some(p) = self.session.borrow().blocks.get(&link.at) {
-            return Ok(p.clone());
+        if let Some(p) = self.session.borrow().held.get(KNOWN_BLOCKS, link.at) {
+            return Ok(p);
         }
         let places = self.unpacked("tree", link, |b| {
             let mut r = Reader(tree::split(b)?.1);
@@ -634,13 +617,12 @@ impl<'a> Searcher<'a> {
             let table = place::addresses(&mut r, shared)?;
             place::places(&mut r, shared, 0, &table).map(place::counted)
         })?;
-        let places = self.known(&places);
-        self.session.borrow_mut().blocks.insert(link.at, places.clone());
-        Ok(places)
+        Ok(self.known(&places, KNOWN_BLOCKS, link.at))
     }
 
-    /// Notes places by their id; one that is known already stays the same.
-    fn known(&self, places: &[Rc<Place>]) -> Rc<Places> {
+    /// Notes a block's places by their id, and holds the list as `kind`; a place that is known already
+    /// stays the same.
+    fn known(&self, places: &[Rc<Place>], kind: &'static str, at: u64) -> Rc<Places> {
         let mut session = self.session.borrow_mut();
         let mut out = Vec::with_capacity(places.len());
         for p in places {
@@ -649,7 +631,9 @@ impl<'a> Searcher<'a> {
             }
             out.push(session.by_id.entry(p.id).or_insert_with(|| p.clone()).clone());
         }
-        Rc::new(out)
+        let out = Rc::new(out);
+        session.held.put(kind, at, out.clone(), 0);
+        out
     }
 
     fn place(&self, id: u32) -> Answer<Option<Rc<Place>>> {
@@ -679,12 +663,7 @@ impl<'a> Searcher<'a> {
 
     fn page(&self, i: usize) -> Answer<Rc<Page>> {
         let link = self.pack.pages.0[i].1;
-        if let Some(p) = self.session.borrow().pages.get(&link.at) {
-            return Ok(p.clone());
-        }
-        let page = self.unpacked("pages", link, Page::parse)?;
-        self.session.borrow_mut().pages.insert(link.at, page.clone());
-        Ok(page)
+        self.unpacked("pages", link, Page::parse)
     }
 
     /// Where the tree has a word's places. The nodes above say it if they are loaded, else the
@@ -737,22 +716,14 @@ impl<'a> Searcher<'a> {
 
     /// What stands below a node, if its block is loaded.
     fn below(&self, node: &Entry) -> Answer<Option<Rc<Vec<Entry>>>> {
-        if let Some(b) = self.session.borrow().below.get(&node.link.at) {
-            return Ok(Some(b.clone()));
+        let known = self.kept("tree", node.link.at);
+        if known.is_some() {
+            return Ok(known);
         }
-        let list: Rc<Vec<Entry>> = match self.shelf.get("tree", node.link.at) {
-            Some(list) => list,
-            None => {
-                let bytes = self.store.loaded(self.pack.id, "tree", node.link);
-                let Some(bytes) = bytes else { return Ok(None) };
-                let (b, _) = tree::split(&bytes).ok_or(Stop::Damaged)?;
-                let list = Rc::new(tree::below(node, b).ok_or(Stop::Damaged)?);
-                self.shelf.put("tree", node.link.at, list.clone(), b.len());
-                list
-            }
-        };
-        self.session.borrow_mut().below.insert(node.link.at, list.clone());
-        Ok(Some(list))
+        let Some(bytes) = self.store.loaded(self.pack.id, "tree", node.link) else { return Ok(None) };
+        let (b, _) = tree::split(&bytes).ok_or(Stop::Damaged)?;
+        let list = Rc::new(tree::below(node, b).ok_or(Stop::Damaged)?);
+        Ok(Some(self.keep("tree", node.link.at, list, b.len())))
     }
 
     /// The words of addresses that are this word, or start with it.
@@ -760,6 +731,11 @@ impl<'a> Searcher<'a> {
         let mut words = self.all_address_words(word, prefix)?;
         words.retain(|w| !only_known(w));
         Ok(words)
+    }
+
+    /// A page of the addresses' words.
+    fn words_at(&self, link: Link) -> Answer<Rc<Vec<Rc<Word>>>> {
+        self.unpacked("pages", link, |b| Some(words::parse(b)?.into_iter().map(Rc::new).collect()))
     }
 
     /// … also those of which it is only known that there are some.
@@ -773,17 +749,7 @@ impl<'a> Searcher<'a> {
             if i > first && !(prefix && key.starts_with(word)) {
                 break;
             }
-            let known = self.session.borrow().words.get(&link.at).cloned();
-            let list = match known {
-                Some(l) => l,
-                None => {
-                    let parse = |b: &[u8]| Some(words::parse(b)?.into_iter().map(Rc::new).collect());
-                    let l: Option<Rc<Vec<_>>> = pending.now(self.unpacked("pages", *link, parse))?;
-                    let Some(l) = l else { continue };
-                    self.session.borrow_mut().words.insert(link.at, l.clone());
-                    l
-                }
-            };
+            let Some(list) = pending.now(self.words_at(*link))? else { continue };
             let from = list.partition_point(|w| w.word.as_str() < word);
             let fits = |w: &&Rc<Word>| w.word == word || prefix && w.word.starts_with(word);
             out.extend(list[from..].iter().take_while(fits).cloned());
@@ -844,8 +810,8 @@ impl<'a> Searcher<'a> {
         if of_countries.any(|w| w == word || prefix && w.starts_with(word)) {
             return Ok(false);
         }
-        let key = (word.to_string(), prefix);
-        if let Some(n) = self.session.borrow().nowhere.get(&key) {
+        let key = (usize::MAX, word.to_string(), prefix);
+        if let Some(n) = self.session.borrow().in_address.get(&key) {
             return Ok(*n);
         }
         let nowhere = (|| {
@@ -865,7 +831,7 @@ impl<'a> Searcher<'a> {
             }
             Ok(true)
         })()?;
-        self.session.borrow_mut().nowhere.insert(key, nowhere);
+        self.session.borrow_mut().in_address.insert(key, nowhere);
         Ok(nowhere)
     }
 
@@ -1177,7 +1143,7 @@ impl<'a> Searcher<'a> {
     fn address_words_about(&self, word: &str, max: u8) -> Answer<Vec<Rc<Word>>> {
         self.address_words(word, false)?;
         let Some(page) = self.pack.words.page_of(word) else { return Ok(Vec::new()) };
-        let list = self.session.borrow().words.get(&self.pack.words.0[page].1.at).cloned();
+        let list: Option<Rc<Vec<Rc<Word>>>> = self.kept("pages", self.pack.words.0[page].1.at);
         let about = |w: &&Rc<Word>| !only_known(w) && place::about(word, &w.word, max, false).is_some();
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
@@ -1685,8 +1651,8 @@ impl<'a> Searcher<'a> {
     }
 
     fn sheet(&self, number: u32) -> Answer<Rc<Sheet>> {
-        if let Some(s) = self.session.borrow().sheets.get(&number) {
-            return Ok(s.clone());
+        if let Some(s) = self.session.borrow().held.get(KNOWN_SHEETS, number as u64) {
+            return Ok(s);
         }
         // (the sheet, and the places that its streets are)
         type Both = (Rc<Sheet>, Places);
@@ -1701,8 +1667,8 @@ impl<'a> Searcher<'a> {
                 b
             }
         };
-        self.known(&both.1);
-        self.session.borrow_mut().sheets.insert(number, both.0.clone());
+        self.known(&both.1, KNOWN_SHEETS, number as u64);
+        self.session.borrow().held.put(KNOWN_SHEETS, number as u64, both.0.clone(), 0);
         Ok(both.0.clone())
     }
 
