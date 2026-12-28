@@ -39,6 +39,8 @@ const ALLOWED_HOSTS = [
   /^panoramax\.ign\.fr$/,
   // MapComplete's instance (federated with panoramax.xyz; licence per picture, as elsewhere)
   /^panoramax\.mapcomplete\.org$/,
+  // photos in open reviews (reviews.ts signs only those of its own store)
+  /^files\.mangrove\.reviews$/,
 ];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
@@ -152,6 +154,13 @@ export class ImageCache {
     this.get(src).catch(() => {});
   }
 
+  /** Drops our copy of an image that was taken back (a deleted review's photo). */
+  async forget(src: string): Promise<void> {
+    const file = join(this.dir, createHash("sha256").update(src).digest("hex"));
+    await rm(`${file}.bin`, { force: true });
+    await rm(`${file}.type`, { force: true });
+  }
+
   /**
    * The image, or undefined if there is none. One that its server refused (429) is asked for
    * once more after a pause; throws `UpstreamBusy` if that fails too or takes too long.
@@ -261,7 +270,9 @@ export class ImageCache {
       throw this.refusedBy(hostname, res);
     }
     const contentType = res.headers.get("content-type") ?? "";
-    if (!res.ok || !contentType.startsWith("image/")) {
+    // (no SVG from a review: opened from our address it could run a script there)
+    const script = hostname === "files.mangrove.reviews" && contentType.startsWith("image/svg");
+    if (!res.ok || !contentType.startsWith("image/") || script) {
       await res.body?.cancel();
       return undefined;
     }

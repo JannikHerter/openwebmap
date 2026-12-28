@@ -5,7 +5,8 @@ import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTime, formatTimeAt } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
+import { legalPage } from "../lib/legal.ts";
 import { isDark } from "../lib/theme.ts";
 import { zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -14,7 +15,17 @@ import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
-import { AIR_COLORS, AIR_LEVELS, isOldReading, newestReading, stationsToGeoJson } from "./air.ts";
+import { useSettledView } from "../ui/AreaCard.tsx";
+import { LayerLegend, LegendScale } from "../ui/LayerLegend.tsx";
+import {
+  AIR_COLORS,
+  AIR_LEVELS,
+  airCredit,
+  airState,
+  isOldReading,
+  newestReading,
+  stationsToGeoJson,
+} from "./air.ts";
 
 const SOURCE = "owm-air";
 const AIR_LAYER = "owm-air-stations";
@@ -22,11 +33,6 @@ const AIR_LAYER = "owm-air-stations";
 const RADAR_LAYER = "owm-radar";
 /** The stations are polled hourly by the places service; a quarter hour is fresh enough. */
 const REFRESH_MS = 15 * 60_000;
-
-const SOURCE_NAMES: Record<string, MessageKey> = {
-  Umweltbundesamt: "airAttribution",
-  "IRCEL-CELINE": "airAttributionBe",
-};
 
 function el(tag: string, className?: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -56,10 +62,10 @@ function stationPopup(s: AirStation): HTMLElement {
     root.append(
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
     );
-  const source = SOURCE_NAMES[s.source];
+  if (s.provisional) root.append(el("div", "muted", t("airProvisional")));
   // the licence's name links to its text (LicensedText.tsx); the feed's texts stay text
   const credit = el("div", "source");
-  for (const part of licenseParts(`${source ? t(source) : s.source} (${s.license})`)) {
+  for (const part of licenseParts(`${airCredit(s.source)} (${s.license})`)) {
     if (typeof part === "string") credit.append(part);
     else {
       const a = el("a", undefined, part.text) as HTMLAnchorElement;
@@ -87,7 +93,7 @@ function addLayer(map: maplibregl.Map) {
   map.addSource(SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
-    attribution: `${t("attrAir")} Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")})`,
+    attribution: `${t("attrAir")} <a href="${legalPage("legal-notice")}#air" target="_blank" rel="noopener">${t("attrSources")}</a> · Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), ${t("airAttributionEea")} (${licenseLink("CC BY 4.0")})`,
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(
@@ -118,7 +124,7 @@ function addLayer(map: maplibregl.Map) {
 }
 
 /**
- * Air quality layer: the index measured at each station (Umweltbundesamt, IRCEL-CELINE), a dot
+ * Air quality layer: the index measured at each station, a dot
  * per station in the index colour. Only measurements: nothing is drawn between stations, so
  * the map doesn't show a model as if it were measured (docs/data-sources/weather.md).
  */
@@ -140,7 +146,7 @@ export function AirQualityLayer() {
     controller.current?.abort();
     const c = new AbortController();
     controller.current = c;
-    fetch("/api/places/v1/air/stations", { signal: withTimeout(c.signal) })
+    fetch("/api/places/v1/air/stations?eea=1&national=1", { signal: withTimeout(c.signal) })
       .then((r) => {
         if (!r.ok) throw new Error(`air: HTTP ${r.status}`);
         return r.json() as Promise<AirStationsResponse>;
@@ -197,8 +203,7 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
-    keepPopupInView(popup, map);
+    let popup: maplibregl.Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
@@ -210,6 +215,10 @@ export function AirQualityLayer() {
       } catch {
         return;
       }
+      // MapLibre still calls the previous popup's close listener on this click.
+      popup?.remove();
+      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+      keepPopupInView(popup, map);
       popup
         .setLngLat(f.geometry.coordinates as [number, number])
         .setDOMContent(stationPopup(station))
@@ -217,7 +226,7 @@ export function AirQualityLayer() {
     };
     map.on("click", AIR_LAYER, onClick);
     return () => {
-      popup.remove();
+      popup?.remove();
       map.off("click", AIR_LAYER, onClick);
     };
   }, [map, on]);
@@ -229,32 +238,36 @@ export function AirQualityLayer() {
     if (map.getSource(SOURCE)) map.removeSource(SOURCE);
   }, [map, on]);
 
+  // (the camera hardly rests while navigating, and stations are kilometres apart)
+  const settled = useSettledView(map, on && view !== "navigating");
   if (!on) return null;
-  const className = `radar-bar air-legend${layers.radar ? " above-radar" : ""}`;
-  if (failed && !stations)
-    return (
-      <div className={className} role="alert">
-        <span>{t("airUnavailable")}</span>{" "}
-        <button type="button" className="link-button" onClick={load}>
-          {t("tryAgain")}
-        </button>
-      </div>
-    );
+  const state = !stations
+    ? failed
+      ? "failed"
+      : "loading"
+    : settled && airState(stations, settled, checkedAt);
   const newest = newestReading(stations ?? []);
   const someOld = (stations ?? []).some((s) => isOldReading(s, checkedAt));
   return (
-    <section className={className} aria-label={t("airQuality")}>
-      <ol className="air-scale" aria-label={t("airLegend")}>
-        {AIR_LEVELS.map((key, i) => (
-          <li key={key}>
-            <span className={`air-swatch air-${i}`} aria-hidden />
-            {t(key)}
-          </li>
-        ))}
-      </ol>
+    <LayerLegend
+      id="air"
+      icon="air"
+      title={t("airQuality")}
+      state={state}
+      onRetry={load}
+      className={`air-legend${layers.radar ? " above-radar" : ""}`}
+    >
+      <LegendScale
+        label={t("airLegend")}
+        colors={AIR_COLORS}
+        steps={AIR_LEVELS.map((key) => t(key))}
+      />
       <p className="air-note">
-        {t("airLayerNote")}
-        {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
+        <span className="air-coverage">
+          {t("airHourlyNote")}
+          {newest ? " · " : ""}
+        </span>
+        {newest ? t("airLatest", { time: formatTime(new Date(newest)) }) : null}
       </p>
       {someOld && (
         <p className="air-note air-old-note">
@@ -262,6 +275,6 @@ export function AirQualityLayer() {
           {t("airOld")}
         </p>
       )}
-    </section>
+    </LayerLegend>
   );
 }

@@ -66,6 +66,8 @@ interface Rules {
   lowerCase?: boolean;
   /** A number that stands for "none yet" ("999"). */
   noNumber?: string;
+  /** Higher ones are the register's own for buildings without a number ("9973"). */
+  highestNumber?: number;
   /** Whether the row's postcode is part of the open data. */
   postcode?(r: OvertureRow): boolean;
   /**
@@ -212,10 +214,11 @@ function croatianStreet(s: string): LocalNames {
  * "Hauptstraße (Hohlstedt)", "An den Teichen, Carum", but "Gagern, Zum Anger" in Gagern and
  * "Hinnenkamp, Burgstraße". What the brackets hold can also be a code ("(NB)") or the numbers
  * "(34-56)", and stands without brackets too: "Leerer Landstraße -Po-", "Rathausstraße 1-33",
- * "Siedenlangenbeck Nr.". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5.
+ * "Siedenlangenbeck Nr.". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5,
+ * North Rhine-Westphalia's "Pseudostraße" stands for no street.
  */
 function germanStreet(s: string, town: string): { street: string; village?: string } | undefined {
-  if (/\d\s*\/$/.test(s)) return undefined;
+  if (/\d\s*\/$/.test(s) || /^(Pseudostraße|unbekannt)$/i.test(s)) return undefined;
   const name = expandStreet(s.replace(/\.\(/, ". (")).replace(
     /(?: (?:Nr\.|-[\p{L}\d]+-|\d+[a-z]?(?: ?[-,] ?\d+[a-z]?)+(?: (?:ung|(?:un)?ger)\.)?)|(?<=\p{Ll})-\p{Lu}\p{Ll}-)$/u,
     "",
@@ -257,6 +260,8 @@ const RULES: Record<OvertureCountry, Rules> = {
     unit: "letter",
     lowerCase: true,
     noNumber: "999",
+    // (the highest real one is about 1500, in Cologne)
+    highestNumber: 1999,
     // (Bremen's open data are "Hauskoordinaten ohne Postleitzahlen")
     postcode: (r) => level(r, 0) !== "HB",
   },
@@ -311,6 +316,7 @@ export function overtureNumber(r: OvertureRow, rules: Rules): string | undefined
     .replace(/^0+(?=\d)/, "")
     .replace(/(?<=\d)O(?=[\dA-Z])/g, "0");
   if (!/^[1-9]/.test(n) || !NUMBER.test(n) || n === rules.noNumber) return undefined;
+  if (rules.highestNumber && Number.parseInt(n, 10) > rules.highestNumber) return undefined;
   // (a capital letter stays: Italy's "157/E" and Spain's "249A" are signs on the wall; the
   // search compares without case)
   n = n.replace(/(\d) (\p{L}{1,2})$/u, "$1$2");

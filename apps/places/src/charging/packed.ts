@@ -198,7 +198,7 @@ const POSITIONS = 2 ** 27;
 /** One source's locations. Added one by one, searchable after `seal`. */
 export class PackedLocations {
   private readonly texts = new Texts();
-  /** The register's charge point ids, internal ("" or missing: none). */
+  /** Charge point ids for matching feeds, internal ("" or missing: none). */
   private evseIds: Texts | undefined;
   private readonly lons = new Column(new Float64Array(0));
   private readonly lats = new Column(new Float64Array(0));
@@ -210,6 +210,9 @@ export class PackedLocations {
   private cells: Uint32Array = new Uint32Array(0);
   private starts: Uint32Array = new Uint32Array(0);
   private rows: Uint32Array = new Uint32Array(0);
+
+  /** The newest time a location has (ms), 0: none has one. */
+  newest = 0;
 
   static of(locations: Iterable<FeedLocation>): PackedLocations {
     const packed = new PackedLocations();
@@ -224,6 +227,7 @@ export class PackedLocations {
   }
 
   add(loc: FeedLocation): void {
+    if (loc.updated) this.newest = Math.max(this.newest, Date.parse(loc.updated) || 0);
     if (loc.evseIds === undefined) {
       this.evseIds?.push("");
       this.addText(loc, JSON.stringify(loc));
@@ -302,7 +306,7 @@ export class PackedLocations {
     return (JSON.parse(this.json(row)) as ChargeLocation).operator;
   }
 
-  /** The register's charge point ids of a location, where it has them all. */
+  /** Charge point ids kept for matching. Eco-Movement keeps only INDIGO ids. */
   evseIdsOf(row: number): string[] | undefined {
     const ids = this.evseIds?.get(row);
     return ids ? ids.split(",") : undefined;
