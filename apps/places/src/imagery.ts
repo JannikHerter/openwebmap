@@ -1,4 +1,5 @@
 import type { ImagerySourceInfo } from "@openwebmap/shared";
+import { countryRings } from "@openwebmap/shared/countries";
 
 /**
  * Aerial imagery ("Satellite" layer) from open government orthophotos. The browser loads
@@ -776,9 +777,15 @@ export const WORLDCOVER: ImagerySource = {
 /** Terrascope's Web Mercator matrix starts here. */
 const WORLDCOVER_MIN_ZOOM = 8;
 
-/** The gap starts along the Aegean coast. BKG has Istanbul and some islands, but not İzmir. */
-function inWorldCover([w, s, e, n]: Box): boolean {
-  return e >= 26 && w <= 45 && n >= 35.8 && s <= 42.2;
+const caucasus = ["am", "ge"].flatMap(countryRings).map(indexRing);
+
+function inWorldCover(box: Box): boolean {
+  const [w, s, e, n] = box;
+  // Keep the existing Türkiye footprint. Farther east and north, ask only for tiles
+  // touching Armenia or Georgia, including those centred across the border.
+  return (
+    (e >= 26 && w <= 45 && n >= 35.8 && s <= 42.2) || caucasus.some((ring) => touchesBox(ring, box))
+  );
 }
 
 // --- geometry ------------------------------------------------------------------------------
@@ -809,12 +816,12 @@ export function resolveSources(
       rings: source.regions.flatMap((code) => {
         const rings = coverage[code];
         if (!rings) throw new Error(`imagery source ${source.id}: no coverage for ${code}`);
-        return rings.map((ring) => ({ ring, bbox: ringBbox(ring) }));
+        return rings.map(indexRing);
       }),
     }));
 }
 
-function ringBbox(ring: Ring): [number, number, number, number] {
+function indexRing(ring: Ring): IndexedRing {
   const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of ring) {
     b[0] = Math.min(b[0], x);
@@ -822,7 +829,7 @@ function ringBbox(ring: Ring): [number, number, number, number] {
     b[2] = Math.max(b[2], x);
     b[3] = Math.max(b[3], y);
   }
-  return b;
+  return { ring, bbox: b };
 }
 
 function inRing([x, y]: [number, number], ring: Ring): boolean {
