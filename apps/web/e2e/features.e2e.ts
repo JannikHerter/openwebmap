@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import type { Map as DevMap } from "maplibre-gl";
 import { expect, jumpTo, type Locator, mapIdle, type Page, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
@@ -206,9 +207,7 @@ test("a printed route has a picture of the map and the turns, no controls", {
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 
   // the picture needs the map (under load the route can be there before the map style)
-  await page.waitForFunction(() =>
-    (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
-  );
+  await page.waitForFunction(() => window.__owmMap?.loaded());
   await page.getByRole("button", { name: "Print" }).click();
   // Taking the map picture can outlast expect.poll's 5 s under load. Wait in the page
   // for the print call within the test's timeout, as for the map above.
@@ -300,9 +299,7 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
     await touch.detach();
   } else {
     await page.mouse.up();
-    const dragging = await page.evaluate(() =>
-      (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.dragPan.isActive(),
-    );
+    const dragging = await page.evaluate(() => (window.__owmMap as DevMap).dragPan.isActive());
     expect(dragging).toBe(false);
   }
   await mapIdle(page);
@@ -408,7 +405,7 @@ test("street photos: a click hits the dots drawn from the search and from the co
     route.fulfill({ json: { picture: inTile } }),
   );
   await page.goto("/#map=17.5/48.1372/11.57525");
-  await page.waitForFunction(() => Boolean((window as unknown as { __owmMap?: unknown }).__owmMap));
+  await page.waitForFunction(() => Boolean(window.__owmMap));
   const dialog = page.getByRole("dialog", { name: "Street photos" });
   for (const [{ lngLat, author }, layer] of [
     [searched, "owm-street-pictures"],
@@ -417,11 +414,11 @@ test("street photos: a click hits the dots drawn from the search and from the co
     // the map follows the open photo: back to where both dots are in view
     await jumpTo(page, { center: [11.57525, 48.1372], zoom: 17.5 });
     await page.waitForFunction((id) => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = window.__owmMap as DevMap;
       return map.getLayer(id) && map.queryRenderedFeatures({ layers: [id] }).length === 1;
     }, layer);
     const { x, y } = await page.evaluate((at) => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = window.__owmMap as DevMap;
       const point = map.project(at);
       const box = map.getCanvas().getBoundingClientRect();
       return { x: box.left + point.x, y: box.top + point.y };
