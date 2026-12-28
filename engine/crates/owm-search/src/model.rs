@@ -112,7 +112,7 @@ pub fn rescoring_terms(mut terms: Vec<String>, postcode: Option<&str>) -> Vec<St
         terms.push(crate::text::norm_postcode(pc));
     }
     terms.retain(|s| !s.is_empty());
-    terms.sort();
+    crate::sort::sort(&mut terms);
     terms.dedup();
     terms
 }
@@ -151,6 +151,11 @@ pub const HN_DOC: u64 = 1 << 61;
 /// Written by the builder until the place's document id is known; never a document id.
 pub const HN_DOC_UNLINKED: u64 = HN_DOC | u32::MAX as u64;
 
+/// Hn.osm of a house that OSM has only as a number on a line between two others (`addr:interpolation`):
+/// it is OSM's, but the id would be the line's, and the same for all houses along it. `dec_osm` and
+/// `hn_doc` give none, 0 stays for the houses of the registers.
+pub const HN_ON_LINE: u64 = 1;
+
 pub fn hn_doc(osm: u64) -> Option<u32> {
     let id = (osm & 0xFFFF_FFFF) as u32;
     (osm >> 62 == 0 && osm & HN_DOC != 0 && id != u32::MAX).then_some(id)
@@ -184,9 +189,11 @@ pub const REV_ZOOM: u32 = 16;
 pub fn tile(lon: f64, lat: f64, z: u32) -> (u32, u32) {
     let n = (1u64 << z) as f64;
     let lat = lat.clamp(-85.0511, 85.0511);
-    let x = ((lon + 180.0) / 360.0 * n).floor().clamp(0.0, n - 1.0);
-    let y =
-        ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n).floor().clamp(0.0, n - 1.0);
+    let x = ((lon + 180.0) / 360.0 * n).floor().max(0.0).min(n - 1.0);
+    let y = ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+        .floor()
+        .max(0.0)
+        .min(n - 1.0);
     (x as u32, y as u32)
 }
 
@@ -202,7 +209,7 @@ pub struct Meta {
     pub version: u32,
     /// languages every place has names in
     pub languages: Vec<String>,
-    /// more languages, of towns, regions, countries and well-known places
+    /// more languages, of towns, villages, regions, countries and well-known places
     #[serde(default)]
     pub place_languages: Vec<String>,
     /// country code → names

@@ -88,12 +88,12 @@ impl<'a> Hours<'a> {
     /// A day from today on, without gaps, starting at midnight.
     pub fn day(&self, ahead: usize) -> Vec<Stretch> {
         let day = self.clock.day + ahead as i32;
-        let rules = self.rules_on(day);
+        let (rules, before) = (self.rules_on(day), self.rules_on(day - 1));
         // the state only changes where a time begins or ends
         let mut edges = vec![0];
-        for on in &rules {
-            for span in &self.rules[on.rule].times {
-                let Some((from, to)) = self.on_day(span, day, ahead, on.night) else { continue };
+        for (rules, night) in [(&before, true), (&rules, false)] {
+            for span in rules.iter().flat_map(|&i| &self.rules[i].times) {
+                let Some((from, to)) = self.on_day(span, day, ahead, night) else { continue };
                 for edge in [from, to] {
                     if let (0..DAY, Err(place)) = (edge, edges.binary_search(&edge)) {
                         edges.insert(place, edge);
@@ -103,7 +103,7 @@ impl<'a> Hours<'a> {
         }
         let mut out: Vec<Stretch> = Vec::new();
         for from in edges {
-            let state = self.state(&rules, day, ahead, from);
+            let state = self.state(&rules, &before, day, ahead, from);
             if out.last().is_none_or(|s| s.state != state) {
                 out.push(Stretch { from, state });
             }
@@ -122,68 +122,106 @@ impl<'a> Hours<'a> {
             .collect()
     }
 
-    /// The rules that count on a day: a later one for it replaces those before, also a night
-    /// that ran into it.
-    fn rules_on(&self, day: Day) -> Vec<On> {
+    /// The rules for the hours that begin on a day: a later one for it replaces those before.
+    fn rules_on(&self, day: Day) -> Vec<usize> {
         let mut out = Vec::new();
         let mut before_daily = false;
         for (i, rule) in self.rules.iter().enumerate() {
+            let daily = rule.is_daily();
             if self.applies(rule, day) {
                 // ("off" closes the hours before it, it doesn't replace them)
                 let replaces = !rule.additional && !rule.fallback && rule.state != State::Closed;
-                let daily = rule.is_daily();
                 if replaces && (!daily || rule.state == State::Open && before_daily) {
                     out.clear();
                 }
-                out.push(On { rule: i, night: false });
+                out.push(i);
             }
-            if rule.times.iter().any(|t| t.overnight) && self.applies(rule, day - 1) {
-                out.push(On { rule: i, night: true });
-            }
-            before_daily = rule.is_daily();
+            before_daily = daily;
         }
         out
     }
 
-    fn state(&self, rules: &[On], day: Day, ahead: usize, minute: i32) -> State {
+    /// What a minute of a day has from the evening before, by the `rules` of that evening. A night
+    /// belongs to the day it begins on. The specification ends it at midnight if the new day has a
+    /// rule of its own, which few mappers know (docs/data-sources/opening-hours.md).
+    fn night(&self, rules: &[usize], day: Day, ahead: usize, minute: i32) -> State {
         let mut state = State::Closed;
-        for on in rules {
-            let rule = &self.rules[on.rule];
+        for rule in rules.iter().map(|&i| &self.rules[i]) {
             if rule.fallback && state != State::Closed {
                 continue;
             }
-            if rule.times.is_empty() {
-                state = rule.state;
+            // closed just before midnight: the night before didn't get that far
+            let evening = || self.during(rules, rule, day - 1, ahead.saturating_sub(1), false, DAY - 1);
+            if rule.times.is_empty() || rule.state == State::Closed && evening().is_some() {
+                state = State::Closed;
             }
-            for span in &rule.times {
-                let perhaps = span.open_end && rule.state == State::Open;
-                let within =
-                    self.on_day(span, day, ahead, on.night).is_some_and(|(a, b)| a <= minute && minute < b);
-                if within
-                    && !(rule.fallback && state != State::Closed)
-                    && !(perhaps && self.is_over(rules, span, day, ahead, on.night, minute))
-                {
-                    state = if perhaps { State::Unknown } else { rule.state };
+            state = self.during(rules, rule, day, ahead, true, minute).unwrap_or(state);
+        }
+        state
+    }
+
+    /// `before`: the rules of the evening before.
+    fn state(&self, rules: &[usize], before: &[usize], day: Day, ahead: usize, minute: i32) -> State {
+        let mut night = self.night(before, day, ahead, minute);
+        let mut state = night;
+        for (i, rule) in self.rules.iter().enumerate() {
+            if rules.contains(&i) && !(rule.fallback && state != State::Closed) {
+                let all_day = rule.times.is_empty();
+                let says = if all_day {
+                    Some(rule.state)
+                } else {
+                    self.during(rules, rule, day, ahead, false, minute)
+                };
+                if let Some(says) = says {
+                    // only who names these hours can end the night: "Fr 00:00-02:00 off", not "Fr off"
+                    if !all_day && rule.state != State::Open {
+                        night = State::Closed;
+                    }
+                    state = if night == State::Open || says == State::Closed { night } else { says };
                 }
+            }
+            // "open; 23:00-06:00 off" closes the next morning too
+            if rule.state == State::Closed
+                && before.contains(&i)
+                && self.during(before, rule, day, ahead, true, minute).is_some()
+            {
+                state = night;
             }
         }
         state
     }
 
-    /// Whether an open end ("11:00+") is over because the next hours began since.
-    fn is_over(&self, rules: &[On], end: &Span, day: Day, ahead: usize, night: bool, minute: i32) -> bool {
-        if night {
-            // (the hours of its own day)
-            let rules = self.rules_on(day - 1);
-            return self.is_over(&rules, end, day - 1, ahead.saturating_sub(1), false, minute + DAY);
+    /// What the times of a rule say about a minute, if one covers it. `rules`: all of its day.
+    fn during(
+        &self,
+        rules: &[usize],
+        rule: &Rule,
+        day: Day,
+        ahead: usize,
+        night: bool,
+        minute: i32,
+    ) -> Option<State> {
+        let mut state = None;
+        for span in &rule.times {
+            let perhaps = span.open_end && rule.state == State::Open;
+            let within = self.on_day(span, day, ahead, night).is_some_and(|(a, b)| a <= minute && minute < b);
+            if within && !(perhaps && self.is_over(rules, span, day, ahead, night, minute)) {
+                state = Some(if perhaps { State::Unknown } else { rule.state });
+            }
         }
-        rules.iter().any(|on| {
-            let rule = &self.rules[on.rule];
+        state
+    }
+
+    /// Whether an open end ("11:00+") is over because the next hours of its day began since.
+    fn is_over(&self, rules: &[usize], end: &Span, day: Day, ahead: usize, night: bool, minute: i32) -> bool {
+        let (day, ahead, minute) =
+            if night { (day - 1, ahead.saturating_sub(1), minute + DAY) } else { (day, ahead, minute) };
+        rules.iter().map(|&i| &self.rules[i]).any(|rule| {
             let began = |span: &Span| {
                 let from = self.on_day(span, day, ahead, false).map_or(0, |(from, _)| from);
                 !span.open_end && end.from.usual() < from && from <= minute
             };
-            !on.night && !rule.fallback && rule.state == State::Open && rule.times.iter().any(began)
+            !rule.fallback && rule.state == State::Open && rule.times.iter().any(began)
         })
     }
 
@@ -303,12 +341,6 @@ pub fn answer(request: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(w.0)
-}
-
-/// A rule that counts on a day, or the part of it after the midnight before.
-struct On {
-    rule: usize,
-    night: bool,
 }
 
 impl Steps {
