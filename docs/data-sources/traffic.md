@@ -22,6 +22,10 @@ Quirks:
 - `isBlocked` is always `"false"` and `future` is unreliable. Whether a closure is active is
   derived from the German validity text (`schedule.ts`), e.g.
   `Jeden Montag … zwischen dem 17.11.26 und dem 28.11.26 von 20:00 bis 05:00 Uhr.`
+- Some closed slip roads come as `CLOSURE`, not `CLOSURE_ENTRY_EXIT` (2 of 17 on 2026-12-28). Their
+  place, the paragraph after the times, says so: "Auffahrt auf die A…", "Abfahrt von der A…", "Von
+  Auffahrt auf die A… nach A…" (`closesSlipRoad`). A closed carriageway's is "A59: Köln ->
+  Düsseldorf, zwischen …".
 - Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
   [terms for these remain unclear](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic), so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
 - `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
