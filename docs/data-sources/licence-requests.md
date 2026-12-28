@@ -14,6 +14,7 @@ still outstanding. See the [occupancy, heritage and flight decisions](../researc
 
 | Request | To | Status | Unblocks |
 |---|---|---|---|
+| Notice of [Lower Saxony address use](addresses.md#licences) under AGNB 7.2 | LGLN, `kontraktmanagement@lgln.niedersachsen.de` | **Operator to verify**. No send date on record. [Checks and draft](#lgln-address-notice) | Address search already uses the data |
 | Mobilithek account + organisation | Mobilithek (BMV) | Account created; organisation "OpenWebMap" **waiting for review** | See [Mobilithek](#mobilithek) |
 | Licence of the DOP20 WMS | LVGL Saarland, `poststelle@lvgl.saarland.de` | Asked 2026-12-05. Resolved independently on 2026-12-26 through the [2025 layer metadata](imagery.md#saarland) | Imagery `de-sl` |
 | Licence of the Luchtmeetnet API | Luchtmeetnet partners (RIVM, DCMR, GGD, …), `info@luchtmeetnet.nl` | Asked 2026-12-05. [CC BY-ND 4.0](https://www.luchtmeetnet.nl/informatie/download-data/open-data) excludes sharing adaptations | Direct Dutch feed alongside [EEA observations](weather.md#european-environment-agency-eea) |
@@ -50,7 +51,7 @@ still outstanding. See the [occupancy, heritage and flight decisions](../researc
 | A live interface and licence for Austria's air quality measurements | Umweltbundesamt (AT), `umweltbundesamt.at` | [Federal notice](https://www.umweltbundesamt.at/impressum) permits credited non-commercial reprints. Confirm rights for an automated national feed. [Upper Austria](https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29) independently grants CC BY 4.0 for its measurements. | Direct Austrian feed to compare with EEA observations |
 | A live interface and licence for NABEL's hourly values (and, through Cercl'Air, the cantons' networks) | BAFU, `bafu.admin.ch` | The [federal catalogue](https://opendata.swiss/api/3/action/package_search?q=NABEL&rows=1) covers stations and links to the [query form](https://bafu.meteotest.ch/nabel/abfrage/start/german). Confirm reuse of exported hourly observations separately. Basel-Stadt publishes its own data. | Direct Swiss feed to compare with EEA observations |
 | Whether a warnings API exists yet | MeteoSwiss, `opendatadocs.meteoswiss.ch` | No warnings API listed on the [roadmap](https://opendatadocs.meteoswiss.ch/general/roadmap). Warnings come through MeteoAlarm since 2026-12-23 ([weather.md](weather.md#meteoalarm)) | Swiss warnings from the source |
-| Using the area outlines (geocodes file) of the Redistribution Hub | MeteoAlarm / EUMETNET, `meteoalarm@geosphere.at` | **To send**, text [below](#meteoalarms-area-outlines). The warnings' own terms are clear and met | Weather warnings for areas OSM doesn't have: sea and coast, and the zones of Greece, Serbia, Montenegro and Bosnia (administrative areas come [from OSM](weather.md#outlines-from-openstreetmap)) |
+| Use of the Redistribution Hub's geocodes and aliases | MeteoAlarm / EUMETNET, `meteoalarm@geosphere.at` | [Unsent draft](#meteoalarms-area-outlines). Recommend asking. Server lookup stays off. | Place and route warnings for coastal and regional zones that lack [OSM outlines](weather.md#outlines-from-openstreetmap). Drawing the zones needs separate permission. |
 | Licence of the traffic reports as DATEX II v3.7 (`incidencias-dgt-datex2-v3-7`): read the dataset page, ask only if it names none | DGT, `nap.dgt.es` | The [v3.7 record](https://nap.dgt.es/es/dataset/incidencias-dgt-datex2-v3-7) returned 503 again on 2026-12-28, CKAN 403. The older edition and safety messages cannot settle this version. Keep opt-in. | Spain's traffic reports by default (`dgt`, traffic.md) |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started. Licence checked 2026-12-22: [CC BY 4.0](https://du-portal-ui.dataudveksler.app.vd.dk/data/416/overview) (state roads, every 60 s). The speed records [830](https://businessservice.dataudveksler.app.vd.dk/api/Dataset/830) and [831](https://businessservice.dataudveksler.app.vd.dk/api/Dataset/831) still say “To come” for the licence URL. | Danish state road events |
 | Nothing any more: the timetable | Rejseplanen Labs, `labs.rejseplan.dk` | Not needed since 2026-12-25: its [guidelines](https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs) say CC BY 4.0, and the file is a free download without a request | Danish transit, [on](transit.md#denmark-lithuania-sofia-and-cyprus) |
@@ -104,55 +105,83 @@ Settled without asking:
 - **BASt LCL / ECL** (the German ALERT-C location table) is now CC BY 4.0, a direct download
   listed on Mobilithek (`715244494674382848`), no ordering. The old "no passing on" terms are gone.
 
+## LGLN address notice
+
+The operator should check sent mail and replies for `lgln.niedersachsen.de` and OpenWebMap
+before contacting LGLN. Check that any earlier notice covers ALKIS addresses in search.
+Record the send date in the table only when a sent message or acknowledgement confirms it.
+Keep the correspondence private. If no notice covers this use, the operator can send the
+draft below to [LGLN’s contract team](https://www.lgln.niedersachsen.de/startseite/wir_uber_uns/hilfe_support/ansprechpartner/ansprechpersonenliste-51722.html).
+
+> **Betreff: Anzeige nach Nr. 7.2 AGNB – Nutzung von ALKIS-Adressdaten in OpenWebMap**
+>
+> Sehr geehrte Damen und Herren,
+>
+> hiermit zeige ich Ihnen die Nutzung niedersächsischer ALKIS-Adressdaten in der Suche
+> von OpenWebMap (https://openwebmap.org) an. Wir beziehen die Daten über Overture Maps,
+> vereinheitlichen die Schreibweisen und ergänzen im Suchindex Hausnummern, die in
+> OpenStreetMap fehlen.
+>
+> Die Suche kombiniert Daten aus vielen Quellen. Damit die Karte lesbar bleibt, steht
+> der Quellenvermerk „© GeoBasis-DE/LGLN 2026, Daten geändert“ mit dem Hinweis auf
+> ALKIS und CC BY 4.0 im Impressum unter „Adressdaten“ (https://openwebmap.org/impressum.html)
+> und in den Quellenangaben der Android-App. Er steht nicht direkt am einzelnen Suchtreffer.
+>
+> Mit freundlichen Grüßen
+>
+> [Name]
+
 ## MeteoAlarm's area outlines
 
-Rechecked 2026-12-28. The [Redistribution Hub](https://meteoalarm.org/en/live/page/redistribution-hub)
-still offers the files without an explicit licence for the standalone downloads. The
-[metadata API](https://api.meteoalarm.org/metadata/v1) footer alone cannot establish
-that grant. Keep the question open. Spain now has AEMET coverage.
+**Worth asking, still unsent.** The main benefit would be regional warnings for
+places and routes. On 28 December 2026 we replayed 26 expired CAP files from
+[three feeds](../research/2026-12-licences-weather.md#countries-with-code-only-or-partial-warnings)
+with our OpenStreetMap outlines. We could place 3 of 16 warnings in Greece, none
+of 8 in Bosnia and Herzegovina and neither of 2 in Serbia. At 14:36 UTC four
+[Latvian CAP files](https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-latvia)
+had unexpired sea warnings we couldn't place (LV801–LV804), relevant to points
+at sea. We haven't verified which gaps the separate files would fill.
 
-Read on 2026-12-23: the terms' §5 lets everyone use and pass on the "Information" (the warnings).
-The outlines behind their area codes are "downloadable data", so "Content", which §4 says "is
-owned by EUMETNET" with a licence for the MeteoAlarm Participants only. The Redistribution Hub
-offers the file "for redistributors interested in redistributing warnings", but neither it nor
-the Redistribution Guide v1.0 says what one may do with it. Until there is an answer the code is
-there and off (`PLACES_METEOALARM_AREAS`, weather.md#meteoalarm), and nothing derived from the file is in the
-repository. (Outlines of administrative areas come from OSM instead, and were
-made without it: weather.md#outlines-from-openstreetmap.) To send to `meteoalarm@geosphere.at`:
+The [terms (§§4–5)](https://meteoalarm.org/en/live/page/terms-and-conditions) allow
+redistribution of warnings with conditions. We found [no clear grant](../research/2026-12-licences-weather.md#meteoalarm-and-the-separate-geocodes)
+for the separate downloads. The [Redistribution Hub](https://meteoalarm.org/en/live/page/redistribution-hub)
+lists both files dated 13 November 2026 and the contact below.
 
-> **Subject: Use of the MeteoAlarm geocodes file by a redistributor (OpenWebMap)**
+**Draft to `meteoalarm@geosphere.at`**
+
+> **Subject: May OpenWebMap use MeteoAlarm geocodes for place and route warnings?**
 >
 > Dear MeteoAlarm team,
 >
-> OpenWebMap (https://openwebmap.org) is a free, open-source map of Europe. We show the warnings
-> from your Atom/CAP feeds at a place or along a route, with "EUMETNET – MeteoAlarm", the national
-> service, the time of issue, the link and the disclaimer of your Terms and Conditions (§5).
+> OpenWebMap (https://openwebmap.org) is a free, open-source map of Europe. We show
+> warnings from your Atom/CAP feeds for places and routes. Some warnings identify
+> coastal or regional areas only by code. Could you clarify which terms apply to the
+> separate Geocodes (GeoJSON) and Geocodes Aliases (CSV) files on your Redistribution Hub?
 >
-> Many warnings name their area only by a code (EMMA_ID, NUTS). To know whether a place is inside,
-> we would need the files "Geocodes" and "Geocodes Aliases" of your Redistribution Hub. §5 covers
-> the warnings, and §4 says that other content, including downloadable data, is owned by EUMETNET.
-> So we ask before using them:
+> 1. May our server download both files at startup, weekly and when our coverage changes,
+>    simplify the boundaries to about 200 m and keep them in memory to check places and
+>    points along routes? Users would receive matching warnings without the outlines.
+>    What licence, credit and other conditions apply?
+> 2. Separately, may we distribute original or simplified outlines to draw warning areas
+>    in our apps or publish them in our public source repository? Which terms and credit
+>    apply to each use?
+> 3. Is there a stable URL or a recommended way to track new versions of both files?
 >
-> 1. May our server download the two files and use them, in memory only, to decide which warnings
->    apply to a place? The outlines themselves would not be passed on.
-> 2. May we also pass on the outlines, or a simplified version of them, for example to draw a
->    warned area on the map, or as a file in our public source code repository? If so, under which
->    licence and with which credit?
-> 3. The map in our app draws the polygons inside your warnings slightly simplified. One tap shows
->    the warning's original text and its original polygon. Do we understand §5 ("along with the
->    same Information without any material change") correctly?
-> 4. Is there an address that always has the newest version of the files?
-> 5. May we show the disclaimer about time delays in the reader's language? Today it is in English
->    for everyone, word for word as in §5.
+> We also have two questions about §5 for the warnings themselves. When a CAP warning
+> includes a polygon, we simplify it for the overview map and make the original polygon
+> and text available on tap. Does this satisfy the requirement to provide the unmodified
+> information alongside changes? May we translate the delay disclaimer for readers,
+> or should we keep the exact English text in every language as we do today?
 >
-> Until you answer, we show the warnings that carry polygons, and those that name an ordinary
-> administrative area, with its boundary from OpenStreetMap and a note that says so. We mark the
-> other countries on the map as "not available".
->
-> Kind regards
+> Kind regards,
+> OpenWebMap
 
-If the answer to 1 is yes: set `PLACES_METEOALARM_AREAS=1` in the server's `.env` and restart
-places. (4 matters because the file's name has its date: `meteoalarm-areas.ts`.)
+Keep `PLACES_METEOALARM_AREAS` off until the reply explicitly covers the server use
+in question 1 and we can meet its conditions. Record the answer and check the dated
+URLs in `meteoalarm-areas.ts` before considering activation. Even with lookup enabled,
+[the map and area details](weather.md#on-the-map) omit warnings that use these outlines.
+Check sea warnings before activation. In a test with a made-up outline, a successful
+lookup changed a coast-only gap (`coast`) to `areas`, hatching the whole country.
 
 ## Mobilithek
 
