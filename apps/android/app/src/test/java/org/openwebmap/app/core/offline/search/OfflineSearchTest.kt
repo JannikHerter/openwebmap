@@ -152,6 +152,17 @@ class OfflineSearchTest {
         assertEquals(listOf("302", "300"), ids("aok kiel").take(2))
         // the village, not the stop in it
         assertEquals("303", ids("il-marsa").first())
+        // the cinemas around the map, not the sight and the suburb called just "Kino" far away
+        assertEquals(setOf("500", "501"), ids("kino").take(2).toSet())
+        // … and the answer says that it is a kind of place, as the server's does
+        fun saysKind(q: String) = "kind_word" in Json.parseToJsonElement(local.answer("/api", listOf("q" to q)).body).jsonObject
+        assertTrue(saysKind("Kino"))
+        assertFalse(saysKind("Kino Saulgau"))
+        assertEquals("507", ids("biblioteka").first())
+        // unless a town is called so
+        assertEquals("504", ids("radnice").first())
+        // … or may still be being typed
+        assertEquals("508", ids("berge").first())
     }
 
     @Test
@@ -214,6 +225,96 @@ class OfflineSearchTest {
             assertEquals(q, id, ids(q).first())
         }
         assertEquals(listOf("10", "21"), ids("Gartenstraße 17 Tübingen").take(2))
+    }
+
+    @Test
+    fun `the letters of the canton behind a town, and a street without house numbers`() {
+        // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
+        for ((q, id) in listOf(
+            "Hauptstrasse 11 Reinach AG" to "10",
+            "Hauptstrasse Reinach AG" to "1",
+            "Hauptstrasse 10 Reinach AG" to "1",
+            "Hauptstrasse 10 Reinach Aargau" to "1",
+            "Hauptstr. 10 Reinach AG" to "1",
+            // the hamlet, not Wyssbachstrasse
+            "Wyssbach 997 Reinach" to "8",
+            "Hauptstrasse 10, 5734 Reinach AG" to "1",
+            "Hauptstrasse 9999 Reinach (AG)" to "1",
+            "Hauptstrasse 10 Reinach BL" to "2",
+            "Hauptstrasse 12 Reinach BL" to "20",
+            // (not the 12 in Basel-Landschaft)
+            "Hauptstrasse 12 Basel BS" to "7",
+            "Bahnhofstrasse 999 Brugg AG" to "4",
+            "Oxnerweg 15 Mauren FL" to "60",
+            "Oxnerweg 99 Mauren FL" to "6",
+        )) {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+            assertEquals(q, id, found.firstOrNull()?.jsonObject?.get("properties")?.jsonObject?.s("osm_id"))
+        }
+        // (7/12 may be the house number, but the street isn't Strasse 89)
+        val found = Json.parseToJsonElement(local.answer("/api", listOf("q" to "Strasse 7 12 Reinach")).body)
+        assertEquals(listOf("71"), found.jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") })
+    }
+
+    @Test
+    fun `a sight before its stops in the town typed`() {
+        // e2e_tests.rs `a_sight_before_its_stops_in_the_town_typed`
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))) }
+        val near = listOf("lat" to "52.517", "lon" to "13.388", "zoom" to "12", "location_bias_scale" to "0.3")
+        fun ids(q: String, lang: String, at: List<Pair<String, String>>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to lang) + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        fun first(q: String, lang: String, at: List<Pair<String, String>>) = ids(q, lang, at).first()
+        for (at in listOf(emptyList(), near)) {
+            for (q in listOf("Brandenburger Tor", "Brandenburger Tor Berlin", "Brandenburger Tor, Berlin")) {
+                assertEquals("$q $at", "1", first(q, "de", at))
+            }
+            assertEquals("$at", "1", first("Brandenburg Gate Berlin", "en", at))
+        }
+        // the station before its entrance, which is nearer
+        val found = ids("Brandenburger Tor Berlin", "de", near)
+        assertTrue("$found", "9" in found && found.indexOf("2") in 0..<found.indexOf("9"))
+        assertEquals("4", first("Aldi Berlin", "de", near))
+        assertEquals("6", first("Hauptstraße Berlin", "de", near))
+    }
+
+    @Test
+    fun `streets by their names abroad`() {
+        // e2e_tests.rs `streets_by_their_names_abroad`
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/street-names.search.sqlite"))) }
+        fun ids(q: String, lang: String, vararg more: Pair<String, String>): List<String?> {
+            val (lat, lon) = if ("Rustaveli" in q) "41.7" to "44.8" else "37.977" to "23.726"
+            val answer = local.answer("/api", listOf("q" to q, "lat" to lat, "lon" to lon, "zoom" to "14", "lang" to lang) + more)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        for (lang in listOf("en", "de", "default")) {
+            // before the theatre and the café on it
+            for (q in listOf("Rustaveli Avenue", "Rustaveli Avenue, Tbilisi", "Shota Rustaveli Avenue")) {
+                assertEquals("$q, $lang", "1", ids(q, lang).firstOrNull())
+            }
+            assertEquals(lang, "8", ids("Kifisias Avenue", lang).firstOrNull())
+            // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance and a bus
+            // stop next to the map (highway=bus_stop, no street) have just the name typed, a street 9 km
+            // away has "Street" in a longer name: they don't end the search
+            val found = ids("Adrianou Street", lang)
+            assertEquals("$lang: $found", "5", found.firstOrNull { it !in listOf("7", "12", "14") })
+            assertTrue("$lang: $found", "6" in found && "12" in found)
+            // and of the streets both, though Malta's "St." for "Street" finds the far one a second time
+            assertEquals(lang, listOf("5", "14"), ids("Adrianou Street", lang, "layer" to "street"))
+            // without "Street" the search also finds a restaurant, a longer name and one 55 km away
+            val without = ids("Adrianou", lang)
+            assertTrue("$lang: $without", without.containsAll(listOf("5", "9", "10", "11")))
+            assertTrue("$lang: $found", listOf("9", "10", "11").none { it in found })
+            assertEquals(lang, "6", ids("Street Coffee", lang).firstOrNull())
+            // the start of "Coffee", though "C" is short for "Calle" in Spain
+            assertEquals(lang, "6", ids("Adrianou C", lang).firstOrNull())
+        }
     }
 
     @Test

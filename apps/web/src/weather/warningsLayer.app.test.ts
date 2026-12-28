@@ -47,7 +47,7 @@ test("draws the warnings of the chosen time, and a tap shows their texts and exa
   const { map, asked, $ } = await open("/#map=6/50.5/11.5");
   await waitFor(() => expect(map.data("owm-warnings")).toHaveLength(3));
   expect(asked(MAP).at(-1)?.searchParams.get("sources")).toBe(
-    "dwd,knmi,geosphere,meteolux,meteoalarm",
+    "dwd,knmi,geosphere,meteolux,meteoalarm,dhmz,aemet,fmi,anm",
   );
   const filter = () => JSON.stringify(map.getLayer("owm-warnings-areas").filter);
   const midnight = String(new Date(2026, 11, 26).getTime());
@@ -135,12 +135,17 @@ test("where only warnings for the coast are missing it says so, and doesn't hatc
 
 test("says how old the warnings are, and when they can't be loaded", async () => {
   let up = true;
+  const stale = {
+    ...answer,
+    warnings: answer.warnings.map((w) => ({ ...w, source: "anm" as const })),
+  };
   const { asked } = await open("/#map=8/40/20", {
-    [MAP]: () => (up ? answer : new Response("", { status: 502 })),
+    [MAP]: () => (up ? stale : new Response("", { status: 502 })),
   });
   await waitFor(() => expect(legend().textContent).toContain("Nothing in this part of the map."));
   expect(legend().textContent).toContain("Deutscher Wetterdienst (CC BY 4.0) · checked 3 min ago");
   expect(legend().textContent).toContain("Time delays between this website and the");
+  expect(legend().textContent).toContain("Meteo Romania Open Data Portal");
   // asked again every four minutes; what it had is out of date after ten
   const before = asked(MAP).length;
   up = false;

@@ -185,6 +185,7 @@ else
   elevation="$(awk -v extract="${extract##*/}" -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
   BEGIN { w = s = 999; e = n = -999 }
+  { sub(".*/", "", $3) } # (asia/armenia)
   NF == 5 && $3 == extract {
     split($5, box, ",")
     if (box[1] + 0 < w) w = box[1] + 0; if (box[2] + 0 < s) s = box[2] + 0
@@ -336,7 +337,7 @@ setting PLACES_UPSTREAM places:8091
 
 run packages pnpm install --frozen-lockfile
 step fonts 1 "$DATA/assets/fonts" scripts/data/download.sh assets
-step roads "$country" "$osm_file" scripts/data/download.sh osm
+step roads "$country${CLOSED_STAMP:+ $CLOSED_STAMP}" "$osm_file" scripts/data/download.sh osm
 step addresses "$country" "$DATA/photon/${dump##*/}.jsonl.zst" scripts/data/download.sh photon
 # (a warning only: nobody's quickstart should wait for a publisher's server)
 ((ready)) && [[ -s $DATA/tiles/lez.geojson ]] || scripts/data/download.sh lez >"$LOGS/quickstart-zones.log" 2>&1 ||
@@ -361,7 +362,10 @@ mapfile -t towns <"$DATA/quickstart/towns.tsv"
 export HEALTH_QUERY="${towns[0]%%$'\t'*}" HEALTH_FROM="${towns[0]#*$'\t'}"
 export HEALTH_REVERSE="lat=${HEALTH_FROM%,*}&lon=${HEALTH_FROM#*,}"
 
-step search "$country $(key apps/geocoder engine scripts/data/import-geocoder.sh -- "$photon_file")" "$DATA/geocoder/index" \
+facilities="$DATA/facilities/places.jsonl"
+step facilities "$country $(key scripts/data/{build-facilities.sh,facilities.ts,extra-pois.ts,filter-layer.sh} -- "$osm_file")" "$facilities" \
+  scripts/data/build-facilities.sh
+step search "$country $(key apps/geocoder engine scripts/data/import-geocoder.sh -- "$photon_file" "$facilities")" "$DATA/geocoder/index" \
   env GEOCODER_IMAGE=openwebmap/geocoder:local GEOCODER_MEM_MB=1000 GEOCODER_THREADS="$threads" \
   GEOCODER_BUILD_MEMORY="$build_memory" scripts/data/import-geocoder.sh
 # (upstream's builder: ours is for graphs larger than the memory, and takes minutes to compile)

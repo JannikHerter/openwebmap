@@ -18,6 +18,7 @@ import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
+import type { FacilityStore } from "./facilities/store.ts";
 import { type ComplaintLog, validateComplaint } from "./fuel/complaints.ts";
 import type { FuelStore } from "./fuel/store.ts";
 import {
@@ -27,9 +28,9 @@ import {
   OVERVIEW_SOURCE,
   publicInfo,
   type ResolvedSource,
-  selectSource,
   sourcesInView,
   tileLayers,
+  WORLDCOVER,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
@@ -61,6 +62,7 @@ import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import { WARNING_SOURCES, type WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
+import { isWeatherMapField, type WeatherMap } from "./weather/weather-map.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -148,6 +150,7 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
+    facilities?: Pick<FacilityStore, "nearby" | "paris">;
     /** How busy other places are, from their operators' open counts. */
     occupancy?: Pick<OccupancyStore, "snapshot">;
     /** Fuel prices: official caps (BE, LU) and station prices (ES, FR, IT, PT; DE: MTS-K). */
@@ -169,10 +172,14 @@ export function createApp(
     /** A copy of the region's reviews; without it each place card searches Mangrove. */
     reviewMirror?: ReviewMirror;
     radar?: RadarService;
+    /** Wind and temperature on the map; without it `/v1/weather-map` answers 503. */
+    weatherMap?: Pick<WeatherMap, "hours" | "picture">;
     /** The newest Android app release; without it /v1/android/latest answers 404. */
     android?: Pick<AndroidReleases, "latest" | "releasesPage">;
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
+    eea?: Pick<AirQualityStore, "at" | "recent">;
+    national?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
@@ -262,6 +269,7 @@ export function createApp(
     "/v1/imagery/:z{[0-9]+}/*",
     "/v1/imagery/history/*",
     "/v1/radar/:frame/*",
+    "/v1/weather-map/*",
     "/v1/image/*",
     "/v1/street/tiles/*",
     "/v1/street/:collection/:id/tiles/*",
@@ -271,11 +279,14 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
+  app.use("/v1/facilities", compress());
+  app.use("/v1/facilities/paris", limitedLookups, compress());
   app.use("/v1/occupancy", compress());
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/warnings/*", compress());
   app.use("/v1/forecast", compress());
+  app.use("/v1/weather-map", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
   const street = new StreetPictures({ ...deps, warm: (src) => deps.images.warm(src) });
@@ -543,7 +554,29 @@ export function createApp(
     return c.json(deps.occupancy?.snapshot() ?? { venues: {} });
   });
 
-  /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
+  app.get("/v1/facilities", (c) => {
+    const lon = num(c.req.query("lon")),
+      lat = num(c.req.query("lat")),
+      km = num(c.req.query("km"));
+    if (
+      lon === undefined ||
+      lat === undefined ||
+      km === undefined ||
+      Math.abs(lon) > 180 ||
+      Math.abs(lat) > 90 ||
+      km <= 0 ||
+      km > 25
+    )
+      return c.json({ error: "lon, lat and km (0–25) required" }, 400);
+    c.header("cache-control", "public, max-age=300");
+    return c.json(deps.facilities?.nearby([lon, lat], km) ?? []);
+  });
+  app.get("/v1/facilities/paris", (c) => {
+    c.header("cache-control", "public, max-age=300");
+    return c.json(deps.facilities?.paris() ?? []);
+  });
+
+  /** Live free spaces in car parks in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
     // Wide Nearby searches use stored counts only. A separate parameter means an
     // older server rejects the request instead of fetching every Dutch site's count.
@@ -561,11 +594,11 @@ export function createApp(
 
   /**
    * How full a car park usually is per hour of the week, learnt from the operator's live
-   * counts (`?id=rdw:…`, `mobidata-bw:…` or `gent:…`); 404 while too few days were counted.
+   * counts (`?id=rdw:…`, `mobidata-bw:…`, `gent:…` or `vdl:…`); 404 while too few days were counted.
    */
   app.get("/v1/parking/typical", (c) => {
     const id = c.req.query("id") ?? "";
-    if (!/^(rdw|mobidata-bw|gent):[\w.-]{1,80}$/.test(id))
+    if (!/^(rdw|mobidata-bw|gent|vdl):[\w.-]{1,80}$/.test(id))
       return c.json({ error: "id required" }, 400);
     const typical = deps.parking?.typical(id);
     if (!typical) return c.json({ error: "not enough counts yet" }, 404);
@@ -574,10 +607,9 @@ export function createApp(
   });
 
   /**
-   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K; with
-   * `&credits=1`, for clients that credit the publishers in the answer's `sources`, also FR, IT
-   * and PT) and every country's official maximum prices (BE, LU). Answered from memory: no
-   * outside request.
+   * From memory: MTS-K prices and national caps, plus open feeds for clients that
+   * credit their publishers (`credits=1`). Local currencies and dated snapshots require
+   * `currencies=1` too. Older clients would label all amounts as euros.
    */
   app.get("/v1/fuel", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -588,7 +620,16 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.fuel) return c.json({ stations: [], max: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.fuel.inBbox(W, S, E, N, c.req.query("credits") === "1"));
+    return c.json(
+      deps.fuel.inBbox(
+        W,
+        S,
+        E,
+        N,
+        c.req.query("credits") === "1",
+        c.req.query("currencies") === "1",
+      ),
+    );
   });
 
   /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */
@@ -654,6 +695,8 @@ export function createApp(
     if (!made || Date.now() - made.at > 30_000) {
       const map = deps.warnings.onMap(servedCountries(), credited, { coast });
       made = { at: Date.now(), body: JSON.stringify(map) };
+      // Many possible subsets of publishers, usually only two or three in use.
+      if (warningsMaps.size >= 16) warningsMaps.clear();
       warningsMaps.set(key, made);
     }
     // (short, as MeteoAlarm's ten minutes also count its poll and the client's own)
@@ -835,13 +878,19 @@ export function createApp(
     });
   }
 
-  /** Air quality at the nearest measuring station (DE, BE; hourly), or `{}` if none is close. */
+  // Older apps would credit every source but IRCEL to the Umweltbundesamt.
+  const airProviders = (eea?: string, national?: string) => {
+    const extra = national === "1" && deps.national ? deps.national : deps.eea;
+    return eea === "1" && extra ? [...(deps.air ?? []), extra] : (deps.air ?? []);
+  };
+
+  /** Air quality at the nearest measuring station, or `{}` if none is close. */
   app.get("/v1/air", (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
     if (lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return c.json({ error: "lat and lon required" }, 400);
-    const air = (deps.air ?? [])
+    const air = airProviders(c.req.query("eea"), c.req.query("national"))
       .map((store) => store.at(lon, lat))
       .reduce<AirQuality | undefined>(
         (best, a) => (a && (!best || a.distanceM < best.distanceM) ? a : best),
@@ -851,13 +900,15 @@ export function createApp(
     return c.json(air ? { air } : {});
   });
 
-  /**
-   * Every station with a reading from the last four hours (DE, BE), for the map layer. From
-   * the hourly polls above: no request to the publishers. Small (~540 stations, ~20 kB
-   * compressed), so the whole region in one answer the HTTP caches can share.
-   */
+  /** The hourly polls supply the map layer too. The whole region shares one cache entry. */
   app.get("/v1/air/stations", (c) => {
-    const body: AirStationsResponse = { stations: (deps.air ?? []).flatMap((s) => s.recent()) };
+    const body: AirStationsResponse = {
+      stations: airProviders(c.req.query("eea"), c.req.query("national")).flatMap((s) =>
+        s.recent(),
+      ),
+    };
+    if (body.stations.some((s) => s.license === "CC BY-SA 4.0"))
+      body.databaseLicense = "CC BY-SA 4.0";
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
   });
@@ -901,8 +952,9 @@ export function createApp(
   app.get("/v1/radar/:frame{[0-9]{12}|forecast}/around", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
     const id = c.req.param("frame");
+    const sources = new Set((c.req.query("sources") ?? "").split(","));
     const result = await deps.radar
-      .around(id)
+      .around(id, true, sources.has(RADAR_OPERA_SOURCE) && sources.has("dpc"))
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
@@ -911,6 +963,36 @@ export function createApp(
       // (the forecast's too: its area changes with the region)
       "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
     });
+  });
+
+  /** Wind and temperature for the next days (DWD's model ICON-EU): the hours there are. */
+  app.get("/v1/weather-map", async (c) => {
+    if (!deps.weatherMap) return c.json({ error: "weather map disabled" }, 503);
+    try {
+      const hours = await deps.weatherMap.hours();
+      return c.json(hours, 200, { "cache-control": "public, max-age=300" });
+    } catch (err) {
+      logUpstream("weather map", err);
+      return c.json({ error: "weather map unavailable" }, 502);
+    }
+  });
+
+  app.get("/v1/weather-map/:id{[0-9]{10}-[0-9]{3}}/:field", async (c) => {
+    if (!deps.weatherMap) return c.text("weather map disabled", 503);
+    const field = c.req.param("field");
+    if (!isWeatherMapField(field)) return c.text("no such field", 404);
+    try {
+      const png = await deps.weatherMap.picture(c.req.param("id"), field);
+      if (!png) return c.text("no such hour", 404);
+      // (its id names the run: it never changes)
+      return c.body(new Uint8Array(png), 200, {
+        "content-type": "image/png",
+        "cache-control": "public, max-age=86400, immutable",
+      });
+    } catch (err) {
+      logUpstream("weather map", err);
+      return c.text("weather map unavailable", 503);
+    }
   });
 
   /** Where street-level pictures exist (Panoramax vector tiles), for the map layer. */
@@ -1034,7 +1116,7 @@ export function createApp(
               zoom,
               c.req.query("tilted") === "1",
             )
-          : [OVERVIEW_SOURCE, ...imagery.sources.map((s) => s.source)];
+          : [OVERVIEW_SOURCE, WORLDCOVER, ...imagery.sources.map((s) => s.source)];
       const body: ImagerySourcesResponse = {
         sources: inView.map((s) => publicInfo(s, year)),
         // the map's zoom, where the web app's layer begins (tiles are one zoom further in)
@@ -1045,51 +1127,16 @@ export function createApp(
       return c.json(body);
     });
 
-    /**
-     * An earlier year's aerial photo (NL only), for the layer's year picker; further out the
-     * current overview, as on the normal tiles.
-     */
-    app.get("/v1/imagery/history/:year{[0-9]{4}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
-      const [year, z, x, y] = ["year", "z", "x", "y"].map((k) => Number(c.req.param(k))) as [
-        number,
-        number,
-        number,
-        number,
-      ];
-      const entry = imagery.history?.get(year);
-      // further out than the photos the overview, as on the current tiles
-      const source =
-        z < ORTHO_MIN_ZOOM
-          ? selectSource(imagery.sources, z, x, y)
-          : entry && selectSource([entry], z, x, y);
-      if (!source)
-        return c.body(EMPTY_PNG, 200, {
-          "content-type": "image/png",
-          "cache-control": "public, max-age=86400",
-          "x-imagery-source": "none",
-        });
-      const result = await imagery.tiles.get(source, z, x, y, false, c.req.raw.signal);
-      if (result.status !== "ok") {
-        c.header("retry-after", "5");
-        return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
-      }
-      return c.body(new Uint8Array(result.tile.body), 200, {
-        "content-type": result.tile.contentType,
-        // a past year's photos don't change
-        "cache-control": "public, max-age=2592000",
-        "x-imagery-source": source.id,
-      });
-    });
-
-    /**
-     * Aerial imagery tile from the publisher covering it (cached on disk); at a border the
-     * neighbouring publishers' tiles stacked into one (imagery.ts `tileLayers`).
-     */
-    app.get("/v1/imagery/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", async (c) => {
+    // Current and historical views share the same overview, including where two mosaics
+    // meet. Further in, a past year shows only that year's Dutch photos.
+    const serveTile = async (c: Context) => {
       const z = Number(c.req.param("z"));
       const x = Number(c.req.param("x"));
       const y = Number(c.req.param("y"));
-      const layers = tileLayers(imagery.sources, z, x, y);
+      const year = c.req.param("year");
+      const history = year !== undefined && z >= ORTHO_MIN_ZOOM;
+      const entry = history ? imagery.history?.get(Number(year)) : undefined;
+      const layers = tileLayers(history ? (entry ? [entry] : []) : imagery.sources, z, x, y);
       const [first] = layers;
       if (!first) {
         // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
@@ -1115,7 +1162,7 @@ export function createApp(
         }
         return c.body(new Uint8Array(result.tile.body), 200, {
           "content-type": result.tile.contentType,
-          "cache-control": "public, max-age=604800",
+          "cache-control": history ? "public, max-age=2592000" : "public, max-age=604800",
           "x-imagery-source": first.source.id,
         });
       }
@@ -1130,7 +1177,9 @@ export function createApp(
         "cache-control": `public, max-age=${stacked.complete ? 604800 : 300}`,
         "x-imagery-source": stacked.drawn.join(","),
       });
-    });
+    };
+    app.get("/v1/imagery/history/:year{[0-9]{4}}/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", serveTile);
+    app.get("/v1/imagery/:z{[0-9]+}/:x{[0-9]+}/:y{[0-9]+}", serveTile);
   }
 
   return app;

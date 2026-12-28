@@ -64,7 +64,7 @@ beforeEach(() => {
     write(join(root, "scripts", name), `${note(name)}cd "${root}/data" || exit 1\n${body}`);
   data(
     "data/download.sh",
-    `[[ $OWM_COUNTRIES == lu ]] || exit 9
+    `[[ $OWM_COUNTRIES == @(lu|am) ]] || exit 9
 case $1 in
   pmtiles) mkdir -p bin; printf '#!/bin/bash\\necho "for an archive size of 100 MB"\\n' >bin/pmtiles; chmod +x bin/pmtiles ;;
   basemap-build) echo 20261225.pmtiles ;;
@@ -75,6 +75,7 @@ case $1 in
   lez) exit 1 ;;
 esac`,
   );
+  data("data/build-facilities.sh", "mkdir -p facilities; echo places >facilities/places.jsonl");
   data("data/download-terrain.sh", "echo terrain >tiles/terrain.pmtiles");
   data(
     "data/import-geocoder.sh",
@@ -168,6 +169,13 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(calls()).not.toContain("docker pull");
   });
 
+  it("knows how much a country takes whose files aren't in the servers' europe/ folder", () => {
+    alone();
+    write(join(tmp, "registry"), "");
+    const { text } = quickstart(["am", "--yes", "--force", "--dry-run"]);
+    expect(text).toMatch(/heights for the router\s+0\.2 GB/);
+  });
+
   it("pulls CI's images when Docker can fetch the OCI manifest but can't inspect it", () => {
     alone();
     write(
@@ -224,7 +232,7 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     write(join(tmp, "calls"), "");
     // without asking for sizes
     const again = quickstart(FORCE).text;
-    expect(again.match(/done already/g)).toHaveLength(8);
+    expect(again.match(/done already/g)).toHaveLength(9);
     expect(again).not.toContain("to download");
     // nor compiling what was changed since
     write(join(tmp, "images"), "");

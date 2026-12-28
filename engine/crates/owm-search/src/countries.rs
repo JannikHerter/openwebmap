@@ -22,6 +22,9 @@
 //!   ("1974. Sokak", "641/1 Sk."): that number is no house number and no postcode.
 //! - `quarters`: words behind the name of a quarter in an address ("Fener Mah."): a street through
 //!   several quarters has one of them in the index, so its houses are asked for theirs.
+//! - `letters`: the letters of a canton or the country that people and the post write behind a town, and the
+//!   word of the address they stand for ("ag aargau": "Reinach AG"). Only this way round: "Luzern" isn't
+//!   Luxembourg's LU. The word is one of the local name, which every index has.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
 //! - `municipality`: the `admin_level` of municipalities ("LAU" in the table of
 //!   https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative). Only the build needs it: with it a
@@ -68,6 +71,8 @@ struct Country {
     #[serde(default)]
     quarters: Vec<String>,
     municipality: Option<u8>,
+    #[serde(default)]
+    letters: Vec<String>,
 }
 
 fn table() -> &'static BTreeMap<String, Country> {
@@ -194,6 +199,7 @@ pub struct Rules {
     flats: Vec<String>,
     numbered: HashSet<String>,
     quarters: HashSet<String>,
+    letters: HashMap<String, Vec<String>>,
     /// `country_words`
     countries: BTreeMap<String, String>,
 }
@@ -231,6 +237,9 @@ impl Rules {
             r.flats.extend(c.flats.iter().cloned());
             r.numbered.extend(c.numbered.iter().map(fold));
             r.quarters.extend(c.quarters.iter().map(fold));
+            for (letters, word) in c.letters.iter().filter_map(|l| l.split_once(' ')) {
+                r.letters.entry(text::fold(letters)).or_default().push(text::fold(word));
+            }
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
             for group in c.kinds.iter().chain(&c.same) {
@@ -336,6 +345,11 @@ impl Rules {
         out
     }
 
+    /// Whether a word only says that something is a street ("ulica", "Street"), and names may lack it.
+    pub fn is_street_word(&self, w: &str) -> bool {
+        self.omit.contains(w)
+    }
+
     /// "бл" of "бл. 62": part of the house number.
     pub fn is_block(&self, w: &str) -> bool {
         self.blocks.contains(w)
@@ -359,9 +373,14 @@ impl Rules {
     fn rewrites_in(&self, typed: &Words, q: &Words, country: Option<String>, out: &mut Vec<Rewrite>) {
         let same = |w: &Words| -> Vec<(String, Vec<String>)> {
             let mut out: Vec<(String, Vec<String>)> = Vec::new();
-            for x in &w.words {
-                if let Some(o) = self.same.get(x).filter(|_| !out.iter().any(|(y, _)| y == x)) {
-                    out.push((x.clone(), o.clone()));
+            for (i, x) in w.words.iter().enumerate() {
+                let mut others = self.same.get(x).cloned().unwrap_or_default();
+                // (behind a town: not "AG Weser" or "Hauptstrasse 10 ge")
+                if i > 0 && w.words[i - 1].chars().all(char::is_alphabetic) {
+                    others.extend(self.letters.get(x).into_iter().flatten().cloned());
+                }
+                if !others.is_empty() && !out.iter().any(|(y, _)| y == x) {
+                    out.push((x.clone(), others));
                 }
             }
             out
@@ -749,6 +768,19 @@ mod tests {
         let r = Rules::of(&["fr"]).rewrites(&Words::new("bd St-Michel 5"));
         assert_eq!(r[0].same[0], ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()]));
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
+    }
+
+    #[test]
+    fn letters_behind_a_town() {
+        let same = |q: &str| Rules::of(&["ch", "li", "lu"]).rewrites(&Words::new(q)).into_iter().next().map(|r| r.same);
+        let of = |letters: &str, word: &str| Some(vec![(letters.to_string(), vec![word.to_string()])]);
+        assert_eq!(same("Hauptstrasse 10 Reinach AG"), of("ag", "aargau"));
+        assert_eq!(same("Hauptstrasse 10, 5734 Reinach (AG)"), of("ag", "aargau"));
+        assert_eq!(same("Oxnerweg 15 Mauren FL"), of("fl", "liechtenstein"));
+        // at the start, behind a number, and the canton's name, which has no other way to write it
+        for q in ["AG Weser", "Hauptstrasse 10 ge", "Hauptstrasse 10 Luzern"] {
+            assert_eq!(same(q), None, "{q}");
+        }
     }
 
     #[test]
