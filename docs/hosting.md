@@ -1179,6 +1179,11 @@ complete. Start the workflow for the release `data-…` that brings the search i
 another one); all other steps can go ahead meanwhile. The step stops before it changes anything when the
 files aren't there, or belong to another search index than the live one.
 
+- **Not before 25 January 2027 with a graph that has speeds from the limits**: the step then stops, the phones keep the regions of the
+  graph before, and the update stays open: the timer goes on with it instead of starting the next one. From that day on
+  put `OFFLINE_LIMIT_SPEEDS=1` into `region-update.env` and run `scripts/data/region-update.sh offline`
+  ([why](../scripts/data/valhalla-build/README.md#what-speed-limitspatch-does)). The server's checkout must have this check before it
+  fetches the first such graph: deploy first, then update the data.
 - **After going back to an older generation** with its search index: `GENERATION=data-<the older one> scripts/data/region-update.sh wait offline`.
 - **Without the workflow**: `OFFLINE_SEARCH= scripts/data/region-update.sh offline` cuts them on the box, as before,
   each cut with at most 2 GB of memory (`CUT_MEMORY`). It takes hours. How much it slows the live search
