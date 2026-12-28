@@ -21,6 +21,12 @@ fun interface RangeReader {
 
 class PmTilesException(message: String) : Exception(message)
 
+/**
+ * What an archive has in place of a tile left out on purpose (packages/shared/src/coarser-tile.ts).
+ * MapLibre Native can't read it and enlarges the coarser tile by itself.
+ */
+internal val COARSER_TILE = "owm:coarser".toByteArray()
+
 data class PmTilesHeader(
     val rootDirectoryOffset: Long,
     val rootDirectoryLength: Long,
@@ -182,7 +188,7 @@ class PmTilesReader(maxDirectories: Int = 64, private val reader: RangeReader) {
     suspend fun tile(z: Int, x: Int, y: Int): ByteArray? {
         val tile = locate(z, x, y) ?: return null
         val bytes = reader.read(tile.offset, tile.length) ?: throw PmTilesException("no tile $z/$x/$y")
-        return tile.decode(bytes)
+        return tile.decode(bytes).takeUnless { it.contentEquals(COARSER_TILE) }
     }
 
     internal suspend fun locate(z: Int, x: Int, y: Int): PmTile? {

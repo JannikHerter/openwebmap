@@ -3,6 +3,7 @@ import type { Route } from "../directions/valhalla.ts";
 import { cumulative, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import {
+  firstSnap,
   passedStops,
   passedStopsOf,
   remainingTime,
@@ -327,8 +328,57 @@ describe("snapAhead", () => {
     // behind on the way out (a wrong way, to be rerouted to the stop), not beyond the stop
     expect(Math.abs((back?.alongM ?? 0) - 105)).toBeLessThan(1.5);
   });
+  it("does not match a car that drives away from its stop beyond it on the way back", () => {
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_640, 52 + side / 110_540];
+    // a new route: 200 m to the stop and back past where it was asked for
+    const turn = [at(0), at(200), at(-3000)];
+    const behind = (m: number, reached = 0) =>
+      snapAhead(turn, at(-m), 0, 50, 270, [200], undefined, reached);
+    expect(behind(30)?.alongM).toBeCloseTo(0, 0);
+    // further on it is off the route (and gets a new one)
+    expect(behind(80)?.alongM).toBeCloseTo(0, 0);
+    expect(behind(80)?.distanceM).toBeCloseTo(80, -1);
+    // … but once the stop is reached the way back is the car's
+    expect(behind(80, 1)?.alongM).toBeCloseTo(480, -1);
+    // turned round 150 m short of the stop, the way back being the other carriageway
+    const divided = [at(0), at(400), at(400, 15), at(0, 15)];
+    expect(snapAhead(divided, at(240, 15), 250, 50, 270, [400])?.alongM).toBeCloseTo(240, -1);
+    // a stop passed in a gap between two positions, on a road straight on
+    const on = snapAhead([at(0), at(1000)], at(300), 100, 50, 90, [200]);
+    expect(on?.alongM).toBeCloseTo(300, -1);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
+  });
+});
+
+describe("firstSnap", () => {
+  // 3 km out and back on one road, to a door 10 m short of the start
+  const at = (m: number, side = 0): LngLat => [13 + m / 68_460, 52 + side / 111_195];
+  const road = [at(0), at(3000), at(-10)];
+  const along = (p: LngLat, accuracyM?: number, headingDeg?: number) => {
+    const first = firstSnap(road, p, 50, accuracyM, headingDeg);
+    return [Math.round((first?.snap.alongM ?? Number.NaN) / 10) * 10, first?.unsure];
+  };
+  it("is at the start, though the way back is nearer", () => {
+    expect(along(at(-6))).toEqual([0, false]);
+    // … also when the car pulls away the other way
+    expect(along(at(-6), 8, 270)).toEqual([0, false]);
+  });
+  it("goes by the direction further along, and is unsure without one", () => {
+    expect(along(at(1000, 5))).toEqual([1000, true]);
+    expect(along(at(1000, 5), 5, 90)).toEqual([1000, false]);
+    expect(along(at(1000, 5), 5, 270)).toEqual([5000, false]);
+    // still pulling out of a car park beside the road
+    expect(along(at(1000, 5), 5, 0)).toEqual([1000, true]);
+  });
+  it("is the nearest spot where only one part of the route fits, and off the route", () => {
+    const loop = [at(0), at(3000), at(3000, 40), at(0, 40)];
+    expect(firstSnap(loop, at(1000, 35), 50, 8)).toMatchObject({ snap: { index: 2 } });
+    expect(firstSnap(loop, at(1000, 900), 50, 2000)).toMatchObject({
+      snap: { index: 2 },
+      unsure: false,
+    });
   });
 });
 

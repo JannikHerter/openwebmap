@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -81,6 +82,16 @@ internal fun LocationDialog(vm: AppViewModel, pin: Place, server: String, online
                 ) {
                     OwmIcon(R.drawable.ic_share, null, size = 18.dp)
                     Text(stringResource(R.string.shareLocationOnce), Modifier.padding(start = 8.dp))
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        vm.parkHere(pin.lngLat)
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("parkedHere"),
+                ) {
+                    OwmIcon(R.drawable.ic_parking, null, size = 18.dp)
+                    Text(stringResource(R.string.parkedHere), Modifier.padding(start = 8.dp))
                 }
                 if (server.isNotEmpty() && share?.running != true) {
                     OutlinedButton(onClick = { live = true }, modifier = Modifier.fillMaxWidth()) {

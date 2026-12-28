@@ -22,6 +22,7 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 import { gunzipSync, gzipSync } from "node:zlib";
 import { VectorTile } from "@mapbox/vector-tile";
 import { fromVectorTileJs, type VectorTileFeatureLike } from "@maplibre/vt-pbf";
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { PbfReader as Pbf } from "pbf";
 import { bytesToHeader, type Entry, type Header, readVarint, tileIdToZxy } from "pmtiles";
 import { type ShieldTileProps, shieldEvaluator } from "../src/map/basemap/shield-values.ts";
@@ -187,6 +188,7 @@ export function shieldTile(
   y: number,
   evaluate: ReturnType<typeof shieldEvaluator>,
 ): TileOut | undefined {
+  if (isCoarserTile(bytes)) return;
   const tile = new VectorTile(new Pbf(bytes));
   const roads = tile.layers.roads;
   if (!roads) return;

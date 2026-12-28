@@ -4,6 +4,7 @@ import { lineLengthM } from "../polyline.ts";
 import {
   closureEdges,
   type NdwClosure,
+  placeScheduled,
   STRONG_PENALTY_SPEED_KPH,
   trustOf,
 } from "./ndw-closures.ts";
@@ -286,6 +287,7 @@ export function createGipodSource(): TrafficSource {
           else snapshot.unmatched.push(closure.event.id);
         },
       );
+      await placeScheduled(closures, ctx.matcher);
       if (matchErrors) ctx.log(`gipod: ${matchErrors} map-matching requests failed`);
       return snapshot;
     },

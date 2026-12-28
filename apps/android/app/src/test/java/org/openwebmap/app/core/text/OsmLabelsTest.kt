@@ -8,7 +8,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.ui.addPhotoUrl
 import org.openwebmap.app.ui.editUrl
 import org.openwebmap.app.ui.osmUrl
-import org.openwebmap.app.ui.filledStars
+import org.openwebmap.app.core.api.filledStars
 
 /** Pins the port to the web app's place/osmLabels.ts (and its osmLabels.test.ts). */
 class OsmLabelsTest {
