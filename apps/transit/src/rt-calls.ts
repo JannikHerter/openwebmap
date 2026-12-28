@@ -162,6 +162,9 @@ function checkedTrip(
     if (n === 4 && w === 0) timestamp = a;
     if (n === 5 && w === 0) delay = int32(buf, b);
   });
+  // Atoumod includes old trips in fresh snapshots. Only take timestamped predictions.
+  const atoumod = feed === "fr-agregat-normandie";
+  if (atoumod && (timestamp === undefined || relation !== 0)) return;
   // No guessing the service day at night (including undated cancellations). Some
   // publishers give a bus after midnight the next day's date: with another id
   // nothing else would show it.
@@ -190,12 +193,17 @@ function checkedTrip(
   ];
   if (relation === 3) return field(3, parts);
   if (timestamp !== undefined && (timestamp < at - 300 || timestamp > at + 60)) return;
+  // Atoumod sends calls out of order and counts stops missing from the GTFS.
+  // Restore their relative order, then check it against unique timetable stops.
+  if (atoumod) {
+    updates.sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    if (updates.some((u, i) => u.seq === undefined || u.seq === updates[i - 1]?.seq)) return;
+  }
+  // Irigo numbers calls from 1, its timetable from 0. Both need unique stop IDs.
+  const byName = atoumod || feed === "fr-irigo";
   let previous = -1,
     lastDelay = 0;
   for (const u of updates) {
-    // Irigo numbers calls from 1, its timetable from 0. Match by unambiguous id
-    // there. Else require both references to agree whenever both are present.
-    const byName = feed === "fr-irigo";
     const matches = trip.calls.filter(
       ([seq, name]) =>
         (u.id ? u.id === name : !byName && u.seq !== undefined) &&

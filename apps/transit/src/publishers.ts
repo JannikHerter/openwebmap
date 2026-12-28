@@ -1448,6 +1448,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
   },
   {
+    name: "Dopravný podnik mesta Prešov, akciová spoločnosť",
+    licence: "CC BY 4.0",
+    url: "https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079",
+  },
+  {
     name: "Železnice Slovenskej republiky",
     licence: "CC BY 1.0",
     url: "https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888",
@@ -1522,6 +1527,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reels-du-reseau-de-transports-lagglo-en-bus-communaute-dagglomeration-gap-tallard-durance",
   },
   {
+    name: "Syndicat mixte Atoumod",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
+  },
+  {
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
@@ -1545,11 +1555,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Ametis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/ametis",
-  },
-  {
-    name: "Syndicat mixte Atoumod",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/astrobus-lisieux-normandie",
   },
   {
     name: "Métropole Rouen Normandie",
