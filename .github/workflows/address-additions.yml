@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -91,7 +91,32 @@ jobs:
               { echo "== $s"; python3 -I ../losses.py new main ../out/$s-report.json; } | tee -a ../out/losses.txt
             done
           done
-          { echo '```'; cat ../out/versions.txt ../out/losses.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # numbers that the street doesn't have: the street typed or nothing is right, a house in another town is wrong
+          cat > ../lacks.py <<'P'
+          """lacks.py < dump lines of houses with an addition: 1,500 of them with an addition nobody has, asked at both ports."""
+          import collections, json, random, sys, urllib.parse, urllib.request
+          rows = set()
+          for line in sys.stdin:
+              c = json.loads(line)["content"][0]; a = c.get("address") or {}
+              if c.get("housenumber") and a.get("street") and a.get("city"): rows.add((a["street"], c["housenumber"].split("-")[0], a["city"]))
+          rows = random.Random(42).sample(sorted(rows), min(1500, len(rows)))
+          def kind(port, street, city, q):
+              with urllib.request.urlopen(f"http://127.0.0.1:{port}/api?limit=5&q=" + urllib.parse.quote(q), timeout=30) as r: f = json.load(r)["features"]
+              if not f: return "nothing"
+              p = f[0]["properties"]; there = p.get("city") == city
+              if p.get("type") == "house": return "a house there" if there else "a house in another town"
+              return "the street" if p.get("type") == "street" and there and p.get("name") == street else "a street in another town" if p.get("type") == "street" and not there else "something else"
+          n = {2401: collections.Counter(), 2402: collections.Counter()}; examples = []
+          for street, number, city in rows:
+              q = f"{street} {number}-QX, {city}"; k = {port: kind(port, street, city, q) for port in n}
+              for port in n: n[port][k[port]] += 1
+              if "another" in k[2402]: examples.append((q, k[2401], k[2402]))
+          print(f"{len(rows)} numbers with an addition that the street doesn't have: what comes first")
+          for port, name in ((2401, "main"), (2402, "new")): print(f"  {name}: " + ", ".join(f"{k} {v}" for k, v in n[port].most_common()))
+          for e in examples[:30]: print("  ", *e, sep=" | ")
+          P
+          for f in data/photon/*netherlands*; do zstd -dcq "$f"; done | LC_ALL=C grep -aE '"housenumber":"[0-9]+-[A-Za-z]{2,4}[0-9]*"' | python3 -I ../lacks.py | tee ../out/lacks.txt
+          { echo '```'; cat ../out/versions.txt ../out/lacks.txt ../out/losses.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: additions, path: out/, retention-days: 30 }
