@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.importer
 
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.lineLength
 
 /* GPX files, a port of the web app's importer/gpx.ts. */
 
@@ -67,24 +68,44 @@ internal fun readGpx(xml: String): Contents {
     return Contents(items, shapes)
 }
 
-/**
- * Points of the track in a GPX file, in order; a route (`rtept`) only if there is no track,
- * since files often carry both for the same way. None for what is no GPX.
- */
-fun parseTrack(xml: String): List<LngLat> {
-    val track = ArrayList<LngLat>()
-    val route = ArrayList<LngLat>()
+const val MAX_TRACK_FILE_BYTES = 10_000_000
+
+data class GpxTrack(val name: String, val points: List<LngLat>, val distanceM: Double)
+
+/** Keep separate tracks apart, even when their ends are close. Prefer tracks to duplicate routes. */
+fun parseTracks(xml: String): List<GpxTrack> {
+    val tracks = ArrayList<GpxTrack>()
+    val routes = ArrayList<GpxTrack>()
+    var title = ""
+    var points = ArrayList<LngLat>()
+    var active: String? = null
     try {
         readXml(
             xml,
             object : XmlReader {
                 override fun open(name: String, attr: (String) -> String?, parent: String) {
-                    val line = when (localName(name)) {
-                        "trkpt" -> track
-                        "rtept" -> route
-                        else -> return
+                    when (val tag = localName(name)) {
+                        "trk", "rte" -> {
+                            active = tag
+                            title = ""
+                            points = ArrayList()
+                        }
+                        "trkpt", "rtept" -> if (tag == "${active}pt") {
+                            validLngLat(number(attr("lon")), number(attr("lat")))?.let(points::add)
+                        }
                     }
-                    validLngLat(number(attr("lon")), number(attr("lat")))?.let(line::add)
+                }
+
+                override fun close(name: String, text: String, parent: String) {
+                    val tag = localName(name)
+                    if (tag == "name" && localName(parent) == active) title = text.take(200)
+                    if (tag != active) return
+                    active = null
+                    val distanceM = lineLength(points)
+                    if (distanceM > 0) {
+                        val lines = if (tag == "trk") tracks else routes
+                        lines.add(GpxTrack(title, points, distanceM))
+                    }
                 }
             },
         )
@@ -93,5 +114,5 @@ fun parseTrack(xml: String): List<LngLat> {
     } catch (_: StackOverflowError) {
         return emptyList()
     }
-    return if (track.size >= 2) track else route
+    return tracks.ifEmpty { routes }
 }

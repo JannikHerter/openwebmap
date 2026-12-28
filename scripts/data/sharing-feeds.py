@@ -17,12 +17,20 @@ The list is sharing-feeds.jsonl, one system per line:
     credit, credit_url     who to name under a trip with one of its vehicles, and on the page of
                   all publishers. One name for all systems of an operator with one licence
     header        a request header its publisher asks for, by name. The service has the value from
-                  its settings (TRANSIT_ENTUR_CLIENT_NAME) and leaves the system out without one
+                  its settings (gbfsHeaders in apps/transit/src/config.ts) and leaves the system out without one
     docks         true: its stations' num_docks_available is right, so none takes a ride's return
                   at 0. Many systems say 0 always, or don't count bikes beside the docks: compare
                   some hundred stations' numbers with their capacity first
     every, every_at    seconds between two requests for its live files, where the publisher promises
                   another pace than the files' ttl, and the page that says so
+    ownName       true: the apps show the list's name. For a feed that calls itself by its town only
+                  ("Basel"), so that nobody could tell which operator's app opens the bike.
+                  The API's systemName and providerGroupId both have it
+    systemId      check this GBFS system_id and use the list's name, require current reports
+                  on individual stations and only take docked bikes from station status
+    freeBikes     also read free-standing bikes (MEVO)
+    dublinRacks   public racks inside the operator's parking zones take returns
+    opensAt, closesAt, timeZone  daily service hours spanning midnight (local)
     off           why it isn't used (empty, a copy of another one, cars that must go back …)
 """
 
@@ -44,6 +52,8 @@ LICENCES = {
     "Licence-Ouverte-1.0": "Licence Ouverte 1.0",
     "Licence-Ouverte-2.0": "Licence Ouverte 2.0",
     "NLOD-2.0": "NLOD 2.0",
+    # opendata.swiss: "Open use. Must provide the source."
+    "Opendata-BY": "Opendata BY",
     # share-alike: only with the conditions of France's access point, see the docs
     "ODbL-1.0": "ODbL 1.0",
 }
@@ -74,7 +84,9 @@ def entry(s):
     """A system as the service reads it (apps/transit/src/gbfs/poller.ts, validateFeedList)."""
     credit = {"name": s["credit"], "licence": LICENCES[s["licence"]], "url": s["credit_url"]}
     return {"id": s["id"], "url": s["url"], "country": s["country"], "credit": credit,
-            **{k: s[k] for k in ("docks", "every", "header") if s.get(k)}}
+            **({"name": s["name"]} if s.get("systemId") or s.get("ownName") else {}),
+            **{k: s[k] for k in ("docks", "every", "header", "ownName", "systemId", "freeBikes",
+                                "dublinRacks", "opensAt", "closesAt", "timeZone") if k in s}}
 
 
 def write(needs_header):

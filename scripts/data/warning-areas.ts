@@ -59,6 +59,23 @@ const iso =
 const byIso = (country: string, level: string) =>
   `[admin_level=${level}]["ISO3166-2"~"^${country}-"]`;
 
+// The two groups observed in IPMA's CAP, by the regional government's list
+// (Jornal Oficial I 61/2024). Only the islands, never the sea between them.
+function azores(t: Tags): string | undefined {
+  switch (t.name) {
+    case "Ilha de São Miguel":
+    case "Ilha de Santa Maria":
+      return "EMMA_ID:PT003 acores grupo oriental";
+    case "Ilha Terceira":
+    case "Ilha Graciosa":
+    case "Ilha de São Jorge":
+    case "Ilha do Pico":
+    case "Ilha do Faial":
+      return "EMMA_ID:PT002 acores grupo central";
+  }
+  return undefined;
+}
+
 export const SOURCES: Record<string, Source> = {
   // (Brussels is a region, but no part of a province)
   be: {
@@ -72,6 +89,18 @@ export const SOURCES: Record<string, Source> = {
     match: iso("BG", "4"),
     count: 28,
     codes: (t) => [t["ref:nuts:3"] ?? ""],
+  },
+  // The warnings name islands. A country's borders include territorial waters.
+  cy: {
+    query: ['[place=island]["name:en"="Cyprus"]'],
+    match: (t) => t.place === "island" && t["name:en"] === "Cyprus",
+    count: 1,
+  },
+  gr: {
+    query: ['[place=island]["name:en"="Crete"]'],
+    match: (t) => t.place === "island" && t["name:en"] === "Crete",
+    count: 1,
+    languages: ["el"],
   },
   cz: {
     query: [
@@ -124,7 +153,18 @@ export const SOURCES: Record<string, Source> = {
     count: 380,
     codes: (t) => [t["teryt:terc"] ?? ""],
   },
-  pt: { query: [byIso("PT", "6")], match: iso("PT", "6"), count: 18, languages: ["pt"] },
+  pt: {
+    query: [byIso("PT", "6"), '[place=island][name~"^Ilha "](36,-32,41,-24)'],
+    match: (t) => iso("PT", "6")(t) || (t.place === "island" && !!azores(t)),
+    count: 25,
+    languages: ["pt"],
+  },
+  rs: {
+    query: ['[admin_level=6]["ISO3166-2"="RS-00"]'],
+    match: (t) => t["ISO3166-2"] === "RS-00" && t.admin_level === "6",
+    count: 1,
+    languages: ["sr-Latn"],
+  },
   ro: { query: [byIso("RO", "4")], match: iso("RO", "4"), count: 42, languages: ["ro"] },
   // the districts, and Bratislava and Košice, which have several
   sk: {
@@ -141,7 +181,7 @@ export const SOURCES: Record<string, Source> = {
 /** The countries asked for in one request: Overpass answers no more than ~100 MB in good time. */
 const REQUESTS = [
   ["pl", "cz", "sk", "hu"],
-  ["fr", "be", "ie", "pt"],
+  ["fr", "be", "ie", "pt", "rs", "gr", "cy"],
   ["it", "lt", "md", "ro", "hr", "fi", "bg"],
 ];
 
@@ -149,7 +189,9 @@ export function overpassQuery(countries: string[]): string {
   const sources = countries.map((c) => SOURCES[c] as Source);
   const relations = sources.flatMap((s) =>
     // (an area's filter comes before the tags)
-    s.query.map((q) => `rel${q}[boundary=administrative];`),
+    s.query.map(
+      (q) => `rel${q}${q.startsWith("[place=island]") ? "" : "[boundary=administrative]"};`,
+    ),
   );
   return `[out:json][timeout:900][maxsize:1073741824];
 ${sources.map((s) => s.area ?? "").join("")}(${relations.join("\n")})->.r;
@@ -158,6 +200,8 @@ ${sources.map((s) => s.area ?? "").join("")}(${relations.join("\n")})->.r;
 
 /** An area's keys: its numbers, or its folded names. */
 function keysOf(tags: Tags, source: Source, rule: AreaRule, csu: Map<string, string>): string[] {
+  const group = tags.place === "island" && azores(tags);
+  if (group) return [group];
   if (rule.by === "code") return (source.codes?.(tags, csu) ?? []).filter(Boolean);
   const names = [
     "name",
@@ -305,7 +349,9 @@ export function packAreas(
     );
     for (const { r, keys } of all) {
       const id = String(r.id);
-      const good = keys.filter((k) => source.parts || times.get(k)?.length === 1);
+      const good = keys.filter(
+        (k) => source.parts || k.startsWith("EMMA_ID:PT") || times.get(k)?.length === 1,
+      );
       const lost = keys.filter((k) => !good.includes(k));
       if (lost.length) log(`${country}: ${r.tags.name}: "${lost.join('", "')}" is ambiguous`);
       if (!good.length) throw new Error(`${country}: no name or number of ${r.tags.name}`);
