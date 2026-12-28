@@ -151,22 +151,25 @@ speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at
 Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
 
 **Roads without a limit in the map.** Outside towns the general limit counts there, 80 to 100 by country. Cars drove 63 km/h in the median where
-we planned 51. The rule was fitted on 1,101 stretches of public GPS tracks, then tested on 633 stretches of 270 other recordings from 22 selected
-countries, the ones where the map lacks the most limits. The table is an estimate: the rule is computed from the speeds of a graph without it.
+we planned 51. The rule was fitted on 1,101 stretches of public GPS tracks, then tested on 633 others across 22 countries, sampled mainly where the map
+lacks limits. No test recording shares its number or a point with the fitted ones. But half of the recordings are anonymous, without a number: another part of one
+could have been in the fit. So the table has the identifiable ones on their own. It is an estimate: the rule is computed from the speeds of a graph without it.
 
 | Outside towns, no limit in the map | Stretches | Typical miss, before | After | Time off in the median |
 |---|---:|---:|---:|---:|
-| All | 633 | 37 % | 20 % | +28 → +3 % |
-| The most winding third | 211 | 32 % | 22 % | +20 → +5 % |
-| The slower half of the tracks | 314 | 32 % | 23 % | +15 → -9 % |
+| Identifiable recordings (137) | 325 | 36 % | 20 % | +28 → +5 % |
+| of these the most winding third | 109 | 35 % | 22 % | +26 → +8 % |
+| of these the slower half of the tracks | 175 | 34 % | 23 % | +18 → -6 % |
+| With the anonymous ones | 633 | 37 % | 20 % | +28 → +3 % |
 
-**Cyprus got worse**: 39 to 48 % (17 stretches of 7 recordings), our time is 58 % too short there in the median, before 43 %. None of the 13 countries with 20
-stretches or more got worse, but in Albania, Italy and Portugal the gain isn't certain. Without the bends in the rule Albania got worse (22 to 27 %).
+By country, with the anonymous ones: **Cyprus got worse**, 39 to 48 % (17 stretches of 7 anonymous recordings). Our time is 58 % too short there in the median,
+before 43 %. None of the 13 countries with 20 stretches or more got worse, but in Albania, Italy and Portugal the gain isn't certain.
+An earlier rule, with a limit of 80 and without the bends, made Albania worse (22 to 27 %).
 In Thessaloniki's streets without a limit, a town, the average is right (+2 %), so towns keep it. The tracks come from people out for a drive, some on motorbikes.
 
 The estimate differs from a built graph in two ways: the build takes the density of an edge's start node, the estimate the average of both ends; and the
 build knows limits tagged for one direction only (`maxspeed:backward`), the estimate takes such a road for one without a limit. Albania was built with the
-patch: 95 % of its stretches without a limit are within 22 % of the estimate, half are the same. Of the 27 in the test the typical miss is 25 % before,
+patch: 95 % of all 121 stretches without a limit measured there are within 22 % of the estimate, half are the same. Of the 27 of them in the test the typical miss is 25 % before,
 20 % by the estimate and 19 % as built, too few to be sure of the gain.
 
 The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked against NDW's times of two quiet days, 24 and 25 December,
