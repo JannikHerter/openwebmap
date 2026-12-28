@@ -720,10 +720,14 @@ async function planBetween(
         .filter((l) => l.tripId)
         .map((l) => [l.tripId, l.scheduledStartTime, l.from.stopId, l.to.stopId]),
     );
-  const kept = new Set(itineraries.map(key));
+  const kept = new Map(itineraries.map((it) => [key(it), it]));
   const recommended = itineraries.some((it) => it.recommended);
   for (const it of walked.itineraries) {
-    if (!onPage(it) || kept.has(key(it))) continue;
+    if (!onPage(it)) continue;
+    const same = kept.get(key(it));
+    // (the one suggested before may be on the closed vehicle)
+    if (same && it.recommended && !recommended) same.recommended = true;
+    if (same) continue;
     if (recommended) delete it.recommended;
     itineraries.push(it);
   }
