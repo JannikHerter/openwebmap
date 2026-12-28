@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { covers, creditAt, inLeaf, parseSky } from "./sky.ts";
+import { covers, creditAt, creditIn, inLeaf, parseSky } from "./sky.ts";
 import { hiddenAt, sunAt } from "./sun.ts";
 
 const MUENSTER: [number, number] = [7.63, 51.96];
@@ -114,8 +114,30 @@ test("a place names whose heights it has, near a border both, and all of them wh
   expect(at({ credits }, [8.6, 51.96])).toBe("B (dl-de/by-2-0)");
   expect(at({ credits }, MUENSTER, [8.6, 51.96])).toBe(credit);
   expect(at({ credits }, [13.4, 52.5])).toBe(credit);
-  for (const none of [undefined, "A", [null], [{ text: "A" }], [credits[0], { tiles: [] }]])
+  for (const none of [
+    undefined,
+    "A",
+    [null],
+    [{ text: "A" }],
+    [credits[0], { text: "B", tiles: [] }],
+  ])
     expect(at({ credits: none }, MUENSTER)).toBe(credit);
+  expect(at({ credits: [credits[0], { text: "B", tiles: ["266/169", null] }] }, MUENSTER)).toBe(
+    credit,
+  );
+
+  // a view: each state with a tile in it, also one in the middle, and nobody where no state has one
+  const inView = (more: object, box: [number, number, number, number]) => {
+    const sky = parseSky({ ...good, ...more });
+    return sky && creditIn(sky, box);
+  };
+  expect(inView({ credits }, [7.6, 51.9, 7.65, 52])).toBe("A (CC BY 4.0)");
+  expect(inView({ credits }, [7.6, 51.9, 7.8, 52])).toBe(credit);
+  expect(inView({ credits }, [5, 51, 10, 53])).toBe(credit);
+  expect(inView({ credits }, [9.2, 51.9, 9.3, 52])).toBe("");
+  // without the list only the bounds say
+  expect(inView({}, [9.4, 51.9, 9.6, 52])).toBe(credit);
+  expect(inView({}, [9.6, 51.9, 9.7, 52])).toBe("");
 });
 
 test("trees count as in leaf only from June to September", () => {

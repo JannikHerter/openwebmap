@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { savesData, slowConnection } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -62,8 +62,11 @@ export function useRouteSun(routes: Trip[], wanted: boolean) {
   }, [sky, routes, now]);
 
   const sun = routes.map(({ shape }) => (sky ? found.get(shape) : undefined));
-  const shown = routes.flatMap(({ shape }, i) => (sun[i] ? shape : []));
-  return { sun, credit: sky && shown.length ? creditAt(sky, shown) : undefined };
+  const credit = useMemo(() => {
+    const shown = routes.flatMap(({ shape }) => (found.get(shape) ? shape : []));
+    return sky && shown.length ? creditAt(sky, shown) : undefined;
+  }, [sky, routes, found]);
+  return { sun, credit };
 }
 
 /** To the nearest 10 %: a street's pavements and its middle differ by more. */

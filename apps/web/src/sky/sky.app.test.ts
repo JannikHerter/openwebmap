@@ -30,7 +30,7 @@ const SKY = {
   credit: "Geobasis NRW (dl-de/zero-2-0); Elsewhere (CC BY 4.0)",
   credits: [
     { text: "Geobasis NRW (dl-de/zero-2-0)", tiles: ["266/169"] },
-    { text: "Elsewhere (CC BY 4.0)", tiles: ["275/167"] },
+    { text: "Elsewhere (CC BY 4.0)", tiles: ["269/170"] },
   ],
 };
 const AT = "/#map=16/51.96/7.63";
@@ -102,8 +102,13 @@ test("sun and shade on the streets, now and later", async () => {
     await act(async () => app.map.jumpTo({ center: [13.4, 52.5], zoom: 16 }));
     expect(bar.textContent).toContain("No data for this area yet.");
     expect(bar.textContent).not.toContain("Heights");
+    // also inside the bounds, where no state has streets
+    await act(async () => app.map.jumpTo({ center: [8.7, 51.95], zoom: 16 }));
+    expect(bar.textContent).toContain("No data for this area yet.");
+    expect(bar.textContent).not.toContain("Heights");
     await act(async () => app.map.jumpTo({ center: [7.6, 52], zoom: 11 }));
     expect(bar.textContent).toContain("Zoom in to see this layer.");
+    expect(bar.textContent).not.toContain("Heights");
 
     await click(button("Sun and shade"));
     await waitFor(() => expect(app.map.getSource("owm-sky")).toBeUndefined());
