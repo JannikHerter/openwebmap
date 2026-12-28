@@ -1,12 +1,18 @@
 """From the skies of sky.py to a small map. Every stretch of street gets one of 1,024 kinds of houses and hills around it, and one of
 1,024 kinds of the same with trees. (One table for both together was right less often: 94.5 instead of 95.9 % of the time.)
-tiles.py fit <sky folder> <sky.json>                      the tables: 1,024 kinds x 16 directions each
-tiles.py lines <sky folder> <sky.json> <out.geojsonl> <index of tiles_index.py>
+tiles.py fit <sky.json> <folders>                         the tables: 1,024 kinds x 16 directions each
+tiles.py lines <sky.json> <out.geojsonl> <part>/<parts> <folders>
                                                           stretches with their kinds `c` (solid) and `t` (with trees), `s` = -1 / 1 for
-                                                          the left / right pavement, `m` = 1: a pavement has its own line
+                                                          the left / right pavement, `m` = 1: a pavement has its own line. And next to it
+                                                          <out.geojsonl>.json: the bounds, and which state's heights are in which z9 tile
+tiles.py join <sky.json> <those .json files>              writes bounds and credits into sky.json
+A folder of sky.py is given as <folder>:<index of sources.py>[:<far.npy>]; with the last one the hills more than 400 m away are added (for the
+first maps, which don't have them). Where two folders have the same block, the one that knows more points of it counts: at a state's border
+that is the one with the neighbour's heights.
 Then: tippecanoe -Z14 -z14 into the file sky.json names under `tiles` (see street-sky-trial.yml). Which kinds are in the sun is a question of date, time and place: the app asks."""
-import base64, hashlib, json, math, os, sys, time
+import base64, ctypes, glob, gzip, hashlib, json, math, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 import numpy as np
 
 LEVELS = [0, 2, 4, 6.5, 9, 12, 15, 18.5, 22, 26, 30, 35, 41, 48, 57, 72]
@@ -103,12 +109,44 @@ def kinds_of(X, tables):
     return {p: nearest(A[:, c], T[:, c]) for p, c in PARTS.items()}, A, T
 
 
-def fit(folder, out):
+def blocks(folders):
+    """[file, map zone, far terrain or None], sorted, each block once."""
+    best = {}
+    for arg in folders:
+        folder, index, far = (arg + ':').split(':')[:3]
+        with gzip.open(index, 'rt') as f: zone = json.load(f)['zone']
+        for f in glob.glob(f'{folder}/**/*_*.npz', recursive=True):
+            best.setdefault((zone, *map(int, os.path.basename(f)[:-4].split('_'))), []).append((f, zone, far or None))
+    knows = lambda b: int(np.load(b[0])['known'].sum())
+    return [max(b, key=knows) if len(b) > 1 else b[0] for _, b in sorted(best.items())]
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def with_hills(sky, P, far):
+    """The skies with what stands more than 400 m away, from the coarse terrain (see far.py)."""
+    from numpy.ctypeslib import ndpointer
+    from sky import AZ, EYE, REACH, nibbles
+    if not len(sky): return sky
+    lib, F = ctypes.CDLL(f'{HERE}/horizon.so'), ndpointer(np.float32, flags='C')
+    lib.far.argtypes = [F, ctypes.c_int, ctypes.c_int, ctypes.c_float, F, F, F, ctypes.c_long, ctypes.c_int, ctypes.c_float, ctypes.c_float, F]
+    with open(f'{far}.json') as f: cell, (fx, fy) = json.load(f).values()
+    g = np.load(far, mmap_mode='r')
+    q, of = np.unique((P // cell).astype(np.int64), axis=0, return_inverse=True)
+    c, r = (((q[:, 0] + .5) * cell - fx) / cell).astype(np.float32), ((fy - (q[:, 1] + .5) * cell) / cell).astype(np.float32)
+    out = np.zeros((len(q), AZ), np.float32)
+    lib.far(g, g.shape[1], g.shape[0], cell, c, r, g[r.astype(int), c.astype(int)] + np.float32(EYE), len(q), AZ, REACH, 40_000, out)
+    more = np.tile(nibbles(out), 2)[of.ravel()]
+    return np.maximum(sky & 0xF0, more & 0xF0) | np.maximum(sky & 15, more & 15)
+
+
+def fit(out, folders):
     rng, train, test = np.random.default_rng(1), [], []
-    files = sorted(f for f in os.listdir(folder) if f.endswith('.npz'))
+    files = [f for f, _, _ in blocks(folders)]
     each = max(200, 90_000 // len(files))
     for i, f in enumerate(files):
-        s = np.load(f'{folder}/{f}')['sky']
+        s = np.load(f)['sky']
         s = unpack(s[rng.permutation(len(s))[:each]])
         (test if i % 4 == 0 else train).append(s)  # whole blocks are left out, not points
     train, test = np.concatenate(train), np.concatenate(test)
@@ -133,18 +171,20 @@ def tables_of(file):
 
 def lines(args):
     from pyproj import Transformer
-    f, tables = args
+    from sky import SIDE, points as along
+    (f, zone, far), tables = args
     d = np.load(f)
-    X, known, n, line, at = unpack(d['sky']), d['known'], d['n'], d['line'] / 100, d['at']
-    sides = d['side']
+    known, n, line, at, sides = d['known'], d['n'], d['line'] / 100, d['at'], d['side']
+    corner = np.r_[np.unique(at), len(line)]
+    P = np.concatenate([along(line[a:corner[np.searchsorted(corner, a) + 1]], s * SIDE.get(k, 0), m) for a, s, k, m in zip(at, sides, d['kind'], n)])[known] if len(n) else np.zeros((0, 2))
+    X = unpack(with_hills(d['sky'], P, far) if far else d['sky'])
     kind, tree = np.full(len(known), -1), np.full(len(known), -1)
     if len(X):
         k, A, T = kinds_of(X, tables)
         kind[known], tree[known] = k['solid'], k['trees']
     order = np.full(len(known), -1)
     order[known] = np.arange(len(X))
-    corner = np.r_[np.unique(at), len(line)]
-    geo = np.c_[Transformer.from_crs(25832, 4326, always_xy=True).transform(line[:, 0], line[:, 1])]
+    geo = np.c_[Transformer.from_crs(25800 + zone, 4326, always_xy=True).transform(line[:, 0], line[:, 1])]
     out, p = [], 0
     for i in range(len(n)):
         m, a = n[i], at[i]
@@ -178,23 +218,54 @@ def lines(args):
                 c = ','.join(f'[{x:.6f},{y:.6f}]' for x, y in pts)
                 out.append(f'{{"type":"Feature","properties":{{"c":{k[0]},"t":{k[1]}{extra}}},"geometry":{{"type":"LineString","coordinates":[{c}]}}}}\n')
         p += m
-    box = [*geo.min(0), *geo.max(0)] if len(X) else [180, 90, -180, -90]
-    return ''.join(out), len(X), len(out), box
+    # whose heights: of every known point's kilometre and those around it, and the z9 tile it is in
+    where = {}
+    if len(X):
+        lon, lat = Transformer.from_crs(25800 + zone, 4326, always_xy=True).transform(P[:, 0], P[:, 1])
+        tx, ty = (lon + 180) / 360 * 512, (1 - np.arcsinh(np.tan(np.radians(lat))) / math.pi) / 2 * 512
+        for *k, x, y in np.unique(np.c_[P // 1000, tx, ty].astype(np.int64), axis=0).tolist():
+            for i in (-1, 0, 1):
+                for j in (-1, 0, 1):
+                    for s in STATES[zone].get(f'{k[0] + i}_{k[1] + j}', ()): where.setdefault(s, set()).add(f'{x}/{y}')
+    return ''.join(out), len(X), len(out), [lon.min(), lat.min(), lon.max(), lat.max()] if len(X) else [180, 90, -180, -90], where
+
+
+STATES = {}  # map zone -> kilometre -> the states with heights of it
+
+
+def states_of(folders):
+    for arg in folders:
+        with gzip.open(arg.split(':')[1], 'rt') as f: d = json.load(f)
+        km = STATES.setdefault(d['zone'], {})
+        for k, pairs in d['files'].items(): km.setdefault(k, set()).update(d['tiles'][p[0]][0] for p in pairs)
+
+
+def main():
+    what, js, *rest = sys.argv[1:]
+    if what == 'fit': return fit(js, rest)
+    if what == 'join':
+        from sources import CREDIT
+        parts = [json.load(open(f)) for f in rest]
+        where = {s: sorted({t for p in parts for t in p['where'].get(s, ())}) for s in CREDIT}
+        credits = [{'text': CREDIT[s], 'tiles': t} for s, t in where.items() if t]
+        low, high = ([f(p['bounds'][i] for p in parts) for i in r] for f, r in ((min, (0, 1)), (max, (2, 3))))
+        d = json.load(open(js)) | {'bounds': [round(v, 4) for v in low + high], 'credit': '; '.join(c['text'] for c in credits), 'credits': credits}
+        json.dump(d, open(js, 'w'), ensure_ascii=False)
+        return print(f"{sum(p['points'] for p in parts)} points, {len(credits)} states, {d['bounds']}")
+    out, (part, parts), folders = rest[0], map(int, rest[1].split('/')), rest[2:]
+    states_of(folders)
+    todo, tables = blocks(folders), tables_of(js)
+    todo = todo[len(todo) * part // parts:len(todo) * (part + 1) // parts]
+    t0, P, R, box, where = time.time(), 0, 0, [180, 90, -180, -90], {}
+    with ProcessPoolExecutor(mp_context=get_context('fork')) as pool, open(out, 'w') as o:  # (fork: they need STATES)
+        for text, points, runs, b, w in pool.map(lines, [(f, tables) for f in todo]):
+            o.write(text)
+            P, R = P + points, R + runs
+            box = [*map(min, box[:2], b[:2]), *map(max, box[2:], b[2:])]
+            for s, t in w.items(): where.setdefault(s, set()).update(t)
+    with open(f'{out}.json', 'w') as f: json.dump({'points': P, 'bounds': [float(v) for v in box], 'where': {s: sorted(t) for s, t in where.items()}}, f)
+    print(f'{len(todo)} blocks, {P} points, {R} stretches, {time.time() - t0:.0f} s')
 
 
 if __name__ == '__main__':
-    what, folder, js = sys.argv[1:4]
-    if what == 'fit':
-        fit(folder, js)
-    else:
-        t0, C, P, R, box = time.time(), tables_of(js), 0, 0, [180, 90, -180, -90]
-        with ProcessPoolExecutor() as pool, open(sys.argv[4], 'w') as o:
-            for text, points, runs, b in pool.map(lines, [(f'{folder}/{f}', C) for f in sorted(os.listdir(folder)) if f.endswith('.npz')]):
-                o.write(text)
-                P, R = P + points, R + runs
-                box = [*map(min, box[:2], b[:2]), *map(max, box[2:], b[2:])]
-        d = json.load(open(js))
-        with open(sys.argv[5]) as f: credit = json.load(f)['credit']
-        d |= {'bounds': [round(float(v), 4) for v in box], 'credit': credit}
-        json.dump(d, open(js, 'w'))
-        print(f'{P} points, {R} stretches, {time.time() - t0:.0f} s')
+    main()

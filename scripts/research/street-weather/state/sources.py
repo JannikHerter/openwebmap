@@ -7,7 +7,7 @@ A kilometre on a border has the files of both states: the later ones fill what t
 
 Licences read 2026-12-28 (de/*/RESULT.md in the notes): nobody is in here whose terms weren't. Method and months of flight decide whether trees are
 in a surface: laser points find them without leaves too, a surface matched from photos only with leaves."""
-import gzip, html, io, json, re, socket, sys, time, urllib.parse, urllib.request, zipfile, zlib
+import http.client, gzip, html, io, json, re, socket, sys, time, urllib.parse, urllib.request, zipfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 
 ZONE = {s: 32 for s in ('ni', 'sh', 'hh', 'nw', 'he', 'rp', 'sl', 'bw', 'by', 'th', 'st')} | {s: 33 for s in ('be', 'bb', 'sn', 'mv')}
@@ -18,7 +18,7 @@ CREDIT = {
     'bb': '© GeoBasis-DE/LGB, changed (dl-de/by-2-0)', 'st': '© GeoBasis-DE / LVermGeo ST, changed (dl-de/by-2-0)', 'sn': 'GeoSN, changed (dl-de/by-2-0)',
     'th': '© GDI-Th, changed (dl-de/by-2-0)', 'he': 'HVBG, changed', 'rp': '© GeoBasis-DE / LVermGeoRP 2026, changed (dl-de/by-2-0)',
     'sl': '© GeoBasis DE/LVGL-SL 2026, changed (dl-de/by-2-0)', 'bw': 'LGL, www.lgl-bw.de, changed (dl-de/by-2-0)',
-    'by': 'Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, changed (CC BY 4.0)',
+    'hb': 'Landesamt GeoInformation Bremen 2015/2017, changed (CC BY 4.0)', 'by': 'Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, changed (CC BY 4.0)',
 }
 HEAD = {'User-Agent': 'height-tiles/1.0', 'X-Requested-With': 'XMLHttpRequest'}  # (Saxony's public share only answers with the second one)
 
@@ -40,7 +40,7 @@ def get(url, start=None, size=None, tries=6):
                 data, said = r.read(), r.headers['Content-Length']
             if (said and len(data) != int(said)) or (start is not None and len(data) != size): raise OSError('cut off')
             return data
-        except (OSError, urllib.error.HTTPError) as e:
+        except (OSError, http.client.HTTPException) as e:  # (a cut connection is the second one)
             if t == tries - 1 or getattr(e, 'code', 0) in (403, 404, 410): raise OSError(f'{url}: {e}') from e
             time.sleep(4 * 2 ** t)
 
