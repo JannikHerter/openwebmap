@@ -65,6 +65,10 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.text.latinText
+import org.openwebmap.app.core.text.listInBothScripts
+import org.openwebmap.app.core.text.namesInBothScripts
+import org.openwebmap.app.core.text.spokenNames
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -95,6 +99,8 @@ internal data class VManeuver(
     val verbal_pre_transition_instruction: String? = null,
     val verbal_transition_alert_instruction: String? = null,
     val street_names: List<String>? = null,
+    /** Where the street changes its name after the turn. */
+    val begin_street_names: List<String>? = null,
     val length: Double = 0.0,
     val time: Double = 0.0,
     val begin_shape_index: Int = 0,
@@ -193,6 +199,10 @@ class RoutingException(
 }
 
 private val TOO_FAR_LIMIT = Regex("limit: (\\d+) meters")
+
+/** The names that a maneuver's instruction may have in it. */
+private fun VManeuver.names(): List<String> = street_names.orEmpty() + begin_street_names.orEmpty() +
+    listOfNotNull(sign?.exit_branch_elements, sign?.exit_toward_elements, sign?.exit_name_elements).flatten().map { it.text }
 
 private fun toSign(sign: VSign?): ManeuverSign? {
     if (sign == null) return null
@@ -295,13 +305,16 @@ private fun VLeg.countriesAlong(): List<CountryStretch> {
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
-    // Valhalla lists all areas visited on each leg, including a trip out of a country and back
+    // Valhalla lists all areas visited on each leg, including a trip out of a country and back;
+    // the start's country first, which it may leave blank
     val countries = LinkedHashSet<String>()
     val mph = ArrayList<IntRange>()
+    val roads = LinkedHashMap<String, Double>()
+    val roadCountries = HashMap<String, String>()
     trip.legs.forEachIndexed { legIndex, leg ->
         val along = leg.countriesAlong()
-        leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
         along.mapNotNullTo(countries) { it.country }
+        leg.summary?.admins?.mapNotNullTo(countries) { it.country_code.lowercase().ifBlank { null } }
         val lastLeg = legIndex == trip.legs.size - 1
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
         val legShape = leg.points
@@ -310,26 +323,40 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             val end = along.getOrNull(i + 1)?.start ?: legShape.lastIndex
             if (signsInMph(stretch.country)) mph += stretch.start + offset until end + offset
         }
-        for (m in leg.maneuvers) {
+        for ((i, m) in leg.maneuvers.withIndex()) {
             val arrival = m.type == 4 || m.type == 5 || m.type == 6
             // the end of a leg before the last is a stop, not "you have arrived at your
             // destination" (navigation announces stops itself)
             val stop = !lastLeg && arrival
+            // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
+            val country = along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country
+            val names = m.street_names.orEmpty()
+            val sign = toSign(m.sign)
+            // an instruction may name the next turn's street too: "Then …", "Enter X and take the exit onto Y"
+            val named = m.names() + leg.maneuvers.getOrNull(i + 1)?.names().orEmpty()
+            fun spoken(text: String?) = text.takeUnless { stop }?.let { spokenNames(it, named, country) }
+            val before = m.verbal_pre_transition_instruction ?: m.instruction.takeIf { latinText(it) != it }
+            names.firstOrNull()?.let(::labelName)?.let {
+                roads[it] = (roads[it] ?: 0.0) + m.length * 1000
+                if (country != null && latinText(it) != it) roadCountries[it] = country
+            }
             maneuvers += Maneuver(
                 type = m.type,
-                instruction = if (stop) arriveAtStop(legIndex + 1) else m.instruction,
+                instruction = if (stop) arriveAtStop(legIndex + 1) else namesInBothScripts(m.instruction, named, country),
                 stop = if (stop) legIndex + 1 else null,
-                verbalPre = m.verbal_pre_transition_instruction.takeUnless { stop },
-                verbalAlert = m.verbal_transition_alert_instruction.takeUnless { stop },
-                streetNames = m.street_names.orEmpty(),
+                verbalPre = spoken(before),
+                verbalAlert = spoken(m.verbal_transition_alert_instruction),
+                streetNames = listInBothScripts(names, country),
                 lengthM = m.length * 1000,
                 timeS = m.time,
                 beginShapeIndex = m.begin_shape_index + offset,
                 endShapeIndex = m.end_shape_index + offset,
                 roundaboutExit = m.roundabout_exit_count?.takeIf { it > 0 },
-                // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
-                driveOnLeft = drivesOnLeft(along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country),
-                sign = toSign(m.sign),
+                driveOnLeft = drivesOnLeft(country),
+                sign = sign?.copy(
+                    branch = listInBothScripts(sign.branch, country),
+                    toward = listInBothScripts(sign.toward, country),
+                ),
                 highway = m.highway,
             )
         }
@@ -337,8 +364,6 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
     // an answer without a line (no legs, an empty shape) is no route: nothing to draw or drive
     if (shape.size < 2) throw RoutingException("route without a shape", noRoute = true)
     // "via" = names of the longest stretches
-    val roads = LinkedHashMap<String, Double>()
-    for (m in maneuvers) m.streetNames.firstOrNull()?.let { labelName(it) }?.let { roads[it] = (roads[it] ?: 0.0) + m.lengthM }
     val via = roads.entries.sortedByDescending { it.value }.take(2).map { it.key }
     return Route(
         id = id,
@@ -355,6 +380,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasFerry = trip.summary.has_ferry,
         crossesBorder = countries.size > 1,
         countries = countries,
+        roadCountries = if (countries.size > 1) roadCountries else emptyMap(),
         mph = mph,
         via = via,
         roads = roads,

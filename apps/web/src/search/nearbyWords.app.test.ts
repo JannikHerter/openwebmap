@@ -291,6 +291,18 @@ test("modifiers become filters that can be switched off, words OSM can't answer 
   await waitFor(() => expect(names(app)).toEqual(["Terrace", "Indoors"]));
 });
 
+test("Nearby keeps unnamed facilities distinct and labels them by kind", async () => {
+  const water = (id: number) =>
+    place(id, "", "amenity=drinking_water", [6.958 + id / 1000, 50.9413], { name: undefined });
+  const app = await openApp("/#map=15/50.9413/6.9583", {
+    position: null,
+    routes: nearby([water(1), water(1), water(2)]),
+  });
+  await search("drinking water");
+  await click(await option(/^Drinking water.*Nearby/));
+  await waitFor(() => expect(names(app)).toEqual(["Drinking water", "Drinking water"]));
+});
+
 test("a kind of place without a chip lists its places too, in any of the app's languages", async () => {
   const playground = place(1, "Räuberwald", "leisure=playground", [6.959, 50.9413]);
   const url = "/#map=15/50.9413/6.9583";

@@ -214,6 +214,20 @@ const PLACES: Fixture[] = [
     at: [6.967, 50.952],
     hierarchy: ["food_and_drink", "restaurant", "food_delivery_service"],
   },
+  {
+    id: "ov-render",
+    name: "Rosen Apotheke",
+    at: [6.982, 50.96],
+    hierarchy: ["pharmacy"],
+    dataset: "RenderSEO",
+  },
+  {
+    id: "ov-bird",
+    name: "Bäckerei Morgen",
+    at: [6.985, 50.96],
+    hierarchy: ["bakery"],
+    dataset: "Birdeye",
+  },
   // a source whose licence we haven't checked
   {
     id: "ov-unknown",
@@ -355,10 +369,12 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     const names = lines("places.geojsonl").map((f) => f.properties.name);
     expect(names.sort()).toEqual([
       "Auto Blau",
+      "Bäckerei Morgen",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Pizzeria Bella",
       "Reifendienst Ehrenfeld",
+      "Rosen Apotheke",
       "Volksbank Mitte",
       "Werbeagentur Blau",
       "Zahnarztpraxis Dr. Mehring",
@@ -386,11 +402,13 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     const search = lines("places.jsonl").map((l) => l.content[0]);
     expect(search.map((c) => c.name.name).sort()).toEqual([
       "Auto Blau",
+      "Bäckerei Morgen",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Maschinenbau Fabrik GmbH",
       "Pizzeria Bella",
       "Reifendienst Ehrenfeld",
+      "Rosen Apotheke",
       "Volksbank Mitte",
       "Werbeagentur Blau",
       "Zahnarztpraxis Dr. Mehring",

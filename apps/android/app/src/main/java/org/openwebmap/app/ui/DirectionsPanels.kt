@@ -106,6 +106,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.zoneAt
 import java.time.Instant
 import java.time.ZoneId
@@ -138,9 +139,11 @@ import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.partialTransitCoverage
 import org.openwebmap.app.core.api.TransitGap
+import org.openwebmap.app.core.api.PaidEnergy
+import org.openwebmap.app.core.api.paid
 import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
-import org.openwebmap.app.core.api.missedStop
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.geo.countryName
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
@@ -160,6 +163,7 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.model.trafficSummary
+import org.openwebmap.app.core.text.viaNames
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
@@ -320,7 +324,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    TransitIncomplete(vm, locale)
+                    TransitIncomplete(vm.transitEndpoints(), locale)
                 }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
@@ -345,7 +349,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
                     else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
                 )
-                if (prefs.transit && uncovered == null) TransitIncomplete(vm, locale)
+                if (prefs.transit && uncovered == null) TransitIncomplete(vm.transitEndpoints(), locale)
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
                 StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
@@ -657,20 +661,16 @@ internal val Vehicle.label: Int
 
 /**
  * The router took the nearest way the trip may use, which can be far from a stop: a hike
- * limited to T1 that "arrives" 2 km below the Zugspitzplatt (web: DirectionsPanel.tsx
- * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt, a drive to a hut in the woods (web:
+ * DirectionsPanel.tsx `MissedStop`). Say so, and that the time is without the rest (dotted on
+ * the map); on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
-    if (route.mode == TravelMode.CAR) return
-    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
-    val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val stops = buildList {
-        add(ui.from?.lngLat ?: ui.routesFrom)
-        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
-        add(ui.to?.lngLat)
-    }
-    val missed = missedStop(route, stops) ?: return
+private fun MissedStopLine(route: Route, ui: UiState, options: RouteOptions, locale: Locale) {
+    val hike = route.mode == TravelMode.WALK && !options.wheelchair && options.walkType == WalkType.HIKE &&
+        options.hikeDifficulty < SAC_LEVELS.last
+    val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
+    val missed = missedStops(route, stops).firstOrNull() ?: return
     val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
@@ -678,10 +678,15 @@ private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Loc
         else -> stringResource(R.string.routeMissesStop, distance, missed.index)
     }
     Text(
-        if (hike) "$text ${stringResource(R.string.routeShortHike)}" else text,
-        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeEndsShort"),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.error,
+        listOfNotNull(
+            text,
+            stringResource(R.string.routeGapNotInTime),
+            if (hike) stringResource(R.string.routeShortHike) else null,
+        ).joinToString(" "),
+        Modifier.padding(top = 4.dp).testTag("routeEndsShort"),
+        style = MaterialTheme.typography.bodySmall,
+        // a car park some way from the door is nothing unusual, a walk that doesn't get there is
+        color = if (route.mode.motorised) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
     )
 }
 
@@ -930,7 +935,7 @@ private fun <T> between(span: Span<T>, format: (T) -> String): String {
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
-private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale) {
+private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale, cost: @Composable (Span<Double>, String) -> Unit) {
     val e = energyEstimate(route.maneuvers, false, fuel)
     if (e.amount <= 0) return
     val label = when (fuel) {
@@ -938,29 +943,30 @@ private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale) {
         CarFuel.DIESEL -> R.string.energyDiesel
         CarFuel.HYBRID -> R.string.energyHybrid
     }
-    EnergyText(stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()))
+    val amount = String.format(locale, "%.1f", e.amount)
+    EnergyText(stringResource(label, amount, Math.round(e.co2Kg ?: 0.0).toString())) { cost(Span(e.amount, e.amount), amount) }
 }
 
 /** "≈ 17–23 kWh" for the selected route of an electric car. */
 @Composable
-private fun EnergyLine(use: Use, battery: Battery, locale: Locale) {
+private fun EnergyLine(use: Use, battery: Battery, locale: Locale, cost: @Composable (Span<Double>, String) -> Unit) {
     fun inAll(values: DoubleArray) = (values.lastOrNull() ?: 0.0) / battery.fullM * battery.kwh
     val most = inAll(use.high)
     if (most <= 0) return
     // a tenth only counts on a short trip
-    EnergyText(stringResource(R.string.energyKwh, between(Span(inAll(use.low), most)) { String.format(locale, if (most < 10) "%.1f" else "%.0f", it) }))
+    val used = Span(inAll(use.low), most)
+    val amount = between(used) { String.format(locale, if (most < 10) "%.1f" else "%.0f", it) }
+    EnergyText(stringResource(R.string.energyKwh, amount)) { cost(used, amount) }
 }
 
 @Composable
-private fun EnergyText(text: String) {
+private fun EnergyText(text: String, cost: @Composable () -> Unit) {
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
-        Text(
-            text,
-            Modifier.padding(start = 6.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        FlowRow(Modifier.padding(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            cost()
+        }
     }
 }
 
@@ -1157,7 +1163,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boole
 }
 
 @Composable
-private fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
+internal fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) {
     // the tab's description already says the name and the time: read once, not twice
     Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1283,17 +1289,17 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         ui.route?.let { route ->
             val o = prefs.routing
             val ev = ui.ev?.takeIf { it.route === route }
-            if (o.electric) ev?.let { EnergyLine(it.trip.use, o.battery, locale) }
+            // (the litres are a car's: a motorcycle's money would be wrong by half)
+            @Composable
+            fun cost(energy: PaidEnergy, used: Span<Double>, amount: String) {
+                if (o.vehicle == Vehicle.CAR) TripCost(vm, prefs.tripPrices, route, energy, used, amount, online = !ui.offline, locale)
+            }
+            if (o.electric) ev?.let { EnergyLine(it.trip.use, o.battery, locale) { used, amount -> cost(PaidEnergy.ELECTRIC, used, amount) } }
             else if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) {
-                EnergyLine(route, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
+                val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
+                EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
             ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
-            MissedStopLine(
-                route,
-                ui,
-                hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
-                locale,
-            )
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),
@@ -1506,7 +1512,7 @@ private fun RouteCard(
             val notes = buildList {
                 if (stayS >= 60) add(stringResource(R.string.atStops, formatDuration(stayS.toDouble(), strings)))
                 if (estimate != null) add(estimate)
-                if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+                if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${viaNames(route)}")
                 if (route.hasToll) add(stringResource(R.string.routeHasToll))
                 if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
                 if (route.crossesBorder) add(stringResource(R.string.routeCrossesBorder))
@@ -1753,6 +1759,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    // right below the time it is about (not for a trip that was changed since)
+                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {
@@ -1940,8 +1948,8 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
 
 /** Says what is missing where only some timetables are there. */
 @Composable
-private fun TransitIncomplete(vm: AppViewModel, locale: Locale) {
-    val (country, gap) = partialTransitCoverage(vm.transitEndpoints()) ?: return
+internal fun TransitIncomplete(points: List<LngLat>, locale: Locale) {
+    val (country, gap) = partialTransitCoverage(points) ?: return
     val text = when (gap) {
         TransitGap.NO_TRAINS -> R.string.transitNoTrains
         TransitGap.NO_TRAINS_OR_METROS -> R.string.transitNoTrainsOrMetros

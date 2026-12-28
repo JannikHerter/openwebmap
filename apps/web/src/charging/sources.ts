@@ -16,6 +16,13 @@ const CREDITED: Record<ChargeLocation["source"], true> = {
   vialietuva: true,
   tii: true,
   yme: true,
+  hamburg: true,
+  belib: true,
+  letel: true,
+  greenmobility: true,
+  evolt: true,
+  chargyuk: true,
+  indigo: true,
 };
 export function isChargingSource(source: string): source is ChargeLocation["source"] {
   return Object.hasOwn(CREDITED, source);
