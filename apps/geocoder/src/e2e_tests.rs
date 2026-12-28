@@ -2041,6 +2041,7 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 509, "tourism=hotel", 0.0, "Berge Hotel", (8.0, 49.0)));
     // one of a kind, and what is only named after it: more of that, nearer or by just the word
     places.push(dumped("de", 510, "aeroway=aerodrome", 0.3, "Laupheim Airport", (9.6, 48.2)));
+    places.push(dumped("de", 518, "aeroway=terminal", 0.0, "Airport", (9.598, 48.199)));
     places.push(dumped("de", 511, "amenity=pub", 0.0, "Airport Tavern", (9.58, 48.2)));
     places.extend((0..70).map(|i| {
         let at = (9.55 + i as f64 * 0.001, 48.2);

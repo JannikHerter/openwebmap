@@ -546,7 +546,7 @@ export function mergeResults(
   /**
    * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
    * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-   * exactly that name still leads, if the geocoder has it first.
+   * exactly that name in the same country still leads, if the geocoder has it first.
    */
   kind = false,
 ): Place[] {
@@ -555,12 +555,21 @@ export function mergeResults(
   const around = (p: Place) =>
     near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
   // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
-  // means it: Çeşme, "fountain", in Turkey, but in France "stade" is no town in Germany)
+  // means it and it is in our country, that of the nearest place found: Çeşme, "fountain", in Turkey,
+  // but in Spain "piscina" is no village in Italy)
+  const home =
+    kind && view
+      ? biased
+          .filter((p) => p.country && around(p))
+          .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
+          .sort((a, b) => a.m - b.m)[0]?.country
+      : undefined;
   const mayLead = (p: Place) =>
     !kind ||
     (MAJOR_KINDS.has(p.kind ?? "") &&
       normalize(p.name) === q &&
-      (around(p) || !global[0] || p.id === global[0].id));
+      (around(p) ||
+        ((!global[0] || p.id === global[0].id) && (!home || !p.country || p.country === home))));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();

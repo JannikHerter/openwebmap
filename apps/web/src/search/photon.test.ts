@@ -479,6 +479,10 @@ describe("mergeResults (search bias)", () => {
     const france = at("france", "Stade de France", [2.36, 48.92], known("leisure=stadium"));
     expect(ids("stade", [stadium], [france, stade])).toEqual(["stadium", "stade"]);
     expect(ids("stade", [stadium], [stade, france])).toEqual(["stade", "stadium"]);
+    // … nor one in another country
+    const lead = (country: string) =>
+      ids("stade", [{ ...stadium, country }], [{ ...stade, country: "de" }])[0];
+    expect([lead("fr"), lead("de")]).toEqual(["stadium", "stade"]);
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 
