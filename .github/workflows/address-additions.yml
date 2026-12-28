@@ -8,7 +8,8 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
+  SEEDS: '' # the general questions, half an hour: '42 20261226 7'
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -83,7 +84,7 @@ jobs:
             { case $f in *.zst) zstd -dc "$f";; *.gz) gzip -dc "$f";; *) cat "$f";; esac; } | grep -oE '"housenumber":"[^"]*-[A-Za-z]{2,4}[0-9]*"' | tee >(grep -ciE '(ae|oe|ue)' > out/folded.txt) | wc -l > out/additions.txt || true
           done; sleep 1; echo "additions: $(cat out/additions.txt), with ae, oe or ue: $(cat out/folded.txt)" | tee -a out/versions.txt
           cd new; eval=apps/geocoder/eval
-          for seed in 42 20261226 7; do
+          touch ../out/losses.txt; for seed in $SEEDS; do
             node $eval/gen-europe.ts --dumps data/photon --files netherlands,austria --n 600 --seed $seed --out ../out/europe-$seed.jsonl | tail -1
             node $eval/gen.ts --dumps data/photon --countries nl --seed $seed --out ../out/four-$seed.jsonl | tail -1
             for s in europe-$seed four-$seed; do
