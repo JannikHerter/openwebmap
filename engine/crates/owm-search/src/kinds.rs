@@ -77,8 +77,13 @@ mod tests {
         assert!(has("airport", "aeroway=aerodrome"));
         assert!(has("krankenhaus", "healthcare=hospital"));
         assert!(has("kirche", "amenity=place_of_worship"));
-        // (written in two ways in the table)
-        assert_eq!(of("cafe").as_deref(), Some("amenity=cafe"));
+        // several kinds, one of them with the word in two spellings: each tag once
+        assert!(has("cafe", "amenity=cafe") && has("cafe", "amenity=pub"));
+        for (word, tags) in words() {
+            let mut each: Vec<&str> = tags.split(',').collect();
+            each.sort_unstable();
+            assert!(each.is_sorted_by(|a, b| a < b), "{word}: {tags}");
+        }
         let school = &of("school").unwrap();
         assert!(is_one(school, "amenity", "school") && is_one(school, "building", "school"));
         assert!(!is_one(school, "highway", "school") && !is_one(school, "building", "yes"));
