@@ -297,6 +297,27 @@ class RouterTest {
         assertEquals(listOf(4000.0, 2224.0), route.maneuvers.map { it.timeS })
     }
 
+    @Test
+    fun `a failed motorway match leaves no fastest route and cannot break a distance tie`() = runTest {
+        val points = listOf(LngLat(7.0, 51.0), LngLat(7.2, 51.0))
+        val shape = encodePolyline(points, 6)
+        fun trip(time: Int, motorway: Boolean) = """{"summary":{"length":14,"time":$time,"has_highway":$motorway},
+            "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":14,"time":$time}]}]}"""
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[]}""") }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 90.0))
+        for (primary in listOf(false, true)) {
+            http.on("/api/route/route") {
+                ok("""{"trip":${trip(1300, primary)},"alternates":[{"trip":${trip(1200, !primary)}}]}""")
+            }
+            val routes = router.routes(points, TravelMode.CAR, options)
+            assertEquals(listOf(primary, !primary), routes.map { it.speedIncomplete })
+            assertNull(routes.fastestRouteIndex())
+            assertEquals(0, routes.shortestRouteIndex())
+            assertNull(routes.alternativeBaselineS(0))
+            assertEquals(routes[1].timeS, routes.alternativeBaselineS(1))
+        }
+    }
+
     // ---- routes ----
 
     @Test

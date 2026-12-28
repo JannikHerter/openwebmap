@@ -59,6 +59,38 @@ test("car routes offer the fastest and shortest choices using the trip estimates
   expect(hint()).not.toBeNull();
 });
 
+test.each(["primary", "late alternative"])(
+  "a failed motorway match on the %s leaves the first route selected without a fastest claim",
+  async (partial) => {
+    const from: LngLat = [7, 51];
+    const to: LngLat = [7.2, 51];
+    // Only the motorway needs a speed lookup. The router stub returns no matching edges.
+    const trip = straightTrip([from, to], {
+      summary: { time: 1300, has_highway: partial === "primary" },
+    });
+    const other = {
+      trip: straightTrip([from, to], {
+        lines: [[from, [7.1, 51.03], to]],
+        summary: { time: 1200, has_highway: partial === "late alternative" },
+      }),
+    };
+    const { $$ } = await openApp("/?dir=7,51;7.2,51&mode=auto", {
+      stored: { "route-options": { speeds: { auto: 90 } } },
+      routes: straightRoutes((body) => {
+        if (partial === "primary") return { trip, alternates: [other] };
+        return body.exclude_locations ? other : { trip };
+      }),
+    });
+    const cards = () => $$(".route-option");
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards()[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(cards()[0]?.textContent).toContain("Shortest");
+    expect(screen.queryByText("Fastest")).toBeNull();
+    await click(cards()[1]);
+    expect(cards()[1]?.getAttribute("aria-pressed")).toBe("true");
+  },
+);
+
 test("car routes compare fuel and time with the selected route, for the chosen engine", async () => {
   const { $, $$ } = await openApp(DRIVE, {
     routes: {

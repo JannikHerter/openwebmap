@@ -1028,7 +1028,7 @@ export function DirectionsPanel() {
     routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") && !state.outing,
   );
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
-  const fastest = choices?.fastest ?? fastestIndex(routes);
+  const fastest = choices ? choices.fastest : fastestIndex(routes);
   const times = route?.legTimesS;
   const legs = useMemo<LegLabel[]>(() => {
     if (routeStatus !== "ready" || waypoints.length < 3 || times?.length !== waypoints.length - 1)
