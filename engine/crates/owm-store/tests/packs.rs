@@ -125,6 +125,16 @@ fn same_blocks_same_bytes() {
     let (a, b) = (sheet(b"abc"), sheet(b"abd"));
     assert_eq!((a.len, a.root), (b.len, b.root));
     assert_ne!(a.id, b.id);
+    // … and of linked blocks
+    let linked = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("nodes", 1, Kind::Linked, Codec::Raw);
+        w.linked(data).unwrap();
+        // (an empty one would begin where the next one does)
+        assert!(w.linked(&[]).is_err());
+        w.finish().unwrap()
+    };
+    assert_ne!(linked(b"abc").id, linked(b"abd").id);
 }
 
 #[test]
@@ -280,6 +290,12 @@ fn links_and_sheets_need_no_directory() {
     );
     let far = Link { at: u64::MAX, ..links[7] };
     assert_eq!(store.linked(id, "nodes", far), Err(Stop::Damaged));
+    // a link to a sheet: the sheet that is loaded isn't taken for the block
+    let first = drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 0)), 0, |r| read(&file, r));
+    assert!(first.is_some());
+    let start = |name| store.root(id).unwrap().section(name).unwrap().start();
+    let sheet = Link { at: start("sheets") - start("nodes"), len: SHEET as u32, ..links[7] };
+    assert_eq!(store.linked(id, "nodes", sheet), Err(Stop::Damaged));
     let store = Store::new(1 << 20);
     let id = store.open(built.len, built.root);
     let mut hurt = |r: Range| {
