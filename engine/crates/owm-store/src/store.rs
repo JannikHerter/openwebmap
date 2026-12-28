@@ -452,7 +452,7 @@ impl Store {
         let used = self.clock.get();
         let whole = Kept { data: new.clone(), what, against: Some(crc), applied: true, used };
         if self.keep((id, e.offset), whole).is_none() {
-            self.damaged.borrow_mut().insert(Range { pack: id, offset: e.offset, len: e.len });
+            self.damaged.borrow_mut().push(Range { pack: id, offset: e.offset, len: e.len });
             return Err(Stop::Damaged);
         }
         Ok(new)
