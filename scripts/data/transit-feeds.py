@@ -532,7 +532,9 @@ def resolve(url, end=math.inf):
                                         alphabet, at its {}: for files with a date in the address
     days:https://PAGE#RE#ADDRESS        the same for files with their first and last day in the name, each a
                                         (YYYYMMDD) of RE: the last to start of those with today in them. For a
-                                        publisher who puts the next file there days before it begins
+                                        publisher who puts the next file there days before it begins: then
+                                        "ADDRESS#DAY-DAY ADDRESS#DAY-DAY…", all that count on some day from
+                                        today on (transit-join-days.py makes one file of them)
     saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
                                         resource ID (it looks for a new file four times a day):
                                         for a publisher whose server doesn't answer GitHub's
@@ -583,11 +585,15 @@ def resolve(url, end=math.inf):
             return address.replace("{}", max(versions))
         elif url.startswith("days:"):
             page, name, address = url[5:].split("#", 2)
-            files, day = {f[0]: f for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values(), f"{today():%Y%m%d}"
-            now_in = [f for f in files if f[1] <= day <= f[2]]
-            if not now_in:
+            files = {f[0]: (f[1], f[2], f[0]) for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values()
+            days = [f"{today() + dt.timedelta(days=i):%Y%m%d}" for i in range(HORIZON)]
+            of_day = [max((f for f in files if f[0] <= day <= f[1]), default=None) for day in days]
+            if not of_day[0]:
                 raise Bad(f"address: none of the {len(files)} files in {page} has {today()} in it")
-            return address.replace("{}", max(now_in, key=lambda f: (f[1], f[2]))[0])
+            used = list(dict.fromkeys(f for f in of_day if f))
+            if len(used) == 1:
+                return address.replace("{}", used[0][2])
+            return " ".join(f"{address.replace('{}', file)}#{first}-{last}" for first, last, file in used)
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             why = None
@@ -817,6 +823,36 @@ def romania(url, part, head, same, end):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def join_days(url, part, checks, end):
+    """The file in `part` (the first of the addresses that resolve found) and the later ones as one GTFS file in
+    `part`. Returns the addresses in it and a line for the log. A later file is an extra: if one can't be loaded
+    or doesn't fit, today's stays alone, as without it."""
+    folder = part + ".days"
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    try:
+        files = []
+        for n, address in enumerate(url.split(" ")):
+            address, days = address.rsplit("#", 1)
+            path = os.path.join(folder, f"{n}.zip") if n else part
+            if n:
+                with open(path, "wb") as f:
+                    f.write(get(address, end=end))
+            files.append(f"{path}:{days.replace('-', ':')}")
+        out = os.path.join(folder, "joined.zip")
+        with checks:
+            r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "transit-join-days.py"), out, *files],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=time_left(end))
+        if r.returncode:
+            raise Bad((r.stderr.strip().splitlines() or ["it can't be joined"])[-1][:200])
+        os.replace(out, part)
+        return url, f"\n        {r.stdout.strip()}"
+    except (Bad, OSError, subprocess.TimeoutExpired) as e:
+        return url.split("#")[0], f"\n        without the next file: {e}"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
 # source is downloaded again, including in the trial import.
 PASSENGER_FILTERS = {"lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1}
@@ -964,6 +1000,7 @@ def fetch_from(address, feed, old, seconds, checks):
     end = time.monotonic() + seconds
     url = files = resolve(address, end)
     xml, said, notes = address.startswith("ro-xml:"), "", {}
+    later = address.startswith("days:") and " " in url
     if xml:  # (a better converter or a position more makes a new file too)
         made = [sha256(os.path.join(HERE, name))[:12] for name in ("transit-ro-gtfs.py", "transit-ro-stations.csv")]
         url += " " + "-".join(made)
@@ -973,7 +1010,8 @@ def fetch_from(address, feed, old, seconds, checks):
     # (the next timetable year, a newer resource) is a new file, whatever its date: on
     # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
     version = PASSENGER_FILTERS.get(feed["id"])
-    same = os.path.exists(path) and old.get("source") == url and old.get("filtered") == version and not force
+    # (of several files that are joined each may have changed)
+    same = os.path.exists(path) and old.get("source") == url and old.get("filtered") == version and not force and not later
     # (a server that stops sending fails the feed after 2 min, so its older file is used)
     args = ["--speed-limit", "1000", "--speed-time", "120",
             "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
@@ -995,7 +1033,7 @@ def fetch_from(address, feed, old, seconds, checks):
                 notes = {"notes": [line[6:300] for line in lines if line.startswith("LOOK: ")]}
         else:
             try:
-                status = curl(url, *args).decode()
+                status = curl(url.split("#")[0] if later else url, *args).decode()
             except Away as e:
                 raise Away(f"download: {e}") from e
         with open(head, encoding="latin-1") as f:
@@ -1025,6 +1063,8 @@ def fetch_from(address, feed, old, seconds, checks):
                 raise Away(f"download: HTTP {status} without a file")
             return {**good, "checked": now, **notes}, "not modified"
         etags = re.findall(r"^etag:\s*(.*?)\s*$", headers, re.I | re.M)
+        if later:
+            url, said = join_days(url, part, checks, end)
         where = {"source": url, "etag": etags[0] if etags else None, "checked": now, **notes}
         if version:
             try:
@@ -1050,7 +1090,7 @@ def fetch_from(address, feed, old, seconds, checks):
             raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
         size = os.path.getsize(part)
         date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
-        if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
+        if later or not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
             date = min(date, packed_on(part) or date)
         new = {**stats, **where, "sha256": digest, "bytes": size, "date": date.isoformat()}
         # the file of the last import stays until the next one has worked (broken, imported)

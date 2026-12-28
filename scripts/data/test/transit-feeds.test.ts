@@ -449,6 +449,7 @@ beforeEach(async () => {
   mkdirSync(join(root, "scripts/data"), { recursive: true });
   for (const f of [
     "transit-feeds.py",
+    "transit-join-days.py",
     "transit-prepare-feed.py",
     "transit-store.py",
     "transit-hosts.json",
@@ -943,7 +944,7 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
   const state = () =>
     JSON.parse(readFileSync(join(root, "data/transit/feeds/state.json"), "utf8")).a;
 
-  it("takes the last one to start of those with today in them, not the next one", async () => {
+  it("takes the last one to start of those with a day in them, and joins what comes after today", async () => {
     list(feed());
     page(
       put("20261227", "20261229"),
@@ -951,14 +952,17 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
       put("20261223", "20261226"),
       put("20261215", "20261224"),
     );
-    for (const [day, last] of [
-      ["2026-12-23", "2026-12-26"],
-      ["2026-12-24", "2026-12-24"],
-      ["2026-12-26", "2026-12-26"],
-      ["2026-12-27", "2026-12-29"],
+    for (const [day, last, count] of [
+      ["2026-12-23", "2026-12-29", 3],
+      ["2026-12-24", "2026-12-29", 3],
+      ["2026-12-26", "2026-12-29", 2],
+      ["2026-12-27", "2026-12-29", 1],
     ] as const) {
-      expect((await run(["download"], { OWM_TODAY: day })).out, day).toContain("0 failed");
+      const { out } = await run(["download"], { OWM_TODAY: day });
+      expect(out, day).toContain("0 failed");
       expect(state().last_day, day).toBe(last);
+      expect(state().source.split(" ").length, day).toBe(count);
+      if (count > 1) expect(out).toContain(`${count} files joined: 30 trips`);
     }
     // each ends within days: no reason to look, as long as the next one comes in time
     const last = await run(["report"], { OWM_TODAY: "2026-12-29" });
@@ -973,6 +977,39 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     // (the only feed of its country)
     expect(report.out).toContain("**Look at:** a ");
     expect(report.code).toBe(1);
+  });
+
+  it("keeps today's file alone when the next one can't be loaded or doesn't fit", async () => {
+    list(feed());
+    const [now, next] = [put("20261227", "20261229"), put("20261230", "20270103")];
+    page(now, next);
+    const load = async () => (await run(["download"], { OWM_TODAY: "2026-12-28" })).out;
+    const good = files[`/get?file=${next}`];
+    const other = "route_id,agency_id,route_short_name,route_type\nr,A,2,3\n";
+    for (const [file, why] of [
+      [undefined, "without the next file: address: "],
+      [{ body: Buffer.from("no zip") }, "without the next file: "],
+      [
+        { body: gtfs(30, "20261230", "20270103", { "routes.txt": other }) },
+        "without the next file: route_id r is another one in the next file",
+      ],
+    ] as const) {
+      if (file) files[`/get?file=${next}`] = file;
+      else delete files[`/get?file=${next}`];
+      const out = await load();
+      expect(out).toContain("1 up to date, 0 failed");
+      expect(out).toContain(why);
+      expect(state().last_day).toBe("2026-12-29");
+      expect(state().source).toBe(`${host}/get?file=${now}`);
+    }
+    // there on the next day: both, and the same again changes nothing
+    if (good) files[`/get?file=${next}`] = good;
+    expect(await load()).toContain("a: new,");
+    expect(state().last_day).toBe("2027-01-03");
+    expect(await load()).toContain("a: the same file again");
+    expect(
+      readdirSync(join(root, "data/transit/feeds")).filter((f) => f.includes(".part")),
+    ).toEqual([]);
   });
 
   it("counts a file that begins later than its name says as a failure", async () => {
