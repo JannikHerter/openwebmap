@@ -101,8 +101,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
   that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
   directions say how far, and that the time doesn't include it, and the map dots the rest in a
-  straight line, also during navigation and on Android Auto (`missedStops`). A round trip's
-  points are left out: they are points on a circle, any way near them will do.
+  straight line, also during navigation and on Android Auto (`missedStops`). When the gap is
+  at the destination, guidance ends at the last routable point. The screen and voice say how
+  far away the destination is, and the apps skip the rating question. A round trip's points
+  are left out: they are points on a circle, any way near them will do.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for

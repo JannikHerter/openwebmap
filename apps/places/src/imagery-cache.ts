@@ -349,7 +349,7 @@ export class TileCache {
     let ok = false;
     try {
       let image = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
-      if (image && clear) image = withoutCollar(source, image);
+      if (image) image = trimTile(source, image, clear);
       ok = image !== undefined;
       const images = tiles.length === 1 ? [image] : this.cut(source, image, cols, rows);
       await Promise.all(
@@ -375,8 +375,13 @@ export class TileCache {
   private takeBlock(queue: PublisherQueue<WantedTile>, tile: WantedTile): Block {
     const { source, z, clear } = tile;
     let block: Block = { cols: 1, rows: 1, tiles: [tile] };
-    const { blocksFrom = Infinity } = source.upstream.kind === "wms" ? source.upstream : {};
-    if (clear || z < blocksFrom || this.opts.now() < (this.singleUntil.get(source.id) ?? 0))
+    const { blocksFrom = Infinity, gutter } = source.upstream.kind === "wms" ? source.upstream : {};
+    if (
+      clear ||
+      gutter ||
+      z < blocksFrom ||
+      this.opts.now() < (this.singleUntil.get(source.id) ?? 0)
+    )
       return block;
     queue.take((waiting, most) => {
       const near = waiting.filter((t) => t.source === source && t.z === z && !t.clear);
@@ -494,16 +499,24 @@ export class TileCache {
   }
 }
 
-/** A transparent tile without what its publisher paints around the photos (`collar`). */
-function withoutCollar(source: ImagerySource, tile: ImageryTile): ImageryTile | undefined {
-  const colour = source.upstream.collar;
-  if (!colour) return tile;
+/** Trim the extra pixels requested around a tile and clear padding outside the survey. */
+function trimTile(
+  source: ImagerySource,
+  tile: ImageryTile,
+  clear: boolean,
+): ImageryTile | undefined {
+  const gutter = source.upstream.kind === "wms" ? (source.upstream.gutter ?? 0) : 0;
+  const colour = clear && source.upstream.collar;
+  if (!colour && !gutter) return tile;
   try {
+    const size = TILE_SIZE + 2 * gutter;
     const image =
-      tile.contentType === "image/jpeg"
-        ? decodeJpeg(tile.body, TILE_SIZE)
-        : decodePng(tile.body, TILE_SIZE);
-    return clearCollar(image, colour) ? { body: encodePng(image), contentType: "image/png" } : tile;
+      tile.contentType === "image/jpeg" ? decodeJpeg(tile.body, size) : decodePng(tile.body, size);
+    // Clear first so even a narrow strip at the tile edge can reach a solid square.
+    const changed = colour && clearCollar(image, colour);
+    if (!changed && !gutter) return tile;
+    const pixels = gutter ? crop(image, gutter, gutter, TILE_SIZE) : image;
+    return { body: encodePng(pixels), contentType: "image/png" };
   } catch (err) {
     console.warn(`imagery ${source.id}: ${(err as Error).message}`);
     return undefined;

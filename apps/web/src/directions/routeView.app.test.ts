@@ -146,6 +146,42 @@ test.each<[string, string, Straight["lines"], RegExp]>([
   await waitFor(() => expect(app.$(".route-ends-short")?.textContent).toMatch(text));
 });
 
+test("guidance ends below the summit without announcing a visit or asking for a rating", async () => {
+  const left = {
+    type: 15,
+    instruction: "Turn left onto Ερμού.",
+    street_names: ["Ερμού"],
+    verbal_transition_alert_instruction: "Turn left onto Ερμού.",
+    length: 0.08,
+    time: 10,
+    begin_shape_index: 1,
+    end_shape_index: 2,
+    verbal_pre_transition_instruction:
+      "Turn left onto Ερμού. Then your destination will be on the left.",
+  };
+  const { $, device, speech } = await openApp(
+    `/?place=${SUMMIT}&name=Summit+hut&osm=n123&cat=amenity=cafe`,
+    {
+      position: VALLEY,
+      routes: straightRoutes({ lines: [[VALLEY, [11.0008, 47.4305], TURN]], turns: [left] }),
+    },
+  );
+  await click(screen.getAllByRole("button", { name: "Directions" })[0]);
+  await click(await screen.findByText("Your location"));
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await device.move([11.0012, 47.43075]);
+  expect(speech.said.at(-1)).toBe("Turn left onto Ermou.");
+  await device.move([11.0004, 47.43025]);
+  const approach = $(".nav-main")?.textContent;
+  await device.move(TURN);
+  expect($(".nav-main")?.textContent).toBe("The route ends 1.5 km from the destination.");
+  expect(approach).toBe("End of route");
+  expect(speech.said.at(-1)).toBe("The route ends 1.5 kilometers from the destination.");
+  expect(speech.said.join(" ")).not.toMatch(/arriv|on the left/i);
+  expect($(".nav-eta")).toBeNull();
+  expect($(".arrival-rating")).toBeNull();
+});
+
 test("a drive that ends away from the place dots the rest and says the time is without it", async () => {
   const START: LngLat = [6.96, 50.94];
   const STOP: LngLat = [6.99, 50.94];
