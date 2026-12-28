@@ -203,6 +203,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
   },
   {
+    name: "Région Auvergne-Rhône-Alpes",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-interurbain-cars-region-ain-01",
+  },
+  {
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
@@ -248,9 +253,19 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/ametis",
   },
   {
+    name: "Région Bretagne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/ar-bus-landerneau-daoulas-transport",
+  },
+  {
     name: "Communauté d'Agglomération du Caudrésis et du Catésis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-arc-en-ciel-secteur-nord-perimetre-caudresis-catesis",
+  },
+  {
+    name: "Oùra",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arche-agglo-le-bus-horaires-du-reseau-de-lagglomeration-de-tain-tournon-07",
   },
   {
     name: "Communauté Urbaine d'Arras",
@@ -523,6 +538,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/fichier-des-donnees-theoriques-du-reseau-idelis-au-format-gtfs",
   },
   {
+    name: "Réseau urbain et interurbain d'Île-de-France Mobilités",
+    licence: "Licence Mobilités",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites",
+  },
+  {
     name: "Métropole Européenne de Lille",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
@@ -783,6 +803,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/ctlb-donnees-theoriques-et-rt-aix-les-bains-lac-du-bourget",
   },
   {
+    name: "Optymo - Belfort",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-circuits-et-horaires-du-reseau-optymo-de-belfort",
+  },
+  {
     name: "Grand Avignon",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-orizo-grand-avignon",
@@ -821,11 +846,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Le Grand Charolais",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/bus-plm",
-  },
-  {
-    name: "Région Bretagne",
-    licence: "ODbL 1.0",
-    url: "https://transport.data.gouv.fr/datasets/finistair-region-bretagne",
   },
   {
     name: "Quimper Bretagne Occidentale",
@@ -1041,6 +1061,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Transport du Grand Longwy",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tgl",
+  },
+  {
+    name: "Toulouse métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain",
   },
   {
     name: "TLP Mobilités",
@@ -1423,6 +1448,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
   },
   {
+    name: "Dopravný podnik mesta Prešov, akciová spoločnosť",
+    licence: "CC BY 4.0",
+    url: "https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079",
+  },
+  {
     name: "Železnice Slovenskej republiky",
     licence: "CC BY 1.0",
     url: "https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888",
@@ -1497,6 +1527,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reels-du-reseau-de-transports-lagglo-en-bus-communaute-dagglomeration-gap-tallard-durance",
   },
   {
+    name: "Syndicat mixte Atoumod",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
+  },
+  {
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
@@ -1520,16 +1555,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Ametis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/ametis",
-  },
-  {
-    name: "Communauté Urbaine d'Arras",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-artis",
-  },
-  {
-    name: "Syndicat mixte Atoumod",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/astrobus-lisieux-normandie",
   },
   {
     name: "Métropole Rouen Normandie",
@@ -1802,11 +1827,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-rlv-mobilites",
   },
   {
-    name: "Carcassonne Agglo",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-rtca",
-  },
-  {
     name: "Grand Bourg Agglomération",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/rubis-grand-bourg-mobilites-offre-de-transport-theorique-et-temps-reel",
@@ -1912,11 +1932,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/offre-transport-en-commun-du-reseau-transpor-gtfs",
   },
   {
-    name: "Syndicat Intercommunal de Mobilité et d'Organisation Urbaine du Valenciennois",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes",
-  },
-  {
     name: "AGGLOMERATION DU GARD RHODANIEN",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-transport-2024",
@@ -1930,6 +1945,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Mór helyi járat – M-BUSSAL Kft.",
     licence: "CC BY 4.0",
     url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
+  },
+  {
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
   },
   {
     name: "Regione Toscana, Autolinee Toscane S.p.A.",

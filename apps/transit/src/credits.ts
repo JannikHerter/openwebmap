@@ -177,6 +177,10 @@ const LOGOS = [
   },
 ];
 
+/** The sentence that the Licence Mobilités gives for its article 5.4: the database and the licence, both linked. */
+const mobilites = (f: CreditedFeed) =>
+  `<p lang="fr">Contient des informations de ${link(f.credit, f.url)}, présentement mises à disposition aux conditions de la « ${link(f.licence ?? "", f.licenceUrl)} »</p>`;
+
 /** How the merged timetable is made: the ODbL asks for "the method of making the alterations" (4.6 b). */
 const METHOD =
   "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/transit-timetable.md";
@@ -261,7 +265,8 @@ export function creditsPage(
         : publisher === "POLREGIO S.A."
           ? t.polregio
           : undefined;
-    if (notice) notices.add(notice);
+    if (notice) notices.add(`<p>${html(notice)}</p>`);
+    if (f.licence === "Licence Mobilités") notices.add(mobilites(f));
     const code = f.country?.toUpperCase() ?? "";
     const name =
       code === "EU" ? t.europe : /^[A-Z]{2}$/.test(code) ? (region.of(code) ?? code) : "";
@@ -329,7 +334,7 @@ export function creditsPage(
 <main>
 <h1>${t.title}</h1>
 <p>${t.intro} ${t.live} ${link(t.method, METHOD)}.${odbl ? ` ${licensed(t.odbl)}` : ""}${shareAlike ? ` ${licensed(t.ours)}` : ""}</p>${logos.length ? `\n<p>${logos.join(" ")}</p>` : ""}
-${[...notices].map((notice) => `<p>${html(notice)}</p>`).join("\n")}
+${[...notices].join("\n")}
 ${sections.join("\n")}
 </main>
 </body>

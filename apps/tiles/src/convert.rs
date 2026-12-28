@@ -594,7 +594,8 @@ impl Write for OffsetWriter<'_> {
 mod tests {
     use super::*;
     use crate::pmtiles::{zoom_of, zoom_start, zxy};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::remote::Remote;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     struct Dir(PathBuf);
     impl Dir {
@@ -834,11 +835,14 @@ mod tests {
     struct Server {
         url: String,
         file: Mutex<(String, Vec<u8>)>,
+        /// Replaces the file before closing the next cut connection.
+        after_cut: Mutex<Option<(String, Vec<u8>)>>,
+        ignore_if_match: AtomicBool,
         /// Bytes after which every answer is cut.
         cut: AtomicU64,
         /// Every how many requests one gets no answer.
         silent: AtomicU64,
-        asked: Mutex<Vec<std::ops::Range<usize>>>,
+        asked: Mutex<Vec<(std::ops::Range<usize>, Option<String>)>>,
     }
     impl Server {
         fn new(etag: &str, file: Vec<u8>) -> std::sync::Arc<Server> {
@@ -846,6 +850,8 @@ mod tests {
             let server = std::sync::Arc::new(Server {
                 url: format!("http://{}/a.pmtiles", listener.local_addr().unwrap()),
                 file: Mutex::new((etag.into(), file)),
+                after_cut: Mutex::default(),
+                ignore_if_match: false.into(),
                 cut: u64::MAX.into(),
                 silent: u64::MAX.into(),
                 asked: Mutex::default(),
@@ -870,29 +876,29 @@ mod tests {
                 let field = |name: &str| request.lines().find_map(|l| l.strip_prefix(name));
                 let (from, to) = field("range: bytes=")?.split_once('-')?;
                 let range = from.parse().ok()?..to.parse::<usize>().ok()? + 1;
+                let expected = field("if-match: ");
                 let nth = {
                     let mut asked = self.asked.lock().unwrap();
-                    asked.push(range.clone());
+                    asked.push((range.clone(), expected.map(str::to_owned)));
                     asked.len()
                 };
                 if nth as u64 % self.silent.load(Ordering::Relaxed) == 0 {
                     continue;
                 }
                 let (etag, file) = self.file.lock().unwrap().clone();
-                if field("if-match: ").is_some_and(|e| e != etag) {
+                if !self.ignore_if_match.load(Ordering::Relaxed) && expected.is_some_and(|e| e != etag) {
                     write!(client, "HTTP/1.1 412 Changed\r\ncontent-length: 0\r\n\r\n").ok()?;
                     continue;
                 }
-                write!(
-                    client,
-                    "HTTP/1.1 206 Part\r\netag: {etag}\r\ncontent-length: {}\r\n\r\n",
-                    range.len()
-                )
-                .ok()?;
+                let tag = if etag.is_empty() { String::new() } else { format!("etag: {etag}\r\n") };
+                write!(client, "HTTP/1.1 206 Part\r\n{tag}content-length: {}\r\n\r\n", range.len()).ok()?;
                 let part = &file[range];
                 let cut = self.cut.load(Ordering::Relaxed).min(part.len() as u64) as usize;
                 client.write_all(&part[..cut]).ok()?;
                 if cut < part.len() {
+                    if let Some(next) = self.after_cut.lock().unwrap().take() {
+                        *self.file.lock().unwrap() = next;
+                    }
                     return client.shutdown(std::net::Shutdown::Both).ok();
                 }
             }
@@ -900,7 +906,47 @@ mod tests {
         /// Requests and bytes asked for since the last call.
         fn asked(&self) -> (usize, usize) {
             let asked = std::mem::take(&mut *self.asked.lock().unwrap());
-            (asked.len(), asked.iter().map(|r| r.len()).sum())
+            (asked.len(), asked.iter().map(|(r, _)| r.len()).sum())
+        }
+    }
+
+    fn changes_after_four_bytes(first: &str, next: &str) -> std::sync::Arc<Server> {
+        let server = Server::new(first, b"abcdefgh".to_vec());
+        server.cut.store(4, Ordering::Relaxed);
+        *server.after_cut.lock().unwrap() = Some((next.into(), b"ABCDEFGH".to_vec()));
+        server
+    }
+
+    #[test]
+    fn a_cut_open_never_joins_two_versions() {
+        // A 412, or a 206 with a different ETag from a server that ignores If-Match.
+        for ignore in [false, true] {
+            let server = changes_after_four_bytes("\"one\"", "\"two\"");
+            server.ignore_if_match.store(ignore, Ordering::Relaxed);
+            match Remote::open(&server.url, 8) {
+                Ok((remote, head)) => {
+                    panic!("opened {:?} as {}", String::from_utf8_lossy(&head), remote.etag())
+                }
+                Err(e) => assert!(e.to_string().contains("has changed meanwhile"), "{e}"),
+            }
+            assert_eq!(*server.asked.lock().unwrap(), [(0..8, None), (4..8, Some("\"one\"".into()))]);
+
+            // Opening again still needs two requests, both for the new version.
+            let (remote, head) = Remote::open(&server.url, 8).unwrap();
+            assert_eq!(head, b"ABCDEFGH");
+            assert_eq!(remote.etag(), "\"two\"");
+            assert_eq!(remote.traffic(), (2, 8));
+        }
+    }
+
+    #[test]
+    fn a_cut_open_needs_a_strong_etag_on_each_part() {
+        for (first, next, requests) in [("", "\"two\"", 1), ("W/\"one\"", "\"two\"", 1), ("\"one\"", "", 2)] {
+            let server = changes_after_four_bytes(first, next);
+            server.ignore_if_match.store(true, Ordering::Relaxed);
+            let e = Remote::open(&server.url, 8).err().expect("unvalidated bytes");
+            assert!(e.to_string().contains("ETag"), "{e}");
+            assert_eq!(server.asked().0, requests);
         }
     }
 

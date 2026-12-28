@@ -13,6 +13,7 @@ use owm_living::far;
 use owm_living::kv::{Key, Section};
 use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
 use owm_living::osc::Change;
+use owm_living::parts::parts;
 use owm_living::pbf::Header;
 use owm_living::places;
 use owm_living::region::{Picked, Region};
@@ -331,8 +332,10 @@ fn a_region_takes_minutes_one_by_one_or_all_together() {
                 together.iter().for_each(|minute| picked.add(minute.clone()).unwrap());
                 let changes = picked.finish();
                 (taken, all) = (taken + changes.len(), all + together.iter().map(Vec::len).sum::<usize>());
-                let delta = apply(store, changes).unwrap();
-                places::update(store, &delta).unwrap();
+                for part in parts(store, changes, LITTLE).unwrap() {
+                    let delta = apply(store, part).unwrap();
+                    places::update(store, &delta).unwrap();
+                }
                 store.kv.commit().unwrap();
             }
         }
@@ -401,6 +404,23 @@ fn the_same_edges_in_another_order_are_a_change() {
             }
         }
     }
+}
+
+#[test]
+fn an_area_that_turns_round_looks_the_same() {
+    // seen in Czechia, way 291485388 in December 2026: its outline was drawn the other way round and got a new corner
+    // elsewhere. A tile that has only old edges isn't drawn again, so an edge has to be cut at the same point in both
+    // directions. Here 199 edges go through the border of two tiles: a wrong rounding shows at one cut of thirty
+    let mut old: Vec<Object> = (0..200)
+        .map(|n| node(10 + n as i64, if n % 2 == 0 { 50_000 + n * 37 } else { 115_000 - n * 53 }, n * 2_111))
+        .collect();
+    old.extend([node(1, 0, 425_000), node(2, 0, -3_000), node(3, -4_000, 200_000)]);
+    let ring: Vec<i64> = (10..210).chain([1, 2, 10]).collect();
+    let back: Vec<i64> = ring.iter().rev().copied().collect();
+    let changed: Vec<i64> = back.iter().flat_map(|n| if *n == 2 { vec![2, 3] } else { vec![*n] }).collect();
+    old.push(way(1, FOREST, &ring));
+    compare_states("turned-round", &old, &[way(1, FOREST, &back)]);
+    compare_states("turned-round-and-changed", &old, &[way(1, FOREST, &changed)]);
 }
 
 #[test]

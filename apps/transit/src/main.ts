@@ -111,7 +111,7 @@ const motisConfig = await readFile(join(dirname(config.credits), "config.yml"), 
 
 const deps: AppDeps = {
   credits,
-  servedDir: config.served,
+  served: { publishers: config.served, transferTimes: config.transferTimes },
   timetable: timetableRange(motisConfig),
   addOccupancy: loadOccupancy(config.occupancy, log),
   motis,

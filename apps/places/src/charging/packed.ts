@@ -198,7 +198,7 @@ const POSITIONS = 2 ** 27;
 /** One source's locations. Added one by one, searchable after `seal`. */
 export class PackedLocations {
   private readonly texts = new Texts();
-  /** The register's charge point ids, internal ("" or missing: none). */
+  /** Charge point ids for matching feeds, internal ("" or missing: none). */
   private evseIds: Texts | undefined;
   private readonly lons = new Column(new Float64Array(0));
   private readonly lats = new Column(new Float64Array(0));
@@ -306,7 +306,7 @@ export class PackedLocations {
     return (JSON.parse(this.json(row)) as ChargeLocation).operator;
   }
 
-  /** The register's charge point ids of a location, where it has them all. */
+  /** Charge point ids kept for matching. Eco-Movement keeps only INDIGO ids. */
   evseIdsOf(row: number): string[] | undefined {
     const ids = this.evseIds?.get(row);
     return ids ? ids.split(",") : undefined;

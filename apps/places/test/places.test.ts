@@ -110,7 +110,12 @@ describe("source parsers (real API responses)", () => {
     const page = (title: string, w = 960, h = 640) => ({
       title,
       imageinfo: [
-        { thumburl: `https://upload.wikimedia.org/${title}`, thumbwidth: w, thumbheight: h },
+        {
+          thumburl: `https://upload.wikimedia.org/${title}`,
+          thumbwidth: w,
+          thumbheight: h,
+          extmetadata: { LicenseShortName: { value: "CC0" } },
+        },
       ],
     });
     const photos = parseCommonsImageInfo(
@@ -261,28 +266,46 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     expect(titleNamesPlace("Dom Apotheke", "File:Domplatte Köln Apotheke.jpg")).toBe(false);
   });
 
-  it("takes the first line of a Commons author field", () => {
-    const [photo] = parseCommonsImageInfo({
-      query: {
-        pages: [
-          {
-            title: "File:Chipsy King, Amsterdam (2021) 01.jpg",
-            imageinfo: [
-              {
-                thumburl: "https://upload.wikimedia.org/a/960px-x.jpg",
-                extmetadata: {
-                  Artist: {
-                    value:
-                      '<a href="//commons.wikimedia.org/wiki/User:A">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)<br>Original publication',
-                  },
-                },
-              },
-            ],
+  it("only keeps Commons files whose full credit fits the gallery", () => {
+    const page = (license: string, extra = {}) => ({
+      title: "File:Photo.jpg",
+      imageinfo: [
+        {
+          thumburl: "https://upload.wikimedia.org/a/960px-x.jpg",
+          extmetadata: {
+            Artist: { value: "<b>A. Author</b>" },
+            LicenseShortName: { value: license },
+            ...extra,
           },
-        ],
-      },
+        },
+      ],
     });
-    expect(photo?.author).toBe("A. Author.");
+    const pages = [
+      page("FAL"),
+      page("GFDL"),
+      page("Attribution"),
+      page(""),
+      page("CC BY-NC 4.0"),
+      page("CC BY 3.0", {
+        LicenseUrl: { value: "https://creativecommons.org/licenses/by/3.0/de/" },
+      }),
+      // Commons 117653129 and 21956342 put a specific credit or a required link in
+      // Permission. Even a linkable CC licence doesn't tell us how to honour that.
+      page("CC BY 4.0", { Permission: { value: "Credit A. Author, Wikipedia" } }),
+      page("CC BY 4.0", { Attribution: { value: '<a href="https://example.org">A. Author</a>' } }),
+      page("CC BY 4.0", { Artist: { value: "A. Author<br>B. Author" } }),
+      page("CC BY 4.0", { Artist: { value: "A".repeat(41) } }),
+      page("CC BY 4.0", { Credit: { value: "Credit the archive too" } }),
+      page("CC BY 4.0"),
+      page("CC0", {
+        Artist: undefined,
+        LicenseUrl: { value: "http://creativecommons.org/publicdomain/zero/1.0/deed.en" },
+      }),
+    ];
+    expect(parseCommonsImageInfo({ query: { pages } }).map((p) => [p.license, p.author])).toEqual([
+      ["CC BY 4.0", "A. Author"],
+      ["CC0", undefined],
+    ]);
   });
 
   it("reads Commons search and geosearch answers", () => {
@@ -314,6 +337,22 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
       author: "Robot8A",
     });
     expect(photo?.smallSrc).toMatch(/\/thumb\.jpg$/);
+  });
+
+  it("skips NC and ND pictures and keeps the remaining Panoramax pictures in tag order", () => {
+    const picture = (id: string, license?: string) => ({
+      id,
+      properties: { license },
+      assets: { sd: { href: `https://panoramax.ign.fr/${id}.jpg` } },
+    });
+    for (const license of ["CC-BY-NC-4.0", "CC-BY-ND-4.0", "CC-BY-NC-SA-4.0"]) {
+      const features = [picture("a"), picture("b", license), picture("c", "CC-BY-SA-4.0")];
+      const photos = parsePanoramaxTagged({ features }, ["c", "b", "a"]);
+      expect(photos.map((p) => p.src)).toEqual([
+        "https://panoramax.ign.fr/c.jpg",
+        "https://panoramax.ign.fr/a.jpg",
+      ]);
+    }
   });
 
   it("retries a Commons search that is too busy once", async () => {
@@ -773,6 +812,12 @@ describe("getMedia", () => {
         },
       },
     );
+    const fields = fetched.flatMap(
+      (u) => new URL(u).searchParams.get("iiextmetadatafilter")?.split("|") ?? [],
+    );
+    expect(fields).toEqual(
+      expect.arrayContaining(["Artist", "LicenseShortName", "Permission", "Attribution", "Credit"]),
+    );
     // the item has a picture of its own: no article needed for a lead image
     expect(fetched.some((u) => /panoramax|wikivoyage|wikipedia/.test(u))).toBe(false);
     // Commons searches go one at a time: 8 rows would hold up a place card
@@ -818,7 +863,7 @@ describe("getMedia", () => {
     expect(second.photos.length).toBeGreaterThan(0);
   });
 
-  it("names no author in a list row when Commons has only a credit line ('Own work')", async () => {
+  it("omits a CC BY-SA photo with only Own work as credit from rows and cards", async () => {
     const info = fixture("commons-imageinfo.json") as {
       query: { pages: Array<{ imageinfo?: Array<{ extmetadata?: Record<string, unknown> }> }> };
     };
@@ -842,11 +887,9 @@ describe("getMedia", () => {
       },
     });
     const row = await getMedia({ wikidata: "Q153852", lang: "it", brief: true }, deps(true));
-    expect(row.photos.length).toBeGreaterThan(0);
-    expect(row.photos.every((p) => p.author === undefined)).toBe(true);
-    expect(JSON.stringify(row)).not.toContain("authorFromCredit");
+    expect(row.photos).toEqual([]);
     const card = await getMedia({ wikidata: "Q153852", lang: "it" }, deps(false));
-    expect(card.photos[0]?.author).toBe("Own work");
+    expect(card.photos).toEqual([]);
   });
 
   it("asks again after a body that stalls or a block, keeps a missing article", async () => {
@@ -1649,6 +1692,25 @@ describe("getMedia", () => {
     expect(media.photos).toHaveLength(1);
     expect(media.photos[0]).toMatchObject({ kind: "photo", via: "osm", author: "Robot8A" });
     expect(media.photos[0]?.smallUrl).toMatch(/thumb\.jpg$/);
+  });
+
+  it("falls back to nearby Commons photos when the tagged Panoramax picture is NC", async () => {
+    const tagged = fixture("panoramax-tagged.json") as {
+      features: [{ id: string; properties: { license: string } }];
+    };
+    const [picture] = tagged.features;
+    picture.properties.license = "CC-BY-NC-4.0";
+    const title = "File:Geisingen (Pfronstetten) Nachtaufnahme.jpg";
+    const media = await getMedia(
+      { lang: "en", name: "Geisingen", lat: 48.27, lon: 9.41, panoramax: picture.id },
+      deps(async (url) => {
+        if (url.includes("search?ids=")) return tagged;
+        if (url.includes("list=geosearch")) return { query: { geosearch: [{ title }] } };
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        return {};
+      }),
+    );
+    expect(media.photos).toMatchObject([{ source: "Wikimedia Commons", via: "nearby" }]);
   });
 
   it("survives failing sources", async () => {

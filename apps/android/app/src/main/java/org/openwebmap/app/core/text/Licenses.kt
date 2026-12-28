@@ -85,6 +85,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bPOLREGIO open data\b""") to { m -> LicensePart.Licence(m.value, "https://polregio.pl/pl/bip/rozklad-jazdy/") },
     // Warsaw's (its timetables)
     Regex("""\bZTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/") },
+    // the French transport authorities' (Paris' timetables)
+    Regex("""\bLicence Mobilités(?!\w)""") to { m -> LicensePart.Licence(m.value, "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx") },
     Regex("""\bStrætó open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.straeto.is/en/open-data") },
     // the Italian state's (its fuel prices)
     Regex("""\bIODL 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.dati.gov.it/iodl/2.0/") },
@@ -101,11 +103,14 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bLocations and availability of shared mobility services in real time\b""") to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten") },
     // not licences: the air and charging networks that ask for a link to the source
     Regex("""Department of Labour Inspection \(Cyprus\)""") to { m -> LicensePart.Licence(m.value, "https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api") },
+    Regex("""Datenquelle: Land Oberösterreich - data\.ooe\.gv\.at""") to { m -> LicensePart.Licence(m.value, "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29") },
+    Regex("""Amt für Umwelt und Energie Basel-Stadt""") to { m -> LicensePart.Licence(m.value, "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station") },
     Regex("""Miljødirektoratet""") to { m -> LicensePart.Licence(m.value, "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html") },
     Regex("""FMI / mittausverkot""") to { m -> LicensePart.Licence(m.value, "https://www.ilmatieteenlaitos.fi/liite-2") },
     Regex("""zrak\.fhmzbih\.gov\.ba""") to { m -> LicensePart.Licence(m.value, "https://zrak.fhmzbih.gov.ba/") },
     Regex("""\bdigitraffic\.fi\b""") to { m -> LicensePart.Licence(m.value, "https://www.digitraffic.fi/en/") },
     Regex("""\bElektro Ladestandorte Hamburg""") to { m -> LicensePart.Licence(m.value, "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40") },
+    Regex("""\bINDIGO Group\b""") to { m -> LicensePart.Licence(m.value, "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#indigo") },
     Regex("""\bBelib’""") to { m -> LicensePart.Licence(m.value, "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#belib") },
     Regex("""\bLetEl""") to { m -> LicensePart.Licence(m.value, "https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314") },
     Regex("""\bev\.vialietuva\.lt\b""") to { m -> LicensePart.Licence(m.value, "https://ev.vialietuva.lt/en/data-provision") },

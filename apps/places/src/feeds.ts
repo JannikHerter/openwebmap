@@ -120,6 +120,19 @@ const INFO = {
     provides: ["charging"],
     pollIntervalS: 5 * MINUTE,
   },
+  indigo: {
+    name: "INDIGO charge points",
+    country: "BE",
+    publisher: "INDIGO Group",
+    license: "ODbL 1.0",
+    attribution: "INDIGO Group",
+    homepage:
+      "https://transportdata.be/dataset/27f1357d-71ee-48cb-84a1-96f3f4f034b8/resource/d4bc8ddd-c80f-4330-98e5-d86e5b2147c3",
+    provides: ["charging"],
+    pollIntervalS: DAY,
+    maxAgeS: 3 * DAY,
+    maxDataAgeS: 90 * DAY,
+  },
   letel: {
     name: "LetEl charge points",
     country: "DK",

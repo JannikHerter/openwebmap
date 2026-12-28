@@ -47,13 +47,14 @@ every feed makes every trip search slower
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
 our use are on. ODbL feeds are on only from France's national access point, whose conditions narrow
 the share-alike ([transit-timetable.md](transit-timetable.md#what-the-odbl-asks)), and CC BY-SA timetables
-because the credits page then puts our own rights under it too. Off are ODbL feeds from elsewhere, Paris (IDFM's "compatible use" clause), feeds without a licence or with an
+because the credits page then puts our own rights under it too. Paris' is on under the Licence Mobilités
+([what it asks](transit-timetable.md#what-the-licence-mobilités-asks)). Off are ODbL feeds from elsewhere, feeds without a licence or with an
 unclear one, conversions by third parties, feeds whose trips another feed has, and feeds whose file
 is broken at the publisher.
 Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb) and [Vienna](#regional-and-city-timetables).
 
-**France**: 376 feeds are on (Monaco's buses are `mc`'s feed), and 33 more once [a question about their
-transfer times](transit-timetable.md#files-that-wait-for-an-answer) is answered. All 409 were tried on a GitHub runner on
+**France**: 404 feeds are on (Monaco's buses are `mc`'s feed), 27 of them [with times to change of their
+own](transit-timetable.md#files-with-times-to-change-of-their-own). All 409 were tried on a GitHub runner on
 2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
 | | Original four | With France |
@@ -96,8 +97,9 @@ What an earlier trial that day and this one found, and what became of it:
   reset only once.
 
 **Realtime has its own licence** (`rt_licence`, `rt_licence_at`): DELFI's timetable is CC BY 4.0, its
-service alerts are CC BY-SA 4.0. Addresses without one aren't used. On 2026-12-23 it was read for all
-of them but Metro Bilbao's and Messina's. DELFI's is on
+service alerts are CC BY-SA 4.0. Addresses without one aren't used. See the
+[28 December review](../research/2026-12-licences-realtime.md) for the publisher terms and the
+feeds still off, including Messina. DELFI's is on
 [Mobilithek](https://mobilithek.info/offers/747118037921857536), OpenOV's
 [licence file](https://gtfs.openov.nl/LICENSE.TXT) covers "both scheduled and real-time feed", and
 the French addresses are the publisher's own in the dataset whose licence the timetable has. Third
@@ -120,7 +122,10 @@ It loads only the new feeds, the others are the daily import's stored files ([ho
 runs today. `udata:https://PORTAL#DATASET` (Luxembourg's, Serbia's) and `ckan:https://PORTAL#DATASET` take a dataset's newest
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
-`days:https://PAGE#REGEX#ADDRESS` is for files with their first and last day in the name (Poznań's): of those with today in them the one that starts last.
+`days:https://PAGE#REGEX#ADDRESS` is for files with their first and last day in the name (Poznań's): of those with today in them the one that starts last. Files
+for the days after are joined with it (`transit-join-days.py`): each day has the trips of one file only, chosen the same way. Lines, stops and trips keep their ids, by which the live
+data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded, isn't whole, leaves a day with less than half the trips that today's has, or doesn't fit (a table that the script doesn't know, an id with blanks around it, or an id that means another
+line or stop there), or if the joined file breaks the import, today's comes in alone. The log says so.
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day. `dcat:https://…/sparql#DATASET` (Slovakia's) asks a catalogue for a dataset's zip.
 
@@ -199,10 +204,11 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | PID line alerts, trip updates need a key |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (376 feeds) | SNCF and 375 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (107) | by the publisher, some daily | GTFS-RT of 141 feeds, 252 addresses |
+| `fr-…` (404 feeds) | SNCF and 403 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (134), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 247 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 | `sk-zsr` | [Železnice Slovenskej republiky](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) (ŽSR) | [Slovakia's trains](#slovakias-trains): ZSSK, RegioJet, Leo Express | CC BY 1.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
+| `sk-dpmp` | [Dopravný podnik mesta Prešov, akciová spoločnosť](https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079) | [Prešov’s buses and trolleybuses](../research/2026-12-licences-east.md#slovakia) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
 | `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#seven-small-countries) | Croatian Open Licence | when it changes | not used |
 | `hr-hz` | [HŽ Passenger Transport Ltd.](https://www.hzpp.hr/api/v1/repository/download/a3696d1c-bca3-4116-afc1-9ffd3d2974ad) | [Croatia’s passenger trains](#regional-and-city-timetables) | Croatian Open Licence | checked daily | not used |
@@ -225,7 +231,7 @@ import would never run.
 | `pt-carris-metropolitana`, `pt-cascais` | [Carris Metropolitana](https://github.com/carrismetropolitana/gtfs), [Cascais Próxima](https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/) | [Lisbon's region](#spain-portugal-italy-and-poland): buses | CC BY 4.0 | some days | Carris Metropolitana alerts |
 | `pt-carris`, `pt-fertagus`, `pt-tamega-e-sousa`, `pt-madeira-siga` | [Carris](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10217), [Fertagus](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/185), [CIM do Tâmega e Sousa](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/195), [Rede SIGA](https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10228) | [Lisbon's city buses and trams, the trains to Setúbal, buses east of Porto, Madeira](#portugals-cities-kragujevac-and-monaco) | CC BY 4.0 | daily to yearly | not used |
 | `mc-horaires-reseau-urbain` | [Compagnie des Autobus de Monaco](https://transport.data.gouv.fr/datasets/gtfs-3), from transport.data.gouv.fr | [Monaco's buses](#portugals-cities-kragujevac-and-monaco) | Licence Ouverte 2.0 | daily | none |
-| `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0, Rome CC BY-SA 4.0 | daily to twice a year | not used |
+| `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0, Rome CC BY-SA 4.0 | daily to twice a year | Rome's delays |
 | `it-toscana-autolinee` | [Regione Toscana, Autolinee Toscane S.p.A.](https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371) | [Buses in Tuscany](#regional-and-city-timetables) | CC BY 4.0 | checked daily | delays and alerts |
 | `it-trento-extraurbano` | [Trentino trasporti S.p.A.](https://www.trentinotrasporti.it/it/opendata-it) | [Trentino’s regional buses and R35](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | all three cities, alerts in Kraków and Szczecin |
@@ -570,10 +576,10 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Licences**, read at the publishers on 2026-12-23. Prague: "Data, která lze stáhnout přímo zde z webu,
   jsou … opatřena licencí CC-BY", naming the author and any changes. Brno: "CC BY". Plzeň: "Data jsou
   opatřena licencí CC_BY. Data lze šířit dále, je potřeba uvést autora dat a případné změny".
-- **Not usable.** The national timetables (trains and buses, CIS JŘ, `portal.cisjr.cz`): we found no licence
-  for them. The conversions at Oběhy (`cz-czptt`, `cz-jdf-merged`) say that theirs covers their own rights
-  only and that "the sources' terms still apply". Olomouc and Zlín: no licence. Liberec: nothing found. The Ústí
-  region's page didn't answer.
+- **Outside those networks.** The ministry’s [national schedules](../research/2026-12-licences-east.md#czechia)
+  have open catalogue records. We still need usable stop positions and a way to apply updates and avoid
+  duplicate trips. The Oběhy conversions add OpenStreetMap data. We could not verify the rights to
+  the separate Olomouc and Zlín feeds either.
 - **Transfers between two trips** (`trip_transfers`). Prague's and Brno's files say for single pairs of
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
   at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows. Those between
@@ -593,12 +599,12 @@ downloaded daily, and the import's report calls for a look when most of its trip
 **France is covered in part**, and the apps say so under every result there (`GAPS`, as for Czechia).
 
 - **There:** SNCF's trains in the whole country (TGV, Ouigo, Intercités, TER), Eurostar, Trenitalia and Renfe; the
-  city networks of Marseille, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
+  local transport of Paris and its region ([below](#paris-and-its-region)); the
+  city networks of Marseille, Toulouse, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
   others; most regional coaches; some ferries.
-- **Missing:** the local transport of **Paris** and its region (metro, RER, Transilien, trams, buses:
-  the licence's "compatible use" clause, the owner decides), of **Lyon** (the open file is a changed copy from a third party, the
-  operator's own asks for a login) and of **Toulouse** (waits for [the answer about transfer
-  times](transit-timetable.md#files-that-wait-for-an-answer), with 32 smaller files). 17 files have no licence.
+- **Missing:** the local transport of **Lyon** (the open file is a changed copy from a third party, the
+  operator's own asks for a login), and [six small networks](transit-timetable.md#files-with-times-to-change-of-their-own) whose
+  files are about to end. 17 files have no licence.
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
   on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
 - **Names.** SNCF's file has internal line codes for the TGVs and Intercités ("601A", "631B"). The transit service shows
@@ -690,6 +696,25 @@ No errors, never out of memory.
   MOTIS itself has 7,690 trips of the six days twice that it had once before; the boards' rules hide the others.
 - **Occupancy forecasts.** All 49,162 sections with one still have it.
 - **Elsewhere.** 6,101 stops more than about 20 km from France's, and around Rotterdam, Amsterdam and Schiphol, two whole days: all 249,204 departures the same.
+
+#### Paris and its region
+
+`fr-idfm` is Île-de-France Mobilités' file of all networks: metro, RER, Transilien, trams, buses, the
+funicular of Montmartre and the cable car C1.
+
+- **No delays, no notices.** The live times are only at IDFM's own platform PRIM, with an account and a key. So the times shown are the planned ones.
+- **TER** are in SNCF's file too, with delays: IDFM's copies are left out (`drop_agencies`). Of 330 on 29 December 2026 SNCF's file has 328 at the
+  same times and the other two up to 4 minutes apart.
+- **Doubles:** none between the two files at 15 stations checked.
+- **Directions:** RER and Transilien have a mission code there ("UZAR"). MOTIS shows the last stop
+  ([what we change](transit-timetable.md#what-we-change)).
+- **Times to change** come from the file (193,577 pairs of stops), and none is made shorter
+  ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)).
+- **Size** (GitHub's runner, 2026-12-26, all 474 files): the timetable's file grows from 2.95 to 3.11 GB (5 %), the import's peak heap from 3,820 to 3,990 MiB.
+- **Speed** (720 questions, live data, MOTIS with 2,560 MB, three runs): searches with the same answer take 8 to 13 % longer. It depends
+  on the distance, because the search really goes through Paris' network: 1.6 times the processor time within 200 km of Paris, 1.08 times up to 400 km,
+  1.01 times beyond 1,300 km. Both were measured with MOTIS before it stored equal times once. With that change and Paris (2026-12-27) the same questions take
+  24 % less processor time than before it without Paris, and the file has 2.73 GB.
 
 ### Seven small countries
 
@@ -791,7 +816,7 @@ Only what is open, read on 2026-12-24:
 
 All passenger trains in Slovakia, from the railway's own timetable (`sk-zsr`), read and compared on 2026-12-25: 2,069 trains on Wednesday, 20 January 2027, 907 stations,
 valid until 11 December 2027. ZSSK's trains, RegioJet's and Leo Express', those across the border for their whole run (Budapest to Kiel, Košice to Vienna, Praha to Žilina).
-City transport is there for Bratislava only, and no regional buses: `noCities`.
+We have city transport in Bratislava and Prešov. Most cities and the regional buses are missing (`noCities`).
 
 - **Licence:** the [record](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) names CC BY 1.0 for the work and the database.
 - **Address:** each upload has a new one. `dcat:` asks the catalogue's SPARQL service for the dataset's zip, and refuses if there are two.
@@ -984,13 +1009,14 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 `pl-poznan` is ZTM Poznań's file: 21 tram lines and 185 bus lines of the city and the towns around it, among them the night buses. Read, counted and tried on 2026-12-26.
 
 - **Short files:** each covers from one day (Christmas) to some weeks, half of them eight days or less. The next one comes on [ZTM's page](https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/) usually one to three days before it
-  begins. ZTM's plain address gives the newest file, which often hasn't begun yet. So the import looks at the page and takes the file with today in it (`days:` in [Feeds](#feeds)).
+  begins. ZTM's plain address gives the newest file, which often hasn't begun yet. So the import looks at the page, takes the file with today in it and joins the later ones that are there already (`days:` in [Feeds](#feeds)).
   By the page's list of all files, the plain address would have had no timetable for the day itself on 9 of the 360 days of 2026, this way it is none.
-- **What that means for a search:** Poznań has departures only up to the last day of the file, less than a week ahead on half the days of 2026. On 29 days it was the same evening: until the next morning's import
-  there is nothing for the next day. If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended") and calls for a look. It doesn't before that day: files that end within days are the rule here.
+- **What that means for a search:** Poznań has departures only up to the last day of the newest file. By the dates on ZTM's page, an import at 6:05 would have had nothing for the next day on 4 of the 361 days from 2 January to 28 December 2026
+  (29 with today's file alone), nothing for the day after that on 13 (57), and nothing for six days ahead on 113 (156). If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended") and calls for a look. It doesn't before that day: files that end within days are the rule here.
 - **Terms**, read at ZTM on [its page for developers](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/): the source, the day of the last update and that the data was processed must be named. All three are on the credits page
   that the apps link under every result: "ZTM Poznań", "File of …" and that we join and change the timetables. The server doesn't say how old a file is, so the day is that of the newest table in the zip.
   The logos of ZTM and the city mustn't be used, and we don't.
+- **Joined** on 2026-12-28 as a test: the files of 23, 26 and 27 December. All six days had the same trips as in ZTM's own files, with the same times, stops and ways, and no trip needed another id.
 - **Compared with ZTM's own site** on 2026-12-26: 14 of its stop boards for Monday, 28 December (lines 14, 18, 159, 213 and 603, 904 departures) are the file's to the minute.
 - **Live data** (GTFS-RT, the same terms) gives delays. The credits page shows the time of the live file.
 - **Not `required`:** if it can't be loaded, the import goes on without it.
@@ -1364,6 +1390,31 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
+- **Trip ids of another export** (`renumbered`: Chamonix, Léo in Auxerre, Semo, Zest in Menton). The live feed has the
+  timetable's stops, but not its trip ids ("VNO3567195" is "3567195-CHAMX_…"), so MOTIS finds no trip. If only
+  one trip of the day has the same number of five or more digits in its id, and it calls at all the reported stops in their
+  order, take it. Else take the only trip with these stops that is planned at the reported times less their delay. The checks above
+  then apply, but for the route. Cancellations (no times to check them by) and all trips from 22:00 to 4:00 UTC are left out. On
+  28 December 2026 at 10:48 this found all 42 trips of Semo and half of Léo's 32 (the other half has other
+  stop ids). Of Chamonix' 30 trips reported in the last five minutes it found 29, of Zest's 22 it found 19.
+- **Live feeds not used, as nothing in them fits the timetable** (28 December 2026): RTCA in Carcassonne and Transvilles in
+  Valenciennes (other ids for trips, routes and stops), and Artis in Arras (its urban feed has other trip ids and no
+  delays, its other address doesn't answer). We looked for a newer timetable file with these ids and found none.
+- [Rome](https://romamobilita.it/it/tecnologie/open-data)'s delays (buses and trams, no metro) are matched the same way, but some trips have a wrong date at night: for buses on the road that
+  belong to the service day before it names the new day, and may move their next predictions by a day too. The check of the times refuses that only while the
+  update still has an old call. So Rome has an adapter of its own, `running`, for feeds that only report trips on their way or about to leave: it also
+  leaves out what would start more than three hours after the feed's timestamp, cancellations too. In nine samples of 25 to 27 December 2026 this kept
+  4,161 of 4,287 trips, none on another night than its own, also with the first one to five calls cut off (11 wrong matches without the rule).
+  Alerts and positions aren't used: no page gives the alerts a licence. The [dataset](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) with
+  CC BY-SA has "dati in tempo reale", but its own copy of the delays stood still since 11 November, so we ask at the address that the same publisher names on its site.
+  The price: 119,659 trips are no longer merged, `tt.bin` is 30 MB larger (of 3.46 GB) and the relay's index 36 MB.
+  A round with 1,130 trips takes MOTIS 25 ms more and 16 MB of memory (28 December 2026; it knew all of them).
+- [Atoumod](https://transport.data.gouv.fr/resources/82297) publishes Normandy trip updates
+  under Licence Ouverte 2.0. Only the seven networks in the regional timetable can match.
+  The relay orders calls by the publisher's sequence, then checks unique stop IDs in
+  timetable order because those numbers can differ. Keep timestamped predictions only.
+  [Two replays](../research/2026-12-licences-realtime.md#normandy) found matches in
+  Alençon and Saint-Lô.
 - [Autolinee Toscane](https://dati.toscana.it/dataset/rt-oraritr) publishes trip updates
   and alerts separately under CC BY 4.0. Match the bus trips as above. In the 27 December
   2026 sample MOTIS matched all 610 retained trips and all 1,192 route references.
@@ -1633,12 +1684,17 @@ Read on 2026-12-25 where nothing else is said; for the families by a script in e
 
 Three operators' feeds name terms of their own:
 
-- Bolt (through MobiData BW): the licence of 15 minutes, quoted under [On demand](#on-demand).
-- Lime (through MobiData BW): <https://www.li.me/gbfs-terms>, a page a program can't read. Nobody has
-  read it for us yet.
+- Bolt (through MobiData BW) limits data age to [15 minutes](#on-demand). Its direct
+  terms also require written permission for the trade name.
+- Lime (through MobiData BW) links its [public GBFS terms](https://www.li.me/legal/public-gbfs-terms).
+  They restrict public display and aggregation, require at least minutely refresh for permitted
+  display and limit retention to ten minutes.
 - Hopp (through MobiData BW): <https://hopp.bike/privacy-policy/>, which says nothing about data.
 
 The apps show operators' names as text only, without logos or brand colours.
+The [28 December review](../research/2026-12-licences-sharing.md#operators-and-national-access-points)
+could not reconcile those operator terms with the bundle licence. Clarify the rights
+for existing systems separately before extending coverage.
 
 **ODbL.** We take only French systems that transport.data.gouv.fr lists under its
 [conditions for the ODbL](https://doc.transport.data.gouv.fr/le-point-d-acces-national/cadre-juridique/conditions-dutilisation-des-donnees/licence-odbl):
@@ -1875,8 +1931,10 @@ and cars and cargo bikes that go back to where they were taken are of no use to 
 - **NS OV-fiets** (OpenOV, CC BY-SA 3.0 NL). Returning elsewhere costs extra and is forbidden for electric bikes.
 - **Poppy** (Belgium) publishes available cars but the feed lacks usable return areas. **FlexO**
   (Orléans) gives neither a status timestamp on the JSON export nor a reliable match to the marked stands.
-- **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
-  outside of Baden-Württemberg, Norway and Switzerland: no licence stated.
+- **Blue-bike** has no confirmed GBFS grant and the feed misses return restrictions.
+  **Getaround** cars were empty or round-trip in the samples. For **Lime**, **Bolt**,
+  **Dott**, **ZEUS**, **Voi**, **Bird** and the other candidates, see the
+  [publisher checks and exclusions](../research/2026-12-licences-sharing.md).
 - **French systems whose licence isn't clear:** the feed says ODbL and the record
   Licence Ouverte 2.0 (Épinal, Annecy, Grand Est, Brest, Avignon, Pau, Pompey, Auray, Sens, Vichy,
   Auxerre, Saint-Étienne), or the record says none (Caen, Metz).

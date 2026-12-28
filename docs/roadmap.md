@@ -67,15 +67,15 @@ below mark milestones, so earlier entries describe a smaller region.
 - Live charging in Switzerland (BFE), weather warnings in Austria (GeoSphere) and Luxembourg
   (MeteoLux); what each country still lacks and where to get it:
   [research/2026-12-country-gaps.md](research/2026-12-country-gaps.md) (2026-12-11)
-- Weather warnings in Switzerland and Liechtenstein, and other covered countries,
-  from EUMETNET's MeteoAlarm; those for the sea and for zones of a service's own (Spain, Greece …) wait
-  for its answer about the area outlines
+- Weather warnings in Switzerland, Liechtenstein and other covered countries
+  from EUMETNET's MeteoAlarm. Some sea and regional warnings still lack outlines.
+  The [request for permission to use EUMETNET's outlines](data-sources/licence-requests.md#meteoalarms-area-outlines) is an unsent draft
   ([data-sources/weather.md](data-sources/weather.md#meteoalarm)) (2026-12-23)
 - House numbers from the official registers of Austria (BEV), Switzerland and Liechtenstein
   (swisstopo), where OSM lacks them (~13 % in CH, 6.5 % in AT, [data-sources/addresses.md](data-sources/addresses.md)) (2026-12-11)
 - France (without its overseas territories), Monaco, Denmark, Czechia and Slovenia: map,
   search, routing, offline regions, forecasts, aerial photos of France, Monaco and Czechia,
-  France's live traffic and fuel prices; timetables for France without the local transport of Paris, Lyon and Toulouse, and for Prague, Brno and Plzeň, for all of Denmark, for Slovenia's trains and regional buses
+  France's live traffic and fuel prices; timetables for France without the local transport of Lyon, and for Prague, Brno and Plzeň, for all of Denmark, for Slovenia's trains and regional buses
   ([research/2026-12-next-countries.md](research/2026-12-next-countries.md))
   (2026-12-23)
 - Expansion to 48 European countries with map, search, routing and offline regions, live traffic in

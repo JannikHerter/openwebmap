@@ -21,6 +21,7 @@ const SOURCES: Record<ChargeLocation["source"], string> = {
     "Bundesnetzagentur (CC BY 4.0), Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation, Elektro Ladestandorte Hamburg (dl-de/by-2-0), modified",
   belib:
     "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0), Ville de Paris / Total Marketing France, Belib’ (ODbL 1.0), modified",
+  indigo: "INDIGO Group (ODbL 1.0), modified",
   letel: "LetEl / SoftControl A/S (CC BY 4.0), modified",
   greenmobility: "Route220 / STA Green Mobility / NOI Open Data Hub (CC0)",
   evolt:
