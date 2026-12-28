@@ -10,6 +10,7 @@ createServer(async (q, r) => {
     const { pathname: path, searchParams } = new URL(q.url, "http://x");
     r.setHeader("cross-origin-opener-policy", "same-origin"); if (searchParams.get("parts") !== "server") r.setHeader("cross-origin-embedder-policy", "require-corp"); // (isolated: a fine clock in Firefox too; openwebmap.org can be asked only without)
     r.setHeader("cache-control", "no-store");
+    if (path !== "/pack" && path !== "/say") console.log(new Date().toISOString().slice(11, 19), q.method, q.url.slice(0, 120), /Android/.test(q.headers["user-agent"] ?? "") ? "(phone)" : "");
     if (q.method === "POST") {
       let body = ""; for await (const c of q) body += c;
       if (path === "/say") console.log(new Date().toISOString().slice(11, 19), body.slice(0, 300));
