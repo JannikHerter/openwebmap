@@ -368,16 +368,17 @@ fn a_page_of_two_sections_is_read_for_each() {
 #[test]
 fn overlapping_blocks_are_counted_once() {
     let mut long = block(3);
-    let crc = crc32(&long[4..54]);
-    long[..4].copy_from_slice(&crc.to_le_bytes());
     let mut file = Vec::new();
     let mut w = PackWriter::new(&mut file);
     w.section("nodes", 1, Kind::Linked, Codec::Raw);
-    let first = w.linked(&block(1)).unwrap();
+    let at = w.linked(&block(1)).unwrap().len as u64;
+    // (its CRC as a linked block has it: mixed with its place in the file, `own_crc`)
+    let crc = crc32(&long[4..54]) ^ (at.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32;
+    long[..4].copy_from_slice(&crc.to_le_bytes());
     w.section("all", 1, Kind::Dense, Codec::Raw);
     w.block(0, &long).unwrap();
     let built = w.finish().unwrap();
-    let part = Link { at: first.len as u64, len: 54, crc: crc32(&long[..54]) };
+    let part = Link { at, len: 54 };
     let files = Files(vec![file]);
     let store = Store::new(1 << 20);
     let id = store.open(built.len, built.root);
