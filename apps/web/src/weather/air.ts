@@ -1,5 +1,8 @@
 import type { AirStation } from "@openwebmap/shared";
-import type { MessageKey } from "../lib/i18n.ts";
+import { distanceM } from "../lib/geo.ts";
+import { type MessageKey, t } from "../lib/i18n.ts";
+import type { View } from "../ui/AreaCard.tsx";
+import type { LayerState } from "../ui/LayerLegend.tsx";
 
 /** The five levels of UBA's air quality index (0 very good … 4 very poor). */
 export const AIR_LEVELS: MessageKey[] = [
@@ -56,4 +59,38 @@ export function newestReading(stations: AirStation[]): string | undefined {
   let newest: string | undefined;
   for (const s of stations) if (!newest || s.measuredAt > newest) newest = s.measuredAt;
   return newest;
+}
+
+/** Farther than this from every station, there is no network of stations we know. */
+const NO_STATIONS_KM = 100;
+
+/**
+ * The layer's state for a view (west, south, east, north), from the stations we have.
+ * Between two stations of a network there is "nothing here"; where no network is near, no data.
+ */
+export function airState(
+  stations: AirStation[],
+  { bounds: [w, s, e, n], center }: Pick<View, "bounds" | "center">,
+  now: number,
+): LayerState | undefined {
+  if (!stations.some((a) => a.lon >= w && a.lon <= e && a.lat >= s && a.lat <= n)) {
+    const near = stations.some((a) => distanceM(center, [a.lon, a.lat]) < NO_STATIONS_KM * 1000);
+    return near ? "empty" : "notHere";
+  }
+  const newest = newestReading(stations);
+  return newest && now - Date.parse(newest) > AIR_OLD_MS ? { old: newest } : undefined;
+}
+
+/** Keep an unfamiliar publisher's name instead of attributing its values to another network. */
+export function airCredit(source: string): string {
+  switch (source) {
+    case "Umweltbundesamt":
+      return t("airAttribution");
+    case "IRCEL-CELINE":
+      return t("airAttributionBe");
+    case "EEA":
+      return t("airAttributionEea");
+    default:
+      return `${source} · ${t("airProcessed")}`;
+  }
 }

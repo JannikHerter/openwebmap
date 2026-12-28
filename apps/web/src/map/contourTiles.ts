@@ -1,5 +1,6 @@
 import mlcontour from "maplibre-contour";
 import type { AddProtocolAction, addProtocol } from "maplibre-gl";
+import { CONTOUR_STEPS } from "./contourSteps.ts";
 
 type Bytes = ArrayBuffer | Uint8Array<ArrayBuffer>;
 type Reader = (url: string, abort: AbortController) => Promise<Bytes>;
@@ -23,9 +24,7 @@ function contourSource(terrain: Reader, cacheSize: number) {
     read: async (url: string, abort: AbortController) =>
       (await source.contourProtocolV4({ url }, abort)).data,
     template: source.contourProtocolUrl({
-      // Minor and index contours, in metres per zoom. On flat land the terrain archive is exact
-      // only next to multiples of 5 m (apps/tiles/src/terrain.rs): other lines need new tiles.
-      thresholds: { 11: [50, 250], 12: [20, 100], 13: [10, 50], 14: [5, 25], 15: [5, 25] },
+      thresholds: CONTOUR_STEPS,
       elevationKey: "ele",
       levelKey: "level",
       contourLayer: "contours",

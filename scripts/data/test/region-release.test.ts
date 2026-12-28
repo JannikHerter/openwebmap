@@ -136,9 +136,36 @@ it("resumes a chunk that was cut, and loads a broken one again", async () => {
   const r = await fetchPart();
   expect(r.code, r.out).toBe(0);
   expect(requests).toContain(`GET /${first} bytes=5000-`);
+  expect(requests).not.toContain(`GET /${first}`);
   expect(requests).toContain(`GET /${second}`);
   expect(r.out).toContain("wrong checksum");
   expect(same()).toBe("");
+});
+
+it("goes on where a connection dropped, and from the start with a server that can't", async () => {
+  await release();
+  const [first = ""] = chunks();
+  const all = readFileSync(join(root, "release", first));
+  for (const ranges of [true, false]) {
+    requests = [];
+    answer = (req, res) => {
+      const mine = requests.filter((r) => r.startsWith(`GET /${first}`));
+      if (req.url !== `/${first}` || (ranges && mine.length > 1)) return serveAssets(req, res);
+      if (mine.length > 1) return res.end(all);
+      // half of it, then the connection is gone
+      res.writeHead(200, { "Content-Length": all.length });
+      res.write(all.subarray(0, 8000), () => res.socket?.end());
+    };
+    const r = await fetchPart();
+    expect(r.code, r.out).toBe(0);
+    expect(requests.filter((q) => q.startsWith(`GET /${first}`))).toEqual([
+      `GET /${first}`,
+      `GET /${first} bytes=8000-`,
+      ...(ranges ? [] : [`GET /${first}`]),
+    ]);
+    expect(same()).toBe("");
+    rmSync(join(root, "got"), { recursive: true });
+  }
 });
 
 it("leaves nothing that looks complete when a file isn't what the generation says", async () => {
@@ -361,4 +388,116 @@ it("hands the files that are packed on arrival to pack-stream.py, not to the dis
     `${sha(bounds)} ${time("bounds/road.bounds")} bounds/road.bounds\n` +
       `${sha(tiles)} ${time("tiles.tar")} tiles.tar\n`,
   );
+});
+
+it("keeps little of a large file in the page cache, read or written, and all of it on the disk", () => {
+  const path = join(root, "large");
+  const out = execFileSync(
+    "python3",
+    [
+      "-I",
+      "-c",
+      `
+import hashlib, importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("release", sys.argv[1])
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+release.DROP = 3 * release.BLOCK
+data = os.urandom(10 * release.BLOCK + 5)
+calls = []
+release.os.fsync = lambda fd: calls.append(["disk", os.fstat(fd).st_size])
+release.os.posix_fadvise = lambda fd, start, length, advice: calls.append(
+    ["drop", start, length, advice == os.POSIX_FADV_DONTNEED])
+with open(sys.argv[2], "xb") as f:
+    blocks = (data[i : i + release.BLOCK] for i in range(0, len(data), release.BLOCK))
+    for block in release.passing(f, blocks):
+        f.write(block)
+written, calls[:] = list(calls), []
+assert release.sha256(sys.argv[2]) == hashlib.sha256(data).hexdigest()
+print(json.dumps([written, len(calls)]))
+`,
+      SCRIPT,
+      path,
+    ],
+    { encoding: "utf8" },
+  );
+  const [written, read] = JSON.parse(out);
+  const mib = 1 << 20;
+  // what was written so far is on the disk each time before it is dropped
+  expect(written).toEqual(
+    [3 * mib, 6 * mib, 9 * mib, 10 * mib + 5].flatMap((size) => [
+      ["disk", size],
+      ["drop", 0, 0, true],
+    ]),
+  );
+  expect(read).toBe(8);
+});
+
+it("has every file on the disk before the folder gets its name, and out of the page cache", async () => {
+  await release();
+  answer = serveAssets;
+  // the script as it is, and what it asks the system for
+  const watched = join(root, "watched.py");
+  writeFileSync(
+    watched,
+    `
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location("release", ${JSON.stringify(SCRIPT)})
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+calls = [["limit", "", release.DROP]]
+path = lambda fd: os.path.relpath(os.readlink(f"/proc/self/fd/{fd}"), ${JSON.stringify(root)})
+fsync, rename, replace = os.fsync, os.rename, os.replace
+def synced(fd):
+    calls.append(["disk", path(fd), os.fstat(fd).st_size])
+    fsync(fd)
+def renamed(old, new):
+    calls.append(["name", os.path.relpath(new, ${JSON.stringify(root)}), 0])
+    rename(old, new)
+os.fsync = synced
+os.rename = os.replace = renamed
+os.posix_fadvise = lambda fd, *_: calls.append(["drop", path(fd), os.fstat(fd).st_size])
+release.main(*sys.argv[1:])
+json.dump(calls, open(${JSON.stringify(join(root, "calls.json"))}, "w"))
+`,
+  );
+  const r = await run(
+    ["fetch", join(root, "generation.json"), "layers", join(root, "got")],
+    {},
+    watched,
+  );
+  expect(r.code, r.out).toBe(0);
+  expect(same()).toBe("");
+  const calls = JSON.parse(readFileSync(join(root, "calls.json"), "utf8")) as [
+    string,
+    string,
+    number,
+  ][];
+  expect(calls[0]?.[2]).toBeLessThanOrEqual(64 << 20);
+  const before = (what: string, name: string) =>
+    calls
+      .slice(
+        0,
+        calls.findIndex(([call, path]) => call === "name" && path === name),
+      )
+      .filter(([call]) => call === what)
+      .map(([, path, size]) => `${path} ${size}`);
+  const files = [
+    "tiles/overlays.pmtiles",
+    "tiles/junctions/cycling-1-2.json",
+    "tiles/lez.geojson.br",
+  ];
+  for (const file of files) {
+    const whole = `got.partial/${file} ${statSync(data(file)).size}`;
+    expect(before("disk", "got")).toContain(whole);
+    expect(before("drop", "got")).toContain(whole);
+  }
+  for (const chunk of chunks()) {
+    const size = statSync(join(root, "release", chunk)).size;
+    // as it arrives and when it is checked; then when it is unpacked
+    const arrived = `got.chunks/${chunk}.part ${size}`;
+    expect(before("disk", `got.chunks/${chunk}`).filter((c) => c === arrived)).toHaveLength(2);
+    expect(before("drop", `got.chunks/${chunk}`).filter((c) => c === arrived)).toHaveLength(2);
+    expect(before("drop", "got")).toContain(`got.chunks/${chunk} ${size}`);
+  }
 });

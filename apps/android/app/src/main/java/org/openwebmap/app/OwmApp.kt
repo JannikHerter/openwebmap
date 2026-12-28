@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -27,6 +28,7 @@ import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.withRecent
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.AREA_RETRY_MS
@@ -73,6 +75,7 @@ import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.location.LocationSource
 import org.openwebmap.app.nav.NavigationController
 import org.openwebmap.app.nav.TtsVoice
+import org.openwebmap.app.parking.ParkingReminder
 
 /**
  * Everything that lives as long as the process, built by hand (no DI framework: there is one
@@ -256,7 +259,8 @@ class AppContainer(
 
     /** Search picks and navigation starts on the phone and Android Auto share one Recent list. */
     fun recordRecent(place: Place) {
-        if (settings.prefs.value.rememberRecent) places.update { it.copy(recent = withRecent(it.recent, place)) }
+        // (the parked car has its own place on the start screen)
+        if (settings.prefs.value.rememberRecent && place.id != PARKED_ID) places.update { it.copy(recent = withRecent(it.recent, place)) }
     }
 
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
@@ -310,6 +314,9 @@ class AppContainer(
         Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
     }
 
+    /** The reminder of a parking time's end. */
+    val parkingReminder by lazy { ParkingReminder(context) }
+
     val visitNames: org.openwebmap.app.core.timeline.VisitNames by lazy {
         org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, { timeline.positions.names() }, { strings.language }, phoneGeocoder::reverse)
     }
@@ -319,6 +326,12 @@ class AppContainer(
         live.resume()
         // while it runs, the service keeps the positions coming with the app in the background
         scope.launch { live.state.map { it?.running == true }.distinctUntilChanged().collect(navigation::setLiveSharing) }
+        // the parked car's reminder follows every change of it (and is set again at the app's
+        // start: a forced stop takes its alarm away); without an end there is none to look after
+        scope.launch {
+            settings.prefs.map { it.parked }.distinctUntilChanged().dropWhile { it?.untilMs == null }
+                .collect { parkingReminder.sync(it, clock()) }
+        }
         // another server set: whose begun downloads are whose changes
         scope.launch { settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect { offline.refreshBegun() } }
         scope.launch {

@@ -3,10 +3,12 @@ package org.openwebmap.app.core.api
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -141,23 +143,73 @@ private const val CELL_M = 250.0
 class OnRoute(val distanceM: Double, val alongM: Double)
 
 /**
+ * Longest straight piece of the route index. A segment runs straight in longitude and latitude
+ * (`samples`, `pointAt`), but the index is flat, each point scaled by its own latitude: there
+ * the same segment is a curve. A ferry's 200 km lie a kilometre beside the straight line
+ * between their ends, 2 km some centimetres.
+ */
+private const val MAX_PIECE_M = 2_000.0
+
+/** The shape with its long segments cut into pieces, and the metres along it at each point. */
+private fun inPieces(shape: List<LngLat>, metres: DoubleArray): Pair<List<LngLat>, DoubleArray> {
+    if ((1 until shape.size).none { metres[it] - metres[it - 1] > MAX_PIECE_M }) return shape to metres
+    val points = ArrayList<LngLat>(shape.size * 2)
+    val along = ArrayList<Double>(shape.size * 2)
+    points += shape[0]
+    along += metres[0]
+    for (i in 1 until shape.size) {
+        val a = shape[i - 1]
+        val b = shape[i]
+        val m0 = metres[i - 1]
+        val m1 = metres[i]
+        val n = ceil((m1 - m0) / MAX_PIECE_M).toInt()
+        for (k in 1 until n) {
+            val f = k.toDouble() / n
+            points += LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f)
+            along += m0 + (m1 - m0) * f
+        }
+        points += b
+        along += m1
+    }
+    return points to along.toDoubleArray()
+}
+
+/**
  * Nearest-point lookups on a long route shape: a grid of its segments, so comparing two
  * 800 km routes doesn't snap every sample against every segment.
  */
-class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
-    private val xs = DoubleArray(shape.size) { shape[it].lon * kx(shape[it].lat) }
-    private val ys = DoubleArray(shape.size) { shape[it].lat * KY }
+class RouteIndex(shape: List<LngLat>, metres: DoubleArray) {
+    private val pieces = inPieces(shape, metres)
+    private val along = pieces.second
+    private val xs = pieces.first.let { p -> DoubleArray(p.size) { p[it].lon * kx(p[it].lat) } }
+    private val ys = pieces.first.let { p -> DoubleArray(p.size) { p[it].lat * KY } }
     private val cells = HashMap<Long, MutableList<Int>>()
 
     private fun key(cx: Long, cy: Long) = cx * 1_000_000 + cy
 
+    /** Where the line from point `w` east to point `e` is at `x`, or its nearer end. */
+    private fun yAt(x: Double, w: Int, e: Int): Double = when {
+        x <= xs[w] -> ys[w]
+        x >= xs[e] -> ys[e]
+        else -> ys[w] + (ys[e] - ys[w]) * (x - xs[w]) / (xs[e] - xs[w])
+    }
+
     init {
-        for (i in 0 until shape.size - 1) {
+        for (i in 0 until xs.size - 1) {
             val x0 = floor(min(xs[i], xs[i + 1]) / CELL_M).toLong()
             val x1 = floor(max(xs[i], xs[i + 1]) / CELL_M).toLong()
-            val y0 = floor(min(ys[i], ys[i + 1]) / CELL_M).toLong()
-            val y1 = floor(max(ys[i], ys[i + 1]) / CELL_M).toLong()
-            for (cx in x0..x1) for (cy in y0..y1) cells.getOrPut(key(cx, cy)) { ArrayList() }.add(i)
+            val slanted = floor(ys[i] / CELL_M) != floor(ys[i + 1] / CELL_M) && x1 > x0
+            // Of the box around it only the cells the line runs through: around a ferry of 180 km
+            // it has half a million. West to east, so a road driven back gets the same ones.
+            val w = if (xs[i] <= xs[i + 1]) i else i + 1
+            val e = if (w == i) i + 1 else i
+            for (cx in x0..x1) {
+                val from = if (slanted) yAt(cx * CELL_M, w, e) else ys[i]
+                val to = if (slanted) yAt((cx + 1) * CELL_M, w, e) else ys[i + 1]
+                val bottom = floor(min(from, to) / CELL_M).toLong()
+                val top = floor(max(from, to) / CELL_M).toLong()
+                for (cy in bottom..top) cells.getOrPut(key(cx, cy)) { ArrayList() }.add(i)
+            }
         }
     }
 
@@ -191,7 +243,7 @@ class RouteIndex(shape: List<LngLat>, private val metres: DoubleArray) {
                 val d = hypot(xs[i] + vx * t - px, ys[i] + vy * t - py)
                 if (d > maxM || d >= bestDistance) continue
                 bestDistance = d
-                bestAlong = metres[i] + (metres[i + 1] - metres[i]) * t
+                bestAlong = along[i] + (along[i + 1] - along[i]) * t
                 if (d == 0.0) return OnRoute(d, bestAlong)
             }
         }
@@ -401,17 +453,21 @@ fun compare(candidate: Prepared, other: Prepared): Comparison {
 }
 
 /** Why a candidate isn't offered. */
-enum class Rejection { SLOW, DETOUR, SIMILAR }
+enum class Rejection { ELSEWHERE, SLOW, DETOUR, SIMILAR }
 
 /**
  * Why a candidate is no alternative to offer next to the routes already listed (the router's
- * best first), or null: it is one. Not much slower than the quickest, each stretch apart from
+ * best first), or null: it is one. From and to where the best goes (with a spot excluded the router
+ * may move an end to another road), not much slower than the quickest, each stretch apart from
  * the best at most twice the time of the stretch it replaces (no loop round the excluded spot,
  * no leaving the motorway at one exit to rejoin it at the same one), and enough road of its
  * own next to every listed route.
  */
 fun rejection(candidate: Prepared, listed: List<Prepared>, mode: TravelMode = TravelMode.CAR): Rejection? {
     val best = listed.firstOrNull() ?: return null
+    fun apart(a: LngLat?, b: LngLat?) = a != null && b != null && distanceM(a, b) >= CUT_OFF_M
+    val (shape, bestShape) = candidate.route.shape to best.route.shape
+    if (apart(shape.firstOrNull(), bestShape.firstOrNull()) || apart(shape.lastOrNull(), bestShape.lastOrNull())) return Rejection.ELSEWHERE
     // the router ranks by cost: another listed route can be quicker than its first
     val quickestS = listed.minOf { it.route.timeS }
     if (candidate.route.timeS > maxAlternativeTimeS(quickestS)) return Rejection.SLOW

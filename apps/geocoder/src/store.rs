@@ -419,6 +419,11 @@ impl Table {
         })
     }
 
+    /// Where record `i` is, in the .idx file.
+    pub fn place(&self, i: usize) -> Option<&[u8]> {
+        self.idx.as_ref()?.get(i * 8..i * 8 + 16)
+    }
+
     pub fn get(&self, i: usize) -> Option<&[u8]> {
         let idx = self.idx.as_ref()?;
         let data = self.data.as_ref()?;
@@ -446,7 +451,7 @@ mod tests {
         d.write(&mut b);
         assert_eq!(b.len(), DOC_SIZE);
         assert_eq!(DocRec::read(&b), d);
-        for osm in [enc_osm("W12"), enc_osm("N13999999999"), enc_osm("R1"), 0, HN_DOC | 7, HN_DOC_UNLINKED] {
+        for osm in [enc_osm("W12"), enc_osm("N13999999999"), enc_osm("R1"), 0, HN_ON_LINE, HN_DOC | 7, HN_DOC_UNLINKED] {
             let h = HnRec { lon: 1, lat: -2, osm, hn: *b"12a\0", postcode: 5, parts: 0xAB_CDEF };
             b.clear();
             h.write(&mut b).unwrap();
