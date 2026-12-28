@@ -47,6 +47,10 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at, words }) => {
     add("kind of place, typing", url({ q: q.slice(0, Math.ceil(q.length * 0.6)), lang: "de", ...near }));
     if (i < 12) for (const tag of ["amenity:toilets", "amenity:atm", "amenity:drinking_water", "leisure:playground"]) add("facilities around", `/reverse?lon=${near.lon}&lat=${near.lat}&radius=3&limit=10&osm_tag=${tag}`);
   }
+  // main's rule of 28 December, night: up to 100 places of a kind around
+  for (const [lon, lat] of spots.slice(0, 15)) for (const [tag, radius, limit] of [["shop", 3, 100], ["amenity:restaurant", 5, 101], ["leisure:playground", 5, 100], ["amenity:pharmacy", 10, 51]])
+    add("up to 100 around", `/reverse?lon=${lon}&lat=${lat}&radius=${radius}&limit=${limit}&osm_tag=${tag}`);
+  for (const [lon, lat] of spots.slice(0, 15)) add("up to 100 around", `/reverse?lon=${lon}&lat=${lat}&limit=101`);
   for (const f of streets.values()) {
     const p = f.properties, [lon, lat] = f.geometry.coordinates, near = { lon: (lon + 0.02).toFixed(3), lat: (lat + 0.01).toFixed(3), zoom: 14 };
     const [en] = await props(`/reverse?lon=${lon}&lat=${lat}&limit=1&radius=1&layer=street&lang=en`), called = en?.properties.name ?? p.name;
@@ -68,7 +72,7 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at, words }) => {
       add("address with a village near", url({ q: `${a}, ${v.properties.name}`, lang: "de" })); add("address with a village near", url({ q: `${a} ${v.properties.name}`, lang: "en", ...near }));
       add("address with a village near", url({ q: `${v.properties.name} ${a}`, lang: "de" }));
     }
-    for (const more of ["-ZW", "-bis", " a", `-${town}`]) add("number with an addition", url({ q: `${a}${more}${more.includes(town) ? "" : `, ${town}`}`, lang: "de" }));
+    for (const more of ["-ZW", "-bis", " a", `-${town}`, "-AE", "AE", " oe", "-OE2", "/UE", "/A", `-${town.replace(/[äöü]/g, (c) => ({ ä: "ae", ö: "oe", ü: "ue" })[c])}`]) add("number with an addition", url({ q: `${a}${more}${more.includes(town) ? "" : `, ${town}`}`, lang: "de" }));
     for (let k = 3; k < a.length; k += 3) add("typing an address", url({ q: a.slice(0, k), lang: "de", ...near }));
     if (p.street.length > 4) add("address, typo", url({ q: `${swap(p.street)} ${p.housenumber} ${town}`, lang: "de" }));
   }
