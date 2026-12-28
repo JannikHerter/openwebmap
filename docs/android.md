@@ -628,7 +628,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   A single GPX with tracks or routes and no places opens the same track picker as Trip tools
   and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
   end, since a file from the picker may have no other access. Reading one with many photos
-  takes a while and can be cancelled.
+  takes a while and can be cancelled. If the ZIP reader throws on an entry, the review
+  warns that places may be missing. Android tries to reopen the ZIP, read the central
+  directory at the end and use its offsets to read later entries independently. It keeps
+  the earlier places even if the picker refuses another read, the directory is damaged
+  or too large (allow 2 MiB including the comment), or the archive needs ZIP64.
+  To check a Takeout export locally with its owner's permission, compare the review of
+  the ZIP with that of its individual place files together. Compare the lists, counts in
+  each group and the warning, then cancel both reviews without looking up or saving places.
+  Only made-up exports belong in the tests.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
   places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
