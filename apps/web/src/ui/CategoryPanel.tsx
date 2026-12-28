@@ -1249,12 +1249,12 @@ export function CategoryPanel() {
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const driving = useDrivingTimes(center, complete, tap);
   const drives = visible.some((p) => driving.get(p.id) != null);
-  const shown =
-    drives && quickestFirst
-      ? byDrivingTime(visible, driving)
-      : cheapestFirst && kind
-        ? sortByPrice(visible, fuel.byId, kind)
-        : visible;
+  const byDrive = drives && quickestFirst;
+  const shown = byDrive
+    ? byDrivingTime(visible, driving)
+    : cheapestFirst && kind
+      ? sortByPrice(visible, fuel.byId, kind)
+      : visible;
   // the pumps' names of the country the list is in; in general if it is in more than one
   const priceSources = new Set(visible.map((p) => fuel.byId.get(p.id)?.source).filter(Boolean));
   const [priceSource] = priceSources.size === 1 ? priceSources : [];
@@ -1349,7 +1349,9 @@ export function CategoryPanel() {
           <strong>{categories.map(categoryName).join(" · ")}</strong>
         ) : null}
       </div>
-      {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
+      {brand && (anchor || !byDrive) ? (
+        <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p>
+      ) : null}
       <CategoryChips
         selected={categories}
         onSelect={(category) => dispatch({ type: "toggleCategory", category })}
