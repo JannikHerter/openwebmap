@@ -7,7 +7,9 @@
 #   data/overture/places.geojsonl       points for the map's extra POI layer (build-overlays.sh),
 #                                       without the search-only ones (SEARCH_ONLY)
 #   data/overture/stats.csv             per source: places, already in OSM, doubles, added,
-#                                       of them search only
+#                                       of them search only, matches by similar alias alone
+#                                       (in OSM), matches by alias fragment alone (kept for
+#                                       Overture's own duplicate check)
 # Licence: the result is a derivative database of OSM (it is what OSM lacks), so ODbL, with
 # the sources' credits (Overture: CDLA-Permissive-2.0, Foursquare Apache-2.0, AllThePlaces
 # CC0); this script is the "method of making" ODbL 4.6 asks to offer.

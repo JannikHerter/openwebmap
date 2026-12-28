@@ -1,7 +1,8 @@
+import type { TrafficEvent } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { routeEventMatcher } from "./routeEvents.ts";
+import { plannedEventMatcher, routeEventMatcher } from "./routeEvents.ts";
 
 describe("matching traffic reports to the route", () => {
   const road: LngLat[] = [
@@ -127,4 +128,58 @@ describe("matching traffic reports to the route", () => {
       ]),
     ).toBe(false);
   });
+});
+
+it("checks a road on the return drive too, including work starting partway along it", () => {
+  const at = (time: string) => Date.parse(`2026-12-10T${time}:00Z`);
+  const legs = [
+    { endIndex: 1, leave: at("09:00"), arrive: at("09:20") },
+    { endIndex: 2, leave: at("11:00"), arrive: at("11:20") },
+  ];
+  const matches = plannedEventMatcher(
+    [
+      [7, 51],
+      [7.1, 51],
+      [7, 51],
+    ],
+    legs,
+  );
+  const report: TrafficEvent = {
+    id: "return",
+    source: "autobahn",
+    kind: "roadworks",
+    title: "",
+    description: [],
+    active: false,
+    blocking: false,
+    updatedAt: "",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [7.08, 51],
+        [7.02, 51],
+      ],
+    },
+  };
+  // Westbound between 11:04 and 11:16. A site active only during the stay doesn't count.
+  expect(matches({ ...report, startsAt: "2026-12-10T11:10:00Z" })).toBe(true);
+  expect(
+    matches({ ...report, startsAt: "2026-12-10T09:30:00Z", endsAt: "2026-12-10T10:45:00Z" }),
+  ).toBe(false);
+  expect(matches({ ...report, active: true, kind: "jam" })).toBe(false);
+  expect(matches(report)).toBe(false);
+
+  // The same report spans a stop at 7.05. Only the time spent driving counts.
+  const across = plannedEventMatcher(
+    [
+      [7.1, 51],
+      [7.05, 51],
+      [7, 51],
+    ],
+    legs,
+  );
+  expect(across({ ...report, startsAt: "2026-12-10T11:10:00Z" })).toBe(true);
+  expect(
+    across({ ...report, startsAt: "2026-12-10T09:30:00Z", endsAt: "2026-12-10T10:45:00Z" }),
+  ).toBe(false);
 });

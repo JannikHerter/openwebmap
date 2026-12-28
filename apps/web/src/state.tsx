@@ -227,6 +227,8 @@ export interface AppState {
    * live position; URL, history and "end navigation" use this so the planned trip survives.
    */
   plannedWaypoints?: Array<Place | null>;
+  /** Automatic stays for this drive only. Reroutes keep the waypoint objects still ahead. */
+  charging?: ReadonlyMap<Place, Visit>;
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
@@ -240,8 +242,8 @@ export interface AppState {
   report?: Report;
   /** "Add a missing place" (view "addPlace"). */
   addPlace?: AddPlace;
-  /** How many of its forms were opened: each one's `form`, never used twice. */
-  addPlaceForms?: number;
+  /** In this tab only: a note can finish while its form is off screen. */
+  addPlaceForms?: AddPlace[];
   /**
    * An Outing (GLOSSARY.md) around the trip, which is its Tour (on foot or by bike): how the
    * Approach and the Return go and where they start. Its time is `transitTime`.
@@ -360,7 +362,9 @@ export type Action =
   | { type: "closeReport" }
   | { type: "openAddPlace"; lngLat: LngLat; name?: string; placed?: boolean }
   | { type: "moveAddPlace"; lngLat: LngLat }
-  | { type: "addPlaceSending"; form: number; sending: boolean }
+  | { type: "addPlaceDraft"; form: number; draft: AddPlaceDraft }
+  | { type: "addPlaceSending"; form: number }
+  | { type: "addPlaceFailed"; form: number; error: NonNullable<AddPlace["error"]> }
   | { type: "addPlaceSent"; form: number; sent: NonNullable<AddPlace["sent"]> }
   /** Back from "Add a missing place": to the card it came from, else the map. */
   | { type: "closeAddPlace" }
@@ -387,8 +391,9 @@ export type Action =
    * Ask the router again with the same trip: after a failure, or to refresh it (traffic,
    * departures from now). `here`: a fresh position for the stops at "my location".
    */
-  | { type: "retryRoutes"; here?: LngLat }
+  | { type: "retryRoutes"; here?: LngLat; locationError?: Place["locationRefreshError"] }
   | { type: "routesLoaded"; routes: Route[] }
+  | { type: "routeCompared"; shape: LngLat[]; baselineTimeS: number }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
@@ -424,7 +429,7 @@ export type Action =
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
-  | { type: "startNavigation" }
+  | { type: "startNavigation"; charging?: AppState["charging"] }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
   | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
@@ -581,6 +586,7 @@ export function routeRequestKey(state: AppState): string {
           sharing: options.sharing,
           wheelchair: options.wheelchair,
           regionalOnly: options.regionalOnly,
+          excludedModes: options.excludedModes,
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
         }
@@ -599,11 +605,17 @@ export function routeRequestKey(state: AppState): string {
  * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
  * it is nothing to ask the router about.
  */
-function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
+function visitsOf(state: AppState): Pick<TripTime, "visits"> {
+  const { waypoints, transitTime } = state;
+  // Start keeps the chosen route. Include charging when asking for a new one from here.
+  const charging =
+    waypoints !== state.plannedWaypoints || state.plannedTransitTime ? state.charging : undefined;
   const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
   const visits = waypoints.map((w, i) => {
-    if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
-    const { arriveBy, ...visit } = w.visit;
+    if (!w || i === 0 || i === waypoints.length - 1) return null;
+    const stop = charging?.get(w) ?? w.visit;
+    if (!stop) return null;
+    const { arriveBy, ...visit } = stop;
     const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
     return Object.keys(moves).length ? moves : null;
   });
@@ -669,6 +681,15 @@ function afterTour(state: AppState): AppState {
   return beforeTour ? { ...rest, ...beforeTour } : state;
 }
 
+interface AddPlaceDraft {
+  name: string;
+  kindId: string;
+  hours: string;
+  website: string;
+  phone: string;
+  note: string;
+}
+
 /** The form of "Add a missing place" (ui/AddPlacePanel.tsx). */
 export interface AddPlace {
   /** Its pin: map taps and dragging move it, until the note is sent (the note's place). */
@@ -678,8 +699,8 @@ export interface AddPlace {
    * isn't where the place is: the note waits until a tap or drag placed it.
    */
   placed: boolean;
-  /** The name searched for, if it came from a search. */
-  name?: string;
+  draft: AddPlaceDraft;
+  error?: "reportTooMany" | "reportFailed";
   /** The view it was opened from, which Cancel and Close go back to. */
   from: View;
   /**
@@ -691,6 +712,20 @@ export interface AddPlace {
   sending?: boolean;
   /** The note it became, and what "Save" keeps of the form. */
   sent?: { url: string; name: string; category?: string };
+}
+
+/** Update the original form even when Back has taken us to another page. */
+function updateAddPlace(state: AppState, form: number, patch: Partial<AddPlace>): AppState {
+  const forms = state.addPlaceForms;
+  if (!forms?.[form]) return state;
+  const updated = { ...forms[form], ...patch };
+  const addPlaceForms = [...forms];
+  addPlaceForms[form] = updated;
+  return {
+    ...state,
+    addPlaceForms,
+    ...(state.addPlace?.form === form ? { addPlace: updated } : {}),
+  };
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -1040,34 +1075,28 @@ export function reducer(state: AppState, action: Action): AppState {
     case "openAddPlace": {
       // (map taps put the pin, not measuring points)
       const { measure: _measure, ...rest } = state;
-      return {
-        ...rest,
-        view: "addPlace",
-        addPlace: {
-          lngLat: action.lngLat,
-          placed: action.placed ?? true,
-          ...(action.name ? { name: action.name } : {}),
-          from: state.view === "addPlace" ? (state.addPlace?.from ?? "home") : state.view,
-          form: (state.addPlaceForms ?? 0) + 1,
-        },
-        addPlaceForms: (state.addPlaceForms ?? 0) + 1,
+      const forms = state.addPlaceForms ?? [];
+      const addPlace: AddPlace = {
+        lngLat: action.lngLat,
+        placed: action.placed ?? true,
+        draft: { name: action.name ?? "", kindId: "", hours: "", website: "", phone: "", note: "" },
+        from: state.view === "addPlace" ? (state.addPlace?.from ?? "home") : state.view,
+        form: forms.length,
       };
+      return { ...rest, view: "addPlace", addPlace, addPlaceForms: [...forms, addPlace] };
     }
     case "moveAddPlace":
       return state.addPlace && !state.addPlace.sent && !state.addPlace.sending
-        ? { ...state, addPlace: { ...state.addPlace, lngLat: action.lngLat, placed: true } }
+        ? updateAddPlace(state, state.addPlace.form, { lngLat: action.lngLat, placed: true })
         : state;
-    // (the answer for a form closed meanwhile isn't another one's)
-    case "addPlaceSending": {
-      if (state.addPlace?.form !== action.form) return state;
-      const { sending: _sending, ...addPlace } = state.addPlace;
-      return { ...state, addPlace: action.sending ? { ...addPlace, sending: true } : addPlace };
-    }
-    case "addPlaceSent": {
-      if (state.addPlace?.form !== action.form) return state;
-      const { sending: _sending, ...addPlace } = state.addPlace;
-      return { ...state, addPlace: { ...addPlace, sent: action.sent } };
-    }
+    case "addPlaceDraft":
+      return updateAddPlace(state, action.form, { draft: action.draft });
+    case "addPlaceSending":
+      return updateAddPlace(state, action.form, { sending: true, error: undefined });
+    case "addPlaceFailed":
+      return updateAddPlace(state, action.form, { sending: false, error: action.error });
+    case "addPlaceSent":
+      return updateAddPlace(state, action.form, { sending: false, sent: action.sent });
     case "closeAddPlace": {
       // back to where it was opened (directions keep their routes)
       const { addPlace, ...rest } = state;
@@ -1124,25 +1153,38 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, rentals: { ...state.rentals, selectedRoute: action.index } }
         : state;
     case "retryRoutes": {
-      const { here } = action;
+      const { here, locationError } = action;
+      // Keep the warning with the stop, so moving or replacing it also moves or clears it.
+      const waypoints =
+        here || locationError
+          ? state.waypoints.map((w) =>
+              w?.isMyLocation
+                ? { ...w, lngLat: here ?? w.lngLat, locationRefreshError: locationError }
+                : w,
+            )
+          : state.waypoints;
       // Refresh only the preview unless the underlying trip also has a new GPS position.
       const next = state.rentals ? reducer(state, { type: "openRentals" }) : state;
-      if (state.rentals && !here) return next;
+      if (state.rentals && !here) return { ...next, waypoints };
       return {
         ...next,
-        ...(here
-          ? {
-              // The route still on screen belongs to the previous GPS position.
-              routeStatus: state.routeStatus === "ready" ? "loading" : state.routeStatus,
-              waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
-            }
-          : {}),
+        waypoints,
+        // The route still on screen belongs to the previous GPS position.
+        routeStatus: here && state.routeStatus === "ready" ? "loading" : state.routeStatus,
         ...(state.sharing && { sharing: { ...state.sharing, behind: [] } }),
         routeAttempt: (state.routeAttempt ?? 0) + 1,
       };
     }
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
+    case "routeCompared":
+      // Cache it for this preview only. Even a refresh of the same drive has a new shape.
+      return {
+        ...state,
+        routes: state.routes.map((r) =>
+          r.shape === action.shape ? { ...r, baselineTimeS: action.baselineTimeS } : r,
+        ),
+      };
     case "routesEnriched":
       // only onto the routes they belong to (a newer request has replaced or cleared them
       // otherwise); the alternatives we found ourselves come after them
@@ -1165,14 +1207,14 @@ export function reducer(state: AppState, action: Action): AppState {
           tripShown(state) &&
           state.routes.length === 1 &&
           !action.inspecting
-            ? routeChoices(action.routes).fastest
+            ? (routeChoices(action.routes).fastest ?? 0)
             : state.selectedRoute,
       };
     case "routesLoaded":
       return {
         ...state,
         routes: action.routes,
-        selectedRoute: state.mode === "auto" ? routeChoices(action.routes).fastest : 0,
+        selectedRoute: state.mode === "auto" ? (routeChoices(action.routes).fastest ?? 0) : 0,
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":
@@ -1299,6 +1341,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "navigating" as const,
         plannedWaypoints: state.waypoints,
+        charging: action.charging,
       };
       // Driving now: the route (and every reroute) must use today's traffic and closures, not
       // those of the time the trip was planned for. The new route replaces it when it's there.
@@ -1310,7 +1353,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "stopNavigation": {
-      const { plannedWaypoints, plannedTransitTime, ...rest } = state;
+      const { plannedWaypoints, plannedTransitTime, charging: _charging, ...rest } = state;
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
       const back = rerouted
@@ -1333,6 +1376,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
+        charging: _charging,
         rentals: _rentals,
         atSharing: _at,
         tripImport: _pending,
@@ -1390,9 +1434,11 @@ export function reducer(state: AppState, action: Action): AppState {
         const before = { ...tour.options, speeds, carFuel };
         next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
       }
-      if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
-      // (a page of the form whose pin is gone: the map)
-      else if (next.view === "addPlace") next.view = "home";
+      if (next.view === "addPlace") {
+        const form = action.snapshot.addPlaceForm?.form;
+        if (form !== undefined) next.addPlace = state.addPlaceForms?.[form];
+        if (!next.addPlace) next.view = "home";
+      }
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);

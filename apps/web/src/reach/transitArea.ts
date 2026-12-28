@@ -3,7 +3,7 @@ import type { RouteOptions } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
-import { getJson, REGIONAL_MODES } from "../transit/motis.ts";
+import { allowedModes, getJson } from "../transit/motis.ts";
 
 /**
  * Where public transport gets one in time, leaving some time within an hour: one area per time
@@ -11,7 +11,7 @@ import { getJson, REGIONAL_MODES } from "../transit/motis.ts";
  */
 export interface TransitArea extends FeatureCollection {
   /** Why there is no area. */
-  none: "no-stops" | "no-departures" | "outside-timetable" | undefined;
+  none: "no-modes" | "no-stops" | "no-departures" | "outside-timetable" | undefined;
   /** With "outside-timetable": the days there are timetables of, epoch ms. */
   timetable?: { from: number; until: number };
 }
@@ -33,15 +33,17 @@ export async function fetchTransitArea(
   [lon, lat]: LngLat,
   minutes: number,
   time: number,
-  { regionalOnly }: Pick<RouteOptions, "regionalOnly">,
+  options: Pick<RouteOptions, "regionalOnly" | "excludedModes">,
   signal?: AbortSignal,
 ): Promise<TransitArea> {
+  const modes = allowedModes(options);
+  if (modes === "") return { type: "FeatureCollection", features: [], none: "no-modes" };
   const query = new URLSearchParams({
     lat: lat.toFixed(6),
     lon: lon.toFixed(6),
     time: String(time),
     contours: reachSteps(minutes).join(),
-    ...(regionalOnly ? { transitModes: REGIONAL_MODES.join() } : {}),
+    ...(modes ? { transitModes: modes } : {}),
   });
   // (it may wait 15 s for its turn)
   const area = await getJson<TransitArea>(`/api/transit/v1/reach?${query}`, signal, 30_000);
