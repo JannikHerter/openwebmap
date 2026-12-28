@@ -61,6 +61,9 @@
 #   - admins.sqlite    — only if extracts, country relations and ADMINS_VERSION are
 #                        unchanged (stamp file admins.regions)
 #   - elevation tiles  — see above
+# default_speeds.json (speeds per country and road class) is downloaded before the build: the
+# image would do it halfway through, with a single try. If it can't be had, the copy in
+# scripts/data/default-speeds is used (MIT, the publisher's last version, of February 2022).
 # admins.sqlite is built here (not by the image) from data/osm/admin-boundaries.osm.pbf:
 # the region's boundaries with complete country relations (download.sh boundaries).
 # After a swap (or rollback) the traffic service re-matches all feeds against the new graph
@@ -86,6 +89,8 @@ ADMINS_VERSION=2
 REGION_STAMP="$(printf '%s\n' "admins v$ADMINS_VERSION" "${GEOFABRIK_EXTRACTS[@]}" "${COUNTRY_RELATIONS[@]}")"
 OSM_INPUTS=()
 for extract in "${GEOFABRIK_EXTRACTS[@]}"; do OSM_INPUTS+=("${extract##*/}-latest.osm.pbf"); done
+# (the image's own address, its default_speeds_config_url)
+SPEEDS_URL=https://raw.githubusercontent.com/OpenStreetMapSpeeds/schema/master/default_speeds.json
 HGT_SIZE=25934402 # 3601 × 3601 × 2 bytes
 BUILD_CACHE_MB=200
 BUILD_CONTAINER="${VALHALLA_BUILD_CONTAINER:-owm-valhalla-build}"
@@ -100,6 +105,10 @@ build() {
   # boundaries can hide a missing road extract, so check the merge itself as well.
   if [[ ! -s "$CUR/region.inputs" || $(<"$CUR/region.inputs") != "${OSM_INPUTS[*]}" ]]; then
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
+    exit 1
+  fi
+  if [[ $(cat "$CUR/region.closed-ferries" 2>/dev/null) != "$CLOSED_STAMP" ]]; then
+    echo "region.osm.pbf was made with other CLOSED_FERRIES, CLOSED_AREAS or CLOSED_BORDERS than regions.sh has — run scripts/data/download.sh osm" >&2
     exit 1
   fi
   local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"
@@ -148,8 +157,10 @@ build() {
   fi
   ln "$CUR/region.osm.pbf" "$NEXT/region.osm.pbf" 2>/dev/null || cp "$CUR/region.osm.pbf" "$NEXT/"
   cp -p "$CUR/region.inputs" "$NEXT/"
+  [[ ! -s $CUR/region.closed-ferries ]] || cp -p "$CUR/region.closed-ferries" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
+  fetch_default_speeds
   local admins_stamp="$REGION_STAMP"
   # With local outlines, use this extract's versions of the borders too.
   if [[ -z ${OSM_BOUNDARY_OVERPASS:-} && -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(<"$CUR/admins.regions")" == "$REGION_STAMP" ]] &&
@@ -249,6 +260,21 @@ build_bounds() {
     --entrypoint valhalla_build_lower_bounds "$image" \
     /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" ||
     { rm -rf "$graph/lower-bounds.building"; return 1; }
+  # LOWER_BOUNDS_PACKED=1: a third smaller (ADR 0023). Only for servers whose Valhalla image reads them (it
+  # has valhalla_pack_lower_bounds): an older one says "is no file of this version" and refuses long routes.
+  if [[ ${LOWER_BOUNDS_PACKED:-0} == 1 ]]; then
+    local file code
+    for file in "$graph"/lower-bounds.building/*.bounds; do
+      docker run --rm --user "$(id -u):$(id -g)" "${limit[@]}" -v "$graph/lower-bounds.building:/bounds" \
+        --entrypoint valhalla_pack_lower_bounds "$image" "/bounds/${file##*/}" "/bounds/${file##*/}" && continue
+      code=$?
+      # (3: the plain file itself is damaged)
+      if [[ $code == 3 ]]; then rm -rf "$graph/lower-bounds.building"; return 1; fi
+      # (the router reads both kinds, side by side too)
+      echo "WARNING: ${file##*/} stays plain" >&2
+      rm -f "$file.part"
+    done
+  fi
   rm -rf "$graph/lower-bounds"
   mv "$graph/lower-bounds.building" "$graph/lower-bounds" || return 1
   log "lower bounds: $(du -sh "$graph/lower-bounds" | cut -f1) in $(((SECONDS - started) / 60)) min"
@@ -266,6 +292,21 @@ bounds() {
   if [[ -n "$("${COMPOSE[@]}" ps -q valhalla 2>/dev/null)" ]]; then
     "${COMPOSE[@]}" restart valhalla
     wait_for_valhalla
+  fi
+}
+
+# default_speeds.json into $NEXT, where the image finds it and downloads nothing (see header).
+# Checked, because Valhalla would only log a broken one and build without it.
+fetch_default_speeds() {
+  local file="$NEXT/default_speeds.json"
+  if curl -fsSL --retry 5 --retry-max-time 300 --retry-all-errors --connect-timeout 30 --max-time 120 -o "$file" "$SPEEDS_URL" &&
+    python3 -I -c 'import json, sys
+speeds = json.load(open(sys.argv[1]))
+sys.exit(not (isinstance(speeds, list) and speeds))' "$file" 2>/dev/null; then
+    log "downloaded default_speeds.json"
+  else
+    echo "WARNING: couldn't download $SPEEDS_URL, using the copy in scripts/data/default-speeds" >&2
+    gzip -dc "$ROOT/scripts/data/default-speeds/default_speeds.json.gz" >"$file"
   fi
 }
 
@@ -341,6 +382,12 @@ swap() {
     { echo "no finished build in $READY" >&2; exit 1; }
   [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
+  # (a graph brings the list it was built with; none when nothing is closed)
+  local closed; closed="$(cat "$READY/region.closed-ferries" 2>/dev/null || true)"
+  [[ $closed == "$CLOSED_STAMP" ]] || {
+    echo "staged routing graph was built with \"$closed\" closed, but regions.sh has \"$CLOSED_STAMP\" (CLOSED_FERRIES, CLOSED_AREAS, CLOSED_BORDERS): build it again" >&2
+    exit 1
+  }
   check_admins "$READY/admins.sqlite"
   [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
   # Zeros except where live speeds were written: only those blocks need the disk (the file's

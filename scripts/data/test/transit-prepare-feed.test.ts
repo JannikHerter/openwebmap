@@ -25,7 +25,7 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A zip of these files (written with python's zipfile, like the feeds are read). */
-function feed(files: Record<string, string>, id = "feed"): string {
+function feed(files: Record<string, string | Buffer>, id = "feed"): string {
   const src = join(dir, id);
   mkdirSync(src);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(src, name), text);
@@ -146,7 +146,7 @@ describe("transit-prepare-feed.py", () => {
       expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
   });
 
-  it("leaves out transfers between two trips, which MOTIS would take for all trips", () => {
+  it("leaves out transfers between two trips at one stop, and puts those after everybody's time", () => {
     const head =
       "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_trip_id,to_trip_id\n";
     const kept =
@@ -157,12 +157,13 @@ describe("transit-prepare-feed.py", () => {
       "s1,s3,4,,t1,t2\ns1,s3,3,,,\ns1,s3,2,0,t1,t2\n"; // neither of the first two is a way to change
     const zip = feed({
       ...FILES,
-      "transfers.txt": `${head}s1,s1,2,0,t1,t2\n${kept}s1,s2,2,0,t1,\ns2,s2,1,,t1,t2\ns2,s2,5,,t1,t2\n`,
+      "transfers.txt": `${head}s1,s1,2,0,t1,t2\ns1,s2,2,0,t1,\n${kept}s2,s2,1,,t1,t2\ns2,s2,5,,t1,t2`,
     });
     expect(run(zip, "--trip-transfers", "drop")).toContain(
-      "4 transfers between two trips left out",
+      "3 transfers between two trips left out: MOTIS would take them for all trips. 1 between two stops come last",
     );
-    expect(out("transfers.txt")).toBe(head + kept);
+    // (MOTIS makes the way from s1 to s2 from the first row)
+    expect(out("transfers.txt")).toBe(`${head}${kept}s1,s2,2,0,t1,\n`);
   });
 
   it("never joins lines at a quote: every row is kept or dropped by its own trip", () => {
@@ -477,6 +478,22 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
   });
 
+  it("leaves out one of several lines with the same number by its long name", () => {
+    // (TEC has six lines 14, and one of them goes to Aachen)
+    const zip = feed({
+      ...FILES,
+      "agency.txt":
+        "agency_id,agency_name,agency_url,agency_timezone\nT,TEC,https://t,Europe/Brussels\n",
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,T,14,Eupen - Aachen,3\nr2,T,14,Mons - Saint-Ghislain,3\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\n",
+    });
+    const log = run(zip, "--drop-line", "14 Eupen - Aachen@TEC", "--drop-line", "14 Arlon@TEC");
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr2,now,t2\n");
+    expect(log).toContain("no line is 14 Arlon@TEC any more");
+  });
+
   it("imports only the named operators of a collection", () => {
     const zip = feed({
       ...FILES,
@@ -516,12 +533,28 @@ describe("transit-prepare-feed.py", () => {
       "no agency is named D",
     );
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
+    const fails = (file: string, name: string) =>
+      expect(() =>
+        execFileSync("python3", ["-I", SCRIPT, file, join(dir, "o2"), "--only-agency", name], {
+          stdio: "pipe",
+        }),
+      ).toThrow();
     // none is there: a broken feed, not an empty one
-    expect(() =>
-      execFileSync("python3", ["-I", SCRIPT, zip, join(dir, "o2"), "--only-agency", "D"], {
-        stdio: "pipe",
-      }),
-    ).toThrow();
+    fails(zip, "D");
+    // two agencies with one id: nobody knows whose the routes are, so none may come in
+    const routes = "route_id,agency_id,route_type\nr1,a,3\nr2,a,2\n";
+    for (const names of ["a,A\na,CP", "a,CP\na,A"]) {
+      const agencies = `agency_id,agency_name\n${names}\n`;
+      fails(feed({ ...FILES, "agency.txt": agencies, "routes.txt": routes }, names.slice(-2)), "A");
+    }
+    // an id with a space in one of the files, and one that no route has
+    const padded = { ...FILES, "agency.txt": "agency_id,agency_name\na,A\nb,B\n" };
+    const file = feed(
+      { ...padded, "routes.txt": "route_id,agency_id,route_type\nr1, a,3\n" },
+      "padded",
+    );
+    expect(run(file, "--only-agency", "A")).not.toContain("no agency");
+    fails(file, "B");
   });
 
   it("classes all the plain rail of an operator with only such trains", () => {
@@ -559,6 +592,8 @@ describe("transit-prepare-feed.py", () => {
         "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
         'r1,A,Coach 1,"Nice, Lyon",3\nr2,A,FLX,,2\nr3,A,Night,,201\n',
       "trips.txt": "route_id,service_id,trip_id,trip_headsign\nr1,now,t1,NCE\n",
+      "stop_times.txt":
+        "trip_id,stop_id,stop_sequence,departure_time,stop_headsign\nt1,a,1,08:00:00,AM\nt1,b,2,09:00:00,AM\n",
     });
     run(zip, "--bus-class", "200", "--rail-class", "102", "--headsigns", "none");
     expect(out("routes.txt")).toBe(
@@ -568,6 +603,60 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe(
       "route_id,service_id,trip_id,trip_headsign_code\nr1,now,t1,NCE\n",
     );
+    expect(out("stop_times.txt").split("\n")[0]).toMatch(/,stop_headsign_code$/);
+  });
+
+  it("shows a destination without the line in front of it", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr1,A,E-1,,3\nr2,A,,Ferry,4\n",
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"E-1 -> Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3, -> Hel\n',
+    });
+    run(zip);
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_headsign\n" +
+        'r1,now,t1,"Dworzec, Wschodni"\nr1,now,t2,Nord -> Süd\nr2,now,t3,-> Hel\n',
+    );
+  });
+
+  it("shows a train's last stop instead of a code in capitals, but keeps a place's name", () => {
+    const trips = (code: string) =>
+      "route_id,service_id,trip_id,trip_headsign\n" +
+      `r1,now,t1,${code}\nr1,now,t2,EVRY\nr2,now,t3,UZAR\nr1,now,t4,Uzar\n`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr1,A,D,,2\nr2,A,7,,3\n",
+      "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\na,Évry - Centre,48,2\nb,Rue Uzar,48,2.1\n",
+      "trips.txt": trips("UZAR"),
+      // the stop with that word in its name is only the bus's
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        "t1,08:00:00,08:00:00,a,1\nt2,08:00:00,08:00:00,a,1\nt3,08:00:00,08:00:00,b,1\n",
+    });
+    const log = run(zip);
+    expect(out("trips.txt")).toBe(trips(""));
+    expect(log).toContain("1 trips have a code as headsign (UZAR)");
+  });
+
+  it("gives the trams of a file of buses their class", () => {
+    const routes = (types: number[]) =>
+      "route_id,route_short_name,route_type\n" +
+      ["28E", "53E", "728", "28E"].map((name, i) => `r${i + 1},${name},${types[i]}\n`).join("");
+    const zip = feed({ ...FILES, "routes.txt": routes([3, 3, 3, 700]) });
+    run(zip, "--bus-lines", "28E=0,53E=7");
+    // (only plain buses: if the file has a class itself one day, that one stays)
+    expect(out("routes.txt")).toBe(routes([0, 7, 3, 700]));
+    // spaces are fine, and the log names a line that is gone
+    const spaced = routes([3, 3, 3, 700]).replace(",3\n", ", 3\n");
+    const spaces = feed({ ...FILES, "routes.txt": spaced }, "spaces");
+    const log = run(spaces, "--bus-lines", "28E=0, 53E=7, 54E=7");
+    expect(out("routes.txt")).toBe(routes([0, 7, 3, 700]));
+    expect(log).toContain("no line is 54E any more");
+    expect(log).not.toContain("53E any more");
   });
 
   it("classes trains whose line has the train's number in its name", () => {
@@ -597,6 +686,33 @@ describe("transit-prepare-feed.py", () => {
     expect(run(zip)).toContain("3 white lines");
     expect(out("routes.txt")).toBe(
       routes(["r1,1,0,,", 'r2,"2, a",3,,', "r3,3,3,fffffe,000000", "r4,4,3,,FFFFFF", "r5,5,3,,"]),
+    );
+  });
+
+  it("uses GZM's line number in place of its run code", () => {
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign,trip_short_name\nr3,now,t1,67,67:203\n",
+    });
+    run(zip, "--headsigns", "line");
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,trip_short_name,trip_code\nr3,now,t1,67,67:203\n",
+    );
+  });
+
+  it("separates HŽ intercity trains from local ones on the same line", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr,A,,Zagreb,2\nb,A,Bus,,3\n",
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_short_name\nr,now,t1,520\nr,now,t2,900\nr,now,t3,1414\nr,now,t4,8020\nr,now,t6,3000\nb,now,t5,520\n",
+    });
+    run(zip, "--rail-class", "hzpp");
+    expect(out("routes.txt")).toContain("r,A,,Zagreb,2\nr:102,A,,Zagreb,102\nb,A,Bus,,3");
+    expect(out("trips.txt")).toContain(
+      "r:102,now,t1,520\nr,now,t2,900\nr:102,now,t3,1414\nr,now,t4,8020\nr,now,t6,3000\nb,now,t5,520",
     );
   });
 
@@ -658,6 +774,18 @@ describe("transit-prepare-feed.py", () => {
         "r1,A,F4,102\nr2,A,F4,3\nr3,A,Irish Rail,2\nr4,A,R70,2\nr5,A,F40,2\n",
     );
     expect(() => run(zip, "--rail-lines", "F4=3")).toThrow();
+  });
+
+  it("classes all lines that are a class and a train's number, whatever class the file has", () => {
+    const head = "route_id,agency_id,route_short_name,route_type\n";
+    const zip = feed({
+      ...FILES,
+      "routes.txt": `${head}r1,A,Ex 44,103\nr2,A,Ex 7,2\nr3,A,Ex 8,3\nr4,A,REX 44,106\nr5,A,Ex,103\n`,
+    });
+    run(zip, "--rail-lines", "Ex #=102");
+    expect(out("routes.txt")).toBe(
+      `${head}r1,A,Ex 44,102\nr2,A,Ex 7,102\nr3,A,Ex 8,3\nr4,A,REX 44,106\nr5,A,Ex,103\n`,
+    );
   });
 
   it("classes SNCF's trains by the product in their stop ids", () => {
@@ -761,13 +889,16 @@ describe("transit-prepare-feed.py", () => {
     const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
     const calls = (trip: string, ...at: string[]) =>
       at.map((c, i) => `${trip},${c.replace("-", ",")},${i + 1}\n`).join("");
+    const atTen = (trip: string, s2: string, s3: string) =>
+      calls(trip, "10:00:00-10:00:00,s1", `${s2},s2`, `${s3},s3`, "10:30:00-10:30:00,s4");
     const other = feed(
       {
         "calendar.txt": FILES["calendar.txt"],
-        "trips.txt": "route_id,service_id,trip_id\nr,now,long\nr,extra,once\n",
+        "trips.txt": "route_id,service_id,trip_id\nr,now,long\nr,now,on\nr,extra,once\n",
         "stop_times.txt":
           head +
           calls("long", "7:50:00-7:50:00,s0", "8:00:00-8:01:00,s1", "8:10:00-8:12:00,s2") +
+          atTen("on", "10:10:00-10:12:00", "10:20:00-10:20:00") +
           calls("once", "9:00:00-9:00:00,s1", "9:10:00-9:10:00,s2"),
         "calendar_dates.txt": "service_id,date,exception_type\nextra,20261224,1\n",
       },
@@ -777,7 +908,8 @@ describe("transit-prepare-feed.py", () => {
       ...FILES,
       "trips.txt":
         "route_id,service_id,trip_id\nr1,now,part\nr1,now,longer\nr1,now,later\n" +
-        "r1,now,daily\nr1,extra,onceToo\n",
+        "r1,now,daily\nr1,extra,onceToo\nr1,now,waits\nr1,now,early\nr1,now,short\n" +
+        "r1,now,minute\nr1,now,minuteToo\nr1,now,two\nr1,now,twoToo\n",
       "stop_times.txt":
         head +
         // (the other train waits at s2, this one ends there)
@@ -786,19 +918,68 @@ describe("transit-prepare-feed.py", () => {
         calls("later", "08:02:00-08:02:00,s1", "08:10:00-08:10:00,s2") +
         // (the other one runs on one of its days only)
         calls("daily", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
-        calls("onceToo", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2"),
+        calls("onceToo", "09:00:00-09:00:00,s1", "09:10:00-09:10:00,s2") +
+        // at s2 one leaves later than the other file's, one arrives earlier: people could miss a connection
+        atTen("waits", "10:10:00-10:13:00", "10:20:00-10:20:00") +
+        atTen("early", "10:09:00-10:12:00", "10:20:00-10:20:00") +
+        // (at s3 the other file has a single time: a minute is only how it rounds, two are not)
+        atTen("minute", "10:10:00-10:12:00", "10:19:00-10:20:00") +
+        atTen("minuteToo", "10:10:00-10:12:00", "10:20:00-10:21:00") +
+        atTen("two", "10:10:00-10:12:00", "10:18:00-10:20:00") +
+        atTen("twoToo", "10:10:00-10:12:00", "10:20:00-10:22:00") +
+        // (leaving earlier, or arriving later, is no reason)
+        calls("short", "10:00:00-10:00:00,s1", "10:10:00-10:10:00,s2", "10:20:00-10:20:00,s3"),
     });
     const days = ["--first-day", "2026-12-10", "--days", "10"];
     const log = run(zip, ...days, "--not-in", other);
-    expect(log).toContain("2 trips left out: other.gtfs.zip has them");
+    expect(log).toContain("5 trips left out: other.gtfs.zip has them");
     expect(out("trips.txt")).toBe(
-      "route_id,service_id,trip_id\nr1,now,longer\nr1,now,later\nr1,now,daily\n",
+      "route_id,service_id,trip_id\nr1,now,longer\nr1,now,later\nr1,now,daily\n" +
+        "r1,now,waits\nr1,now,early\nr1,now,two\nr1,now,twoToo\n",
     );
     expect(out("stop_times.txt")).not.toMatch(/^(part|onceToo),/m);
     // without the other file all stay
     rmSync(other);
     run(zip, ...days, "--not-in", other);
-    expect(out("trips.txt").trim().split("\n")).toHaveLength(6);
+    expect(out("trips.txt").trim().split("\n")).toHaveLength(13);
+  });
+
+  it("keeps the trips that stand for many departures, or that only such a one has", () => {
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
+    const calls = (trip: string, hour: number) =>
+      `${trip},${hour}:00:00,${hour}:00:00,s1,1\n${trip},${hour}:10:00,${hour}:10:00,s2,2\n`;
+    const often = "trip_id,start_time,end_time,headway_secs\n";
+    const other = feed(
+      {
+        "calendar.txt": FILES["calendar.txt"],
+        "trips.txt": "route_id,service_id,trip_id\nr,now,one\nr,now,often\n",
+        "stop_times.txt":
+          head +
+          calls("one", 8) +
+          calls("one", 10).replace("s1,1", "s1,3").replace("s2,2", "s2,4") +
+          calls("often", 9),
+        "frequencies.txt": `${often}often,12:00:00,13:00:00,900\n`,
+      },
+      "other",
+    );
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,block_id\nr1,now,many,\nr1,now,single,\nr1,now,same,\n" +
+        "r1,now,stays,b\nr1,now,goesOn,b\n",
+      "stop_times.txt":
+        head +
+        calls("many", 8) +
+        calls("single", 9) + // the other file's doesn't run at nine
+        calls("same", 8) +
+        calls("stays", 8) + // people stay on to one of many
+        calls("goesOn", 10),
+      "frequencies.txt": `${often}many,08:00:00,09:00:00,900\ngoesOn,10:00:00,11:00:00,900\n`,
+    });
+    const log = run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
+    expect(log).toContain("1 trips left out");
+    expect(out("trips.txt")).not.toContain("same");
+    expect(out("trips.txt").trim().split("\n")).toHaveLength(5);
   });
 
   it("keeps a trip for the passengers that the other file's one doesn't take", () => {
@@ -833,6 +1014,128 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,all\n");
   });
 
+  it("leaves out the trains that another publisher's file has whole, by where they stop", () => {
+    const calendar = FILES["calendar.txt"];
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";
+    const at = (trip: string, minute: number, ...stops: string[]) =>
+      stops.map((s, i) => `${trip},8:${minute + i}0:00,8:${minute + i}0:00,${s},${i}\n`).join("");
+    const agency = (zone: string) =>
+      `agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,${zone}\n`;
+    const routes = (id: string) =>
+      `route_id,agency_id,route_short_name,route_type\n${id},A,S91,106\n${id}bus,A,1,3\n`;
+    const stops = "stop_id,stop_name,stop_lat,stop_lon\n";
+    const theirs = {
+      "agency.txt": agency("Europe/Bratislava"),
+      "calendar.txt": calendar,
+      "routes.txt": routes("x"),
+      // (its train goes on to z; a's platforms are two stops; "far" is one of our ids, elsewhere)
+      "stops.txt": `${stops}a1,A,48.7,17.1\na2,A,48.7005,17.1\nb,B,48.8,17.2\nz,Z,48.9,17.3\nfar,Far,40,10\n`,
+      "trips.txt": "route_id,service_id,trip_id\nx,now,1\nxbus,now,2\n",
+      "stop_times.txt": head + at("1", 0, "a1", "b", "z") + at("2", 3, "a1", "b"),
+    };
+    const other = feed(theirs, "other");
+    const zip = feed({
+      "agency.txt": agency("Europe/Prague"),
+      "calendar.txt": calendar,
+      "routes.txt": routes("r"),
+      "stops.txt": `${stops}A,A,48.7015,17.1\nB,B,48.8,17.203\nfar,C,48.9,17.31\n`, // 167, 220 and 731 m
+      "trips.txt":
+        "route_id,service_id,trip_id\nr,now,same\nrbus,now,bus\nr,now,further\nr,now,likeBus\n",
+      "stop_times.txt":
+        head +
+        at("same", 0, "A", "B") +
+        at("bus", 0, "A", "B") + // a bus at the train's minutes
+        at("further", 0, "A", "B", "far") +
+        at("likeBus", 3, "A", "B"), // a train at the bus's
+    });
+    const args = ["--first-day", "2026-12-10", "--days", "10", "--not-in", other];
+    const kept = () =>
+      out("trips.txt")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((l) => l.split(",")[2]);
+    expect(run(zip, ...args, "--not-in-m", "300")).toContain("1 trips left out");
+    expect(kept()).toEqual(["bus", "further", "likeBus"]);
+    run(zip, ...args, "--not-in-m", "100");
+    expect(kept()).toHaveLength(4);
+    // without the metres only the same ids are the same stops
+    run(zip, ...args);
+    expect(kept()).toHaveLength(4);
+    rmSync(join(dir, "other"), { recursive: true });
+    feed({ ...theirs, "agency.txt": agency("Europe/London") }, "other");
+    expect(run(zip, ...args, "--not-in-m", "300")).toContain("all trips kept");
+    expect(kept()).toHaveLength(4);
+  });
+
+  it("leaves out a trip that people stay on from or to only if one trip there has those rides too", () => {
+    // from a at :00 over b at :10 and c at :20 to d at :30
+    const at = (trip: string, hour: number, stops: string, noBoarding = "", noLeaving = "") =>
+      [...stops].map((s) => {
+        const time = `${hour}:${"abcd".indexOf(s)}0:00`;
+        return `${trip},${time},${time},${s},${"abcd".indexOf(s)},${+noBoarding.includes(s)},${+noLeaving.includes(s)}`;
+      });
+    const file = (trips: string[], times: string[]) => ({
+      "calendar.txt": FILES["calendar.txt"],
+      "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,S9,2\n",
+      "stops.txt":
+        "stop_id,stop_name,stop_lat,stop_lon\na,A,48,17\nb,B,49,17\nc,C,50,17\nd,D,51,17\n",
+      "trips.txt": ["route_id,service_id,trip_id,block_id", ...trips, ""].join("\n"),
+      "stop_times.txt": [
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type",
+        ...times,
+        "",
+      ].join("\n"),
+    });
+    const other = feed(
+      file(
+        [1, 2, 3, 4, 5, 6, 7, 8, 9].map((t) => `r,now,${t},`),
+        [
+          ...at("1", 8, "bc"), // the second part only
+          ...at("2", 9, "abc"),
+          ...at("3", 10, "ab"),
+          ...at("4", 10, "bc"),
+          ...at("5", 11, "abc", "", "b"), // not from a to b
+          ...at("6", 12, "abc", "a"), // not from a
+          ...at("7", 13, "acd"), // passes b, where people get on
+          ...at("8", 14, "abd"), // passes c, where people get off
+          ...at("9", 15, "abc", "a"),
+        ],
+      ),
+      "other",
+    );
+    const hours = [8, 9, 10, 11, 12, 13, 14, 15];
+    const parts: Record<number, [string, string]> = { 13: ["abc", "cd"], 14: ["ab", "bcd"] };
+    const zip = feed(
+      file(
+        hours.flatMap((h) => [`r,now,${h}x,${h}`, `r,now,${h}y,${h}`]),
+        hours
+          .flatMap((h) => {
+            const [x, y] = parts[h] ?? ["ab", "bc"];
+            return [...at(`${h}x`, h, x), ...at(`${h}y`, h, y)];
+          })
+          // (the second part is there before the first one leaves: it still comes after it)
+          .map((row) => row.replace("15y,15:10:00", "15y,14:55:00")),
+      ),
+    );
+    run(zip, "--first-day", "2026-12-10", "--days", "10", "--not-in", other);
+    expect(out("trips.txt").match(/\d+[xy]/g)).toEqual([
+      "8x",
+      "8y",
+      "10x",
+      "10y",
+      "11x",
+      "12x",
+      "12y",
+      "13x",
+      "13y",
+      "14x",
+      "14y",
+      "15x",
+      "15y",
+    ]);
+  });
+
   it("keeps all trips when the other file can't be read", () => {
     const zip = feed(FILES);
     const other = join(dirname(zip), "broken.gtfs.zip");
@@ -858,6 +1161,372 @@ describe("transit-prepare-feed.py", () => {
     expect(out("stop_times.txt").match(/^t1,/gm)).toHaveLength(2);
   });
 
+  // Belgrade's routes.txt ends with one, and the feed couldn't be prepared
+  it.each(["\n", "\r\n"])("reads every file of a feed with empty lines as without (%j)", (end) => {
+    const options = ["--first-day", "2026-12-10", "--days", "10", "--same-trips", "merge"];
+    const files: Record<string, string> = {
+      ...FILES,
+      "transfers.txt": "from_stop_id,to_stop_id,transfer_type,min_transfer_time\ns1,s2,2,180\n",
+    };
+    // (its quoted fields go over two lines, which are rows of their own here)
+    files["stop_times.txt"] = files["stop_times.txt"]?.replace(/"[^"]*"/g, "") ?? "";
+    // the same trip on other days
+    files["trips.txt"] += "r1,now,t8,Bonn\nr1,extra,t9,Bonn\n";
+    for (const t of ["t8", "t9"]) {
+      files["stop_times.txt"] += `${t},09:00:00,09:00:00,s1,1,\n${t},09:10:00,09:10:00,s2,2,\n`;
+    }
+    const results = [];
+    for (const empty of ["", end]) {
+      const text = (file: string) =>
+        file.replace(/\n/g, end).replace(end, `${end}${empty}`) + empty + empty;
+      const log = run(
+        feed(
+          Object.fromEntries(Object.entries(files).map(([name, file]) => [name, text(file)])),
+          empty ? "with" : "without",
+        ),
+        ...options,
+      );
+      expect(log).toContain("1 trips left out: another one is the same");
+      results.push(Object.fromEntries(Object.keys(files).map((name) => [name, out(name)])));
+    }
+    expect(results[1]).toEqual(results[0]);
+    expect(out("trips.txt")).toContain("t1");
+  });
+
+  it("merges a regional train that its file has under two numbers, if it is one all the way", () => {
+    const trip = (id: string, number: string, route = "s10") => `${route},now,${id},${number},B`;
+    const calls = (id: string, ...stops: string[]) =>
+      stops.map((s, i) => `${id},08:0${i}:00,08:0${i}:00,${s},${i + 1}\n`).join("");
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_type\ns10,A,S10,2\ns35,A,S35,2\nec,A,EC,102\n",
+      "trips.txt": [
+        "route_id,service_id,trip_id,trip_short_name,trip_headsign",
+        ...[trip("one", "2056"), trip("two", "3855"), trip("fast", "3857")],
+        // another line's name, and numbers that are on the ticket
+        ...[trip("s35", "6756", "s35"), trip("ec1", "9201", "ec"), trip("ec2", "9203", "ec")],
+        "",
+      ].join("\n"),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        ["one", "two", "s35", "ec1", "ec2"].map((id) => calls(id, "s1", "s2", "s3")).join("") +
+        // the same first and last stop and times, but it doesn't stop in between (Vienna's S1)
+        "fast,08:00:00,08:00:00,s1,1\nfast,08:02:00,08:02:00,s3,3\n",
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10", "--same-trips"];
+    const left = () => out("trips.txt").match(/(?<=,now,)\w+/g);
+    run(zip, ...days, "merge");
+    expect(left()).toEqual(["one", "two", "fast", "s35", "ec1", "ec2"]);
+    expect(run(zip, ...days, "any-number")).toContain("1 trips left out");
+    expect(left()).toEqual(["one", "fast", "s35", "ec1", "ec2"]);
+    expect(out("stop_times.txt")).not.toContain("two,");
+  });
+
+  // Lille–Antwerp: SNCF's file has the train as 19743 every day, and the boards know the copy by its number
+  it("keeps a train's number on the days when it has no other", () => {
+    const trips = (...rows: string[]) =>
+      ["route_id,service_id,trip_id,trip_short_name", ...rows, ""].join("\n");
+    const zip = feed({
+      ...FILES,
+      "routes.txt": "route_id,agency_id,route_short_name,route_type\ns10,A,S10,2\n",
+      "calendar.txt": `${FILES["calendar.txt"]}ends,0,0,0,0,1,1,0,20261201,20270301\n`,
+      "trips.txt": trips(
+        ...["s10,now,long,744", "s10,ends,both,19743", "s10,extra,other,744"],
+        ...["s10,ends,again,19743"],
+      ),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        ["long", "both", "other", "again"]
+          .map((id) => `${id},08:00:00,08:00:00,s1,1\n${id},08:09:00,08:09:00,s2,2\n`)
+          .join(""),
+    });
+    const days = ["--first-day", "2026-12-10", "--days", "10"];
+    const log = run(zip, ...days, "--same-trips", "any-number");
+    expect(log).toContain("2 trips left out");
+    // Monday to Friday under the one number, and the other one's Friday isn't there twice
+    expect(out("trips.txt")).toMatch(/^s10,now,long,744\ns10,same-trips-0,both,19743$/m);
+    const saturdays = ["20261205", "20261212", "20261219", "20261226"];
+    expect(out("calendar_dates.txt").match(/(?<=^same-trips-0,)\d+/gm)).toEqual(saturdays);
+  });
+
+  it("keeps each shape once, and only those of the imported trips", () => {
+    const head = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n";
+    const shape = (id: string, lat = "50.1") => `${id},50.0,8.0,1\n${id},${lat},8.1,2\n`;
+    const zip = feed({
+      ...FILES,
+      "trips.txt":
+        "route_id,service_id,trip_id,shape_id\nr1,now,t1,a\nr1,now,t2,copy\n" +
+        "r1,now,t3,other\nr1,later,t9,old\nr1,now,t5,missing\nr1,now,t6,\n",
+      "shapes.txt":
+        head + shape("a") + shape("old", "50.2") + shape("copy") + shape("other", "50.3"),
+    });
+    const log = run(zip, "--first-day", "2026-12-10", "--days", "10");
+    expect(log).toContain("shapes.txt: 2 of 4 shapes are used and no copies");
+    expect(out("shapes.txt")).toBe(head + shape("a") + shape("other", "50.3"));
+    expect(out("trips.txt")).toBe(
+      "route_id,service_id,trip_id,shape_id\nr1,now,t1,a\nr1,now,t2,a\n" +
+        "r1,now,t3,other\nr1,now,t5,missing\nr1,now,t6,\n",
+    );
+  });
+
+  describe("trips that are the same on other days", () => {
+    const days = ["--first-day", "2026-12-10", "--days", "10", "--same-trips", "merge"];
+    const calendar =
+      "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+      "mo,1,0,0,0,0,0,0,20261201,20261231\ntu,0,1,0,0,0,0,0,20261201,20261231\n" +
+      "motu,1,1,0,0,0,0,0,20261201,20261231\nwe,0,0,1,0,0,0,0,20261201,20261231\n";
+    const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign\n";
+    const calls = (trip: string, second = "8:10:00", sign = "") =>
+      `${trip},8:00:00,8:00:00,s1,1,${sign}\n${trip},${second},${second},s2,2,${sign}\n`;
+    type Trips = Record<string, [string, string, string]>;
+    /** `trips`: [service, columns of trips.txt, its calls] by id. */
+    const merged = (trips: Trips, more = {}) => {
+      const zip = feed({
+        ...FILES,
+        "calendar.txt": calendar,
+        "calendar_dates.txt": "service_id,date,exception_type\nmo,20261214,2",
+        "stops.txt": `${FILES["stops.txt"]}s3,Three,50.2,7.2\n`,
+        "trips.txt": `route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,block_id,vehicle\n${Object.entries(
+          trips,
+        )
+          .map(([id, [service, rest]]) => `r1,${service},${id},${rest}\n`)
+          .join("")}`,
+        "stop_times.txt":
+          head +
+          Object.values(trips)
+            .map((t) => t[2])
+            .join(""),
+        ...more,
+      });
+      const log = run(zip, ...days);
+      const left = out("trips.txt")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((l) => l.split(",").slice(1, 3));
+      return { log, left };
+    };
+
+    it.each([
+      ["its service's last day", "mo,20261214,2\n", "b"],
+      // (not that of a cancellation)
+      ["an exception's day too", "we,20270701,1\nmo,20270801,2\n", "c"],
+    ])("become the one that ends last, by %s", (_, dates, stays) => {
+      const { left } = merged(
+        {
+          a: ["mo", "Eu,1,,", calls("a")],
+          b: ["tu", "Eu,1,,", calls("b")],
+          c: ["we", "Eu,1,,", calls("c")],
+        },
+        {
+          "calendar.txt": calendar
+            .replace(/^mo.*$/m, "mo,1,0,0,0,0,0,0,20261201,20261214")
+            .replace(/^tu.*$/m, "tu,0,1,0,0,0,0,0,20261201,20270630"),
+          "calendar_dates.txt": `service_id,date,exception_type\n${dates}`,
+        },
+      );
+      expect(left).toEqual([["same-trips-0", stays]]);
+    });
+
+    it("become the first of them, on the days of all", () => {
+      const { log, left } = merged({
+        a: ["mo", "Eu,1,,v1", calls("a")],
+        b: ["tu", "Eu,1,,v2", calls("b")],
+        c: ["we", "Eu,1,,v3", calls("c")],
+      });
+      expect(log).toContain("2 trips left out: another one is the same");
+      expect(left).toEqual([["same-trips-0", "a"]]);
+      expect(out("stop_times.txt")).toBe(head + calls("a"));
+      // (without 14 December, a week on either side of the ten days)
+      const on = ["1208", "1209", "1215", "1216", "1207", "1221", "1222", "1223"].sort();
+      expect(out("calendar_dates.txt")).toBe(
+        "service_id,date,exception_type\nmo,20261214,2\n" +
+          on
+            .filter((d) => d >= "1203" && d <= "1227")
+            .map((d) => `same-trips-0,2026${d},1\n`)
+            .join(""),
+      );
+      expect(out("calendar.txt")).toBe(calendar);
+    });
+
+    it("take a service that has their days already", () => {
+      const all = { "calendar_dates.txt": "service_id,date,exception_type\n" };
+      const two = { a: ["mo", "Eu,1,,", calls("a")], b: ["tu", "Eu,1,,", calls("b")] };
+      expect(merged(two as Trips, all).left).toEqual([["motu", "a"]]);
+    });
+
+    it("are left out as copies on the same days", () => {
+      const two = { a: ["mo", "Eu,1,,", calls("a")], b: ["mo", "Eu,1,,", calls("b")] };
+      expect(merged(two as Trips).left).toEqual([["mo", "a"]]);
+    });
+
+    it("get their days before an empty last line, where MOTIS stops reading", () => {
+      merged(
+        { a: ["mo", "Eu,1,,", calls("a")], b: ["we", "Eu,1,,", calls("b")] },
+        { "calendar_dates.txt": "service_id,date,exception_type\ntu,20261215,2\n\n" },
+      );
+      expect(out("calendar_dates.txt")).toMatch(/^same-trips-0,20261209,1$/m);
+      expect(out("calendar_dates.txt")).not.toContain("\n\n");
+    });
+
+    it("stay when a passenger could notice a difference", () => {
+      const { left } = merged({
+        a: ["mo", "Eu,1,,", calls("a")],
+        sign: ["tu", "Lyon,1,,", calls("sign")],
+        wheelchair: ["tu", "Eu,2,,", calls("wheelchair")],
+        later: ["tu", "Eu,1,,", calls("later", "8:11:00")],
+        at_stops: ["tu", "Eu,1,,", calls("at_stops", "8:10:00", "Gare")],
+        none: ["tu", "Eu,1,,", ""],
+      });
+      expect(left).toHaveLength(6);
+    });
+
+    it.each([
+      ["a bus's", "10,3", ["a"]],
+      ["a tram's", "10,900", ["a"]],
+      ["that of a bus whose line has no name", ",3", ["a", "b"]],
+      ["that of a bus on line ?", "?,3", ["a", "b"]],
+      ["a train's", "RE1,2", ["a", "b"]],
+      ["a train's with its class", "S1,109", ["a", "b"]],
+    ])("may have another number of their own: %s", (_, line, stay) => {
+      merged(
+        { a: ["mo", "", calls("a")], b: ["tu", "", calls("b")] },
+        {
+          "routes.txt": `route_id,route_short_name,route_type\nr1,${line}\n`,
+          "trips.txt": "route_id,service_id,trip_id,trip_short_name\nr1,mo,a,801\nr1,tu,b,904\n",
+        },
+      );
+      const left = out("trips.txt").trim().split("\n").slice(1);
+      expect(left.map((l) => l.split(",")[2])).toEqual(stay);
+    });
+
+    it("stay when another row names them, or when they share a block", () => {
+      const trips = {
+        a: ["mo", "Eu,1,,", calls("a")],
+        named: ["tu", "Eu,1,,", calls("named")],
+        block: ["tu", "Eu,1,7,", calls("block")],
+        next: ["tu", "Lyon,1,7,", calls("next", "9:00:00")],
+        alone: ["tu", "Eu,1,8,", calls("alone")],
+      } as Trips;
+      const transfers = "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\n";
+      const { left } = merged(trips, { "transfers.txt": `${transfers}s1,s2,1,named,next\n` });
+      // (a block of one trip joins nothing)
+      expect(left.map(([, id]) => id)).toEqual(["a", "named", "block", "next"]);
+    });
+
+    // trips of one block, joined where the next one starts at the last one's stop
+    const from = (trip: string, a: string, dep: string, b: string, arr: string) =>
+      `${trip},${dep},${dep},${a},1,\n${trip},${arr},${arr},${b},2,\n`;
+    const there = (t: string) => from(t, "s1", "08:00:00", "s2", "08:10:00");
+    const back = (t: string) => from(t, "s2", "08:15:00", "s1", "08:25:00");
+    const blocks = () =>
+      out("trips.txt")
+        .trim()
+        .split("\n")
+        .slice(1)
+        .map((l) => l.split(",").slice(1, 6))
+        .map(([service, id, , , block]) => [service, id, block]);
+
+    it("are merged as a whole chain, which gets a block of its own", () => {
+      merged({
+        a1: ["mo", "Eu,1,7,", there("a1")],
+        a2: ["mo", "Lyon,1,7,", back("a2")],
+        b1: ["we", "Eu,1,8,", there("b1")],
+        b2: ["we", "Lyon,1,8,", back("b2")],
+        // on Wednesday it must not be the next one of a1
+        other: ["we", "Ulm,1,7,", from("other", "s2", "08:12:00", "s3", "08:20:00")],
+      });
+      expect(blocks()).toEqual([
+        ["same-trips-0", "a1", "same-trips-0"],
+        ["same-trips-0", "a2", "same-trips-0"],
+        ["we", "other", "7"],
+      ]);
+    });
+
+    it("stay when people can stay seated on one day only, or to another trip", () => {
+      const { left } = merged({
+        a1: ["mo", "Eu,1,7,", there("a1")],
+        a2: ["mo", "Lyon,1,7,", back("a2")],
+        // on its own
+        b1: ["we", "Eu,1,8,", there("b1")],
+        // another next trip
+        c1: ["tu", "Eu,1,9,", there("c1")],
+        c2: ["tu", "Ulm,1,9,", back("c2")],
+        // the next trip runs on one of its two days
+        d1: ["motu", "Eu,1,10,", there("d1")],
+        d2: ["tu", "Lyon,1,10,", back("d2")],
+      });
+      expect(left).toHaveLength(7);
+    });
+
+    // (people stay seated from a1 to a2, so on Wednesdays b1 isn't the same)
+    it.each([
+      ["a time has no seconds", "a2,10:05,10:05,s2,1,\na2,10:15,10:15,s3,2,\n", "7", ""],
+      [
+        "the next trip has no departure at its first stop",
+        "a2,08:15:00,,s2,1,\na2,08:25:00,08:25:00,s3,2,\n",
+        "7",
+        "",
+      ],
+      [
+        "a trip calls at a stop that isn't in the file",
+        back("a2"),
+        "7",
+        "08:12:00,08:12:00,gone,3,",
+      ],
+      ["their block has blanks behind its name", back("a2"), "7 ", ""],
+    ])("stay when people can stay seated, also where %s", (_, a2, block, more) => {
+      const end = (t: string) => (more ? `${t},${more}\n` : "");
+      const { left } = merged({
+        a1: ["mo", "Eu,1,7,", there("a1") + end("a1")],
+        a2: ["mo", `Lyon,1,${block},`, a2],
+        b1: ["we", "Eu,1,,", there("b1") + end("b1")],
+      });
+      expect(left).toHaveLength(3);
+    });
+
+    it("are merged when the trips of their block aren't joined", () => {
+      merged({
+        a: ["mo", "Eu,1,7,", there("a")],
+        far: ["mo", "Ulm,1,7,", from("far", "s3", "09:00:00", "s1", "09:10:00")],
+        b: ["we", "Eu,1,,", there("b")],
+      });
+      expect(blocks()).toEqual([
+        ["same-trips-0", "a", ""],
+        ["mo", "far", "7"],
+      ]);
+    });
+
+    it.each(["", "\n"])("get their days in a calendar_dates.txt that is empty (%j)", (empty) => {
+      const { left } = merged(
+        { a: ["mo", "Eu,1,,", calls("a")], b: ["we", "Eu,1,,", calls("b")] },
+        { "calendar_dates.txt": empty },
+      );
+      expect(left).toEqual([["same-trips-0", "a"]]);
+      expect(out("calendar_dates.txt")).toMatch(
+        /^service_id,date,exception_type\nsame-trips-0,20261207,1\nsame-trips-0,20261209,1\n/,
+      );
+    });
+
+    it("stay without a first day", () => {
+      const trips = "route_id,service_id,trip_id\nr1,now,a\nr2,now,b\nr2,past,c\n";
+      const zip = feed({ ...FILES, "trips.txt": trips });
+      run(zip, "--drop-line", "ICE@A", "--same-trips", "merge");
+      expect(out("trips.txt")).toBe(trips.replace("r1,now,a\n", ""));
+    });
+
+    it("stay when the feed can't be merged, and the feed is whole", () => {
+      const { log, left } = merged(
+        { a: ["mo", "Eu,1,,", calls("a")], b: ["we", "Eu,1,,", calls("b")] },
+        { "calendar_dates.txt": "service_id,date,exception_type\nsame-trips-0,20261214,1\n" },
+      );
+      expect(log).toContain("stay as they are");
+      expect(left).toHaveLength(2);
+      expect(readdirSync(join(dir, "out")).filter((f) => f.endsWith(".new"))).toEqual([]);
+    });
+  });
+
   it("trims headsigns, and MOTIS shows the last stop where there are only blanks", () => {
     const trips = (...signs: string[]) =>
       `route_id,service_id,trip_id,trip_headsign\n${signs.map((s, i) => `r1,now,t${i},${s}\n`).join("")}`;
@@ -866,8 +1535,30 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe(trips("", "Zemun", '"Lyon, Gare"', "Eu"));
   });
 
+  it("empties a stop's own headsign of blanks, which MOTIS shows instead of the trip's", () => {
+    const calls = (...signs: string[]) =>
+      `trip_id,departure_time,stop_id,stop_sequence,stop_headsign\n${signs.map((s, i) => `t1,8:0${i}:00,s1,${i},${s}\n`).join("")}`;
+    const stopTimes = (...signs: string[]) => ({ ...FILES, "stop_times.txt": calls(...signs) });
+    run(
+      feed(stopTimes(" ", '" "', "Eu", " Lyon", "", '"Köln, Hbf"')),
+      "--first-day",
+      "2026-12-10",
+      "--days",
+      "10",
+    );
+    expect(out("stop_times.txt")).toBe(calls("", "", "Eu", " Lyon", "", '"Köln, Hbf"'));
+  });
+
+  it("keeps a row in another encoding as it is", () => {
+    const head = "trip_id,departure_time,stop_id,stop_sequence,stop_headsign,note\n";
+    const text = Buffer.from(`${head}t1,8:00:00,s1,1, ,Köln\nt1,8:10:00,s2,2, ,x\n`, "latin1");
+    run(feed({ ...FILES, "stop_times.txt": text }), "--first-day", "2026-12-10", "--days", "10");
+    expect(out("stop_times.txt")).toBe(text.toString().replace(" ,x", ",x"));
+  });
+
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
     const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
+    codes.push("Aller", "RETOUR");
     const places = [
       "Lyon",
       "7h05 NIORT - LA ROCHELLE",
@@ -876,6 +1567,7 @@ describe("transit-prepare-feed.py", () => {
       "Eu",
       "HÍ",
       "Place Darche Mercy-E1S",
+      "Allerheiligen",
       "100 Vjetori",
       "ZI SUD_4TILLEULS",
       "Gare Quai A1",
@@ -884,7 +1576,7 @@ describe("transit-prepare-feed.py", () => {
       "",
     ];
     const trips = (signs: string[]) =>
-      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r1,now,t${i},${s},b\n`).join("")}`;
+      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r3,now,t${i},${s},b\n`).join("")}`;
     const zip = feed({ ...FILES, "trips.txt": trips([...codes, ...places]) });
     const log = run(zip);
     expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));

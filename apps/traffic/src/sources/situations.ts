@@ -2,6 +2,7 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { type Crs, type Datex3Record, parseDatex3Record } from "../datex3.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
+import type { NamedRoad } from "../road-names.ts";
 import type { MatchResult } from "../valhalla.ts";
 import { fetchStream, streamRecords } from "../xml.ts";
 import { type ClosureMatchOptions, closureEdges, placeScheduled } from "./ndw-closures.ts";
@@ -37,6 +38,8 @@ export interface Classified {
   oneWay?: boolean;
   /** The lines lie on the road without a driving direction (see `closureEdges`). */
   maxSnapM?: number;
+  /** The road the publisher names (see `closureEdges`). */
+  road?: NamedRoad;
 }
 
 export type Classifier = (record: Datex3Record, now: number) => Classified | undefined;

@@ -1,8 +1,9 @@
 /**
  * Tiny i18n: the UI language follows the browser unless the user picked one in the settings
  * (stored on this device). The dictionaries are JSON files in ./locales (one per language, the
- * format translation platforms such as Weblate edit); English is part of the bundle, the
- * others load at startup (`languageReady`), so each visitor downloads only their own.
+ * format translation platforms such as Weblate edit); English is part of the bundle (its texts
+ * for later views come with those: `addTexts`), the others load at startup (`languageReady`), so
+ * each visitor downloads only their own.
  *
  * Add a language: docs/i18n.md#adding-a-language. In the languages of REQUIRED_LANGUAGES a
  * missing key is a type error (LOADERS) and i18n.test.ts checks the plural forms; the others may
@@ -45,10 +46,13 @@ type Language = (typeof LANGUAGES)[number] & {
 const LOADERS: Record<
   // a missing key is a type error here
   Exclude<RequiredLanguageId, "en">,
-  () => Promise<{ default: Dictionary }>
+  () => Promise<{ default: Dictionary; later?: LaterValues }>
 > &
   // may miss keys (English instead); also has the labels of osmLabels.ts and missingPlace.ts
-  Record<FollowingLanguageId, () => Promise<{ default: Record<string, string> }>> = {
+  Record<
+    FollowingLanguageId,
+    () => Promise<{ default: Record<string, string>; later?: LaterValues }>
+  > = {
   de: () => import("./locales/de.json"),
   nl: () => import("./locales/nl.json"),
   fr: () => import("./locales/fr.json"),
@@ -128,8 +132,31 @@ export const speechLocale: string = languageOf(speechLanguage)?.locale ?? "en-US
 
 type Texts = Record<string, string>;
 
+/** A language's texts in the order of the English ones that load later (0: no text). */
+type LaterValues = ReadonlyArray<string | 0>;
+
 let dict: Texts = en;
 let ready = language === "en";
+let laterKeys: string[] = [];
+let laterValues: LaterValues = [];
+
+/**
+ * The English texts only later views show: the production build takes them out of the first load
+ * (dictionaries.ts), and has every such view's code wait for the file that calls this. Another
+ * language has all its texts by then, or gets their keys here.
+ */
+export function addTexts(texts: Texts): void {
+  Object.assign(en, texts);
+  laterKeys = Object.keys(texts);
+  fillLater();
+}
+
+function fillLater(): void {
+  laterKeys.forEach((key, i) => {
+    const text = laterValues[i];
+    if (text) dict[key] = text;
+  });
+}
 
 /**
  * Start loading the UI language's dictionary as soon as this module runs. Until it resolves,
@@ -141,7 +168,10 @@ export const languageReady = loadLanguage();
 async function loadLanguage(): Promise<void> {
   if (language === "en") return;
   try {
-    dict = (await LOADERS[language]()).default;
+    const loaded = await LOADERS[language]();
+    dict = loaded.default;
+    laterValues = "later" in loaded ? (loaded.later ?? []) : [];
+    fillLater();
   } catch {
     dict = en;
   }

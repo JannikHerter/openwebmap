@@ -133,6 +133,31 @@ class ModeTimesTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `the public transport tab's time keeps to regional transport and goes when that setting changes`() {
+        val held = CompletableDeferred<Unit>()
+        http.on(route) { ok(fixture("route/koeln-bike.json")) }
+        http.on(transit) {
+            if (it.param("transitModes") == null) held.await()
+            ok(fixture("transit/plan-koeln-duesseldorf.json"))
+        }
+        container.settings.update { it.copy(regionalOnly = true) }
+        vm.directionsTo(to)
+        idle()
+        val quick = http.to(transit).single()
+        assertEquals("1", quick.param("numItineraries"))
+        assertTrue(quick.param("transitModes").orEmpty().contains("REGIONAL_RAIL"))
+        vm.setTransit()
+        idle()
+        assertTrue("TRANSIT" in vm.ui.value.modeTimes)
+        vm.setRegionalOnly(false)
+        idle()
+        assertFalse("TRANSIT" in vm.ui.value.modeTimes)
+        held.complete(Unit)
+        idle()
+        assertTrue("TRANSIT" in vm.ui.value.modeTimes)
+    }
+
+    @Test
     fun `changing the time and the options cancels earlier comparisons`() {
         val held = CompletableDeferred<Unit>()
         var cancelled = 0

@@ -1,5 +1,6 @@
 import { promisify } from "node:util";
 import { deflateRaw, inflate, inflateRaw } from "node:zlib";
+import { feedOf, type OnDemand } from "../feeds.ts";
 import { type Area, latitude, mercator } from "./area.ts";
 import { NO_VALUE, type RainClasses, rainClass } from "./composite.ts";
 import { breathe, Lane } from "./lane.ts";
@@ -190,6 +191,7 @@ export interface OperaPicture {
  * other, so that a list of frames made at once holds one open grid and not ten.
  */
 export class OperaRadar {
+  private readonly feed = feedOf("radar-eu");
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
   private readonly kept = new Map<number, Buffer | { failedAt: number; gap: boolean }>();
@@ -200,6 +202,16 @@ export class OperaRadar {
   constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
+  }
+
+  onDemand(): OnDemand[] {
+    const ask = async () => {
+      const own = Math.floor(Date.now() / STEP_MS) * STEP_MS;
+      for (let t = own; t >= own - MAX_AGE_MS; t -= STEP_MS)
+        if ((await this.load(t)) === "there") return;
+      throw new Error("no composite");
+    };
+    return [{ feed: this.feed, ask }];
   }
 
   /** Drops every grid (radar.ts: nobody has looked at the radar for a while). */
@@ -260,8 +272,10 @@ export class OperaRadar {
         this.keep(t, await pack(grid, { level: 1 }));
         this.open = { time: t, grid };
       });
+      this.feed.ok(1, { dataAt: t });
       return "there";
     } catch (err) {
+      this.feed.fail(err);
       console.warn(`radar: OPERA ${new Date(t).toISOString()}: ${(err as Error).message}`);
       this.keep(t, { failedAt: Date.now(), gap: false });
       return "error";

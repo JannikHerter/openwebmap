@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.api.visitFrom
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.parseLiveLink
@@ -160,6 +161,7 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
             lngLat = LngLat(lon, lat),
             isPin = true,
             category = "amenity=charging_station".takeIf { i in charging && i > 0 && i < parts.size - 1 },
+            visit = visitFrom(params, i).takeIf { i > 0 },
         )
     }
     // the app plans to a destination; stops on the way that aren't places are left out

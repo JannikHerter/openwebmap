@@ -300,7 +300,9 @@ done
 missing=("${left[@]}")
 missing=("${missing[@]%%|*}")
 failed+=("${missing[@]}")
-((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
+((asked > 0 || $# == 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
+# (a region of countries without a register, like Türkiye alone: OSM's house numbers only)
+((asked > 0)) || log "no address register for: ${COUNTRY_CODES[*]}"
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
 if ((${#copies[@]} > 0)); then
   # (::warning:: shows it on the run's page of GitHub Actions. On stdout: it has to start a line,

@@ -166,7 +166,7 @@ fun BoxScope.NavigationOverlay(
     }
     // on the clock of the destination: a drive to Finland arrives on Finnish time
     val arrivalZone = remember(state.destination) { state.destination?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() }
-    val arrivalAt = now + (state.remainingS * 1000).toLong()
+    val arrivalAt = state.arrivesAt(now)
     val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
         .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
@@ -580,8 +580,8 @@ private fun Footer(
             Column(Modifier.weight(1f)) {
                 val progress = state.progress
                 if (progress != null && !state.arrived) {
-                    // one line each, never broken inside a word (large fonts: cut off at the end)
-                    Text(eta, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    // Let the local-time qualifier wrap, except where it would take a line from the turn and lanes.
+                    Text(eta, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${formatDuration(state.remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

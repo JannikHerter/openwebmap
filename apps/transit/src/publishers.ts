@@ -33,6 +33,46 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.oebb.at/de/datensaetze~soll-fahrplan-gtfs~",
   },
   {
+    name: "Stadt Wien – Wiener Linien",
+    licence: "CC BY 4.0",
+    url: "https://www.data.gv.at/datasets/ab4a73b6-1c2d-42e1-b4d9-049e04889cf0",
+  },
+  {
+    name: "De Lijn – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
+    name: "NMBS-SNCB – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
+    name: "STIB-MIVB – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
+    name: "LETEC – Open Data",
+    licence: "CC BY 4.0",
+    url: "https://data.belgianmobility.io/en/data.html",
+  },
+  {
+    name: "Айтос Автотранспорт ЕООД",
+    licence: "CC BY 4.0",
+    url: "https://transport.aytos.bg/20260301-20281231/opendata.html",
+  },
+  {
+    name: "Sofia Municipality",
+    licence: "CC BY 4.0",
+    url: "https://www.sofia.bg/bg/transport-data",
+  },
+  {
+    name: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportstatic",
+  },
+  {
     name: "KORDIS JMK, Data Brno",
     licence: "CC BY 4.0",
     url: "https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about",
@@ -48,9 +88,29 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://opendata.plzen.eu/public/opendata/detail/187",
   },
   {
+    name: "Rejseplanen",
+    licence: "CC BY 4.0",
+    url: "https://labs.rejseplan.dk/hc/en-us/articles/21553298043165-Retningslinjer-for-Labs",
+  },
+  {
+    name: "Regionaal- ja Põllumajandusministeerium",
+    licence: "CC BY-SA 3.0",
+    url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
+  },
+  {
+    name: "Eusko Jaurlaritza – Gobierno Vasco (Moveuskadi)",
+    licence: "CC BY 4.0",
+    url: "https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/",
+  },
+  {
+    name: "Generalitat Valenciana",
+    licence: "CC BY 4.0",
+    url: "https://dadesobertes.gva.es/va/dataset/tra-hyr-atmv-horaris-i-rutes",
   },
   {
     name: "Powered by CRTM (Consorcio Regional de Transportes de Madrid)",
@@ -143,6 +203,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
   },
   {
+    name: "Région Auvergne-Rhône-Alpes",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-interurbain-cars-region-ain-01",
+  },
+  {
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
@@ -188,9 +253,19 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/ametis",
   },
   {
+    name: "Région Bretagne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/ar-bus-landerneau-daoulas-transport",
+  },
+  {
     name: "Communauté d'Agglomération du Caudrésis et du Catésis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-arc-en-ciel-secteur-nord-perimetre-caudresis-catesis",
+  },
+  {
+    name: "Oùra",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arche-agglo-le-bus-horaires-du-reseau-de-lagglomeration-de-tain-tournon-07",
   },
   {
     name: "Communauté Urbaine d'Arras",
@@ -463,6 +538,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/fichier-des-donnees-theoriques-du-reseau-idelis-au-format-gtfs",
   },
   {
+    name: "Réseau urbain et interurbain d'Île-de-France Mobilités",
+    licence: "Licence Mobilités",
+    url: "https://transport.data.gouv.fr/datasets/reseau-urbain-et-interurbain-dile-de-france-mobilites",
+  },
+  {
     name: "Métropole Européenne de Lille",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
@@ -723,6 +803,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/ctlb-donnees-theoriques-et-rt-aix-les-bains-lac-du-bourget",
   },
   {
+    name: "Optymo - Belfort",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-circuits-et-horaires-du-reseau-optymo-de-belfort",
+  },
+  {
     name: "Grand Avignon",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-orizo-grand-avignon",
@@ -761,11 +846,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Le Grand Charolais",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/bus-plm",
-  },
-  {
-    name: "Région Bretagne",
-    licence: "ODbL 1.0",
-    url: "https://transport.data.gouv.fr/datasets/finistair-region-bretagne",
   },
   {
     name: "Quimper Bretagne Occidentale",
@@ -983,6 +1063,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tgl",
   },
   {
+    name: "Toulouse métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain",
+  },
+  {
     name: "TLP Mobilités",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tarbes-lourdes-tlp-mobilites-gtfs",
@@ -1123,9 +1208,24 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
   {
+    name: "HŽ Passenger Transport Ltd.",
+    licence: "Otvorena dozvola",
+    url: "https://www.hzpp.hr/GTFS_files.zip",
+  },
+  {
     name: "Zagrebački električni tramvaj d.o.o.",
     licence: "Otvorena dozvola",
     url: "https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669",
+  },
+  {
+    name: "Data source: BKK Zrt.",
+    licence: "CC BY 4.0",
+    url: "https://opendata.bkk.hu/data-sources",
+  },
+  {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
   },
   {
     name: "National Transport Authority (Ireland)",
@@ -1136,6 +1236,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Based on data from ASHB (Strætó)",
     licence: "Strætó open data",
     url: "https://www.straeto.is/en/open-data",
+  },
+  {
+    name: "Tper",
+    licence: "CC BY 3.0 IT",
+    url: "https://solweb.tper.it/web/tools/open-data/open-data.aspx",
   },
   {
     name: "Regione Calabria",
@@ -1153,14 +1258,44 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b",
   },
   {
+    name: "Trenord",
+    licence: "CC BY 4.0",
+    url: "https://www.dati.lombardia.it/d/3z4k-mxz9",
+  },
+  {
     name: "Comune di Milano",
     licence: "CC BY 4.0",
     url: "https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79",
   },
   {
-    name: "Roma Capitale",
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
+  },
+  {
+    name: "ARST",
     licence: "CC BY 4.0",
-    url: "https://www.dati.gov.it/view-dataset/dataset?id=5bb208ed-e7ce-48c7-afc4-bf8dd15ea6fc",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "ASPO Olbia",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "Regione Autonoma della Sardegna",
+    licence: "CC BY 4.0",
+    url: "https://www.sardegnamobilita.it/open-data",
+  },
+  {
+    name: "CTM Cagliari",
+    licence: "CC BY 3.0 IT",
+    url: "https://www.ctmcagliari.it/opendata/",
+  },
+  {
+    name: "Regione Toscana, Autolinee Toscane S.p.A.",
+    licence: "CC BY 4.0",
+    url: "https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371",
   },
   {
     name: "Regione Toscana",
@@ -1173,9 +1308,29 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572",
   },
   {
+    name: "Trentino trasporti S.p.A.",
+    licence: "CC BY 4.0",
+    url: "https://www.trentinotrasporti.it/it/opendata-it",
+  },
+  {
+    name: "Lithuanian Transport Safety Administration",
+    licence: "CC BY 4.0",
+    url: "https://data.gov.lt/datasets/1929/",
+  },
+  {
+    name: "Rīgas satiksme",
+    licence: "CC0",
+    url: "https://data.gov.lv/dati/lv/dataset/marsrutu-saraksti-rigas-satiksme-sabiedriskajam-transportam",
+  },
+  {
     name: "Autotransporta direkcija",
     licence: "CC0",
     url: "https://data.gov.lv/dati/lv/dataset?q=gtfs",
+  },
+  {
+    name: "Compagnie des Autobus de Monaco",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/gtfs-3",
   },
   {
     name: "Entur",
@@ -1188,14 +1343,44 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://ckan.multimediagdansk.pl/dataset/tristar",
   },
   {
+    name: "ZKM Gdynia",
+    licence: "CC BY 4.0",
+    url: "https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow",
+  },
+  {
     name: "ZTP w Krakowie",
     licence: "CC BY 4.0",
     url: "https://gtfs.ztp.krakow.pl/",
   },
   {
+    name: "Urząd Miasta Łodzi",
+    licence: "open data",
+    url: "https://otwarte.miasto.lodz.pl/transport_komunikacja/",
+  },
+  {
+    name: "POLREGIO S.A.",
+    licence: "POLREGIO open data",
+    url: "https://polregio.pl/pl/bip/rozklad-jazdy/",
+  },
+  {
+    name: "ZTM Poznań",
+    licence: "open data",
+    url: "https://www.ztm.poznan.pl/otwarte-dane/",
+  },
+  {
     name: "ZDiTM Szczecin",
     licence: "CC0",
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
+  },
+  {
+    name: "GZM ZTM",
+    licence: "CC BY 4.0",
+    url: "https://otwartedane.metropoliagzm.pl/dataset/rozklady-jazdy-gtfs-wersja-tymczasowa",
+  },
+  {
+    name: "Carris",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10217",
   },
   {
     name: "Carris Metropolitana (TML)",
@@ -1208,9 +1393,39 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/",
   },
   {
+    name: "Fertagus",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/185",
+  },
+  {
+    name: "Rede SIGA, Madeira",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10228",
+  },
+  {
+    name: "CIM do Tâmega e Sousa",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/195",
+  },
+  {
+    name: "S.C. Informatică Feroviară S.A.",
+    licence: "CC BY 4.0",
+    url: "https://data.gov.ro/organization/sc-informatica-feroviara-sa",
+  },
+  {
+    name: "S.C. Informatică Feroviară S.A.",
+    licence: "OGL-ROU-1.0",
+    url: "https://data.gov.ro/organization/sc-informatica-feroviara-sa",
+  },
+  {
     name: "Grad Beograd",
     licence: "SODL",
     url: "https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/",
+  },
+  {
+    name: "Grad Kragujevac",
+    licence: "SODL",
+    url: "https://data.gov.rs/sr/datasets/gtfs-kragujevats/",
   },
   {
     name: "Grad Niš",
@@ -1232,6 +1447,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     licence: "CC BY 4.0",
     url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
   },
+  {
+    name: "Dopravný podnik mesta Prešov, akciová spoločnosť",
+    licence: "CC BY 4.0",
+    url: "https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079",
+  },
+  {
+    name: "Železnice Slovenskej republiky",
+    licence: "CC BY 1.0",
+    url: "https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888",
+  },
 ];
 
 /** The publishers of their delays and alerts, whose licence can be another one. */
@@ -1247,9 +1472,49 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://gtfs.openov.nl/LICENSE.TXT",
   },
   {
+    name: "Ville de Luxembourg, Service AVL",
+    licence: "CC0",
+    url: "https://data.public.lu/fr/datasets/mobilite-avl-autobus/",
+  },
+  {
+    name: "Stadt Wien – Wiener Linien (data.wien.gv.at), Zuugle Services GmbH",
+    licence: "CC BY 4.0",
+    url: "https://wiener-linien-gtfs-rt.zuugle-services.com/",
+  },
+  {
+    name: "Sofia Municipality",
+    licence: "CC BY 4.0",
+    url: "https://www.sofia.bg/bg/transport-data",
+  },
+  {
+    name: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+    url: "https://www.traffic4cyprus.org.cy/dataset/publictransportrealtime_gtfs_rt",
+  },
+  {
+    name: "Pražská integrovaná doprava (ROPID)",
+    licence: "CC BY 4.0",
+    url: "https://pid.cz/o-systemu/opendata/",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",
+  },
+  {
+    name: "Consorcio de Transportes de Bizkaia (CTB)",
+    licence: "CC BY 4.0",
+    url: "https://data.ctb.eus/dataset/metro-bilbao-online",
+  },
+  {
+    name: "Renfe Operadora (Alta Velocidad, Larga y Media Distancia)",
+    licence: "CC BY 4.0",
+    url: "https://data.renfe.com/dataset/horarios-viaje-alta-velocidad-larga-media-distancia",
+  },
+  {
+    name: "Renfe Operadora",
+    licence: "CC BY 4.0",
+    url: "https://data.renfe.com/dataset?res_format=GTFS-RT",
   },
   {
     name: "Communauté de Communes du Sud Corse",
@@ -1260,6 +1525,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Communauté d'Agglomération Gap-Tallard-Durance",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reels-du-reseau-de-transports-lagglo-en-bus-communaute-dagglomeration-gap-tallard-durance",
+  },
+  {
+    name: "Syndicat mixte Atoumod",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
   },
   {
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
@@ -1285,16 +1555,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Ametis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/ametis",
-  },
-  {
-    name: "Communauté Urbaine d'Arras",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-artis",
-  },
-  {
-    name: "Syndicat mixte Atoumod",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/astrobus-lisieux-normandie",
   },
   {
     name: "Métropole Rouen Normandie",
@@ -1420,6 +1680,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "La Roche-sur-Yon Agglomération",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-de-transport-impulsyon-a-la-roche-sur-yon",
+  },
+  {
+    name: "Angers Loire Métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/angers-loire-metropole-reseau-irigo-gtfs-gtfs-rt-siri",
   },
   {
     name: "Lorient Agglomération",
@@ -1562,11 +1827,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-rlv-mobilites",
   },
   {
-    name: "Carcassonne Agglo",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-rtca",
-  },
-  {
     name: "Grand Bourg Agglomération",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/rubis-grand-bourg-mobilites-offre-de-transport-theorique-et-temps-reel",
@@ -1597,6 +1857,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-sncf",
   },
   {
+    name: "STAR",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-dans-les-formats-gtfs-et-netex-ainsi-que-les-urls-dacces-au-gtfs-rt-1",
+  },
+  {
     name: "Saint-Etienne Métropole",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-du-reseau-stas",
@@ -1615,6 +1880,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Transdev Var",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/le-taco-1",
+  },
+  {
+    name: "Montpellier Méditerranée Métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain",
   },
   {
     name: "Tango",
@@ -1662,11 +1932,6 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/offre-transport-en-commun-du-reseau-transpor-gtfs",
   },
   {
-    name: "Syndicat Intercommunal de Mobilité et d'Organisation Urbaine du Valenciennois",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/simouv-horaires-theoriques-format-gtfs-et-temps-reel-format-siri-transvilles-valenciennes",
-  },
-  {
     name: "AGGLOMERATION DU GARD RHODANIEN",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-transport-2024",
@@ -1677,8 +1942,77 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://transport.data.gouv.fr/datasets/horaires-reseau-zest",
   },
   {
+    name: "Mór helyi járat – M-BUSSAL Kft.",
+    licence: "CC BY 4.0",
+    url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
+  },
+  {
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
+  },
+  {
+    name: "Regione Toscana, Autolinee Toscane S.p.A.",
+    licence: "CC BY 4.0",
+    url: "https://dati.toscana.it/dataset/rt-oraritr",
+  },
+  {
+    name: "Entur AS",
+    licence: "NLOD 2.0",
+    url: "https://developer.entur.no/terms-of-service",
+  },
+  {
+    name: "ZTM Gdańsk",
+    licence: "CC BY 4.0",
+    url: "https://ckan.multimediagdansk.pl/dataset/tristar",
+  },
+  {
+    name: "ZKM Gdynia",
+    licence: "CC BY 4.0",
+    url: "https://otwartedane.gdynia.pl/pl/dataset/aktualne-prognozy-przyjazdow",
+  },
+  {
+    name: "ZTP w Krakowie",
+    licence: "CC BY 4.0",
+    url: "https://gtfs.ztp.krakow.pl/",
+  },
+  {
+    name: "Urząd Miasta Łodzi",
+    licence: "open data",
+    url: "https://otwarte.miasto.lodz.pl/",
+  },
+  {
+    name: "ZTM Poznań",
+    licence: "open data",
+    url: "https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/",
+  },
+  {
     name: "ZDiTM Szczecin",
     licence: "CC0",
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
+  },
+  {
+    name: "Transportes Metropolitanos de Lisboa (GO Hub)",
+    licence: "CC BY 4.0",
+    url: "https://go.tmlmobilidade.pt/hub/docs/api",
+  },
+];
+
+/** Who the stations' positions are from, where the timetable has none. */
+export const POSITIONS: Array<{ name: string; licence: string; url: string }> = [
+  {
+    name: "European Union Agency for Railways (ERA), RINF",
+    licence: "CC BY 4.0",
+    url: "https://doi.org/10.5281/zenodo.16413403",
+  },
+  {
+    name: "Agenția de Informații Geospațiale a Apărării",
+    licence: "CC BY 4.0",
+    url: "https://data.gov.ro/dataset/denumiri-geografice-pentru-teritoriul-romaniei",
+  },
+  {
+    name: "GeoNames",
+    licence: "CC BY 4.0",
+    url: "https://www.geonames.org/",
   },
 ];

@@ -12,7 +12,7 @@ on:
   # token that can only read, and can't take the train anyway.)
   pull_request:
     types: [labeled]
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] it runs main's scripts, never the code of the run
     workflows: [CI, Region data, Transit import, Development routing build]
     types: [completed]
   workflow_dispatch:
@@ -62,7 +62,7 @@ jobs:
           [[ $cars == 0 && $trains == 0 ]] || echo "yes=true" >>"$GITHUB_OUTPUT"
       # all commits, and of the files only the scripts: merging fetches what it needs
       - if: steps.anything.outputs.yes
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
@@ -71,7 +71,7 @@ jobs:
             scripts/ci
             .github
       - if: steps.anything.outputs.yes
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - if: steps.anything.outputs.yes

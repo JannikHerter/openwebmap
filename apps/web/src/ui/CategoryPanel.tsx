@@ -1,6 +1,7 @@
 import type {
   ChargeLocation,
   ChargingResponse,
+  Facility,
   FuelKind,
   FuelMaxPrices,
   FuelResponse,
@@ -24,15 +25,18 @@ import {
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
-import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
+import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
+import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
+  canSortByPrice,
   FUEL_KINDS,
   FUEL_LABELS,
   fetchFuel,
   formatFuelPrice,
   fuelLabel,
   isFeedStation,
+  MAX_SOURCES,
   maxPricesAt,
   placeFromStation,
   reportedAt,
@@ -41,8 +45,9 @@ import {
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { type Failure, failureOf, withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
+import { namesInBothScripts } from "../lib/latin.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
@@ -51,7 +56,14 @@ import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { addPins, PIN_DOTS, PINS, removePins } from "../map/nearbyPins.ts";
-import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
+import {
+  assignSites,
+  fetchParking,
+  freeLabel,
+  matchesParkingSite,
+  parkingCredit,
+} from "../parking/parking.ts";
+import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -64,15 +76,16 @@ import {
   type FilterId,
   matchesIntent,
 } from "../search/intent.ts";
-import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
+import { categoryName, FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
-import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
-import { CategoryChips } from "./CategoryChips.tsx";
-import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
+import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
+import { type ListedId, type NearbyList, useAppState, useDispatch } from "../state.tsx";
+import { CategoryChips, ScrollRow } from "./CategoryChips.tsx";
+import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -179,12 +192,26 @@ function openStatesOf(
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
 type Nearby = Place & {
   distance: number;
-  def: CategoryDef | undefined;
+  def: ListDef | undefined;
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
 };
-type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?];
+type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?, Facility[]?];
+
+/** The definitions of the kinds among `ids`; `table` null: made from their OSM tag alone. */
+const kindDefs = (ids: ListedId[], table: PlaceKinds | null): ListDef[] =>
+  ids.filter(isKind).map((id) => {
+    const kind = table?.kinds.get(id);
+    return {
+      id,
+      icon: categoryIcon(id),
+      kinds: [id.split("=")[1] as string],
+      osmTags: kind?.osmTags ?? [id.replace("=", ":")],
+      searchOnly: true,
+      ...(kind?.ranked ? { ranked: true } : {}),
+    };
+  });
 
 /** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
 const BRAND_LIMIT = 30;
@@ -216,16 +243,17 @@ function useListAnswer<T>(stations: Nearby[], empty: T) {
   return [answer?.ids === ids ? answer.value : empty, publish] as const;
 }
 
-/** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
+/** Live free spaces for the car parks in the list. */
 function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   const parks = places.filter((p) => p.def?.id === "parking");
-  const [byId, setById] = useListAnswer(parks, new Map<string, { free: number; total?: number }>());
+  type ParkingBadge = { free: number; credit: string };
+  const [byId, setById] = useListAnswer(parks, new Map<string, ParkingBadge>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
     if (!parks.length) return;
     const xs = parks.map((p) => p.lngLat[0]);
     const ys = parks.map((p) => p.lngLat[1]);
-    const pad = 0.002;
+    const pad = 0.003; // includes a 200 m reach east-west in Luxembourg
     const controller = new AbortController();
     fetchParking(
       [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
@@ -234,10 +262,10 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
       .then(async (res) => {
         if (tap.current) await tap.current;
         if (controller.signal.aborted) return;
-        const map = new Map<string, { free: number; total?: number }>();
+        const map = new Map<string, ParkingBadge>();
         for (const [id, site] of assignSites(parks, res.sites)) {
           const label = freeLabel(site);
-          if (label) map.set(id, label);
+          if (label) map.set(id, { free: label.free, credit: parkingCredit(site) });
         }
         setById(map);
       })
@@ -508,14 +536,8 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
     return x >= left && x <= width - right && y >= top && y <= height - bottom;
   });
   if (inView) return;
-  const [w, s, e, n] = bboxOf(pts);
-  map.fitBounds(
-    [
-      [w, s],
-      [e, n],
-    ],
-    { ...fitPadding(map), maxZoom: 16, duration: 600 },
-  );
+  const box = bboxOf(pts);
+  fitWhenTaller(map, () => map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 }));
 }
 
 /**
@@ -537,8 +559,19 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    options: routeOptions,
   } = useAppState();
-  const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
+  // a list of a kind of place that only the search knows: also after a reload or Back
+  const asksKinds = categories.some(isKind);
+  const table = usePlaceKinds(asksKinds);
+  const kinds = asksKinds ? table : null;
+  const defs = useMemo<ListDef[]>(
+    () =>
+      kinds === undefined
+        ? []
+        : [...CATEGORIES.filter((c) => categories.includes(c.id)), ...kindDefs(categories, kinds)],
+    [categories, kinds],
+  );
   const section = useRef<HTMLElement>(null);
   const tap = usePendingTap();
   const resumeCenter = saved?.center;
@@ -547,7 +580,7 @@ export function CategoryPanel() {
   const lastComplete = useRef<Nearby[]>([]);
   const lastFeeds = useRef<AreaFeeds>([]);
   const [status, setStatus] = useState<
-    "loading" | "adding" | "ready" | "error" | "zoom-in" | "no-location"
+    "loading" | "adding" | "ready" | Failure | "zoom-in" | "no-location"
   >("loading");
   const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
   const openOnly = hours !== false;
@@ -583,6 +616,10 @@ export function CategoryPanel() {
   const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(
     saved?.chargerFilters ?? new Set(),
   );
+  const ownCar = chosenElectric(useVehicles()[0], routeOptions);
+  const forOwnCar =
+    ownCar?.plugs.length === chargerFilters.size &&
+    ownCar.plugs.every((plug) => chargerFilters.has(plug));
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
@@ -815,7 +852,7 @@ export function CategoryPanel() {
         if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus("error");
+        if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
       });
     return () => controller.abort();
   }, [center, brand, map]);
@@ -838,7 +875,7 @@ export function CategoryPanel() {
     if (!defs.length) {
       lastFeeds.current = [];
       setResults([]);
-      setStatus("ready");
+      setStatus(kinds === undefined ? "loading" : "ready");
       return;
     }
     const controller = new AbortController();
@@ -854,7 +891,7 @@ export function CategoryPanel() {
       setResults([]);
     }
     setStatus("loading");
-    const tagToDef = new Map<string, CategoryDef>();
+    const tagToDef = new Map<string, ListDef>();
     for (const d of defs) for (const tag of d.osmTags) tagToDef.set(tag, d);
     // In a city 1 km has plenty; in a small town it has two supermarkets: go wider until
     // the list has enough to choose from (each step is one fast lookup). With "open now" the
@@ -934,10 +971,19 @@ export function CategoryPanel() {
         const chargingDef = defs.find((d) => d.id === "charging");
         const parkingDef = defs.find((d) => d.id === "parking");
         const fuelDef = defs.find((d) => d.id === "fuel");
-        const knownFor = (def: CategoryDef, rows = geocoded) => rows.filter((p) => p.def === def);
-        const withFeeds = ([chargers, parks, fuel]: AreaFeeds) => {
+        const knownFor = (def: ListDef, rows = geocoded) => rows.filter((p) => p.def === def);
+        const facilities = tags.some(
+          (tag) => tag === "amenity:toilets" || tag === "amenity:drinking_water",
+        );
+        const withFeeds = ([chargers, parks, fuel, registers]: AreaFeeds) => {
           // Keep the original order for matching ties and don't mutate a row already on screen.
-          const list = [...geocoded];
+          const list =
+            facilities && registers
+              ? withFacilities(geocoded, registers, center, radiusKm, (p, distance) => {
+                  const def = tagToDef.get(p.category?.replace("=", ":") ?? "");
+                  return def && !extra.length ? { ...p, def, distance } : undefined;
+                })
+              : [...geocoded];
           if (chargingDef && chargers) {
             const known = knownFor(chargingDef);
             // Match against the whole area, before filters narrow the live counts' lookup.
@@ -974,7 +1020,7 @@ export function CategoryPanel() {
               if (
                 known.some((p) => {
                   const d = distanceM(p.lngLat, at);
-                  return d < 120 || (d < 300 && sameCarPark(p.name, site.name));
+                  return matchesParkingSite(p.name, site, d);
                 })
               )
                 continue;
@@ -1010,7 +1056,7 @@ export function CategoryPanel() {
 
         // Keep stations and addresses already on screen at this centre. Match them
         // again since the geocoder's 50 can now include a previously feed-only station.
-        const adding = chargingDef || parkingDef || fuelDef;
+        const adding = chargingDef || parkingDef || fuelDef || facilities;
         for (const p of lastComplete.current) ids.add(p.id);
         const preview = adding ? withFeeds(lastFeeds.current).filter((p) => ids.has(p.id)) : [];
         // Ask once at the confirmed radius. A complete answer also covers the narrower
@@ -1023,6 +1069,9 @@ export function CategoryPanel() {
               parkingDef &&
                 listFeed(knownFor(parkingDef, preview), fetchParking, box, controller.signal),
               fuelDef && listFeed(knownFor(fuelDef, preview), fetchFuel, box, controller.signal),
+              facilities
+                ? fetchFacilities(center, radiusKm, controller.signal).catch(() => [])
+                : undefined,
             ])
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
@@ -1060,20 +1109,28 @@ export function CategoryPanel() {
           showNearest(
             map,
             center,
-            statesFirst ? shown.filter((p) => statesFirst.get(p.id)?.state === "open") : shown,
+            statesFirst
+              ? shown.filter(
+                  (p) =>
+                    p.facility?.report?.working !== false &&
+                    statesFirst.get(p.id)?.state === "open",
+                )
+              : shown,
           );
       })
       .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError" && !controller.signal.aborted) setStatus("error");
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted)
+          setStatus(failureOf(err));
         controller.abort(); // a failed radius lookup can leave name searches in flight
       });
     return () => controller.abort();
-  }, [center, defs, map, brand, wanted, openOnly, at, tap]);
+  }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
       (p) =>
-        (!openOnly || openStates.get(p.id)?.state === "open") &&
+        (!openOnly ||
+          (p.facility?.report?.working !== false && openStates.get(p.id)?.state === "open")) &&
         (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)) &&
         matchesFilters(p, filters),
     );
@@ -1089,7 +1146,8 @@ export function CategoryPanel() {
     return filterOptions(
       results.filter(
         (p) =>
-          (!openOnly || openStates.get(p.id)?.state === "open") &&
+          (!openOnly ||
+            (p.facility?.report?.working !== false && openStates.get(p.id)?.state === "open")) &&
           (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)),
       ),
       filters,
@@ -1126,6 +1184,7 @@ export function CategoryPanel() {
   const listSource = priceSource ? fuel.sources[priceSource] : undefined;
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
+  const parkingSources = new Set(visible.map((p) => parking.get(p.id)?.credit).filter(Boolean));
   const chargingSources = visible.flatMap((p) =>
     [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
       (s) => s !== undefined,
@@ -1163,7 +1222,11 @@ export function CategoryPanel() {
       type: "FeatureCollection",
       features: visible.map((p) => ({
         type: "Feature",
-        properties: { id: p.id, name: p.name, open: openStates.get(p.id)?.state !== "closed" },
+        properties: {
+          id: p.id,
+          name: p.name,
+          open: p.facility?.report?.working !== false && openStates.get(p.id)?.state !== "closed",
+        },
         geometry: { type: "Point", coordinates: p.lngLat },
       })),
     });
@@ -1197,13 +1260,18 @@ export function CategoryPanel() {
   );
 
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
-  const looking = defs.length > 0 || !!brand;
+  const looking = categories.length > 0 || !!brand;
   // (a search that failed leaves the last rows, and nobody fills in their hours any more)
-  const linesPending = evaluated?.pending && status !== "error";
+  const linesPending = evaluated?.pending && status !== "error" && status !== "too-many";
 
   return (
     <section ref={section} className="category">
-      <h2>{title}</h2>
+      <div className="category-title">
+        <h2>{title}</h2>
+        {!brand && categories.length ? (
+          <strong>{categories.map(categoryName).join(" · ")}</strong>
+        ) : null}
+      </div>
       {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
       <CategoryChips
         selected={categories}
@@ -1272,6 +1340,16 @@ export function CategoryPanel() {
       {categories.includes("charging") ? (
         <fieldset className="charger-filters">
           <legend>{t("chargerFilters")}</legend>
+          {ownCar ? (
+            <button
+              type="button"
+              className={`chip-button${forOwnCar ? " active" : ""}`}
+              aria-pressed={forOwnCar}
+              onClick={() => setChargerFilters(new Set(forOwnCar ? [] : ownCar.plugs))}
+            >
+              {t("chargerFits", { name: ownCar.name })}
+            </button>
+          ) : null}
           {CHARGER_FILTERS.filter(
             ({ id }) =>
               chargerFilters.has(id) ||
@@ -1298,34 +1376,36 @@ export function CategoryPanel() {
       {ranked || options.length ? (
         <fieldset className="nearby-filters">
           <legend className="visually-hidden">{t("nearbyFilters")}</legend>
-          {ranked ? (
-            <button
-              type="button"
-              className={`chip-button${nearestFirst ? " active" : ""}`}
-              aria-pressed={nearestFirst}
-              title={nearestFirst ? undefined : t("nearbyRankedHint")}
-              onClick={() => setNearestFirst((v) => !v)}
-            >
-              {t("sortNearest")}
-            </button>
-          ) : null}
-          {options.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              className={`chip-button${filters.has(o.key) ? " active" : ""}`}
-              aria-pressed={filters.has(o.key)}
-              onClick={() =>
-                setFilters((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(o.key)) next.add(o.key);
-                  return next;
-                })
-              }
-            >
-              {filterLabel(o.group, o.value)}
-            </button>
-          ))}
+          <ScrollRow className="filter-chips">
+            {ranked ? (
+              <button
+                type="button"
+                className={`chip-button${nearestFirst ? " active" : ""}`}
+                aria-pressed={nearestFirst}
+                title={nearestFirst ? undefined : t("nearbyRankedHint")}
+                onClick={() => setNearestFirst((v) => !v)}
+              >
+                {t("sortNearest")}
+              </button>
+            ) : null}
+            {options.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={`chip-button${filters.has(o.key) ? " active" : ""}`}
+                aria-pressed={filters.has(o.key)}
+                onClick={() =>
+                  setFilters((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(o.key)) next.add(o.key);
+                    return next;
+                  })
+                }
+              >
+                {filterLabel(o.group, o.value)}
+              </button>
+            ))}
+          </ScrollRow>
         </fieldset>
       ) : null}
       {categories.includes("fuel") && kind ? (
@@ -1342,7 +1422,7 @@ export function CategoryPanel() {
               {fuelLabel(k, undefined, listSource)}
             </button>
           ))}
-          {visible.some((p) => fuel.byId.has(p.id)) ? (
+          {canSortByPrice(visible, fuel.byId, kind) ? (
             <button
               type="button"
               className={`chip-button${cheapestFirst ? " active" : ""}`}
@@ -1387,6 +1467,7 @@ export function CategoryPanel() {
         <p className="muted">{t("searching")}</p>
       ) : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
@@ -1406,15 +1487,20 @@ export function CategoryPanel() {
             p.addr?.city ??
             p.feedAddress ??
             (feedSourceOf(p.id) || isFeedStation(p.id) ? p.address : undefined);
-          const detail = [
+          const details = [
             // a chain's stores are all of one kind: where each one is tells them apart
-            brand ? shortAddress(p.address) : kindLabel(p.category),
+            brand
+              ? shortAddress(p.address)
+              : p.facility?.kind === "drinking_water"
+                ? t("facilityWater")
+                : kindLabel(p.category),
             cuisineLabel(p.tags?.cuisine),
             hotelStarsLabel(p.category, p.tags?.stars),
             !brand && location !== p.name && location,
           ]
             .filter(Boolean)
             .join(" · ");
+          const detail = namesInBothScripts(details, [], p.country);
           const extra = media.get(p.id);
           // "Castle" over "Castle · 7 km" says nothing
           const summary =
@@ -1449,7 +1535,12 @@ export function CategoryPanel() {
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
                   </span>
-                  {linesPending && p.tags?.opening_hours && !openStates.has(p.id) ? (
+                  {p.facility ? (
+                    <span className="result-address">{facilityLine(p.facility)}</span>
+                  ) : null}
+                  {p.facility?.report?.working === false ? null : linesPending &&
+                    p.tags?.opening_hours &&
+                    !openStates.has(p.id) ? (
                     <span className="pending-hours" aria-hidden="true" />
                   ) : at === undefined ? (
                     <OpenLine state={openStates.get(p.id)} />
@@ -1465,9 +1556,9 @@ export function CategoryPanel() {
                   ) : null}
                   {own !== undefined && kind ? (
                     <span className="charging-badge fuel-price">
-                      {fuelLabel(kind, station, source)} {formatFuelPrice(own)}
+                      {fuelLabel(kind, station, source)} {formatFuelPrice(own, station?.currency)}
                       {station && source ? (
-                        <span className="muted"> {reportedAt(station, kind)}</span>
+                        <span className="muted"> {reportedAt(station, kind, source)}</span>
                       ) : null}
                     </span>
                   ) : null}
@@ -1508,6 +1599,20 @@ export function CategoryPanel() {
           );
         })}
       </ul>
+      {[...new Set(visible.flatMap((p) => (p.facility ? [p.facility.credit] : [])))].map(
+        (credit) => (
+          <p className="muted small" key={credit}>
+            <LicensedText text={credit} />
+          </p>
+        ),
+      )}
+      {parkingSources.size ? (
+        <p className="muted small parking-source">
+          <LicensedText
+            text={`${t("parkingLive")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
+          />
+        </p>
+      ) : null}
       {chargingSources.length ? (
         // the live counts name their publishers once, as the prices do
         <p className="muted small charging-source">

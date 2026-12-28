@@ -32,7 +32,8 @@ class AlongRouteScreenTest : CarTest() {
         assertTrue(screens.top is AlongRouteScreen)
         val kinds = show(AlongRouteScreen(env))
         val kindRows = (kinds.onGetTemplate() as ListTemplate).rows()
-        assertEquals(listOf("Gas stations", "Charging", "Restaurants", "Cafés", "Parking"), kindRows.map { it.title.toString() })
+        // as many as the car shows (often six): what a driver needs most comes first
+        assertEquals(listOf("Gas stations", "Charging", "Restaurants", "Cafés", "Parking"), kindRows.take(5).map { it.title.toString() })
         kindRows[0].click()
         idle()
         assertTrue(screens.top is AlongPlacesScreen)

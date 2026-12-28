@@ -1,6 +1,6 @@
 # Facts from places' own websites
 
-What "Ask the map" ([ADR 0024](../decisions/0024-ask-the-map.md)) knows beyond OSM: opening and kitchen hours, dishes with
+What "Ask the map" ([ADR 0032](../decisions/0032-ask-the-map.md)) knows beyond OSM: opening and kitchen hours, dishes with
 prices, and traits like "dogs welcome", each with the page, its words and the day we read it. So far only Ulm and
 Neu-Ulm (box 9.90,48.34,10.07,48.45), in a research database that isn't published.
 

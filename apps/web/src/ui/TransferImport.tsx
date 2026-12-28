@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
 import { readTransfer, TRANSFER_PARAM } from "../lib/transfer.ts";
 import { MAX_SAVED } from "../place/saved.ts";
+import { useSaved } from "../place/savedStore.ts";
 import type { Place } from "../search/photon.ts";
 
 /** `#import=…` from a "send to another device" link, taken out of the URL at startup. */
@@ -24,7 +24,7 @@ const incoming = (() => {
 /** Asks before adding places from a transfer link to the saved ones. */
 export function TransferImport() {
   const [places, setPlaces] = useState<Place[]>([]);
-  const [saved, setSaved] = useStored<Place[]>("saved", []);
+  const [saved, setSaved] = useSaved();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -44,8 +44,8 @@ export function TransferImport() {
   }, [places]);
 
   if (!places.length) return null;
-  // what doesn't fit into the saved places stays out (the next save would drop it again)
-  const { added, skipped } = mergePlaces(saved, places);
+  // what doesn't fit into the saved places stays out
+  const { added, updated, skipped } = mergePlaces(saved, places);
   const close = () => {
     ref.current?.close();
     setPlaces([]);
@@ -70,7 +70,7 @@ export function TransferImport() {
         <button
           type="button"
           className="action primary"
-          disabled={added === 0 && skipped > 0}
+          disabled={added === 0 && updated === 0 && skipped > 0}
           onClick={() => {
             setSaved((prev) => mergePlaces(prev, places).saved);
             close();

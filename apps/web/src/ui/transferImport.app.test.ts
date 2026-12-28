@@ -2,6 +2,7 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 import { takeShare } from "../lib/shareTarget.ts";
 import { transferLink } from "../lib/transfer.ts";
+import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import { box, button, click, later, openApp, screen, waitFor, within } from "../test/app.tsx";
 
@@ -43,7 +44,7 @@ test("a transfer link asks once, however late its second answer comes", async ()
     },
   }));
   onTestFinished(() => void vi.doUnmock("../lib/transfer.ts"));
-  await openApp(await transferLink([DOM], ORIGIN));
+  await openApp((await transferLink([DOM], ORIGIN)) ?? "");
   expect(answers).toHaveLength(2);
   await answers[1]?.resolve([DOM]);
   await click(within(await asks()).getByRole("button", { name: "Add" }));
@@ -52,18 +53,18 @@ test("a transfer link asks once, however late its second answer comes", async ()
 });
 
 test("a transfer link into a full list says what doesn't fit", async () => {
-  const link = await transferLink([DOM, STATION], ORIGIN);
-  const full = Array.from({ length: 99 }, (_, i) => ({
+  const link = (await transferLink([DOM, STATION], ORIGIN)) ?? "";
+  const full = Array.from({ length: MAX_SAVED - 1 }, (_, i) => ({
     id: `x${i}`,
     name: `P${i}`,
     lngLat: [6.9, 50.9],
   }));
   await openApp(link, { stored: { saved: full } });
-  const note = "No room for 1 of them: you can save 100 places at most.";
+  const note = "No room for 1 of them: you can save 3000 places at most.";
   let ask = await asks();
   expect(ask.textContent).toContain(note);
   await click(within(ask).getByRole("button", { name: "Add" }));
-  expect(saved()).toHaveLength(100);
+  expect(saved()).toHaveLength(MAX_SAVED);
   // full now: the place already saved is no news, the other one has no room
   await openApp(link, { keepStorage: true });
   ask = await asks();
@@ -72,7 +73,7 @@ test("a transfer link into a full list says what doesn't fit", async () => {
 });
 
 test("a transfer link shared to the installed app opens as that link", async () => {
-  const link = await transferLink([DOM], ORIGIN);
+  const link = (await transferLink([DOM], ORIGIN)) ?? "";
   await openApp("/");
   // the share target's text, moved into the fragment by the service worker
   history.replaceState(null, "", `/#share_text=${encodeURIComponent(`My places: ${link}`)}`);
