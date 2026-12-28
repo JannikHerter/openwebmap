@@ -1,0 +1,38 @@
+seen                          n     dump %     ours %
+  House  street          1982727      99.34      99.34
+  House  municipality    1982725      99.66      99.95
+  Poi    street            67661      81.58      94.19
+  Poi    municipality      77484      99.00      99.86
+  Poi    number            21542      38.36      69.33
+  Street municipality     321449      98.87      99.77
+held back                     n     dump %     ours %
+  House  street           883595      99.40      99.41
+  House  municipality     883595      99.76      99.78
+  Poi    street            31802      82.55      94.20
+  Poi    municipality      35776      99.48      99.86
+  Poi    number             9610      32.94      68.55
+  Street municipality     144225      99.39      99.60
+not judged, because no address of the register can be meant
+  House      72857 of   2939179    2.48 %
+  Poi       144929 of    258199   56.13 %
+  Street    132739 of    598916   22.16 %
+  not asked about: 153847 places, land and water, 1120961 not in the extract
+  the dump's place for an object is at most 2.2 km from the map's middle of it (has to be under 0.7)
+  a road has a point every 1.8 km (has to be under 14), a border below the counties or a settlement is 26.5 km wide (under 80)
+which rule is how often right
+  House  street    denied road               11   36.36 %
+  House  street    house                    107   61.68 %
+  House  street    house and road           601   80.37 %
+  House  street    none                      30    0.00 %
+  House  street    own                  2827892   99.40 %
+  House  street    own place              37315   98.07 %
+  House  street    relation                   7  100.00 %
+  House  street    road                     359   39.55 %
+  Poi    street    denied road              156   55.77 %
+  Poi    street    house                   5635   89.32 %
+  Poi    street    house and road         90424   96.10 %
+  Poi    street    none                      86    0.00 %
+  Poi    street    own                      880   84.66 %
+  Poi    street    own place                 37   67.57 %
+  Poi    street    relation                   1  100.00 %
+  Poi    street    road                    2244   40.15 %

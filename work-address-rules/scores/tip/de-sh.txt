@@ -1,0 +1,58 @@
+seen                          n     dump %     ours %
+  House  street           400180      99.20      99.21
+  House  postcode         400179      99.80      99.83
+  House  municipality     400174      99.69      99.85
+  Poi    street            11382      85.73      92.57
+  Poi    postcode          11862      99.36      99.71
+  Poi    municipality      11871      98.80      99.61
+  Poi    number             2344      42.15      56.66
+  Street postcode          62790      99.34      99.52
+  Street municipality      62882      98.60      99.31
+held back                     n     dump %     ours %
+  House  street           295968      99.10      99.10  <<
+  House  postcode         295968      99.82      99.75  <<
+  House  municipality     295968      99.92      99.98
+  Poi    street            10040      86.51      94.50
+  Poi    postcode          11021      98.83      99.46
+  Poi    municipality      11040      98.56      99.91
+  Poi    number             2786      41.31      69.13
+  Street postcode          42413      98.73      98.76
+  Street municipality      42885      97.33      99.54
+not judged, because no address of the register can be meant
+  House      43177 of    739325    5.84 %
+  Poi        35258 of     58174   60.61 %
+  Street     32757 of    139205   23.53 %
+  not asked about: 21466 places, land and water, 760247 not in the extract
+  the dump's place for an object is at most 0.3 km from the map's middle of it (has to be under 0.7)
+  a road has a point every 1.9 km (has to be under 14), a border below the counties or a settlement is 24.4 km wide (under 80)
+which rule is how often right
+  House  street    denied road               19   63.16 %
+  House  street    house                     46   67.39 %
+  House  street    house and road           660   88.03 %
+  House  street    none                       4    0.00 %
+  House  street    own                   692295   99.24 %
+  House  street    own place               2521   89.73 %
+  House  street    road                     603   66.33 %
+  House  postcode  neighbours              1239   97.66 %
+  House  postcode  none                     231    0.00 %
+  House  postcode  own                   627392   99.83 %
+  House  postcode  postcode area          66658   99.86 %
+  House  postcode  same street              627  100.00 %
+  Poi    street    denied road              124   67.74 %
+  Poi    street    house                    963   80.58 %
+  Poi    street    house and road         18270   96.19 %
+  Poi    street    none                       9    0.00 %
+  Poi    street    own                      414   89.37 %
+  Poi    street    own place                  7   71.43 %
+  Poi    street    relation                   4   75.00 %
+  Poi    street    road                    1631   74.31 %
+  Poi    postcode  neighbours                10  100.00 %
+  Poi    postcode  none                       2    0.00 %
+  Poi    postcode  own                      479   99.79 %
+  Poi    postcode  postcode area          22359   99.60 %
+  Poi    postcode  same street               33   96.97 %
+  Street postcode  neighbours               161   95.65 %
+  Street postcode  none                      26    0.00 %
+  Street postcode  own                      391   96.68 %
+  Street postcode  postcode area         104389   99.27 %
+  Street postcode  same street              236   91.95 %
