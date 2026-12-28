@@ -629,7 +629,7 @@ export interface ParkingSite {
   updated?: string;
   /** The operator's page. */
   url?: string;
-  source: "mobidata-bw" | "rdw" | "gent" | "vdl";
+  source: "mobidata-bw" | "rdw" | "gent" | "vdl" | "city";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }

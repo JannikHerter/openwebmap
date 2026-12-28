@@ -14,6 +14,15 @@ import org.openwebmap.app.testing.ok
 
 /** A port of the web app's parking/parking.test.ts, plus the requests. */
 class ParkingTest {
+    @Test
+    fun `an expired city pin cannot switch to a neighbouring garage`() {
+        val other = site("city:basel.a", LngLat(7.59, 47.55), 8, "Central").copy(source = "city")
+        val parks = listOf(ParkSpot("city:basel.b", "East", other.at), ParkSpot("osm", "East", LngLat(7.5901, 47.55)))
+        assertEquals(0, assignSites(parks, listOf(other)).size)
+        assertTrue(matchesParkingSite("Parkhaus Céntral", other, 80.0))
+        assertEquals(other, assignSites(listOf(ParkSpot(other.id, "P", other.at)), listOf(other))[other.id])
+    }
+
     private fun site(id: String, at: LngLat, free: Int? = null, name: String = id) =
         ParkingSite(id = id, name = name, lngLat = listOf(at.lon, at.lat), free = free, capacity = free?.let { 300 })
 

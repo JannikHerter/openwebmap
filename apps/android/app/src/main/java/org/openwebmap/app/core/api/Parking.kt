@@ -28,7 +28,7 @@ data class ParkingSite(
     val updated: String? = null,
     /** The operator's page. */
     val url: String? = null,
-    /** mobidata-bw, rdw, gent or vdl. */
+    /** mobidata-bw, rdw, gent, vdl or city. */
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
@@ -45,6 +45,7 @@ val PARKING_SOURCES = mapOf(
     "rdw" to "RDW (CC0)",
     "gent" to "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
     "vdl" to "data.public.lu",
+    "city" to "OpenWebMap",
 )
 
 /** Answers of the last minute are reused (counts change every few minutes). */
@@ -129,9 +130,13 @@ fun sameCarPark(a: String?, b: String?): Boolean {
     return x.length >= 3 && x == bare(b)
 }
 
+private val CITY_PREFIX = Regex("""^(?:parking|parkhaus|parcheggio|parkiraliste|(?:javna )?garaza|p\+r|liityntapysakointi|p-)\s+""")
+private fun cityName(name: String) = normalize(name).replace(CITY_PREFIX, "")
+
 /** In Luxembourg, distinct garages can be 45 m apart but two entrances can be 185 m apart. */
 fun matchesParkingSite(name: String?, site: ParkingSite, d: Double): Boolean =
-    if (site.source == "vdl") d < 20 || (d < 200 && sameCarPark(name?.replace(Regex("^parking\\s+", RegexOption.IGNORE_CASE), ""), site.name))
+    if (site.source == "city") d < 200 && name != null && sameCarPark(cityName(name), cityName(site.name))
+    else if (site.source == "vdl") d < 20 || (d < 200 && sameCarPark(name?.replace(Regex("^parking\\s+", RegexOption.IGNORE_CASE), ""), site.name))
     else d < 120 || (d < 300 && sameCarPark(name, site.name))
 
 /** An OSM car park (or any place) to give a feed site to. */
@@ -149,8 +154,12 @@ fun assignSites(parks: List<ParkSpot>, sites: List<ParkingSite>): Map<String, Pa
     for (park in parks) {
         for (site in sites) {
             val d = distanceM(site.at, park.at)
-            if (park.id.startsWith("vdl:") && park.id != site.id) continue
-            if (site.source == "vdl") {
+            if (park.id == site.id && site.source == "city") {
+                pairs += Pair(park.id, site, -2000.0)
+                continue
+            }
+            if ((park.id.startsWith("vdl:") || park.id.startsWith("city:")) && park.id != site.id) continue
+            if (site.source == "vdl" || site.source == "city") {
                 if (!matchesParkingSite(park.name, site, d)) continue
             } else if (d > 120) continue
             val p = pNumber(park.name)
