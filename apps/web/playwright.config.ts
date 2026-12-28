@@ -35,6 +35,9 @@ const workers = workersEnv
 
 export default defineConfig({
   testDir: "e2e",
+  // Vitest walks apps/web during pnpm check. Playwright clears and recreates its
+  // results while it runs, which would invalidate a concurrent check's recording.
+  outputDir: process.env.CI ? "test-results" : "../../data/test-results",
   testMatch: "**/*.e2e.ts",
   timeout: 60_000,
   workers,
