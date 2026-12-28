@@ -11,7 +11,7 @@
                             [--same-trips merge|any-number]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -114,6 +114,17 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    the boards know a neighbour's copy of a train by it: on a day with only one of the two, that one stays.
 10. **Each shape once**: of the lines on the map only those of a trip that is imported, and of
    those that are the same only the first. In some of Great Britain's files three of four are copies.
+11. **Calls at stops in a wrong place** (`misplaced`), in every file: a bus in Guadeloupe calls at latitude 0, longitude 0, one in
+   London at a stop near Soest in Germany. A search "rides" there and goes on from the wrong place. Only the call is
+   left out, never the trip, and no position is corrected. A call goes when its stop is out of reach from the calls before and
+   after it, while those fit each other: farther than MISPLACED_KM, and faster than any vehicle of that kind (`fastest`),
+   even with a minute of rounding on both times. With several such stops in a trip the most calls that one vehicle can make one after
+   the other are the right ones. Nothing is left out when that would be more than MISPLACED_SHARE of a trip, or calls in
+   several places of the region (up to END_KM away): then its order or its times are wrong, or it's an on-demand line with
+   its stops in no order, and nobody can say which calls are right. The first and last call have only one neighbour, and
+   which of the two is wrong is less sure: they only go when they are more than END_KM away and no plane is that fast. The
+   first call of a trip of frequencies.txt stays, because its times count from there. Calls at latitude 0, longitude 0
+   always go, unless fewer than two others are left. The line this prints is for the publisher.
 
 Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
 at the first one, without a word (one that ends in CRLF it takes for a row without values).
@@ -133,6 +144,7 @@ the window. Unpacking the same download again with the same script and window gi
 same times, and MOTIS skips the import. A new download, script or window changes them.
 """
 
+import array
 import collections
 import csv
 import datetime as dt
@@ -198,6 +210,14 @@ SAME_TRIP = ("route_id", "trip_headsign", "trip_short_name", "direction_id", "sh
              "ticketing_type")
 # Regional to MOTIS: route types that aren't high-speed, long-distance or night trains
 REGIONAL_TRAINS = {2, 103, 104, 106, 107, 108, 109, 403, 404}
+# 11.: rides of up to MISPLACED_KM are never looked at, and a trip's first and last one only from END_KM on. Many
+# times are rounded to the minute, so both of a ride's may be a minute off
+MISPLACED_KM = 10
+END_KM = 100
+ROUNDED_S = 120
+PLANE_KMH = 1200
+# Where more of a trip's calls are out of reach, its order or its times are wrong, or it runs on demand
+MISPLACED_SHARE = 1 / 3
 # A block with more trips isn't one vehicle's day, and comparing them all takes long
 BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -1064,6 +1084,248 @@ def id_and_rest(line, col):
     return i, tuple(r)
 
 
+def fastest(route_type):
+    """The km/h no vehicle of a route_type reaches from one stop to the next, as the crow flies: well above the real
+    ones, since what a file calls a bus may be a ferry or a train."""
+    v = trim(route_type or "")
+    kind = int(v) if v.isascii() and v.isdigit() else 3
+    if 1100 <= kind < 1200:
+        return PLANE_KMH
+    return 450 if kind == 2 or 100 <= kind < 200 else 200
+
+
+def seconds(time):
+    """A GTFS time in seconds, None for none."""
+    m = re.fullmatch(r"(\d+):(\d\d)(?::(\d\d))?", trim(time))
+    return int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3] or 0) if m else None
+
+
+def km_between(a, b):
+    """Kilometres between two (latitude, longitude) in radians."""
+    h = math.sin((b[0] - a[0]) / 2) ** 2 + math.cos(a[0]) * math.cos(b[0]) * math.sin((b[1] - a[1]) / 2) ** 2
+    return 12_742 * math.asin(min(1, math.sqrt(h)))
+
+
+def misplaced(calls, at, kmh, fixed_start=False):
+    """Which calls of a trip are at a stop its vehicle can't have been at (11. above): their places in `calls`,
+    [(stop, arrival, departure)] in their order. `at`: stop → position. `kmh`: how fast it may be. `fixed_start`: the
+    first call stays."""
+    known = [(i, at[stop], arrival, departure) for i, (stop, arrival, departure) in enumerate(calls) if stop in at]
+    # Nobody waits at latitude 0, longitude 0: that is a position somebody never filled in
+    nowhere = [i for i, place, *_ in known if km_between(place, (0, 0)) < 1 and (i or not fixed_start)]
+    known = [c for c in known if km_between(c[1], (0, 0)) >= 1]
+    if len(known) < 2:
+        return []
+    if len(known) < 3:
+        return nowhere
+    # A stop without times has all the time between the timed ones around it
+    left, there, time = [], [], None
+    for _, _, _, departure in known:
+        time = time if departure is None else departure
+        left.append(time)
+    time = None
+    for _, _, arrival, _ in reversed(known):
+        time = time if arrival is None else arrival
+        there.append(time)
+    there.reverse()
+
+    def possible(i, j, far=MISPLACED_KM, fastest_kmh=kmh):
+        km = km_between(known[i][1], known[j][1])
+        return km <= far or left[i] is None or there[j] is None or (
+            km * 3600 <= fastest_kmh * (max(0, there[j] - left[i]) + ROUNDED_S))
+
+    n = len(known)
+    if all(possible(i, i + 1) for i in range(n - 1)):
+        return nowhere
+    # The most calls one vehicle can make one after the other: the others are the odd ones
+    most, before = [1] * n, [None] * n
+    for j in range(n):
+        for i in range(j - 1, -1, -1):
+            if most[i] >= most[j] and possible(i, j):
+                most[j], before[j] = most[i] + 1, i
+    i = max(range(n), key=lambda i: most[i])
+    if n - most[i] > MISPLACED_SHARE * n:
+        return nowhere
+    kept = []
+    while i is not None:
+        kept.append(i)
+        i = before[i]
+    kept.reverse()
+    found = []
+    for i in sorted({*range(n)} - {*kept}):
+        a = max((k for k in kept if k < i), default=None)
+        b = min((k for k in kept if k > i), default=None)
+        if a is not None and b is not None:
+            if not possible(a, i) and not possible(i, b):
+                found.append(i)
+        # (only one neighbour: that far off, or it stays)
+        elif not (possible(i, b, END_KM, PLANE_KMH) if a is None else possible(a, i, END_KM, PLANE_KMH)):
+            if a is not None or not fixed_start:
+                found.append(i)
+    # Calls in several places of the region: not a position is wrong but the trip's order, and which calls are right
+    # nobody can say
+    region = [i for i in found if min(km_between(known[i][1], known[k][1]) for k in kept) <= END_KM]
+    if any(km_between(known[region[0]][1], known[i][1]) > 1 for i in region[1:]):
+        found = [i for i in found if i not in region]
+    return sorted([*nowhere, *(known[i][0] for i in found)])
+
+
+def leave_out_misplaced(folder):
+    """Leaves the calls at stops in a wrong place out of an unpacked feed (11. above). Returns
+    {stop_id: [calls left out, its km to the next stop its vehicle did get to, that stop's id, a trip_id]}."""
+    z, names = Folder(folder), set(os.listdir(folder))
+    if not {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"} <= names:
+        return {}
+    at, number = {}, {}
+    for r in read_rows(z, "stops.txt"):
+        try:
+            lat, lon = float(r["stop_lat"]), float(r["stop_lon"])
+        except (KeyError, ValueError):
+            continue  # (no position: nothing to say about it)
+        if r["stop_id"] not in at:
+            at[r["stop_id"]] = math.radians(lat), math.radians(lon)
+            number[r["stop_id"].encode()] = len(number)
+    places, size = list(at.values()), len(at)
+    distance = {}  # (each pair of stops is measured once: 0 up to MISPLACED_KM)
+
+    def odd(stops):
+        """Whether a trip with these stops in their order is worth a closer look: a stop is far from both its
+        neighbours, or very far from one."""
+        far = 0
+        for pair in zip(stops, stops[1:]):
+            km = distance.get(pair)
+            if km is None:
+                km = km_between(places[pair[0]], places[pair[1]])
+                km = distance[pair] = km if km > MISPLACED_KM else 0
+            if km and (far or km > END_KM):
+                return True
+            far = km
+        return False
+
+    # Most files have a trip's rows one after the other, in their order. Those of the others are put in order first.
+    # `maybe`: trip → where its rows are in the file, [(start, end)]
+    maybe, seen, scattered, looks = {}, set(), set(), {}
+
+    def worth(stops):
+        stops = tuple(stops)
+        if (is_odd := looks.get(stops)) is None:
+            is_odd = looks[stops] = odd(stops)
+        return is_odd
+
+    path = os.path.join(folder, "stop_times.txt")
+    with open(path, "rb") as raw:
+        first = raw.readline()
+        head = header(first)
+        col, stop, seq, arr, dep = map(head.index, ("trip_id", "stop_id", "stop_sequence", "arrival_time", "departure_time"))
+        last = max(col, stop, seq)
+
+        def cells(line, last):
+            return line.rstrip(b"\r\n").split(b",", last + 1) if b'"' not in line else [x.encode() for x in fields(line)]
+
+        trip, order, stops, start, here = None, -1, [], 0, len(first)
+        for line in raw:
+            at_line = here
+            here += len(line)
+            c = cells(line, last)
+            if len(c) <= last:
+                continue
+            if c[col] != trip:
+                if worth(stops):
+                    maybe[trip] = [(start, at_line)]
+                trip, order, stops, start = c[col], -1, [], at_line
+                if trip in seen:
+                    scattered.add(trip)
+                seen.add(trip)
+            i = int(c[seq])
+            if i < order:
+                scattered.add(trip)
+            order = i
+            if (place := number.get(c[stop])) is not None:
+                stops.append(place)
+        if worth(stops):
+            maybe[trip] = [(start, here)]
+    del seen
+    if scattered:
+        rows, here = {}, len(first)
+        with open(path, "rb") as raw:
+            raw.readline()
+            for line in raw:
+                c = cells(line, last)
+                if len(c) > last and c[col] in scattered:
+                    calls, lines = rows.setdefault(c[col], (array.array("q"), array.array("q")))
+                    lines.extend((here, here + len(line)))
+                    if (place := number.get(c[stop])) is not None:
+                        calls.append(int(c[seq]) * size + place)
+                here += len(line)
+        for trip, (calls, lines) in rows.items():
+            maybe.pop(trip, None)
+            if worth(i % size for i in sorted(calls)):
+                maybe[trip] = [*zip(lines[::2], lines[1::2])]
+        del rows
+    del distance, looks
+    if not maybe:
+        return {}
+
+    kind = {r.get("route_id"): r.get("route_type") for r in read_rows(z, "routes.txt")}
+    kmh = {r["trip_id"].encode(): fastest(kind.get(r.get("route_id"))) for r in read_rows(z, "trips.txt")
+           if r.get("trip_id", "").encode() in maybe}
+    # (the times of these count from their first call)
+    often = ({r.get("trip_id", "").encode() for r in read_rows(z, "frequencies.txt")}
+             if "frequencies.txt" in names else set())
+    last, gone, found = max(last, arr, dep), [], {}
+    with open(path, "rb") as raw:
+        for trip in maybe.keys() & kmh.keys():
+            rows = []
+            for start, end in maybe[trip]:
+                raw.seek(start)
+                while start < end:
+                    line = raw.readline()
+                    c = cells(line, last)
+                    if len(c) > last:
+                        rows.append((int(c[seq]), c[stop].decode(), seconds(c[arr].decode()), seconds(c[dep].decode()),
+                                     (start, start + len(line))))
+                    start += len(line)
+            rows.sort(key=lambda c: c[0])
+            wrong = misplaced([c[1:4] for c in rows], at, kmh[trip], trip in often)
+            for i in wrong:
+                stop_id = rows[i][1]
+                gone.append(rows[i][4])
+                near = min((k for k in range(len(rows)) if k not in wrong and rows[k][1] in at), key=lambda k: abs(k - i))
+                n = found.setdefault(stop_id, [0, 0, None, None])
+                n[0] += 1
+                if (km := km_between(at[stop_id], at[rows[near][1]])) > n[1]:
+                    n[1:] = km, rows[near][1], trip.decode()
+    if gone:
+        with open(path, "rb") as src, open(path + ".new", "wb") as dst:
+            for start, end in sorted(gone):
+                copy(src, dst, start - src.tell())
+                src.seek(end)
+            shutil.copyfileobj(src, dst, 1 << 20)
+        os.replace(path + ".new", path)
+    return found
+
+
+def copy(src, dst, size):
+    """Copies the next `size` bytes."""
+    while size and (some := src.read(min(size, 1 << 20))):
+        dst.write(some)
+        size -= len(some)
+
+
+def misplaced_line(wrong, folder):
+    """What leave_out_misplaced() found, as one line for the import's log and report. (The names are the publisher's:
+    without the characters that mean something there)"""
+    def plain(text):
+        return re.sub(r"[^\w .,:/()'-]|::", " ", text or "")[:80]
+
+    names = {r.get("stop_id"): plain(r.get("stop_name")) for r in read_rows(Folder(folder), "stops.txt")}
+    worst = sorted(wrong.items(), key=lambda s: -s[1][1])
+    return (f"    {sum(n for n, *_ in wrong.values())} calls left out at {len(wrong)} stops in a wrong place: "
+            + "; ".join(f"{names.get(stop)} ({plain(stop)}) {km:.0f} km from {names.get(near)}, trip {plain(trip)}"
+                        for stop, (_, km, near, trip) in worst[:8])
+            + (" …" if len(worst) > 8 else ""))
+
+
 def slim_shapes(folder):
     """Leaves out of an unpacked feed the shapes no trip has, and those that are another one's copy
     (10. above). Returns (shapes, kept), None when there is nothing to leave out."""
@@ -1452,6 +1714,12 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
     for name in sorted(os.listdir(part)):
         if name.endswith(".txt") and (n := without_empty_lines(os.path.join(part, name))):
             print(f"    {name}: empty lines left out, MOTIS would not read the {n} rows after the first")
+    # (whatever can't be read stays as it is)
+    try:
+        if wrong := leave_out_misplaced(part):
+            print(misplaced_line(wrong, part))
+    except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
+        print(f"    no stop's position is checked: {e!r}")
     if keep:
         # (only to make it smaller: whatever can't be read stays as it is)
         try:

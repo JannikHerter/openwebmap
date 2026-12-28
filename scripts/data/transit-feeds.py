@@ -1869,6 +1869,11 @@ def report(out):
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
+    # (written by the import: transit-prepare-feed.py, 11. The publisher can put these right)
+    misplaced = os.path.join(ROOT, "data/transit/build/misplaced.md")
+    if os.path.exists(misplaced) and os.path.getsize(misplaced):
+        with open(misplaced, encoding="utf-8", errors="replace") as f:
+            text += "\n**Stops in a wrong place**, where the trips don't call in our data:\n\n" + f.read()
     print(text, end="")
     if out:
         stale = os.path.join(out, ".stale-feeds")

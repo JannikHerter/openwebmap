@@ -238,6 +238,19 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect(state().a.rt_names_trips).toBeUndefined();
   });
 
+  it("reports the stops in a wrong place that the import found", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    await run(["download"]);
+    expect((await run(["report"])).out).not.toContain("wrong place");
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    writeFileSync(join(root, "data/transit/build/misplaced.md"), "- **a**: 2 calls left out\n");
+    const report = await run(["report"]);
+    expect(report.code).toBe(0);
+    expect(report.out).toContain("**Stops in a wrong place**");
+    expect(report.out).toContain("- **a**: 2 calls left out");
+  });
+
   it("writes only plain characters of a message's id into the report", async () => {
     list({ id: "a", ...marked() });
     files["/a.zip"] = { body: gtfs(30), ...today };
