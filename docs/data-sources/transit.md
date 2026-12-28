@@ -1369,6 +1369,7 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   night than its own. Alerts and positions aren't used: no page gives the alerts a licence. The [dataset](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) with
   CC BY-SA has "dati in tempo reale", but its own copy of the delays stood still since 11 November, so we ask at the address that the same publisher names on its site.
   The price: 119,659 trips are no longer merged, `tt.bin` is 30 MB larger (of 3.46 GB) and the relay's index 36 MB.
+  A round with 1,130 trips takes MOTIS 25 ms more and 16 MB of memory (28 December 2026; it knew all of them).
 - [Autolinee Toscane](https://dati.toscana.it/dataset/rt-oraritr) publishes trip updates
   and alerts separately under CC BY 4.0. Match the bus trips as above. In the 27 December
   2026 sample MOTIS matched all 610 retained trips and all 1,192 route references.
