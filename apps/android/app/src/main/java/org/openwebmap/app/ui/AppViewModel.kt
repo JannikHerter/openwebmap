@@ -103,6 +103,7 @@ import org.openwebmap.app.core.api.refreshMs
 import org.openwebmap.app.core.api.runsToAsk
 import org.openwebmap.app.core.api.toReach
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.api.alternativeBaselineS
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
@@ -5275,7 +5276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // Alternatives only follow a lone route, so nobody has chosen between them yet.
                     // Keep a trip already being inspected in Steps or a search along that route.
                     if (mode != TravelMode.CAR || !lone || routes.size < 2 || nav.value != null || _ui.value.routes !== routes) return
-                    val fastest = routes.fastestRouteIndex()
+                    val fastest = routes.fastestRouteIndex() ?: return
                     _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
                     if (fastest != 0 && _ui.value.besideCard.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
@@ -5291,7 +5292,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             updateRoutes(choices)
                         }
                     }, onReady = { ready ->
-                        val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() else 0
+                        val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() ?: 0 else 0
                         bounds = bboxOf(ready[selected].shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
@@ -5397,7 +5398,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = s.routesFrom ?: route.shape.first(), isMyLocation = true)
         // Cancel the preview's requests. Keep only the plan, never panels waiting for those requests.
         val options = routing
-        val fastest = if (route.mode == TravelMode.CAR) s.routes.fastestRouteIndex() else 0
         home()
         c.recordRecent(to)
         c.navigation.start(
@@ -5405,7 +5405,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             waypoints = listOf(start) + s.via + to,
             options = options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes[fastest].timeS.takeIf { s.selectedRoute != fastest },
+            fastestTimeS = s.routes.alternativeBaselineS(s.selectedRoute),
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
             phonePlan = PhonePlan(
                 s.from, s.via, to, s.routes, s.selectedRoute, s.routesFrom, s.routeServer,

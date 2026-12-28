@@ -1183,7 +1183,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
       const { fastest } = routeChoices(trip.routes);
-      const chosenGapS = route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
+      const chosenGapS =
+        fastest === undefined ? 0 : route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
       const remainingShape = route.shape.slice(p.snap.index);
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
@@ -1249,7 +1250,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
               closures,
               candidate.shape,
               remainingShape,
-              trip.selectedRoute === fastest,
+              trip.selectedRoute === (fastest ?? 0),
             )
           )
             saving = Number.POSITIVE_INFINITY;

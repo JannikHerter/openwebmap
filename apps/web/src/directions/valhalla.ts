@@ -1774,7 +1774,7 @@ export async function fetchRoutes(
    * still; its own alone would hide the minutes lost because the usual way is jammed.
    */
   const compareFastest = async () => {
-    const { fastest } = routeChoices(shown);
+    const fastest = routeChoices(shown).fastest ?? 0;
     const route = shown[fastest];
     const bestS = shown[0]?.baselineTimeS;
     if (

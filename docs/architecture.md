@@ -153,8 +153,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
   Auto mark the fastest and shortest routes shown. The fastest is preselected using the
   final estimates, including the driver's motorway speed. Ties use the other measure,
-  then router order. The list keeps the router's order: its first route is the one compared
-  with the best route without traffic. When an alternative is the fastest, the web app also
+  then router order. If the motorway speed adjustment failed on any stretch of a shown
+  route, the first route stays selected and none is marked fastest. Distance alone decides
+  the shortest route, with ties in router order. The list keeps the router's order. Its first
+  route is compared with the best route without traffic. If an alternative is fastest, the web app also
   times that one's own roads without traffic (`trace_route`) and compares it with the quicker
   of the two, so the preselected route has a traffic line as well. A later update to the road
   labels leaves the driver's choice alone.

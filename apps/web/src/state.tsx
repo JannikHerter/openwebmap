@@ -1166,14 +1166,14 @@ export function reducer(state: AppState, action: Action): AppState {
           tripShown(state) &&
           state.routes.length === 1 &&
           !action.inspecting
-            ? routeChoices(action.routes).fastest
+            ? (routeChoices(action.routes).fastest ?? 0)
             : state.selectedRoute,
       };
     case "routesLoaded":
       return {
         ...state,
         routes: action.routes,
-        selectedRoute: state.mode === "auto" ? routeChoices(action.routes).fastest : 0,
+        selectedRoute: state.mode === "auto" ? (routeChoices(action.routes).fastest ?? 0) : 0,
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":
