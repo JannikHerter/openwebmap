@@ -118,6 +118,7 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
     pl: "part",
   },
   air: {
+    am: "part", // AirGradient, indicative outdoor sensor points only
     ...Object.fromEntries(NETWORKS.map((n) => [n.country.toLowerCase(), "part" as const])),
     ...Object.fromEntries(EEA_COUNTRIES.map((c) => [c, "part" as const])),
     be: "whole",

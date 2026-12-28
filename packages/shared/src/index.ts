@@ -958,7 +958,17 @@ export interface AirStation {
   license: string;
 }
 
+/** Indicative outdoor PM2.5 at a point only. Never an index or a nearest-station candidate. */
+export interface AirSensor extends Omit<AirStation, "index"> {
+  monitorId: number;
+  contributor?: string;
+  source: "AirGradient";
+  license: "CC BY-SA 4.0";
+}
+
 export interface AirStationsResponse {
+  /** Only for maps that distinguish and credit community sensors (sensors=1). */
+  sensors?: AirSensor[];
   /** OpenWebMap's rights in the combined database only. Each station keeps its own licence. */
   databaseLicense?: "CC BY-SA 4.0";
   /** Stations whose latest reading is at most four hours old (measured values, not a model). */

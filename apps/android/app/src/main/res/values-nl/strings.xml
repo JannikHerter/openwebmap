@@ -814,8 +814,11 @@
     <string name="airHourlyNote">Uurlijkse metingen op stations. Daartussen wordt niets geschat. Recente metingen zijn voorlopig.</string>
     <string name="airAttributionEea">Metingen © Europees Milieuagentschap (EEA), stations © Europese Commissie. Index van OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rondt de metingen af en berekent de index.</string>
-    <string name="airDatabase">Als de lijst metingen uit Cyprus bevat, vallen de rechten van OpenWebMap op de gecombineerde stationsdatabank onder CC BY-SA 4.0. De gegevens van elke aanbieder behouden hun eigen licentie.</string>
+    <string name="airDatabase">Als de lijst metingen uit Cyprus of van AirGradient bevat, vallen de rechten van OpenWebMap op de gecombineerde stationsdatabank onder CC BY-SA 4.0. De gegevens van elke aanbieder behouden hun eigen licentie.</string>
     <string name="airProvisional">Voorlopig</string>
+    <string name="airSensor">Indicatieve PM2,5-sensor · geen index</string>
+    <string name="airHourEnding">Uur tot %1$s</string>
+    <string name="airSensorFiltered">Gefilterd door OpenWebMap</string>
     <string name="airMeasuredAt">Gemeten %1$s</string>
     <string name="airLatest">Laatste meting %1$s</string>
     <string name="airOld">Vage stippen: meting ouder dan 2 uur</string>
