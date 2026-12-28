@@ -1132,8 +1132,9 @@ fn addresses_with_a_village_the_address_does_not_have() {
         village(1, [4.30, 51.00], "Steenhuffel", "district", "Londerzeel"),
         village(2, [4.30, 51.03], "Londerzeel", "city", "Londerzeel"),
         village(3, [4.40, 51.00], "Heilige Kruis", "district", "Meise"),
+        place(9, [4.30, 51.03], r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.3,"name":{"name":"1840"},"address":{"city":"Londerzeel"}"#.to_string()),
         // the village's, the next town's (better known), and one far away
-        street(10, [4.301, 51.001], 0.05, "Hendolfstraat", "Londerzeel", &["15", "17", "61/63", "71-73"]),
+        street(10, [4.301, 51.001], 0.05, "Hendolfstraat", "Londerzeel", &["15", "17", "61/63", "71-73", "1840"]),
         street(20, [4.38, 51.00], 0.2, "Hendolfstraat", "Meise", &["15", "99"]),
         street(30, [5.30, 51.00], 0.3, "Hendolfstraat", "Hasselt", &["15", "77"]),
         // a longer name beside it
@@ -1170,6 +1171,11 @@ fn addresses_with_a_village_the_address_does_not_have() {
         // a number that the house has in another form
         ("Hendolfstraat+61-63+Steenhuffel", 13),
         ("Hendolfstraat+71-73+Steenhuffel", 14),
+        // a number that looks like a postcode
+        ("Hendolfstraat+1840+Steenhuffel", 15),
+        ("1840+Hendolfstraat,+Steenhuffel", 15),
+        ("1840+Londerzeel", 9),
+        ("1840+Steenhuffel", 9),
         ("Vooruitgangsstraat+21+Harelbeke", 51),
         ("Dorpsstraat+103+Zandvoorde", 71),
         ("Kapelstraat+3+Heide&lat=51.36&lon=4.5&zoom=12", 91),

@@ -249,6 +249,11 @@ class OfflineSearchTest {
             // a number that the house has in another form
             "Hendolfstraat 61-63 Steenhuffel" to "13",
             "Hendolfstraat 71-73 Steenhuffel" to "14",
+            // a number that looks like a postcode
+            "Hendolfstraat 1840 Steenhuffel" to "15",
+            "1840 Hendolfstraat, Steenhuffel" to "15",
+            "1840 Londerzeel" to "9",
+            "1840 Steenhuffel" to "9",
             // the town's street without the second s, and with it in the next town
             "Vooruitgangsstraat 21 Harelbeke" to "51",
             // the next town's street is nearer than that of the village's own town
