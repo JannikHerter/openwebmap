@@ -809,8 +809,11 @@ Rules (`src/sources/digitraffic.ts`):
   [lines without a direction](#lines-without-a-driving-direction).
 - A fresh accident is a point. It closes the road there only if that road carries the report's number
   and is one road for both directions; on a dual carriageway the report doesn't say which side.
-- **Gap:** ferries that aren't running ("Lauttaliikenne on keskeytetty") are shown, but the router still uses
-  the ferry.
+- A confirmed suspension ("Lauttaliikenne on keskeytetty" or "Lauttaliikenne keskeytetään huoltotyön
+  ajaksi") closes both directions of a single car ferry within 25 m of the point. The point can be on
+  the pier, 17 m from the ferry in the sample. The approach stays open even when it has the same name.
+  This applies to live routes only, from the reported start until the end or the announcement disappears.
+  Trips planned ahead would exclude the road nearest the point, which can be the approach.
 
 ### Digitraffic measurement stations (FI) — `digitraffic-tms`
 
