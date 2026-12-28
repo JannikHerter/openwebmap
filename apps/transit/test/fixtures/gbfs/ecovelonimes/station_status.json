@@ -1,0 +1,96 @@
+{
+  "data": {
+    "stations": [
+      {
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-12-25T09:18:47+01:00",
+        "num_docks_available": 10,
+        "num_docks_disabled": 0,
+        "num_vehicles_available": 1,
+        "num_vehicles_disabled": 0,
+        "station_id": "stn_2ZU3PFF8zBbdRKeKMmVy9i",
+        "vehicle_types_available": [
+          {
+            "count": 0,
+            "vehicle_type_id": "titibike"
+          },
+          {
+            "count": 1,
+            "vehicle_type_id": "x2"
+          },
+          {
+            "count": 0,
+            "vehicle_type_id": "knot"
+          },
+          {
+            "count": 0,
+            "vehicle_type_id": "pony"
+          }
+        ]
+      },
+      {
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-12-25T09:18:47+01:00",
+        "num_docks_available": 9,
+        "num_docks_disabled": 0,
+        "num_vehicles_available": 5,
+        "num_vehicles_disabled": 0,
+        "station_id": "stn_7HaNeyqxCjQXpsvcTEcbxi",
+        "vehicle_types_available": [
+          {
+            "count": 0,
+            "vehicle_type_id": "titibike"
+          },
+          {
+            "count": 5,
+            "vehicle_type_id": "x2"
+          },
+          {
+            "count": 0,
+            "vehicle_type_id": "knot"
+          },
+          {
+            "count": 0,
+            "vehicle_type_id": "pony"
+          }
+        ]
+      },
+      {
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-12-25T09:18:47+01:00",
+        "num_docks_available": 5,
+        "num_docks_disabled": 0,
+        "num_vehicles_available": 2,
+        "num_vehicles_disabled": 0,
+        "station_id": "stn_S4DwgP7myyLkbiarNMQzRH",
+        "vehicle_types_available": [
+          {
+            "count": 0,
+            "vehicle_type_id": "titibike"
+          },
+          {
+            "count": 2,
+            "vehicle_type_id": "x2"
+          },
+          {
+            "count": 0,
+            "vehicle_type_id": "knot"
+          },
+          {
+            "count": 0,
+            "vehicle_type_id": "pony"
+          }
+        ]
+      }
+    ]
+  },
+  "last_updated": "2026-12-25T09:18:47+01:00",
+  "ttl": 300,
+  "version": "3.0"
+}

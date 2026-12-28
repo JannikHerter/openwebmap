@@ -4,14 +4,12 @@ import { locale, t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
-import { reverseGeocode } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
   cancelDownload,
   canDownload,
   currentDownload,
   downloadNetwork,
-  startDownload,
   subscribeDownload,
   subscribeNetwork,
   wifiOnlyKey,
@@ -25,9 +23,16 @@ import {
   type OfflineArea,
   planArea,
   renameArea,
+  unfinishedKey,
 } from "./offline.ts";
-import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
-import { removeLeftovers, updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
+import {
+  discardUnfinished,
+  goOn,
+  startDownload,
+  type Unfinished,
+  watchUnfinished,
+} from "./unfinished.ts";
+import { supportsUpdates, updateNetwork, updatesKey } from "./updates.ts";
 
 const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
 
@@ -41,15 +46,6 @@ function formatBytes(bytes: number): string {
 function widthOf(bbox: Bbox): number {
   const mid = (bbox[1] + bbox[3]) / 2;
   return (bbox[2] - bbox[0]) * 111_320 * Math.cos((mid * Math.PI) / 180);
-}
-
-function supportsUpdates() {
-  return (
-    "caches" in window &&
-    "serviceWorker" in navigator &&
-    !!navigator.locks &&
-    !!navigator.storage?.estimate
-  );
 }
 
 function MapUpdates() {
@@ -75,6 +71,14 @@ function MapUpdates() {
   );
 }
 
+const supported = () => "caches" in window && "serviceWorker" in navigator;
+
+const FAILURES = {
+  save: "offlineFailed",
+  network: "offlinePaused",
+  interrupted: "offlineInterrupted",
+} as const;
+
 /** The current view as a saved area, for reading the map without a connection. */
 export function OfflineMaps() {
   const { formatDistance } = useDistances();
@@ -84,9 +88,16 @@ export function OfflineMaps() {
   const preview = areas.find((area) => area.id === previewId);
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
   const download = useSyncExternalStore(subscribeDownload, currentDownload);
-  const progress = download && !download.failed ? download : undefined;
-  const finishing = progress && progress.done === progress.total;
+  const [unfinished] = useStored<Unfinished | null>(unfinishedKey, null);
+  const running = download && !download.failed;
+  // a paused one: what it has, and what is missing
+  const progress = running ? download : unfinished && { ...unfinished, total: unfinished.tiles };
+  const finishing = running && download.done === download.total;
   const network = useSyncExternalStore(subscribeNetwork, downloadNetwork);
+
+  useEffect(() => {
+    if (supported()) watchUnfinished();
+  }, []);
 
   useEffect(() => {
     if (!map) return;
@@ -102,20 +113,7 @@ export function OfflineMaps() {
     };
   }, [map]);
 
-  if (!("caches" in window) || !("serviceWorker" in navigator)) return null;
-
-  const save = async () => {
-    if (!view) return;
-    const center: [number, number] = [
-      (view.bbox[0] + view.bbox[2]) / 2,
-      (view.bbox[1] + view.bbox[3]) / 2,
-    ];
-    const name = async (signal: AbortSignal) => {
-      const place = await reverseGeocode(center, signal).catch(() => undefined);
-      return place?.address || place?.name || `${center[1].toFixed(3)}, ${center[0].toFixed(3)}`;
-    };
-    await startDownload(name, view.bbox, view.plan);
-  };
+  if (!supported()) return null;
 
   return (
     <fieldset className="settings-group offline-maps">
@@ -149,7 +147,21 @@ export function OfflineMaps() {
           <span className="muted">
             {finishing ? t("offlineSaving") : `${progress.done} / ${progress.total}`}
           </span>
-          <button type="button" className="link-button" onClick={cancelDownload}>
+          {running ? null : (
+            <button
+              type="button"
+              className="link-button"
+              disabled={!canDownload(network)}
+              onClick={() => void goOn(true)}
+            >
+              {t("offlineContinue")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="link-button"
+            onClick={running ? cancelDownload : () => void discardUnfinished()}
+          >
             {t("cancel")}
           </button>
         </div>
@@ -158,7 +170,7 @@ export function OfflineMaps() {
           type="button"
           className="action"
           disabled={!view || !canDownload(network)}
-          onClick={() => void save()}
+          onClick={() => view && void startDownload(view.bbox, view.plan)}
         >
           <Icon name="download" size={16} />
           <span>
@@ -167,9 +179,25 @@ export function OfflineMaps() {
           </span>
         </button>
       )}
-      {download?.failed ? (
+      {download?.failed === "save" ||
+      (unfinished && download?.failed && download.failed !== "closed") ? (
         <p className="status error" role="alert">
-          {t(download.failed === "network" ? "offlineWifiStopped" : "offlineFailed")}
+          {t(FAILURES[download.failed])}
+        </p>
+      ) : null}
+      {unfinished ? (
+        <p className="dialog-note">
+          {running ? null : (
+            <>
+              {unfinished.name ? <bdi>{unfinished.name}. </bdi> : null}
+              {t("offlineMissing", {
+                size: formatBytes(
+                  estimateBytes({ ...unfinished, tiles: unfinished.tiles - unfinished.done }),
+                ),
+              })}{" "}
+            </>
+          )}
+          {t("offlineGoesOn")}
         </p>
       ) : null}
       {areas.length ? (
@@ -275,35 +303,5 @@ function RenameArea({ area }: { area: OfflineArea }) {
         </form>
       </dialog>
     </>
-  );
-}
-
-/** Says what still works when the connection is gone. */
-export function OfflineNotice() {
-  const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
-  const [areas] = useStored<OfflineArea[]>(areasKey, []);
-  // not which areas: a running update goes on when one is saved or deleted
-  const updating = !!updates && areas.length > 0;
-  useEffect(() => {
-    if (!supportsUpdates()) return;
-    void removeLeftovers();
-    return updating ? watchUpdates() : undefined;
-  }, [updating]);
-  const [online, setOnline] = useState(() => navigator.onLine);
-  const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  if (online && !saved) return null;
-  return (
-    <div className="offline-notice" role="status">
-      {t(online ? "savedMapNotice" : "offlineNotice")}
-    </div>
   );
 }

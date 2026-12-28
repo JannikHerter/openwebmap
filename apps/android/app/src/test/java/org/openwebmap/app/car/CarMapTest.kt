@@ -11,6 +11,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.map.NavigationIcon
 import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -122,6 +123,37 @@ class CarMapTest : CarTest() {
         assertTrue(renderer.routes.isEmpty())
         assertTrue(renderer.markers.isEmpty())
         assertEquals(COLOGNE, follow.at)
+    }
+
+    @Test
+    fun `the rest of the way is dotted where no road leads to the place`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        val routes = routes()
+        map.showPreview(routes, 0, RUDOLFPLATZ)
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+
+        val hut = RUDOLFPLATZ.copy(id = "hut", lngLat = LngLat(6.92, 50.93))
+        map.showPreview(routes, 0, hut)
+        assertEquals(listOf(listOf(routes[0].shape.last(), hut.lngLat)), renderer.routeGaps)
+        // the car stands far from the road the route begins on
+        val field = LngLat(6.99, 50.95)
+        map.showPreview(routes, 0, RUDOLFPLATZ, from = field)
+        assertEquals(listOf(listOf(routes[0].shape.first(), field)), renderer.routeGaps)
+        map.clearPreview()
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+
+        // the trip's own are back after a preview, also while no new route is found
+        startTrip()
+        val trip = container.navigation.state.value!!.let { it.copy(waypoints = it.waypoints.dropLast(1) + hut) }
+        map.onNav(trip)
+        val gap = listOf(listOf(trip.route.shape.last(), hut.lngLat))
+        assertEquals(gap, renderer.routeGaps)
+        map.onNav(trip.copy(status = RouteStatus.FAILED))
+        map.showPreview(routes, 0, RUDOLFPLATZ)
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+        map.clearPreview()
+        assertEquals(gap, renderer.routeGaps)
     }
 
     @Test

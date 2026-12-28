@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import { readTransfer, transferLink } from "./transfer.ts";
 
@@ -9,7 +10,7 @@ const places: Place[] = [
 
 describe("place transfer links", () => {
   it("round-trips saved places through the link", async () => {
-    const link = await transferLink(places, "https://owm.test");
+    const link = (await transferLink(places, "https://owm.test")) ?? "";
     expect(link.startsWith("https://owm.test/#import=")).toBe(true);
     const back = await readTransfer(link.split("#import=")[1] ?? "");
     expect(back.map((p) => p.name)).toEqual(["Kölner Dom", "Home & garden <3"]);
@@ -22,7 +23,25 @@ describe("place transfer links", () => {
       name: `Place ${i}`,
       lngLat: [6.9 + i / 100, 50.9] as [number, number],
     }));
-    expect((await transferLink(many, "https://owm.test")).length).toBeLessThan(1800);
+    expect((await transferLink(many, "https://owm.test"))?.length).toBeLessThan(1800);
+  });
+
+  it("makes no link of more places than one can carry", async () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `w${i}`,
+        name: `Place ${(i * 7919) % 10007}`,
+        lngLat: [6 + ((i * 7919) % 10007) / 1e4, 50 + ((i * 6007) % 9973) / 1e4] as [
+          number,
+          number,
+        ],
+        osm: { type: "way" as const, id: (i * 104729) % 1e9 },
+      }));
+    const link = (await transferLink(many(1000), "https://owm.test")) ?? "";
+    expect(await readTransfer(link.split("#import=")[1] ?? "")).toHaveLength(1000);
+    // (few bytes packed, but more than a reader unpacks)
+    const notes = many(MAX_SAVED).map((p) => ({ ...p, note: "x".repeat(1000) }));
+    expect(await transferLink(notes, "https://owm.test")).toBeUndefined();
   });
 
   it("ignores broken input", async () => {

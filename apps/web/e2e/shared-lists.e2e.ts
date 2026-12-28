@@ -17,7 +17,9 @@ test("the list QR code stays in view while scrolling to the actions", {
 }, async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 240 });
   await page.addInitScript((s) => localStorage.setItem("owm:saved", JSON.stringify(s)), SAVED);
-  await page.goto("/?place=6.95812,50.94128&name=K%C3%B6lner%20Dom&osm=w4532022");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Saved places" }).click();
+  await page.getByRole("button", { name: "Köln 1 place" }).click();
   await page.getByRole("button", { name: "Share list" }).click();
   const dialog = page.getByRole("dialog", { name: "Share “Köln”" });
   const code = dialog.getByRole("img", { name: "QR code" });

@@ -36,9 +36,10 @@ fi
 cd "$(dirname "$0")/.."
 sdk="${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 PATH="$sdk/platform-tools:$PATH"
-gpu=host
+# (the feature: docs/android.md#spikes-from-the-3d-buildings-on-an-emulator)
+gpu=(host -feature VulkanAllocateHostMemory)
 if [[ ${CI:-} == true ]]; then
-  gpu=swiftshader_indirect # no GPU on the runner
+  gpu=(swiftshader_indirect) # no GPU on the runner
 elif [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
   # a slot of the machine for the build and the emulator (docs/development.md#shared-machine)
   exec ../../scripts/dev/heavy-lock.sh --profile android -- scripts/emulator-test.sh "$@"
@@ -75,11 +76,11 @@ emulator() {
   # The first even port no other emulator has, looked up when ours is about to take it.
   local port=5554 running
   running="$(adb devices)"
-  while grep -q "^emulator-$port[[:space:]]" <<<"$running"; do port=$((port + 2)); done
+  while grep -q "^emulator-${port}[[:space:]]" <<<"$running"; do port=$((port + 2)); done
   echo "emulator-$port" >"$work/serial.new"
   mv "$work/serial.new" "$work/serial"
   exec "$sdk/emulator/emulator" -avd "$name" -port "$port" -no-window -no-audio \
-    -no-boot-anim -no-snapshot -gpu "$gpu"
+    -no-boot-anim -no-snapshot -gpu "${gpu[@]}"
 }
 set -m
 emulator >"$work/emulator.log" 2>&1 &

@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as work:
     scripts = Path(work, "scripts/data")
     scripts.mkdir(parents=True)
     for name in ("import-transit.sh", "transit-lock.sh", "transit-prepare-feed.py", "transit-feeds.sh",
-                 "transit-feeds.py", "transit-hosts.json"):
+                 "transit-feeds.py", "transit-hosts.json", "sharing-feeds.py", "sharing-feeds.jsonl", "regions.sh"):
         shutil.copy(Path(__file__).resolve().parents[1] / "data" / name, scripts)
     # (required: a crash must stop this import, not leave the feed out)
     (scripts / "transit-feeds.jsonl").write_text(

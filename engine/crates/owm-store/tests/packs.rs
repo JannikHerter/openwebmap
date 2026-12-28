@@ -1,5 +1,6 @@
 use owm_store::{
-    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, Trailer, crc32, drive, merge, retry,
+    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, TRAILER, Trailer, crc32, drive,
+    merge, put_varint, retry,
 };
 
 fn block(i: u64) -> Vec<u8> {
@@ -59,7 +60,7 @@ fn reads_blocks_through_the_stack() {
         let mut job = retry(|s: &Store| s.block(&data, section, key));
         drive(&store, &mut job, 0, |r| files.read(r)).expect("readable").0.map(|b| b.to_vec())
     };
-    for i in [0, 511, 512, 1023, 2999] {
+    for i in [0, 127, 128, 255, 1023, 2999] {
         assert_eq!(get("dense", i), Some(block(i)));
         assert_eq!(get("cells", i * 2), if i == 3 { None } else { Some(block(i)) });
     }
@@ -77,6 +78,21 @@ fn reads_blocks_through_the_stack() {
 }
 
 #[test]
+fn all_keys() {
+    let (store, files, data) = setup();
+    let get = |section: &'static str| {
+        let mut job = retry(|s: &Store| s.keys(&data, section));
+        drive(&store, &mut job, 0, |r| files.read(r)).expect("readable").0
+    };
+    // the newer pack has one more and one less
+    let mut cells: Vec<u64> = (0..3000).map(|i| i * 2).filter(|&k| k != 6).collect();
+    cells.insert(3, 5);
+    assert_eq!(get("cells"), cells);
+    assert_eq!(get("dense"), (0..3000).collect::<Vec<u64>>());
+    assert_eq!(get("nothing"), []);
+}
+
+#[test]
 fn round_trips() {
     let (store, files, data) = setup();
     let keys = [10u64, 2000, 5998];
@@ -87,7 +103,7 @@ fn round_trips() {
     // the roots, the directory pages, the blocks
     let (out, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
     assert!(out.iter().all(Option::is_some));
-    assert_eq!((t.round_trips, t.requests), (3, 7));
+    assert_eq!((t.round_trips, t.requests), (3, 8));
     let (_, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
     assert_eq!(t.round_trips, 0);
 }
@@ -145,18 +161,34 @@ fn a_damaged_pack_never_panics() {
 #[test]
 fn a_block_outside_the_file_is_damage() {
     for offset in [u64::MAX - 3, u64::MAX, 1 << 40] {
-        let (mut file, built) = delta();
-        let root = built.root as usize;
-        // the directory's first entry: where its blocks start
-        file[root..root + 8].copy_from_slice(&offset.to_le_bytes());
-        let end = file.len() - 4;
-        let crc = crc32(&file[root..end]);
-        file[end..].copy_from_slice(&crc.to_le_bytes());
+        let (file, built) = delta();
+        let (blocks, rest) = file.split_at(built.root as usize);
+        // the trailer says where the section table starts; before it is the only directory page,
+        // and that starts with the place of its first block, 0
+        let trailer = rest.len() - TRAILER;
+        let table = u64::from_le_bytes(rest[trailer + 16..trailer + 24].try_into().unwrap());
+        let (page, rest) = rest.split_at(table as usize - blocks.len());
+        let mut bad = Vec::new();
+        put_varint(&mut bad, offset);
+        bad.extend_from_slice(&page[1..]);
+        let mut rest = rest.to_vec();
+        let at = rest.windows(4).position(|w| w == crc32(page).to_le_bytes()).unwrap();
+        rest[at - 1] = bad.len() as u8;
+        rest[at..at + 4].copy_from_slice(&crc32(&bad).to_le_bytes());
+        let trailer = rest.len() - TRAILER;
+        rest[trailer + 16..trailer + 24].copy_from_slice(&((blocks.len() + bad.len()) as u64).to_le_bytes());
+        let mut root = [bad, rest].concat();
+        let end = root.len() - 4;
+        let crc = crc32(&root[..end]);
+        root[end..].copy_from_slice(&crc.to_le_bytes());
+        let file = [blocks, &root].concat();
+        let built = Built { len: file.len() as u64, ..built };
         let store = Store::new(1 << 20);
         let data = Dataset(vec![store.open(built.len, built.root)]);
         let files = Files(vec![file]);
         let mut job = retry(|s: &Store| s.block(&data, "cells", 5));
         assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+        assert!(store.root(data.0[0]).is_ok());
         assert_eq!(store.block(&data, "cells", 5), Err(Stop::Damaged));
     }
 }
@@ -186,4 +218,94 @@ fn merges_near_ranges() {
     let ranges = [r(0, 0, 10), r(0, 15, 10), r(0, 100, 10), r(1, 111, 10)];
     assert_eq!(merge(&ranges, 5, 1000), [r(0, 0, 25), r(0, 100, 10), r(1, 111, 10)]);
     assert_eq!(merge(&ranges, 5, 20).len(), 4);
+}
+
+/// The second delta on `base`: blocks that differ a little, one that is new, one that is gone.
+fn patches() -> (Vec<u8>, Built) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    let ((old, built), data) = (base(), Dataset(vec![PackId(0)]));
+    let store = Store::new(1 << 20);
+    store.open(built.len, built.root);
+    let files = Files(vec![old]);
+    let patch = |w: &mut PackWriter<_>, section: &'static str, key, new: &[u8]| {
+        let mut job =
+            retry(|s: &Store| Ok((s.block(&data, section, key)?, s.block_crc(&data, section, key)?)));
+        let ((old, crc), _) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+        w.block_against(key, new, &old.unwrap(), crc.unwrap()).unwrap();
+    };
+    w.section("cells", 1, Kind::Keyed, Codec::Patch);
+    patch(&mut w, "cells", 4, &changed(2));
+    w.block(5, b"five").unwrap();
+    w.removed(6).unwrap();
+    patch(&mut w, "cells", 8, b"nothing of the old one");
+    w.section("dense", 3, Kind::Keyed, Codec::Patch);
+    patch(&mut w, "dense", 700, &changed(700));
+    let built = w.finish().unwrap();
+    (file, built)
+}
+
+fn changed(i: u64) -> Vec<u8> {
+    let old = block(i);
+    [&old[..300], b"put in", &old[300..600], &old[640..]].concat()
+}
+
+#[test]
+fn a_patched_block_comes_with_its_old_one() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let files = Files(vec![old, delta().0, new]);
+    let open = || {
+        let store = Store::new(1 << 20);
+        let ids = [a, delta().1, b].map(|p| store.open(p.len, p.root));
+        (store, ids)
+    };
+    let keys = [("cells", 4), ("dense", 700)];
+    let (store, [bottom, middle, top]) = open();
+    let data = Dataset(vec![top, middle, bottom]);
+    let mut job = retry(|s: &Store| {
+        keys.iter().for_each(|(section, key)| s.prefetch(&data, section, [*key]));
+        keys.iter().map(|(section, key)| s.block(&data, section, *key)).collect::<Result<Vec<_>, _>>()
+    });
+    // the roots, the old blocks' directory pages (and the patches), the old blocks
+    let (got, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+    assert_eq!(t.round_trips, 3);
+    let got: Vec<_> = got.into_iter().map(|b| b.unwrap().to_vec()).collect();
+    assert_eq!(got, [changed(2), changed(700)]);
+    assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().1.round_trips, 0);
+    let get = |key| {
+        let mut job = retry(|s: &Store| s.block(&data, "cells", key));
+        drive(&store, &mut job, 0, |r| files.read(r)).map(|(b, _)| b.map(|b| b.to_vec()))
+    };
+    assert_eq!(get(5), Some(Some(b"five".to_vec())));
+    assert_eq!(get(6), Some(None));
+    assert_eq!(get(8), Some(Some(b"nothing of the old one".to_vec())));
+    assert_eq!(get(10), Some(Some(block(5))));
+
+    // without the pack it belongs to, or on another one: also when the new block is in memory already
+    for wrong in [vec![top], vec![top, middle]] {
+        let data = Dataset(wrong);
+        for store in [&store, &open().0] {
+            let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+            assert!(drive(store, &mut job, 0, |r| files.read(r)).is_none());
+            assert_eq!(store.block(&data, "cells", 4), Err(Stop::Damaged));
+        }
+    }
+    assert_eq!(get(4), Some(Some(changed(2))));
+}
+
+#[test]
+fn a_damaged_patch_never_panics() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let mut files = Files(vec![old, new]);
+    for at in 0..files.0[1].len() {
+        files.0[1][at] ^= 0xFF;
+        let store = Store::new(1 << 20);
+        let ids = [a, b].map(|p| store.open(p.len, p.root));
+        let data = Dataset(vec![ids[1], ids[0]]);
+        let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+        if let Some((got, _)) = drive(&store, &mut job, 0, |r| files.read(r)) {
+            assert_eq!(got.unwrap().to_vec(), changed(2));
+        }
+        files.0[1][at] ^= 0xFF;
+    }
 }

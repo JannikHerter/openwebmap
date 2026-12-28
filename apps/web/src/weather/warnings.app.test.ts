@@ -86,6 +86,43 @@ test("a warning from MeteoAlarm names its service, time of issue, link and discl
   ]);
 });
 
+test("a warning with an outline from OSM says so, with the area in the service's words", async () => {
+  const poznan = { ...meteoalarm, issuer: "IMGW-PIB", osmArea: "powiat <b>poznański</b>" };
+  await openApp("/?place=17.08,52.41&name=Swarz%C4%99dz", {
+    routes: { [WARNINGS]: { warnings: [poznan] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain(
+    "Area in the warning: powiat <b>poznański</b>. Outline from OpenStreetMap.",
+  );
+  expect(card.textContent).not.toContain("Not all areas");
+});
+
+test("a warning of which only some areas have an outline says that it holds for all", async () => {
+  const cahul = { ...meteoalarm, osmArea: "Cahul, Comrat", areasMissing: true } as const;
+  await openApp("/?place=28.19,45.91&name=Cahul", {
+    routes: { [WARNINGS]: { warnings: [cahul] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain(
+    "Cahul, Comrat. Outline from OpenStreetMap. The warning also holds for areas that are not on the map.",
+  );
+});
+
+test("the notes about a warning's areas stand alone", async () => {
+  const unnamed = { ...meteoalarm, id: "meteoalarm:a:0", osmArea: "" };
+  const polygon = { ...meteoalarm, id: "meteoalarm:b:0", areasMissing: true } as const;
+  await openApp("/?place=17.08,52.41&name=Swarz%C4%99dz", {
+    routes: { [WARNINGS]: { warnings: [unnamed, polygon] } satisfies WarningsResponse },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  const [first, second] = [...card.querySelectorAll("details")].map((d) => d.textContent);
+  expect(first).toContain("Outline from OpenStreetMap.");
+  expect(first).not.toMatch(/Area in the warning|also holds for areas/);
+  expect(second).toContain("The warning also holds for areas that are not on the map");
+  expect(second).not.toContain("OpenStreetMap");
+});
+
 test("a MeteoAlarm warning without the UI's language or English shows its own text", async () => {
   const { translations: _, ...only } = meteoalarm;
   await openApp("/?place=7.447,46.948&name=Bern", {
@@ -116,5 +153,38 @@ test("a place card shows the air quality at the nearest station, credited", asyn
   expect($(".air-quality")?.textContent).toMatch(/Köln Turiner Straße.*650 m/);
   expect(screen.getByRole("link", { name: "dl-de/by-2-0" }).getAttribute("href")).toBe(
     "https://www.govdata.de/dl-de/by-2-0",
+  );
+});
+
+test("the new warning sources keep their own credits, original text and licence links", async () => {
+  const warnings = [
+    { ...meteoalarm, source: "fmi", group: "ROAD", issuer: "Finnish Meteorological Institute" },
+    { ...meteoalarm, id: "hr", source: "dhmz", issuer: "DHMZ" },
+    {
+      ...meteoalarm,
+      id: "es",
+      source: "aemet",
+      issuer: "Fuente: AEMET",
+      lang: "es",
+      headline: "Costeros",
+      translations: {},
+    },
+  ] satisfies WarningsResponse["warnings"];
+  const { asked } = await openApp(DOM, { routes: { [WARNINGS]: { warnings } } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(asked(WARNINGS).at(-1)?.searchParams.get("sources")?.split(",")).toEqual(
+    expect.arrayContaining(["aemet", "fmi", "dhmz", "anm"]),
+  );
+  expect(card.textContent).toContain("hazardous driving conditions");
+  expect(card.textContent).toContain("Costeros");
+  expect(card.textContent).toContain("Sea areas adapted from DHMZ");
+  const links = [...card.querySelectorAll("a")].map((a) => a.href);
+  expect(links).toEqual(
+    expect.arrayContaining([
+      "https://www.aemet.es/es/nota_legal",
+      "https://alerts.fmi.fi/cap/feed/atom_fi-FI.xml",
+      "https://data.gov.hr/otvorena-dozvola",
+      "https://meteo.hr/upozorenja/Croatia_Sea_Regions.tar",
+    ]),
   );
 });

@@ -4,22 +4,29 @@ use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 use memmap2::Mmap;
 use tantivy::directory::error::{DeleteError, LockError, OpenReadError, OpenWriteError};
 use tantivy::directory::{
-    Directory, DirectoryLock, FileHandle, Lock, MmapDirectory, WatchCallback, WatchHandle, WritePtr,
+    Directory, DirectoryLock, FileHandle, Lock, MmapDirectory, OwnedBytes, WatchCallback, WatchHandle,
+    WritePtr,
 };
 use tantivy::fastfield::Column;
-use tantivy::query::{EnableScoring, Query};
-use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED};
+use tantivy::index::SegmentReader;
+use tantivy::postings::TermInfo;
+use tantivy::query::{BooleanQuery, EnableScoring, Occur, Query};
+use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED, Term};
 
 use owm_search::weights::Weights;
 
+use crate::ahead::{self, want, want_all};
+use crate::batches::{self, Condition, List};
 use crate::build::{Fields, register_tokenizer};
 use crate::countries::{Rules, country_words};
 use crate::dump::Names;
 use crate::store::{self, Doc, DocRec, Hn, HnRec, Info, Meta, Rev, Table};
+use crate::words::WordLists;
 
 /// Record sizes of a version 2 index (still read, see Engine::open).
 const V2_HN_SIZE: usize = 32;
@@ -33,6 +40,41 @@ thread_local! {
     static DCTX: RefCell<zstd::zstd_safe::DCtx<'static>> = RefCell::new(zstd::zstd_safe::DCtx::create());
 }
 
+/// The first key of every so many records of a sorted table. The binary search starts between two of
+/// them: on the table itself every step is a page from the disk, a dozen for the largest.
+#[derive(Default)]
+struct Fence {
+    /// records between two keys
+    step: usize,
+    keys: Vec<u32>,
+    /// records of the table
+    n: usize,
+}
+
+/// Documents that `first_k_checked` looks at together: their details mostly come from the disk.
+const CHECKED_AT_ONCE: usize = 32;
+
+/// Bytes of a table between two keys of its fence.
+const FENCE: usize = 32 << 10;
+
+impl Fence {
+    /// `size`: a record's bytes, its first four are the key.
+    fn new(table: Option<&Mmap>, size: usize, n: usize) -> Fence {
+        let table = table.map_or(&[][..], |m| &m[..]);
+        let step = FENCE / size;
+        let firsts =
+            || table.chunks(FENCE).take(n.div_ceil(step)).filter_map(|piece| piece.first_chunk::<4>());
+        firsts().for_each(|key| want(key));
+        Fence { step, keys: firsts().map(|key| u32::from_le_bytes(*key)).collect(), n }
+    }
+
+    /// Where the first record is whose key isn't `before` any more: from, and the last it may be.
+    fn around(&self, before: impl Fn(u32) -> bool) -> (usize, usize) {
+        let k = self.keys.partition_point(|key| before(*key));
+        (k.saturating_sub(1) * self.step, (k * self.step).min(self.n))
+    }
+}
+
 pub struct Engine {
     pub fields: Fields,
     reader: IndexReader,
@@ -40,6 +82,8 @@ pub struct Engine {
     /// documents of the index, which was most of the work of a search on a large one (it reads
     /// candidates with 8 to 25 queries).
     ids: Vec<Column<u64>>,
+    /// the words of names and addresses, for those with a typo
+    pub words: Arc<WordLists>,
     docs: Mmap,
     info: Mmap,
     /// info.bin's dictionary (None: compressed without one, e.g. a tiny index)
@@ -48,8 +92,10 @@ pub struct Engine {
     /// offset of each block of hn.bin, and its end
     hn_blocks: Option<Mmap>,
     hn_streets: Option<Mmap>,
+    hn_streets_fence: Fence,
     rev: Option<Mmap>,
     rev_cells: Option<Mmap>,
+    rev_cells_fence: Fence,
     /// a version 2 index (JSON info.bin, 32-byte house numbers with hnparts.ids, 16-byte
     /// reverse points)
     v2: bool,
@@ -71,6 +117,17 @@ pub struct Engine {
     pub venues: crate::venues::Venues,
 }
 
+/// The part of a word's documents (in `field`, those of all words) that every query reads: for each
+/// 128 documents the last one and a size (5 bytes), which it goes through to skip the others, and the
+/// first documents.
+pub fn postings_start<'a>(field: &'a [u8], word: &TermInfo) -> &'a [u8] {
+    const FIRST: usize = 16 << 10;
+    // (a word of millions of documents: a search rarely gets to the end)
+    const MOST: usize = 512 << 10;
+    let bytes = field.get(word.postings_range.clone()).unwrap_or(&[]);
+    &bytes[..bytes.len().min(word.doc_freq as usize / 128 * 5 + FIRST).min(MOST)]
+}
+
 /// The median village's importance in the countries where it is highest without bots' articles
 /// (0.37 in Switzerland, 0.34 in the Netherlands).
 const VILLAGE: f64 = 0.37;
@@ -87,7 +144,7 @@ fn level_importance(imp: f64, median: f64) -> f64 {
 
 /// The importance of each country's median village (documents are in importance order).
 fn median_villages(searcher: &Searcher, f: &Fields, meta: &Meta, docs: &[u8]) -> Vec<f64> {
-    use tantivy::query::{BooleanQuery, TermQuery};
+    use tantivy::query::TermQuery;
     use tantivy::{Term, schema::IndexRecordOption};
     let term = |t: &str| -> Box<dyn Query> {
         Box::new(TermQuery::new(Term::from_field_text(f.t, t), IndexRecordOption::Basic))
@@ -161,6 +218,8 @@ impl Engine {
             .try_into()
             .map_err(io::Error::other)?;
         let fields = Fields::new(&index.schema());
+        let words = WordLists::open(&index, &[fields.nf, fields.cf]).map_err(io::Error::other)?;
+        let words = Arc::new(words);
         let docs = store::map_file(&dir.join("docs.bin"))?.ok_or_else(|| io::Error::other("empty index"))?;
         let info = store::map_file(&dir.join("info.bin"))?.ok_or_else(|| io::Error::other("empty index"))?;
         let bad = |what: String| io::Error::other(format!("index in {} is damaged: {what}", dir.display()));
@@ -250,6 +309,17 @@ impl Engine {
             fields,
             reader,
             ids,
+            words,
+            hn_streets_fence: Fence::new(
+                hn_streets.as_ref(),
+                store::HN_STREET_SIZE,
+                len(&hn_streets) as usize / store::HN_STREET_SIZE,
+            ),
+            rev_cells_fence: Fence::new(
+                rev_cells.as_ref(),
+                store::REV_CELL_SIZE,
+                (len(&rev_cells) as usize / store::REV_CELL_SIZE).saturating_sub(1),
+            ),
             hn,
             hn_blocks,
             hn_streets,
@@ -290,19 +360,114 @@ impl Engine {
 
     /// A document's output fields; None if its record points outside info.bin or isn't valid.
     pub fn info(&self, d: &DocRec) -> Option<Info> {
+        self.with_terms(self.info_alone(d)?)
+    }
+
+    fn info_bytes(&self, d: &DocRec) -> Option<&[u8]> {
         let at = usize::try_from(d.info_off).ok()?;
-        let bytes = self.info.get(at..at.checked_add(d.info_len as usize)?)?;
+        self.info.get(at..at.checked_add(d.info_len as usize)?)
+    }
+
+    /// `info` without the rescoring terms.
+    fn info_alone(&self, d: &DocRec) -> Option<Info> {
+        let bytes = self.info_bytes(d)?;
         if self.v2 {
             return serde_json::from_slice(bytes).ok();
         }
-        let json = self.inflate(bytes)?;
-        let mut info: Info = serde_json::from_slice(&json).ok()?;
+        serde_json::from_slice(&self.inflate(bytes)?).ok()
+    }
+
+    fn with_terms(&self, mut info: Info) -> Option<Info> {
+        if self.v2 {
+            return Some(info);
+        }
         let terms = match info.t {
             0 => Vec::new(),
             t => serde_json::from_slice(self.terms.get(t as usize - 1)?).ok()?,
         };
         info.r = store::rescoring_terms(terms, info.pc.as_deref());
         Some(info)
+    }
+
+    /// Asks the disk for a document's record.
+    pub fn want_doc(&self, id: u32) {
+        let at = id as usize * store::DOC_SIZE;
+        want(self.docs.get(at..at + store::DOC_SIZE).unwrap_or(&[]));
+    }
+
+    /// Asks the disk for documents that are about to be read one after the other.
+    fn want_infos(&self, ids: &[u32]) {
+        let at = |id: u32| id as usize * store::DOC_SIZE;
+        want_all(ids, |id| self.docs.get(at(*id)..at(*id) + store::DOC_SIZE).unwrap_or(&[]));
+        want_all(ids, |id| self.doc(*id).and_then(|d| self.info_bytes(&d)).unwrap_or(&[]));
+    }
+
+    /// `info` of several documents, read side by side. (Their records are in memory.)
+    pub fn infos(&self, ids: &[u32]) -> Vec<(u32, Option<Info>)> {
+        let docs: Vec<Option<DocRec>> = ids.iter().map(|id| self.doc(*id)).collect();
+        docs.iter().flatten().filter_map(|d| self.info_bytes(d)).for_each(want);
+        let infos: Vec<Option<Info>> = docs.iter().map(|d| self.info_alone(d.as_ref()?)).collect();
+        // what they refer to: first where it is
+        let mut refers: Vec<(&Table, usize)> = Vec::new();
+        for info in infos.iter().flatten() {
+            refers.extend((!self.v2 && info.t > 0).then(|| (&self.terms, info.t as usize - 1)));
+            refers.extend(info.a.iter().filter(|a| **a > 0).map(|a| (&self.parts, *a as usize - 1)));
+        }
+        refers.iter().for_each(|(table, i)| want(table.place(*i).unwrap_or(&[])));
+        refers.iter().for_each(|(table, i)| want(table.get(*i).unwrap_or(&[])));
+        ids.iter().copied().zip(infos.into_iter().map(|info| self.with_terms(info?))).collect()
+    }
+
+    /// Asks the disk for the house numbers of some streets (first and end).
+    pub fn want_houses(&self, streets: &[(u64, u64)]) {
+        let (Some(hn), Some(blocks)) = (&self.hn, &self.hn_blocks) else { return };
+        let places = streets.iter().filter_map(|&(first, end)| {
+            let (from, to) = (first as usize / store::HN_BLOCK, (end as usize).div_ceil(store::HN_BLOCK));
+            blocks.get(from * 8..to * 8 + 8)
+        });
+        places.clone().for_each(want);
+        streets.iter().for_each(|street| want(self.hn_streets_near(street.0)));
+        for place in places {
+            let at = |b: Option<&[u8; 8]>| b.map_or(0, |b| u64::from_le_bytes(*b) as usize);
+            want(hn.get(at(place.first_chunk())..at(place.last_chunk())).unwrap_or(&[]));
+        }
+    }
+
+    /// The part of hnstreets.bin that has a house number's street.
+    fn hn_streets_near(&self, i: u64) -> &[u8] {
+        let (from, to) = self.hn_streets_fence.around(|first| first as u64 <= i);
+        self.hn_streets
+            .as_ref()
+            .and_then(|m| m.get(from * store::HN_STREET_SIZE..to * store::HN_STREET_SIZE))
+            .unwrap_or(&[])
+    }
+
+    /// Some of the part of revcells.bin that has the map cell of a point.
+    pub fn cells_near(&self, lon: f64, lat: f64) -> &[u8] {
+        let (x, y) = store::tile(lon, lat, store::REV_ZOOM);
+        let cell = store::rev_cell(x, y);
+        let (from, to) = self.rev_cells_fence.around(|c| c < cell);
+        self.rev_cells
+            .as_ref()
+            .and_then(|m| m.get(from * store::REV_CELL_SIZE..to * store::REV_CELL_SIZE))
+            // (the fence read the first page of each part)
+            .and_then(|near| near.get(near.len() / 2..))
+            .unwrap_or(&[])
+    }
+
+    /// The documents of all words of a term's field, and where the term's are.
+    fn postings_of(&self, segment: &SegmentReader, term: &Term) -> Option<(&OwnedBytes, TermInfo)> {
+        let info = segment.inverted_index(term.field()).ok()?.get_term_info(term).ok()??;
+        Some((self.words.documents(segment.segment_id(), term.field())?, info))
+    }
+
+    /// Asks the disk for the start of a word's documents.
+    pub fn want_postings(&self, term: &Term) {
+        for segment in self.searcher().segment_readers() {
+            if let Some((all, info)) = self.postings_of(segment, term) {
+                want(postings_start(all, &info));
+            }
+        }
     }
 
     /// A document's names only.
@@ -312,8 +477,7 @@ impl Engine {
             #[serde(default)]
             n: Names,
         }
-        let at = usize::try_from(d.info_off).ok()?;
-        let bytes = self.info.get(at..at.checked_add(d.info_len as usize)?)?;
+        let bytes = self.info_bytes(d)?;
         let named: Named = if self.v2 {
             serde_json::from_slice(bytes).ok()?
         } else {
@@ -418,9 +582,8 @@ impl Engine {
                 u32::from_le_bytes(b[4..8].try_into().unwrap()),
             )
         };
-        let n = m.len() / store::HN_STREET_SIZE;
         // the last street whose first number is <= i
-        let (mut lo, mut hi) = (0usize, n);
+        let (mut lo, mut hi) = self.hn_streets_fence.around(|first| first as u64 <= i);
         while lo < hi {
             let mid = (lo + hi) / 2;
             if rec(mid).0 <= i { lo = mid + 1 } else { hi = mid }
@@ -455,7 +618,10 @@ impl Engine {
         let cell = move |k: usize| {
             store::read_rev_cell(&cells[k * store::REV_CELL_SIZE..(k + 1) * store::REV_CELL_SIZE])
         };
-        let (mut lo, mut hi) = (0usize, n);
+        let (mut lo, mut hi) = self.rev_cells_fence.around(|c| c < start);
+        if ahead::cold() {
+            want(&cells[lo * store::REV_CELL_SIZE..hi * store::REV_CELL_SIZE]);
+        }
         while lo < hi {
             let mid = (lo + hi) / 2;
             if cell(mid).0 < start { lo = mid + 1 } else { hi = mid }
@@ -570,6 +736,33 @@ impl Engine {
         out
     }
 
+    /// `first_k` by batches.rs, which asks the disk ahead if this search waits for it, and almost never
+    /// needs other pages if it doesn't.
+    pub fn first_k_batched(&self, searcher: &Searcher, query: &BooleanQuery, k: usize) -> Vec<u32> {
+        let scoring = EnableScoring::disabled_from_searcher(searcher);
+        let mut out = Vec::new();
+        for (seg, ids) in searcher.segment_readers().iter().zip(&self.ids) {
+            let condition = |(occur, query): &(Occur, Box<dyn Query>)| -> tantivy::Result<Condition> {
+                let mut lists = Vec::new();
+                query.query_terms(&mut |term, _| {
+                    if !ahead::cold() {
+                        return;
+                    }
+                    let list = self.postings_of(seg, term).and_then(|(all, info)| List::new(all, &info));
+                    lists.extend(list);
+                });
+                let scorer = query.weight(scoring)?.scorer(seg, 1.0)?;
+                Ok(Condition { scorer, must: *occur != Occur::MustNot, lists })
+            };
+            let conditions: tantivy::Result<_> = query.clauses().iter().map(condition).collect();
+            let docs = conditions.map(|c| batches::first_k(c, k, ahead::cold())).unwrap_or_default();
+            out.extend(docs.into_iter().filter_map(|doc| ids.first(doc)).map(|id| id as u32));
+        }
+        out.sort_unstable();
+        out.truncate(k);
+        out
+    }
+
     /// `first_k` of the documents that also match `also` or pass `check`, which is asked for one
     /// document after the other. None once `check` gives none.
     pub fn first_k_checked(
@@ -587,17 +780,30 @@ impl Engine {
             let (mut scorer, mut also) = (weight.scorer(seg, 1.0).ok()?, also.scorer(seg, 1.0).ok()?);
             let mut n = 0;
             let mut doc = scorer.doc();
+            let (mut next, mut next_ids) = (Vec::new(), Vec::new());
+            let mut size = 1;
             while doc != TERMINATED && n < k {
-                if let Some(id) = ids.first(doc) {
+                next.clear();
+                next_ids.clear();
+                // (the first few are often enough)
+                size = (size * 2).min(CHECKED_AT_ONCE);
+                while doc != TERMINATED && next.len() < size {
+                    if let Some(id) = ids.first(doc) {
+                        next.push(doc);
+                        next_ids.push(id as u32);
+                    }
+                    doc = scorer.advance();
+                }
+                self.want_infos(&next_ids);
+                for (&doc, &id) in next.iter().zip(&next_ids) {
                     if also.doc() < doc {
                         also.seek(doc);
                     }
-                    if also.doc() == doc || check(id as u32)? {
-                        out.push(id as u32);
+                    if n < k && (also.doc() == doc || check(id)?) {
+                        out.push(id);
                         n += 1;
                     }
                 }
-                doc = scorer.advance();
             }
         }
         out.sort_unstable();
@@ -688,5 +894,22 @@ impl Directory for ReadOnly {
     }
     fn watch(&self, cb: WatchCallback) -> tantivy::Result<WatchHandle> {
         self.0.watch(cb)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fence_narrows_the_search() {
+        let keys = [2u32, 2, 5, 5, 5, 9, 12, 12, 40, 41];
+        let fence = Fence { step: 3, keys: keys.iter().step_by(3).copied().collect(), n: keys.len() };
+        for key in 0..45 {
+            let first = keys.partition_point(|k| *k < key);
+            let (from, to) = fence.around(|k| k < key);
+            assert!((from..=to).contains(&first) && to - from <= 3, "{key}: {first} in {from}..={to}");
+        }
+        assert_eq!(Fence::default().around(|_| true), (0, 0));
     }
 }
