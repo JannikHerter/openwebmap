@@ -264,6 +264,9 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect(many.out).toContain(
       "**a: 1001 calls at stops in a wrong place, 500 in the import before.**",
     );
+    // no pull request can help it
+    const trial = await run(["report"], { OWM_TODAY: "2026-12-23", TRANSIT_TRIAL: "1" });
+    expect(trial.code, trial.out).toBe(0);
     // the same day's second import still compares with the day before
     expect((await imports("2026-12-23", 1001)).code).toBe(1);
     expect((await imports("2026-12-24", 1001)).code).toBe(0);

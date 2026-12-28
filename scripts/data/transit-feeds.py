@@ -1837,7 +1837,8 @@ def watched(feed, feeds, st):
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
     is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
-    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
+    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days, or
+    one suddenly has many stops in a wrong place. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
@@ -1912,12 +1913,14 @@ def report(out):
     if many:
         look = sorted({*look, *failed})
     # (a new file with many more calls at stops in a wrong place: something happened to its positions)
-    wrong, jumped = misplaced(), []
+    wrong, jumped = {fid: line for fid, (_, line) in misplaced().items() if os.path.exists(zip_of(fid))}, []
     for f in feeds:
         _, calls, was = state.get(f["id"], {}).get("misplaced", (None, 0, None))
-        if was is not None and calls > max(100, 2 * was):
+        if f["id"] in wrong and was is not None and calls > max(100, 2 * was):
             jumped.append((f["id"], calls, was))
-    look += [fid for fid in named + blind + [fid for fid, *_ in jumped] if fid not in look]
+    look += [fid for fid in named + blind if fid not in look]
+    if os.environ.get("TRANSIT_TRIAL") != "1":  # (not a pull request's fault)
+        look += [fid for fid, *_ in jumped if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
@@ -1936,7 +1939,7 @@ def report(out):
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
     if wrong:
-        text += "\n**Stops in a wrong place**, for their publishers:\n\n" + "\n".join(line for _, line in wrong.values()) + "\n"
+        text += "\n**Stops in a wrong place**, for their publishers:\n\n" + "\n".join(wrong.values()) + "\n"
     print(text, end="")
     if out:
         stale = os.path.join(out, ".stale-feeds")

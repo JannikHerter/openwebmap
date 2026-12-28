@@ -1725,6 +1725,8 @@ describe("transit-prepare-feed.py", () => {
     it("leaves out every call at 0, 0, also when they are most of the trip", () => {
       const at = (line: string[]) => left(line.map((stop, i) => [stop, `08:${10 + i}:00`])).stops;
       expect(at(["zero", "a", "zero", "zero", "zero", "b", "zero"])).toBe("a b");
+      // MOTIS takes an empty position for 0, 0
+      expect(at(["a", "nowhere", "b"])).toBe("a b");
       // (a trip needs two)
       expect(at(["zero", "a", "zero"])).toBe("zero a zero");
       expect(at(["zero", "zero", "zero"])).toBe("zero zero zero");
@@ -1756,6 +1758,21 @@ describe("transit-prepare-feed.py", () => {
       // the same place twice can be one wrong position
       const twice = line.map((stop) => (stop === "town2" ? "town" : stop));
       expect(left(twice.map((stop, i) => [stop, `08:${10 + i}:00`])).stops).toBe("a b c d a b c");
+    });
+
+    it("finds two calls there one after the other", () => {
+      const line = ["a", "b", "town", "town", "c", "d", "a", "b"];
+      expect(left(line.map((stop, i) => [stop, `08:${10 + i}:00`])).stops).toBe("a b c d a b");
+    });
+
+    it("unpacks a feed whose stop_sequence is out of all bounds", () => {
+      const rows = ["9000000000000000000", "1", "2"].map(
+        (i, minute) => `t,08:0${minute}:00,08:0${minute}:00,a,${i}\n`,
+      );
+      const file = `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${rows.join("")}`;
+      const { stops, log } = left([], "3", { "stop_times.txt": file });
+      expect(stops).toBe("a a a");
+      expect(log).toContain("no stop's position is checked");
     });
 
     it("finds it past midnight, without times of its own and in rows out of order", () => {
@@ -1865,12 +1882,33 @@ describe("transit-prepare-feed.py", () => {
         ],
       ],
       [
-        "a stop without a position",
+        "a trip that would begin without a time",
+        "3",
+        [
+          ["zero", "08:00:00"],
+          ["a", ""],
+          ["b", ""],
+          ["c", "08:20:00"],
+        ],
+      ],
+      [
+        "a trip that would end without a time",
         "3",
         [
           ["a", "08:00:00"],
-          ["nowhere", "08:02:00"],
-          ["b", "08:04:00"],
+          ["b", ""],
+          ["c", ""],
+          ["wrong", "08:20:00"],
+        ],
+      ],
+      [
+        "times that start again at midnight",
+        "3",
+        [
+          ["a", "22:00:00"],
+          ["b", "22:05:00"],
+          ["c", "23:50:00"],
+          ["far", "03:00:00"],
         ],
       ],
     ])("keeps %s", (_, type, calls) => {
