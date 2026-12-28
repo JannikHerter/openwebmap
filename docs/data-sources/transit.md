@@ -122,7 +122,7 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
 `days:https://PAGE#REGEX#ADDRESS` is for files with their first and last day in the name (Poznań's): of those with today in them the one that starts last. Files
 for the days after are joined with it (`transit-join-days.py`): each day has the trips of one file only, chosen the same way. Lines, stops and trips keep their ids, by which the live
-data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded, isn't whole, has no trips or less than half as many on days that another one has too, or doesn't fit (a table that the script doesn't know, or an id that means another
+data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded, isn't whole, has no trips or less than half as many on a day that another one has too, or doesn't fit (a table that the script doesn't know, or an id that means another
 line or stop there), or if the joined file breaks the import, today's comes in alone. The log says so.
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day. `dcat:https://…/sparql#DATASET` (Slovakia's) asks a catalogue for a dataset's zip.
