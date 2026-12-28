@@ -4991,7 +4991,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val found = try {
                 c.computeForServer(server) {
                     val charged = s.via.filter { it.category == "amenity=charging_station" }
-                        .map { p -> ChargingPlace(alongOf(route.shape, p.lngLat), p.plannedChargingMinutes.takeIf { it > 0 }) }
+                        .map { p -> ChargingPlace(alongOf(route.shape, p.lngLat), p.plannedChargingMinutes.takeIf { it > 0 }, p.charger) }
                     val stops = planChargingStops(c.charging, route.shape, plan.trip.use, battery, charged.map { it.alongM }, server)
                     plan.copy(load = Load.DONE, stops = stops, charged = charged)
                 }

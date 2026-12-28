@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.nav.stopsAlong
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Route
@@ -289,6 +290,21 @@ class EvTest {
         val asked = chargersAt(0)
         assertNull(ids(long, battery(250)))
         assertTrue(asked.size < 10)
+    }
+
+    @Test
+    fun `an added station gives the same charging estimate as a suggestion even without saved minutes`() {
+        val use = steady(350_000.0)
+        val battery = battery(250, kwh = 50.0)
+        for ((kw, minutes) in listOf(50.0 to 40, 150.0 to 15)) {
+            val stop = ChargingStop(charger("a", 7.0, kw), 200_000.0, kw)
+            val waypoint = stop.waypoint("Charger")
+            assertEquals(Charger("bnetza", kw), waypoint.charger)
+            val existing = ChargingPlace(stop.alongM, null, waypoint.charger)
+            val charge = chargePlan(emptyList(), use, battery, listOf(existing)).others.single()
+            assertEquals(Span(minutes, minutes), charge.minutes)
+            assertEquals(chargePlan(listOf(stop), use, battery).stops.single(), charge)
+        }
     }
 
     @Test
