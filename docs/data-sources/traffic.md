@@ -1229,7 +1229,14 @@ closed, in the road network's own shape (polylines, from the matched edges). A r
 the same shape there, so the apps also want the route within 3 m of it for 50 m, or for half of a
 shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only scheduled get it
 too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure with a line that
-couldn't be placed) the 40 m alone decide.
+couldn't be placed) the 40 m and the line's direction decide.
+
+The direction is compared where the line comes onto the route. Where the route turns into the reported
+road, the road before the turn is just as near there, so it is compared again 100 m along the line. With
+`closedRoads` it isn't compared: driving along the road proves it. Measured 2026-12-28 on 4,792 routes
+past 300 placed closures, 1,412 of them along the closed road (within 3 m, as above): 1,038 are told so
+(809 before). With `closedRoads` ignored, 1,002 are (809), and wrongly 242 of the 3,380 others (237).
+Of the 374 still missed with it, 327 have a line that runs against the route.
 
 Measured 2026-12-24 with that morning's 560 different placed closures and 2,114 routes past or over them,
 the edges of each route compared with the closed ones:
