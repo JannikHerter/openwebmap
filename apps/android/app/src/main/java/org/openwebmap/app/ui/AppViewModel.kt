@@ -817,7 +817,7 @@ fun parkingRow(place: Place, categories: List<ListedKind>) =
 fun fuelRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.FUEL) || (Category.FUEL in categories && isFuelStation(place))
 
-fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("vdl:") || place.id.startsWith("mobidata-bw:")
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("vdl:") || place.id.startsWith("city:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
