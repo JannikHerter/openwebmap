@@ -1,6 +1,6 @@
 # The engine contract
 
-**Version 0.18 (2026-12-26).** Owner: Moonshot 1. Others propose changes by message, and don't edit this file.
+**Version 0.19 (2026-12-28).** Owner: Moonshot 1. Others propose changes by message, and don't edit this file.
 Good enough to build on; what is still open is listed at the end. Code: `engine/` on branch `t3/engine-foundation` (its PR goes to main first; everything else is stacked on it).
 Every number here is a target unless it says "measured".
 
@@ -83,6 +83,10 @@ its body is read (cancel the request: the body can be 13 GB), and so is a wrong 
   **Order of publishing:** write under a temporary name, open and check it, give it its name with the id, upload it, and only then switch `current.json`. Files of the release
   before stay until no reader can still have it open. **A reader stays with its release:** a running search, route or saved question goes on with the packs it began with.
   `/data/current.json` names the current release (the only file that is not immutable, `no-cache`).
+- **Publishing (0.19; M5 builds it, one way for all datasets):** datasets change at different times (timetables daily, the others monthly). So a publisher takes the current manifest, replaces its own datasets,
+  writes the result as a new release and switches `current.json` last, by a rename and under a lock. A release's name is never used twice. `file` is relative to `/data/`, `packs/<dataset>-<id>.pack`: releases share the
+  packs that didn't change. A pack is deleted when no kept manifest names it. A manifest whose datasets name each other's ids (`hierarchy.car` → `graph`) and don't fit is refused. A dataset may be missing: the app then asks the server.
+  The gateway serves packs by range, uncompressed, with a limit per client of their own; also as slices with their bytes in the address (`?s=first-last`, as for the map's archives), because browsers don't cache a 206 well.
 - **Update** = a small *delta pack* with only the changed blocks on top of the stack. The newest pack that has a key wins; stored length 0 = the block
   is gone. At most **4 packs** in a stack; then the writer folds them. Rollback = the old manifest.
 - **Installing an update of saved data** (proposed by M4 after Astra's review of #841): the manifest's stack is the complete, ordered list. A device loads every pack in it that it doesn't have, also
@@ -252,6 +256,7 @@ So it is "searched on your device", never "private" without more words.
 
 ## Changes
 
+- 0.19: how a release is put together and published (M5 asked).
 - 0.18: a pack's id covers sheets and linked blocks too; publishing order; what a loader checks (206, `Content-Range`); what a client of the search has to do; how an update of saved data is installed (M4) (Astra's reviews).
 - 0.17: counts inside blocks are input too; the search's root for all of Europe; the search's budgets as measured.
 - 0.16: the codec `patch` for update files (M4, #841); transit's section `around`, the live file as a job.
