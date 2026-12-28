@@ -541,11 +541,11 @@ are Nominatim's:
   [Access rules, rebuild and measurements](research/2026-12-nearby-facilities.md).
 - Names in more languages: every place has its local name and `LANGUAGES` (de, nl, en, fr), plus
   the other languages spoken in its country (`languages` in `countries.json`: Swedish in
-  Finland, Catalan in Spain). Towns, regions, countries and well-known places (importance from
-  0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of Europe and of the
-  apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
-  names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
-  the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
+  Finland, Catalan in Spain). Towns, villages, regions, countries and well-known places
+  (importance from 0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of
+  Europe and of the apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in
+  Polish. A country's names in those languages aren't in its places' addresses (they would make the
+  index a sixth bigger): the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
   Greek, Cyrillic, Georgian or Armenian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
 - Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
@@ -580,7 +580,11 @@ are Nominatim's:
   difference to the one before: ~11 bytes a house; their streets in `hnstreets.bin`),
   `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
   reverse geocoding; the cells in `revcells.bin`), interned address parts and the
-  rescoring terms of an address (`terms.*`, shared by every place with that address).
+  rescoring terms of an address (`terms.*`, shared by every place with that address): its parts, and
+  the municipality of a village, which a dump names only in `other` (`other` has regions' codes, other
+  streets' names and larger areas too: only the name of a boundary with the `admin_level` of the country's
+  municipalities, `countries.json`, and only if the address's city isn't a municipality of its county
+  itself). One called like its county or state (Antwerpen) is there twice, else it is only the county.
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.
@@ -765,13 +769,19 @@ areas of one feature (same name and class — street, waterway, railway, place/b
 use, water …) within 1 km of each other or of the other's extent are shown once; further
 candidates in selection order fill the freed places. A street merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
-district (not just its county or state) gives it a bonus, and results of the same name in the
-named city share their importance, so the nearest branch of a chain wins, also over its head
-office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
+district, or the municipality of its village (not just its county or state), gives it a bonus
+(for the municipality a smaller one: the house in the town itself comes first), and results of the
+same name in the named city share their importance, so the nearest branch of a chain wins, also over
+its head office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
 map). Sights, stops and roads share it only with their own kind (`sort_of`), so that a sight
 stays better known than the stops named after it. A place whose name is the typed address
-comes before the bare house. Address results carry the house's own locality and district
-(`hnparts.*`), not the street's. Weights can be overridden for tuning:
+comes before the bare house. When no address has every word, the last part may be a village
+that only the registers and the post write ("Hendolfstraat 15 Steenhuffel" is in Londerzeel for OSM): the
+house on the street of exactly that name nearest to the village, at most 10 km away (`near_village`;
+not when a street with every word is there and only lacks the number). A house in the village's own
+municipality comes before one in the next, and of villages with one name the one near the map and in its
+country counts first. Address results carry the house's own locality and
+district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
 **Chains** (`brand.rs`, `/brand?q=&lat=&lon=&limit=`, our own endpoint; Photon answers it

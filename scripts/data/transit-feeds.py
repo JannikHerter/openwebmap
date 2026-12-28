@@ -34,6 +34,7 @@ The list is transit-feeds.jsonl, one feed per line:
     credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
                   run transit-credits.ts after a change)
     notice        required text alongside the credit, also on servers that predate its translations
+    credit_times  name when the tables were written and when we obtained this copy (Legnica)
     positions     who the stops' positions are from when it isn't the publisher: [{credit, credit_url,
                   licence}], named on the credits page too
     required      a country's main file. The import doesn't run without it, and is reported as failed
@@ -156,10 +157,15 @@ LICENCES = {
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
     "OGL-ROU-1.0": ("OGL-ROU-1.0", "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
+    "IODL-2.0": ("IODL 2.0", "https://www.dati.gov.it/content/italian-open-data-license-v20"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
     "CRTM-open-data": ("CRTM open data", "https://www.crtm.es/licencia-de-uso"),
+    "Koleje-Malopolskie-open-data": ("Koleje Małopolskie open data", "https://bip.malopolska.pl/malopolskiekoleje,p,YWN0aXZlOjI5MzQxNjc.html"),
+    "MZK-Pabianice-open-data": ("MZK-Pabianice open data", "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"),
+    "ZIM-Slupsk-open-data": ("ZIM Słupsk open data", "https://zimslupsk.pl/otwarte-dane.html"),
+    "MZK-Zielona-Gora-open-data": ("MZK Zielona Góra open data", "https://www.mzk.zgora.pl/dla-deweloperow"),
     "POLREGIO-open-data": ("POLREGIO open data", "https://polregio.pl/pl/bip/rozklad-jazdy/"),
     # the city's transport authority allows every use, changes and showing it to others included
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
@@ -513,7 +519,7 @@ def get(url, accept="*/*", end=math.inf):
 
 def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
-    return urllib.parse.urlparse(re.sub(r"^(index|page|days|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|page|since|days|ckan|udata|saved|dcat|ro-xml):", "", url)).netloc
 
 
 def addresses(feed):
@@ -545,6 +551,8 @@ def resolve(url, end=math.inf):
                                         one (only the first has to be there; romania makes GTFS of them)
     page:https://PAGE#RE#ADDRESS        ADDRESS with the last (…) of RE in a web page, in the order of the
                                         alphabet, at its {}: for files with a date in the address
+    since:https://PAGE#RE#ADDRESS       (DDMMYYYY) and (file number) in each match. The latest start
+                                        no later than today, highest number for a tie (Wrocław)
     days:https://PAGE#RE#ADDRESS        the same for files with their first and last day in the name, each a
                                         (YYYYMMDD) of RE: the last to start of those with today in them. For a
                                         publisher who puts the next file there days before it begins: then
@@ -598,6 +606,12 @@ def resolve(url, end=math.inf):
             if not versions:
                 raise Bad(f"address: nothing like {version} in {page}")
             return address.replace("{}", max(versions))
+        elif url.startswith("since:"):
+            page, pattern, address = url[6:].split("#", 2)
+            matches = re.findall(pattern, get(page, end=end).decode(errors="replace"))
+            dated = [(d[4:] + d[2:4] + d[:2], int(number)) for d, number in matches]
+            _, number = max((d, n) for d, n in dated if d <= today().strftime("%Y%m%d") and is_day(d))
+            return address.replace("{}", str(number))
         elif url.startswith("days:"):
             page, name, address = url[5:].split("#", 2)
             files = {f[0]: (f[1], f[2], f[0]) for f in re.finditer(name, get(page, end=end).decode(errors="replace"))}.values()
@@ -802,13 +816,13 @@ def sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def packed_on(path):
-    """The day the newest table of a zip was written, by the zip itself. None if it doesn't say (some tools
+def packed_at(path):
+    """When the newest table of a zip was written, by the zip itself. None if it doesn't say (some tools
     write 1980 or nothing)."""
     with zipfile.ZipFile(path) as z:
-        day = max((i.date_time[:3] for i in z.infolist()), default=(0, 0, 0))
+        stamp = max((i.date_time for i in z.infolist()), default=(0,))
     try:
-        return dt.date(*day) if day[0] > 2000 else None
+        return dt.datetime(*stamp) if stamp[0] > 2000 else None
     except ValueError:
         return None
 
@@ -1048,8 +1062,15 @@ def alone(st):
 def about(part, digest, stats, where, headers):
     """What the state says of a file that was accepted."""
     date = dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date()
-    if not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
-        date = min(date, packed_on(part) or date)
+    if "acquired" in where:
+        # The ZIP's local time can predate Last-Modified by weeks. Keep both it and
+        # the download time with this copy, even across a 304 or a failed refresh.
+        if stamp := packed_at(part):
+            where["written"] = stamp.isoformat(" ")
+            date = stamp.date()
+    elif not re.search(r"^last-modified:", headers, re.I | re.M):  # (then that is only the day we loaded it)
+        if stamp := packed_at(part):
+            date = min(date, stamp.date())
     return {**stats, **where, "sha256": digest, "bytes": os.path.getsize(part), "date": date.isoformat()}
 
 
@@ -1146,6 +1167,8 @@ def fetch_from(address, feed, old, seconds, checks):
         digest = sha256(part)
         if os.path.exists(path) and digest == old.get("sha256") and not later:
             return {**good, **where}, "the same file again" + said
+        if feed.get("credit_times"):
+            where["acquired"] = now
         # Today's file is judged as if there were no later ones, and what is known of it stays as long as it does
         before, stays = alone(old), {k: old[k] for k in ("unjoined",) if k in old}
         if os.path.exists(path) and digest == before.get("sha256"):
@@ -1709,7 +1732,7 @@ def report(out):
         renewed = follows(f, st, day)
         # (files for a few days by plan: Poznań's next one often comes on the evening of the last day, so
         # only one that has ended is a reason to look)
-        quiet = renewed or f["url"].startswith("days:")
+        quiet = renewed or f["url"].startswith(("days:", "since:"))
         ending = not ended and not quiet and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         notes = st.get("notes", []) if there else []
         fading = there and not ended and not quiet and runs_out(st, day) is not None
@@ -1744,6 +1767,10 @@ def report(out):
             credit = f.get("credit") or fid
             if f.get("notice"):
                 credit += " — " + f["notice"]
+            if f.get("credit_times") and st.get("acquired"):
+                if st.get("written"):
+                    credit += f" — ZIP: {st['written']}"
+                credit += f" — pobrano: {st['acquired']}"
             credits.append({"id": fid, "country": f["country"], "credit": credit, "url": f.get("credit_url"),
                             "licence": name, "licenceUrl": licence_url, "updated": st.get("date") or confirmed})
         for p in f.get("positions", []) if there else []:

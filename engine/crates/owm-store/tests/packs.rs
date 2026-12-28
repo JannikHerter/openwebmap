@@ -78,6 +78,21 @@ fn reads_blocks_through_the_stack() {
 }
 
 #[test]
+fn all_keys() {
+    let (store, files, data) = setup();
+    let get = |section: &'static str| {
+        let mut job = retry(|s: &Store| s.keys(&data, section));
+        drive(&store, &mut job, 0, |r| files.read(r)).expect("readable").0
+    };
+    // the newer pack has one more and one less
+    let mut cells: Vec<u64> = (0..3000).map(|i| i * 2).filter(|&k| k != 6).collect();
+    cells.insert(3, 5);
+    assert_eq!(get("cells"), cells);
+    assert_eq!(get("dense"), (0..3000).collect::<Vec<u64>>());
+    assert_eq!(get("nothing"), []);
+}
+
+#[test]
 fn round_trips() {
     let (store, files, data) = setup();
     let keys = [10u64, 2000, 5998];

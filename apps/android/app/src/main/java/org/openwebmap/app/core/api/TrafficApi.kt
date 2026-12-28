@@ -14,6 +14,7 @@ import kotlinx.serialization.json.doubleOrNull
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
@@ -23,6 +24,7 @@ import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.simplifyLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
@@ -146,6 +148,12 @@ private fun parseEvents(body: String): List<TrafficEvent> {
 private const val MAX_DISTANCE_M = 40.0
 
 /**
+ * Where the route turns into a reported road, the road before the turn is as near to the line's
+ * first point. This far along the line, only the road after it is.
+ */
+private const val PAST_TURN_M = 100.0
+
+/**
  * A route on a closed road has the same shape there, from the same road network. Other roads run
  * as near as 4 m to it (a slip road behind its barrier).
  */
@@ -169,10 +177,10 @@ fun closesRoad(e: TrafficEvent): Boolean =
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
  * points on the route, in driving order. That alone can't tell the closed road from an open one
  * beside it, so where the traffic service names the road (`closedRoads`) the route has to drive
- * along it (web: `routeEventMatcher`).
+ * along it. That proves the direction too (web: `routeEventMatcher`).
  */
 internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean =
-    lineOnRoute(event.geometry, route) &&
+    lineOnRoute(event.geometry, route, named = event.closedRoads.isNotEmpty()) &&
         (event.closedRoads.isEmpty() || event.closedRoads.any { drivesAlong(route.shape, decodePolyline(it, 6)) })
 
 /**
@@ -214,7 +222,7 @@ private fun drivesAlong(route: List<LngLat>, road: List<LngLat>): Boolean {
     return false
 }
 
-private fun lineOnRoute(geometry: EventGeometry, route: LineIndex): Boolean {
+private fun lineOnRoute(geometry: EventGeometry, route: LineIndex, named: Boolean): Boolean {
     val coords = geometry.points
     // Only the first and last matches decide. A jam can follow the same road for hundreds
     // of vertices between them, none of which needs a nearest-point search.
@@ -225,11 +233,21 @@ private fun lineOnRoute(geometry: EventGeometry, route: LineIndex): Boolean {
             ?: return false
         if (last.alongM <= first.alongM) return false
         // Same driving direction (excludes the opposite carriageway).
-        val eventBearing = bearingDeg(coords[i], coords[i + 1])
-        val routeBearing = bearingDeg(route.shape[first.index], route.shape[first.index + 1])
-        return angleDiff(eventBearing, routeBearing) < 60
+        return named || sameDirection(coords[i], coords[i + 1], route, first) ||
+            sameDirectionPastTurn(coords.subList(i, coords.size), route)
     }
     return false
+}
+
+private fun sameDirection(from: LngLat, to: LngLat, route: LineIndex, at: Snap): Boolean =
+    angleDiff(bearingDeg(from, to), bearingDeg(route.shape[at.index], route.shape[at.index + 1])) < 60
+
+private fun sameDirectionPastTurn(line: List<LngLat>, route: LineIndex): Boolean {
+    val cum = cumulative(line)
+    if (cum.last() < PAST_TURN_M) return false
+    val (point, index) = pointAlong(line, cum, PAST_TURN_M)
+    val snap = route.near(point, MAX_DISTANCE_M) ?: return false
+    return sameDirection(line[index], line[index + 1], route, snap)
 }
 
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
