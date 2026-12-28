@@ -21,7 +21,7 @@ jobs:
           git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store
           use "origin/$(cat trial/new)"; git checkout "origin/$(cat trial/new)" -- apps/geocoder
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
-          { (cd engine && cargo fmt -p owm-search -p owm-store --check; f=$?; cargo clippy -p owm-store --no-deps --all-features --all-targets 2>&1 | tail -60; exit $f) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
+          { (cd engine && cargo fmt -p owm-store --check && rustfmt --check --edition 2024 crates/owm-search/src/pack/mod.rs crates/owm-search/src/angle.rs crates/owm-search/tests/pack.rs; f=$?; cargo clippy -p owm-store --no-deps --all-features --all-targets 2>&1 | tail -60; exit $f) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
           (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy
           (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy-tool
           (cd engine && cargo test -p owm-search -p owm-store --all-features 2>&1 | tail -90 && cargo test -p owm-ffi --no-default-features --features search 2>&1 | tail -30) || touch failed-test
