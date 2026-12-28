@@ -111,6 +111,8 @@ fn tight(a: &Archive, g: &Graph) -> (Vec<(usize, usize)>, usize) {
             }
         }
     }
+    // (a road can have two limits)
+    others.retain(|e| !closed.contains(e));
     let is = |set: &HashSet<(u32, u32)>, e: &crate::valhalla::Edge| set.contains(&(e.tile, e.index));
     let drives =
         |e: &crate::valhalla::Edge| e.to != NONE && e.opposite != NONE && e.w[3] & 1 == 1 && !is(&closed, e);
@@ -225,11 +227,12 @@ pub fn run(
             outside += 1;
             continue;
         }
-        let mut ours = None;
+        let (mut ours, mut second_try) = (None, false);
         for relaxed in [false, true] {
             let t = crate::cpu();
             let mut s = Search::new(&store.d, store, relaxed);
             ours = s.run(id(from), id(to)).unwrap();
+            second_try = relaxed;
             if ours.is_some() || relaxed {
                 spent += (crate::cpu() - t).as_secs_f64();
                 let w = s.work();
@@ -268,7 +271,7 @@ pub fn run(
             continue;
         };
         // our own way, added up once more from its start to its end
-        let again = Search::new(&store.d, store, false).price(&ours.roads).unwrap();
+        let again = Search::new(&store.d, store, second_try).price(&ours.roads).unwrap();
         assert_eq!(again, (ours.cost, None), "route {q}");
         let cost = f64::from(ours.cost) / 1000.0;
         let path = follow(a, g, from, &line, to);
@@ -283,7 +286,7 @@ pub fn run(
         let mut note = String::new();
         if let Some(path) = &path {
             let roads: Vec<Id> = path.iter().map(|&e| road(e)).collect();
-            let (sum, forbidden) = Search::new(&store.d, store, false).price(&roads).unwrap();
+            let (sum, forbidden) = Search::new(&store.d, store, second_try).price(&roads).unwrap();
             let sum = f64::from(sum) / 1000.0;
             priced += 1;
             if (sum - theirs).abs() > 0.5 + theirs * 1e-4 {
