@@ -172,6 +172,10 @@ build knows limits tagged for one direction only (`maxspeed:backward`), the esti
 patch: 95 % of all 121 stretches without a limit measured there are within 22 % of the estimate, half are the same. Of the 27 of them in the test the typical miss is 25 % before,
 20 % by the estimate and 19 % as built, too few to be sure of the gain.
 
+Routes change too. Two graphs of Albania from the same map, with and without the rule, random trips: 62 of 500 by car take another way (21 by more than a fifth), those
+2 % shorter in the median. Whether they are faster wasn't measured. By bike 58 of 388 (35 by more than a fifth): **bikes avoid the roads that are now fast, and ride more on
+unpaved ones**, 651 km instead of 518 on the rides that change. No truck speed changes.
+
 The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked against NDW's times of two quiet days, 24 and 25 December,
 on the stretches of at least 100 m that are mostly ramp and have five good measurements or more. "Typical miss" is the median of how far we are off, whichever way:
 
