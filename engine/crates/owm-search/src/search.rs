@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
+use crate::kinds;
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
 use crate::sort::{keep_first, sort, sort_by};
@@ -812,6 +813,12 @@ fn gather(
 /// The most relevant documents and houses for a query.
 ///
 /// `Err(Stop::Miss)`: some of the index has to be loaded first, then call again.
+/// The whole query is the word for a kind of place ("kino"), so the ones around come first. The apps
+/// are told (`kind_word`): they put the best-known place anywhere before other answers.
+pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> bool {
+    e.weights().far_kind > 0.0 && kinds::is_kind(&text::norm_phrase(&p.q))
+}
+
 pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     let capped: String = p.q.trim().chars().take(MAX_QUERY_CHARS).collect();
     let raw = capped.as_str();
@@ -928,7 +935,17 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         !strong || numbered || (house && !hits.iter().any(|h| matches!(h.target, Target::Hn(_))))
     };
     let mut rewritten: Vec<Target> = Vec::new();
-    if missing_house(&hits, strong) {
+    // "Ermou Street" is Ερμού on the map: that a café on it is called "Street Coffee", or a street of
+    // the next town "Ermou Street" in English, is no reason not to look for one here that is called
+    // just the rest. (A letter or two may be an
+    // abbreviation, but also the start of "Coffee": "C" is "Calle")
+    let street_word = |(i, x): (usize, &String)| {
+        let least = if ctx.last_partial && i + 1 == words.len() { 4 } else { 2 };
+        x.chars().count() >= least && e.rules().is_street_word(x)
+    };
+    let missing_street = !house && has_bias && words.iter().enumerate().any(street_word);
+    let as_before = missing_house(&hits, strong);
+    if as_before || missing_street {
         let mut others = e.rules().rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
             others.insert(0, Rewrite { words: Words::new(&l), ..Default::default() });
@@ -937,8 +954,13 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         // typed: the scores decide, and between equals the whole number
         let is_house = |h: &Hit| matches!(h.target, Target::Hn(_));
         let (mut enough, mut found_house) = (strong && !numbered, hits.iter().any(is_house));
+        let mut found_street = !missing_street;
         for r in others {
-            if (enough && (!house || found_house)) || e.out_of_time() {
+            // ("Adrianou St" may find just the far one again)
+            let without = !r.words.words.iter().any(|x| e.rules().is_street_word(x));
+            // (from here on only for that street)
+            let street_only = enough && (!house || found_house);
+            if (street_only && found_street) || e.out_of_time() {
                 break;
             }
             let rraw = r.words.words.join(" ") + if ctx.last_partial { "" } else { " " };
@@ -986,7 +1008,11 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 scored.strong &= !scored.hits.is_empty();
             } else {
                 enough |= scored.strong;
+                found_street |= without && !scored.streets.is_empty();
                 found_house |= scored.hits.iter().any(is_house);
+            }
+            if street_only {
+                scored.hits.retain(|h| scored.streets.contains(&h.target));
             }
             let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
@@ -1519,6 +1545,10 @@ fn score(
         less: f64,
         /// every query word matched (word or prefix)
         all: bool,
+        /// `rr` as far as it says that the place searched for is found (`rerank_shown`)
+        sure: f64,
+        /// a street, and whether its whole name was typed
+        street: Option<bool>,
         /// Photon's object type "other"
         other: bool,
         /// name + feature class of ways/areas: segments of one feature share its importance
@@ -1527,6 +1557,8 @@ fn score(
         city: bool,
         /// normalized name (documents) or "street number" (houses)
         key: String,
+        /// what it shares its importance with (`city_group`)
+        what: String,
         /// km from the map's centre, and whether it is in another country
         place: (f64, bool),
     }
@@ -1546,10 +1578,14 @@ fn score(
     let idf = Idf::new(e, &missing, &ctx.words)?;
     let all_words: f64 = idf.name_word.iter().sum();
     let home_cc = ctx.home;
-    // km from the map's centre, and whether it is in another country (nothing if we don't know ours)
+    // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
+    // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
+    let kind = asks_for_kind(e, p);
+    // km from the map's centre, and whether it is in another country (nothing if we don't know
+    // ours, at sea: only a kind of place is one around there too)
     let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {
-        let (Some(home), Some((blon, blat))) = (home_cc, p.bias) else { return (0.0, false) };
-        (dist_km(blon, blat, lon, lat), e.country(d) != home)
+        let Some((blon, blat)) = p.bias.filter(|_| kind || home_cc.is_some()) else { return (0.0, false) };
+        (dist_km(blon, blat, lon, lat), home_cc.is_some_and(|home| e.country(d) != home))
     };
     // what a place abroad loses of its score
     let border = |(km, abroad): (f64, bool), lon: f64, lat: f64, imp: f64| -> f64 {
@@ -1569,7 +1605,17 @@ fn score(
     let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
     // what a little-known place loses for being far away while the word may go on, unless the
     // query names its city ("aok hof")
-    let far_typed = |km: f64, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
+    let far_typed = |km: f64, town: Town, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
+        let unknown = 1.0 - ramp(imp, w.known, w.known_by);
+        if kind {
+            // (the national library is one of the kind, however well known)
+            let (from, less) = match town {
+                Town::Called => (w.far_km, unknown),
+                Town::Begun => (far_spot_km, unknown),
+                Town::No => (far_spot_km, 1.0),
+            };
+            return w.far_kind * ramp(km, from, w.kind_by) * less;
+        }
         // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
         // with the continent in view, nothing whose name isn't complete yet is too far away
         let begun = rr < 0.95 && (far_spot_km >= w.far_km || geo && qlen > w.short_len);
@@ -1577,7 +1623,7 @@ fn score(
             return 0.0;
         }
         let far_km = if geo { w.far_km } else { far_spot_km };
-        w.far_typed * ramp(km, far_km, 300.0) * short_name * (1.0 - ramp(imp, w.known, w.known_by))
+        w.far_typed * ramp(km, far_km, 300.0) * short_name * unknown
     };
     let sel = |text: f64, rr: f64, imp: f64, lon: f64, lat: f64, other: bool| {
         let mut s = w.sel_text * text + w.sel_rerank * rr + w.sel_factor * wimp * imp;
@@ -1849,12 +1895,15 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less: less + far_typed(place(&d, hlon, hlat).0, true, hcity, rr, himp),
+                            less: less + far_typed(place(&d, hlon, hlat).0, Town::No, true, hcity, rr, himp),
                             all: true,
+                            sure: rr,
+                            street: None,
                             other: false,
                             group: None,
                             city: hcity,
                             key: hkey,
+                            what: String::new(),
                             place: place(&d, hlon, hlat),
                         });
                     }
@@ -1889,13 +1938,16 @@ fn score(
                     || text::norm_postcode(&ctx.words.join("")).starts_with(&pc)
             });
         // a typo: rerank as if the matched words had been typed
-        let rr = if fuzzy && corrected != ctx.words {
-            typo_rerank(w, &ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw)
+        let (rr, sure) = if fuzzy && corrected != ctx.words {
+            let rr = typo_rerank(w, &ctx.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw);
+            (rr, rr)
         } else {
-            match &info.s {
+            let rr = match &info.s {
                 Some(street) => rerank_street(w, q, &mut vw, street),
                 None => rerank::rerank(w, q, &vw),
-            }
+            };
+            let known = rr < w.strong_near || vw.others.is_empty();
+            (rr, if known { rr } else { rr.min(rerank::rerank_shown(w, q, &vw)) })
         };
         let name_n = vw.local.unwrap_or_default();
         let all = m
@@ -1904,7 +1956,7 @@ fn score(
         // (a street here only for its houses, `street_filter`, isn't shown: it ends no search)
         let kind = model::kind_name(d.kind);
         let for_houses = fl.hn && !p.layers.is_empty() && !p.layers.iter().any(|l| l == kind);
-        let rr = if pc_hit { rr + w.postcode } else { rr };
+        let (rr, sure) = if pc_hit { (rr + w.postcode, sure + w.postcode) } else { (rr, sure) };
         // Photon's name.prefix field: the name starts with what was typed ("Hauptstraße" for
         // "Haupt", before "Landpension Haupt"); in the selection only
         let starts = !q.norm.is_empty()
@@ -1920,7 +1972,17 @@ fn score(
         // then a village or a sight whose name only begins so is as far away as a shop would be
         let begins = matches!(m.last(), Some(Match::NamePrefix));
         let geo = geographic(k) && !(called_near && begins);
-        let far = far_typed(away.0, geo, there, rr, imp);
+        // (not one a typo leads to, "parks" to Paris, nor by a name that isn't shown: Tübingen is a
+        // "Universitätsstadt")
+        let town = match (k, v) {
+            _ if fuzzy => Town::No,
+            ("place", "city" | "town") if rr >= 0.95 => Town::Called,
+            ("place", "village") if rr >= 0.95 && imp >= w.kind_town => Town::Called,
+            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
+            _ => Town::No,
+        };
+        let far = far_typed(away.0, town, geo, there, rr, imp);
+        let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
         cands.push(Cand {
             target: Target::Doc(id),
             lon,
@@ -1935,11 +1997,19 @@ fn score(
                 - w.sel_factor * (border(away, lon, lat, imp) + far),
             less: far,
             all: all && !for_houses,
+            sure,
+            // (F_STREET is also a bus stop's: everything OSM has as highway=*)
+            street: (kind == "street").then(|| whole_name(&info.n, &qq)),
             other,
             group: feature_class(&info.o, &info.k)
                 .and_then(|c| info.n.get("default").map(|_| (name_n.clone(), c))),
-            city: city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?,
+            city,
             key: name_n,
+            what: match (city, kind) {
+                (false, _) => String::new(),
+                (true, "street") => kind.to_string(),
+                _ => sort_of(&info.k, &info.v),
+            },
             place: away,
         });
     }
@@ -1962,12 +2032,14 @@ fn score(
         None => Default::default(),
     };
     // an address or a good name match: no typo search
-    let strong = cands.iter().any(|c| matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong));
+    let strong = cands.iter().any(|c| matches!(c.target, Target::Hn(_)) || (c.all && c.sure >= w.strong));
     // near the map (anywhere without location bias): an address, or a fair name match
     let near = cands.iter().any(|c| {
-        (matches!(c.target, Target::Hn(_)) || (c.all && c.rr >= w.strong_near))
+        (matches!(c.target, Target::Hn(_)) || (c.all && c.sure >= w.strong_near))
             && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5)
     });
+    let here = |c: &&Cand| c.street.is_some() && bias.is_none_or(|b| decay(b, c.lon, c.lat) >= 0.5);
+    let streets = cands.iter().filter(here).filter(|c| c.street == Some(true)).map(|c| c.target).collect();
     sort_by(&mut cands, |a, b| b.sel.total_cmp(&a.sel).then(a.target.cmp(&b.target)));
     // Photon reranks the best `limit * 1.5`; the next ones follow in selection order, as a
     // reserve for when duplicates are removed
@@ -2038,15 +2110,16 @@ fn score(
             }
         }
     }
-    // same name in the named city: proximity decides, not importance or class
+    // same name and sort in the named city (a bank's branches and its head office): proximity
+    // decides, not importance. Not a sight and the stops named after it
     if w.city_group > 0.0 {
-        let mut best: HashMap<String, f64> = HashMap::new();
+        let mut best: HashMap<(String, String), f64> = HashMap::new();
         for c in cands.iter().filter(|c| c.city && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
-            let e = best.entry(c.key.clone()).or_insert(0.0);
+            let e = best.entry((c.key.clone(), c.what.clone())).or_insert(0.0);
             *e = e.max(c.imp);
         }
         for c in cands.iter_mut().filter(|c| c.city && matches!(c.target, Target::Doc(_))) {
-            if let Some(&m) = best.get(&c.key) {
+            if let Some(&m) = best.get(&(c.key.clone(), c.what.clone())) {
                 c.imp = m;
             }
         }
@@ -2103,7 +2176,7 @@ fn score(
         .collect();
     sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     street_first(&mut hits, &before);
-    Ok(Scored { hits, strong, near, off_phrase, look })
+    Ok(Scored { hits, strong, near, streets, off_phrase, look })
 }
 
 /// Puts the best street of the town typed before the houses of other towns (`town`): it takes the
@@ -2176,6 +2249,8 @@ struct Scored {
     hits: Vec<Hit>,
     strong: bool,
     near: bool,
+    /// the streets near the map whose whole name was typed
+    streets: HashSet<Target>,
     off_phrase: HashSet<u32>,
     /// the houses found are elsewhere, and no candidate is their street in the town typed
     look: Option<town::Look>,
@@ -2370,6 +2445,16 @@ fn feature_class(osm: &str, key: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether a town may be meant by the word for a kind of place.
+#[derive(Clone, Copy)]
+enum Town {
+    /// it is called so: Çeşme, "fountain"
+    Called,
+    /// its name begins so: Bergen, "berge"
+    Begun,
+    No,
+}
+
 /// Villages, mountains, rivers, stations and sights: whoever types their name often means one far
 /// away. Not so for what is in every town (a doctor, an office, a shop, a street).
 fn geographic(key: &str) -> bool {
@@ -2387,6 +2472,16 @@ fn geographic(key: &str) -> bool {
             | "historic"
             | "man_made"
     )
+}
+
+/// What may be one of many of the same name in a town is one sort: shops, banks, offices and their
+/// grounds. A sight and a stop are of the sort their tag says: "Brandenburger Tor" is a monument,
+/// a station, its entrances and bus stops.
+fn sort_of(key: &str, value: &str) -> String {
+    // (highway: no road here, but a bus stop or a platform)
+    let stop = matches!(key, "highway" | "public_transport" | "aerialway")
+        || key == "amenity" && matches!(value, "ferry_terminal" | "bus_station" | "taxi");
+    if stop || geographic(key) { format!("{key}={value}") } else { String::new() }
 }
 
 /// The point lies in the extent ([min lon, max lat, max lon, min lat]) grown by ~200 m.
@@ -2752,7 +2847,7 @@ fn reverse_by_tags(e: &dyn Index, p: &ReverseParams, radius: f64) -> Answer<Vec<
             continue;
         }
         let (k, v) = e.kv(&d);
-        if !tags_pass(&p.tags, k, v) {
+        if d.flags & model::F_NO_NEARBY != 0 || !tags_pass(&p.tags, k, v) {
             continue;
         }
         if !p.layers.is_empty() && !p.layers.iter().any(|l| l == model::kind_name(d.kind)) {

@@ -15,11 +15,14 @@ import {
   copiesDir,
   feedMessageProblem,
   plausible,
+  prepareRt,
   type RtAnswer,
   type RtFeed,
   RtRelay,
   readCopy,
 } from "../src/realtime.ts";
+import type { RtIndex } from "../src/rt-calls.ts";
+import { notices } from "../src/rt-notices.ts";
 import { createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla } from "./fakes.ts";
 
@@ -122,29 +125,32 @@ describe("plausible", () => {
     for (const feed of [TRIPS, ALERTS]) expect(plausible(feed, Date.UTC(2026, 11, 4))).toBe(feed);
   });
 
-  it("leaves out trips without a date at night, when they may be yesterday's", () => {
+  it("keeps only route and stop notices from a mixed feed when forecasts are unreliable", () => {
+    const at = "2026-12-25T10:00:00Z";
+    const notice = (id: string, target: Uint8Array) => pb(2, [pb(1, id), pb(5, [pb(5, [target])])]);
+    const route = notice("r", pb(2, "line"));
+    const stop = notice("s", pb(5, "stop"));
+    const raw = feedAt(
+      at,
+      route,
+      delayed("bus", 60, DATE),
+      pb(2, [pb(1, "v"), pb(4, [pb(1, [pb(1, "bus")])])]),
+      notice("t", pb(4, [pb(1, "bus")])),
+      notice("a", pb(1, "agency")),
+      stop,
+    );
+    expect(plausible(raw, Date.parse(at), "alerts")).toEqual(feedAt(at, route, stop));
+  });
+
+  it("leaves trips without a date to MOTIS, at night too", () => {
     const vehicle = pb(2, [pb(1, "v"), pb(4, [pb(1, [pb(1, "bus")]), pb(4, 7)])]);
-    const cancelled = pb(2, [pb(1, "c"), pb(3, [pb(1, [pb(1, "train"), pb(4, 3)])])]);
-    const notice = pb(2, [pb(1, "n"), pb(5, [pb(5, [pb(4, [pb(1, "bus")])])])]);
     const all = [
       delayed("a", 60),
       delayed("b", 60, DATE),
       vehicle,
-      cancelled,
-      notice,
-      delayed("e", 0),
       delayed("empty", 0, [pb(3, "")]),
-      delayed("scheduled", 0, [pb(4, 0)]),
-      delayed("added", 0, [pb(4, 1)]),
-      delayed("new", 0, [pb(4, 8)]),
     ];
-    // 1:30 in Kraków is 0:30 UTC of the day after the bus's own
-    const kept = [false, true, false, true, true, false, false, false, true, true];
-    for (const night of ["2026-12-26T00:00:00Z", "2026-12-26T03:59:59Z", "2026-07-04T02:59:59Z"])
-      expect(left(night, ...all)).toEqual(kept);
-    // 5:00 in Central Europe
-    for (const day of ["2026-12-25T23:59:59Z", "2026-12-26T04:00:00Z", "2026-07-04T03:00:00Z"])
-      expect(left(day, ...all)).toEqual(all.map(() => true));
+    expect(left("2026-12-26T00:30:00Z", ...all)).toEqual([true, true, true, true]);
   });
 
   it("leaves out trips hours before their time, or a day late", () => {
@@ -154,7 +160,7 @@ describe("plausible", () => {
     ).toEqual([false, true, true, true, false, false, false]);
     const arrival = (delay: number, more: Uint8Array[] = []) =>
       pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "x"), ...more]), pb(2, [pb(2, [pb(1, delay)])])])]);
-    // (MOTIS doesn't look at a cancelled trip's times)
+    // (a cancelled trip stays cancelled)
     expect(
       left("2026-12-26T12:00:00Z", arrival(60), arrival(-7200), arrival(-7200, [pb(4, 3)])),
     ).toEqual([true, false, true]);
@@ -353,13 +359,13 @@ describe("RtRelay", FILES, () => {
     expect(s?.error).toBe("not a protobuf message");
   });
 
-  it("serves a feed without the trips that may be another day's, by the feed's own time", async () => {
-    const t = setup(); // at 8:00 UTC
-    const [bus, cancelled] = [delayed("bus", 60), delayed("train", 0, [pb(4, 3)])];
-    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(feedAt("2026-12-04T00:30:00Z", bus, cancelled))]);
+  it("serves a feed without the trips whose delay can't be right", async () => {
+    const t = setup();
+    const [bus, wrong] = [delayed("bus", 60), delayed("early", -7200)];
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(feedAt("2026-12-04T00:30:00Z", bus, wrong))]);
     await run(t, 1);
     expect(await bytesOf(t.relay.get("nl-1"))).toEqual(
-      new Uint8Array(feedAt("2026-12-04T00:30:00Z", cancelled)),
+      new Uint8Array(feedAt("2026-12-04T00:30:00Z", bus)),
     );
   });
 
@@ -824,5 +830,276 @@ describe("GET /internal/gtfs-rt/:id", FILES, () => {
     expect((await app.request("/internal/gtfs-rt/xx")).status).toBe(404);
     const health = (await (await app.request("/health")).json()) as { realtime: unknown[] };
     expect(health.realtime).toHaveLength(4);
+  });
+});
+
+describe("feeds that need a timetable match", FILES, () => {
+  const at = "2026-12-04T08:00:00Z";
+  const epoch = Date.parse(at) / 1000;
+  const index: RtIndex = {
+    version: () => "release",
+    route: (_, name) => (name === "6" ? "own-6" : undefined),
+    trip: (tag, id) =>
+      id === tag
+        ? { route: "r", days: { "20261204": epoch - 8 * 3600 }, calls: [[1, "stop", 28800, 28800]] }
+        : undefined,
+    running: () => new Map(),
+  };
+  const update = (id: string, date: string, seq: number, delay: number, observed = epoch + delay) =>
+    pb(2, [
+      pb(1, id),
+      pb(3, [
+        pb(1, [pb(1, id), pb(3, date), pb(5, "r")]),
+        pb(2, [pb(1, seq), pb(4, "stop"), pb(3, [pb(1, delay), pb(2, observed)])]),
+        pb(5, delay),
+      ]),
+    ]);
+  const prepare = async (cfg: RtFeed, raw: Uint8Array, now: number) =>
+    prepareRt(cfg, raw, now, index);
+
+  it("fetches one file for two operators, splits by the imported trips and expires both even on 304", async () => {
+    const url = "https://publisher.test/live";
+    const t = setup({
+      feeds: [
+        { id: "a-1", url, adapter: "calls" },
+        { id: "b-1", url, adapter: "calls" },
+      ],
+      prepare,
+    });
+    const raw = feedAt(
+      at,
+      update("a", "20261204", 1, -23),
+      update("b", "20261204", 1, 77),
+      update("a", "20261205", 1, 99),
+      update("b", "20261204", 2, 123),
+      update("a", "20261204", 1, 65, epoch + 300),
+    );
+    t.answers.set(url, [t.ok(raw, "v1"), () => new Response(null, { status: 304 })]);
+    await t.relay.pollDue();
+    expect(t.calls).toHaveLength(1);
+    for (const [id, diff] of [
+      ["a", -23],
+      ["b", 77],
+    ] as const) {
+      const expected = pb(2, [
+        pb(1, id),
+        pb(3, [
+          pb(1, [pb(1, id), pb(3, "20261204"), pb(4, 0), pb(5, "r")]),
+          pb(2, [pb(1, 1), pb(4, "stop"), pb(3, [pb(1, diff)])]),
+        ]),
+      ]);
+      expect(await bytesOf(t.relay.get(`${id}-1`))).toEqual(new Uint8Array(feedAt(at, expected)));
+    }
+    t.clock.advance(301);
+    await t.relay.pollDue();
+    expect(t.calls[1]?.headers["If-None-Match"]).toBe("v1");
+    expect(t.relay.status().map((x) => x.served)).toEqual([false, false]);
+  });
+
+  it("leaves out a bus on the road that is given the next night's date", () => {
+    const night = "2026-12-04T04:30:00Z"; // 5:30 in Rome, on service day 3 December
+    const now = Date.parse(night) / 1000;
+    const day = (n: number) => Date.parse(`2026-12-0${n}T00:00:00+01:00`) / 1000;
+    const buses: RtIndex = {
+      ...index,
+      trip: () => ({
+        route: "r",
+        days: { "20261203": day(3), "20261204": day(4) },
+        calls: [
+          [1, "first", 105600, 105600], // 29:20
+          [2, "stop", 106800, 106800], // 29:40
+        ],
+      }),
+    };
+    const predicted = (date: string, time?: number) =>
+      pb(2, [
+        pb(1, "x"),
+        pb(3, [
+          pb(1, [pb(1, "bus"), pb(3, date)]),
+          pb(2, [pb(1, 2), pb(4, "stop"), pb(2, [pb(1, 60), ...(time ? [pb(2, time)] : [])])]),
+        ]),
+      ]);
+    const cancelled = (date: string) =>
+      pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "bus"), pb(3, date), pb(4, 3)])])]);
+    const left = (adapter: "calls" | "running", entity: Uint8Array) => {
+      const cfg = { id: "it-1", url: "https://publisher.test/", adapter };
+      const { body } = prepareRt(cfg, feedAt(night, entity), now * 1000, buses);
+      return body.length > feedAt(night).length;
+    };
+    const stopAt = (n: number) => day(n) + 106860;
+    for (const right of [
+      predicted("20261203", stopAt(3)),
+      predicted("20261203"),
+      cancelled("20261203"),
+    ])
+      expect(left("running", right)).toBe(true);
+    for (const wrong of [
+      predicted("20261204", stopAt(4)),
+      predicted("20261204"),
+      cancelled("20261204"),
+      predicted(""),
+      cancelled(""),
+    ]) {
+      expect(left("calls", wrong)).toBe(true);
+      expect(left("running", wrong)).toBe(false);
+    }
+  });
+
+  it("keeps Renfe's explicit delay without using the observation as the arrival, and only cancels active trips", () => {
+    const cfg = { id: "es-1", url: "https://publisher.test/", adapter: "renfe" } as const;
+    const cancel = (date: string) =>
+      pb(2, [pb(1, "cancel"), pb(3, [pb(1, [pb(1, "es"), pb(3, date), pb(4, 3)])])]);
+    const raw = feedAt(
+      at,
+      update("es", "20261204", 1, 120, epoch - 43200),
+      cancel("20261204"),
+      cancel("20261205"),
+    );
+    const train: RtIndex = {
+      ...index,
+      trip: () => ({
+        route: "r",
+        days: { "20261204": epoch - 8 * 3600 },
+        calls: [
+          [1, "stop", 27000, 27000],
+          [2, "terminus", 30600, 30600],
+        ],
+      }),
+    };
+    const out = Buffer.from(prepareRt(cfg, raw, epoch * 1000, train).body);
+    expect(out.includes(pb(3, [pb(1, 120)]))).toBe(true);
+    expect(out.includes(pb(2, epoch - 43200))).toBe(false);
+    expect(out.toString()).toContain("cancel");
+    expect(out.toString()).not.toContain("20261205");
+    const later = "2026-12-04T09:00:00Z";
+    const ended = feedAt(later, update("es", "20261204", 1, 120));
+    expect(prepareRt(cfg, ended, Date.parse(later), train).body).toEqual(feedAt(later));
+    const night = "2026-12-04T00:30:00Z";
+    expect(prepareRt(cfg, feedAt(night, cancel("")), Date.parse(night), index).body).toEqual(
+      feedAt(night),
+    );
+  });
+
+  it("finds a trip with an id of another export by its number, else by its planned times", () => {
+    const cfg = { id: "fr-1", url: "https://publisher.test/", adapter: "renumbered" } as const;
+    // [first departure in minutes after 8:00 UTC, stops]
+    const trip = (start: number, stops = ["a", "b", "c"]) => ({
+      route: "r",
+      days: { "20261204": epoch - 8 * 3600 },
+      calls: stops.map((id, i) => {
+        const s = 28800 + (start + 5 * i) * 60;
+        return [i + 1, id, s, s] as [number, string, number, number];
+      }),
+    });
+    const trips = new Map([
+      ["1234567-WINTER_2026001", trip(0)],
+      ["1234568-WINTER_2026001", trip(10)],
+      ["school", trip(20)],
+      ["twin-1", trip(30)],
+      ["twin-2", trip(30)],
+    ]);
+    const renumbered: RtIndex = {
+      ...index,
+      trip: (_, id) => trips.get(id),
+      running: (_, date) => (date === "20261204" ? trips : new Map()),
+    };
+    /** At stops b and c, `late` minutes after the plan of a trip that starts at `start`. */
+    const live = (id: string, start: number, late: number, delay = true, stops = ["b", "c"]) =>
+      pb(2, [
+        pb(1, id),
+        pb(3, [
+          pb(1, [pb(1, id), pb(5, "other-r")]),
+          ...stops.map((name, i) => {
+            const time = pb(2, epoch + (start + 5 * (i + 1) + late) * 60);
+            const sequence = pb(1, i + 2);
+            return pb(2, [sequence, pb(4, name), pb(3, delay ? [pb(1, late * 60), time] : [time])]);
+          }),
+        ]),
+      ]);
+    const found = (update: Uint8Array, now = at) => {
+      const { body } = prepareRt(cfg, feedAt(now, update), Date.parse(now), renumbered);
+      const text = Buffer.from(body).toString("latin1");
+      return [...trips.keys()].filter((id) => text.includes(id));
+    };
+    expect(found(live("X1234568", 10, 3, false))).toEqual(["1234568-WINTER_2026001"]);
+    expect(found(live("77", 20, 3))).toEqual(["school"]);
+    // two trips have the period's number, no trip these stops, and two run at the same times
+    expect(found(live("X2026001", 0, 3, false))).toEqual([]);
+    expect(found(live("X1234568", 10, 3, true, ["c", "b"]))).toEqual([]);
+    expect(found(live("77", 30, 3))).toEqual([]);
+    // no delay to tell the plan, and times no trip has
+    expect(found(live("77", 20, 3, false))).toEqual([]);
+    expect(found(live("77", 23, 3))).toEqual([]);
+    // no cancellations, not even with the trip's stops
+    const cancelled = pb(1, [pb(1, "X1234568"), pb(3, "20261204"), pb(4, 3)]);
+    const stops = ["b", "c"].map((name, i) => pb(2, [pb(1, i + 2), pb(4, name)]));
+    expect(found(pb(2, [pb(1, "x"), pb(3, [cancelled, ...stops])]))).toEqual([]);
+    expect(found(live("X1234568", 10, 3, false), "2026-12-04T03:59:00Z")).toEqual([]);
+  });
+
+  it("uses only DELFI's sequences on the matching timetable release, leaving out absolute times", () => {
+    const cfg = { id: "de-2", url: "https://publisher.test/", adapter: "delfi" } as const;
+    const good = pb(2, [
+      pb(1, "good"),
+      pb(3, [
+        pb(1, [pb(1, "train"), pb(3, "20261204")]),
+        pb(2, [pb(1, 0), pb(4, "wrong-platform"), pb(2, [pb(1, 42)])]),
+      ]),
+    ]);
+    const feed = (version: string) =>
+      Buffer.concat([
+        pb(1, [pb(1, "2.0"), pb(3, epoch), pb(4, version)]),
+        good,
+        update("wrong-time", "20261204", 1, 0),
+        delayed("old", 30, [pb(3, "20261201")]),
+      ]);
+    const out = Buffer.from(prepareRt(cfg, feed("release"), epoch * 1000, index).body);
+    expect(out.includes(pb(2, [pb(1, 0), pb(2, [pb(1, 42)])]))).toBe(true);
+    expect(out.toString()).not.toMatch(/wrong|old/);
+    expect(() => prepareRt(cfg, feed("other"), epoch * 1000, index)).toThrow(/version/);
+    expect(() => prepareRt(cfg, feed("release"), (epoch + 301) * 1000, index)).toThrow(/stale/);
+  });
+
+  it("sends the client name only to Entur and drops malformed service dates", async () => {
+    const url = "https://api.entur.io/realtime/v1/gtfs-rt/trip-updates";
+    const t = setup({
+      feeds: [{ id: "no-1", url, adapter: "entur" }, FEEDS[0] as RtFeed],
+      enturClient: "test-service",
+      prepare,
+    });
+    const active = delayed("bus", 203, [pb(3, "20261204")]);
+    t.answers.set(url, [t.ok(feedAt(at, active, delayed("train", 4, [pb(3, "2026-12-04")])))]);
+    await t.relay.pollDue();
+    expect(
+      t.calls.filter((c) => c.headers["ET-Client-Name"] === "test-service").map((c) => c.url),
+    ).toEqual([url]);
+    expect(await bytesOf(t.relay.get("no-1"))).toEqual(new Uint8Array(feedAt(at, active)));
+  });
+
+  it("scopes notices to unique lines and their validity window, including Luxembourg's local time", () => {
+    const pid = (line: string, end: number | string) =>
+      `<item><guid>n${line}-${end}</guid><description><![CDATA[do&nbsp;odvolání]]></description><title>Line ${line}</title><dateFrom>${epoch - 100}</dateFrom><dateTo>${end}</dateTo><lines><line>${line}</line></lines></item>`;
+    const body = notices(
+      Buffer.from(
+        `<rss><channel>${pid("6", epoch + 60)}${pid("8", epoch + 60)}${pid("6", epoch)}${pid("6", "")}${pid("6", "broken")}</channel></rss>`,
+      ),
+      true,
+      epoch,
+      (name) => index.route("cz", name),
+    );
+    expect(body.toString().match(/own-6/g)).toHaveLength(2);
+    expect(body.includes(pb(1, [pb(1, epoch - 100)]))).toBe(true);
+    expect(body.toString()).toContain("do odvolání");
+    expect(body.toString()).not.toContain("Line 8");
+    const lu = notices(
+      Buffer.from(
+        "<Messages><Message><MessageID>1</MessageID><DateDebut>2026-12-04 09:00</DateDebut><DateFin>2026-12-04 10:00</DateFin><Titre>Bus</Titre><ElementsConcernes><ElementConcerne><ElementType>Ligne</ElementType><ElementValue>6</ElementValue></ElementConcerne></ElementsConcernes></Message></Messages>",
+      ),
+      false,
+      epoch,
+      (name) => index.route("lu", name),
+    );
+    expect(lu.includes(pb(1, [pb(1, epoch), pb(2, epoch + 3600)]))).toBe(true);
+    expect(feedMessageProblem(lu)).toEqual({ timestamp: epoch });
   });
 });

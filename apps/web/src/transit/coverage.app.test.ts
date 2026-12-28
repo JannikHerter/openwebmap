@@ -6,18 +6,18 @@ import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "j
 
 const PLAN = "/api/transit/v6/plan";
 
-test("public transport in Belgium says why there is no connection, or not all of them", async () => {
-  const BRUSSELS_ANTWERP =
-    "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
-  await openApp(BRUSSELS_ANTWERP, { routes: driveRoutes });
-  expect(await screen.findByText(/Belgium: public transport is not available yet/)).toBeTruthy();
-  // only cross-border trains from the neighbours' timetables
-  const { $ } = await openApp(BRUSSELS_ANTWERP, {
+test("a country without timetables says why there is no connection, or not all of them", async () => {
+  const ANKARA_ISTANBUL =
+    "/?dir=32.8597,39.9334;28.9784,41.0082&names=Ankara|Istanbul&mode=transit";
+  await openApp(ANKARA_ISTANBUL, { routes: driveRoutes });
+  expect(await screen.findByText(/Türkiye: public transport is not available yet/)).toBeTruthy();
+  // only cross-border lines from the neighbours' timetables
+  const { $ } = await openApp(ANKARA_ISTANBUL, {
     routes: { ...driveRoutes, [PLAN]: connections },
   });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(
-    await screen.findByText(/Belgium: local buses, trams and trains aren't included yet/),
+    await screen.findByText(/Türkiye: local buses, trams and trains aren't included yet/),
   ).toBeTruthy();
 });
 
@@ -35,7 +35,7 @@ test("a trip in Warsaw says that the metro is missing", async () => {
   const { $ } = await openApp(WARSAW, { routes: { ...driveRoutes, [PLAN]: connections } });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(
-    await screen.findByText(/Poland: most trains and Warsaw's metro are missing here/),
+    await screen.findByText(/Poland: Many trains and Warsaw's metro are missing here/),
   ).toBeTruthy();
 });
 
@@ -93,20 +93,20 @@ test("step-free walks are asked for, kept in the link and explained", async () =
   expect(new URLSearchParams(location.search).get("wc")).toBe("1");
 });
 
-test("the Belgian warning follows a refreshed start and ignores a skipped stop", async () => {
+test("the warning about a country follows a refreshed start and ignores a skipped stop", async () => {
   let plan: Response | object = connections;
   const { $, asked, device } = await openApp(
-    "/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit",
-    { position: [4.3517, 50.8503], routes: { ...driveRoutes, [PLAN]: () => plan } },
+    "/?dir=;19.2582,42.4455;9.524,47.1395&names=|Millennium Bridge|Vaduz&mode=transit",
+    { position: [19.2636, 42.4411], routes: { ...driveRoutes, [PLAN]: () => plan } },
   );
   await click(box("Start"));
   await click(await option("Your location"));
   const warning = () =>
-    screen.queryByText(/Belgium: local buses, trams and trains aren't included yet/);
+    screen.queryByText(/Montenegro: local buses, trams and trains aren't included yet/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 
-  // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
+  // from Schaan to Vaduz: the bridge, which Transit skips, is the only point in Montenegro left
   await device.move([9.5091, 47.1666]);
   await click(button("Refresh route"));
   await waitFor(() =>

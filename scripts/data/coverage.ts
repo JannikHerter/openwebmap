@@ -13,6 +13,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SourceId } from "@openwebmap/shared";
+import { EEA_COUNTRIES } from "../../apps/places/src/air/eea-stations.ts";
+import { NETWORKS } from "../../apps/places/src/air/national.ts";
 import { FUEL_FEEDS } from "../../apps/places/src/fuel/feeds.ts";
 import { type Coverage, IMAGERY_SOURCES, resolveSources } from "../../apps/places/src/imagery.ts";
 import { METEOALARM_MEMBERS, OWN_FEEDS } from "../../apps/places/src/weather/meteoalarm.ts";
@@ -30,11 +32,13 @@ type Cell = "whole" | "part" | undefined;
 /** The traffic sources that aren't for (nearly) all main roads of their country, and where they are. */
 const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   a22: "Brenner motorway",
+  "attiki-odos": "Attiki Odos motorways around Athens",
   autobahn: "motorways",
   "barcelona-flow": "Barcelona",
   berlin: "Berlin",
   "bison-fute": "toll-free national roads",
   "bison-fute-flow": "toll-free national roads",
+  bologna: "Bologna",
   "bordeaux-flow": "Bordeaux",
   brandenburg: "Brandenburg",
   "bw-incidents": "Baden-Württemberg",
@@ -42,23 +46,35 @@ const TRAFFIC_PARTS: Partial<Record<SourceId, string>> = {
   "charente-maritime": "Charente-Maritime",
   cita: "motorways",
   "cita-flow": "motorways",
+  copenhagen: "Copenhagen",
+  dortmund: "Dortmund",
   gipod: "Flanders",
   hamburg: "Hamburg",
   "hamburg-flow": "Hamburg",
+  "madrid-flow": "Madrid M-30",
+  "madrid-works": "Madrid",
   miv: "Flanders",
+  paris: "Paris",
+  pch: "national and CR roads",
   "rennes-flow": "Rennes",
+  salzburg: "Salzburg",
   saxony: "Saxony",
   "schleswig-holstein": "Schleswig-Holstein",
   sct: "Catalonia",
+  "south-tyrol": "South Tyrol",
   "strasbourg-flow": "Strasbourg",
+  vegvesen: "Norway, continuous notices",
+  "vegvesen-flow": "selected main roads",
   verkeerscentrum: "Flanders",
+  wales: "Welsh trunk roads",
   zagreb: "Zagreb",
+  zurich: "Zürich cantonal roads",
 };
 
 /**
  * What only the services' own code knows. A country that isn't named has nothing.
  * charging: `part` = only some of the chargers say whether they are free, or none does.
- * fuel: `part` = the state's maximum prices.
+ * fuel: `part` = national caps or partial station coverage.
  * parking: `part` = some cities, or only some of the car parks of a national source.
  */
 const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell>> = {
@@ -66,10 +82,13 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
     be: "part",
     ch: "whole",
     de: "part",
+    dk: "part",
     fi: "whole",
     fr: "part",
+    gb: "part",
     gr: "whole",
     ie: "whole",
+    it: "part",
     li: "whole",
     lt: "whole",
     lu: "whole",
@@ -77,14 +96,30 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
   },
   fuel: {
     be: "part",
+    cy: "part",
+    is: "part",
     lu: "part",
+    ro: "part",
   },
   parking: {
+    at: "part",
     be: "part",
+    ch: "part",
     de: "part",
+    es: "part",
+    fi: "part",
+    fr: "part",
+    hr: "part",
+    ie: "part",
+    it: "part",
+    lu: "part",
     nl: "part",
+    no: "part",
+    pl: "part",
   },
   air: {
+    ...Object.fromEntries(NETWORKS.map((n) => [n.country.toLowerCase(), "part" as const])),
+    ...Object.fromEntries(EEA_COUNTRIES.map((c) => [c, "part" as const])),
     be: "whole",
     de: "whole",
   },
@@ -101,14 +136,16 @@ const WARNING_OUTLINES: Record<string, Cell> = {
   be: "part",
   bg: "whole",
   ch: "whole",
+  cy: "part",
   cz: "whole",
   ee: "whole",
-  fi: "part",
   fr: "whole",
   gb: "whole",
-  hr: "part",
+  gr: "part",
+  hr: "whole",
   hu: "whole",
   ie: "part",
+  is: "part",
   it: "whole",
   li: "whole",
   lt: "whole",
@@ -118,6 +155,7 @@ const WARNING_OUTLINES: Record<string, Cell> = {
   pl: "part",
   pt: "part",
   ro: "part",
+  rs: "part",
   se: "whole",
   si: "whole",
   sk: "whole",
@@ -130,14 +168,16 @@ const WARNING_OUTLINES: Record<string, Cell> = {
  */
 const RADAR_GAPS: Record<string, Cell> = {
   al: "part",
+  am: undefined, // outside the composite, as Georgia (2026-12-26)
   bg: "part",
   cy: undefined, // outside the composite
   tr: undefined, // 70 % of it outside, no radar sees the rest
   fo: undefined,
+  ge: undefined,
   gr: undefined,
-  it: "part",
+  it: "part", // Radar-DPC adds wet cells only in OPERA gaps, including Vatican City
   mk: undefined,
-  va: undefined,
+  va: "part",
   xk: "part",
 };
 
@@ -146,6 +186,12 @@ const RADAR_GAPS: Record<string, Cell> = {
  * outlines of areas with photos, and a source's area can take in a neighbour.
  */
 const PHOTO_NOTES: Record<string, Cell> = {
+  fi: "part", // Helsinki
+  gi: "part", // northern Gibraltar
+  hr: "part", // east and south
+  is: "part", // east and Öræfi
+  md: "part", // south
+  se: "part", // Gothenburg
   va: "whole", // in Lazio's
 };
 
@@ -160,8 +206,8 @@ function regionLists(): { served: string[]; timetables: string[] } {
   return { served: served.split(" "), timetables: timetables.split(" ") };
 }
 
-/** Realtime feeds with the operators' notices only, no delays. */
-const ALERTS_ONLY = new Set(["de", "hu"]);
+/** Notices only or partial predictions even when the timetable covers the country. */
+const PARTIAL_REALTIME = new Set(["cz", "de", "hu", "lu", "no", "pt"]);
 
 interface Feed {
   country: string;
@@ -201,13 +247,13 @@ export function coverage(): { country: string; cells: Cell[] }[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Feed)
     .filter((f) => !f.off && (!f.waits_for || yes.has(f.waits_for)));
-  // (one with a header is asked only by a box that has a name for it)
+  // Urban Sharing has a fixed client name. The others with headers need local settings.
   const sharing = new Set(
     readFileSync(join(import.meta.dirname, "sharing-feeds.jsonl"), "utf8")
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line) as { country: string; off?: string; header?: string })
-      .filter((s) => !s.off && !s.header)
+      .filter((s) => !s.off && (!s.header || s.header === "Client-Identifier"))
       .map((s) => s.country),
   );
   const live = (f: Feed) => Boolean(f.rt?.length && f.rt_licence);
@@ -220,8 +266,8 @@ export function coverage(): { country: string; cells: Cell[] }[] {
   const delays = (c: string): Cell => {
     const own = feeds.filter((f) => f.country === c);
     if (!timetables.includes(c) || !own.some(live)) return undefined;
-    // where timetables are missing, the delays are too: all of Bulgaria's feeds have them, only Sofia's is there
-    return own.every(live) && !GAPS.has(c) && !ALERTS_ONLY.has(c) ? "whole" : "part";
+    // where timetables are missing, the delays are too
+    return own.every(live) && !GAPS.has(c) && !PARTIAL_REALTIME.has(c) ? "whole" : "part";
   };
   const sources = createSources().filter((s) => !s.optIn);
   const traffic = (c: string, ...kinds: string[]): Cell => {
@@ -253,7 +299,7 @@ export function coverage(): { country: string; cells: Cell[] }[] {
       traffic(c, "flow"),
       photos(c),
       NOTED.charging[c],
-      FUEL_FEEDS.some((f) => f.country === c) ? "whole" : NOTED.fuel[c],
+      NOTED.fuel[c] ?? (FUEL_FEEDS.some((f) => f.country === c) ? "whole" : undefined),
       NOTED.parking[c],
       NOTED.air[c],
       OWN_FEEDS.includes(c) ? "whole" : METEOALARM_MEMBERS[c] && WARNING_OUTLINES[c],

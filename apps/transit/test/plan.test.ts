@@ -348,6 +348,15 @@ describe("plan", () => {
   // 10 or 14 min, a bit longer than the rides (`pre`, `post`).
   // Of the trips with one bus, MOTIS answers only the one that gets to it (and from it) soonest.
   it.each([
+    {
+      long: "closed bikes",
+      toStop: 700,
+      pre: 7,
+      fromStop: 700,
+      post: 7,
+      access: ["WALK", "WALK"],
+      closed: true,
+    },
     { long: "neither", toStop: 700, pre: 7, fromStop: 700, post: 7, access: ["BIKE", "BIKE"] },
     { long: "the first", toStop: 1000, pre: 13, fromStop: 700, post: 7, access: ["WALK", "BIKE"] },
     { long: "the last", toStop: 700, pre: 7, fromStop: 1000, post: 13, access: ["BIKE", "WALK"] },
@@ -369,6 +378,21 @@ describe("plan", () => {
           ...it,
           legs: it.legs.map((l, i) => ({ ...l, mode: [a.mode, "BUS", b.mode][i] as string })),
         }));
+        if (c.closed) {
+          const trips = ["open", "closed"].flatMap((tripId) =>
+            itineraries.map((it) => ({
+              ...it,
+              recommended: tripId === (a.mode === "BIKE" ? "open" : "closed"),
+              legs: it.legs.map((l) => (l.mode === "BUS" ? { ...l, tripId } : l)),
+            })),
+          );
+          return {
+            ...res,
+            itineraries: trips,
+            previousPageCursor: `EARLIER|${T0 / 1000 - 600}`,
+            nextPageCursor: `LATER|${T0 / 1000 + (a.mode === "BIKE" ? 3600 : 1800)}`,
+          };
+        }
         return { ...res, itineraries };
       });
       const valhalla = new FakeValhalla(stops);
@@ -389,7 +413,18 @@ describe("plan", () => {
         dest: side("s2", c.post),
       });
       const res = await plan(
-        { motis: motis.asMotis(), valhalla, rental, maxPrePostS: 2700, maxDirectS: 7200 },
+        {
+          motis: motis.asMotis(),
+          valhalla,
+          rental,
+          maxPrePostS: 2700,
+          maxDirectS: 7200,
+          ...(c.closed && {
+            rentalOpen: (it: MotisItinerary) =>
+              it.legs.some((leg) => leg.tripId === "open") ||
+              it.legs.every((leg) => leg.mode !== "BIKE" && leg.mode !== "RENTAL"),
+          }),
+        },
         new URLSearchParams({
           fromPlace: `${from.lat},${from.lon}`,
           toPlace: `${to.lat},${to.lon}`,
@@ -400,7 +435,17 @@ describe("plan", () => {
           numItineraries: "1",
         }),
       );
-      const legs = res.itineraries[0]?.legs ?? [];
+      if (c.closed) {
+        expect(res.nextPageCursor).toBe(`LATER|${T0 / 1000 + 1800}`);
+        expect(res.itineraries.filter((it) => it.recommended)).toHaveLength(1);
+        expect(res.itineraries).toHaveLength(2);
+        expect(
+          res.itineraries.find((it) => it.legs.some((l) => l.tripId === "open"))?.legs[0]?.mode,
+        ).toBe("BIKE");
+      }
+      const legs =
+        res.itineraries.find((it) => !c.closed || it.legs.some((l) => l.tripId === "closed"))
+          ?.legs ?? [];
       expect([legs[0]?.mode, legs.at(-1)?.mode]).toEqual(c.access);
     },
   );

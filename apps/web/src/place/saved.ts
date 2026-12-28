@@ -31,7 +31,16 @@ export const MAX_OWN_LABEL = 40;
  * that of a place that was removed since.
  */
 export function placeOnly(p: SavedPlace): Place {
-  const { note: _n, list: _l, moreLists: _m, label: _h, ownLabel: _o, ...place } = p;
+  // A dated report belongs to this lookup only.
+  const {
+    facility: _facility,
+    note: _n,
+    list: _l,
+    moreLists: _m,
+    label: _h,
+    ownLabel: _o,
+    ...place
+  } = p;
   return place;
 }
 

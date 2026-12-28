@@ -25,6 +25,8 @@ export const OVERTURE_SOURCES = [
   "PinMeTo",
   "DAC",
   "OpenTravel",
+  "RenderSEO",
+  "Birdeye",
 ];
 
 const NAMES = new Map([
