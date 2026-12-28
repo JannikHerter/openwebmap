@@ -191,6 +191,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.mzk.zgora.pl/dla-deweloperow" }),
   },
   {
+    // Barcelona's metropolitan authority's (its timetables)
+    re: /\bAMB open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html",
+    }),
+  },
+  {
     re: /\bPOLREGIO open data\b/g,
     url: (m) => ({ text: m[0], url: "https://polregio.pl/pl/bip/rozklad-jazdy/" }),
   },

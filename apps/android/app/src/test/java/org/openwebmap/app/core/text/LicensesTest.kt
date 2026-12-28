@@ -178,6 +178,7 @@ class LicensesTest {
         assertEquals(listOf("MZK-Pabianice open data" to "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"), urls("MZK-Pabianice open data"))
         assertEquals(listOf("ZIM Słupsk open data" to "https://zimslupsk.pl/otwarte-dane.html"), urls("ZIM Słupsk open data"))
         assertEquals(listOf("MZK Zielona Góra open data" to "https://www.mzk.zgora.pl/dla-deweloperow"), urls("MZK Zielona Góra open data"))
+        assertEquals(listOf("AMB open data" to "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html"), urls("AMB (AMB open data)"))
         assertEquals(listOf("POLREGIO open data" to "https://polregio.pl/pl/bip/rozklad-jazdy/"), urls("POLREGIO open data"))
         assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
         assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))
