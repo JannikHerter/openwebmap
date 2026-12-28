@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addSpeed,
   mergeSpeeds,
   packSpeeds,
   SourceSpeeds,
@@ -66,6 +67,25 @@ describe("mergeSpeeds", () => {
       });
       expect(rows(mergeSpeeds(maps.map(tableOf)))).toEqual(rows(tableOf(reference(maps))));
     }
+  });
+});
+
+describe("addSpeed", () => {
+  it("keeps the closure, otherwise the slowest, in whatever order they come", () => {
+    const closure = { speedKph: 0, closed: true, origin: "closure" };
+    const penalty = { speedKph: 5, origin: "penalty" };
+    const jam = { speedKph: 68, freeFlowKph: 120, origin: "jam" };
+    const last = (...speeds: EdgeSpeed[]) => {
+      const edges = new Map<number, EdgeSpeed>();
+      for (const speed of speeds) addSpeed(edges, 1, speed);
+      return edges.get(1);
+    };
+    for (const softer of [penalty, jam]) {
+      expect(last(closure, softer)).toBe(closure);
+      expect(last(softer, closure)).toBe(closure);
+    }
+    expect(last(penalty, jam)).toBe(penalty);
+    expect(last(jam, penalty)).toBe(penalty);
   });
 });
 

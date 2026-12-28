@@ -503,6 +503,81 @@ describe("Autobahn: a closed slip road that comes as a plain closure", () => {
   });
 });
 
+describe("Autobahn: a closure and jams on the same stretch", () => {
+  const item = (identifier: string, lon: number, more: Partial<AutobahnItem>): AutobahnItem => ({
+    identifier,
+    display_type: "WARNING",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [lon, 51],
+        [lon, 51.01],
+      ],
+    },
+    ...more,
+  });
+  const jam = (id: string, lon: number, averageSpeed: string) =>
+    item(id, lon, { abnormalTrafficType: "QUEUING_TRAFFIC", averageSpeed });
+  const closure = item("closure", 7, { display_type: "CLOSURE" });
+  const jam68 = jam("jam68", 8, "68");
+  const jam40 = jam("jam40", 9, "40");
+
+  /** The speed of the edge they share when their matches are answered in this order. */
+  async function speedAfter(answered: AutobahnItem[]) {
+    const { vi } = await import("vitest");
+    const { createAutobahnSource } = await import("../src/sources/autobahn.ts");
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/autobahn/")) return Response.json({ roads: ["A1"] });
+      const type = url.endsWith("/warning") ? "WARNING" : url.endsWith("/closure") && "CLOSURE";
+      return Response.json({ items: answered.filter((i) => i.display_type === type) });
+    });
+    const matches = new Map<number | undefined, () => void>();
+    let asked = () => {};
+    const allAsked = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    try {
+      const poll = createAutobahnSource().poll({
+        userAgent: "test",
+        matcher: {
+          match: ({ coords }: MatchRequest) =>
+            new Promise((resolve) => {
+              const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, use: "road" };
+              matches.set(coords[0]?.[0], () =>
+                resolve({
+                  edges: [{ ...edge, beginShapeIndex: 0, endShapeIndex: 1 }],
+                  shape: coords,
+                  lengthM: 1000,
+                }),
+              );
+              if (matches.size === answered.length) asked();
+            }),
+        },
+        log: () => {},
+        now: () => Date.parse("2026-12-28T16:36:00Z"),
+      } as never);
+      await Promise.race([allAsked, poll]);
+      for (const i of answered) matches.get(i.geometry?.coordinates[0]?.[0])?.();
+      const { edgeSpeeds, matchedCount } = await poll;
+      expect(matchedCount).toBe(answered.length);
+      return edgeSpeeds.get(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("stays closed, whichever match is answered last", async () => {
+    const closed = { speedKph: 0, closed: true, origin: "autobahn:closure" };
+    expect(await speedAfter([jam68, closure])).toEqual(closed);
+    expect(await speedAfter([closure, jam68])).toEqual(closed);
+  });
+
+  it("has the speed of the slower jam, whichever match is answered last", async () => {
+    expect(await speedAfter([jam68, jam40])).toMatchObject({ speedKph: 40 });
+    expect(await speedAfter([jam40, jam68])).toMatchObject({ speedKph: 40 });
+  });
+});
+
 describe("Autobahn: a road whose request fails", () => {
   it("keeps the road's last closures instead of opening it", async () => {
     const { vi } = await import("vitest");
