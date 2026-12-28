@@ -492,6 +492,8 @@
     <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
     <string name="towards">Richtung %1$s</string>
     <string name="traffic">Verkehr</string>
+    <string name="roadClosedAhead">In %1$s ist die Straße gesperrt.</string>
+    <string name="roadClosedAheadOn">In %1$s ist die Straße gesperrt: %2$s.</string>
     <string name="trafficAhead">In %1$s Verkehrsmeldung: %2$s.</string>
     <string name="trafficDelay">%1$s Min. langsamer wegen Verkehr</string>
     <string name="trafficEventGone">Diese Meldung ist beendet oder konnte nicht geladen werden.</string>

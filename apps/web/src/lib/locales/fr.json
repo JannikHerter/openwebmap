@@ -1355,6 +1355,8 @@
   "transitRegional": "Transports locaux et régionaux uniquement",
   "transitRegionalNote": "Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.",
   "trafficAhead": "Dans {distance}, info trafic : {what}.",
+  "roadClosedAhead": "Dans {distance}, la route est fermée.",
+  "roadClosedAheadOn": "Dans {distance}, la route est fermée : {road}.",
   "fasterRoute": "Itinéraire plus rapide trouvé : {min} min de moins",
   "fasterRouteSpoken": "Trafic devant. Nouvel itinéraire, {min} minutes plus rapide.",
   "labelHome": "Domicile",

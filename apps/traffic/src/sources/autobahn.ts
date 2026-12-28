@@ -99,6 +99,12 @@ function positiveNumber(value: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/**
+ * Where a closed slip road is, in its description: "Abfahrt von der A59: AS …", "Von Auffahrt
+ * auf die A111: …". Some of them come as `CLOSURE`, like a closed carriageway ("A59: Köln -> …").
+ */
+const RAMP_PLACE = /^(Von )?(Auf|Ab)fahrt (auf|von) /;
+
 /** Converts one item of the Autobahn API into our event model. Pure, unit-tested. */
 export function parseAutobahnItem(
   item: AutobahnItem,
@@ -141,6 +147,11 @@ export function parseAutobahnItem(
   };
   if (road) event.road = road;
   if (routable) event.routable = true;
+  if (
+    routable &&
+    (item.display_type === "CLOSURE_ENTRY_EXIT" || description.some((l) => RAMP_PLACE.test(l)))
+  )
+    event.rampOnly = true;
   const direction = item.subtitle?.trim();
   if (direction) event.direction = direction;
   if (startsAt !== undefined && Number.isFinite(startsAt))

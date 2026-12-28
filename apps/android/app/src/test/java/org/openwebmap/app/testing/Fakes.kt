@@ -186,6 +186,8 @@ open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUn
     }
     override fun stopReached(name: String) = "Stop reached: $name"
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
+    override fun roadClosedAhead(distance: String) = "In $distance the road is closed."
+    override fun roadClosedAheadOn(road: String, distance: String) = "In $distance the road is closed: $road."
     override fun fasterRouteSpoken(minutes: Int) = "Traffic ahead. Taking a route that is $minutes minutes faster."
     override fun landmarkSpoken(name: String) = "Near $name."
     override fun nearStreet(street: String) = "near $street"

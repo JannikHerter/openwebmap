@@ -506,6 +506,8 @@
     <string name="toRoute">Make your way to the route on the map.</string>
     <string name="towards">to %1$s</string>
     <string name="traffic">Traffic</string>
+    <string name="roadClosedAhead">In %1$s the road is closed.</string>
+    <string name="roadClosedAheadOn">In %1$s the road is closed: %2$s.</string>
     <string name="trafficAhead">Traffic report ahead in %1$s: %2$s.</string>
     <string name="trafficDelay">%1$s min slower due to traffic</string>
     <string name="trafficEventGone">This report has ended or could not be loaded.</string>

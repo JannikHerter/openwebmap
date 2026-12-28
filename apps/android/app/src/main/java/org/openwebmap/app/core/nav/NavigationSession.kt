@@ -1009,17 +1009,20 @@ class NavigationSession(
         val mode = _state.value?.voiceMode ?: return
         // A report still ahead when sound comes back hasn't been announced yet.
         if (mode == VoiceMode.MUTED) return
-        val next = shown.firstOrNull { it.event.id !in announced && it.aheadM >= 100 && it.aheadM <= ANNOUNCE_M }
-            ?: return
+        val next = reportToSay(shown, announced, known.now()) ?: return
         // Leave room for a spoken turn. In alerts only, waiting for the turn could mean
         // passing the hazard without hearing about it.
         if ((mode == VoiceMode.FULL && progress.distanceToNextM < 400) || voice.isSpeaking) return
         announced += next.event.id
+        val event = next.event
+        val distance = strings.spokenDistance(distanceReading(next.aheadM, strings.distanceUnits))
+        val road = event.road
         say(
-            strings.trafficAhead(
-                eventTitle(next.event, strings),
-                strings.spokenDistance(distanceReading(next.aheadM, strings.distanceUnits)),
-            ),
+            when {
+                !isClosedRoad(event) -> strings.trafficAhead(eventTitle(event, strings), distance)
+                road.isNullOrEmpty() -> strings.roadClosedAhead(distance)
+                else -> strings.roadClosedAheadOn(road, distance)
+            },
             alert = true,
         )
     }

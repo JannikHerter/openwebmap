@@ -1355,6 +1355,8 @@
   "transitRegional": "Nur Nah- und Regionalverkehr",
   "transitRegionalNote": "Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.",
   "trafficAhead": "In {distance} Verkehrsmeldung: {what}.",
+  "roadClosedAhead": "In {distance} ist die Straße gesperrt.",
+  "roadClosedAheadOn": "In {distance} ist die Straße gesperrt: {road}.",
   "fasterRoute": "Schnellere Route gefunden: {min} Min. schneller",
   "fasterRouteSpoken": "Verkehr voraus. Neue Route, {min} Minuten schneller.",
   "labelHome": "Zuhause",

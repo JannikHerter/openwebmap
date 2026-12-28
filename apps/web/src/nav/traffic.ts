@@ -273,3 +273,45 @@ export function shownAhead(ahead: EventAhead[], shape: LngLat[]): EventAhead[] {
     return !!snap && snap.distanceM <= POINT_SHOWN_M;
   });
 }
+
+/**
+ * Whether the voice may say that the road is closed: the whole carriageway, now, for everyone,
+ * and the service named the road (`closedRoads`), so that `routeEventMatcher` has checked that
+ * the route drives along it. Not a closed slip road, nor an open bridge: those keep their title.
+ */
+export function isClosedRoad(event: TrafficEvent): boolean {
+  return event.blocking && !!event.closedRoads?.length && !event.rampOnly && !event.advisory;
+}
+
+/** Two reports that start this close to each other are records of the same closure. */
+const SAME_CLOSURE_M = 100;
+
+/**
+ * Whether the driver knows of closure `a` from `told`. Nobody gets to what lies behind a closed
+ * road, so another report there (a second record, the next section) is news only once the first
+ * is passed. A lesser closure (a slip road) covers only its own second record.
+ */
+function covers(told: EventAhead, a: EventAhead): boolean {
+  if (told.event.kind !== "closure" || a.event.kind !== "closure") return false;
+  const behindM = a.aheadM - told.aheadM;
+  if (behindM < -SAME_CLOSURE_M) return false;
+  return isClosedRoad(told.event) || (!isClosedRoad(a.event) && behindM <= SAME_CLOSURE_M);
+}
+
+/** The report to announce next: close enough, still in force, and news (`announced`: the ids). */
+export function reportToSay(
+  shown: EventAhead[],
+  announced: ReadonlySet<string>,
+  now: number,
+): EventAhead | undefined {
+  const told = shown.filter((a) => announced.has(a.event.id));
+  return shown.find(
+    (a) =>
+      !announced.has(a.event.id) &&
+      a.aheadM >= 100 &&
+      a.aheadM <= ANNOUNCE_M &&
+      // (reports are up to two minutes old, or more without a connection)
+      !(a.event.endsAt && Date.parse(a.event.endsAt) <= now) &&
+      !told.some((t) => covers(t, a)),
+  );
+}

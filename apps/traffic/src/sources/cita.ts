@@ -80,6 +80,7 @@ export function classifyCita(record: Datex3Record, now: number): Classified | un
   };
   if (measure) event.measure = measure;
   if (routable) event.routable = true;
+  if (rampOnly(record)) event.rampOnly = true;
   if (record.roadName) event.road = record.roadName;
   if (record.destination) event.direction = record.destination;
   if (record.startsAt) event.startsAt = record.startsAt;

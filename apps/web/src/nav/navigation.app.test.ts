@@ -83,6 +83,70 @@ test("alerts only speaks traffic near a turn and keeps directions on screen", as
   expect(speech.cancelled).toBeGreaterThan(before);
 });
 
+/** A closure on the drive's road just after its third turn, as the Autobahn feed names it. */
+function closure(id: string, more: { reversed?: boolean; [property: string]: unknown } = {}) {
+  const { reversed, ...properties } = more;
+  const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6);
+  const from = shape.findIndex(([lon]) => lon >= 9.404526);
+  const coordinates = shape.slice(from + 1, from + 12);
+  const road = reversed ? coordinates.toReversed() : coordinates;
+  return {
+    type: "Feature",
+    geometry: { type: "LineString", coordinates },
+    properties: {
+      id,
+      active: true,
+      blocking: true,
+      kind: "closure",
+      title: "A1 | Groß Süderbüren - Emsaue",
+      road: "A1",
+      description: [],
+      closedRoads: [encodePolyline(road, 6)],
+      ...properties,
+    },
+  };
+}
+
+test.each([
+  [
+    "a closed road with two records is called closed, once",
+    // before them in the answer: one that is over, and one of the other carriageway
+    [
+      closure("over", { endsAt: "2020-01-01T00:00:00Z" }),
+      closure("opposite", { reversed: true }),
+      closure("first"),
+      closure("second"),
+    ],
+    /^In \d+ meters the road is closed: A1\.$/,
+  ],
+  [
+    "a closed road without a number is called closed",
+    [closure("street", { road: undefined })],
+    /^In \d+ meters the road is closed\.$/,
+  ],
+  [
+    "a closed slip road is not called a closed road",
+    [closure("ramp", { rampOnly: true })],
+    /^Traffic report ahead in \d+ meters: A1 \| Groß Süderbüren - Emsaue\.$/,
+  ],
+])("%s", async (_, features, sentence) => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { voiceMode: "alerts" },
+    position: START,
+    routes: {
+      ...driveRoutes,
+      "/api/traffic/v1/events/along": { type: "FeatureCollection", features },
+    },
+  });
+  await startDriving(app);
+  const { $, device, speech } = app;
+  await waitFor(() => expect(speech.said).toEqual([expect.stringMatching(sentence)]));
+  // on towards the closure: nothing more is said of it
+  await device.move([9.40328, 48.234245], { accuracy: 3 });
+  await waitFor(() => expect($(".nav-main")?.textContent).toContain("Maueräcker"));
+  expect(speech.said).toHaveLength(1);
+});
+
 test("navigation takes over the route's lookups and doesn't repeat a turn when the comparison arrives", async () => {
   const drive = recordDrive({ baseline: OTHER_WAY });
   const app = await openApp(DRIVE_FROM_HERE, { position: START, routes: drive.routes });

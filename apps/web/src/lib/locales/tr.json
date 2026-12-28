@@ -1355,6 +1355,8 @@
   "transitRegional": "Yalnızca yerel ve bölgesel ulaşım",
   "transitRegionalNote": "ICE, IC/EC, gece trenleri veya şehirlerarası otobüsler yok, ör. Deutschlandticket için. Hangi trenlerin sayıldığı tarifelerden gelir: biletinizin koşullarını kontrol edin.",
   "trafficAhead": "{distance} ileride trafik bildirimi: {what}.",
+  "roadClosedAhead": "{distance} ileride yol kapalı.",
+  "roadClosedAheadOn": "{distance} ileride yol kapalı: {road}.",
   "fasterRoute": "Daha hızlı güzergâh bulundu: {min} dk daha kısa",
   "fasterRouteSpoken": "İleride trafik var. {min} dakika daha hızlı bir güzergâh kullanılıyor.",
   "labelHome": "Ev",

@@ -119,6 +119,10 @@ describe("CITA classification", () => {
     expect(fresh?.event.blocking).toBe(true);
     expect(fresh?.closure).toBe("hard");
     expect(fresh?.event.routable).toBe(true);
+    // the apps' voice must not call a closed slip road a closed road
+    expect(fresh?.event.rampOnly).toBeUndefined();
+    const slipRoad = { ...record, carriageways: ["exitSlipRoad"] };
+    expect(classifyCita(slipRoad, NOW)?.event.rampOnly).toBe(true);
     // not yet started → not blocking
     expect(classifyCita({ ...record, active: false }, NOW)?.closure).toBeUndefined();
   });

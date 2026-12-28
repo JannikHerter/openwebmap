@@ -7,9 +7,11 @@ import {
   canStillFollow,
   closuresAhead,
   eventsAhead,
+  isClosedRoad,
   minSavingS,
   overlapShare,
   positionEvents,
+  reportToSay,
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
@@ -262,5 +264,67 @@ describe("worthSwitching", () => {
     expect(
       worthSwitching({ ...base, candidateTimeS: 3000, candidateShape: detour, chosenGapS: 480 }),
     ).toBeUndefined();
+  });
+});
+
+describe("isClosedRoad and reportToSay", () => {
+  const now = Date.parse("2026-12-28T12:00:00Z");
+  const closed = (id: string, from: number, to: number, more: Partial<TrafficEvent> = {}) => ({
+    ...event(id, from, to),
+    kind: "closure" as const,
+    blocking: true,
+    closedRoads: ["the road, as the traffic service placed it"],
+    ...more,
+  });
+  /** The ids said one after the other, standing at a point of the road (~70 m apart). */
+  const said = (events: TrafficEvent[], at: number, announced = new Set<string>()) => {
+    const ahead = eventsAhead(positionEvents(events, road), at * 70.2);
+    const ids: string[] = [];
+    for (let next = reportToSay(ahead, announced, now); next; ) {
+      announced.add(next.event.id);
+      ids.push(next.event.id);
+      next = reportToSay(ahead, announced, now);
+    }
+    return ids;
+  };
+
+  it("calls only a whole closed carriageway a closed road", () => {
+    expect(isClosedRoad(closed("a", 60, 70))).toBe(true);
+    expect(isClosedRoad(closed("ramp", 60, 70, { rampOnly: true }))).toBe(false);
+    expect(isClosedRoad(closed("advisory", 60, 70, { advisory: true }))).toBe(false);
+    // avoided where possible, or lanes only: the router doesn't close the road
+    expect(isClosedRoad(closed("soft", 60, 70, { blocking: false, penalized: true }))).toBe(false);
+    expect(isClosedRoad(closed("lanes", 60, 70, { blocking: false }))).toBe(false);
+    // an open bridge, or a line nobody could place: maybe the road beside ours
+    const { closedRoads: _, ...unplaced } = closed("unplaced", 60, 70);
+    expect(isClosedRoad(unplaced)).toBe(false);
+  });
+
+  it("says a closure with two records once, whichever begins first", () => {
+    expect(said([closed("a", 60, 70), closed("b", 61, 69)], 50)).toEqual(["a"]);
+    // the second record comes with a later answer, and begins 70 m before the first
+    expect(said([closed("a", 60, 70), closed("b", 59, 69)], 50, new Set(["a"]))).toEqual([]);
+    // the same for two records of a slip road
+    const ramp = { rampOnly: true };
+    expect(said([closed("a", 60, 63, ramp), closed("b", 61, 63, ramp)], 50)).toEqual(["a"]);
+  });
+
+  it("says the next closure once the first is passed", () => {
+    const events = [closed("a", 60, 65), closed("b", 70, 75)];
+    const announced = new Set<string>();
+    expect(said(events, 50, announced)).toEqual(["a"]);
+    expect(said(events, 62, announced)).toEqual([]);
+    expect(said(events, 66, announced)).toEqual(["b"]);
+  });
+
+  it("still says a closed road after a closed slip road, and a jam before a closure", () => {
+    const ramp = closed("ramp", 60, 61, { rampOnly: true });
+    expect(said([ramp, closed("road", 61, 70)], 50)).toEqual(["ramp", "road"]);
+    expect(said([event("jam", 55, 60), closed("road", 60, 70)], 50)).toEqual(["jam", "road"]);
+  });
+
+  it("leaves out a report whose time is over", () => {
+    expect(said([closed("over", 60, 70, { endsAt: "2026-12-28T11:59:00Z" })], 50)).toEqual([]);
+    expect(said([closed("on", 60, 70, { endsAt: "2026-12-28T12:01:00Z" })], 50)).toEqual(["on"]);
   });
 });

@@ -116,6 +116,29 @@ describe("Autobahn parser", () => {
     expect(parseAutobahnItem(item, "warning", at)?.road).toBeUndefined();
   });
 
+  it("says that a closed slip road is one, also when it comes as a closure", () => {
+    const item = sample.closure[0] as AutobahnItem;
+    const at = Date.parse("2026-11-24T01:00:00Z");
+    const parse = (more: Partial<AutobahnItem>, place: string) =>
+      parseAutobahnItem(
+        { ...item, ...more, description: ["24.11.26 von 01:30 bis 04:30 Uhr", place] },
+        "closure",
+        at,
+        "A1",
+      );
+    const main = "A1: Südstadt -> Weststadt, zwischen AS Bergheim und 2.9 km vor Talbrück";
+    expect(parse({}, main)?.rampOnly).toBeUndefined();
+    expect(parse({ display_type: "CLOSURE_ENTRY_EXIT" }, main)).toMatchObject({
+      blocking: true,
+      rampOnly: true,
+    });
+    for (const place of [
+      "Abfahrt von der A1: AS Bergheim (aus Richtung Talbrück)",
+      `Von Auffahrt auf die A1: AS Bergheim (aus Richtung Talbrück) nach ${main}`,
+    ])
+      expect(parse({}, place)).toMatchObject({ blocking: true, rampOnly: true });
+  });
+
   it("only blocks closures while their time window is active", () => {
     const item = sample.closure[0] as AutobahnItem;
     const during = parseAutobahnItem(item, "closure", Date.parse("2026-11-24T01:00:00Z"));

@@ -107,6 +107,11 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     override fun trafficAhead(what: String, distance: String): String =
         context.getString(R.string.trafficAhead, distance, what)
 
+    override fun roadClosedAhead(distance: String): String = context.getString(R.string.roadClosedAhead, distance)
+
+    override fun roadClosedAheadOn(road: String, distance: String): String =
+        context.getString(R.string.roadClosedAheadOn, distance, road)
+
     override fun fasterRouteSpoken(minutes: Int): String = context.getString(R.string.fasterRouteSpoken, minutes.toString())
 
     override fun landmarkSpoken(name: String): String = context.getString(R.string.landmarkSpoken, name)
