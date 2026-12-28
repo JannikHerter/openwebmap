@@ -55,6 +55,7 @@ jobs:
           esac
           export TURNS; python3 -I trial/dates.py <q0 >q; cut -d' ' -f1 q | sort | uniq -c
           python3 -I trial/europe.py "$W/logs" q 200 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"; free -m
+          for x in $(docker ps --format '{{.Names}}' | sort); do echo "$x: $(docker logs "$x" 2>&1 | grep -cE 'PONG EXCEPTION|page search failed' || true) times no way back found"; done | tee "$W/logs/pong.txt"
           ref=t-gb; if [[ $PART == count ]]; then ref=t-gbplain; fi
           python3 -I trial/caps.py "$W/logs/work.json" "$W/logs/answers.json" "$ref" "$W/logs/sources.json" | tee "$W/logs/caps.txt"
       - if: always()
