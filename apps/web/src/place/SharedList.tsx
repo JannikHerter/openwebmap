@@ -171,7 +171,7 @@ export function SharedListSection() {
                 <span className="result-name">{p.name}</span>
                 {p.address ? (
                   <span className="result-address">
-                    <AddressText text={p.address} />
+                    <AddressText text={p.address} country={p.country} />
                   </span>
                 ) : null}
                 {p.note ? <span className="shared-note">{p.note}</span> : null}

@@ -80,3 +80,8 @@ for i, colour in enumerate([(200, 30, 30), (30, 200, 30), (30, 30, 200), (200, 2
 flat.save(os.path.join(OUT, "flat-2x2.jpg"), quality=75, optimize=True)
 flat.crop((0, 0, 512, 256)).save(os.path.join(OUT, "flat-2x1.jpg"), quality=75, optimize=True)
 flat.resize((256, 256), Image.Resampling.NEAREST).save(os.path.join(OUT, "flat-parts.jpg"), quality=75)
+
+# A WMTS border tile, black on the right where there are no photos.
+border = Image.new("RGB", (256, 256))
+border.paste((80, 90, 70), (0, 0, 128, 256))
+border.save(os.path.join(OUT, "border.jpg"), quality=75, optimize=True)

@@ -160,6 +160,11 @@ describe("areaName", () => {
     expect(areaName(berlin, "district")).toBe("Kreuzberg, Berlin");
     expect(areaName(berlin, "city")).toBe("Berlin");
   });
+  it("shows the Latin spelling beside a name in other letters", () => {
+    const tbilisi = { city: "Tiflis", district: "მთაწმინდის რაიონი", countrycode: "GE" };
+    expect(areaName(tbilisi, "district")).toBe("მთაწმინდის რაიონი (Mtatsmindis Raioni), Tiflis");
+    expect(areaName({ city: "Ниш", countrycode: "RS" }, "city")).toBe("Ниш (Niš)");
+  });
   it("names a village by its own place node, never by a street or shop", () => {
     expect(areaName({ name: "Hausen", type: "city", county: "Kreis X" }, "city")).toBe("Hausen");
     expect(areaName({ name: "Bakery", type: "house", county: "Kreis X" }, "city")).toBe("Kreis X");

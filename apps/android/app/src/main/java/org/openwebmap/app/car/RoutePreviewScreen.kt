@@ -1,6 +1,7 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.Screen
+import org.openwebmap.app.core.text.viaNames
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.api.coveredBy
@@ -176,7 +177,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
                         val visible = ready.take(limit)
-                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops)
+                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops, here)
                     }
                     // Back on the worker, before the router asks for the road names.
                     container.ensureServer(server)
@@ -195,7 +196,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             selected = preview.routes.fastestRouteIndex()
-            env.map.showPreview(preview.routes, selected, to, stops)
+            env.map.showPreview(preview.routes, selected, to, stops, here)
             preview
         } catch (e: RoutingException) {
             // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
@@ -290,7 +291,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val to = destination ?: return
         if (index !in s.routes.indices) return
         selected = index
-        env.map.showPreview(s.routes, index, to, s.chargers.map { it.place })
+        env.map.showPreview(s.routes, index, to, s.chargers.map { it.place }, s.from)
     }
 
     /** Starts the trip as the phone's "Start" does, so it is the same trip on both screens. */
@@ -385,7 +386,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 if (index == s.routes.fastestRouteIndex()) add(carContext.getString(R.string.fastest))
                 if (index == s.routes.shortestRouteIndex()) add(carContext.getString(R.string.shortest))
             }
-            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${viaNames(route)}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
             if (s.chargers.isNotEmpty() && delay != null) add(delay)

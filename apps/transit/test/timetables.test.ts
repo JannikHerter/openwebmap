@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "../src/server.ts";
+import { type AppDeps, createApp } from "../src/server.ts";
 import { FakeMotis, FakeValhalla } from "./fakes.ts";
 
 const zip = Buffer.from("PK, a timetable");
@@ -27,14 +27,14 @@ const entry = (id: string, extra = {}) => ({
   ...extra,
 });
 const list = (...files: object[]) => writeFileSync(join(dir, "files.json"), JSON.stringify(files));
-const app = (burst = 100, servedDir: string | undefined = dir) =>
+const app = (burst = 100, served: AppDeps["served"] = { publishers: dir }) =>
   createApp({
     motis: new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis(),
     valhalla: new FakeValhalla([]),
     maxPrePostS: 1800,
     maxDirectS: 7200,
     fileLimit: new RateLimiter(burst, 0.0001, true),
-    ...(servedDir ? { servedDir } : {}),
+    served,
   });
 const get = (name: string, init?: RequestInit, a = app()) =>
   a.request(`/api/v1/timetables/${name}`, init);
@@ -72,6 +72,15 @@ describe("the timetable files our server passes on", () => {
     expect([head.status, head.headers.get("content-length")]).toEqual([200, `${zip.length}`]);
   });
 
+  it("says what somebody should look at in a file, in a header of plain letters", async () => {
+    list(entry("a", { notes: ["Gară nouă: 5 %"] }));
+    const notes = (await get("a.zip")).headers.get("x-notes") ?? "";
+    expect(notes).toMatch(/^[!-~]+$/);
+    expect(JSON.parse(decodeURIComponent(notes))).toEqual(["Gară nouă: 5 %"]);
+    list(entry("a"));
+    expect((await get("a.zip")).headers.has("x-notes")).toBe(false);
+  });
+
   it("gives nothing else, and no list of the folder", async () => {
     list(entry("a"));
     for (const name of [
@@ -101,14 +110,35 @@ describe("the timetable files our server passes on", () => {
     expect((await get("a.zip")).status).toBe(404);
   });
 
+  it("gives the import's own files as text, however old the timetable in use is", async () => {
+    const a = app(100, { transferTimes: dir });
+    writeFileSync(join(dir, "fr-x-transfers.sum-of-fr-x-transfers.txt"), "from_stop_id\n");
+    list(entry("fr-x-transfers", { bytes: 13, confirmed: "2026-01-01T00:00:00Z" }), entry("a"));
+    const res = await get("fr-x-transfers.txt", {}, a);
+    expect([res.status, res.headers.get("content-type")]).toEqual([
+      200,
+      "text/plain; charset=utf-8",
+    ]);
+    expect(await res.text()).toBe("from_stop_id\n");
+    expect((await get("fr-x-transfers.json", {}, a)).status).toBe(200);
+    expect((await get("fr-x-transfers.zip", {}, a)).status).toBe(404);
+    // the folder can be an upload: nothing in it is a publisher's file, and no path leads out
+    for (const name of ["a.zip", "a.json", "a.txt"])
+      expect((await get(name, {}, a)).status, name).toBe(404);
+    writeFileSync(join(dir, "secret.txt"), "x");
+    list(entry("fr-x-transfers", { sha256: "x/../secret" }));
+    expect((await get("fr-x-transfers.txt", {}, a)).status).toBe(404);
+  });
+
   it("answers while the files are being replaced, and without any", async () => {
     list(entry("a", { sha256: "new" }));
     expect((await get("a.zip")).status).toBe(503);
-    for (const broken of ["[{", "{}", "null"]) {
+    const long = `${JSON.stringify([entry("a")])}${" ".repeat(1_000_000)}`;
+    for (const broken of ["[{", "{}", "null", "[null]", long]) {
       writeFileSync(join(dir, "files.json"), broken);
-      expect((await get("a.zip")).status, broken).toBe(404);
+      expect((await get("a.zip")).status, broken.slice(0, 9)).toBe(404);
     }
-    expect((await get("a.zip", {}, app(100, join(dir, "none")))).status).toBe(404);
+    expect((await get("a.zip", {}, app(100, { publishers: join(dir, "none") }))).status).toBe(404);
   });
 
   it("limits the downloads of one client", async () => {
