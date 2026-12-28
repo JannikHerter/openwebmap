@@ -100,6 +100,13 @@ const val MISSED_STOP_M = 200.0
 const val CUT_OFF_M = 500.0
 
 /**
+ * A stop outside our countries (or at sea) and this far from its route has none of our roads: the
+ * router took the nearest one, up to 35 km away, in another country (Kaliningrad's in Poland). In our
+ * countries such a stop is a hut or a glacier, and the road nearest to it the right answer.
+ */
+const val NO_ROAD_M = 5000.0
+
+/**
  * A stop the route doesn't get to: its position in the trip's points (0 = the start), what is left,
  * and that as a straight line, from where the route reaches it to the stop itself.
  */

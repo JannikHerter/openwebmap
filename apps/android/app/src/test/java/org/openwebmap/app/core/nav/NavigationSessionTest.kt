@@ -2006,7 +2006,9 @@ class NavigationSessionTest {
     fun `a closure ahead is gone round, whatever the times say`() = navTest {
         reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt"))
         // the way through the centre takes longer than the rest of the route would
-        routerOffers(otherWay(timeS = 1_500.0), restS = 1_100.0)
+        // Even while traffic reloads, this way avoids the closure we know about.
+        http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 1_500.0), missingTraffic = "*") }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
         session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
         settle()
         session.onFix(fix(onRoute(30.0)))
@@ -2015,6 +2017,7 @@ class NavigationSessionTest {
 
         assertSameLine(otherWayShape(), state.route.shape)
         assertEquals(NavNotice.ClosedAhead, state.notice)
+        assertTrue(state.route.trafficIncomplete)
         assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
         assertFalse(voice.said.last().interrupt)
         assertNull(state.ahead)

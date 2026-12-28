@@ -1430,12 +1430,13 @@ await click(button("Directions"));
 await waitFor(() => expect($(".route-summary")).not.toBeNull());
 ```
 
-A request without an answer in `routes` gets a 503. Hold an answer back with `later()`, move time with
-`openApp(…, { now })` and `tick(ms)`, the device with `device.move()`. `src/test/drive.ts` has a recorded
-drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a tap finds,
-`map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
-*not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
-can't succeed fail sooner while you write one.
+A request without an answer in `routes` gets a 503, except the few with an empty answer in `NOTHING`
+(`src/test/app.tsx`): search, the served region and the map's live traffic. Hold an answer back with
+`later()`, move time with `openApp(…, { now })` and `tick(ms)`, the device with `device.move()`.
+`src/test/drive.ts` has a recorded drive, `app.map` is the stub map: `map.data(source)`, `map.features`
+for what a tap finds, `map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check
+that something does *not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500`
+makes a wait that can't succeed fail sooner while you write one.
 
 **Test files share processes** (`isolate: false`): a full run costs half of one process per file.
 `apps/web/scripts/vitest-setup.ts` has each file start from scratch all the same: fresh modules, a

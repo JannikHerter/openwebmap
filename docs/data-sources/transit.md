@@ -2333,7 +2333,9 @@ one's page covers.
   second search leaves out those typed so: 3,762 of DELFI's lines (route type 715, MOTIS' `ODM`; 171,000 of
   3.4 million trips). Others only say it in their name, as the A26 in Geisingen does ("Rufbus A26",
   type 3). If the first search has one of those, the stops beyond the limit are searched on their own, or
-  MOTIS would drop the walk for the on-call bus. The apps don't say yet that such a bus has to be booked.
+  MOTIS would drop the walk for the on-call bus. Before a trip is chosen, the apps say that an `ODM` or
+  `FLEX` ride usually needs advance booking. For a `BUS` with only a name like that, they suggest checking
+  with the operator and keep its departures separate from ordinary ones. The name alone proves no booking rule.
 - **Pages:** a trip is only compared with those on its page. At a page's edge one can show up that isn't
   worth it next to a trip of the page before or after (6 of 445 on 396 pages); looking there too made the
   search half as expensive again. A page has at most 5 trips more than the first search found. Where

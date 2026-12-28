@@ -1,9 +1,10 @@
 import type { ImagerySourceInfo } from "@openwebmap/shared";
+import { countryRings } from "@openwebmap/shared/countries";
 
 /**
- * Aerial imagery ("Satellite" layer) from open government orthophotos. The browser loads
+ * Aerial imagery ("Satellite" layer) from open orthophotos and reviewed drone surveys. The browser loads
  * `/v1/imagery/{z}/{x}/{y}` from us; we pick the publisher whose area contains the tile and
- * fetch the tile from its WMTS/WMS (only from the whitelisted services below, so this is
+ * fetch the tile from its WMTS/WMS/XYZ service (only from the whitelisted services below, so this is
  * not an open proxy). Licences and sources: docs/data-sources/imagery.md.
  */
 
@@ -33,6 +34,8 @@ type Upstream =
   | {
       kind: "wmts";
       template: string;
+      /** Keep only public responses fresh for at least this long, net of their age. Never serve stale. */
+      maxAgeS?: number;
       contentType: "image/jpeg" | "image/png" | "image/jpgpng";
       /** Padding to clear at borders, even in a JPEG (see WMS below). */
       collar?: "white" | "black";
@@ -73,7 +76,9 @@ export interface ImagerySource extends ImagerySourceInfo {
    */
   maxZoom?: number;
   /** For a small publisher: less than the service asks the others for (config.ts `imagery`). */
-  limits?: { concurrency: number; ratePerSecond: number };
+  limits?: { concurrency: number; ratePerSecond: number; group?: string };
+  /** The survey mask already includes its margin and ends at the server's request bounds. */
+  strictCoverage?: boolean;
   /** Off by default, and why (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
   disabled?: string;
 }
@@ -102,6 +107,33 @@ const agea = (year: number, record: string, regions: string[]): ImagerySource =>
   },
   // z19 answers HTTP 400
   maxZoom: 18,
+});
+
+// One budget for OpenAerialMap, including Iceland’s other service from the same publisher.
+const openAerialLimits = { concurrency: 3, ratePerSecond: 4, group: "tiles.openaerialmap.org" };
+
+// The drone WMS mixes flights. Use only the individual rasters linked by the publisher.
+const droneSurvey = (
+  id: string,
+  town: string,
+  flight: string,
+  record: string,
+  raster: string,
+): ImagerySource => ({
+  id,
+  regions: [id.toUpperCase()],
+  name: "Náttúrufræðistofnun",
+  attribution: `Drone imagery from Náttúrufræðistofnun – ${town}, ${flight} · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0)`,
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: `https://gatt.natt.is/geonetwork/srv/api/records/${record}?language=eng`,
+  upstream: {
+    kind: "wmts",
+    template: `https://tiles.openaerialmap.org/${raster}/{z}/{x}/{y}`,
+    contentType: "image/jpgpng",
+  },
+  strictCoverage: true,
+  limits: openAerialLimits,
 });
 
 /**
@@ -536,8 +568,50 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       format: "image/png",
     },
     maxZoom: 18,
-    limits: { concurrency: 3, ratePerSecond: 4 },
+    limits: openAerialLimits,
   },
+  {
+    id: "no-dik-2026",
+    regions: ["NO-DIK-2026"],
+    name: "Johannes Andersen",
+    attribution:
+      "Dikeveien, 19 Jul 2026 · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://tiles.openaerialmap.org/6a5d4382ac94857a6f4ac8a8/0/6a5d4382ac94857a6f4ac8a9/{z}/{x}/{y}",
+      contentType: "image/jpgpng",
+      maxAgeS: 3600,
+    },
+    // The reviewed product is ~1.22 m here. Never request the original 2.74 cm detail.
+    maxZoom: 16,
+    strictCoverage: true,
+    limits: openAerialLimits,
+  },
+  droneSurvey(
+    "is-aku-2021",
+    "Akureyri",
+    "10–30 Aug 2021, Svarmi",
+    "f2fd04a5-e4f6-4a98-802b-b3b9077dde43",
+    "663a45886049ef00013b8428/0/663a45886049ef00013b8429",
+  ),
+  droneSurvey(
+    "is-bud-2022",
+    "Búðardalur",
+    "1 Jun 2022",
+    "1f72f031-d911-4514-be4f-43522aa1677d",
+    "6633b7da6049ef00013b8249/0/6633b7da6049ef00013b824a",
+  ),
+  droneSurvey(
+    "is-hol-2022",
+    "Hólmavík",
+    "6 Jul 2022",
+    "e0b4e0b0-7a03-4a52-a336-5f562b725210",
+    "663421596049ef00013b827a/0/663421596049ef00013b827b",
+  ),
   {
     id: "hr-2025",
     regions: ["HR"],
@@ -776,9 +850,15 @@ export const WORLDCOVER: ImagerySource = {
 /** Terrascope's Web Mercator matrix starts here. */
 const WORLDCOVER_MIN_ZOOM = 8;
 
-/** The gap starts along the Aegean coast. BKG has Istanbul and some islands, but not İzmir. */
-function inWorldCover([w, s, e, n]: Box): boolean {
-  return e >= 26 && w <= 45 && n >= 35.8 && s <= 42.2;
+const caucasus = ["am", "ge"].flatMap(countryRings).map(indexRing);
+
+function inWorldCover(box: Box): boolean {
+  const [w, s, e, n] = box;
+  // Keep the existing Türkiye footprint. Farther east and north, ask only for tiles
+  // touching Armenia or Georgia, including those centred across the border.
+  return (
+    (e >= 26 && w <= 45 && n >= 35.8 && s <= 42.2) || caucasus.some((ring) => touchesBox(ring, box))
+  );
 }
 
 // --- geometry ------------------------------------------------------------------------------
@@ -809,12 +889,12 @@ export function resolveSources(
       rings: source.regions.flatMap((code) => {
         const rings = coverage[code];
         if (!rings) throw new Error(`imagery source ${source.id}: no coverage for ${code}`);
-        return rings.map((ring) => ({ ring, bbox: ringBbox(ring) }));
+        return rings.map(indexRing);
       }),
     }));
 }
 
-function ringBbox(ring: Ring): [number, number, number, number] {
+function indexRing(ring: Ring): IndexedRing {
   const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of ring) {
     b[0] = Math.min(b[0], x);
@@ -822,7 +902,7 @@ function ringBbox(ring: Ring): [number, number, number, number] {
     b[2] = Math.max(b[2], x);
     b[3] = Math.max(b[3], y);
   }
-  return b;
+  return { ring, bbox: b };
 }
 
 function inRing([x, y]: [number, number], ring: Ring): boolean {
@@ -972,17 +1052,19 @@ export function tileLayers(
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return [];
   if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y);
   const centre = selectSource(sources, z, x, y);
-  const [w, s, e, n] = tileBounds(z, x, y);
+  const bounds = tileBounds(z, x, y);
+  const [w, s, e, n] = bounds;
   const mLat = BORDER_MARGIN_DEG;
   const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
   const box: Box = [w - mLon, s - mLat, e + mLon, n + mLat];
   const touching: ResolvedSource[] = [];
   let inside = false;
   for (const src of sources) {
-    if (!src.rings.some((r) => touchesBox(r, box))) continue;
+    const area = src.source.strictCoverage ? bounds : box;
+    if (!src.rings.some((r) => touchesBox(r, area))) continue;
     touching.push(src);
     // nothing below a source that has the whole tile (a city state's surroundings)
-    if (src.rings.some((r) => containsBox(r, box))) {
+    if (src.rings.some((r) => containsBox(r, area))) {
       inside = touching.length === 1;
       break;
     }
