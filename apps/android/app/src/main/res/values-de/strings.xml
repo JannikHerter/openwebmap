@@ -863,6 +863,7 @@
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
     <string name="parkingFreeOne">1 Platz frei</string>
     <string name="parkingFree">%1$s Plätze frei</string>
+    <string name="parkingRiders">Normale Stellplätze nur für Fahrgäste von %1$s</string>
     <string name="parkingFull">Voll</string>
     <string name="parkingUsual">Wie voll es meist ist</string>
     <string name="parkingUsualDay">Tag</string>

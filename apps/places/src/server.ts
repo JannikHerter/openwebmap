@@ -591,7 +591,11 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.parking) return c.json({ sites: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(await deps.parking.inBbox(W, S, E, N, cached !== undefined));
+    const result = await deps.parking.inBbox(W, S, E, N, cached !== undefined);
+    // Older apps would present rider-only spaces as ordinary public parking.
+    if (c.req.query("riders") !== "1")
+      result.sites = result.sites.filter((s) => !s.standardSpacesFor);
+    return c.json(result);
   });
 
   /**

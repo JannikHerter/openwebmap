@@ -863,6 +863,7 @@
     <string name="parkingFreeOf">%1$s van %2$s plekken vrij</string>
     <string name="parkingFreeOne">1 plek vrij</string>
     <string name="parkingFree">%1$s plekken vrij</string>
+    <string name="parkingRiders">Gewone plaatsen alleen voor reizigers van %1$s</string>
     <string name="parkingFull">Vol</string>
     <string name="parkingUsual">Hoe vol het meestal is</string>
     <string name="parkingUsualDay">Dag</string>

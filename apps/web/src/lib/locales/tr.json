@@ -1032,6 +1032,7 @@
   "chargingPoints": "Şarj noktaları",
   "parkingFree_one": "{n} yer boş",
   "parkingFree_other": "{n} yer boş",
+  "parkingRiders": "Standart yerler yalnızca {network} yolcuları içindir",
   "parkingFull": "Dolu",
   "parkingUsual": "Genelde ne kadar dolu",
   "parkingUsualDay": "Gün",
