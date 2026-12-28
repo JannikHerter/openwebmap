@@ -31,6 +31,11 @@ export interface ReaderOptions {
   /** Dollars of the day's budget that one visitor may have, by what a question can cost. */
   shares?: RateLimiter;
   log?: (line: string) => void;
+  /**
+   * Only one kind of place at a time: no day trips, no outings with several stops, and a
+   * follow-up changes what was looked for, not the kind of place.
+   */
+  onePlace?: boolean;
 }
 
 const KEPT = 5000;
@@ -40,6 +45,8 @@ const goesOn = (query: AskQuery, previous?: AskQuery): previous is AskQuery =>
   query.stops.some((stop) =>
     previous.stops.some((was) => was.find.some((f) => stop.find.includes(f))),
   );
+const isOuting = ({ stops, where, back }: AskQuery) =>
+  stops.length > 1 || where.kind === "reach" || !!back || stops.some((stop) => stop.where);
 /** So many questions at the model at the same time; the next ones have to do without. */
 const AT_ONCE = 8;
 
@@ -64,6 +71,27 @@ export class Reader {
   }
 
   async read(request: AskParseRequest, visitor: string): Promise<AskParseResponse> {
+    const answer = await this.understand(request, visitor);
+    return this.o.onePlace ? this.forOnePlace(answer, request) : answer;
+  }
+
+  /** The same answer, if it is about one kind of place; else why there is none. */
+  private forOnePlace(answer: AskParseResponse, { question, previous }: AskParseRequest) {
+    const { query } = answer;
+    if (!query) return answer;
+    const outing = isOuting(query);
+    if (!outing && (!previous || goesOn(query, previous))) return answer;
+    // (half understood: whether it is one, only the model could tell)
+    if ("model" in answer) return { by: answer.by, model: answer.model };
+    if (outing) return { by: "rules" as const, model: "outing" as const };
+    // a question that says all it wants needs nothing of the one before
+    const alone = parseRules(question, undefined, this.o.lexicon);
+    return !alone.left.length && JSON.stringify(alone.query) === JSON.stringify(query)
+      ? answer
+      : { by: "rules" as const, model: "new" as const };
+  }
+
+  private async understand(request: AskParseRequest, visitor: string): Promise<AskParseResponse> {
     const { question, previous } = request;
     const { query, left } = parseRules(question, previous, this.o.lexicon);
     if (query && !left.length) return { query, by: "rules" };

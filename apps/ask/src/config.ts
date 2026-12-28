@@ -22,12 +22,17 @@ export const config = {
    * one ("de/DE-BW"), and the country for what lies outside every border we know.
    */
   holidays: env("ASK_HOLIDAYS", "de"),
+  /**
+   * "1": also day trips, outings with several stops, and follow-ups that go on to another kind of
+   * place. Off in the first version, to learn from the simple questions first.
+   */
+  outings: env("ASK_OUTINGS", "0") === "1",
   /** The language model for what our rules don't understand. No key, no model. */
   model: {
     key: env("ANTHROPIC_API_KEY", ""),
-    name: env("ASK_MODEL", "claude-haiku-5-5"),
+    name: env("ASK_MODEL", "claude-sonnet-5-6"),
     /** The most it may cost in a day (UTC), in dollars. */
-    usdPerDay: Number(env("ASK_MODEL_USD_PER_DAY", "0.5")),
+    usdPerDay: Number(env("ASK_MODEL_USD_PER_DAY", "5")),
     /** What was spent today; survives a restart. */
     budgetFile: env("ASK_BUDGET_FILE", resolve(repoRoot, "data/ask/budget.json")),
     /** Questions per visitor that go to the model: so many at once, so many in a day. */

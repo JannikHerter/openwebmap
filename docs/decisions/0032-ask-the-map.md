@@ -1,6 +1,6 @@
 # 0032 — Questions are translated into a query, and only stored facts answer it
 
-Status: proposed (2026-12-24)
+Status: accepted (2026-12-28), off by default
 
 ## Context
 People ask a map for wishes: "vegan, under €15, open on Sunday", "a playground near a café with a changing
@@ -33,9 +33,13 @@ Options looked at:
     e-mail addresses and links stay here: the model gets "[address 1]". "My mother" is found on the device.
     Of the question before it gets only what was understood, without names, and the app shows that before it asks for the yes.
   - *The reply's form has 24 optional fields at most, and they come last* (`model/prompt.ts`): Claude 5.5 and earlier refuse
-    more, and can skip an optional field that stands before a required one. Not tried with a real request yet.
+    more, and can skip an optional field that stands before a required one. Tried with real
+    requests on 2026-12-28: of 1,125 replies 28 were no query, none was refused for the form.
   - *A hard limit per day* (`model/budget.ts`): the most a request can cost is booked before it is sent, and
     the sum survives a restart. Of requests and of the dollars, each visitor has a share. When it is used up, the word lists go on alone.
+  - *Claude Sonnet 5.6, at most $5 a day* (2026-12-28): of 320 blind questions it read 266 right, Opus 5.6 255, Haiku 5.5 170 and
+    the word lists 37 ([eval](../../apps/ask/eval/README.md)). So the word lists aren't grown any further. They stay for those who don't want
+    the model, and may shrink.
   - No key, no model: `ANTHROPIC_API_KEY` is only on the server.
 - **The engine answers with checks** (`apps/ask/src/engine.ts`): for every wish *yes*, *no* or *unknown*, with
   the source, its words, its address and the date. "Fits" means every wish is a *yes*. If nothing fits, the app says so
@@ -55,6 +59,9 @@ Options looked at:
   - Hours and prices older than 90 days don't count.
   - What something is follows from all its tags, not from one: a river isn't a lake, an outdoor pool in January isn't
     a pool, a "Bäckerei Staib am Markt" is one of the Staibs (`places.ts`). Beside a lake means beside its shore.
+- **The first version answers one kind of place at a time** (`onePlace` in `model/reader.ts`): no day trips, no outings with several
+  stops, and a follow-up changes the search before but doesn't go on to another kind of place. The app says so, and offers to ask
+  it as a new question. All of it is built and tested (the points below) and one setting away (`ASK_OUTINGS=1`): simple questions first, to learn from.
 - **"An hour by train at most" is an area, not a list of trips.** The device asks our own router (an isochrone) or the
   transit service (`/api/transit/v1/reach`: the stops one gets to, and how far one can walk from each) and sends only that shape
   along. The day out itself (the way there, the hours that day, the last way back) is put together on the device from

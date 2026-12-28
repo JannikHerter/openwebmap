@@ -435,6 +435,46 @@ describe("rules first, then the model", () => {
     expect(readQuery(query)).toEqual(query);
   });
 
+  it("answers one kind of place at a time, if it is set to", async () => {
+    const cafe = { find: ["amenity=cafe"], traits: [], nearby: [] };
+    const query = (more: Partial<AskQuery>): AskQuery => ({
+      ...{ stops: [cafe], where: { kind: "map" }, notUnderstood: [] },
+      ...more,
+    });
+    let said = query({});
+    const { claude, sent } = recorded(() => reply(said));
+    const r = new Reader({
+      lexicon: { isDish: () => false },
+      model: claude,
+      budget: new Budget(join(folder(), "b.json"), 1, () => new Date("2026-12-24T10:00Z")),
+      onePlace: true,
+    });
+    const ask = (question: string, previous?: AskQuery) =>
+      r.read({ question, model: true, ...(previous ? { previous } : {}) }, "a");
+    const museum = query({ stops: [{ ...cafe, find: ["tourism=museum"] }] });
+
+    expect(await ask("café in Ulm")).toMatchObject({ by: "rules", query: { stops: [cafe] } });
+    // our rules see it themselves: nothing is sent, nobody is asked for consent
+    expect(await ask("breakfast, then a museum")).toEqual({ by: "rules", model: "outing" });
+    expect(await ask("a museum, at most an hour by train")).toEqual({
+      ...{ by: "rules", model: "outing" },
+    });
+    expect(sent).toHaveLength(0);
+    // the same from the model
+    said = query({ stops: [cafe, ...museum.stops] });
+    expect(await ask("kosher with a jukebox 1")).toEqual({ by: "rules", model: "outing" });
+    // a follow-up: another wish is one, another kind of place isn't, but a whole question is
+    expect(await ask("open now", museum)).toMatchObject({ query: { stops: museum.stops } });
+    expect(await ask("dentist in Ulm", museum)).toMatchObject({
+      query: { stops: [{ find: ["amenity=dentist"] }] },
+    });
+    said = query({});
+    expect(await ask("kosher with a jukebox 2", museum)).toEqual({ by: "rules", model: "new" });
+    // what was half understood doesn't say it is an outing
+    const half = await r.read({ question: "breakfast, then a kosher museum" }, "a");
+    expect(half).toEqual({ by: "rules", model: "consent" });
+  });
+
   it("asks the same question only once, and never writes it down", async () => {
     const { r, sent, file, log } = reader();
     await r.read({ question: hard, model: true }, "a");

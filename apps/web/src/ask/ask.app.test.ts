@@ -183,6 +183,7 @@ test.each([
   ["visitor", "you have used your share of the language model for now"],
   ["failed", "the language model didn't answer"],
   ["unrelated", "We can't read this as a question about places"],
+  ["outing", "Outings with several stops and day trips don't work yet"],
 ] as const)(
   "no help from the model (%s) is said, with a way to the search",
   async (model, says) => {
@@ -193,6 +194,24 @@ test.each([
     await waitFor(() => expect(searchBox().value).toBe(QUESTION));
   },
 );
+
+test("a follow-up to another kind of place can be asked as a new question", async () => {
+  const reads = ({ previous }: AskParseRequest): AskParseResponse =>
+    previous ? { by: "rules", model: "new" } : byRules(asks());
+  const app = await ask(QUESTION, service(reads));
+  await result("Linde");
+  await fill(await screen.findByRole("textbox", { name: "Follow-up question" }), "And a museum?");
+  await click(button("Ask"));
+  await screen.findByText(/not look for another kind of place yet/);
+  await click(button("Ask this as a new question"));
+  await result("Linde");
+  const asked = (await sent(app, PARSE)) as AskParseRequest[];
+  expect(asked.map((r) => [r.question, !!r.previous])).toEqual([
+    [QUESTION, false],
+    ["And a museum?", true],
+    ["And a museum?", false],
+  ]);
+});
 
 test("a service that fails can be asked again", async () => {
   let down = true;

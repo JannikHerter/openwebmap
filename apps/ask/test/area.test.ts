@@ -20,14 +20,16 @@ it("knows a point's money and holidays", () => {
 it("knows what every country of the map pays with, and guesses nowhere", () => {
   expect(REGION_CODES.filter((country) => !currencyIn(country))).toEqual([]);
   // (these aren't on our map)
-  const others = ["by", "ge", "tr", "ua"];
+  const others = ["by", "ua"];
   expect([...KNOWN_COUNTRIES].filter((country) => !currencyIn(country)).sort()).toEqual(others);
   expect(currencyAt(-0.12, 51.5)).toBe("GBP");
   expect(currencyAt(21.01, 52.23)).toBe("PLN");
-  expect(currencyAt(32.85, 39.93)).toBeUndefined();
+  expect(currencyAt(32.85, 39.93)).toBe("TRY");
+  expect(currencyAt(30.52, 50.45)).toBeUndefined();
   expect(moneysOn("Pizza 12,50 €, CHF 13")).toEqual(["EUR", "CHF"]);
   expect(moneysOn("Szarlotka 14 zł")).toEqual(["PLN"]);
   expect(moneysOn("RON ZACAPA 9,50, BAM BAM BURGER 12")).toEqual([]);
+  expect(moneysOn("TRY our GEL nails, pide 250 TL")).toEqual(["TRY"]);
   expect(moneysOn("ALL DAY breakfast 9.50, Euroschnitzel")).toEqual([]);
 });
 

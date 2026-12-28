@@ -35,6 +35,7 @@ if (existsSync(config.store) && Store.readable(config.store)) {
   const reader = new Reader({
     lexicon: store.lexicon(),
     log,
+    onePlace: !config.outings,
     ...(claude
       ? {
           model: claude,

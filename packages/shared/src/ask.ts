@@ -72,7 +72,7 @@ export interface AskTime {
 
 /** ISO 4217. */
 // biome-ignore format: one line
-export const CURRENCIES = ["EUR", "CHF", "CZK", "DKK", "GBP", "SEK", "NOK", "ISK", "PLN", "HUF", "RON", "MDL", "RSD", "MKD", "ALL", "BAM"] as const;
+export const CURRENCIES = ["EUR", "CHF", "CZK", "DKK", "GBP", "SEK", "NOK", "ISK", "PLN", "HUF", "RON", "MDL", "RSD", "MKD", "ALL", "BAM", "TRY", "GEL", "AMD"] as const;
 export type AskCurrency = (typeof CURRENCIES)[number];
 
 export const PRICED = ["main", "coffee", "entry"] as const;
@@ -196,11 +196,13 @@ export type AskParseResponse =
    * Our rules don't understand all of it. `consent`: the model could, if the user agrees;
    * the rest: not now (switched off, the day's budget or the visitor's share is used up, an
    * error, or the model says it isn't a question about places). `query` is what we did get.
+   * Not a question of understanding: `outing`, a day trip or several stops, which the service
+   * isn't set to answer, and `new`, a follow-up that looks for another kind of place.
    */
   | {
       query?: AskQuery;
       by: "rules";
-      model: "consent" | "off" | "budget" | "visitor" | "failed" | "unrelated";
+      model: "consent" | "off" | "budget" | "visitor" | "failed" | "unrelated" | "outing" | "new";
     };
 
 /** What the service can do here, asked once (`GET /v1/status`). */

@@ -889,16 +889,21 @@ new one, restart it. To switch it off, take `ASK_UPSTREAM` out again: the gatewa
 and the app shows no sign of it. Don't only stop the container: every visitor's app asks for the status, and Caddy
 writes each failed request to its log with the visitor's IP address, which the privacy page calls rare.
 
+**One kind of place at a time.** The first version doesn't answer day trips ("an hour by train"), outings with several
+stops, and follow-ups that go on to another kind of place: it says so instead. "On the way to …" works. `ASK_OUTINGS=1`
+switches them on.
+
 **The language model is a second switch.** Without `ASK_ANTHROPIC_API_KEY` nothing leaves the server. Before setting it:
 
 1. The privacy pages need the section about Anthropic, in all six languages
    ([what it must say](research/2026-12-website-facts-law.md#5-anthropic)).
 2. Make a key of its own for the server, in a workspace with a monthly limit. That limit is the safety net; the daily one is
-   ours: `ASK_MODEL_USD_PER_DAY` (0.5). `data/ask/budget.json` has what today has cost. One visitor gets at most
+   ours: `ASK_MODEL_USD_PER_DAY` ($5). `data/ask/budget.json` has what today has cost. One visitor gets at most
    a fifth of it (`ASK_MODEL_VISITOR_SHARE`), counted in dollars. It fills up again over a day, so within one it can be two fifths,
    and a restart gives every visitor a full share again: who used what is only in memory, on purpose. The day's limit
    holds over a restart. With a dear model the share has to be bigger than one question can cost; the log says so if not.
-3. `ASK_MODEL` picks the model. Only those with a price in `apps/ask/src/model/claude.ts` work, as the limit needs it.
+3. `ASK_MODEL` picks the model: Claude Sonnet 5.6, which read 266 of 320 blind questions right, Haiku 5.5 170
+   (`apps/ask/eval/README.md`). A question costs $0.003, one that comes alone $0.024. Only those with a price in `apps/ask/src/model/claude.ts` work, as the limit needs it.
 
 ### Feeds that are too old
 

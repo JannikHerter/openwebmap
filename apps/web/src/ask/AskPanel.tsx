@@ -84,6 +84,8 @@ const REFUSED: Record<Exclude<NonNullable<Asked["model"]>, "consent" | "declined
   visitor: "askVisitor",
   failed: "askFailed",
   unrelated: "askUnrelated",
+  outing: "askOuting",
+  new: "askNew",
 };
 
 /** How far the list was scrolled, by question: Back from a place's card returns there. */
@@ -422,6 +424,17 @@ function Question({ asked }: { asked: Asked }) {
       {refused || never ? (
         <div className="ask-note">
           <p>{t(refused ?? "askNever")}</p>
+          {model === "new" ? (
+            <div className="ask-actions">
+              <button
+                type="button"
+                className="action"
+                onClick={() => dispatch({ type: "ask", question })}
+              >
+                {t("askAsNew")}
+              </button>
+            </div>
+          ) : null}
           {searchInstead}
         </div>
       ) : null}

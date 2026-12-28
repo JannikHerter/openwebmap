@@ -242,6 +242,9 @@ const CURRENCIES: Array<[AskCurrency[], string]> = [
   [["MKD"], "mkd|denars?|denari"],
   [["ALL"], "lek[eë]?"],
   [["BAM"], "bam"],
+  [["TRY"], "₺|tl|lira"],
+  [["GEL"], "₾|lari"],
+  [["AMD"], "֏"],
 ];
 type Money = Pick<AskPrice, "currency" | "among">;
 const meaning = ([only, ...more]: AskCurrency[]): Money =>

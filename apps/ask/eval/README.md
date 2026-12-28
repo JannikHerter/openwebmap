@@ -54,6 +54,8 @@ service does it: word lists first, a model for what they hand back.
 | Sonnet 5.6 | 266 (83 %) | 50 | 4 | 40 / 49 | $0.0028 | 1.7 s |
 | Opus 5.6 | 255 (80 %) | 58 | 7 | 37 / 46 | $0.0045 | 2.2 s |
 
+- The first version answers one kind of place at a time (`ASK_OUTINGS` unset). With Sonnet: 243 right, 38 wrong, 4 handed back, and
+  of 35 it says "not yet": all of them outings, day trips or follow-ups to another kind of place.
 - With Sonnet alone it is the same 266: the word lists add answers without consent and without cost, but no right ones.
 - "Wrong" is strict (`same.ts`). 12 of Sonnet's 50 only say of a wish that it wasn't understood, 3 drop one silently. Haiku's 133: 35 and 4.
 - The cost is that of a busy hour. The instructions are cached for 5 minutes: a question that comes alone costs about

@@ -23,6 +23,9 @@ const PAID_IN: Partial<Record<AskCurrency, string>> = {
   MKD: "mk",
   ALL: "al",
   BAM: "ba",
+  TRY: "tr",
+  GEL: "ge",
+  AMD: "am",
 };
 const CURRENCY = new Map(
   Object.entries(PAID_IN).flatMap(([currency, countries]) =>
@@ -46,6 +49,10 @@ const SIGNS: Array<[AskCurrency, RegExp]> = [
   // (a bar has "RON ZACAPA" and a "BAM BAM BURGER")
   ["RON", /\d\s?RON\b|^RON$/],
   ["BAM", /\d\s?BAM\b|^BAM$/],
+  // (and "TRY our pizza", "GEL nails")
+  ["TRY", /₺|\d\s?(?:TRY|TL)\b|^TRY$/],
+  ["GEL", /₾|\d\s?GEL\b|^GEL$/],
+  ["AMD", /֏|\bAMD\b/],
 ];
 /** The moneys a text names by sign or code. */
 export const moneysOn = (text: string): AskCurrency[] =>

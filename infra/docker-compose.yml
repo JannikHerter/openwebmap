@@ -427,12 +427,14 @@ services:
       ASK_TIME_ZONE: "${ASK_TIME_ZONE:-Europe/Berlin}"
       # whose public holidays count, e.g. de/DE-BW
       ASK_HOLIDAYS: "${ASK_HOLIDAYS:-de}"
+      # "1": also day trips, outings with several stops, follow-ups to another kind of place
+      ASK_OUTINGS: "${ASK_OUTINGS:-0}"
       # A Claude API key, a secret in .env: questions that the word lists don't understand go to
       # Anthropic, if the user agrees. Empty: word lists only, nothing leaves the server
       ANTHROPIC_API_KEY: "${ASK_ANTHROPIC_API_KEY:-}"
-      ASK_MODEL: "${ASK_MODEL:-claude-haiku-5-5}"
+      ASK_MODEL: "${ASK_MODEL:-claude-sonnet-5-6}"
       # a hard limit: when it is reached, the word lists are all there is until midnight UTC
-      ASK_MODEL_USD_PER_DAY: "${ASK_MODEL_USD_PER_DAY:-0.5}"
+      ASK_MODEL_USD_PER_DAY: "${ASK_MODEL_USD_PER_DAY:-5}"
       # how much of it one visitor may use up
       ASK_MODEL_VISITOR_SHARE: "${ASK_MODEL_VISITOR_SHARE:-0.2}"
       # as for traffic
