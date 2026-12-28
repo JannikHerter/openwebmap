@@ -811,6 +811,8 @@ fn a_dash_after_the_house_number() {
         street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
         street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
         street(50, "fr", [2.35, 48.85], "Rue Haute", "Paris", &["13", "13bis", "15"]),
+        // a street of the same name without any house number
+        street(60, "fr", [3.06, 50.63], "Rue Haute", "Lille", &[]),
     ];
     let dir = TempDir::new("addition");
     let opts = options(&dir);
@@ -824,6 +826,7 @@ fn a_dash_after_the_house_number() {
         ("Haubtstraße+5-Köln", vec![31]),
         ("Haubtstraße+5-Köln+50667", vec![31]),
         ("Hauptstraße+5-Kolx", vec![31]),
+        ("Rue+Haute+13-Parix", vec![51]),
         // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
         ("Rue+Haute+13-bis+Paris", vec![52]),
         ("Rue+Haute+15-bis+Paris", vec![53]),

@@ -728,8 +728,9 @@ fn streets_without_numbers(
     let filter = Filter { layers: vec!["street".into()], ..ctx.filter.clone() };
     let mut streets = Vec::new();
     let mut asked: Vec<&Vec<String>> = Vec::new();
-    // (a street and its town: not every Berliner Straße for "Berlin 10")
-    for (_, _, rest) in readings.iter().filter(|r| r.2.len() > 1) {
+    // (a street and its town: not every Berliner Straße for "Berlin 10", nor every Rue Haute for "Rue Haute 13-Parix",
+    // whose last word may be the town)
+    for (_, _, rest) in readings.iter().filter(|r| r.2.len() > 1 && !has_addition(&r.1)) {
         if asked.contains(&rest) {
             continue;
         }

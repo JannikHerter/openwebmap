@@ -927,8 +927,9 @@ class OfflineSearch(val index: RegionIndex) {
     ): Set<Int> {
         val sets = ctx.sets
         val streets = HashSet<Int>()
-        // (a street and its town: not every Berliner Straße for "Berlin 10")
-        for (rest in readings.map { it.third }.filter { it.size > 1 }.distinct()) {
+        // (a street and its town: not every Berliner Straße for "Berlin 10", nor every Rue Haute for "Rue Haute 13-Parix",
+        // whose last word may be the town)
+        for (rest in readings.filter { !hasAddition(it.second) }.map { it.third }.filter { it.size > 1 }.distinct()) {
             val country = listOfNotNull(ctx.country?.let(index::ctxWord))
             val each = intersectAll(rest.map(sets::nameOrCtxOrSame) + country)
             val oneName = unionAll(rest.map(sets::namePrefixOrSame))

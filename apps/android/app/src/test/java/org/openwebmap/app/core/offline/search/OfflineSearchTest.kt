@@ -238,6 +238,8 @@ class OfflineSearchTest {
             "Haubtstraße 5-Köln" to listOf("31"),
             "Haubtstraße 5-Köln 50667" to listOf("31"),
             "Hauptstraße 5-Kolx" to listOf("31"),
+            // (Lille has a Rue Haute without any house number)
+            "Rue Haute 13-Parix" to listOf("51"),
             // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
             "Rue Haute 13-bis Paris" to listOf("52"),
             "Rue Haute 15-bis Paris" to listOf("53"),
