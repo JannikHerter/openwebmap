@@ -749,11 +749,54 @@ self-hoster builds it for theirs with `./gradlew :app:assembleRelease
 -Powm.serverUrl=https://maps.example.org` (`-Powm.serverUrl=` for none: the app then asks for
 one). Settings → About links to that server's imprint and privacy pages (`/impressum` and
 `/datenschutz` in German, `/legal-notice` and `/privacy` otherwise; `docs/hosting.md#legal-checklist-before-going-public`).
-Next to them, Open-source licences lists the libraries in the APK with their licence texts:
-the AboutLibraries Gradle plugin writes `res/raw/aboutlibraries.json` from their Maven
-metadata at build time, offline, with the texts from `app/aboutlibraries/licenses` (SPDX's).
-A new library under another licence fails the build: add its SPDX text there as a JSON
-file like the others, and its id to `allowedLicenses` in `app/build.gradle.kts`.
+
+### Library notices
+
+Settings → Open-source licences reads the AboutLibraries plugin's `res/raw/aboutlibraries.json`.
+Maven metadata names the libraries and licences. The build is offline and takes the licence
+texts from `app/aboutlibraries/licenses`. For a new licence also add its id to
+`allowedLicenses` in `app/build.gradle.kts`. For MIT and BSD, copy the project's own notice
+and terms under a line with its Maven id and version. `LicencesTest` checks these against the
+generated resource. Keep any credits within a notice, including those of earlier projects.
+
+The MIT and BSD headings include the versions checked against these sources.
+
+- [Valhalla Mobile](https://github.com/Rallista/valhalla-mobile/blob/0.6.6/LICENSE.md) and
+  [both models](https://github.com/Rallista/valhalla-openapi-models-kotlin/blob/0.6.0/LICENSE.md)
+  have identical notices. Brotli's Java source JAR has Google notices in its file headers
+  and refers to [Brotli's licence](https://github.com/google/brotli/blob/4363f2d74b8af198f78b08e10cd0b3ead48af590/LICENSE).
+  Checker Qual has `META-INF/LICENSE.txt` and OkHttp has `okhttp3/internal/publicsuffix/NOTICE` in their JARs.
+- [MapLibre Native](https://github.com/maplibre/maplibre-native/blob/0e98316e4da449236147ed563e61593661fe83f7/LICENSE.md),
+  [Gestures](https://github.com/maplibre/maplibre-gestures-android/blob/0.0.4/LICENSE.md),
+  [OSRM models](https://github.com/stadiamaps/osrm-openapi/blob/v0.0.10/LICENSE) and
+  `LICENSE.txt` in the MapLibre GL JS WebJar (also in `assets/terrain`).
+- The ports in `app/aboutlibraries/libraries` have their originals' notices in
+  `core/text/PlusCode.kt` and `packages/shared/src/place-kinds.LICENSE.md`.
+
+Check what comes inside a library on an update. `app/src/main/assets/notices` has the
+additional texts the screen shows after the parent library's terms. Each file names its
+sources. The release APK includes the following native libraries for each of `arm64-v8a`,
+`armeabi-v7a` and `x86_64`.
+
+| Library | Source and what to check |
+| --- | --- |
+| `libandroidx.graphics.path.so` | `androidx.graphics:graphics-path` 1.1.0, Apache 2.0 in the AAR's `META-INF/androidx/graphics/graphics-path/LICENSE.txt`. |
+| `libmaplibre.so` | Our Vulkan build. Compare `LICENSE.md` and `LICENSES.core.md` in the Maven archive with the revision in `maplibre/build.sh`. Keep the core bundle intact, including its licence examples. Check the vendor targets in `CMakeLists.txt` and `platform/android/android.cmake`, including ICU and public-domain SQLite in the source tree, and the MapLibre Tile decoder, JNI, Vulkan, glslang, PMTiles and unordered_dense submodules. FreeType 2.13.3's README gives 2024 for the credit. |
+| `libvalhalla-wrapper.so` | [Valhalla Mobile's CMake build](https://github.com/Rallista/valhalla-mobile/blob/0.6.6/src/CMakeLists.txt), its pinned Valhalla submodule and the vcpkg baseline in `src/vcpkg.json`. Check the date library's individual file headers too. |
+
+For the terrain viewer, take the packages in the two production `.mjs.map` files in
+the WebJar, resolve them in that release's upstream `package-lock.json` and use the npm
+archives' licence files (the README licence for murmurhash-js). The web app's dependency
+versions can differ. The app ships neither the source maps nor the development modules.
+
+After `assembleRelease`, run this in `apps/android` with that build's APK (Node and unzip):
+
+```bash
+node scripts/check-notices.ts app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+It checks the final native file list and compares the packaged resource and notice assets
+with their inputs. AboutLibraries includes dependencies even if R8 removes their last use.
 
 ### Release signing
 
