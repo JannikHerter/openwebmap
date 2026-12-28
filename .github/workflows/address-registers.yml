@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 240
     env: { COUNTRY: "${{ matrix.cc }}", EXTRACT: "${{ matrix.extract }}", MD5: "${{ matrix.md5 }}" }
     steps:
-      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; mkdir -p out
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@v7
         with:
           ref: t3/own-addresses-rules-astra
@@ -101,7 +101,7 @@ jobs:
           echo "$MD5  map.osm.pbf" | md5sum -c
       - name: Our records
         run: |
-          set -o pipefail; b=engine/target/release; free -g
+          set -o pipefail; mkdir -p out; b=engine/target/release; free -g
           timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
           timed "the store" $b/owm-living build map.osm.pbf store 1024 | tail -12
           mv map.osm.pbf /tmp/
