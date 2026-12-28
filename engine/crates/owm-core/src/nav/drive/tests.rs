@@ -204,6 +204,23 @@ fn a_stop_already_reached_does_not_hold_the_position_back() {
 }
 
 #[test]
+fn starting_a_loop_backwards_does_not_pass_its_stop() {
+    let home = at(0.0, 0.0);
+    let stop = at(300.0, 300.0);
+    let shape = [home, at(300.0, 0.0), stop, at(0.0, 300.0), home];
+    let last = snap(&shape, home, None, Some(0.0), &[600.0]).along_m;
+    let check = |p, heading, expected| {
+        near(snap(&shape, p, Some(last), heading, &[600.0]).along_m, expected);
+    };
+    check(at(0.0, 40.0), Some(0.0), 0.0);
+    check(at(0.0, 45.0), Some(180.0), 0.0); // correcting the wrong start
+    check(at(0.0, 150.0), None, 0.0);
+    // No fix at the stop. Far along the next street, or heading home on the last one.
+    check(at(150.0, 300.0), None, 750.0);
+    check(at(0.0, 150.0), Some(180.0), 1050.0);
+}
+
+#[test]
 fn a_car_that_drives_away_from_its_stop_is_not_matched_beyond_it_on_the_way_back() {
     let snap = |shape: &[LngLat], p, last_m, heading, stop_m, reached| {
         let route = route(shape.to_vec(), vec![]);
