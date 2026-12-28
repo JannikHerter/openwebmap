@@ -1215,7 +1215,7 @@ rm data/jobs/region-update/current                                 # the next up
 ```
 
 Not while an update is under way: the second line would forget that one. The release counts as one of the newest three. To have the files in every monthly update, put
-`REGION_UPDATE_PARTS="layers routing search packs"` into `region-update.env`.
+`REGION_UPDATE_PARTS="layers routing search packs"` into `region-update.env`. After the stop for the new graph the steps are then `basemap offline packs`.
 
 **Setup** (once, as `owm` on the box):
 

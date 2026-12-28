@@ -508,6 +508,8 @@ if not os.path.exists("${root}/cut"):
     `['${data("tiles/.engine")}', 'publish', 'europe'] [('graph', 'roads'), ('hierarchy.car', 'routes')]`,
   );
   expect(existsSync(data(`jobs/region-update/${GENERATION}/packs`))).toBe(false);
+  // (the other steps are still to come)
+  expect(existsSync(data("jobs/region-update/current"))).toBe(true);
 });
 
 it("forgets a run that failed for good: the next call starts another", async () => {

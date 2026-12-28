@@ -549,7 +549,7 @@ for step in "${steps[@]}"; do
   if [[ -n $generation && -f $RUN/$step.done && $# == 0 ]]; then continue; fi
   if [[ $step == basemap && $# == 0 && -d $PREVIOUS && ${DROP_PREVIOUS_GRAPH:-0} != 1 ]]; then
     log "The new routing graph is live. Look at it for some hours, then:"
-    log "  $0 basemap offline   (deletes the previous graph, $(gb "$(freed_by "$PREVIOUS")"), for the new basemap)"
+    log "  $0 basemap offline$(has_part packs && echo " packs")   (deletes the previous graph, $(gb "$(freed_by "$PREVIOUS")"), for the new basemap)"
     log "  $0 graph-back        (back to the previous graph)"
     exit 10
   fi
@@ -580,6 +580,8 @@ for step in "${steps[@]}"; do
   esac
   touch "$RUN/$step.done"
 done
+# (most releases have no packs: then nobody has to name that step)
+[[ ! -s $RUN/generation.json ]] || has_part packs || touch "$RUN/packs.done"
 for s in "${STEPS[@]}"; do [[ -f $RUN/$s.done ]] || exit 0; done
 log "$generation is in service"
 # (its notes stay until the next one's)
