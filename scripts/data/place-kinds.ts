@@ -1,7 +1,7 @@
 /**
  * Regenerate the table of the kinds of place a word in the search can ask for ("Spielplatz",
  * "apteka", "dentist"): id, OSM tags and names in the apps' languages. The web app reads the JSON
- * file, the Android app the Kotlin one. The kinds and our own words are in place-kinds-list.ts;
+ * file, the Android app the Kotlin one, and the search's ranking a list of the words. The kinds and our own words are in place-kinds-list.ts;
  * most names come from iD's tagging schema (ISC licence, © iD Contributors). Run it by hand after
  * a change of the list or for a new release of the schema:
  *
@@ -35,6 +35,7 @@ const MAX_WORDS = 4;
 export const JSON_DATA = "packages/shared/src/place-kinds.json";
 export const KOTLIN_DATA =
   "apps/android/app/src/main/java/org/openwebmap/app/core/model/KindData.kt";
+export const SEARCH_WORDS = "engine/crates/owm-search/src/kinds.txt";
 
 type Preset = { name?: string; aliases?: string[] };
 
@@ -160,6 +161,27 @@ ${kinds.map((row) => `    "${line(row)}",`).join("\n")}
 `;
 }
 
+/** Shorter ones are as likely the start of a name, and "Bar" and "Spa" are towns. */
+const MIN_LETTERS = 4;
+
+/**
+ * The words for the ranking (kinds.rs; OfflineSearch.kt picks the same ones from its table), a line
+ * each: whatever the language, so without the towns' names.
+ */
+export function searchWords({ alsoNames, kinds }: KindTable): string {
+  const names = new Set(alsoNames.map(normalize));
+  const words = kinds.flatMap((k) => Object.values(k.names).flatMap((list) => list.split("|")));
+  const kept = words.filter((word) => {
+    const key = normalize(word);
+    return [...key].length >= MIN_LETTERS && !names.has(key);
+  });
+  // (with their accents: the search folds them its own way, and not the Arabic ones)
+  return [...new Set(kept.map((word) => word.toLowerCase().normalize("NFC")))]
+    .sort()
+    .map((word) => `${word}\n`)
+    .join("");
+}
+
 /** Words that are also a town's name, and towns a word begins with (a completion's traps). */
 function townReport(rows: KindRow[], file: string) {
   const served = new Set(
@@ -205,6 +227,7 @@ if (import.meta.main) {
   const root = join(import.meta.dirname, "../..");
   writeFileSync(join(root, JSON_DATA), `${JSON.stringify(table, null, 2)}\n`);
   writeFileSync(join(root, KOTLIN_DATA), kotlinData(table));
+  writeFileSync(join(root, SEARCH_WORDS), searchWords(table));
   console.log(`${rows.length} kinds`);
   if (flag === "--towns" && towns) townReport(rows, towns);
 }

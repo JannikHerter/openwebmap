@@ -813,6 +813,7 @@ describe("fewer transfers", () => {
       type: "itinerariesLoaded",
       requestedAt: Date.parse("2026-11-20T18:09:45Z"),
       itineraries: itineraries.slice(1),
+      cursors: { earlier: "before" },
     });
     expect(loaded.selectedRoute).toBe(0);
     const paged = reducer(loaded, {
@@ -871,6 +872,15 @@ describe("preferred transit modes", () => {
     const both = prefer({ fewerTransfers: true });
     expect(order(both)).toEqual([3, 2, 0, 1]);
     expect(both.selectedRoute).toBe(3);
+  });
+
+  it("selects a trip with a shared vehicle only when no other uses the modes", () => {
+    const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
+    const byBike = { ...metro, legs: [...metro.legs, rental] };
+    const chosen = (...trips: AppState["itineraries"]) =>
+      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
+    expect(chosen(direct, byBike)).toBe(1);
+    expect(chosen(direct, byBike, bus)).toBe(2);
   });
 });
 

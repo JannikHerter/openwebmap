@@ -10,7 +10,14 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { optionsQuery, planTransit, TransitError, withWalk } from "../transit/motis.ts";
+import {
+  optionsQuery,
+  planInSteps,
+  TransitError,
+  type TransitPlan,
+  withWalk,
+} from "../transit/motis.ts";
+import { useSharedPages } from "../transit/pages.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
@@ -34,6 +41,7 @@ export function RouteController() {
   const track = mode === "transit" ? undefined : activeTrack(state);
   useEffect(() => rememberTrack(state.track), [state.track]);
   const dispatch = useDispatch();
+  useSharedPages(state, dispatch);
   // Inspecting a place on the map keeps the trip active. Fetching it again on Back
   // would replace the user's chosen alternative with the first route. The same under
   // "Add a missing place" opened from such a view.
@@ -127,8 +135,17 @@ export function RouteController() {
     if (m === "transit") {
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
+      const load = (plan: TransitPlan, sharing?: "loading") =>
+        commit({
+          type: "itinerariesLoaded",
+          requestedAt,
+          itineraries: withWalk(plan),
+          cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
+          sharing,
+        });
+      let listed = false;
       // MOTIS plans start → destination; intermediate stops are ignored for transit
-      planTransit(
+      planInSteps(
         {
           from: pts[0] as LngLat,
           to: pts[pts.length - 1] as LngLat,
@@ -138,16 +155,14 @@ export function RouteController() {
           ...optionsQuery(opts),
         },
         controller.signal,
+        (plan) => {
+          listed = true;
+          load(plan, "loading");
+        },
       )
-        .then((plan) =>
-          commit({
-            type: "itinerariesLoaded",
-            requestedAt,
-            itineraries: withWalk(plan),
-            cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
-          }),
-        )
-        .catch(failed);
+        .then((plan) => (listed ? commit({ type: "sharingLoaded", plan }) : load(plan)))
+        // (the trips on the screen are right without the shared vehicles)
+        .catch((err) => (listed ? commit({ type: "sharingLoaded" }) : failed(err)));
     } else if (track) {
       fetchTrackRoute(track, m, opts, controller.signal)
         .then((route) => commit({ type: "routesLoaded", routes: [route] }))
@@ -161,6 +176,7 @@ export function RouteController() {
             inspecting: !!document.querySelector(".turn-preview"),
           }),
         findMore: !navigating.current,
+        underway: navigating.current,
         openTab: tab !== undefined,
         onReusable: tab
           ? (routes) => {

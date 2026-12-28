@@ -484,7 +484,14 @@ export function useGuide(input: GuideInput): Guide {
       // (from the end: a stop counts as reached a little before its point on the route)
       const stopWaitsS = waitsS.slice(-stops.length - 1, -1);
       const [fresh, left] = await Promise.allSettled([
-        fetchLiveRoute(points, "auto", options, signal, { arriveBy: false, waitsS }),
+        fetchLiveRoute(
+          points,
+          "auto",
+          options,
+          signal,
+          { arriveBy: false, waitsS },
+          { underway: true },
+        ),
         fetchLiveTimeS(
           remainingShape,
           route.costing,

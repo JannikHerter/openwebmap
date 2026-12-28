@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.api.TripPrices
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.api.lenientJson
 import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.RouteOptions
@@ -62,6 +64,8 @@ data class Prefs(
     val carFuel: CarFuel = CarFuel.PETROL,
     /** The user's own cars and other vehicles. */
     val vehicles: List<OwnVehicle> = emptyList(),
+    /** What the user pays for a litre or a kWh, for the cost of a trip. */
+    val tripPrices: TripPrices = TripPrices(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
     /**
@@ -224,6 +228,8 @@ class Settings(context: Context) {
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             vehicles = store.getString("vehicles", null)
                 ?.let { runCatching { Json.decodeFromString<List<OwnVehicle>>(it) }.getOrNull() }.orEmpty(),
+            tripPrices = store.getString("tripPrices", null)
+                ?.let { runCatching { lenientJson.decodeFromString<TripPrices>(it) }.getOrNull() } ?: TripPrices(),
             simulate = store.getBoolean("simulate", false),
             sharedNavigationRules = store.getBoolean("sharedNavigationRules", false),
             navigationNorthUp = store.getBoolean("navigationNorthUp", false),
@@ -277,6 +283,7 @@ class Settings(context: Context) {
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
             putString("vehicles", Json.encodeToString(p.vehicles))
+            putString("tripPrices", Json.encodeToString(p.tripPrices))
             putBoolean("simulate", p.simulate)
             putBoolean("sharedNavigationRules", p.sharedNavigationRules)
             putBoolean("navigationNorthUp", p.navigationNorthUp)

@@ -24,6 +24,10 @@ together.
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
 
+A region with no routes, indoor maps or numbered junctions (Georgia has none of the last) gets an
+`overlays.pmtiles` without that layer: the part leaves an empty `.mbtiles`, and `join` leaves it
+out. The apps draw nothing for it. A `.mbtiles` that is missing still stops `join`.
+
 **Extra POIs offline.** The same build writes the `pois` layer alone into
 `data/tiles/pois.pmtiles` (82.9 MB for the seven countries, 13.5 MB of it OSM's, the rest the
 Overture places, docs/data-sources/overture-places.md): `build-offline.sh` cuts each offline
@@ -192,7 +196,7 @@ contributors, ODbL), and must be rebuilt with every new basemap: see
 
 ## World overview beyond the region
 
-The basemap is an extract of our region (full detail, 9.4 GB). Beyond it, and on the globe,
+The detailed basemap covers the [configured region](../architecture.md#the-region). Beyond it, and on the globe,
 the map draws the **whole world at zoom 0–8** from the same Protomaps build
 (`data/tiles/world-low.pmtiles`, ~560 MB, extracted by `download.sh tiles`): land, water,
 towns, motorways and main roads, rivers, borders and place names. Zoomed in further than 8 it
@@ -207,9 +211,8 @@ is drawn larger (coarser), never empty.
   view, so the file's size doesn't slow the map. Inside the region a view also loads one or
   two world tiles (at most zoom 8) for the areas under the regional ones. Saved offline areas
   don't include the world file.
-- **Other sizes** of the same extract: zoom 7 190 MB, zoom 9 1.6 GB; all of Europe at full
-  detail would be 49 GB. (Merging region and world into one archive with `pmtiles merge`
-  needs about as much memory as the 9 GB basemap.)
+- **World overview sizes** at other zoom levels were 190 MB at zoom 7 and 1.6 GB at zoom 9.
+  The [regional basemap sizes](../rollout-europe.md#disk) depend on the countries selected.
 
 ## Legends and states
 
@@ -225,7 +228,7 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   data for this area, and there is nothing), `notHere` (we have no data for this area) or
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
   Each has one wording for all layers, which follows the layer's name. A legend with controls in
-  it (the time of the weather warnings) stays in every state: it is the `note` (Android: `always`).
+  it (the time of the weather warnings, of wind and temperature) stays in every state: it is the `note` (Android: `always`).
 - **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
   steps with names (air quality), or a band of colours between two words (rain).
 

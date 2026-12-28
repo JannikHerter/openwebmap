@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { t } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
-import { areasKey, type OfflineArea } from "./offline.ts";
+import { readStored, useStored } from "../lib/storage.ts";
+import { areasKey, type OfflineArea, unfinishedKey } from "./offline.ts";
 import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
 import { removeLeftovers, supportsUpdates, updatesKey, watchUpdates } from "./updates.ts";
 
@@ -16,6 +16,11 @@ export function OfflineNotice() {
     void removeLeftovers();
     return updating ? watchUpdates() : undefined;
   }, [updating]);
+  // only if there is one: nobody else needs that code at the start
+  useEffect(() => {
+    if (readStored(unfinishedKey, null))
+      import("./unfinished.ts").then((m) => m.watchUnfinished()).catch(() => {});
+  }, []);
   const [online, setOnline] = useState(() => navigator.onLine);
   const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
   useEffect(() => {

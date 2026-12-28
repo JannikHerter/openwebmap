@@ -37,6 +37,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import "./drive3d.css";
+import "./notices.css";
 import "./steps.css";
 import "./tripBar.css";
 import { driveCamera, useTurnArrow } from "./drive3d.ts";
@@ -970,7 +971,9 @@ function Drive({
           </div>
         ) : null}
         {!route ? (
-          <div className="nav-instruction">{t(toTrip ? "routeFromHere" : "rerouting")}</div>
+          routeStatus === "ready" ? (
+            <div className="nav-instruction">{t(toTrip ? "routeFromHere" : "rerouting")}</div>
+          ) : null
         ) : arrived ? (
           <div className="nav-instruction">
             <Icon name="arrive" size={36} />
