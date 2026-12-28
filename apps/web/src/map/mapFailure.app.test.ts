@@ -71,3 +71,25 @@ test("without WebGL the map says so and search still works", async () => {
   await click(await option(/Amsterdam/));
   await waitFor(() => expect($(".place-card h2")?.textContent).toBe("Amsterdam"));
 });
+
+test("uses a layer preference changed while the first style was loading", async () => {
+  const fire = FakeMap.prototype.fire;
+  let changed = false;
+  vi.spyOn(FakeMap.prototype, "fire").mockImplementation(function (this: FakeMap, event, data) {
+    if (event === "style.load" && !changed) {
+      expect(this.getLayer("owm-indoor-fill")).toBeUndefined();
+      changed = true;
+      localStorage.setItem("owm:map-layers", JSON.stringify({ indoor: true }));
+      window.dispatchEvent(new CustomEvent("owm-storage", { detail: "map-layers" }));
+    }
+    return fire.call(this, event, data);
+  });
+  const { map } = await openApp("/#map=17/52.525/13.3694");
+  expect(map.getLayer("owm-indoor-fill")).toBeDefined();
+});
+
+test("keeps the first style when the layers and the whole region are unchanged", async () => {
+  const styles = vi.spyOn(FakeMap.prototype, "setStyle");
+  const { map } = await openApp("/");
+  expect(styles.mock.contexts.filter((instance) => instance === map)).toHaveLength(1);
+});
