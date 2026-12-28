@@ -56,8 +56,8 @@ built with the time as nigiri reads it, and only then it is raised (`apply_given
 - **Everybody's time for a station isn't passed on to its platforms**, as before the patch. Of our 434 files (2026-12-27) that concerns one:
   8 changes between the platforms of two neighbouring stations in Saint-Nazaire (`fr-yceo`) may be 2 to 3 minutes shorter than the
   stations' time (computed from the file, not looked up in a timetable).
-- **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
-  without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
+- MOTIS itself gives everybody the shorter time. The transit service checks who may use it on plans (below).
+  A trip that needs *more* than everybody still doesn't get that longer minimum.
 - Only the direction that the file gives. The way back has its own row or none.
 - Between stops of two files there is no given time. MOTIS keeps no time over 255 minutes: two Swedish stops ask for 5 and 10 hours.
 - In a group of more than two linked stops, ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
@@ -68,6 +68,22 @@ importer has changed: an import into a folder with an older `tt.bin` keeps that 
 The daily import on GitHub starts empty. Elsewhere the new times come with the next changed file.
 The patch has tests (`loader.build_footpaths_not_shorter_than_given`); the image build doesn't run them, but
 `scripts/ci/smoke-transit-walks.py` checks the given time on a tiny feed.
+
+### Which trips can make a short change
+
+The import keeps a second file, `short-transfers.sqlite`, beside the timetable. From the same prepared feeds it
+takes only changes with both a general minimum and a shorter rule for certain trips or routes
+(`transit-short-transfers.py`). In the transit service, `short-transfers.ts` checks the time between getting off
+and boarding, including any walk, using live times when available. It picks the
+[most specific matching rule](https://gtfs.org/documentation/schedule/reference/#transferstxt) in that direction.
+The service keeps every valid journey, including short connections the file promises.
+
+When a too-short connection hides a later one, the service asks MOTIS once more with the missing minimum,
+checks those trips too and adds alternatives within the same page. When no trip on the first page works,
+it takes the new page, which can reach further. This extra search needs the longer time
+at *every* change. It can miss an alternative that itself needs a short connection elsewhere. The searches for
+backup plans after a missed change have a shared deadline, so only the check runs there. Reach areas
+and older imports without the second file still use MOTIS' shortest time.
 
 ## The same train in two feeds
 

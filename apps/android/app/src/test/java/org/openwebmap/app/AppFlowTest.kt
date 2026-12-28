@@ -235,8 +235,10 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("iD Tagging Schema", substring = true))
         compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
         compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
-        waitForTag("licenceText:BSD-2-Clause")
-        compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceText:BSD-2-Clause:0"))
+        compose.onNodeWithTag("licenceText:BSD-2-Clause:0").assertTextContains("Copyright (c) 2018-2021 MapTiler.com", substring = true)
+        saveScreen("maplibre-licence")
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("libmaplibre.so", substring = true))
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
     }
@@ -1302,6 +1304,11 @@ open class AppFlowTest : AppTest() {
             assertEquals(1, vm.ui.value.selectedRoute)
             assertTrue(ready !== vm.ui.value.route)
             assertTrue(ready.shape === vm.ui.value.route?.shape)
+            assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
+            // The chosen route takes 2698 s, its own trace without traffic 400 s.
+            waitForText(app.getString(R.string.trafficDelay, "38"))
+            compose.onNodeWithTag("route-1").assertTextContains(app.getString(R.string.trafficDelay, "38"), substring = true)
+            assertNotNull(vm.ui.value.route?.trafficDelayS)
             assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
             compose.onNodeWithTag("startButton").assertIsEnabled()
         } finally {
@@ -3080,6 +3087,23 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the charging stop is on the recorded drive to Düsseldorf")
+    fun aSharedChargingStopShowsItsTimeAndSourceWithoutAddingItAgain() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        val trip = "https://openwebmap.org/?dir=6.918302,50.951226;6.817258,51.082026;6.773406,51.227679" +
+            "&names=Köln%7CCharger%7CDüsseldorf&chg=1&chgKw=bnetza%3A150&mode=auto&ev=100&evs=50"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.evCovered))
+        waitForText("150 kW")
+        waitForText(app.getString(R.string.evChargeMin, "5"))
+        waitForText("Bundesnetzagentur")
+        assertEquals(0, shown("evAddStops"))
+        assertTrue(vm().tripLink()!!.contains("chgKw=bnetza%3A150"))
+        scrollToInSheet("evStops")
+        saveScreen("shared-charging-stop", "evStops")
+    }
+
+    @Test
     fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
         fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
         launch()
@@ -3962,6 +3986,30 @@ open class AppFlowTest : AppTest() {
     }
 
     private fun at(utc: String) = clockTime(app, ofThatDay(utc))
+
+    @Test
+    fun bookingIsVisibleBeforeChoosingAConnection() {
+        launch()
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            val trips = plan.getJSONArray("itineraries")
+            fun leg(trip: Int, index: Int) = trips.getJSONObject(trip).getJSONArray("legs").getJSONObject(index)
+            leg(0, 3).put("mode", "ODM")
+            leg(1, 1).put("mode", "BUS").put("headsign", "Alt-Tegel")
+            leg(2, 1).put("mode", "BUS").put("routeLongName", "Rufbus A26")
+            plan.toString()
+        }
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        val onCall = hasText(app.getString(R.string.onCallBooking))
+        val check = hasText(app.getString(R.string.checkBooking))
+        compose.onNodeWithTag("itinerary-0").assert(onCall)
+        compose.onNodeWithTag("itinerary-1").assert(!onCall and !check)
+        compose.onNodeWithTag("itinerary-2").assert(check and !onCall)
+    }
 
     @Test
     fun publicTransportListsConnectionsAndOpensOne() {

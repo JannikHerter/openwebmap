@@ -70,7 +70,20 @@ async function labelsOf(area: OfflineArea): Promise<Label[]> {
           if (point.type !== "Point") continue;
           const [lon, lat] = point.coordinates as LngLat;
           if (lon < west || lon > east || lat < south || lat > north) continue;
-          labels.push({ name, words: words(name), kind: String(kind), lngLat: [lon, lat] });
+          const label: Label = { name, words: words(name), kind: String(kind), lngLat: [lon, lat] };
+          labels.push(label);
+          if (kind === "locality") {
+            // Match one translation at a time, keeping the local name for display and deduplication.
+            const seen = new Set([label.words.join(" ")]);
+            for (const [key, value] of Object.entries(feature.properties)) {
+              if (!key.startsWith("name:") || typeof value !== "string") continue;
+              const alias = words(value);
+              const phrase = alias.join(" ");
+              if (!phrase || seen.has(phrase)) continue;
+              seen.add(phrase);
+              labels.push({ ...label, words: alias });
+            }
+          }
         }
       }
     }
