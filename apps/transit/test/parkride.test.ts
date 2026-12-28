@@ -382,16 +382,18 @@ describe("park and ride", () => {
   it("is asked only with CAR at the start", async () => {
     const { motis, deps, query } = setup();
     motis.answer = answer("WALK");
-    await plan(deps, query("WALK")).catch(() => undefined);
-    expect(motis.lastPlan?.from.some((o) => o.mode === "CAR") ?? false).toBe(false);
+    await plan(deps, query("WALK"));
+    expect(deps.valhalla.calls).not.toContain("matrix auto");
+    expect(motis.lastPlan?.from).toEqual([{ stopId: "hk", duration: 840, mode: "WALK" }]);
   });
 
   it("leaves car parks out that are farther than the drive allows", async () => {
     const { deps, query, motis } = setup();
     // 1800 s in all: 8 km at 10 m/s is 800 s, but not with only 900 s
-    const res = await plan({ ...deps, maxPrePostS: 900 }, query("WALK,CAR")).catch(() => undefined);
-    expect(motis.lastPlan?.from.some((o) => o.mode === "CAR") ?? false).toBe(false);
-    expect(res?.itineraries.length ?? 0).toBe(0);
+    motis.answer = answer("WALK");
+    const res = await plan({ ...deps, maxPrePostS: 900 }, query("WALK,CAR"));
+    expect(motis.lastPlan?.from).toEqual([{ stopId: "hk", duration: 840, mode: "WALK" }]);
+    expect(res.itineraries).toHaveLength(1);
   });
 });
 
