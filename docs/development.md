@@ -792,13 +792,15 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
 kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
 `packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`), to the
-Android app's `KindData.kt`, and only the words to the ranking's `kinds.txt` (engine/crates/owm-search); a
+Android app's `KindData.kt`, and the words with their tags to the ranking's `kinds.txt` (engine/crates/owm-search); a
 test fails when they differ.
 
 - The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
   says how to get its package.
 - Which kinds, our own words for them, and words that must not name one are in
   `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `ALSO_TAGGED` there has further tags of a kind that only the ranking counts as one (a stadium mapped as its pitch).
+- `RANKING_WORDS` there are words only the ranking knows as a kind ("kirche"): the apps offer nothing for them.
 - `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
   `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
   `NEVER_KINDS` (never: "Massa").
