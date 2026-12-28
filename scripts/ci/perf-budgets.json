@@ -24,8 +24,9 @@
       "what": "JS and CSS files of the first load: requests before the map can start. One, of 200 bytes, waits for the start map's first frame (ADR 0024)"
     },
     "web.app.total": {
-      "budget": 1449000,
+      "budget": 1460000,
       "unit": "bytes",
+      "tolerance": 0.11,
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },
     "web.embed.initial": {

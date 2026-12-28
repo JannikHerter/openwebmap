@@ -99,6 +99,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.CreditLine
+import org.openwebmap.app.core.api.gapsAhead
+import org.openwebmap.app.core.api.missedStops
+import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -226,6 +229,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val warningsLegend = { view: BBox?, center: LngLat ->
         warningsCard(warnings, view, center, vm.strings.language, vm.warnings::pick, vm.warnings::retry)
     }.takeIf { prefs.layers.warnings }
+    val forecast by vm.forecast.ui.collectAsStateWithLifecycle()
+    val forecastLegend = { view: BBox?, center: LngLat -> forecastCard(forecast, view, center, vm.forecast) }.takeIf { prefs.layers.forecast != null }
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
@@ -250,8 +255,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     if (steps != null) LoadLaterDepartures(vm, steps, ui, prefs)
     val turn = steps?.point
     val previewing by rememberUpdatedState(turn != null)
-    BackHandler(enabled = !navigating && ui.stack.size > 1) {
-        if (turn != null) steps?.index = null else vm.back()
+    BackHandler(enabled = navigating || ui.stack.size > 1) {
+        when {
+            navigating && ui.navEvent != null -> vm.closeNavEvent()
+            navigating -> vm.stopNavigation()
+            turn != null -> steps.index = null
+            else -> vm.back()
+        }
     }
 
     LaunchedEffect(Unit) { vm.locationRequests.collect { requestLocation() } }
@@ -455,6 +465,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved, followedLegs)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
+        ForecastOnMap(controller, vm.forecast, mapPrefs.layers.forecast.takeIf { !ui.offline && !navigating }, prefs.serverUrl)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
         LaunchedEffect(controller, streetServer, streetView) {
@@ -648,7 +659,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val line = creditLine.inView(imagery)
                 if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, imagery)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, prefs.layers.forecast != null, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -692,7 +703,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline these layers aren't drawn: no legends for them either)
                     legends = {
-                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, warningsLegend, vm::foldLegend)
+                        if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, listOfNotNull(warningsLegend, forecastLegend), vm::foldLegend)
                     },
                     imagery = imagery,
                     imageryCreditShown = line.shown,
@@ -1046,6 +1057,25 @@ private fun MapEffects(
             else -> c.setRoutes(ui.routes, ui.selectedRoute)
         }
     }
+    // from where the route ends to the place itself, where no way of the trip leads there
+    val roundTripPoint = stringResource(R.string.roundTripPoint)
+    val waypoints by remember(nav) { derivedStateOf { nav.value?.waypoints } }
+    val rerouting by remember(nav) { derivedStateOf { nav.value.let { it != null && it.status != RouteStatus.READY } } }
+    LaunchedEffect(c, ui.route, ui.routeLoad, ui.from, ui.via, ui.to, route, waypoints, rerouting, hideRoutes) {
+        val active = route
+        val planned = ui.route
+        c.setRouteGaps(
+            when {
+                // the stops passed are gone from the trip already, but not from the route
+                rerouting -> return@LaunchedEffect
+                active != null -> gapsAhead(active, waypoints.orEmpty(), roundTripPoint)
+                hideRoutes || planned == null -> emptyList()
+                // the line still on the map belongs to the trip before the change
+                keepsRoutesShown(ui.routeLoad, ui.routes.size, transit = false) -> return@LaunchedEffect
+                else -> missedStops(planned, ui.stopsToReach(roundTripPoint)).map { it.line }
+            },
+        )
+    }
     // public transport: the trip somebody is on, the open connection, or the first of the list
     val transitLegs = when {
         navigating -> emptyList()
@@ -1134,6 +1164,16 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
+    // Fitting the planned route also resets tilt and bearing. A separate reset would cancel the fit.
+    val margin = with(LocalDensity.current) { 56.dp.roundToPx() }
+    var wasNavigating by remember(c) { mutableStateOf(false) }
+    LaunchedEffect(c, navigating) {
+        if (!navigating) {
+            val preview = ui.route?.takeIf { wasNavigating && ui.panel == Panel.DIRECTIONS }
+            if (preview != null) c.fit(bboxOf(preview.shape), margin, routePreview = true) else c.resetNorth()
+        }
+        wasNavigating = navigating
+    }
     MotionEffects(c, nav, shownFix, headingState, ui.navCamera, nav3d, ui.following, prefs.navigationNorthUp)
 }
 
@@ -1191,10 +1231,6 @@ private fun MotionEffects(
             if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, course,
         )
         c.ride(view, nav.route.shape)
-    }
-    LaunchedEffect(c, navigating) {
-        // back from navigation: flat and north up again
-        if (!navigating) c.resetNorth()
     }
     // On leaving a trip, reset the camera before following the device again.
     PositionEffects(c, nav, shownFix, headingState, following)

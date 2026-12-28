@@ -804,6 +804,7 @@ describe("fewer transfers", () => {
       type: "itinerariesLoaded",
       requestedAt: Date.parse("2026-11-20T18:09:45Z"),
       itineraries: itineraries.slice(1),
+      cursors: { earlier: "before" },
     });
     expect(loaded.selectedRoute).toBe(0);
     const paged = reducer(loaded, {
@@ -862,6 +863,15 @@ describe("preferred transit modes", () => {
     const both = prefer({ fewerTransfers: true });
     expect(order(both)).toEqual([3, 2, 0, 1]);
     expect(both.selectedRoute).toBe(3);
+  });
+
+  it("selects a trip with a shared vehicle only when no other uses the modes", () => {
+    const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
+    const byBike = { ...metro, legs: [...metro.legs, rental] };
+    const chosen = (...trips: AppState["itineraries"]) =>
+      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
+    expect(chosen(direct, byBike)).toBe(1);
+    expect(chosen(direct, byBike, bus)).toBe(2);
   });
 });
 
@@ -974,6 +984,33 @@ describe("how sure the arrivals are", () => {
     // (a new search is a new choice)
     const again = reducer(chosen, { type: "itinerariesLoaded", itineraries });
     expect(reducer(again, chances).selectedRoute).toBe(1);
+  });
+
+  it("a list with shared vehicles gets its own answer and leaves the first one's suggestion", () => {
+    const bikes = itineraries.map((it) => ({
+      ...it,
+      id: `${it.id} by bike`,
+      chances: { asked: "with bikes" },
+      legs: it.legs.map((l) => (l.kind === "walk" ? { ...l, kind: "rental" as const } : l)),
+    }));
+    const answered = answer("with bikes", []);
+    const later = { likely: 0, inTime: 0.99, guessed: false };
+    for (const { id } of bikes) answered.trips.set(id, { chances: later });
+    const first = reducer(initialState, {
+      type: "itinerariesLoaded",
+      itineraries,
+      sharing: "loading",
+    });
+    const both = reducer(first, { type: "sharingLoaded", plan: { itineraries: bikes } });
+    // whichever answer is there first
+    const theirsLast = reducer(reducer(both, answer(chancesId, [0.5, 0.97, 0.4])), answered);
+    const theirsFirst = reducer(both, answered);
+    expect(theirsFirst.selectedRoute).toBe(0);
+    for (const state of [theirsLast, reducer(theirsFirst, answer(chancesId, [0.5, 0.97, 0.4]))]) {
+      expect(suggested(state)).toEqual([false, true, false, false, false, false]);
+      expect(state.selectedRoute).toBe(1);
+      expect(state.itineraries.slice(3).map((it) => it.chances)).toEqual([later, later, later]);
+    }
   });
 
   it("another page keeps what is known", () => {
