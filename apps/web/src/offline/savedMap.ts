@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive, rangeUrl } from "../map/pmtiles.ts";
+import { pmtilesArchive, rangeUrl, setSavedTiles } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
@@ -13,8 +13,8 @@ const CHECK_EVERY_MS = 10_000;
 /** The range every area has. */
 const HEADER = "bytes=0-16383";
 
-/** The saved version (ETag) that is shown of each archive. */
-const shown = new Map<string, string>();
+/** The saved header's ETag, or null when tiles can come from several versions. */
+const shown = new Map<string, string | null>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -24,8 +24,8 @@ export function subscribeSavedMap(listener: () => void) {
 }
 export const showsSavedMap = () => shown.size > 0;
 
-function show(archive: string, version?: string) {
-  if (version) shown.set(archive, version);
+function show(archive: string, version?: string | null) {
+  if (version !== undefined) shown.set(archive, version);
   else shown.delete(archive);
   if (shown.size === 0) {
     clearInterval(timer);
@@ -46,18 +46,21 @@ async function check(archive: string) {
     signal: withTimeout(),
   }).catch(() => undefined);
   const version = shown.get(archive);
-  if (response?.status !== 206 || !version) return;
-  if (response.headers.get("etag") === version) show(archive);
+  if (response?.status !== 206 || version === undefined) return;
+  if (version && response.headers.get("etag") === version) show(archive);
   else await replace(archive);
 }
 
 /** Where the map reads an archive now, if not at its plain address (`replace`). */
 const replaced = new Map<string, string>();
+/** Give slow live tiles time to finish, or the one-byte probe can start the
+ * same replacement every ten seconds. Only exempt requests started in that interval. */
+const refreshing = new Set<string>();
 
 /** The worker tells every tab, and also when its saved copy came too late to be used. */
 async function told(archive: string, version: string) {
   const { etag } = await pmtilesArchive(replaced.get(archive) ?? archive).getHeader();
-  if (etag === version) show(archive, version);
+  if (etag === version && shown.get(archive) !== null) show(archive, version);
 }
 
 let map: MapLibreMap | undefined;
@@ -91,7 +94,11 @@ async function replace(archive: string) {
     if (map !== instance) return;
     for (const id of [BASEMAP_SOURCE, SHIELD_TILES_SOURCE]) {
       const source = instance.getSource<VectorTileSource>(id);
-      if (source?.url?.startsWith(`pmtiles://${archive}`)) source.setUrl(`pmtiles://${url}`);
+      if (source?.url?.startsWith(`pmtiles://${archive}`)) {
+        source.setUrl(`pmtiles://${url}`);
+        refreshing.add(url);
+        setTimeout(() => refreshing.delete(url), CHECK_EVERY_MS);
+      }
     }
     replaced.set(archive, url);
     show(archive);
@@ -136,6 +143,18 @@ async function areasChanged() {
 }
 
 if (typeof window !== "undefined") {
+  setSavedTiles({
+    load: () => import("./savedTiles.ts"),
+    available: (url) =>
+      known.length > 0 && !refreshing.has(url) && archives.includes(new URL(url).pathname),
+    used(url) {
+      // Even if the server still has the open header, a tile from another area
+      // can be older. Reopen this source on recovery, ignoring late tiles of its predecessor.
+      const archive = url.split("?")[0] as string;
+      if (url === (replaced.get(archive) ?? archive) && shown.get(archive) !== null)
+        show(archive, null);
+    },
+  });
   window.addEventListener("online", checkAll);
   const changed = (key: string | null) => {
     if (key === areasKey) void areasChanged().catch(() => {});
