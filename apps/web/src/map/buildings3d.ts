@@ -58,6 +58,7 @@ export function extraChurches(map: MapLibreMap, labels: MapGeoJSONFeature[]) {
  */
 function* matchOutlines(map: MapLibreMap) {
   const matches = new Set<string | number>();
+  const heights = new Map<string | number, number>();
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   yield;
   const parts = new Map<number | string | GeoJSONFeature, Part>();
@@ -70,7 +71,13 @@ function* matchOutlines(map: MapLibreMap) {
     // Restore the source rings on this query's copy only. A narrow slice of
     // a house beside a porch can look completely covered by that porch.
     const vt = f._vectorTileFeature;
-    const rings = (vt as typeof vt & { owmRings?: ReturnType<typeof vt.loadGeometry> })?.owmRings;
+    const { owmRings: rings, owmBorderHeight } =
+      (vt as typeof vt & {
+        owmRings?: ReturnType<typeof vt.loadGeometry>;
+        owmBorderHeight?: number;
+      }) ?? {};
+    if (owmBorderHeight && f.id !== undefined && f.properties.height === undefined)
+      heights.set(f.id, Math.max(heights.get(f.id) ?? 0, owmBorderHeight));
     if (rings) vt.loadGeometry = () => rings;
     if (part) {
       const p = representativePoint(f);
@@ -83,13 +90,13 @@ function* matchOutlines(map: MapLibreMap) {
       if (!other || footprint(polygonsOf(f)) > footprint(polygonsOf(other))) outlines.set(f.id, f);
     }
   }
-  if (!parts.size) return { matches, features };
+  if (!parts.size) return { matches, features, heights };
   const grid = indexParts(parts.values());
   for (const [id, outline] of outlines) {
     if (++checked % 32 === 0) yield;
     if (coveredByParts(polygonsOf(outline), grid)) matches.add(id);
   }
-  return { matches, features };
+  return { matches, features, heights };
 }
 
 /**
@@ -138,6 +145,16 @@ export function trackBuildingParts(
       }
       stale = false;
       let changed = false;
+      // The address and most of the building may be in different tiles.
+      // Feature state reaches all current and future slices of that outline.
+      for (const [id, height] of result.value.heights) {
+        const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id };
+        const current = map.getFeatureState(target);
+        if (current.hasParts || result.value.matches.has(id) || current.borderHeight >= height)
+          continue;
+        map.setFeatureState(target, { borderHeight: height });
+        changed = true;
+      }
       for (const id of result.value.matches) {
         const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id };
         if (map.getFeatureState(target).hasParts) continue;

@@ -358,7 +358,7 @@ function buildings3d(
   const satellite = base === "satellite";
   // owmHeight is the worker's local estimate. A mapped height always wins.
   const height: ExpressionSpecification = detailed
-    ? ["coalesce", ["get", "height"], ["get", "owmHeight"], 8]
+    ? ["coalesce", ["get", "height"], ["get", "owmHeight"], ["feature-state", "borderHeight"], 8]
     : ["coalesce", ["get", "height"], 8];
   return {
     id: BUILDINGS_3D_LAYER,
@@ -769,7 +769,7 @@ export function buildStyle(options: StyleOptions, shading = true): StyleSpecific
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
     detailed3d,
-    drapedRails: detailed3d && terrain,
+    drapedTransport: detailed3d && terrain,
     source: BASEMAP_SOURCE,
     palette: dark ? DARK : WARM_LIGHT,
     dark,

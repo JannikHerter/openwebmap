@@ -57,7 +57,7 @@ export function roofWorker(code: string): string {
     )
     .replace(
       clip,
-      "owmPoints&&owmSite(owmPoints,$3.properties,$1[0]?.[0],$5,owmLabels,$3.id,$1,owmWater&&$3.type===3,owmSpan,owmReach),$4=Math.max($4,owmPad),$1=owmOutlines?owmKeep($1,$2,$3.properties,$5,owmShapes):$2",
+      "owmPoints&&owmSite(owmPoints,$3.properties,$1[0]?.[0],$5,owmLabels,$3.id,$1,owmWater&&$3.type===3,owmSpan,owmReach),$4=Math.max($4,owmPad),$1=owmOutlines?owmKeep($1,$2,$3.properties,$5,owmShapes,owmPoints,owmReach):$2",
     )
     // Await the separate geometry chunk once per worker. If it is unavailable
     // (e.g. offline), normal buildings still draw. Never extrude a whole forest.
@@ -130,6 +130,8 @@ function surfaceProgram(
       return ["#define OWM_GRASS"];
     case "landuse_farm":
       return ["#define OWM_ROWS"];
+    case "owm-bridge-deck":
+      return ["#define OWM_DECK"];
     case "roads_major":
     case "roads_highway":
     case "roads_bridges_major":
@@ -187,6 +189,42 @@ function roofColour(
   }
 }
 
+/** Only street names and house numbers in the tilted style should test
+ * against the depth that solid buildings have already written. Keep the
+ * buffer read-only so a text halo can't mask its own letters or a route.
+ * A screen-facing number loses z in the label plane. Reconstruct the
+ * horizontal plane through its anchor in device coordinates. A constant
+ * depth clips the lower half of the glyph against the nearer roof edge. */
+function streetLabels(code: string) {
+  const draw =
+    /(function [\w$]+\([\w$]+,([\w$]+),([\w$]+),[\w$,]+\)\{let [^{}]+?\x60symbol-sort-key\x60[^{}]+?=)([\w$]+)\.getDepthModeForSublayer\(0,([\w$]+)\.ReadOnly\)(,[\w$]+=\3\._unevaluatedLayout\.hasValue\(\x60text-variable-anchor\x60\)[^{}]+\{[^{}]+?\4\.useProgram\([\w$]+\([\w$,]+\),[\w$]+)\)/g;
+  if ([...code.matchAll(draw)].length !== 1) changed("drawSymbolElements");
+  const symbols = code.replace(draw, (_match, start, manager, layer, frame, depth, program) => {
+    const active = `(${layer}.id==="address_label"||${layer}.id==="roads_labels_minor"||${layer}.id==="roads_labels_major")&&${frame}.projectedCamera.pitch>=35&&${manager}.map.getLayer("owm-canopy")`;
+    return (
+      start.replace("{let ", `{let owmOcclude=${active},`) +
+      `owmOcclude?new ${depth}(${frame}.context.gl.LEQUAL,${depth}.ReadOnly,${frame}.depthRangeFor3D):${frame}.getDepthModeForSublayer(0,${depth}.ReadOnly)${program},!1,owmOcclude?["#define OWM_OCCLUDE"]:void 0)`
+    );
+  });
+  return inject(
+    symbols,
+    "gl_Position=finalPos;v_data0=a_tex/u_texsize;",
+    `
+#ifdef OWM_OCCLUDE
+    vec4 depth = (u_pitch_with_map ? finalPos : projectedPoint) + 1.5 * u_projection_matrix[2];
+    vec3 anchor = depth.xyz / depth.w;
+    gl_Position.z = anchor.z * finalPos.w;
+    if (!u_pitch_with_map) {
+        vec4 x = u_projection_matrix[0], y = u_projection_matrix[1];
+        vec3 n = cross(x.xyz - anchor * x.w, y.xyz - anchor * y.w);
+        if (abs(n.z) > 1e-10)
+            gl_Position.z += dot(n.xy, anchor.xy * finalPos.w - finalPos.xy) / n.z;
+    }
+#endif
+`,
+  );
+}
+
 function shadeBuildings(code: string): string {
   // Select variants when the renderer chooses a program. Keep the extra work
   // out of the flat map, routes, navigation arrows and all other lines and fills.
@@ -204,9 +242,9 @@ function shadeBuildings(code: string): string {
   // plain program under a detailed variant's key or draw those packed vertices
   // with the stock shader in the meantime.
   const variants = inject(
-    code,
+    streetLabels(code),
     loadLayers,
-    "if(this.owmHeights)owmQueryHeights(this.vtLayers?.buildings,this.owmHeights,this.owmRings);",
+    "if(this.owmHeights)owmQueryHeights(this.vtLayers?.buildings,this.owmHeights,this.owmRings,this.owmBorderHeights);",
     true,
   )
     .replace(

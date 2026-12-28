@@ -205,6 +205,9 @@ describe("buildStyle", () => {
     expect(index(tilted, "owm-canopy")).toBe(index(tilted, BUILDINGS_3D_LAYER) - 1);
     expect(flat.layers.some((l) => l.type === "color-relief")).toBe(false);
     expect(index(tilted, "water_river")).toBeLessThan(index(tilted, "water"));
+    expect(index(tilted, "owm-bridge-deck")).toBeGreaterThan(index(tilted, "water"));
+    expect(index(tilted, "owm-bridge-deck")).toBeLessThan(index(tilted, "roads_path_cycle"));
+    expect(ids(flat)).not.toContain("owm-bridge-deck");
     for (const options of [
       { tilted: false },
       { lite: true },

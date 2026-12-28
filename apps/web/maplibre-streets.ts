@@ -1,6 +1,11 @@
 // A unit is one CSS pixel at z18. Follow the road for the centre stripe
 // using the distance MapLibre already stores for its dashed lines.
 export const streetVertex = `
+#ifdef OWM_DECK
+  // The same Mercator scale as unit() in the tile worker.
+  float latitudeScale = cosh(6.2831853 * (u_projection_tile_mercator_coords.y - .5));
+  halfwidth *= latitudeScale * u_ratio / (40075016.7 * u_projection_tile_mercator_coords.z);
+#endif
 #if defined(OWM_CURB) || defined(OWM_MAIN) || defined(OWM_STREET)
   float unit = 134217728. * u_projection_tile_mercator_coords.z;
   float zoomScale = u_ratio / unit;
