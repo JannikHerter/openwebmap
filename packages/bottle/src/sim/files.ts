@@ -168,6 +168,7 @@ export class Files {
         files.entry(name).mtimeMs = typeof mtime === "number" ? mtime * 1000 : mtime.getTime();
       },
       constants: real.constants,
+      promises: new Proxy({}, { get: (_, name) => missing(`promises.${String(name)}`) }),
     };
     return Object.fromEntries(
       Object.keys(real)

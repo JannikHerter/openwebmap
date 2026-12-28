@@ -99,10 +99,12 @@ for (let seed = from; seed <= to; seed++) {
   if (usual.length) console.log(`  without the patch too: ${[...new Set(usual)].join(", ")}`);
   if (patch && news.size) console.log(`  FOUND by ${[...news].join(", ")}`);
   if (patch ? news.size : violations.length) bad++;
-  if ((patch ? news.size : violations.length) && flags.includes("--shrink")) {
-    const { rule } = (violations.find((v) =>
-      patch ? news.has(v.rule) : v.rule === value("rule"),
-    ) ?? violations[0]) as (typeof violations)[number];
+  const wanted = value("rule");
+  const rule = violations.find(
+    (v) => (!patch || news.has(v.rule)) && (!wanted || v.rule === wanted),
+  )?.rule;
+  if (wanted && !rule && flags.includes("--shrink")) console.log(`  ${wanted} holds on this day`);
+  if (rule && flags.includes("--shrink")) {
     const small = await shrink(result, rule, { ...(patch && { patch }) }, (l) =>
       console.log(`    ${l}`),
     );

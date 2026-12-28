@@ -204,7 +204,7 @@ export class Watcher extends Person {
     await phone.open(`/#map=10.2/${lat}/${lon}`);
     let undisturbed = kernel.now;
     const step = 30;
-    for (let seconds = 0; seconds < watch.forS; seconds += step) {
+    for (let seconds = step; seconds <= watch.forS; seconds += step) {
       yield step * 1000;
       await this.troubles(watch.troubles, seconds);
       const { now } = kernel;

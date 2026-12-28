@@ -206,10 +206,7 @@ export class World {
       if (item.kind === "swap") this.at(item.at, "a new graph", () => this.swap(item));
       if (item.kind === "ill") {
         this.at(item.from, `${item.host} ${item.how}`, () => this.upset(this.touches(item.host)));
-        this.at(item.to, `${item.host} is well`, () => {
-          this.frozen.clear();
-          this.upset(this.touches(item.host));
-        });
+        this.at(item.to, `${item.host} is well`, () => this.upset(this.touches(item.host)));
       }
       const person =
         item.kind === "trip"
@@ -257,6 +254,9 @@ export class World {
   /** Since when a feed (or, without a name, the services) has had no trouble. */
   calmSince(host: Host | "" = ""): number {
     if (this.illFor(host)) return this.kernel.now;
+    // on their way back
+    const down = !this.routerOwner.alive || this.traffic?.alive === false;
+    if (!host && down) return this.kernel.now;
     return this.calm.get(host) ?? this.plan.start;
   }
 
@@ -326,8 +326,10 @@ export class World {
     if (how === "cut") return { ...now, cutAt: Math.floor(now.body.length / 2) };
     if (how === "empty") return this.feeds.empty(request, now);
     if (how === "frozen") {
-      const kept = this.frozen.get(request.url) ?? now;
-      this.frozen.set(request.url, kept);
+      // (each illness has its own: another one may begin as this one ends)
+      const key = `${this.illness(host)?.from} ${request.url}`;
+      const kept = this.frozen.get(key) ?? now;
+      this.frozen.set(key, kept);
       return kept;
     }
     return now;
@@ -374,12 +376,15 @@ export class World {
   private swap({ routerDownS, restartTraffic }: { routerDownS: number; restartTraffic: boolean }) {
     this.upheavals++;
     this.upset("");
-    this.graph = this.build();
-    this.install(this.graph);
+    const graph = this.build();
+    this.graph = graph;
+    this.install(graph);
     this.routerOwner.alive = false;
     this.network.dropped(this.routerOwner);
     this.router = undefined;
     this.after(routerDownS * 1000, "the router is back", () => {
+      // the next graph came before: the router waits for that one
+      if (this.graph !== graph) return;
       this.upset("");
       this.startRouter();
       if (restartTraffic) this.restart("stop", 3);
