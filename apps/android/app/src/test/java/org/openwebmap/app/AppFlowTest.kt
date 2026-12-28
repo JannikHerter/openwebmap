@@ -3082,6 +3082,23 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the charging stop is on the recorded drive to Düsseldorf")
+    fun aSharedChargingStopShowsItsTimeAndSourceWithoutAddingItAgain() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        val trip = "https://openwebmap.org/?dir=6.918302,50.951226;6.817258,51.082026;6.773406,51.227679" +
+            "&names=Köln%7CCharger%7CDüsseldorf&chg=1&chgKw=bnetza%3A150&mode=auto&ev=100&evs=50"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.evCovered))
+        waitForText("150 kW")
+        waitForText(app.getString(R.string.evChargeMin, "5"))
+        waitForText("Bundesnetzagentur")
+        assertEquals(0, shown("evAddStops"))
+        assertTrue(vm().tripLink()!!.contains("chgKw=bnetza%3A150"))
+        scrollToInSheet("evStops")
+        saveScreen("shared-charging-stop", "evStops")
+    }
+
+    @Test
     fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
         fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
         launch()

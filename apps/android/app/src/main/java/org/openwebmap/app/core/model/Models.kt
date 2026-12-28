@@ -43,6 +43,8 @@ data class Place(
     @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Power and its publisher for a charging stop, including one in a trip link. */
+    @Transient val charger: Charger? = null,
     /** Dated register details stay with the nearby list and card only. */
     @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
@@ -54,6 +56,8 @@ data class Place(
     /** What charging there adds to the trip: nothing where the driver set how long they stay. */
     val chargingMinutes: Int get() = if (visit?.stayMin == null) plannedChargingMinutes else 0
 }
+
+data class Charger(val source: String, val powerKw: Double)
 
 /** How long a trip stays at a stop, and its times there (web: directions/visits.ts `Visit`). */
 data class Visit(
