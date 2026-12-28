@@ -1013,7 +1013,7 @@ class NavigationSession(
         // Leave room for a spoken turn. In alerts only, waiting for the turn could mean
         // passing the hazard without hearing about it.
         if ((mode == VoiceMode.FULL && progress.distanceToNextM < 400) || voice.isSpeaking) return
-        announced += next.event.id
+        announced += recordsOf(next, shown)
         val event = next.event
         val distance = strings.spokenDistance(distanceReading(next.aheadM, strings.distanceUnits))
         val road = event.road
@@ -1286,7 +1286,8 @@ class NavigationSession(
             showNotice(notice)
             say(
                 if (notice is NavNotice.Faster) strings.fasterRouteSpoken(Math.round(notice.savingS / 60).toInt())
-                else strings.closedAheadSpoken,
+                else if (closures.any(::isClosedRoad)) strings.closedAheadSpoken
+                else strings.closureAheadSpoken,
                 interrupt = false,
                 alert = true,
             )

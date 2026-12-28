@@ -10,7 +10,7 @@ import {
 import { describeError } from "@openwebmap/shared/errors";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
-import { closedRoadsOf, connectedParts, splitFlow } from "../valhalla.ts";
+import { closedRoadsOf, connectedParts, isRamp, mostlyRamps, splitFlow } from "../valhalla.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -99,12 +99,6 @@ function positiveNumber(value: string | undefined): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/**
- * Where a closed slip road is, in its description: "Abfahrt von der A59: AS …", "Von Auffahrt
- * auf die A111: …". Some of them come as `CLOSURE`, like a closed carriageway ("A59: Köln -> …").
- */
-const RAMP_PLACE = /^(Von )?(Auf|Ab)fahrt (auf|von) /;
-
 /** Converts one item of the Autobahn API into our event model. Pure, unit-tested. */
 export function parseAutobahnItem(
   item: AutobahnItem,
@@ -147,11 +141,6 @@ export function parseAutobahnItem(
   };
   if (road) event.road = road;
   if (routable) event.routable = true;
-  if (
-    routable &&
-    (item.display_type === "CLOSURE_ENTRY_EXIT" || description.some((l) => RAMP_PLACE.test(l)))
-  )
-    event.rampOnly = true;
   const direction = item.subtitle?.trim();
   if (direction) event.direction = direction;
   if (startsAt !== undefined && Number.isFinite(startsAt))
@@ -295,10 +284,11 @@ async function applyToRouting(
       return;
     }
     const rampOnly = event.title.endsWith("(Anschlussstelle)");
-    const edges = (match?.edges ?? []).filter(
-      (e) => !rampOnly || e.use === "ramp" || e.use === "turn_channel",
-    );
-    if (match && edges.length && event.routable) event.closedRoads = closedRoadsOf(match, edges);
+    const edges = (match?.edges ?? []).filter((e) => !rampOnly || isRamp(e));
+    if (match && edges.length && event.routable) {
+      event.closedRoads = closedRoadsOf(match, edges);
+      if (mostlyRamps(edges)) event.rampOnly = true;
+    }
     if (!applies(event)) return;
     // (ramp-only records whose match contains no ramp edge don't reach the router)
     if (!match || !edges.length) {

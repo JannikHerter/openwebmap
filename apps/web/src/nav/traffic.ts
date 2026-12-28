@@ -298,20 +298,31 @@ function covers(told: EventAhead, a: EventAhead): boolean {
   return isClosedRoad(told.event) || (!isClosedRoad(a.event) && behindM <= SAME_CLOSURE_M);
 }
 
+/**
+ * The ids that are announced with `said`: its own and those of its other records, which a later
+ * answer may have without it.
+ */
+export function recordsOf(said: EventAhead, shown: EventAhead[]): string[] {
+  const others = shown.filter(
+    (a) => covers(said, a) && Math.abs(a.aheadM - said.aheadM) <= SAME_CLOSURE_M,
+  );
+  return [said.event.id, ...others.map((a) => a.event.id)];
+}
+
 /** The report to announce next: close enough, still in force, and news (`announced`: the ids). */
 export function reportToSay(
   shown: EventAhead[],
   announced: ReadonlySet<string>,
   now: number,
 ): EventAhead | undefined {
-  const told = shown.filter((a) => announced.has(a.event.id));
-  return shown.find(
+  // (reports are up to two minutes old, or more without a connection)
+  const inForce = shown.filter((a) => !(a.event.endsAt && Date.parse(a.event.endsAt) <= now));
+  const told = inForce.filter((a) => announced.has(a.event.id));
+  return inForce.find(
     (a) =>
       !announced.has(a.event.id) &&
       a.aheadM >= 100 &&
       a.aheadM <= ANNOUNCE_M &&
-      // (reports are up to two minutes old, or more without a connection)
-      !(a.event.endsAt && Date.parse(a.event.endsAt) <= now) &&
       !told.some((t) => covers(t, a)),
   );
 }

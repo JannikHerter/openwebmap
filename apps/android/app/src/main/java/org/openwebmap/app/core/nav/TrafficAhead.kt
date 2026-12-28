@@ -10,6 +10,7 @@ import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -256,13 +257,21 @@ private fun covers(told: EventAhead, a: EventAhead): Boolean {
     return isClosedRoad(told.event) || (!isClosedRoad(a.event) && behindM <= SAME_CLOSURE_M)
 }
 
+/**
+ * The ids that are announced with `said`: its own and those of its other records, which a later
+ * answer may have without it.
+ */
+fun recordsOf(said: EventAhead, shown: List<EventAhead>): List<String> =
+    listOf(said.event.id) +
+        shown.filter { covers(said, it) && abs(it.aheadM - said.aheadM) <= SAME_CLOSURE_M }.map { it.event.id }
+
 /** The report to announce next: close enough, still in force, and news (`announced`: the ids). */
 fun reportToSay(shown: List<EventAhead>, announced: Set<String>, nowMs: Long): EventAhead? {
-    val told = shown.filter { it.event.id in announced }
-    return shown.firstOrNull { a ->
+    // (reports are up to two minutes old, or more without a connection)
+    val inForce = shown.filter { holds(it.event, heardAtMs = nowMs, nowMs = nowMs) }
+    val told = inForce.filter { it.event.id in announced }
+    return inForce.firstOrNull { a ->
         a.event.id !in announced && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M &&
-            // (reports are up to two minutes old, or more without a connection)
-            holds(a.event, heardAtMs = nowMs, nowMs = nowMs) &&
             told.none { covers(it, a) }
     }
 }

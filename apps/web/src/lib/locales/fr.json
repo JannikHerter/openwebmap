@@ -1314,6 +1314,7 @@
   "walkHasSteps": "Ce trajet à pied comporte des marches ou un escalator.",
   "closedAhead": "Route fermée devant : nouvel itinéraire",
   "closedAheadSpoken": "La route devant est fermée. Nouvel itinéraire.",
+  "closureAheadSpoken": "Fermeture devant. Nouvel itinéraire.",
   "junctionsPlan": "Planifier",
   "measureBridgeOpen": "Pont ouvert pour la navigation",
   "srcNdwBridges": "NDW – ouvertures de ponts",

@@ -252,7 +252,8 @@ class TrafficAheadTest {
     /** The ids said one after the other, standing at a point of the road (~70 m apart). */
     private fun said(events: List<TrafficEvent>, at: Int, announced: MutableSet<String> = mutableSetOf()): List<String> {
         val ahead = eventsAhead(events, road, at * 70.2)
-        return generateSequence { reportToSay(ahead, announced, nowMs)?.event?.id?.also { announced += it } }.toList()
+        return generateSequence { reportToSay(ahead, announced, nowMs)?.also { announced += recordsOf(it, ahead) } }
+            .map { it.event.id }.toList()
     }
 
     @Test
@@ -271,6 +272,10 @@ class TrafficAheadTest {
     @Test
     fun `says a closure with two records once, whichever begins first`() {
         assertEquals(listOf("a"), said(listOf(closed("a", 60, 70), closed("b", 61, 69)), 50))
+        // a later answer has only the other record
+        val announced = mutableSetOf<String>()
+        said(listOf(closed("a", 60, 70), closed("b", 61, 69)), 50, announced)
+        assertEquals(emptyList<String>(), said(listOf(closed("b", 61, 69)), 51, announced))
         // the second record comes with a later answer, and begins 70 m before the first
         assertEquals(emptyList<String>(), said(listOf(closed("a", 60, 70), closed("b", 59, 69)), 50, mutableSetOf("a")))
         // the same for two records of a slip road
@@ -298,5 +303,8 @@ class TrafficAheadTest {
     fun `leaves out a report whose time is over`() {
         assertEquals(emptyList<String>(), said(listOf(closed("over", 60, 70).copy(endsAt = "2026-12-28T11:59:00Z")), 50))
         assertEquals(listOf("on"), said(listOf(closed("on", 60, 70).copy(endsAt = "2026-12-28T12:01:00Z")), 50))
+        // one that was announced and is over holds nothing back
+        val over = closed("over", 60, 65).copy(endsAt = "2026-12-28T11:59:00Z")
+        assertEquals(listOf("on"), said(listOf(over, closed("on", 68, 75)), 50, mutableSetOf("over")))
     }
 }

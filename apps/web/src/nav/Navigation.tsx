@@ -68,6 +68,7 @@ import {
   eventsAhead,
   isClosedRoad,
   positionEvents,
+  recordsOf,
   reportToSay,
   routeWarning,
   shownAhead,
@@ -1262,7 +1263,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     // when the driver turns sound back on, or a voice loads, can still be heard.
     if (mode === "muted" || !voice || speaking()) return;
     if (mode === "full" && progress.distanceToNext < 400) return;
-    announced.current.add(next.event.id);
+    for (const id of recordsOf(next, shown)) announced.current.add(id);
     const { event } = next;
     const distance = formatSpokenDistance(next.aheadM);
     speak(
@@ -1428,7 +1429,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           speak(
             Number.isFinite(saving)
               ? tSpeech("fasterRouteSpoken", { min: Math.round(saving / 60) })
-              : tSpeech("closedAheadSpoken"),
+              : tSpeech(closures.some(isClosedRoad) ? "closedAheadSpoken" : "closureAheadSpoken"),
             speech.current,
             { alert: true, interrupt: false },
           );

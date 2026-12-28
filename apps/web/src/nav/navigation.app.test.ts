@@ -112,8 +112,8 @@ test.each([
     "a closed road with two records is called closed, once",
     // before them in the answer: one that is over, and one of the other carriageway
     [
-      closure("over", { endsAt: "2020-01-01T00:00:00Z" }),
-      closure("opposite", { reversed: true }),
+      closure("over", { road: "A2", endsAt: "2020-01-01T00:00:00Z" }),
+      closure("opposite", { road: "A3", reversed: true }),
       closure("first"),
       closure("second"),
     ],

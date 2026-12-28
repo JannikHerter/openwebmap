@@ -1599,6 +1599,8 @@ class NavigationSessionTest {
         session.onTrafficKnownChanged()
         driveOn(180_000)
         assertEquals(NavNotice.ClosedAhead, state.notice)
+        // (not closed for certain: not called a closed road)
+        assertEquals("Closure ahead. Taking another route.", voice.texts.last())
     }
 
     @Test
@@ -2081,7 +2083,7 @@ class NavigationSessionTest {
 
     @Test
     fun `a closure ahead is gone round, whatever the times say`() = navTest {
-        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt"))
+        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt", placed = true))
         // the way through the centre takes longer than the rest of the route would
         // Even while traffic reloads, this way avoids the closure we know about.
         http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 1_500.0), missingTraffic = "*") }

@@ -1430,6 +1430,7 @@
   "walkHasSteps": "يحتوي هذا المشي على درج أو سلم متحرك.",
   "closedAhead": "الطريق مغلق أمامك: مسار جديد",
   "closedAheadSpoken": "الطريق أمامك مغلق. يجري اتّباع مسار آخر.",
+  "closureAheadSpoken": "يوجد إغلاق أمامك. يجري اتّباع مسار آخر.",
   "junctionsPlan": "خطّط",
   "measureBridgeOpen": "الجسر مفتوح لمرور السفن",
   "srcNdwBridges": "NDW – فتح الجسور",

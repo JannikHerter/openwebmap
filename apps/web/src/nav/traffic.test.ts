@@ -11,6 +11,7 @@ import {
   minSavingS,
   overlapShare,
   positionEvents,
+  recordsOf,
   reportToSay,
   shownAhead,
   worthSwitching,
@@ -281,7 +282,7 @@ describe("isClosedRoad and reportToSay", () => {
     const ahead = eventsAhead(positionEvents(events, road), at * 70.2);
     const ids: string[] = [];
     for (let next = reportToSay(ahead, announced, now); next; ) {
-      announced.add(next.event.id);
+      for (const id of recordsOf(next, ahead)) announced.add(id);
       ids.push(next.event.id);
       next = reportToSay(ahead, announced, now);
     }
@@ -302,6 +303,10 @@ describe("isClosedRoad and reportToSay", () => {
 
   it("says a closure with two records once, whichever begins first", () => {
     expect(said([closed("a", 60, 70), closed("b", 61, 69)], 50)).toEqual(["a"]);
+    // a later answer has only the other record
+    const announced = new Set<string>();
+    said([closed("a", 60, 70), closed("b", 61, 69)], 50, announced);
+    expect(said([closed("b", 61, 69)], 51, announced)).toEqual([]);
     // the second record comes with a later answer, and begins 70 m before the first
     expect(said([closed("a", 60, 70), closed("b", 59, 69)], 50, new Set(["a"]))).toEqual([]);
     // the same for two records of a slip road
@@ -326,5 +331,8 @@ describe("isClosedRoad and reportToSay", () => {
   it("leaves out a report whose time is over", () => {
     expect(said([closed("over", 60, 70, { endsAt: "2026-12-28T11:59:00Z" })], 50)).toEqual([]);
     expect(said([closed("on", 60, 70, { endsAt: "2026-12-28T12:01:00Z" })], 50)).toEqual(["on"]);
+    // one that was announced and is over holds nothing back
+    const over = closed("over", 60, 65, { endsAt: "2026-12-28T11:59:00Z" });
+    expect(said([over, closed("on", 68, 75)], 50, new Set(["over"]))).toEqual(["on"]);
   });
 });

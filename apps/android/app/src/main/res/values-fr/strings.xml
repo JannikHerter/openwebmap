@@ -116,6 +116,7 @@
     <string name="close">Fermer</string>
     <string name="closedAhead">Route fermée devant : nouvel itinéraire</string>
     <string name="closedAheadSpoken">La route devant est fermée. Nouvel itinéraire.</string>
+    <string name="closureAheadSpoken">Fermeture devant. Nouvel itinéraire.</string>
     <string name="closedNow">Fermé</string>
     <string name="legalNotice">Mentions légales</string>
     <string name="legalNoticePath">/fr/legal-notice</string>

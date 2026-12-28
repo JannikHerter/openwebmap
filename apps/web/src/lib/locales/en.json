@@ -1314,6 +1314,7 @@
   "walkHasSteps": "This walk has steps or an escalator.",
   "closedAhead": "Road closed ahead: new route",
   "closedAheadSpoken": "The road ahead is closed. Taking another route.",
+  "closureAheadSpoken": "Closure ahead. Taking another route.",
   "junctionsPlan": "Plan",
   "measureBridgeOpen": "Bridge open for shipping",
   "srcNdwBridges": "NDW – bridge openings",
