@@ -878,17 +878,10 @@ export function CategoryPanel() {
     const returned = saved && last.resumeCenter !== resumeCenter;
     if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent || returned) {
       setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
+      setQuickestFirst(saved?.quickestFirst ?? false);
       if (saved) setCheapestFirst(saved.cheapestFirst);
       else if (nearbyIntent?.nearest) setCheapestFirst(false);
-    }
-    if (
-      last.categoryOpens !== categoryOpens ||
-      last.nearbyIntent !== nearbyIntent ||
-      last.brand !== brand ||
-      returned
-    ) {
-      setQuickestFirst(saved?.quickestFirst ?? false);
-    }
+    } else if (last.brand !== brand) setQuickestFirst(false);
     if (last.nearbyIntent !== nearbyIntent || returned) {
       setHours(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
     }
