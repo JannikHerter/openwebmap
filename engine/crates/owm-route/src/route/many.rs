@@ -51,7 +51,7 @@ impl ManyJob {
         let one = Request { from: ask.from, to: ask.from, vehicle: ask.vehicle };
         ManyJob {
             // (the search around a destination is kept, for starts anywhere)
-            one: RouteJob { islands: false, ..RouteJob::new(data, one) },
+            one: RouteJob { islands: false, timed: true, ..RouteJob::new(data, one) },
             to: ask.to,
             from: None,
             ends: vec![None; n],
@@ -253,31 +253,43 @@ impl ManyJob {
         Ok(Some((Trip { cost, time: time.clamp(0, INF.into()) as u32 }, jams)))
     }
 
-    /// How long the arcs of a way take that begins with so many milliseconds. What one costs more than when it was
-    /// written down how long it takes is all delay.
+    /// How long an arc takes: what it costs more than when that was written down is all delay. And its number before
+    /// the speeds of now.
+    fn arc(&self, s: &Store, up: bool, block: u32, arc: u32, speeds: bool) -> Result<(i64, u32), Stop> {
+        let part = self.one.part(s, up, block, speeds)?;
+        let cost = part.arcs.get(arc as usize).ok_or(Stop::Damaged)?.1;
+        let usual = |arc: u32| {
+            let part = self.one.data.part(s, up, block)?;
+            let cost = part.arcs.get(arc as usize).ok_or(Stop::Damaged)?.1;
+            Ok((cost, self.one.data.time(s, up, block, arc)?))
+        };
+        let ((then, time), was) = match &part {
+            Shown::Usual(_) => (usual(arc)?, arc),
+            Shown::Changed(c) => {
+                let takes = match (c.takes[arc as usize], c.ways[arc as usize]) {
+                    (Some(takes), _) => takes,
+                    (None, Way::Usual(arc)) => usual(arc)?,
+                    (None, Way::New(_)) => return Err(Stop::Damaged),
+                };
+                // (a block without news of speeds is the one with the closed roads)
+                let news = self.one.frame().is_some_and(|f| f.faster(up, block));
+                (takes, if news { c.was[arc as usize] } else { arc })
+            }
+        };
+        let time = i64::from(time) + (i64::from(cost) - i64::from(then)) * 100;
+        Ok((time.clamp(0, INF.into()), was))
+    }
+
+    /// How long the arcs of a way take that begins with so many milliseconds.
     fn arcs(&self, s: &Store, f: &Found, speeds: bool, begun: i64) -> Result<(i64, Jams), Stop> {
         // those upwards were found from the top
         let ups = f.arcs.iter().filter(|a| a.0).count();
         let arcs = f.arcs[..ups].iter().rev().chain(&f.arcs[ups..]);
         let all = gather(arcs.map(|&(up, block, arc)| {
-            let part = self.one.part(s, up, block, speeds)?;
-            let cost = part.arcs.get(arc as usize).ok_or(Stop::Damaged)?.1;
-            // what an arc costs every day, and how long it takes then
-            let usual = |arc: u32| {
-                let part = self.one.data.part(s, up, block)?;
-                let cost = part.arcs.get(arc as usize).ok_or(Stop::Damaged)?.1;
-                Ok((cost, self.one.data.time(s, up, block, arc)?))
-            };
-            let (before, (then, time)) = match &part {
-                Shown::Usual(_) => (None, usual(arc)?),
-                Shown::Changed(c) => {
-                    let (Way::Usual(old) | Way::New(_, old)) = c.ways[arc as usize];
-                    let before = if old == NONE { None } else { Some(usual(old)?) };
-                    (before, c.takes[arc as usize].or(before).ok_or(Stop::Damaged)?)
-                }
-            };
-            let time = (i64::from(time) + (i64::from(cost) - i64::from(then)) * 100).clamp(0, INF.into());
-            Ok((before.map_or(time, |b| b.1.into()), time))
+            let (time, was) = self.arc(s, up, block, arc, speeds)?;
+            // the way round a closed road isn't a jam
+            let before = if speeds && was != NONE { self.arc(s, up, block, was, false)?.0 } else { time };
+            Ok((before, time))
         }))?;
         let mut ms = begun;
         let mut jams = Jams::default();
@@ -291,7 +303,8 @@ impl ManyJob {
     }
 }
 
-/// How much longer a way takes now than every day, in milliseconds, and how much of that is left when one gets there.
+/// How much longer a way takes because of the speeds of now, in milliseconds, and how much of that is left when one
+/// gets there.
 #[derive(Clone, Copy, Default)]
 struct Jams {
     all: i64,
@@ -299,7 +312,8 @@ struct Jams {
 }
 
 /// How much of a delay is left when one gets there after so many milliseconds, in 65536ths. `before` and `now`: how
-/// long the way takes every day and now. The speed goes back to the usual one evenly, so of a bad jam little is left soon.
+/// long the way takes without it and now. The speed goes back to the usual one evenly, so of a bad jam little is
+/// left soon.
 fn counts(before: i64, now: i64, ms: i64) -> i64 {
     let ms = ms.clamp(0, FADED.into());
     let all = i64::from(FADED);

@@ -104,7 +104,7 @@ async function here(engine: EngineHost, from: Point, to: Point): Promise<Result 
 async function minutes(engine: EngineHost, from: Point, to: Point[]) {
   loading = [];
   const start = performance.now();
-  const question = new TextEncoder().encode(JSON.stringify({ vehicle, from, to: to.flat() }));
+  const question = new TextEncoder().encode(JSON.stringify({ vehicle, from, to: to.flat(), now }));
   const { answer, cost } = await engine.ask("route", question);
   const wait = performance.now() - start;
   const a = JSON.parse(new TextDecoder().decode(answer)) as {

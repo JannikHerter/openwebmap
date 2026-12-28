@@ -101,8 +101,8 @@ pub struct Changes {
 pub enum Way {
     /// In the hierarchy's file, by the arc's number there.
     Usual(u32),
-    /// In [`Changes::lists`], and the arc of every day it is there instead of ([`NONE`]: of none).
-    New(u32, u32),
+    /// In [`Changes::lists`].
+    New(u32),
 }
 
 impl Changes {
@@ -185,10 +185,7 @@ impl Changes {
                     3 => Some((b.near(cost)?, ways[arc as usize], times.next())),
                     2 => {
                         lists += 1;
-                        let usual = match ways[arc as usize] {
-                            Way::Usual(arc) | Way::New(_, arc) => arc,
-                        };
-                        Some((b.near(cost)?, Way::New(lists - 1, usual), times.next()))
+                        Some((b.near(cost)?, Way::New(lists - 1), times.next()))
                     }
                     _ => return None,
                 },
@@ -199,7 +196,7 @@ impl Changes {
         for _ in 0..new {
             node = node.checked_add(b.get()?)?;
             let depth = usual.depth.get(node as usize)?.checked_sub(b.get()?.checked_add(1)?)?;
-            more.entry(node).or_default().push((depth, b.get()?, Way::New(lists, NONE), times.next()));
+            more.entry(node).or_default().push((depth, b.get()?, Way::New(lists), times.next()));
             lists += 1;
         }
         let times = b.bytes(times.next()?)?;
@@ -208,30 +205,33 @@ impl Changes {
             all.extend(self::lists(b.0, (lists - known) as usize)?);
         }
         let mut part = Part { arcs: Vec::new(), first: vec![0], ..usual.clone() };
-        let (mut new, mut takes) = (Vec::new(), Vec::new());
+        let (mut new, mut takes, mut was) = (Vec::new(), Vec::new(), Vec::new());
         for node in 0..usual.parent.len() {
             let arcs = usual.first[node]..usual.first[node + 1];
             let here = arcs.filter_map(|a| {
                 let ((depth, cost), i) = (usual.arcs[a as usize], a as usize);
                 let (cost, way, t) = changed.get(&a).copied().unwrap_or(Some((cost, ways[i], None)))?;
                 let takes = t.map(|t| (cost, time(cost, times[t], whole)));
-                Some((depth, cost, way, takes.or(before.takes[i])))
+                Some((depth, cost, way, takes.or(before.takes[i]), a))
             });
             let mut here: Vec<_> = here.collect();
             if let Some(more) = more.get(&(node as u32)) {
                 let takes = |cost, t: Option<usize>| t.map(|t| (cost, time(cost, times[t], whole)));
-                here.extend(more.iter().map(|&(depth, cost, way, t)| (depth, cost, way, takes(cost, t))));
+                here.extend(
+                    more.iter().map(|&(depth, cost, way, t)| (depth, cost, way, takes(cost, t), NONE)),
+                );
                 // from far to near the top
                 here.sort_by_key(|x| std::cmp::Reverse(x.0));
             }
-            for (depth, cost, way, t) in here {
+            for (depth, cost, way, t, a) in here {
                 part.arcs.push((depth, cost));
                 new.push(way);
                 takes.push(t);
+                was.push(a);
             }
             part.first.push(part.arcs.len() as u32);
         }
-        Some(Changed { part, ways: new, lists: all, takes })
+        Some(Changed { part, ways: new, lists: all, takes, was })
     }
 }
 
@@ -244,6 +244,8 @@ pub struct Changed {
     /// By arc how many milliseconds it takes, and at which cost: what it costs more by now is delay. None if that is in
     /// the hierarchy's file, with the everyday cost.
     pub takes: Vec<Option<(u32, u32)>>,
+    /// By arc its number in the block before these changes, [`NONE`] if it wasn't there.
+    pub was: Vec<u32>,
     pub lists: Vec<(Vec<BlockKey>, bool)>,
 }
 
@@ -255,6 +257,7 @@ impl Changed {
             ways: (0..part.arcs.len() as u32).map(Way::Usual).collect(),
             lists: Vec::new(),
             takes: vec![None; part.arcs.len()],
+            was: (0..part.arcs.len() as u32).collect(),
         }
     }
 }
@@ -503,14 +506,8 @@ mod tests {
         assert_eq!(got.lists, named);
         assert_eq!(got.part.first, [0, 1, 3, 6]);
         assert_eq!(got.part.arcs, [(8, 100), (9, 1), (4, 77), (10, 650), (9, 5), (3, 45)]);
-        let ways = [
-            Way::Usual(0),
-            Way::Usual(2),
-            Way::New(1, NONE),
-            Way::New(0, 3),
-            Way::New(2, NONE),
-            Way::Usual(4),
-        ];
+        let ways = [Way::Usual(0), Way::Usual(2), Way::New(1), Way::New(0), Way::New(2), Way::Usual(4)];
+        assert_eq!(got.was, [0, 2, NONE, 3, NONE, 4]);
         assert_eq!(got.ways, ways);
         for n in 0..bytes.len() {
             assert_eq!(Changes::apply(&bytes[..n], &before, 200), None);
@@ -532,14 +529,8 @@ mod tests {
         assert_eq!((then.takes[0], &then.takes[1..]), (None, &takes[..]));
         assert_eq!(then.part.first, [0, 2, 3, 6]);
         assert_eq!(then.part.arcs, [(8, 100), (3, 8), (4, 70), (10, 640), (9, 5), (3, 50)]);
-        let ways = [
-            Way::Usual(0),
-            Way::New(4, NONE),
-            Way::New(1, NONE),
-            Way::New(0, 3),
-            Way::New(2, NONE),
-            Way::New(3, 4),
-        ];
+        let ways = [Way::Usual(0), Way::New(4), Way::New(1), Way::New(0), Way::New(2), Way::New(3)];
+        assert_eq!(then.was, [0, NONE, 2, 3, 4, 5]);
         assert_eq!(then.ways, ways);
         assert_eq!(then.lists, [&named[..], &named[1..]].concat());
     }

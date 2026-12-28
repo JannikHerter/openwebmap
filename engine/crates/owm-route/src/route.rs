@@ -92,7 +92,7 @@ pub(crate) struct End {
     snap: Snap,
     /// Where the route can begin or end: block and road, and what that costs as [`RouteJob::begin`] says.
     sides: Vec<Side>,
-    /// By state the milliseconds from the start to the end of its road, or from there to the destination (less than
+    /// Only for [`many`]: by state the milliseconds from the start to the end of its road, or from there to the destination (less than
     /// nothing on the destination's own road, which isn't driven to its end).
     times: Vec<i64>,
     /// How much of that is because of the speeds of now. Only for a destination, and empty if none is known.
@@ -142,6 +142,8 @@ pub struct RouteJob {
     live: Option<Rc<Frame>>,
     /// Whether both ends may be on islands: if there is no way between them, on the mainland.
     islands: bool,
+    /// Whether [`End::times`] is asked for.
+    timed: bool,
     places: [Option<Place>; 2],
     ends: Option<[Option<End>; 2]>,
     corridor: Option<Corridor>,
@@ -174,7 +176,17 @@ fn no_news(_: u32) -> Live {
 impl RouteJob {
     pub fn new(data: Rc<Data>, ask: Request) -> Self {
         let work = Work { expected: u32::MAX, ..Work::default() };
-        RouteJob { data, ask, live: None, islands: true, places: [None; 2], ends: None, corridor: None, work }
+        RouteJob {
+            data,
+            ask,
+            live: None,
+            islands: true,
+            timed: false,
+            places: [None; 2],
+            ends: None,
+            corridor: None,
+            work,
+        }
     }
 
     /// With what is different now. For cars: nobody measures how fast others are, and a road closed to cars may be
@@ -406,7 +418,7 @@ impl RouteJob {
             Shown::Usual(_) => arc,
             Shown::Changed(c) => match c.ways.get(arc as usize).ok_or(Stop::Damaged)? {
                 Way::Usual(arc) => *arc,
-                Way::New(i, _) => return c.lists.get(*i as usize).cloned().ok_or(Stop::Damaged),
+                Way::New(i) => return c.lists.get(*i as usize).cloned().ok_or(Stop::Damaged),
             },
         };
         self.data.way(s, up, block, arc)
@@ -588,12 +600,14 @@ impl RouteJob {
         sides.dedup();
         reached.fill(g.states.len());
         let all = (0..g.states.len() as u32).map(place).collect();
-        let times = self.times(&roads, &g, &reached, &starts, &now, leaving);
-        let mut late = Vec::new();
-        if !leaving && news.fade() {
-            let usual = |r| Some(now(r)).filter(|&l| l == Live::Closed).unwrap_or(Live::Unknown);
-            late = self.times(&roads, &g, &reached, &starts, &usual, leaving);
-            late.iter_mut().zip(&times).for_each(|(l, t)| *l = t - *l);
+        let (mut times, mut late) = (Vec::new(), Vec::new());
+        if self.timed {
+            times = self.times(&roads, &g, &reached, &starts, &now, leaving);
+            if !leaving && news.fade() {
+                let usual = |r| Some(now(r)).filter(|&l| l == Live::Closed).unwrap_or(Live::Unknown);
+                late = self.times(&roads, &g, &reached, &starts, &usual, leaving);
+                late.iter_mut().zip(&times).for_each(|(l, t)| *l = t - *l);
+            }
         }
         Ok(End { snap, sides, times, late, climbed: Default::default(), labels, reached, roads: all, own })
     }
