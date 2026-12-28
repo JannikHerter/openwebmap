@@ -38,7 +38,7 @@ const OFTEN_FOR_S = 40;
 /** … and off the first route at any time at most this late. */
 const SELDOM_S = 15;
 
-/** From this speed on (m/s) the apps tell the router where one is heading. */
+/** From this speed on (m/s) the Android app tells the router where one is heading, the web with #839. */
 const HEADING_MPS = 3;
 
 const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
@@ -131,15 +131,12 @@ async function record(
     const reached = path.visits.filter((m) => m <= atM + REACHED_M).length;
     const points = [fix.at, ...waypoints.slice(1 + reached)];
     // (what the phone says, as in the apps: a standing one knows no direction)
-    const route = await ask(
-      points,
-      mode,
-      (fix.speed ?? 0) >= HEADING_MPS ? fix.bearing : undefined,
-    );
+    const heading = (fix.speed ?? 0) >= HEADING_MPS ? fix.bearing : undefined;
+    const route = await ask(points, mode, heading);
     if (!route) continue;
     offers.made(route, second, at);
     last = t + 400;
-    lines.push({ t: last, route: written(route), waypoints: points });
+    lines.push({ t: last, route: written(route), waypoints: points, heading });
   }
   return lines;
 }

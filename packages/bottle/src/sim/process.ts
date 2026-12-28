@@ -46,6 +46,8 @@ export interface ProcessOptions {
   pid?: number;
   /** How far this computer's clock is off (ms). */
   skew?: number;
+  /** The time zone it is set to: UTC, as in our containers, if nothing is said. */
+  zone?: string;
   /** Another kind of global scope than Node's: a browser's page (phone.ts). */
   page?: {
     context: vm.Context;
@@ -123,11 +125,10 @@ export class SimProcess implements Owner {
   readonly name: string;
   readonly pid: number;
   readonly random: Random;
+  readonly zone: string;
   alive = true;
   /** Whoever ended it meant to. */
   expected = false;
-  /** What nobody caught in it. */
-  readonly errors: unknown[] = [];
   readonly signals = new EventEmitter();
   readonly context: vm.Context;
   readonly startedAt: number;
@@ -144,6 +145,7 @@ export class SimProcess implements Owner {
     this.around = around;
     this.options = options;
     this.name = options.name;
+    this.zone = options.zone ?? "UTC";
     this.pid = options.pid ?? ++lastPid;
     this.startedAt = around.kernel.now;
     this.random = around.kernel.random.fork(`process ${options.name}`).fork(this.startedAt);
@@ -204,7 +206,6 @@ export class SimProcess implements Owner {
 
   failed(error: unknown): void {
     if (error instanceof Exit || !this.alive) return;
-    this.errors.push(error);
     const { thread } = this.options;
     if (thread) {
       this.kill();
@@ -368,7 +369,7 @@ export class SimProcess implements Owner {
     }
     const { signals } = this;
     global.process = {
-      env: { NODE_ENV: "production", TZ: "UTC", ...this.options.env },
+      env: { NODE_ENV: "production", TZ: this.zone, ...this.options.env },
       pid: this.pid,
       platform: "linux",
       argv: ["node", this.options.entry],

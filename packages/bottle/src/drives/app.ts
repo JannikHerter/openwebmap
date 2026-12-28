@@ -61,7 +61,7 @@ export async function openRouter(graph: Graph, kernel: Kernel) {
   return {
     /**
      * The app's first route, undefined where there is no way. `towards`: where a car is driving to
-     * (degrees). It goes into each request, as both apps send it since the shared navigation rules.
+     * (degrees). It goes into the request, which the web app itself doesn't do yet (#839).
      */
     async ask(waypoints: Position[], mode: Mode, towards?: number): Promise<AppRoute | undefined> {
       const real = globalThis.fetch;

@@ -57,6 +57,7 @@ abstract class Person implements Owner {
     const steps = this.live();
     const go = async () => {
       const { value, done } = await steps.next();
+      this.phone.note();
       if (done) {
         this.leave();
         return;
@@ -366,14 +367,23 @@ export class Driver extends Person {
     for (const { edge, from } of way.edges) {
       if (from <= alongM || this.ahead.has(edge.key)) continue;
       if (world.rules.knownFor(edge.key) < ASKS_MS) continue;
-      const round = world.matcher().way(spot, to);
+      const round = world.matcher().way(spot, to) ?? [];
+      // (the router also answers with a way that ends before the closure)
+      const arrives = metres(round.at(-1) ?? spot, way.line.at(-1) as Spot) < 30;
       // where it leaves the way the car is on
-      let shared = 0;
-      for (const [i, p] of (round ?? []).entries()) {
-        if (project(way.line, p).distanceM > 5) break;
-        if (i) shared += metres(round?.[i - 1] as Spot, p);
+      let [shared, furthest, leaves] = [0, alongM, false];
+      for (const [i, p] of round.entries()) {
+        const on = project(way.line, p);
+        const at = on.along * way.lengthM;
+        leaves = on.distanceM > 5 || at < furthest - 5;
+        if (leaves) break;
+        furthest = at;
+        if (i) shared += metres(round[i - 1] as Spot, p);
       }
-      this.ahead.set(edge.key, !!round && shared > TURN_OFF_M && shared < from - alongM + 5);
+      this.ahead.set(
+        edge.key,
+        arrives && leaves && shared > TURN_OFF_M && shared < from - alongM + 5,
+      );
     }
   }
   private readonly ahead = new Map<string, boolean>();

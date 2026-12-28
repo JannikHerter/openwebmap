@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { buildTar, trafficTile } from "@openwebmap/valhalla-traffic/testing";
 import { osmPbf } from "../world/osm.ts";
 import type { Roads } from "../world/roads.ts";
@@ -10,8 +10,9 @@ import type { Roads } from "../world/roads.ts";
  * 3.9.3, unpacked), `shimlibs` (libselinux for systems without it) and `tz.sqlite` (make-tz.py).
  * Not a dependency of this package: 128 MB, and only the comparison needs it.
  */
-export const ENGINE = process.env.BOTTLE_VALHALLA ?? "";
-if (!ENGINE) throw new Error("BOTTLE_VALHALLA=<folder with the real Valhalla> (src/fidelity)");
+if (!process.env.BOTTLE_VALHALLA)
+  throw new Error("BOTTLE_VALHALLA=<folder with the real Valhalla> (src/fidelity)");
+export const ENGINE = resolve(process.env.BOTTLE_VALHALLA);
 export const PACKAGE = join(ENGINE, "valhallajs/package");
 const PROGRAMS = join(PACKAGE, `linux/${process.arch}`);
 export const LIBRARIES = { LD_LIBRARY_PATH: join(ENGINE, "shimlibs") };
@@ -50,7 +51,9 @@ function configFor(dir: string): Config {
 }
 
 /** Builds Valhalla's graph of the roads in a folder: tiles, both archives, valhalla.json. */
-export function buildReal(roads: Roads, dir: string): Record<string, number> {
+export function buildReal(roads: Roads, folder: string): Record<string, number> {
+  // the programs run in it
+  const dir = resolve(folder);
   const osm = osmPbf(roads);
   const file = join(dir, "country.osm.pbf");
   // the same roads as last time

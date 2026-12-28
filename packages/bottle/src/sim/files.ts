@@ -26,8 +26,6 @@ export class Files {
   private readonly known = new Map<string, Known>();
   private readonly open = new Map<number, string>();
   private lastIno = 1000;
-  /** Writes fail with ENOSPC from now on. */
-  full = false;
 
   constructor(kernel: Kernel, dir: string) {
     this.kernel = kernel;
@@ -73,11 +71,6 @@ export class Files {
     this.known.set(path, { ino: ++this.lastIno, mtimeMs: this.kernel.now });
   }
 
-  remove(path: string): void {
-    real.rmSync(this.at(path), { force: true, recursive: true });
-    this.known.delete(path);
-  }
-
   private stat(path: string, stats: real.Stats): real.Stats {
     const { ino, mtimeMs } = this.entry(path);
     return Object.assign(stats, {
@@ -97,7 +90,6 @@ export class Files {
       path instanceof URL ? decodeURIComponent(path.pathname) : String(path);
     const writable = (path: string) => {
       if (!files.inside(path)) throw code("EROFS", `the bottle writes nothing outside, ${path}`);
-      if (files.full) throw code("ENOSPC", path);
     };
     const missing = (name: string) => () => {
       throw new Error(`node:fs ${name} isn't in the bottle yet (packages/bottle/src/sim/files.ts)`);
@@ -174,7 +166,8 @@ export class Files {
       utimesSync(path: real.PathLike, _atime: number | Date, mtime: number | Date) {
         const name = text(path);
         if (!files.exists(name)) throw code("ENOENT", name);
-        files.entry(name).mtimeMs = mtime instanceof Date ? mtime.getTime() : Number(mtime) * 1000;
+        // (a `Date` of the process's own realm)
+        files.entry(name).mtimeMs = typeof mtime === "number" ? mtime * 1000 : mtime.getTime();
       },
       constants: real.constants,
     };

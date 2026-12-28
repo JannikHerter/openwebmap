@@ -197,7 +197,8 @@ export class Rules {
     const { world } = this;
     const { now } = world.kernel;
     // biome-ignore lint/suspicious/noExplicitAny: read as a stranger would
-    const body = (name: string) => answers[name]?.body as any;
+    const body = (name: string): any =>
+      answers[name]?.status === 200 ? answers[name].body : undefined;
     for (const [name, answer] of Object.entries(answers))
       this.check(
         "api-answers",

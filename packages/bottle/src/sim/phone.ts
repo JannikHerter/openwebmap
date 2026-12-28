@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Window } from "happy-dom";
 import { webProgram } from "./bundle-web.ts";
 import type { Scheduled } from "./kernel.ts";
@@ -9,6 +10,8 @@ export interface PhoneOptions {
   origin: string;
   mobile?: boolean;
   language?: string;
+  /** The time zone it is set to: the country's if nothing is said. */
+  zone?: string;
   skew?: number;
   at?: [number, number];
 }
@@ -80,6 +83,7 @@ export class Phone {
     const process = new SimProcess(this.around, {
       name: this.options.name,
       entry: "apps/web/src/main.tsx",
+      zone: this.options.zone ?? "Europe/Berlin",
       ...(this.options.skew && { skew: this.options.skew }),
       page: {
         context: window as never,
@@ -158,6 +162,16 @@ export class Phone {
       .join(" ")
       .replace(/\s+/g, " ")
       .trim();
+  }
+
+  /** Notes what somebody sees and heard: two runs that show different things aren't the same. */
+  note(): void {
+    if (!this.window) return;
+    const { pathname, search } = this.window.location;
+    const seen = createHash("sha256")
+      .update(`${pathname}${search}\n${this.text()}\n${this.said.join("\n")}`)
+      .digest("hex");
+    this.around.kernel.note(`${this.options.name} sees ${seen.slice(0, 16)}`);
   }
 
   /** The stand-in of the map (FakeMap). */

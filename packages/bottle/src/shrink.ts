@@ -28,20 +28,20 @@ export async function shrink(
   };
   const when = () => best.violations.find((v) => v.rule === rule)?.at as number;
 
-  const evening = (plan: Plan): Plan => ({
+  const evening = (plan: Plan, spare = 2 * MIN): Plan => ({
     ...plan,
-    hours: Math.min(plan.hours, (when() - plan.start + 2 * MIN) / HOUR),
+    hours: Math.min(plan.hours, (when() - plan.start + spare) / HOUR),
   });
-  let short = false;
   for (const hours of [1, 2, 4, 8]) {
     const { plan } = best;
     const start = Math.floor((when() - hours * HOUR) / MIN) * MIN;
     if (start <= plan.start) break;
     const items = plan.items.filter((i) => !("at" in i) || i.at > start + MIN);
-    short = await still(evening({ ...plan, start, items }));
+    // another start moves the looks at the services, which are 7 minutes apart
+    const short = await still(evening({ ...plan, start, items }, 9 * MIN));
     if (short) break;
   }
-  if (!short && evening(best.plan).hours < best.plan.hours) await still(evening(best.plan));
+  if (evening(best.plan).hours < best.plan.hours) await still(evening(best.plan));
 
   // halves, quarters …, single items
   for (

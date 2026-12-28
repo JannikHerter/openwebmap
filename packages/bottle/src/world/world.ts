@@ -229,7 +229,7 @@ export class World {
     this.after(MIN, "a minute", minute);
     const look = () => {
       this.look();
-      if (kernel.now < end - 10 * MIN) this.after(7 * MIN, "a look", look);
+      if (kernel.now + 7 * MIN < end) this.after(7 * MIN, "a look", look);
     };
     this.after(3 * MIN, "a look", look);
     await kernel.run(end);
@@ -540,8 +540,11 @@ export class World {
       );
   }
 
-  private etag: string | undefined;
-  /** An address asked with the ETag of the last answer, and at once without it. */
+  private kept: { etag: string; body: string } | undefined;
+  /**
+   * An address asked with the ETag of the last answer, and at once without it: one ETag means one
+   * content, and "unchanged" that it is.
+   */
   private honest(): void {
     const ask = (headers: Record<string, string>, then: (answer: WireResponse) => void) =>
       this.network.send(
@@ -557,19 +560,27 @@ export class World {
           if (!(answer instanceof NetworkError)) then(answer);
         },
       );
-    const last = this.etag;
-    ask(last ? { "if-none-match": last } : {}, (first) =>
+    const last = this.kept;
+    const unchanged = (then: (is: boolean) => void) =>
+      ask(last ? { "if-none-match": last.etag } : {}, ({ status }) => then(status === 304));
+    const lies = (what: string) =>
+      this.rules.check("etag-is-honest", false, "events", () => `${last?.etag}: ${what}`);
+    unchanged((was) =>
       ask({}, (whole) => {
-        const now = whole.headers.etag;
-        this.etag = now;
-        if (last && first.status === 304)
-          this.rules.check(
-            "etag-is-honest",
-            now === last,
-            "events",
-            () => `304 for ${last}, but the answer's ETag is ${now}`,
-          );
-        this.rules.check("etag-is-honest", !!now, "none", () => "the events have no ETag");
+        if (whole.status !== 200) return;
+        const { etag } = whole.headers;
+        if (!this.rules.check("etag-is-honest", !!etag, "none", () => "the events have no ETag"))
+          return;
+        const body = new TextDecoder().decode(whole.body);
+        this.kept = { etag: etag as string, body };
+        if (!last) return;
+        if (etag === last.etag) {
+          if (body !== last.body) lies("another content than under this ETag before");
+        } else if (was)
+          // they may have changed between the two questions, but not twice
+          unchanged((still) => {
+            if (still) lies(`304, but the answer's ETag is ${etag}`);
+          });
       }),
     );
   }

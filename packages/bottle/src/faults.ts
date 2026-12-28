@@ -53,6 +53,13 @@ export const FAULTS: Record<string, () => NamedPatch> = {
       "return ahead.filter((a) => a.event.blocking && a.aheadM > 0)",
       "return ahead.filter(() => false)",
     ),
+  "the events keep their ETag for ever": () =>
+    planted(
+      `${T}/server.ts`,
+      // (this one answers for /v1/events too)
+      'app.use("/v1/events/*", etag({ weak: true }))',
+      'app.use("/v1/events/*", etag({ weak: true, generateDigest: () => new Uint8Array([1]).buffer }))',
+    ),
   "routes without live traffic": () =>
     planted(
       `${W}/directions/valhalla.ts`,

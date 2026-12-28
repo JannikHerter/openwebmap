@@ -32,12 +32,16 @@ export function fromDiff(diffFile: string): NamedPatch {
   const dir = mkdtempSync(join(tmpdir(), "bottle-patch-"));
   try {
     for (const file of new Set([...before, ...files])) {
+      if (relative(REPO, join(REPO, file)).startsWith(".."))
+        throw new Error(`${diffFile} leaves the repository: ${file}`);
       if (!existsSync(join(REPO, file))) continue;
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       writeFileSync(join(dir, file), readFileSync(join(REPO, file)));
     }
-    execFileSync("git", ["apply", "--unsafe-paths", `--directory=${dir}`, resolve(diffFile)], {
-      cwd: "/",
+    // (a folder without a repository, whatever lies above it)
+    execFileSync("git", ["apply", resolve(diffFile)], {
+      cwd: dir,
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(dir) },
     });
     const now = new Map(
       files

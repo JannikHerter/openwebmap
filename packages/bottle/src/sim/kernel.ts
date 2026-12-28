@@ -5,6 +5,8 @@ import { Random } from "./random.ts";
 export interface Owner {
   readonly name: string;
   readonly alive: boolean;
+  /** The time zone its computer is set to; UTC if nothing is said. */
+  readonly zone?: string;
   /** An error nobody caught while the owner's code ran. */
   failed(error: unknown): void;
 }
@@ -19,6 +21,15 @@ interface Entry extends Scheduled {
   owner: Owner;
   label: string;
   run: () => unknown;
+}
+
+/**
+ * `Date` and `Intl` take the time zone from the real process, in every realm of it. So it is set to
+ * that of whoever runs: neither the zone of the computer that runs the bottle nor a neighbour's
+ * may show.
+ */
+function setZone(zone: string): void {
+  if (process.env.TZ !== zone) process.env.TZ = zone;
 }
 
 /** The real one: code inside the bottle gets others (process.ts). */
@@ -112,6 +123,7 @@ export class Kernel {
     this.events++;
     this.note(`${owner.name} ${label}`);
     this.current = owner;
+    setZone(owner.zone ?? "UTC");
     try {
       run();
     } catch (error) {
