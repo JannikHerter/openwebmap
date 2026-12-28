@@ -755,7 +755,7 @@ export function applyFile(
   root: unknown,
   fetchedAt: number,
   cfg: Pick<FeedConfig, "name" | "docks" | "everyS" | "credit" | "bikes"> = {},
-): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number; skipped: number } {
+): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number } {
   let file: GbfsFile<unknown>;
   const next: ParsedFeed = { ...feed };
   const bikes = cfg.bikes;
@@ -799,24 +799,14 @@ export function applyFile(
       const f = parseStationStatus(root, cfg.docks, !!bikes);
       if (bikes?.dublinRacks && (f.data.length || f.skipped))
         throw new Error("unexpected rack station status");
-      if (cfg.everyS) f.ttlS = bikes ? Math.max(f.ttlS ?? 0, cfg.everyS) : cfg.everyS;
       next.stationStatus = f.data;
-      next.stationStatusAt = Math.min(
-        fetchedAt,
-        plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
-      );
       file = f;
       break;
     }
     case "vehicle_status":
     case "free_bike_status": {
       const f = parseVehicleStatus(root, !!bikes);
-      if (cfg.everyS) f.ttlS = bikes ? Math.max(f.ttlS ?? 0, cfg.everyS) : cfg.everyS;
       next.vehicleStatus = f.data;
-      next.vehicleStatusAt = Math.min(
-        fetchedAt,
-        plausibleTime(f.lastUpdated, fetchedAt) ?? fetchedAt,
-      );
       file = f;
       break;
     }
@@ -838,12 +828,14 @@ export function applyFile(
     }
   }
   const lastUpdated = plausibleTime(file.lastUpdated, fetchedAt);
-  if (
-    bikes &&
-    (name === "station_status" || name === "vehicle_status" || name === "free_bike_status") &&
-    (!lastUpdated || lastUpdated > fetchedAt + 60_000)
-  )
-    throw new Error("invalid bike status date");
+  if (name === "station_status" || name === "vehicle_status" || name === "free_bike_status") {
+    if (bikes && (!lastUpdated || lastUpdated > fetchedAt + 60_000))
+      throw new Error("invalid bike status date");
+    if (cfg.everyS) file.ttlS = bikes ? Math.max(file.ttlS ?? 0, cfg.everyS) : cfg.everyS;
+    const at = Math.min(fetchedAt, lastUpdated ?? fetchedAt);
+    if (name === "station_status") next.stationStatusAt = at;
+    else next.vehicleStatusAt = at;
+  }
   if (lastUpdated !== undefined) {
     next.lastUpdated = Math.max(next.lastUpdated ?? 0, lastUpdated);
   }
@@ -851,6 +843,5 @@ export function applyFile(
     feed: next,
     ...(file.ttlS !== undefined && { ttlS: file.ttlS }),
     ...(lastUpdated !== undefined && { lastUpdated }),
-    skipped: file.skipped,
   };
 }

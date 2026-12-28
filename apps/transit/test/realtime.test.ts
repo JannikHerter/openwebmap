@@ -11,9 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { feedMessageProblem } from "../src/gtfs-rt.ts";
 import {
   copiesDir,
-  feedMessageProblem,
   plausible,
   prepareRt,
   type RtAnswer,
@@ -1091,8 +1091,8 @@ describe("feeds that need a timetable match", FILES, () => {
     ]);
     const renumbered: RtIndex = {
       ...index,
-      trip: (_, id) => trips.get(id),
-      running: (_, date) => (date === "20261204" ? trips : new Map()),
+      trip: vi.fn((_, id) => trips.get(id)),
+      running: vi.fn((_, date) => (date === "20261204" ? trips : new Map())),
     };
     /** At stops b and c, `late` minutes after the plan of a trip that starts at `start`. */
     const live = (id: string, start: number, late: number, delay = true, stops = ["b", "c"]) =>
@@ -1121,10 +1121,14 @@ describe("feeds that need a timetable match", FILES, () => {
     // no delay to tell the plan, and times no trip has
     expect(found(live("77", 20, 3, false))).toEqual([]);
     expect(found(live("77", 23, 3))).toEqual([]);
-    // no cancellations, not even with the trip's stops
+    expect(renumbered.trip).not.toHaveBeenCalled();
+    // Neither cancellations nor updates without stops need the day's timetable.
+    vi.mocked(renumbered.running).mockClear();
     const cancelled = pb(1, [pb(1, "X1234568"), pb(3, "20261204"), pb(4, 3)]);
     const stops = ["b", "c"].map((name, i) => pb(2, [pb(1, i + 2), pb(4, name)]));
     expect(found(pb(2, [pb(1, "x"), pb(3, [cancelled, ...stops])]))).toEqual([]);
+    expect(found(live("X1234568", 10, 3, true, []))).toEqual([]);
+    expect(renumbered.running).not.toHaveBeenCalled();
     expect(found(live("X1234568", 10, 3, false), "2026-12-04T03:59:00Z")).toEqual([]);
   });
 

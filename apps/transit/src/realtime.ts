@@ -44,8 +44,6 @@ import { checkedCalls, type RtIndex } from "./rt-calls.ts";
 import { foli, foliRoutes } from "./rt-foli.ts";
 import { notices } from "./rt-notices.ts";
 
-export { feedMessageProblem } from "./gtfs-rt.ts";
-
 const compress = promisify(zstdCompress);
 const decompress = promisify(zstdDecompress);
 

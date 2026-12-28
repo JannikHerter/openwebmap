@@ -135,7 +135,6 @@ function plannedAt(trip: Trip, midnight: number, updates: StopUpdate[]) {
  * of the live id in its own, else the one that is planned at these times.
  */
 function renumbered(trips: Map<string, Trip>, id: string, date: string, updates: StopUpdate[]) {
-  if (!updates.length) return;
   const numbers = new Set(id.match(/\d{5,}/g));
   const same: string[] = [];
   const timed: string[] = [];
@@ -201,14 +200,17 @@ function checkedTrip(
     date ||= time.toISOString().slice(0, 10).replaceAll("-", "");
   }
   if (!id || !/^\d{8}$/.test(date) || (relation !== 0 && relation !== 3)) return;
+  let trip: Trip | undefined;
   if (mode === "renumbered") {
-    const own = renumbered(index.running(feed, date), id, date, updates);
     // A cancellation has no times to check the found trip by.
-    if (!own || relation === 3) return;
+    if (relation === 3 || !updates.length) return;
+    const day = index.running(feed, date);
+    const own = renumbered(day, id, date, updates);
+    if (!own) return;
     id = own;
+    trip = day.get(id);
     route = ""; // from the other export too
-  }
-  const trip = index.trip(feed, id);
+  } else trip = index.trip(feed, id);
   const midnight = trip?.days[date];
   if (!trip || !midnight || (route && route !== trip.route)) return;
   // Rome names the calendar day for some buses of the service day before, and
