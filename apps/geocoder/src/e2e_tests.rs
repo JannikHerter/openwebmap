@@ -1173,7 +1173,8 @@ fn addresses_with_a_village_the_address_does_not_have() {
         ("Hendolfstraat+71-73+Steenhuffel", 14),
         // a number that looks like a postcode
         ("Hendolfstraat+1840+Steenhuffel", 15),
-        ("1840+Hendolfstraat,+Steenhuffel", 15),
+        ("Steenhuffel,+Hendolfstraat+1840", 15),
+        ("1840+Hendolfstraat,+Steenhuffel", 9),
         ("1840+Londerzeel", 9),
         ("1840+Steenhuffel", 9),
         ("Vooruitgangsstraat+21+Harelbeke", 51),

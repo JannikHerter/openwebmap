@@ -251,7 +251,8 @@ class OfflineSearchTest {
             "Hendolfstraat 71-73 Steenhuffel" to "14",
             // a number that looks like a postcode
             "Hendolfstraat 1840 Steenhuffel" to "15",
-            "1840 Hendolfstraat, Steenhuffel" to "15",
+            "Steenhuffel, Hendolfstraat 1840" to "15",
+            "1840 Hendolfstraat, Steenhuffel" to "9",
             "1840 Londerzeel" to "9",
             "1840 Steenhuffel" to "9",
             // the town's street without the second s, and with it in the next town

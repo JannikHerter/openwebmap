@@ -888,8 +888,9 @@ class OfflineSearch(val index: RegionIndex) {
         val hits = hits0
         // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
         // (not when a street with every word lacks the number, which a search of some layers can't see)
-        // ("Hoefkade 1015 's-Gravenhage": the only number typed looks like a postcode, but may be the house's)
-        val only = postcodes.singleOrNull()?.takeIf { it.first == it.last }?.first
+        // ("Hoefkade 1015 's-Gravenhage": the only number typed looks like a postcode, but may be the house's; at
+        // the start, "1840 Londerzeel Heide", it is one)
+        val only = postcodes.singleOrNull()?.takeIf { it.first > 0 && it.first == it.last }?.first
         val houseOrPostcode = !house && readings.any { (i, _, _) -> i == only }
         val address = (house && postcodes.isEmpty() || houseOrPostcode) && p.tags.isEmpty() && p.layers.isEmpty()
         val village = if (address) ({ nearVillage(p, ctx, readings, bias) }) else null
