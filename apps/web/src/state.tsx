@@ -227,6 +227,8 @@ export interface AppState {
    * live position; URL, history and "end navigation" use this so the planned trip survives.
    */
   plannedWaypoints?: Array<Place | null>;
+  /** Automatic stays for this drive only. Reroutes keep the waypoint objects still ahead. */
+  charging?: ReadonlyMap<Place, Visit>;
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
@@ -424,7 +426,7 @@ export type Action =
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
-  | { type: "startNavigation" }
+  | { type: "startNavigation"; charging?: AppState["charging"] }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
   | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
@@ -600,11 +602,17 @@ export function routeRequestKey(state: AppState): string {
  * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
  * it is nothing to ask the router about.
  */
-function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
+function visitsOf(state: AppState): Pick<TripTime, "visits"> {
+  const { waypoints, transitTime } = state;
+  // Start keeps the chosen route. Include charging when asking for a new one from here.
+  const charging =
+    waypoints !== state.plannedWaypoints || state.plannedTransitTime ? state.charging : undefined;
   const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
   const visits = waypoints.map((w, i) => {
-    if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
-    const { arriveBy, ...visit } = w.visit;
+    if (!w || i === 0 || i === waypoints.length - 1) return null;
+    const stop = charging?.get(w) ?? w.visit;
+    if (!stop) return null;
+    const { arriveBy, ...visit } = stop;
     const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
     return Object.keys(moves).length ? moves : null;
   });
@@ -1300,6 +1308,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "navigating" as const,
         plannedWaypoints: state.waypoints,
+        charging: action.charging,
       };
       // Driving now: the route (and every reroute) must use today's traffic and closures, not
       // those of the time the trip was planned for. The new route replaces it when it's there.
@@ -1311,7 +1320,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "stopNavigation": {
-      const { plannedWaypoints, plannedTransitTime, ...rest } = state;
+      const { plannedWaypoints, plannedTransitTime, charging: _charging, ...rest } = state;
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
       const back = rerouted
@@ -1334,6 +1343,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
+        charging: _charging,
         rentals: _rentals,
         atSharing: _at,
         tripImport: _pending,

@@ -35,7 +35,7 @@ export function DriveSearch({
   getReached: () => number;
   onAdd: (waypoints: Array<Place | null>, route: Route) => void;
 }) {
-  const { waypoints, options } = useAppState();
+  const { waypoints, options, charging } = useAppState();
   const { formatDistance } = useDistances();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -83,7 +83,7 @@ export function DriveSearch({
       for (const plan of plans) {
         const points = plan.waypoints.flatMap((w) => (w ? [w.lngLat] : []));
         // (with the stays, as the route it is compared with)
-        const waitsS = staysS(plan.waypoints.map((w) => w?.visit));
+        const waitsS = staysS(plan.waypoints.map((w) => w && (charging?.get(w) ?? w.visit)));
         const when = { arriveBy: false, waitsS };
         void fetchLiveRoute(points, "auto", options, signal, when, { underway: true })
           .catch(() => null)

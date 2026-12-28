@@ -65,7 +65,7 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
-import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
+import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx";
 import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
@@ -1405,7 +1405,12 @@ export function DirectionsPanel() {
             <button
               type="button"
               className="action primary start-button"
-              onClick={() => dispatch({ type: "startNavigation" })}
+              onClick={() =>
+                dispatch({
+                  type: "startNavigation",
+                  charging: trip && chargingVisits(waypoints, route, options, trip),
+                })
+              }
             >
               <Icon name="navigation" />
               <span>{t("start")}</span>
