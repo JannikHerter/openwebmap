@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
+use owm_address::names;
 use owm_living::model::Pos;
 use serde_json::{Map, Value, json};
 
@@ -124,6 +125,17 @@ impl Parts {
             if self.parts.get("city").and_then(|city| city.get(&l)) != Some(&name) {
                 self.also(&l, &name);
             }
+        }
+    }
+
+    /// The town that it names itself, if it isn't called that here in any language: "'s-Gravenhage" for "Den Haag". A letter
+    /// to it says so, and the search has to find it with that.
+    pub fn calls_itself_in(&mut self, town: &str) {
+        let places = self.parts.iter().filter(|(field, _)| **field != "street");
+        let there = || places.clone().flat_map(|(_, names)| names.values()).chain(self.context.values().flatten());
+        let its = names::key(town);
+        if !its.is_empty() && !there().any(|name| name == town) && !there().any(|name| names::key(name) == its) {
+            self.also("", town.trim());
         }
     }
 
@@ -280,6 +292,21 @@ mod tests {
         let expected = json!({"street": "Rue A", "street:de": "A-Straße", "city": "Town", "other": ["XX-T", "Old town"]});
         assert_eq!(all[0]["address"], expected);
         assert_eq!(all[0]["bbox"], json!([6.0, 49.5000003, 6.0000001, 49.5]));
+    }
+
+    #[test]
+    fn a_house_is_found_with_the_town_it_names() {
+        let other = |town: &str| {
+            let mut parts = Parts::default();
+            parts.add("house", "street", &[("name", "Voorburg")]);
+            parts.add("house", "city", &[("name", "Den Haag"), ("name:de", "Haag")]);
+            parts.calls_itself_in(town);
+            parts.json().get("other").cloned()
+        };
+        assert_eq!(other(" 's-Gravenhage"), Some(json!("'s-Gravenhage")));
+        assert_eq!(other("Voorburg"), Some(json!("Voorburg")));
+        // it is called that already
+        assert_eq!([other("Den Haag"), other("DEN HAAG"), other("Haag"), other(" ")], [None, None, None, None]);
     }
 
     #[test]
