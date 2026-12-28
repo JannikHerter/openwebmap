@@ -128,7 +128,8 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
     // traffic data, French timetables, IGN's aerial photos, the national address base)
-    re: /\bLicence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])/gi,
+    // (Panoramax writes "etalab-2.0")
+    re: /\b(?:Licence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?|etalab-2\.0)(?![\w.])/gi,
     url: (m) => ({
       text: m[0],
       url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
@@ -166,6 +167,28 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     // Madrid's (its timetables)
     re: /\bCRTM open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
+  },
+  {
+    re: /\bKoleje Małopolskie open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://bip.malopolska.pl/malopolskiekoleje,p,YWN0aXZlOjI5MzQxNjc.html",
+    }),
+  },
+  {
+    re: /\bMZK-Pabianice open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/",
+    }),
+  },
+  {
+    re: /\bZIM Słupsk open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://zimslupsk.pl/otwarte-dane.html" }),
+  },
+  {
+    re: /\bMZK Zielona Góra open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.mzk.zgora.pl/dla-deweloperow" }),
   },
   {
     re: /\bPOLREGIO open data\b/g,
