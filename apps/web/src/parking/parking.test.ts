@@ -31,6 +31,21 @@ describe("parking", () => {
 });
 
 describe("assignSites", () => {
+  it("matches Luxembourg's other entrance by name but not the garage next door", () => {
+    const sites = [
+      {
+        ...site("vdl:36", [6.124615, 49.610391], 42),
+        source: "vdl" as const,
+        name: "Royal-Hamilius",
+      },
+    ];
+    const parks = [
+      { id: "a", name: "Parking Royal-Hamilius", lngLat: [6.12645, 49.61154] as [number, number] },
+      { id: "b", name: "Other", lngLat: [6.1252, 49.61039] as [number, number] },
+    ];
+    expect([...assignSites(parks, sites).keys()]).toEqual(["a"]);
+  });
+
   it("gives each car park its own count in a cluster", async () => {
     const site = (id: string, name: string, lon: number, free: number) => ({
       id,

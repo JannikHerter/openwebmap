@@ -72,6 +72,8 @@ export type SourceInfo = Omit<
 >;
 
 export interface TrafficSource {
+  /** Display only. Every notice has one explicit time window, even between daily polls. */
+  timedNotices?: true;
   /** Only polled when `TRAFFIC_SOURCES` names it (its licence isn't confirmed), see `enabled.ts`. */
   optIn?: true;
   info: SourceInfo;

@@ -1,6 +1,7 @@
 import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { feedOf } from "../feeds.ts";
+import { MAX_AGE_MS, MAX_STATION_DISTANCE_M, POLL_MS } from "./hourly.ts";
 
 /**
  * Air quality in Germany from the Umweltbundesamt (Luftdaten API v4), licence
@@ -9,12 +10,7 @@ import { feedOf } from "../feeds.ts";
  * Polled hourly by this service; browsers ask us for the station nearest to a place.
  */
 export const UBA_API = "https://luftdaten.umweltbundesamt.de/api/air-data/v4";
-const MAX_STATION_DISTANCE_M = 15_000;
 const STATIONS_TTL_MS = 24 * 3600_000;
-const POLL_MS = 60 * 60_000;
-/** Older values are no longer "now". */
-const MAX_AGE_MS = 4 * 3600_000;
-
 const COMPONENTS: Record<string, { code: string; unit: string }> = {
   "1": { code: "PM10", unit: "µg/m³" },
   "3": { code: "O3", unit: "µg/m³" },

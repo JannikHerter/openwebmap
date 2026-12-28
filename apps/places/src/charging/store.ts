@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
 import { type Feed as FeedState, feedOf, type PlacesFeedId } from "../feeds.ts";
+import type { CityStates } from "./city-states.ts";
 import { inTurn } from "./in-turn.ts";
 import { sameOperator } from "./ocpdb.ts";
 import { cellId, cellX, cellY, PackedLocations } from "./packed.ts";
@@ -247,8 +248,16 @@ export class ChargingStore {
     }
   }
 
+  private readonly cities = new Map<string, CityStates>();
+
+  setCity(states: CityStates, at: Date): void {
+    this.cities.set(states.source, states);
+    this.fetched[states.source] = at.toISOString();
+  }
+
   /** Forgets a source: its country is no longer on our map. */
   drop(source: ChargeLocation["source"]): void {
+    this.cities.delete(source);
     this.bySource.delete(source);
     delete this.fetched[source];
   }
@@ -274,8 +283,20 @@ export class ChargingStore {
   }
 
   /** The answer as JSON: the locations are kept as JSON, so none is parsed for it. */
-  private answer(found: Found[]): string {
-    const locations = found.map((f) => f.locations.json(f.row)).join(",");
+  private answer(found: Found[], sources?: ReadonlySet<string>): string {
+    // Older clients and queries for a national source alone keep that source unchanged.
+    const extra = new Map<PackedLocations, CityStates>();
+    for (const city of this.cities.values()) {
+      if (sources && !sources.has(city.source)) continue;
+      const sites = this.bySource.get(city.source === "hamburg" ? "bnetza" : "irve");
+      if (sites) extra.set(sites, city);
+    }
+    const locations = found
+      .map(({ locations, row }) => {
+        const text = locations.json(row);
+        return extra.get(locations)?.supplement(locations, row, text) ?? text;
+      })
+      .join(",");
     return `{"locations":[${locations}],"fetched":${JSON.stringify(this.fetched)}}`;
   }
 
@@ -312,7 +333,7 @@ export class ChargingStore {
           found.push({ locations, row, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
         });
     if (found.length > limit) found.sort((a, b) => a.d - b.d);
-    return this.answer(found.slice(0, limit));
+    return this.answer(found.slice(0, limit), sources);
   }
 
   /**
@@ -386,7 +407,7 @@ export class ChargingStore {
         if (f.d <= withinM) found.push(f);
       }
     found.sort((a, b) => a.d - b.d);
-    return this.answer(found.slice(0, limit));
+    return this.answer(found.slice(0, limit), sources);
   }
 
   async refresh(feed: Feed): Promise<void> {

@@ -1,6 +1,7 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.Screen
+import org.openwebmap.app.core.text.viaNames
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.api.coveredBy
@@ -385,7 +386,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 if (index == s.routes.fastestRouteIndex()) add(carContext.getString(R.string.fastest))
                 if (index == s.routes.shortestRouteIndex()) add(carContext.getString(R.string.shortest))
             }
-            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${viaNames(route)}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
             if (s.chargers.isNotEmpty() && delay != null) add(delay)
