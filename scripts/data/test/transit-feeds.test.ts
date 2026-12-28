@@ -249,6 +249,13 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
 });
 
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
+  const table = (id: string, name: string) =>
+    python(
+      "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
+      zipPath(id),
+      name,
+    );
+
   it("keeps regular and express coaches without school or on-demand variants", async () => {
     const nord = "fr-hdf-nord-1";
     const aisne = "fr-hdf-aisne";
@@ -350,17 +357,11 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     expect(state()["es-amb"].trips.slice(0, 7)).toEqual([1, 1, 0, 1, 1, 1, 0]);
     for (const id of ids) {
       expect(state()[id]?.trips[0], result.out).toBe(1);
-      const table = (name: string) =>
-        python(
-          "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
-          zipPath(id),
-          name,
-        );
-      expect(table("stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      expect(table(id, "stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
         "t0,8:00:00,8:00:00,s1,1,0",
         "t0,8:10:00,8:10:00,s2,2,0",
       ]);
-      if (id === "pl-polregio") expect(table("stops.txt")).not.toMatch(/s[3-6],/);
+      if (id === "pl-polregio") expect(table(id, "stops.txt")).not.toMatch(/s[3-6],/);
     }
     list({ id: "lv-riga" });
     files["/lv-riga.zip"] = {
@@ -368,6 +369,43 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     };
     expect((await run(["download"])).out).toContain("expected one set of GTFS tables");
     expect(state()["lv-riga"].trips[0]).toBe(1);
+  });
+
+  it("keeps STA's regional services and station parents without competing timetables or impossible buses", async () => {
+    list({ id: "it-sta" });
+    files["/it-sta.zip"] = {
+      body: gtfs(9, undefined, undefined, {
+        "routes.txt":
+          "route_id,route_short_name,route_type\n3-200-S-27a-1,REG,2\n3-124-S-27a-1,REG,2\n" +
+          "3-400-T-27a-1,REG,2\n5-100-N-27a-1,RE,2\na,110,3\nb,140,3\nc,811,3\n",
+        "trips.txt":
+          "route_id,service_id,trip_id,trip_short_name\n3-200-S-27a-1,d,train,16287\n3-124-S-27a-1,d,oebb,1827\n" +
+          "3-400-T-27a-1,d,local,16243\n3-400-T-27a-1,d,through,16225\n" +
+          "5-100-N-27a-1,d,trenord,2691\na,d,bus,\na,d,fast,\nb,d,trentino,\nc,d,swiss,\n",
+        "stops.txt":
+          "stop_id,stop_name,stop_lat,stop_lon,parent_station\nx,A,46,11,p\np,A,46,11,\ny,B,46.024,11,\nz,C,46.01,11,\n",
+        // Same minute over 2.7 km even with rounding is too fast for a bus.
+        "stop_times.txt":
+          "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+          ["train", "oebb", "local", "through", "trenord", "bus", "fast", "trentino", "swiss"]
+            .map((t) => {
+              const time = t === "fast" ? "08:00:00" : "08:05:00";
+              return `${t},08:00:00,08:00:00,x,1\n${t},${time},${time},y,2\n`;
+            })
+            .join(""),
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()["it-sta"]?.trips[0], result.out).toBe(3);
+    expect(table("it-sta", "trips.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      "3-200-S-27a-1,d,train,16287",
+      "3-400-T-27a-1,d,local,16243",
+      "a,d,bus,",
+    ]);
+    const stops = table("it-sta", "stops.txt");
+    expect(stops).toContain("p,A,46,11,");
+    expect(stops).not.toContain("z,C");
+    expect(table("it-sta", "stop_times.txt").trim().split(/\r?\n/)).toHaveLength(7);
   });
 
   it("downloads a feed once, then asks only for a newer one", async () => {

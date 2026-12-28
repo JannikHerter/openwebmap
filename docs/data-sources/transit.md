@@ -237,6 +237,7 @@ import would never run.
 | `mc-horaires-reseau-urbain` | [Compagnie des Autobus de Monaco](https://transport.data.gouv.fr/datasets/gtfs-3), from transport.data.gouv.fr | [Monaco's buses](#portugals-cities-kragujevac-and-monaco) | Licence Ouverte 2.0 | daily | none |
 | `it-roma`, `it-milano`, `it-genova`, `it-calabria`, `it-lecce`, `it-trento`, `it-toscana-tft` | [Rome](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000), [Milan](https://www.dati.gov.it/view-dataset/dataset?id=bf77325c-49e3-460f-84c8-03c237f45e79), [Genoa](https://www.dati.gov.it/view-dataset/dataset?id=9529fa6c-3534-431f-9cb0-41749286f2ee), [Calabria](https://www.dati.gov.it/view-dataset/dataset?id=026ab3aa-8646-45f6-afcd-8948e12ed536), [Lecce](https://www.dati.gov.it/view-dataset/dataset?id=a7ef6f3a-1005-4fff-ac8f-28654b32f37b), [Trento](https://www.dati.gov.it/view-dataset/dataset?id=eb27bdd2-06cd-49d6-ab54-cdfd79550572), [Tuscany](https://www.dati.gov.it/view-dataset/dataset?id=b0a4c5e4-5515-4e57-b7ad-b21db843a2bb) | [Italy](#spain-portugal-italy-and-poland): city transport, Calabria's buses, two bus lines at Arezzo; no trains | CC BY 4.0, Rome CC BY-SA 4.0 | daily to twice a year | Rome's delays |
 | `it-toscana-autolinee` | [Regione Toscana, Autolinee Toscane S.p.A.](https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371) | [Buses in Tuscany](#regional-and-city-timetables) | CC BY 4.0 | checked daily | delays and alerts |
+| `it-sta` | [STA – altoadigemobilità via Open Data Hub](https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables) | [South Tyrol](#south-tyrol) regional rail, buses and lifts | CC0 | checked daily | not used |
 | `it-trento-extraurbano` | [Trentino trasporti S.p.A.](https://www.trentinotrasporti.it/it/opendata-it) | [Trentino’s regional buses and R35](#regional-and-city-timetables) | CC BY 4.0 | checked daily | not used |
 | `pl-krakow-a`, `pl-krakow-m`, `pl-krakow-t`, `pl-gdansk`, `pl-szczecin` | [Kraków](https://gtfs.ztp.krakow.pl/), [Gdańsk](https://ckan.multimediagdansk.pl/dataset/tristar), [Szczecin](https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs) | [Poland](#spain-portugal-italy-and-poland): city buses and trams; no trains | CC BY 4.0, Szczecin CC0 1.0 | daily to weekly | all three cities, alerts in Kraków and Szczecin |
 | `pl-lodz`, `pl-gdynia` | [Łódź](https://otwarte.miasto.lodz.pl/transport_komunikacja/), [Gdynia](https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow) | [City transport](#łódź-gdynia-budapest-and-estonia) | [Łódź's own terms](https://otwarte.miasto.lodz.pl/), Gdynia CC BY 4.0 | daily to weekly | Łódź: delays, alerts; Gdynia: delays |
@@ -792,7 +793,7 @@ Only what is open, read on 2026-12-24:
 |---|---|---|
 | ES | Renfe's trains, long-distance to suburban; Barcelona's FGC, AMB buses and Catalan intercity buses; buses in the Madrid region, the Valencian Community, Málaga, Mallorca (with metro and trains); Madrid's light rail; Bilbao's metro; [the Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | Madrid's metro and EMT city buses, Barcelona's TMB metro and buses, most cities; Iryo and Ouigo |
 | PT | Lisbon's region (Carris Metropolitana), Cascais, Lisbon metro, MTS trams, Coimbra regional buses; [later](#portugals-cities-kragujevac-and-monaco) Lisbon's city buses and trams, Fertagus' trains, Tâmega e Sousa, Madeira | **CP's trains**, Porto and other cities |
-| IT | Rome, Milan, Genoa, Calabria, Lecce, Trentino including R35, Tuscany’s buses, Arezzo, Venice and EAV in Campania; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
+| IT | Rome, Milan, Genoa, Calabria, Lecce, [South Tyrol](#south-tyrol), Trentino including R35, Tuscany’s buses, Arezzo, Venice and EAV in Campania; [Lombardy's regional trains, Sardinia, Bologna, Ferrara](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) | **all other trains** but those in the neighbours' files; every other city |
 | PL | Kraków, Gdańsk, Szczecin; [Łódź and Gdynia](#łódź-gdynia-budapest-and-estonia), [Poznań](#poznań), GZM, some POLREGIO services, [Koleje Małopolskie and six more cities](../research/2026-12-licences-pl.md#direct-sources) | many other trains, [Warsaw](#warsaw) and other cities |
 
 - **The apps say it.** A trip from Milan to Rome finds a coach and no train. So the note under a trip in Serbia, Bulgaria and Hungary says that most
@@ -815,8 +816,8 @@ Only what is open, read on 2026-12-24:
   1 December has only a third of its trips from 28 December on, and none from 1 January, and Rome's metro is only there for some days ahead: so the note says "partly only for the next days".
   Six files end with 2026 and had no successor on 24 December: Lisbon's metro, Messina, Florence's trams and three small operators near Bilbao. [Lisbon has a successor](../research/2026-12-licences-west.md#portugal)
   as of 28 December. The others wait for one. The import's report names files that end within seven days.
-- **Licences:** CC BY 4.0, Szczecin CC0, Rome CC BY-SA. Italy's others are the ones entered at [dati.gov.it](https://www.dati.gov.it/). That is
-  wrong for Rome: dati.gov.it says CC BY 4.0, the [city's own page](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) "Attribuzione - Condividi allo stesso modo",
+- **Licences:** CC BY 4.0, Szczecin and South Tyrol CC0, Rome CC BY-SA. The [Italian catalogue](https://www.dati.gov.it/)
+  gives the wrong licence for Rome. It says CC BY 4.0, the [city's own page](https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000) "Attribuzione - Condividi allo stesso modo",
   without a version. We take 4.0: the page it links puts that first, as the only one for data. The pages of Milan, Genoa, Lecce, Trento and
   Tuscany agree with dati.gov.it (2026-12-25), Calabria's is gone. Madrid has [terms of its own](https://www.crtm.es/licencia-de-uso):
   any use, with "Powered by CRTM" and a link, and data that is kept current. Bilbao's asks not to alter the content.
@@ -1123,6 +1124,34 @@ platform still to be assigned at a station whose platforms are known.
 The credits page linked by both apps gives HŽ’s independence and contact notice and POLREGIO’s
 liability notice with the source links, licence, file date and description of changes. The import
 includes both notices in English for older servers. Updated servers show the translated notices.
+
+### South Tyrol
+
+On 28 December 2026 the [Open Data Hub record](https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables)
+named STA as the source and marked the [static GTFS](https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw)
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/), allowing commercial use, changes and
+redistribution. We use only that file. We still lack a national rail timetable for Italy.
+
+STA lists one agency for the whole network. Across the 60 days from 28 December we found the
+Milan trains in Trenord and the Innsbruck and Lienz services in ÖBB. Some Italian legs of through
+trains differ in times or stops. For instance, ÖBB has train 1827 leaving Brennero at 06:30 and
+STA at 06:32 with an extra stop at Vipiteno. MOTIS cannot merge these reliably. Keep the existing
+through services and [exclude their STA copies](transit-timetable.md#what-we-change). On lines 124
+and 400 we compared stops, times and service days. ÖBB’s 1883 also appears as 16225 or 16308
+and 1888 as 16719. On 11 January we keep 54 of 61 STA trains on line 400.
+We omit the disputed trips in full, so a longer Italian leg can be missing. We also leave out
+the replacement buses on 400 where ÖBB still shows trains. Recheck the numbers before the
+import reaches 10 July 2027, when ÖBB’s current file loses 1826, 1828 and 1829, and at timetable changes.
+
+Keep Trentino’s B140 instead of STA’s 140 (the 06:57 from Cavalese is sometimes split), and
+the Swiss file’s copies of 273 and 811. Six bus trips in the whole file put stops over 2 km apart
+in the same minute and fail the speed check. After filtering and applying calendar exceptions,
+28 December has 295 trains, 8,520 buses and 694 lift trips. There are 244 trains on New Year’s Day,
+295 on 11 January and 273 on 15 February. The file runs through 11 December 2027.
+
+Two weekday checks against the published schedules are [train 16287](https://www.suedtirolmobil.info/fileadmin/pdf/2027/200_20261213.pdf)
+from Bolzano at 08:35 to Merano at 09:15 and [bus 110](https://www.suedtirolmobil.info/fileadmin/pdf/2027/110_20261213.pdf)
+from Bolzano station at 08:00 to Bronzolo Paese at 08:43.
 
 ### Occupancy forecasts at departure
 

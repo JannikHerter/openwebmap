@@ -28,6 +28,12 @@ no known platforms at its position (an individual trip may lack the platform cod
 times or a straight-line speed over 200 km/h even with a minute for rounding. Unused POLREGIO
 stops go too. A trip left out loses all its calls.
 
+For [South Tyrol](transit.md#south-tyrol) we take STA’s rail routes whose IDs begin with `3-`,
+except for the through trains on 124 and 400 listed by number in `sta_trips` in the download script.
+We omit lines 140, 273, 811, B400 and SEV223.
+The same checks on sequence, times and speed as for POLREGIO apply, with 120 km/h for buses
+and 200 km/h otherwise. We keep the stops of the remaining trips and their parent stations.
+
 [Additional filters checked on 28 December](../research/2026-12-licences-west.md#verification):
 
 - For scheduled coaches in Nord we keep three-digit line numbers beginning with 8 or 9,
