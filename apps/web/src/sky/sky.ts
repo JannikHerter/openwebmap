@@ -56,7 +56,8 @@ function parseKinds(packed: unknown, levels: number[]): Kinds | undefined {
 function parseCredits(json: unknown): SkyTable["credits"] {
   if (!Array.isArray(json)) return [];
   const credits = json.map((entry: { text?: unknown; tiles?: unknown } | null) => {
-    if (typeof entry?.text !== "string" || !Array.isArray(entry.tiles)) return undefined;
+    if (typeof entry?.text !== "string" || !entry.text || !Array.isArray(entry.tiles))
+      return undefined;
     const tiles = entry.tiles.map((tile) => /^(\d+)\/(\d+)$/.exec(String(tile)));
     if (!tiles.length || !tiles.every((tile) => tile !== null)) return undefined;
     return { text: entry.text, tiles: tiles.map(([, x, y]) => [Number(x), Number(y)] as const) };

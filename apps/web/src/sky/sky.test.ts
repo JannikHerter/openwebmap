@@ -120,6 +120,7 @@ test("a place names whose heights it has, near a border both, and all of them wh
     [null],
     [{ text: "A" }],
     [credits[0], { text: "B", tiles: [] }],
+    [{ ...credits[0], text: "" }],
   ])
     expect(at({ credits: none }, MUENSTER)).toBe(credit);
   expect(at({ credits: [credits[0], { text: "B", tiles: ["266/169", null] }] }, MUENSTER)).toBe(
