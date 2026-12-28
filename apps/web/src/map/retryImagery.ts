@@ -26,7 +26,7 @@ export function retryBusyImagery(map: MapLibreMap): void {
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   map.on("error", (event) => {
-    const { sourceId, error, tile } = event as unknown as TileError;
+    const { sourceId, error, tile } = event as TileError;
     if (sourceId !== IMAGERY_SOURCE || error?.status !== 503 || !tile) return;
     const { x, y, z } = tile.tileID.canonical;
     const key = `${z}/${x}/${y}`;

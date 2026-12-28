@@ -97,19 +97,6 @@ export type PoiCategory =
   | "nature"
   | "lodging";
 
-export const POI_CATEGORIES: readonly PoiCategory[] = [
-  "food",
-  "shopping",
-  "services",
-  "health",
-  "public",
-  "education",
-  "culture",
-  "transport",
-  "nature",
-  "lodging",
-];
-
 /** Icon circle and label colour per POI category, for a light and a dark map. */
 export const POI_COLORS: Record<"light" | "dark", Record<PoiCategory, string>> = {
   light: {

@@ -208,7 +208,7 @@ function compare(where: string, tile: Tile, full: Drawn[], slim: Drawn[], r: Rea
   }
 }
 
-/** The outlines around building parts need their ids (buildings3d.ts `outlinesWithParts`). */
+/** The outlines around building parts need their ids (buildings3d.ts `matchOutlines`). */
 function compareIds(where: string, full: Drawn[], slim: Drawn[]) {
   const box = (f: Drawn) => f.feature.bbox();
   const parts = full.filter((f) => f.feature.properties.kind === "building_part").map(box);

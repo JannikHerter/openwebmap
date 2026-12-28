@@ -6,7 +6,8 @@ import type { LayerState } from "../ui/LayerLegend.tsx";
 /** What to look at: a source, the style layers drawn from it, and the zoom they start at. */
 export interface DrawnLayer {
   source: string;
-  layers: string[];
+  /** Keep this array stable across renders so the tile listeners stay attached. */
+  layers: readonly string[];
   from: number;
 }
 
@@ -14,7 +15,7 @@ export interface DrawnLayer {
  * Whether anything of the layer is drawn in view. The middle first: a town at zoom 12 has
  * thousands of transit lines, and MapLibre makes an object of each one it finds.
  */
-function anythingDrawn(map: MapLibreMap, ids: string[]): boolean {
+function anythingDrawn(map: MapLibreMap, ids: readonly string[]): boolean {
   const layers = ids.filter((id) => map.getLayer(id));
   if (!layers.length) return false;
   const { clientWidth: w, clientHeight: h } = map.getContainer();
@@ -39,7 +40,6 @@ export function useDrawnState(
   on = true,
 ): [LayerState | undefined, () => void] {
   const [state, setState] = useState<LayerState | undefined>("loading");
-  const ids = layers.join();
   useEffect(() => {
     if (!map || !on) return;
     let failed = false;
@@ -55,7 +55,7 @@ export function useDrawnState(
     const look = (done: boolean) => {
       if (map.getZoom() < from) return show("zoom");
       if (failed && !stale) return show("failed");
-      if (anythingDrawn(map, ids.split(","))) {
+      if (anythingDrawn(map, layers)) {
         failed = false;
         show(undefined);
       } else if (failed) show("failed");
@@ -92,8 +92,7 @@ export function useDrawnState(
       if (!e.tile || e.sourceDataType === "visibility") return;
       if (e.sourceId !== source) {
         // a layer may draw from a second source of its own (the street photos' dots)
-        if (empty && ids.split(",").some((id) => map.getLayer(id)?.source === e.sourceId))
-          look(false);
+        if (empty && layers.some((id) => map.getLayer(id)?.source === e.sourceId)) look(false);
         return;
       }
       if (failed && stale) {
@@ -117,7 +116,7 @@ export function useDrawnState(
       map.off("sourcedata", onData);
       map.off("sourcedataloading", onLoading);
     };
-  }, [map, on, source, ids, from]);
+  }, [map, on, source, layers, from]);
 
   const retry = useCallback(() => {
     const tiles = map?.getSource<VectorTileSource>(source);

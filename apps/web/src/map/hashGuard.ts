@@ -57,7 +57,7 @@ function throttle(fn: () => void, ms: number): MapHash["_updateHash"] {
  * view there is newer than the map's: it is left for its `hashchange`, which moves the map.
  */
 export function guardHashWrites(map: MapLibreMap): void {
-  const hash = (map as unknown as { _hash?: Partial<MapHash> })._hash;
+  const hash: Partial<MapHash> | undefined = map._hash;
   // no hash option, or a MapLibre whose handler changed: as it was (the smoke e2e test
   // "search finds a town …" notices)
   if (

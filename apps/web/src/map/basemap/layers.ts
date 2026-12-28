@@ -122,7 +122,7 @@ const roadClass = <T>(values: Record<RoadClass, T>, fallback: T): E =>
     ["service", ...SERVICE_PATHS],
     values.service,
     fallback,
-  ] as unknown as E;
+  ] as E;
 
 /** Fill width (px) per class at zooms 6, 10, 13, 15, 18. */
 const WIDTHS: Record<RoadClass, [number, number, number, number, number]> = {

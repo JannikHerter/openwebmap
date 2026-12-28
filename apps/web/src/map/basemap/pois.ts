@@ -561,7 +561,7 @@ function matchKind<T extends string | number>(
   // none (every kind of the extra layer has an icon): a `match` needs a branch
   if (!groups.size) return ["literal", fallback] as ExpressionSpecification;
   const branches = [...groups].flatMap(([v, names]) => [names.length === 1 ? names[0] : names, v]);
-  return ["match", KIND, ...branches, fallback] as unknown as ExpressionSpecification;
+  return ["match", KIND, ...branches, fallback] as ExpressionSpecification;
 }
 
 /** The zoom a POI appears from: its tier, and for unnamed ones UNNAMED_ZOOM. */
@@ -609,7 +609,7 @@ export function poiIcon(kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecificati
     branches.push(kind, ["match", ["coalesce", DETAIL, ""], ...inner, plain]);
   }
   if (!branches.length) return plain;
-  return ["match", KIND, ...branches, plain] as unknown as ExpressionSpecification;
+  return ["match", KIND, ...branches, plain] as ExpressionSpecification;
 }
 
 export function poiColor(dark: boolean, kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecification {
@@ -650,10 +650,7 @@ export const EXTRA_POI_LAYER = "pois_extra";
 /** Every layer of POIs, for clicks, the keyboard, filters and 3D occlusion. */
 export const POI_LAYERS = [POI_LAYER, EXTRA_POI_LAYER];
 
-/**
- * A POI layer: the basemap's (`pois`), or the extra one (EXTRA_POI_LAYER,
- * only its kinds: EXTRA_POI_KINDS).
- */
+/** `extra` selects the overlay’s layer ID and kinds. Both sources use the `pois` tile layer. */
 export function poiLayer(
   source: string,
   palette: Palette,

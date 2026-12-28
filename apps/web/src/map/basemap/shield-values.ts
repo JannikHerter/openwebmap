@@ -47,14 +47,14 @@ function property(value: unknown, name: string): Evaluated {
   const parsed = createPropertyExpression(value, name, specs[name] as never);
   if (parsed.result !== "success")
     throw new Error(`${name}: ${parsed.value.map((e) => e.message).join()}`);
-  return parsed.value as unknown as Evaluated;
+  return parsed.value as Evaluated;
 }
 
 function filter(value: unknown): Evaluated {
   const parsed = createExpression(value, latest.filter as never);
   if (parsed.result !== "success")
     throw new Error(`filter: ${parsed.value.map((e) => e.message).join()}`);
-  return parsed.value as unknown as Evaluated;
+  return parsed.value as Evaluated;
 }
 
 /** A row's slots, parsed once. Countries can share a row. */
