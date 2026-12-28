@@ -1887,7 +1887,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Search failed and no downloaded region can search: the way to one is Offline maps. */
-    private fun searchNeedsRegion(): Boolean = c.offlineSearch.available().isEmpty()
+    private fun searchNeedsRegion(): Boolean = !c.offlineSearch.hasIndex()
 
     /** A spot a plus code names; `town`: the place a short code was found from (web: PlaceInput's `plusCodePlace`). */
     private fun plusCodePlace(code: String, at: LngLat, town: Place? = null) = Place(
@@ -2783,7 +2783,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val at = state.nearbyHours?.at(now())
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
-                        hasIndex = c.offlineSearch.available().isNotEmpty(),
+                        hasIndex = c.offlineSearch.hasIndex(),
                         open = at?.let { time -> { p: Place -> p.isOpenAt(time) } },
                     )
                 }
