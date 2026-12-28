@@ -10,14 +10,14 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   GH_TOKEN: ${{ github.token }}
-  RECORDS_RUN: 52237678924
-  COUNTRY: nl
-  DUMP: netherlands
+  RECORDS_RUN: 52225459353
+  COUNTRY: fr
+  DUMP: france-monacco
   # a town the register calls otherwise than our records do: both forms have to find its addresses (asked as sums)
-  REGISTER_SAYS: "'s-Gravenhage"
-  WE_SAY: "Den Haag"
+  REGISTER_SAYS: ""
+  WE_SAY: ""
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
