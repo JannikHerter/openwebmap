@@ -37,7 +37,11 @@ export function writeStored<T>(key: string, value: T): boolean {
   }
 }
 
-export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: T) => T)) => void] {
+/** The setter returns what `writeStored` does: whether it is kept. */
+export function useStored<T>(
+  key: string,
+  fallback: T,
+): [T, (value: T | ((prev: T) => T)) => boolean] {
   const [value, setValue] = useState<T>(() => readStored(key, fallback));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: fallback is a default value, only the key matters
@@ -62,8 +66,9 @@ export function useStored<T>(key: string, fallback: T): [T, (value: T | ((prev: 
     (next: T | ((prev: T) => T)) => {
       const resolved =
         typeof next === "function" ? (next as (prev: T) => T)(readStored(key, fallback)) : next;
-      writeStored(key, resolved);
+      const kept = writeStored(key, resolved);
       setValue(resolved);
+      return kept;
     },
     [key],
   );
