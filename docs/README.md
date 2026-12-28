@@ -19,6 +19,7 @@
 - [data-sources/lez.md](data-sources/lez.md) — low-emission zones on car routes
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
+- [data-sources/opening-hours.md](data-sources/opening-hours.md) — how both apps read OSM's opening hours, and nights past midnight
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
 - [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
