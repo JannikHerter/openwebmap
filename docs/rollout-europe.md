@@ -165,7 +165,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
   first update after 2027-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
 - **Do it before mid-February 2027:** Overture deletes the release #754 reads about 60 days after it came out. Once the server has
   converted it, it keeps the result. Later, [take a newer release](data-sources/addresses.md#a-new-release) first.
-- **Lower Saxony** (#754) asks to tell its survey office, LGLN, about the use (AGNB 7.2). Nobody has yet.
+- **Lower Saxony** (#754): the operator handles the [LGLN notice for address search](data-sources/licence-requests.md#lgln-address-notice) under AGNB 7.2.
 - **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then go on where it
   stopped (more cases: hosting.md, just above [The tiles phase](hosting.md#the-tiles-phase)):
   - *The build on your PC failed:* run `OFFLINE_SEARCH= scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
