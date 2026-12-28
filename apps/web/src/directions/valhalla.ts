@@ -16,6 +16,7 @@ import {
   withTimeout,
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
+import { foreign, listInBothScripts, namesInBothScripts, spokenNames } from "../lib/latin.ts";
 import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
@@ -245,6 +246,8 @@ export interface Route {
   crossesBorder: boolean;
   /** The countries it goes through ("de"), if the router says. */
   countries?: string[];
+  /** On a route through several: where its roads with names in other alphabets are. */
+  roadCountries?: Record<string, string>;
   /** Where the signs say miles per hour: stretches of the shape, by index. */
   mph?: MphStretches;
   /**
@@ -293,6 +296,8 @@ interface ValhallaManeuver {
   verbal_transition_alert_instruction?: string;
   verbal_post_transition_instruction?: string;
   street_names?: string[];
+  /** where the street changes its name after the turn */
+  begin_street_names?: string[];
   length: number;
   time: number;
   begin_shape_index: number;
@@ -375,6 +380,22 @@ export class RoutingError extends Error {
     this.limitM = (tooFar && Number(/limit: (\d+) meters/.exec(message)?.[1])) || undefined;
   }
 }
+
+/** Throws when a stop is in a closed area; false (no wait) where there is nothing to look up. */
+function refuseClosed(stops: LngLat[]): false | Promise<void> {
+  const closed = inClosedArea(stops);
+  if (!closed) return false;
+  return closed.then((is) => {
+    if (is) throw new RoutingError("a stop is in a closed area", true);
+  });
+}
+
+/** The names that a maneuver's instruction may have in it. */
+const namesOf = (m?: ValhallaManeuver): string[] => [
+  ...(m?.street_names ?? []),
+  ...(m?.begin_street_names ?? []),
+  ...Object.values(m?.sign ?? {}).flatMap((els) => (els ?? []).map((e) => e.text)),
+];
 
 function toSign(sign: ValhallaManeuver["sign"]): ManeuverSign | undefined {
   if (!sign) return undefined;
@@ -522,13 +543,10 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
   const mph: MphStretches = [];
-  // All areas visited, including trips that leave a country and come back.
-  const countries = new Set(
-    trip.legs
-      .flatMap((leg) => leg.summary?.admins ?? [])
-      .map((a) => a.country_code.toLowerCase())
-      .filter(Boolean),
-  );
+  // All areas visited, including trips that leave a country and come back; the start's first.
+  const countries = new Set<string>();
+  const byName = new Map<string, number>();
+  const roadCountries: Record<string, string> = {};
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
@@ -539,30 +557,42 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       if (signsInMph(country))
         mph.push([start + offset, (along[i + 1]?.start ?? points.length - 1) + offset]);
     }
+    for (const { country_code } of leg.summary?.admins ?? [])
+      if (country_code) countries.add(country_code.toLowerCase());
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
-    for (const m of leg.maneuvers) {
+    for (const [i, m] of leg.maneuvers.entries()) {
+      // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
+      const { country } = along.findLast((s) => s.country && s.start <= m.begin_shape_index) ?? {};
+      const names = m.street_names ?? [];
+      const sign = toSign(m.sign);
+      const { branch = [], toward = [] } = sign ?? {};
+      // an instruction may name the next turn's street too: "Then …", "Enter X and take the exit onto Y"
+      const named = [m, leg.maneuvers[i + 1]].flatMap(namesOf);
+      const spoken = m.verbal_pre_transition_instruction ?? m.instruction;
       const maneuver: Maneuver = {
         type: m.type,
-        instruction: m.instruction,
-        streetNames: m.street_names ?? [],
+        instruction: namesInBothScripts(m.instruction, named, country),
+        streetNames: listInBothScripts(names, country),
         lengthM: m.length * 1000,
         timeS: m.time,
         beginShapeIndex: m.begin_shape_index + offset,
         endShapeIndex: m.end_shape_index + offset,
       };
       if (m.highway) maneuver.highway = true;
-      if (m.verbal_pre_transition_instruction)
-        maneuver.verbalPre = m.verbal_pre_transition_instruction;
+      if (m.verbal_pre_transition_instruction || foreign.test(spoken))
+        maneuver.verbalPre = spokenNames(spoken, named, country);
       if (m.verbal_transition_alert_instruction)
-        maneuver.verbalAlert = m.verbal_transition_alert_instruction;
+        maneuver.verbalAlert = spokenNames(m.verbal_transition_alert_instruction, named, country);
       if (m.verbal_post_transition_instruction)
-        maneuver.verbalPost = m.verbal_post_transition_instruction;
+        maneuver.verbalPost = spokenNames(m.verbal_post_transition_instruction, named, country);
       if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
-      // a stretch nobody knows the country of (the British bases on Cyprus) keeps to the last one's side
-      if (drivesOnLeft(along.findLast((s) => s.country && s.start <= m.begin_shape_index)?.country))
-        maneuver.driveOnLeft = true;
-      const sign = toSign(m.sign);
-      if (sign) maneuver.sign = sign;
+      if (drivesOnLeft(country)) maneuver.driveOnLeft = true;
+      if (sign)
+        maneuver.sign = {
+          ...sign,
+          branch: listInBothScripts(branch, country),
+          toward: listInBothScripts(toward, country),
+        };
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)
       if (!lastLeg && isArrival(m.type)) {
@@ -573,15 +603,13 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
         maneuver.stop = legIndex + 1;
       }
       maneuvers.push(maneuver);
+      const [road] = names;
+      if (road && country && foreign.test(road)) roadCountries[labelName(road)] = country;
+      if (road) byName.set(road, (byName.get(road) ?? 0) + maneuver.lengthM);
     }
   });
 
   // "via" = names of the longest stretches
-  const byName = new Map<string, number>();
-  for (const m of maneuvers) {
-    const name = m.streetNames[0];
-    if (name) byName.set(name, (byName.get(name) ?? 0) + m.lengthM);
-  }
   const roads: Record<string, number> = {};
   for (const [name, m] of byName) roads[labelName(name)] = (roads[labelName(name)] ?? 0) + m;
   const via = Object.entries(roads)
@@ -603,6 +631,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
     ...(countries.size && { countries: [...countries] }),
+    ...(countries.size > 1 && Object.keys(roadCountries).length && { roadCountries }),
     ...(mph.length && { mph }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
@@ -797,18 +826,19 @@ async function request(
    */
   extra: {
     weights?: Record<string, unknown>;
-    elevation?: boolean;
+    elevation?: boolean | undefined;
     nearby?: number[] | undefined;
     throughClosures?: boolean;
     /** Only walks with at most this many stretches of busy road (`busyRoads`). */
     maxBusyRoads?: number;
     /** Nobody is waiting for it: a long search (`isLongSearch`) leaves the router to others. */
     speculative?: boolean;
+    /** The first waypoint is where the user is on the way, not a stop: no reason to refuse. */
+    underway?: boolean | undefined;
   } = {},
 ): Promise<ValhallaResponse> {
-  // (no wait where there is nothing to look up)
-  const closed = inClosedArea(waypoints);
-  if (closed && (await closed)) throw new RoutingError("a stop is in a closed area", true);
+  const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
+  if (refused) await refused;
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)
@@ -915,7 +945,7 @@ async function request(
       // never any way for a car: from and to a road nearby. Not round `exclude`: a stop behind
       // a planned closure stays, and the route says the closure can't be avoided
       if (costing !== "truck" && !extra.nearby && !exclude.length) {
-        const nearby = await unreachableStops(waypoints, mode, options, signal);
+        const nearby = await unreachableStops(waypoints, mode, options, extra.underway, signal);
         const moved = nearby && (await again(true, { nearby }, true));
         if (moved?.trip) return { ...moved, nearby };
       }
@@ -1126,6 +1156,7 @@ async function unreachableStops(
   waypoints: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
+  underway: boolean | undefined,
   signal?: AbortSignal,
 ): Promise<number[] | undefined> {
   const found = (nearby: number[]) =>
@@ -1141,7 +1172,7 @@ async function unreachableStops(
       [],
       false,
       false,
-      { nearby },
+      { nearby, underway },
     ).catch(noPath);
   const all = waypoints.map((_, i) => i);
   if (!(await found(all))) return undefined;
@@ -1160,6 +1191,9 @@ export async function fetchTrackRoute(
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<Route> {
+  // (in between it may lead through one)
+  const refused = refuseClosed([track[0], track.at(-1)].filter((p) => p !== undefined));
+  if (refused) await refused;
   const step = Math.max(1, Math.ceil(track.length / MAX_TRACK_POINTS));
   const shape = track.filter((_, i) => i % step === 0 || i === track.length - 1);
   const res = await fetch("/api/route/trace_route", {
@@ -1225,6 +1259,7 @@ async function withoutSteps(
   exclude: ExcludedSpot[],
   signal?: AbortSignal,
   when?: TransitTime,
+  underway?: boolean,
 ): Promise<ValhallaResponse> {
   let best = first;
   const avoided = [...exclude];
@@ -1251,9 +1286,7 @@ async function withoutSteps(
       avoided,
       true,
       true,
-      {
-        elevation: true,
-      },
+      { elevation: true, underway },
     ).catch(() => undefined);
     if (!next?.trip) return best;
     best = next;
@@ -1362,8 +1395,9 @@ export async function fetchLiveRoute(
   /** A drive planned for a time (an Outing's): no live traffic, the usual one then. And the
    * seconds at its stops. */
   when?: TripTime,
-  /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
-  elevation = false,
+  /** `elevation`: with the heights along a bike or walking route (a designed Tour's DIN 33466
+   * time). `underway`: from where the user is on the way, as in `request`. */
+  { elevation, underway }: { elevation?: boolean; underway?: boolean } = {},
 ): Promise<Route> {
   const planned = when?.time !== undefined;
   const data = await request(
@@ -1377,9 +1411,7 @@ export async function fetchLiveRoute(
     [],
     true,
     true,
-    {
-      elevation,
-    },
+    { elevation, underway },
   );
   if (!data.trip) throw new RoutingError("no route", true);
   const borders = await bordersFor([data.trip]);
@@ -1458,6 +1490,8 @@ interface RouteUpdates {
   onReusable?: (routes: Route[]) => void;
   /** Opening the Bike tab shows the route its time came from. */
   openTab?: boolean;
+  /** While navigating: from where the user is, which may be a road through a closed area. */
+  underway?: boolean;
 }
 
 export async function fetchThroughClosures(
@@ -1534,7 +1568,7 @@ export async function fetchRoutes(
   options: RouteOptions,
   signal?: AbortSignal,
   trip?: TripTime,
-  { onEnriched, findMore, onReusable, openTab }: RouteUpdates = {},
+  { onEnriched, findMore, onReusable, openTab, underway }: RouteUpdates = {},
 ): Promise<Route[]> {
   const when =
     mode === "auto" && trip?.visits
@@ -1551,7 +1585,9 @@ export async function fetchRoutes(
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
   const ask = (cancel = signal) =>
-    request(waypoints, mode, options, !planned, "alternates", cancel, when);
+    request(waypoints, mode, options, !planned, "alternates", cancel, when, [], true, true, {
+      underway,
+    });
   const ready =
     openTab && mode === "bicycle" ? openTabRide(waypoints, options, ask, signal) : undefined;
   const main = exclude.length
@@ -1567,12 +1603,14 @@ export async function fetchRoutes(
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
-      ? request(waypoints, mode, options, false, "summary", signal, when).catch(() => undefined)
+      ? request(waypoints, mode, options, false, "summary", signal, when, [], true, true, {
+          underway,
+        }).catch(() => undefined)
       : Promise.resolve(undefined);
   let live = await main;
   signal?.throwIfAborted();
   if (mode === "pedestrian" && options.wheelchair)
-    live = await withoutSteps(live, waypoints, mode, options, exclude, signal, when);
+    live = await withoutSteps(live, waypoints, mode, options, exclude, signal, when, underway);
   const trips = [live.trip, ...(live.alternates ?? []).map((a) => a.trip)].filter(
     (t): t is ValhallaTrip => !!t,
   );

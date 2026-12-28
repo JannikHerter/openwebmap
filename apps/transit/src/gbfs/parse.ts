@@ -521,7 +521,11 @@ export function parseStationInformation(
 }
 
 /** `docks`: num_docks_available can be believed. */
-export function parseStationStatus(root: unknown, docks = false): GbfsFile<StationStatus[]> {
+export function parseStationStatus(
+  root: unknown,
+  docks = false,
+  checked = false,
+): GbfsFile<StationStatus[]> {
   const out: StationStatus[] = [];
   let skipped = 0;
   for (const s of arrayAt(dataOf(root), "stations")) {
@@ -546,6 +550,12 @@ export function parseStationStatus(root: unknown, docks = false): GbfsFile<Stati
       isRenting: bool(s, "is_renting", true),
       isReturning: bool(s, "is_returning", true),
     };
+    if (checked) {
+      st.reportedAt = parseTimestamp(s.last_reported) ?? 0;
+      st.isInstalled = s.is_installed === true;
+      st.isRenting = s.is_renting === true;
+      st.isReturning = s.is_returning === true && (asCount(s.num_docks_available) ?? 0) > 0;
+    }
     const free = docks ? asCount(s.num_docks_available) : undefined;
     if (free !== undefined) st.numDocksAvailable = free;
     if (Array.isArray(s.vehicle_types_available)) {
@@ -570,13 +580,19 @@ export function parseStationStatus(root: unknown, docks = false): GbfsFile<Stati
         st.vehicleDocksAvailable.push({ vehicleTypeIds: ids, count: asCount(vd.count) ?? 0 });
       }
     }
+    if (
+      checked &&
+      (!st.vehicleTypesAvailable?.length ||
+        st.vehicleTypesAvailable.reduce((n, t) => n + t.count, 0) !== num)
+    )
+      st.isRenting = false;
     out.push(st);
   }
   return envelope(root, out, skipped);
 }
 
 /** vehicle_status (3.x) and free_bike_status (1.x/2.x). */
-export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
+export function parseVehicleStatus(root: unknown, checked = false): GbfsFile<VehicleStatus[]> {
   const data = dataOf(root);
   const arr = Array.isArray(data.vehicles)
     ? data.vehicles
@@ -586,6 +602,7 @@ export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
   if (!arr) throw new Error("missing vehicles/bikes array");
   const out: VehicleStatus[] = [];
   let skipped = 0;
+  const seen = new Set<string>();
   for (const v of arr) {
     if (!isObj(v)) {
       skipped++;
@@ -602,8 +619,26 @@ export function parseVehicleStatus(root: unknown): GbfsFile<VehicleStatus[]> {
     }
     const uris = rentalUris(v);
     const range = asNumber(v.current_range_meters);
+    const reported = parseTimestamp(v.last_reported);
+    if (checked) {
+      if (
+        !hasPos ||
+        stationId ||
+        !str(v, "vehicle_type_id") ||
+        seen.has(id) ||
+        v.is_reserved !== false ||
+        v.is_disabled !== false ||
+        ("last_reported" in v && !reported) ||
+        (v.current_range_meters != null && !(range && range > 0))
+      ) {
+        skipped++;
+        continue;
+      }
+      seen.add(id);
+    }
     out.push({
       id,
+      ...(checked && reported && { reportedAt: reported }),
       ...(la !== undefined && lo !== undefined && { lat: la, lon: lo }),
       vehicleTypeId: str(v, "vehicle_type_id"),
       ...(stationId && { stationId }),
@@ -636,19 +671,29 @@ export function parseRule(r: Obj): GeofencingRule {
   };
 }
 
-function rulesOf(v: unknown): { rules: GeofencingRule[]; skipped: number } {
+function rulesOf(v: unknown, strict = false): { rules: GeofencingRule[]; skipped: number } {
   const rules: GeofencingRule[] = [];
   let skipped = 0;
   if (Array.isArray(v)) {
     for (const r of v) {
-      if (isObj(r)) rules.push(parseRule(r));
+      if (
+        isObj(r) &&
+        (!strict ||
+          (typeof r.ride_start_allowed === "boolean" &&
+            typeof r.ride_end_allowed === "boolean" &&
+            typeof r.ride_through_allowed === "boolean" &&
+            (r.vehicle_type_ids === undefined ||
+              (Array.isArray(r.vehicle_type_ids) &&
+                r.vehicle_type_ids.every((id) => typeof id === "string" && id)))))
+      )
+        rules.push(parseRule(r));
       else skipped++;
     }
   }
   return { rules, skipped };
 }
 
-export function parseGeofencingZones(root: unknown): GbfsFile<GeofencingZones> {
+export function parseGeofencingZones(root: unknown, strict = false): GbfsFile<GeofencingZones> {
   const data = dataOf(root);
   const fc = data.geofencing_zones;
   if (!isObj(fc) || fc.type !== "FeatureCollection") {
@@ -661,7 +706,7 @@ export function parseGeofencingZones(root: unknown): GbfsFile<GeofencingZones> {
       skipped++;
       continue;
     }
-    const { rules, skipped: s } = rulesOf(f.properties.rules);
+    const { rules, skipped: s } = rulesOf(f.properties.rules, strict);
     skipped += s;
     if (rules.length === 0) {
       skipped++;
@@ -678,7 +723,7 @@ export function parseGeofencingZones(root: unknown): GbfsFile<GeofencingZones> {
     }
   }
   // required in 3.0, but some feeds don't have it
-  const g = rulesOf(data.global_rules);
+  const g = rulesOf(data.global_rules, strict);
   return envelope(root, { zones, globalRules: g.rules }, skipped + g.skipped);
 }
 
@@ -709,13 +754,30 @@ export function applyFile(
   name: FeedFileName,
   root: unknown,
   fetchedAt: number,
-  cfg: Pick<FeedConfig, "docks" | "everyS" | "credit"> = {},
+  cfg: Pick<FeedConfig, "name" | "docks" | "everyS" | "credit" | "bikes"> = {},
 ): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number; skipped: number } {
   let file: GbfsFile<unknown>;
   const next: ParsedFeed = { ...feed };
+  const bikes = cfg.bikes;
+  if (bikes) {
+    next.checkedStations = true;
+    next.dublinRacks = bikes.dublinRacks;
+  }
   switch (name) {
     case "system_information": {
       const f = parseSystemInformation(root);
+      if (bikes) {
+        if (f.data.systemId !== bikes.systemId) throw new Error("unexpected bike system_id");
+        // Rely on omitted fields for CC0 only in the version we checked (GBFS 3.0).
+        const d = dataOf(root);
+        if (
+          cfg.credit?.licence === "CC0" &&
+          (f.version !== "3.0" || d.license_url || (d.license_id && d.license_id !== "CC0-1.0"))
+        )
+          throw new Error("check the bike feed licence");
+        f.data.name = bikes.name;
+      }
+      if (cfg.name) f.data.name = cfg.name;
       next.systemInformation = f.data;
       file = f;
       break;
@@ -729,13 +791,15 @@ export function applyFile(
     case "station_information": {
       // (the ODbL's conditions here: no corrected copy, docs/data-sources/transit.md)
       const f = parseStationInformation(root, !cfg.credit?.licence.startsWith("ODbL"));
-      next.stationInformation = f.data;
+      next.stationInformation = bikes ? f.data.filter((s) => s.lat !== 0 || s.lon !== 0) : f.data;
       file = f;
       break;
     }
     case "station_status": {
-      const f = parseStationStatus(root, cfg.docks);
-      if (cfg.everyS) f.ttlS = cfg.everyS;
+      const f = parseStationStatus(root, cfg.docks, !!bikes);
+      if (bikes?.dublinRacks && (f.data.length || f.skipped))
+        throw new Error("unexpected rack station status");
+      if (cfg.everyS) f.ttlS = bikes ? Math.max(f.ttlS ?? 0, cfg.everyS) : cfg.everyS;
       next.stationStatus = f.data;
       next.stationStatusAt = Math.min(
         fetchedAt,
@@ -746,8 +810,8 @@ export function applyFile(
     }
     case "vehicle_status":
     case "free_bike_status": {
-      const f = parseVehicleStatus(root);
-      if (cfg.everyS) f.ttlS = cfg.everyS;
+      const f = parseVehicleStatus(root, !!bikes);
+      if (cfg.everyS) f.ttlS = bikes ? Math.max(f.ttlS ?? 0, cfg.everyS) : cfg.everyS;
       next.vehicleStatus = f.data;
       next.vehicleStatusAt = Math.min(
         fetchedAt,
@@ -757,13 +821,29 @@ export function applyFile(
       break;
     }
     case "geofencing_zones": {
-      const f = parseGeofencingZones(root);
+      const f = parseGeofencingZones(root, bikes?.dublinRacks);
+      if (
+        bikes?.dublinRacks &&
+        (f.skipped ||
+          !f.data.zones.length ||
+          f.data.globalRules.length !== 1 ||
+          !f.data.globalRules.some(
+            (r) => !r.vehicleTypeIds.length && !r.rideStartAllowed && !r.rideEndAllowed,
+          ))
+      )
+        throw new Error("missing dockless bike restrictions");
       next.geofencingZones = f.data;
       file = f;
       break;
     }
   }
   const lastUpdated = plausibleTime(file.lastUpdated, fetchedAt);
+  if (
+    bikes &&
+    (name === "station_status" || name === "vehicle_status" || name === "free_bike_status") &&
+    (!lastUpdated || lastUpdated > fetchedAt + 60_000)
+  )
+    throw new Error("invalid bike status date");
   if (lastUpdated !== undefined) {
     next.lastUpdated = Math.max(next.lastUpdated ?? 0, lastUpdated);
   }

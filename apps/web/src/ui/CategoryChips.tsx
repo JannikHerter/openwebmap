@@ -1,9 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { t } from "../lib/i18n.ts";
+import { direction, t } from "../lib/i18n.ts";
 import { categoryName } from "../search/intentLabels.ts";
 import type { ListedId } from "../state.tsx";
 import { CATEGORIES, categoryIcon, isKind } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
+
+// scrollLeft is negative when the row starts on the right.
+const sign = direction === "rtl" ? -1 : 1;
 
 /**
  * Horizontally scrollable chip row: a soft fade appears on the side(s) where more chips are
@@ -12,22 +15,24 @@ import { Icon } from "./Icon.tsx";
  */
 function useChipScroller(wheel: boolean) {
   const ref = useRef<HTMLElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
+  const [edges, setEdges] = useState({ start: false, end: false });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const update = () =>
       setEdges({
-        left: el.scrollLeft > 2,
-        right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+        start: sign * el.scrollLeft > 2,
+        end: sign * el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
       });
     const onWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const canMove =
-        e.deltaY > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 0;
+        e.deltaY > 0
+          ? sign * el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+          : sign * el.scrollLeft > 0;
       if (!canMove) return;
       e.preventDefault();
-      el.scrollBy({ left: e.deltaY, behavior: "auto" });
+      el.scrollBy({ left: sign * e.deltaY, behavior: "auto" });
     };
     // keyboard focus: the whole button comes in, clear of the fade and the "more" arrow
     // (scroll-padding-inline); browsers leave a half-visible one where it is. Not for a
@@ -43,29 +48,39 @@ function useChipScroller(wheel: boolean) {
     if (wheel) el.addEventListener("wheel", onWheel, { passive: false });
     const resize = new ResizeObserver(update);
     resize.observe(el);
+    // Filters can arrive after the row is measured without changing its own width.
+    const content = new MutationObserver(update);
+    content.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
       el.removeEventListener("scroll", update);
       el.removeEventListener("focusin", onFocus);
       el.removeEventListener("wheel", onWheel);
       resize.disconnect();
+      content.disconnect();
     };
   }, [wheel]);
-  const className = `chips${edges.left ? " fade-left" : ""}${edges.right ? " fade-right" : ""}`;
-  /** A mouse without a sideways wheel sees that there's more: one click scrolls on. */
-  const more = () => {
-    const el = ref.current;
-    if (el) el.scrollBy({ left: el.clientWidth * 0.7 });
-  };
-  return { ref, className, more, hiddenRight: edges.right };
-}
-
-/** "More this way" for the mouse only: keyboard focus scrolls into view, touch swipes. */
-function MoreButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="chips-more" tabIndex={-1} aria-hidden="true" onClick={onClick}>
-      <Icon name="chevron-right" size={16} />
-    </button>
-  );
+  const className = `chips${edges.start ? " fade-start" : ""}${edges.end ? " fade-end" : ""}`;
+  // Mouse shortcuts. Touch scrolls the row and keyboard focus brings each chip into view.
+  const arrows = (["start", "end"] as const).map((edge) => {
+    if (!edges[edge]) return null;
+    const next = edge === "end";
+    return (
+      <button
+        key={edge}
+        type="button"
+        className={`chips-more ${edge}`}
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={() => {
+          const el = ref.current;
+          if (el) el.scrollBy({ left: sign * (next ? 1 : -1) * el.clientWidth * 0.7 });
+        }}
+      >
+        <Icon name={next ? "chevron-right" : "chevron-left"} size={18} />
+      </button>
+    );
+  });
+  return { ref, className, arrows };
 }
 
 /** Any row of buttons that may be wider than its room (a place's actions): scrolls sideways. */
@@ -79,7 +94,7 @@ export function ScrollRow({ className, children }: { className: string; children
       >
         {children}
       </div>
-      {row.hiddenRight ? <MoreButton onClick={row.more} /> : null}
+      {row.arrows}
     </div>
   );
 }
@@ -105,7 +120,7 @@ export function CategoryChips({
   leading?: ReactNode;
   label?: string;
 }) {
-  const chips = useChipScroller(true);
+  const chips = useChipScroller(!selected);
   return (
     <div className="chips-wrap">
       <nav ref={chips.ref} className={chips.className} aria-label={label ?? t("categories")}>
@@ -132,7 +147,7 @@ export function CategoryChips({
         })}
         {extra}
       </nav>
-      {chips.hiddenRight ? <MoreButton onClick={chips.more} /> : null}
+      {chips.arrows}
     </div>
   );
 }

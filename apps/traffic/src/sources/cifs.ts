@@ -63,7 +63,7 @@ function incidentOf(entry: unknown): CifsIncident | undefined {
 /** Water, power and gas are laid metre by metre: nobody digs up more than this at once. */
 const PIPES_M = 1000;
 
-function lineOf(polyline: string | undefined): Position[] {
+export function cifsLine(polyline: string | undefined): Position[] {
   const n = (polyline ?? "")
     .trim()
     .split(/[\s,]+/)
@@ -117,7 +117,7 @@ export function parseCifs(body: Buffer): Site[] {
   const sites = list.flatMap((entry): Site[] => {
     const i = incidentOf(entry);
     if (i && REPORTS.has(i.type ?? "")) return [];
-    const line = lineOf(i?.polyline);
+    const line = cifsLine(i?.polyline);
     if (!i || line.length === 0) {
       unreadable++;
       return [];

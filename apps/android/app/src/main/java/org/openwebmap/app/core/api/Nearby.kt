@@ -96,6 +96,6 @@ internal suspend fun Geocoder.nearbyPlaces(
     }
     // No live feeds offline, and their places have no OSM tags to pass a filter.
     val feeds = !answer.fromPhone && extra.isEmpty() &&
-        (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories)
+        (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories || tags.any(::facilityTag))
     answer to usedKm.takeIf { feeds }
 }

@@ -1,0 +1,74 @@
+<payloadPublication lang="eng" type="SituationPublication">
+  <publicationTime>2026-12-27T09:30:14+01:00</publicationTime>
+  <situation id="34246" version="660545">
+    <headerInformation>
+      <confidentiality>noRestriction</confidentiality>
+      <informationStatus>real</informationStatus>
+    </headerInformation>
+    <situationRecord id="34246-39941" version="660543" type="MaintenanceWorks">
+      <situationRecordCreationReference>34246-39941</situationRecordCreationReference>
+      <situationRecordVersionTime>2024-04-26T13:49:05+02:00</situationRecordVersionTime>
+      <probabilityOfOccurrence>certain</probabilityOfOccurrence>
+      <validity>
+        <validityStatus>definedByValidityTimeSpec</validityStatus>
+        <validityTimeSpecification>
+          <overallStartTime>2020-05-29T00:00:00+02:00</overallStartTime>
+          <overallEndTime>2029-05-29T18:00:00+02:00</overallEndTime>
+          <validPeriod>
+            <startOfPeriod>2020-05-29T00:00:00+02:00</startOfPeriod>
+            <endOfPeriod>2029-05-29T18:00:00+02:00</endOfPeriod>
+          </validPeriod>
+        </validityTimeSpecification>
+      </validity>
+      <impact>
+        <numberOfOperationalLanes>0</numberOfOperationalLanes>
+        <originalNumberOfLanes>2</originalNumberOfLanes>
+        <trafficConstrictionType>roadBlocked</trafficConstrictionType>
+      </impact>
+      <generalPublicComment>
+        <comment>
+          <values>
+            <value>Titre:Nouvelle tape</value>
+            <value>C,2. Except bus scolaire.</value>
+          </values>
+        </comment>
+      </generalPublicComment>
+      <groupOfLocations type="Linear">
+        <tpegLinearLocation>
+          <tpegDirection>unknown</tpegDirection>
+          <tpegLinearLocationType>segment</tpegLinearLocationType>
+          <to type="TpegNonJunctionPoint">
+            <pointCoordinates>
+              <latitude>49.714263979573154</latitude>
+              <longitude>6.304287120879002</longitude>
+            </pointCoordinates>
+            <name>
+              <descriptor>
+                <values>
+                  <value lang="en">CR129</value>
+                </values>
+              </descriptor>
+              <tpegOtherPointDescriptorType>linkName</tpegOtherPointDescriptorType>
+            </name>
+          </to>
+          <from type="TpegNonJunctionPoint">
+            <pointCoordinates>
+              <latitude>49.69184807503533</latitude>
+              <longitude>6.291867835775066</longitude>
+            </pointCoordinates>
+            <name>
+              <descriptor>
+                <values>
+                  <value lang="en">CR129</value>
+                </values>
+              </descriptor>
+              <tpegOtherPointDescriptorType>linkName</tpegOtherPointDescriptorType>
+            </name>
+          </from>
+        </tpegLinearLocation>
+      </groupOfLocations>
+      <urgentRoadworks>false</urgentRoadworks>
+      <roadMaintenanceType>other</roadMaintenanceType>
+    </situationRecord>
+  </situation>
+</payloadPublication>

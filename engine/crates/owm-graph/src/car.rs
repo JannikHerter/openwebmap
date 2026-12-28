@@ -93,7 +93,8 @@ impl Lane {
             _ => 10,
         };
         // length / speed in ms is length * 3600 / speed
-        (u64::from(e.length) * 9 * u64::from(factor) / u64::from(self.speed)) as u32
+        let ms = u64::from(e.length) * 9 * u64::from(factor) / u64::from(self.speed);
+        ms.min(u32::MAX.into()) as u32
     }
 }
 
@@ -101,7 +102,8 @@ pub fn passable(n: &Node) -> bool {
     u64::from(n.access) & CAR != 0
 }
 
-/// A very short road inside a junction: with a left turn onto it, another left turn after it is a U-turn.
+/// A very short road inside a junction: with a left turn onto it, another left turn after it is a U-turn. (Right turns
+/// where one drives on the left.)
 pub fn in_a_junction(lane: &Lane, e: &Edge) -> bool {
     lane.internal && e.length <= 8
 }

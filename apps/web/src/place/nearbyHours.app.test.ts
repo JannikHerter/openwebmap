@@ -126,6 +126,7 @@ test("a failed download leaves the shops listed, and Open now says that it faile
   expect(lines()).toEqual([]);
   await click(button("Open now"));
   await waitFor(() => expect($(".category")?.textContent).toContain("Search is not available"));
+  expect(document.querySelectorAll(".category .status.error")).toHaveLength(1);
   expect(names()).toEqual([]);
 
   // a chain's list too, where the filter stays on
