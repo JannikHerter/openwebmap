@@ -752,6 +752,7 @@
   "privacyPolicy": "Privacy",
   "sourceCode": "Source code",
   "openSourceLicenses": "Open-source licences",
+  "mapFontLicense": "Map font licence (Noto)",
   "settings": "Settings",
   "language": "Language",
   "languageAuto": "Automatic (browser language)",
