@@ -404,6 +404,23 @@ fn the_same_edges_in_another_order_are_a_change() {
 }
 
 #[test]
+fn an_area_that_turns_round_looks_the_same() {
+    // seen in Czechia, way 291485388 in December 2026: its outline was drawn the other way round and got a new corner
+    // elsewhere. A tile that has only old edges isn't drawn again, so an edge has to be cut at the same point in both
+    // directions. Here 199 edges go through the border of two tiles: a wrong rounding shows at one cut of thirty
+    let mut old: Vec<Object> = (0..200)
+        .map(|n| node(10 + n as i64, if n % 2 == 0 { 50_000 + n * 37 } else { 115_000 - n * 53 }, n * 2_111))
+        .collect();
+    old.extend([node(1, 0, 425_000), node(2, 0, -3_000), node(3, -4_000, 200_000)]);
+    let ring: Vec<i64> = (10..210).chain([1, 2, 10]).collect();
+    let back: Vec<i64> = ring.iter().rev().copied().collect();
+    let changed: Vec<i64> = back.iter().flat_map(|n| if *n == 2 { vec![2, 3] } else { vec![*n] }).collect();
+    old.push(way(1, FOREST, &ring));
+    compare_states("turned-round", &old, &[way(1, FOREST, &back)]);
+    compare_states("turned-round-and-changed", &old, &[way(1, FOREST, &changed)]);
+}
+
+#[test]
 fn a_part_far_away_changes_nothing_here() {
     // an area of two parts, 10 km apart, the first one with a spike. The second one goes away
     let mut old = vec![node(1, 0, 0), node(2, 9_000, 0), node(3, 9_000, 9_000), node(4, 15_000, 12_000)];

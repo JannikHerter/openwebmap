@@ -21,7 +21,7 @@ use crate::tile::{TileId, render};
 
 /// Of the tiles and what they are drawn from (`Far`). A program that stores something else there, or draws something
 /// differently, has another one: it can't go on with these tiles.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// How often a Wikidata item is looked up on Wikipedia. Not loaded yet: every place counts the same.
 fn no_ranks(_: u64) -> u64 {
