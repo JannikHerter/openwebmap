@@ -671,6 +671,15 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `nearby can ask the offline index for the next fifty places`() {
+        fun nearby(limit: Int) = ask("/reverse", marktplatz, marktplatzLat, "osm_tag" to "amenity", "radius" to "2", "limit" to limit.toString())
+        val more = nearby(101)
+        assertEquals(100, more.size)
+        assertEquals(nearby(50), more.take(50))
+        assertEquals(50, ask("/reverse", marktplatz, marktplatzLat, "radius" to "2", "limit" to "101").size)
+    }
+
+    @Test
     fun `places of a kind with an extra tag (osm_extra, as the server)`() {
         val near = arrayOf(marktplatz, marktplatzLat, "osm_tag" to "amenity:restaurant", "radius" to "1", "limit" to "50")
         fun JsonObject.cuisines() = this["extra"]?.jsonObject?.get("cuisine")?.jsonPrimitive?.content
