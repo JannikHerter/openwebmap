@@ -1,7 +1,7 @@
 //! Hash tables that are small in WASM: the standard library's are compiled once for every pair of
 //! types, 70 times in the search module. There (and with the feature `small`, for tests), one table
-//! of places in a list is used for all types, and only the list is compiled for each. Elsewhere they
-//! are the standard library's. As there, no order is promised.
+//! of places in a list is used for all types, and only the lists of keys and of values are compiled
+//! for each. Elsewhere they are the standard library's. As there, no order is promised.
 
 #[cfg(not(any(feature = "small", target_arch = "wasm32")))]
 pub use std::collections::{HashMap, HashSet, hash_map::Entry};
@@ -15,6 +15,7 @@ mod small {
     use std::borrow::Borrow;
     use std::fmt;
     use std::hash::{Hash, Hasher};
+    use std::iter::Zip;
     use std::ops::Index;
     use std::{slice, vec};
 
@@ -131,15 +132,53 @@ mod small {
         h.finish() as u32
     }
 
+    /// The keys, in a list, and where each stands. All that needs them compared or hashed is here, so
+    /// that it is compiled once for a type of keys, whatever values belong to them.
+    #[derive(Clone)]
+    struct Keys<K> {
+        list: Vec<K>,
+        table: Table,
+    }
+
+    impl<K> Keys<K> {
+        #[inline(never)]
+        fn add(&mut self, key: K, hash: u32) {
+            self.table.push(hash);
+            self.list.push(key);
+        }
+
+        #[inline(never)]
+        fn swap_remove(&mut self, i: usize) -> K {
+            self.table.swap_remove(i);
+            self.list.swap_remove(i)
+        }
+    }
+
+    impl<K: Hash + Eq> Keys<K> {
+        #[inline(never)]
+        fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Result<usize, u32>
+        where
+            K: Borrow<Q>,
+        {
+            let hash = hash(key);
+            let is = &mut |i: usize| {
+                let own: &Q = self.list[i].borrow();
+                own == key
+            };
+            self.table.find(hash, is).ok_or(hash)
+        }
+    }
+
     #[derive(Clone)]
     pub struct HashMap<K, V> {
-        list: Vec<(K, V)>,
-        table: Table,
+        keys: Keys<K>,
+        /// of each key
+        values: Vec<V>,
     }
 
     impl<K, V> Default for HashMap<K, V> {
         fn default() -> Self {
-            HashMap { list: Vec::new(), table: Table::default() }
+            HashMap { keys: Keys { list: Vec::new(), table: Table::default() }, values: Vec::new() }
         }
     }
 
@@ -150,15 +189,15 @@ mod small {
 
         #[cfg(test)]
         pub fn first_hash(&self) -> u32 {
-            self.table.hashes[0]
+            self.keys.table.hashes[0]
         }
 
         pub fn len(&self) -> usize {
-            self.list.len()
+            self.keys.list.len()
         }
 
         pub fn is_empty(&self) -> bool {
-            self.list.is_empty()
+            self.keys.list.is_empty()
         }
 
         pub fn clear(&mut self) {
@@ -166,80 +205,69 @@ mod small {
         }
 
         pub fn iter(&self) -> Iter<'_, K, V> {
-            Iter(self.list.iter())
+            self.keys().zip(self.values())
         }
 
         pub fn iter_mut(&mut self) -> impl Iterator<Item = (&K, &mut V)> {
-            self.list.iter_mut().map(|(k, v)| (&*k, v))
+            self.keys.list.iter().zip(self.values.iter_mut())
         }
 
-        pub fn keys(&self) -> impl Iterator<Item = &K> + Clone {
-            self.list.iter().map(|e| &e.0)
+        pub fn keys(&self) -> slice::Iter<'_, K> {
+            self.keys.list.iter()
         }
 
-        pub fn values(&self) -> impl Iterator<Item = &V> + Clone {
-            self.list.iter().map(|e| &e.1)
+        pub fn values(&self) -> slice::Iter<'_, V> {
+            self.values.iter()
         }
 
         pub fn retain(&mut self, mut keep: impl FnMut(&K, &mut V) -> bool) {
             let mut i = 0;
-            while let Some((k, v)) = self.list.get_mut(i) {
-                if keep(k, v) {
+            while let Some(v) = self.values.get_mut(i) {
+                if keep(&self.keys.list[i], v) {
                     i += 1;
                 } else {
-                    self.table.swap_remove(i);
-                    self.list.swap_remove(i);
+                    self.keys.swap_remove(i);
+                    self.values.swap_remove(i);
                 }
             }
         }
     }
 
     impl<K: Hash + Eq, V> HashMap<K, V> {
-        fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Option<usize>
-        where
-            K: Borrow<Q>,
-        {
-            self.table.find(hash(key), &mut |i| {
-                let own: &Q = self.list[i].0.borrow();
-                own == key
-            })
-        }
-
         pub fn get<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Option<&V>
         where
             K: Borrow<Q>,
         {
-            self.find(key).map(|i| &self.list[i].1)
+            self.keys.find(key).ok().map(|i| &self.values[i])
         }
 
         pub fn get_mut<Q: Hash + Eq + ?Sized>(&mut self, key: &Q) -> Option<&mut V>
         where
             K: Borrow<Q>,
         {
-            self.find(key).map(|i| &mut self.list[i].1)
+            self.keys.find(key).ok().map(|i| &mut self.values[i])
         }
 
         pub fn contains_key<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> bool
         where
             K: Borrow<Q>,
         {
-            self.find(key).is_some()
+            self.keys.find(key).is_ok()
         }
 
         pub fn remove<Q: Hash + Eq + ?Sized>(&mut self, key: &Q) -> Option<V>
         where
             K: Borrow<Q>,
         {
-            let i = self.find(key)?;
-            self.table.swap_remove(i);
-            Some(self.list.swap_remove(i).1)
+            let i = self.keys.find(key).ok()?;
+            self.keys.swap_remove(i);
+            Some(self.values.swap_remove(i))
         }
 
         pub fn entry(&mut self, key: K) -> Entry<'_, K, V> {
-            let hash = hash(&key);
-            match self.table.find(hash, &mut |i| self.list[i].0 == key) {
-                Some(at) => Entry::Occupied(Occupied { map: self, at }),
-                None => Entry::Vacant(Vacant { map: self, key, hash }),
+            match self.keys.find(&key) {
+                Ok(at) => Entry::Occupied(Occupied { map: self, at }),
+                Err(hash) => Entry::Vacant(Vacant { map: self, key, hash }),
             }
         }
 
@@ -272,16 +300,16 @@ mod small {
 
     impl<'a, K, V> Occupied<'a, K, V> {
         pub fn into_mut(self) -> &'a mut V {
-            &mut self.map.list[self.at].1
+            &mut self.map.values[self.at]
         }
     }
 
     impl<'a, K, V> Vacant<'a, K, V> {
         pub fn insert(self, value: V) -> &'a mut V {
-            let at = self.map.list.len();
-            self.map.table.push(self.hash);
-            self.map.list.push((self.key, value));
-            &mut self.map.list[at].1
+            let at = self.map.values.len();
+            self.map.keys.add(self.key, self.hash);
+            self.map.values.push(value);
+            &mut self.map.values[at]
         }
     }
 
@@ -343,46 +371,32 @@ mod small {
         }
     }
 
-    pub struct Iter<'a, K, V>(slice::Iter<'a, (K, V)>);
-
-    impl<K, V> Clone for Iter<'_, K, V> {
-        fn clone(&self) -> Self {
-            Iter(self.0.clone())
-        }
-    }
-
-    impl<'a, K, V> Iterator for Iter<'a, K, V> {
-        type Item = (&'a K, &'a V);
-
-        fn next(&mut self) -> Option<Self::Item> {
-            self.0.next().map(|e| (&e.0, &e.1))
-        }
-    }
+    pub type Iter<'a, K, V> = Zip<slice::Iter<'a, K>, slice::Iter<'a, V>>;
 
     impl<'a, K, V> IntoIterator for &'a HashMap<K, V> {
         type Item = (&'a K, &'a V);
         type IntoIter = Iter<'a, K, V>;
 
-        fn into_iter(self) -> Iter<'a, K, V> {
+        fn into_iter(self) -> Self::IntoIter {
             self.iter()
         }
     }
 
     impl<K, V> IntoIterator for HashMap<K, V> {
         type Item = (K, V);
-        type IntoIter = vec::IntoIter<(K, V)>;
+        type IntoIter = Zip<vec::IntoIter<K>, vec::IntoIter<V>>;
 
         fn into_iter(self) -> Self::IntoIter {
-            self.list.into_iter()
+            self.keys.list.into_iter().zip(self.values)
         }
     }
 
     #[derive(Clone)]
-    pub struct HashSet<T>(HashMap<T, ()>);
+    pub struct HashSet<T>(Keys<T>);
 
     impl<T> Default for HashSet<T> {
         fn default() -> Self {
-            HashSet(HashMap::default())
+            HashSet(Keys { list: Vec::new(), table: Table::default() })
         }
     }
 
@@ -392,19 +406,19 @@ mod small {
         }
 
         pub fn len(&self) -> usize {
-            self.0.len()
+            self.0.list.len()
         }
 
         pub fn is_empty(&self) -> bool {
-            self.0.is_empty()
+            self.0.list.is_empty()
         }
 
         pub fn clear(&mut self) {
-            self.0.clear();
+            *self = Self::default();
         }
 
-        pub fn iter(&self) -> SetIter<'_, T> {
-            SetIter(self.0.iter())
+        pub fn iter(&self) -> slice::Iter<'_, T> {
+            self.0.list.iter()
         }
     }
 
@@ -413,12 +427,14 @@ mod small {
         where
             T: Borrow<Q>,
         {
-            self.0.contains_key(key)
+            self.0.find(key).is_ok()
         }
 
         /// Whether it is new.
+        #[inline(never)]
         pub fn insert(&mut self, key: T) -> bool {
-            self.0.insert(key, ()).is_none()
+            let hash = self.0.find(&key).err();
+            hash.map(|hash| self.0.add(key, hash)).is_some()
         }
     }
 
@@ -430,7 +446,7 @@ mod small {
 
     impl<T: Hash + Eq> PartialEq for HashSet<T> {
         fn eq(&self, other: &Self) -> bool {
-            self.0 == other.0
+            self.len() == other.len() && self.iter().all(|t| other.contains(t))
         }
     }
 
@@ -460,47 +476,21 @@ mod small {
         }
     }
 
-    pub struct SetIter<'a, T>(Iter<'a, T, ()>);
-
-    impl<T> Clone for SetIter<'_, T> {
-        fn clone(&self) -> Self {
-            SetIter(self.0.clone())
-        }
-    }
-
-    impl<'a, T> Iterator for SetIter<'a, T> {
-        type Item = &'a T;
-
-        fn next(&mut self) -> Option<&'a T> {
-            self.0.next().map(|e| e.0)
-        }
-    }
-
     impl<'a, T> IntoIterator for &'a HashSet<T> {
         type Item = &'a T;
-        type IntoIter = SetIter<'a, T>;
+        type IntoIter = slice::Iter<'a, T>;
 
-        fn into_iter(self) -> SetIter<'a, T> {
+        fn into_iter(self) -> Self::IntoIter {
             self.iter()
-        }
-    }
-
-    pub struct SetIntoIter<T>(vec::IntoIter<(T, ())>);
-
-    impl<T> Iterator for SetIntoIter<T> {
-        type Item = T;
-
-        fn next(&mut self) -> Option<T> {
-            self.0.next().map(|e| e.0)
         }
     }
 
     impl<T> IntoIterator for HashSet<T> {
         type Item = T;
-        type IntoIter = SetIntoIter<T>;
+        type IntoIter = vec::IntoIter<T>;
 
-        fn into_iter(self) -> SetIntoIter<T> {
-            SetIntoIter(self.0.into_iter())
+        fn into_iter(self) -> Self::IntoIter {
+            self.0.list.into_iter()
         }
     }
 }
