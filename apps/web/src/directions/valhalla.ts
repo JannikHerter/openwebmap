@@ -17,7 +17,7 @@ import {
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { foreign, listInBothScripts, namesInBothScripts, spokenNames } from "../lib/latin.ts";
-import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
+import { type CountryAt, hasOurRoads, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
@@ -38,7 +38,7 @@ import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
-import { CUT_OFF_M, MISSED_STOP_M, post } from "./trace.ts";
+import { CUT_OFF_M, MISSED_STOP_M, NO_ROAD_M, post } from "./trace.ts";
 import { isFixed, staysS, type TripTime, tripTimes, waits } from "./visits.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -861,7 +861,13 @@ async function request(
       // the clock of the next leg moves on by it: that leg gets the usual traffic of then, and
       // today's jams fade out as they do along a long drive (Valhalla: within an hour)
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
-      ...(extra.nearby?.includes(i) ? NEARBY : {}),
+      ...(extra.nearby?.includes(i) ? { radius: NEARBY.radius } : {}),
+      // A stop far from every road would be put on a ferry line, however far away: 6 km across
+      // Tenerife without its roads were 2,626 km, to Huelva and back. Who is on the way can be on one.
+      search_filter: {
+        ...(extra.underway && i === 0 ? {} : { exclude_ferry: true }),
+        ...(extra.nearby?.includes(i) ? NEARBY.search_filter : {}),
+      },
     })),
     costing,
     costing_options: costingOpts,
@@ -961,10 +967,18 @@ async function request(
       data.error_code === 154,
     );
   }
+  const missed = missedBy(waypoints, data.trip);
+  const roadless = waypoints.filter(
+    (_, i) => (missed[i] ?? 0) >= NO_ROAD_M && !(extra.underway && i === 0),
+  );
+  if (roadless.length) {
+    const countryAt = await loadCountryAt();
+    if (countryAt && roadless.some((p) => !hasOurRoads(p, countryAt)))
+      throw new RoutingError("no road near a stop", true);
+  }
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
   if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
-    const missed = missedBy(waypoints, data.trip);
     if (missed.some((m) => m >= CUT_OFF_M)) {
       const through = await request(
         waypoints,

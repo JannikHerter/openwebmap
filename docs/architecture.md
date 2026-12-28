@@ -98,6 +98,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **Stops without a road** (web and Android): the router puts a stop on the nearest way within 35 km, and a ferry line counts as one. So
+  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. The apps send `search_filter.exclude_ferry` with every stop,
+  except for where someone is while on the way: that can be on a ferry. And a stop outside the served countries (or far out at sea) that its route misses by
+  5 km or more (`NO_ROAD_M`) gets "no route": Kaliningrad was routed from a road 33 km away. In a served country the nearest road
+  stays the answer at any distance: a hut, a glacier.
 - **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
   that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
   directions say how far, and that the time doesn't include it, and the map dots the rest in a

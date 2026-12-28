@@ -249,6 +249,33 @@ class RouterTest {
     }
 
     @Test
+    fun `a stop is never put on a ferry line, nor on a road of another country far away`() = runTest {
+        val gdansk = LngLat(18.646, 54.352)
+        val border = LngLat(19.9, 54.35)
+        val kaliningrad = LngLat(20.45, 54.71)
+        val line = encodePolyline(listOf(gdansk, border), 6)
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":90,"time":4000},"legs":[{"shape":"$line","maneuvers":[{"type":1,"begin_shape_index":0,"length":90,"time":4000}]}]}}""")
+        }
+        suspend fun to(end: LngLat, underway: Boolean = false) =
+            router.liveRoute(listOf(gdansk, end), TravelMode.CAR, RouteOptions(), "live-1", underway = underway)
+        fun filters() = http.to("/api/route/route").first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() }
+        try {
+            to(kaliningrad)
+            fail("a route that ends 50 km before Kaliningrad")
+        } catch (e: RoutingException) {
+            assertTrue(e.noRoute)
+        }
+        assertEquals(List(2) { """{"exclude_ferry":true}""" }, filters())
+        // in our countries it is a hut, and the nearest road the right answer
+        to(LngLat(20.2, 54.2))
+        // on the way the first point can be on a ferry
+        http.requests.clear()
+        to(border, underway = true)
+        assertEquals(listOf("{}", """{"exclude_ferry":true}"""), filters())
+    }
+
+    @Test
     fun `native alternatives share five motorway match slots and stay in route order`() = runTest {
         val points = (0..2).map { LngLat(0.0, it.toDouble()) }
         val shape = encodePolyline(points, 6)
@@ -1347,11 +1374,11 @@ class RouterTest {
         get() = json["locations"]!!.jsonArray.mapIndexedNotNull { i, at ->
             val filter = at.jsonObject["search_filter"]?.toString()
             if (at.jsonObject["radius"] == null) {
-                assertNull(filter)
+                assertEquals("""{"exclude_ferry":true}""", filter)
                 return@mapIndexedNotNull null
             }
             assertEquals("150", at.jsonObject["radius"].text)
-            assertEquals("""{"exclude_tunnel":true,"exclude_ramp":true,"max_road_class":"primary"}""", filter)
+            assertEquals("""{"exclude_ferry":true,"exclude_tunnel":true,"exclude_ramp":true,"max_road_class":"primary"}""", filter)
             i
         }
     private val Request.timed get() = json["date_time"] != null

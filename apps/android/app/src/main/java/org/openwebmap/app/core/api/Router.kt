@@ -1077,9 +1077,13 @@ class Router(
                             // traffic of then, and today's jams fade out as they do along a long
                             // drive (Valhalla: within an hour)
                             if (mode == TravelMode.CAR && timed) waitsS.getOrNull(i)?.takeIf { it > 0 }?.let { put("waiting", it) }
-                            if (i in nearby) {
-                                put("radius", NEARBY_M)
-                                putJsonObject("search_filter") {
+                            if (i in nearby) put("radius", NEARBY_M)
+                            // A stop far from every road would be put on a ferry line, however far
+                            // away: 6 km across Tenerife without its roads were 2,626 km, to Huelva
+                            // and back. Who is on the way can be on one.
+                            putJsonObject("search_filter") {
+                                if (!(underway && i == 0)) put("exclude_ferry", true)
+                                if (i in nearby) {
                                     put("exclude_tunnel", true)
                                     put("exclude_ramp", true)
                                     put("max_road_class", "primary")
@@ -1225,11 +1229,14 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
+        val missed = missedBy(waypoints, data.trip)
+        if (waypoints.indices.any { missed[it] >= NO_ROAD_M && !(underway && it == 0) && countryAt(waypoints[it]) !in servedRegion.value.countries }) {
+            throw RoutingException("no road near a stop", noRoute = true)
+        }
         // The same closure can also come back as a route from the far side of it, without a word:
         // the router moves a stop that hardly any roads can be reached from to the nearest road
         // that leads on. (The phone's own router knows no live closures.)
         if (mode == TravelMode.CAR && live && timed && retries && !throughClosures && !res.local) {
-            val missed = missedBy(waypoints, data.trip)
             if (missed.any { it >= CUT_OFF_M }) {
                 val through = routeDetail {
                     request(
