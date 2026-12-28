@@ -203,6 +203,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
   },
   {
+    name: "Région Auvergne-Rhône-Alpes",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/reseau-interurbain-cars-region-ain-01",
+  },
+  {
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
@@ -248,9 +253,19 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/ametis",
   },
   {
+    name: "Région Bretagne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/ar-bus-landerneau-daoulas-transport",
+  },
+  {
     name: "Communauté d'Agglomération du Caudrésis et du Catésis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-arc-en-ciel-secteur-nord-perimetre-caudresis-catesis",
+  },
+  {
+    name: "Oùra",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arche-agglo-le-bus-horaires-du-reseau-de-lagglomeration-de-tain-tournon-07",
   },
   {
     name: "Communauté Urbaine d'Arras",
@@ -788,6 +803,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/ctlb-donnees-theoriques-et-rt-aix-les-bains-lac-du-bourget",
   },
   {
+    name: "Optymo - Belfort",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-circuits-et-horaires-du-reseau-optymo-de-belfort",
+  },
+  {
     name: "Grand Avignon",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-orizo-grand-avignon",
@@ -826,11 +846,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Le Grand Charolais",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/bus-plm",
-  },
-  {
-    name: "Région Bretagne",
-    licence: "ODbL 1.0",
-    url: "https://transport.data.gouv.fr/datasets/finistair-region-bretagne",
   },
   {
     name: "Quimper Bretagne Occidentale",
@@ -1046,6 +1061,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Transport du Grand Longwy",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tgl",
+  },
+  {
+    name: "Toulouse métropole",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain",
   },
   {
     name: "TLP Mobilités",
