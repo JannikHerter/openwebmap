@@ -169,6 +169,28 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
   },
   {
+    re: /\bKoleje Małopolskie open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://bip.malopolska.pl/malopolskiekoleje,p,YWN0aXZlOjI5MzQxNjc.html",
+    }),
+  },
+  {
+    re: /\bMZK-Pabianice open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/",
+    }),
+  },
+  {
+    re: /\bZIM Słupsk open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://zimslupsk.pl/otwarte-dane.html" }),
+  },
+  {
+    re: /\bMZK Zielona Góra open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.mzk.zgora.pl/dla-deweloperow" }),
+  },
+  {
     re: /\bPOLREGIO open data\b/g,
     url: (m) => ({ text: m[0], url: "https://polregio.pl/pl/bip/rozklad-jazdy/" }),
   },
