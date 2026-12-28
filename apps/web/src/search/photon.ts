@@ -1,9 +1,10 @@
-import type { ChargeLocation } from "@openwebmap/shared";
+import type { ChargeLocation, Facility } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
+import { kindLabel } from "../place/osmLabels.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -29,6 +30,7 @@ export interface Place {
   hiking?: boolean;
   /** Fast charger selected by the EV planner. Time depends on the route and range. */
   charger?: { source: ChargeLocation["source"]; powerKw: number };
+  facility?: Facility;
   /** As a stop of the trip: how long to stay there, and its times. */
   visit?: Visit;
   tags?: Record<string, string>;
@@ -75,6 +77,8 @@ interface PhotonProperties {
 }
 
 interface PhotonResponse {
+  /** The query is the word for a kind of place ("museum", in any language): only when it is. */
+  kind_word?: boolean;
   features: Array<{ geometry: { coordinates: LngLat }; properties: PhotonProperties }>;
 }
 
@@ -122,10 +126,21 @@ export function formatAddress(p: PhotonProperties, includeName = false): string 
 /** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
 export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim();
 
+// A numbered facility can be the result of an address search. Keep its address as the title.
+const FACILITIES = new Set([
+  "amenity=drinking_water",
+  "amenity=toilets",
+  "amenity=atm",
+  "leisure=playground",
+]);
+
 export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const p = f.properties;
+  const category = p.osm_key && p.osm_value ? `${p.osm_key}=${p.osm_value}` : undefined;
   const name = tidyName(
-    p.name ?? (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
+    p.name ??
+      (!p.housenumber && category && FACILITIES.has(category) ? kindLabel(category) : undefined) ??
+      (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
   );
   // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
   const overture = p.extra?.["overture:id"];
@@ -152,7 +167,7 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   if (Object.keys(addr).length) place.addr = addr;
   if (p.street_names?.length) place.streetNames = p.street_names;
   if (p.other_names?.length) place.otherNames = p.other_names;
-  if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
+  if (category) place.category = category;
   if (p.type) place.kind = p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
   if (p.state) place.state = p.state;
@@ -469,7 +484,9 @@ export async function placesAlong(
 /** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
 const hasName = (p: Place) =>
   !!p.name &&
-  (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`));
+  (!/^-?\d/.test(p.name) ||
+    (!!p.addr?.street &&
+      p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
 const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
 
@@ -528,9 +545,17 @@ export function mergeResults(
    * means the IKEA stores near the map, not the tower or bus stop called "IKEA".
    */
   brand: Place[] = [],
+  /**
+   * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
+   * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
+   * exactly that name still leads.
+   */
+  kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
+  // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain")
+  const mayLead = (p: Place) => !kind || (MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q);
+  const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
@@ -590,7 +615,13 @@ export function mergeResults(
   const wellKnownHere = (p: Place, i: number) =>
     wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
   const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
-  const ranked = biased
+  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+  const airportNamed = (p: Place) => hasWord(p) && (q.length >= 5 || exact.length > 0);
+  // an airport around but outside the view, of the search without a position, is one of them:
+  // from the middle of London "airport" is Heathrow too
+  const beyondView = kind ? airports.filter((p) => airportNamed(p) && !near(p) && around(p)) : [];
+  const ranked = [...biased, ...beyondView.slice(0, 1)]
     .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
     .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
     .map(({ p }) => p);
@@ -617,9 +648,9 @@ export function mergeResults(
   const strong = nativeLandmark ?? top;
   const landmark =
     // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || !localWord(strong))
+    strong && ((!!view && near(strong)) || (mayLead(strong) && !localWord(strong)))
       ? strong
-      : exactFar && !nearWord
+      : exactFar && !nearWord && mayLead(exactFar)
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
@@ -665,10 +696,8 @@ export function mergeResults(
     );
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
-  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
-  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
   const airport = airports
-    .filter((p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0)))
+    .filter((p) => byCode(p) || (airportNamed(p) && (!kind || near(p))))
     .slice(0, 1);
   const codeFirst = airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
@@ -676,7 +705,10 @@ export function mergeResults(
   const order = codeFirst
     ? [...airport, ...lead, ...exact, ...local, ...settlements]
     : [...lead, ...exact, ...airport, ...local, ...settlements];
-  for (const p of order.map(asStation)) {
+  // of a kind of place, whatever else is far away comes after all that is around
+  const tooFar = (p: Place) => !mayLead(p) && !around(p);
+  const shownAs = order.map(asStation);
+  for (const p of [...shownAs.filter((p) => !tooFar(p)), ...shownAs.filter(tooFar)]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -732,7 +764,14 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
  * suggestions again at once, and the same query from the same spot isn't sent twice. Back from
  * a card to a nearby list shows its rows at once.
  */
-const recentSearches = new Map<string, { at: number; places: Place[]; radiusKm?: number }>();
+const recentSearches = new Map<string, KeptAnswer>();
+interface KeptAnswer {
+  at: number;
+  places: Place[];
+  radiusKm?: number;
+  /** `kind_word` */
+  kind?: boolean;
+}
 const RECENT_SEARCHES = 100;
 const RECENT_SEARCH_MS = 5 * 60_000;
 
@@ -741,8 +780,13 @@ function cachedAnswer(url: string) {
   return hit && Date.now() - hit.at < RECENT_SEARCH_MS ? hit : undefined;
 }
 
-function keepAnswer(url: string, places: Place[], radiusKm?: number) {
-  const answer = { at: Date.now(), places, ...(radiusKm === undefined ? {} : { radiusKm }) };
+function keepAnswer(url: string, places: Place[], radiusKm?: number, kind?: boolean): KeptAnswer {
+  const answer = {
+    at: Date.now(),
+    places,
+    ...(radiusKm === undefined ? {} : { radiusKm }),
+    ...(kind ? { kind } : {}),
+  };
   recentSearches.delete(url);
   recentSearches.set(url, answer);
   // the oldest first (a Map keeps insertion order)
@@ -755,14 +799,18 @@ function keepAnswer(url: string, places: Place[], radiusKm?: number) {
 
 /** The places a search endpoint answers, from `recentSearches` while recent. */
 async function recentPlaces(url: string, signal?: AbortSignal, brand = false): Promise<Place[]> {
+  return (await recentAnswer(url, signal, brand)).places;
+}
+
+async function recentAnswer(url: string, signal?: AbortSignal, brand = false): Promise<KeptAnswer> {
   const hit = cachedAnswer(url);
-  if (hit) return hit.places;
+  if (hit) return hit;
   const res = await fetch(url, { signal: withTimeout(signal) });
   checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
-  const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
-  return keepAnswer(url, places).places;
+  const data: PhotonResponse = res.ok ? await res.json() : { features: [] };
+  return keepAnswer(url, data.features.map(placeFromPhoton), undefined, data.kind_word);
 }
 
 const photonUrl = (params: URLSearchParams) => `/api/search/api?${params}`;
@@ -946,8 +994,8 @@ export async function search(
 
 async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
-  const nearby = recentPlaces(urls.local, opts.signal);
-  if (!opts.near) return { places: townCenters(await nearby) };
+  const nearby = recentAnswer(urls.local, opts.signal);
+  if (!opts.near) return { places: townCenters((await nearby).places) };
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -958,15 +1006,15 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     if (!url) return [];
     // Turkish and Arabic already search in the local language (lang=default).
     const request =
-      url === urls.local ? nearby : recentPlaces(url, opts.signal, url === urls.brand);
+      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand);
     try {
-      return await Promise.race([request, deadline]);
+      return await Promise.race([request.then((answer) => answer.places), deadline]);
     } catch (err) {
       if ((err as Error).name === "AbortError") throw err;
       return [];
     }
   };
-  const [local, global, native, airports, found] = await Promise.all([
+  const [{ places: local, kind }, global, native, airports, found] = await Promise.all([
     nearby,
     optional(urls.global),
     optional(urls.native),
@@ -982,7 +1030,8 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
-  const places = mergeResults(local, global, q, opts.limit ?? 8, view, native, airports, stores);
+  const limit = opts.limit ?? 8;
+  const places = mergeResults(local, global, q, limit, view, native, airports, stores, kind);
   const brand = brandMatch(q, stores);
   const shown = new Set(stores.map((p) => p.id));
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };

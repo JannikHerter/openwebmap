@@ -315,7 +315,7 @@ class AppDeviceTest : AppTest() {
         // 2 km at forty times the route's speed: about ten seconds
         waitForTag("navArrived", timeoutMs = 90_000)
         compose.onNodeWithTag("navStop").performClick()
-        waitForTag("searchBar")
+        waitForTag("route-0")
         assertNull(app.container.navigation.state.value)
     }
 
@@ -491,7 +491,7 @@ class AppDeviceTest : AppTest() {
         // (the sheet is a window of its own: the key goes to it)
         Espresso.pressBack()
         waitForTag("airLegend")
-        waitForText(app.getString(R.string.airLayerNote))
+        waitForText(app.getString(R.string.airHourlyNote))
         // the Belgian reading is almost three hours old: faded, and the legend says what that means
         waitForText(app.getString(R.string.airOld))
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }

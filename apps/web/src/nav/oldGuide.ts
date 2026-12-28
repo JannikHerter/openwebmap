@@ -412,9 +412,9 @@ export function useOldGuide({
       // … and with the stays ahead: a jam behind a long one is gone by then, on both
       const waitsS = waitsAhead(route, trip.waypoints, reachedAsked, p.remainingS);
       asking = true;
-      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, {
-        arriveBy: false,
-        waitsS,
+      const when = { arriveBy: false, waitsS };
+      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, when, {
+        underway: true,
       });
       const stops = stopShapeIndices(route.maneuvers, p.snap.index);
       // without it a closure can still be gone round
