@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { nearArea, useAskStatus } from "./ask/status.ts";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
@@ -78,6 +79,7 @@ const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
 const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
+const AskPanel = lazyNamed(() => import("./ask/AskPanel.tsx"), "AskPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
@@ -164,7 +166,10 @@ function UrlSync() {
             : state.anchor
               ? nearbyTitle(state.anchor)
               : t("nearby")
-          : "";
+          : // (not the question: some browsers keep their list of titles on a server)
+            state.view === "ask"
+            ? t("askTheMap")
+            : "";
   // The card's Back button needs its history entry as soon as the card is visible.
   useLayoutEffect(() => {
     // Only the ranked result (or the final fallback) belongs in history. Until then the page
@@ -289,6 +294,9 @@ function SearchBar({ opening }: { opening: boolean }) {
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
+  // whether the server answers questions: asked when someone goes to search
+  const [searches, setSearches] = useState(0);
+  const askStatus = useAskStatus(searches);
   // all saved places, by list: on phones this is the way to reach them
   const suggestions = useMemo(
     () => [
@@ -336,6 +344,7 @@ function SearchBar({ opening }: { opening: boolean }) {
         // Toggling a category changes the selection within the same history entry.
         choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
+        words={view === "home" ? state.searchWords : undefined}
         // Ready to type at once. Not on touch screens: that would open the keyboard. And not
         // behind the dialog of a shared directions link: a browser wouldn't move the focus out
         // of it anyway, but the tests' DOM does. Nor away from what is being typed in the start
@@ -349,6 +358,7 @@ function SearchBar({ opening }: { opening: boolean }) {
         }
         onFocusChange={(focused) => {
           if (!focused) return;
+          setSearches((n) => n + 1);
           void PlaceCard.preload();
           void CategoryPanel.preload();
         }}
@@ -450,6 +460,12 @@ function SearchBar({ opening }: { opening: boolean }) {
             brand,
             ...(view === "place" && place ? { anchor: place } : {}),
           })
+        }
+        ask={
+          askStatus && {
+            here: () => nearArea(askStatus.area),
+            onAsk: (question) => dispatch({ type: "ask", question }),
+          }
         }
         // the pin starts where the map looks: the user puts it on the place before sending
         onAddMissing={(name) =>
@@ -683,6 +699,8 @@ function Panel({
       <HikesPanel />
     ) : view === "category" ? (
       <CategoryPanel />
+    ) : view === "ask" ? (
+      <AskPanel />
     ) : view === "traffic" ? (
       <TrafficPanel />
     ) : view === "settings" ? (

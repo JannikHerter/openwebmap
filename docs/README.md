@@ -26,6 +26,7 @@
 - [data-sources/venues.md](data-sources/venues.md) — places inside stations, malls and other venues
 - [data-sources/worship-names.md](data-sources/worship-names.md) — names for places of worship
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
+- [data-sources/website-facts.md](data-sources/website-facts.md) — hours, menus and traits from places' own websites, for "Ask the map"
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
 - [data-sources/street-signs.md](data-sources/street-signs.md) — where speed limit signs (street photos, Flanders' register) disagree with the map
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text

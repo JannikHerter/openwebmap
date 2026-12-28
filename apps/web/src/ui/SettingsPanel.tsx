@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AskSettings } from "../ask/AskSettings.tsx";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
 import { download, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -362,6 +363,7 @@ export function SettingsPanel() {
         <legend>{t("liveShare")}</legend>
         <LiveShare />
       </fieldset>
+      <AskSettings />
       <OfflineMaps />
       <DataSettings />
       <ReviewKeySettings />

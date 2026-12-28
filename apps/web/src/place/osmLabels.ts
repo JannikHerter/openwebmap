@@ -137,6 +137,17 @@ export const KINDS: Record<string, Record<Lang, string>> = {
     ar: "دار ضيافة",
   },
   museum: { en: "Museum", de: "Museum", nl: "Museum", fr: "Musée", tr: "Müze", ar: "متحف" },
+  // (religion=…: what "Ask the map" looks for)
+  christian: { en: "Church", de: "Kirche", nl: "Kerk", fr: "Église", tr: "Kilise", ar: "كنيسة" },
+  muslim: { en: "Mosque", de: "Moschee", nl: "Moskee", fr: "Mosquée", tr: "Cami", ar: "مسجد" },
+  jewish: {
+    en: "Synagogue",
+    de: "Synagoge",
+    nl: "Synagoge",
+    fr: "Synagogue",
+    tr: "Sinagog",
+    ar: "كنيس",
+  },
   place_of_worship: {
     en: "Place of worship",
     de: "Gotteshaus",
@@ -1002,11 +1013,17 @@ function humanize(value: string): string {
 }
 
 /** "amenity=fast_food" → "Imbiss" */
-export function kindLabel(category: string | undefined): string | undefined {
+export function kindLabel(
+  category: string | undefined,
+  /** Names for the kinds this app has none for, by category. */
+  more?: Record<string, string>,
+): string | undefined {
   const value = category?.split("=")[1];
   if (!value || value === "yes") return undefined;
   const known = KINDS[value];
   if (known) return label(known, `kind.${value}`);
+  const other = more?.[category as string];
+  if (typeof other === "string") return other;
   // boundary=political, place=… etc. say nothing useful; other languages get no raw English
   if (language !== "en" || /^(political|administrative|yes|no)$/.test(value)) return undefined;
   return humanize(value);

@@ -38,3 +38,17 @@ describe("clientKey", () => {
     expect(clientKey(undefined, "203.0.113.20")).toBe("203.0.113.20");
   });
 });
+
+describe("requests that don't cost the same", () => {
+  it("take what they cost, and give back what they didn't use", () => {
+    const limiter = new RateLimiter(1, 0.001, true);
+    const t0 = 1_000_000;
+    expect(limiter.take("a", t0, 0.6)).toBe(true);
+    expect(limiter.take("a", t0, 0.6)).toBe(false);
+    limiter.give("a", 0.5);
+    expect(limiter.take("a", t0, 0.6)).toBe(true);
+    // one dearer than all of it never passes, and takes nothing
+    expect(limiter.take("b", t0, 3)).toBe(false);
+    expect(limiter.take("b", t0, 1)).toBe(true);
+  });
+});

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { offersAsk } from "../ask/offer.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -72,6 +73,13 @@ interface Props {
   onBrand?: (brand: BrandMatch) => void;
   /** Text to search for when the field appears (shared from another app). */
   initialQuery?: string | undefined;
+  /** Words to search for from now on: a new object puts them into the field. */
+  words?: { text: string } | undefined;
+  /**
+   * If set, a question ("quiet, vegan, under €15") ends the results with "Ask the map". `here`:
+   * whether there are answers for the map in view.
+   */
+  ask?: { here: () => boolean; onAsk: (question: string) => void } | undefined;
   /** The results list floats over the page, not cut off by a panel that scrolls. */
   floating?: boolean;
   /**
@@ -180,7 +188,7 @@ function cancelAll(searches: Searches) {
 }
 
 /** Around the user while on the map, else its middle, even before the style has loaded. */
-function searchBias() {
+export function searchBias() {
   // The view follows a watched live share: don't tell the search server where that is.
   if (isViewingLive()) return {};
   const view = currentView();
@@ -210,6 +218,8 @@ export function PlaceInput({
   onCategory,
   onBrand,
   initialQuery,
+  words,
+  ask,
   floating,
   onAddMissing,
 }: Props) {
@@ -239,6 +249,7 @@ export function PlaceInput({
   /** The query the shown results are for; Enter on older ones would pick the wrong place. */
   const resultsFor = useRef("");
   const enterPending = useRef(false);
+  const askRef = useRef<(words: string, found: Place[]) => void>(() => {});
   /** The highlighted row was chosen with the arrow keys since the last key typed. */
   const picked = useRef(false);
   /** Where the cursor goes in a text the field was given ("Hauptstraße |, 10827 Berlin"). */
@@ -268,6 +279,12 @@ export function PlaceInput({
     setText(initialQuery);
     inputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!words) return;
+    setText(words.text);
+    inputRef.current?.focus();
+  }, [words]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when it first appears
   useEffect(() => {
@@ -409,6 +426,7 @@ export function PlaceInput({
             if (place || nearby)
               void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
             else if (first) void chooseRef.current(first);
+            else askRef.current(query, places);
           }
         } catch (err) {
           if ((err as Error).name !== "AbortError" && id === sent.current)
@@ -559,7 +577,25 @@ export function PlaceInput({
           inputRef.current?.blur();
         }
       : undefined;
-  const lastIndex = addMissing ? options.length : options.length - 1;
+  /** "Ask the map": after the results too, once a search is through (or failed). */
+  const offered = (words: string, found: Place[]) =>
+    !!ask &&
+    !coords &&
+    !plus &&
+    words !== value?.name &&
+    offersAsk(words, [...found, ...ownMatches]) &&
+    ask.here();
+  const askMap = (words: string, found: Place[]) => {
+    if (!offered(words, found)) return;
+    inputRef.current?.blur();
+    ask?.onAsk(words);
+  };
+  askRef.current = askMap;
+  const showAsk =
+    (fresh || status === "error") && status !== "loading" && offered(text.trim(), results);
+  const askIndex = showAsk ? options.length : -1;
+  const addIndex = addMissing ? options.length + (showAsk ? 1 : 0) : -1;
+  const lastIndex = Math.max(options.length - 1, askIndex, addIndex);
   const open =
     focused &&
     !quiet &&
@@ -786,7 +822,10 @@ export function PlaceInput({
               e.preventDefault();
               picked.current = true;
               setActive((i) => Math.max(0, i - 1));
-            } else if (e.key === "Enter" && addMissing && active === options.length) {
+            } else if (e.key === "Enter" && showAsk && (active === askIndex || !options.length)) {
+              e.preventDefault();
+              askMap(text.trim(), results);
+            } else if (e.key === "Enter" && addMissing && active === addIndex) {
               e.preventDefault();
               addMissing();
             } else if (e.key === "Enter") {
@@ -899,14 +938,29 @@ export function PlaceInput({
                   : t("searchOffline")}
             </div>
           ) : null}
+          {showAsk ? (
+            <div
+              id={`${listId}-${askIndex}`}
+              role="option"
+              tabIndex={-1}
+              aria-selected={active === askIndex}
+              className={`result-ask${active === askIndex ? " active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => askMap(text.trim(), results)}
+              onKeyDown={() => {}}
+            >
+              <Icon name="question" size={18} />
+              <span dir="auto">{t("askRow", { question: text.trim() })}</span>
+            </div>
+          ) : null}
           {/* also below results: the one searched for may not be among them */}
           {addMissing ? (
             <div
-              id={`${listId}-${options.length}`}
+              id={`${listId}-${addIndex}`}
               role="option"
               tabIndex={-1}
-              aria-selected={active === options.length}
-              className={`result-add-place${active === options.length ? " active" : ""}`}
+              aria-selected={active === addIndex}
+              className={`result-add-place${active === addIndex ? " active" : ""}`}
               // keeps the field focused (its blur would close the list before the click)
               onMouseDown={(e) => e.preventDefault()}
               onClick={addMissing}

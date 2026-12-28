@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./addresses": "./src/addresses.ts",
+    "./ask": "./src/ask.ts",
     "./closed-areas": "./src/closed-areas.ts",
     "./closed-boxes": "./src/closed-boxes.ts",
     "./coarser-tile": "./src/coarser-tile.ts",
