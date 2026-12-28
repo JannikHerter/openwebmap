@@ -211,7 +211,7 @@ import would never run.
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
 | `sk-dpmp` | [Dopravný podnik mesta Prešov, akciová spoločnosť](https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079) | [Prešov’s buses and trolleybuses](../research/2026-12-licences-east.md#slovakia) | CC BY 4.0 | when it changes | not used |
 | `si-nap` | [DUJPP](https://nap.si/en/datasets_details?id=6fc3966a-5e3f-cf10-1df3-70d3af14d03d), file corrected by derp-si | [Slovenia](#seven-small-countries): trains, buses between places | CC BY-SA 4.0 | daily | not used |
-| `hr-gradski-parking` | [Gradski parking](https://www.gradski-parking.hr/stranice/datoteke-u-gtfs-formatu/105.html) | Šibenik buses | Croatian Open Licence | checked daily | not used |
+| `hr-gradski-parking` | [Gradski parking](https://www.gradski-parking.hr/stranice/datoteke-u-gtfs-formatu/105.html) | Šibenik buses | Croatian Open Licence | checked daily | [no stop predictions in the samples](#šibenik-buses) |
 | `hr-zagreb` | [ZET](https://www.zet.hr/odredbe/datoteke-u-gtfs-formatu/669) | [Zagreb's trams and buses](#seven-small-countries) | Croatian Open Licence | when it changes | not used |
 | `hr-hz` | [HŽ Passenger Transport Ltd.](https://www.hzpp.hr/api/v1/repository/download/a3696d1c-bca3-4116-afc1-9ffd3d2974ad) | [Croatia’s passenger trains](#regional-and-city-timetables) | Croatian Open Licence | checked daily | not used |
 | `rs-beograd`, `rs-beograd-suburban`, `rs-nis`, `rs-kragujevac` | [Belgrade](https://data.gov.rs/sr/datasets/gradski-javni-prevoz-u-beogradu-gtfs/), [Niš](https://data.gov.rs/sr/datasets/javni-prevoz-i-gtfs/), [Kragujevac](https://data.gov.rs/sr/datasets/gtfs-kragujevats/) | [Belgrade with its suburbs, Niš](#seven-small-countries), [Kragujevac](#portugals-cities-kragujevac-and-monaco) | Serbian Open Data Licence | when it changes | not used |
@@ -1537,6 +1537,28 @@ fetched by MOTIS: 94.6 %, 98.2 %, 97.7 %, 100 %). The app shows realtime when MO
 has it for a leg/departure: times in green (on time) or red with "+N" (late), changed
 platforms outlined in red, cancelled trips struck through, service alerts as
 [notices](#service-notices).
+
+### Šibenik buses
+
+[Gradski parking d.o.o.](https://www.gradski-parking.hr/stranice/datoteke-u-gtfs-formatu/105.html)
+explicitly includes both GTFS-RT files under the [Croatian Open Licence](https://data.gov.hr/otvorena-dozvola).
+The [timetable’s attribution requirements](../research/2026-12-licences-south.md#added) apply to
+live data too. Use the live dataset link and its last update time, and describe any filtering
+or other changes. The publisher lists no polling limit.
+
+On 28 December 2026 at 10:52:11, 10:53:14 and 10:54:17 UTC, each
+[Trip Updates](https://sibenik.penta.hr:18002/api/Gtfs/trip-updates.pb) file named the same six
+trips. All matched their routes and Monday’s service calendar. The observations were 0–5 seconds
+old, but each reported only a trip-wide delay of zero, with no stop updates or cancellations.
+The `calls` adapter kept no trips. In an isolated replay MOTIS counted all six as successful
+in each raw file, yet `/api/v6/trip` returned the scheduled stop sequence and `NO_RT_DATA` at
+all 106 calls each time. A synthetic two-minute delay at the first stop of trip 7660 propagated
+to its last stop in the same setup.
+
+The [Vehicle Positions](https://sibenik.penta.hr:18002/api/Gtfs/vehicle-positions.pb) file at
+10:52:11 linked six of 15 vehicles to scheduled trips. MOTIS reported `no_trip_update` for all
+15. Leave both files off until we can verify predictions or cancellations against the timetable.
+We don't infer delays from coordinates.
 
 ### Stop boards
 
