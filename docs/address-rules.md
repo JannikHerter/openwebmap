@@ -257,12 +257,23 @@ It only finds the road (for its name in other languages); using it to choose str
 
 ### The list of postcodes
 
-`postcodes.rs`: each postcode at the middle of the objects that state it. Counted in whole numbers, so pieces and edits add up to the same
+`postcodes.rs`: each postcode at the middle of the houses that have it by their own answers. Counted in whole numbers, so pieces and edits add up to the same
 list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
 
 An area with a postcode of its own ([boundary=postal_code](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code)) counts like one
 more house, at its middle. Mappers leave the postcode out at the houses where such an area says it: in Brussels no house states 1080 or
 1081. Of the register's postcodes the list has, without → with the areas: Brussels 18 → 25 of 26, Liège 92 → 95 of 95, Namur 61 of 61.
+
+Until 28 December 2026 only houses counted that say their postcode themselves. Where an area says it few do, and one with a wrong digit moves the middle by kilometres. How far the
+middle is from the register's, for postcodes with 20 addresses or more (the third nobody looks at in brackets):
+
+| | half of them within | 90 % within |
+|---|---|---|
+| Liège | 0.32 → 0.02 km (0.32 → 0.04) | 1.14 → 0.09 km (1.18 → 0.10) |
+| Namur | 0.18 → 0.06 km (0.32 → 0.08) | 1.08 → 0.19 km (0.81 → 0.45) |
+| Brussels | 0.54 → 0.00 km | 1.25 → 0.01 km |
+
+In Tirol, Vienna, the Waldviertel, Vysočina and Prague the middle stays where it was, within 0.07 km for half of them. Cottbus and the Mark say nothing here: their registers go on where the map ends.
 
 A postcode's town is the one most of its objects are in, by their own answers, not the one at its middle: the middle of 6830 Bouillon is in the
 village Ucimont. The municipality, county and state are those most objects in that town have, and no smaller place is named: a postcode is seldom that of
@@ -274,10 +285,10 @@ is missing. In ten samples (Namur, Liège, Brussels, Tirol, Vienna, the Waldvier
 
 | | Postcodes | Both rules right | Only the town of most | Only the town at the middle | Both wrong |
 |---|---|---|---|---|---|
-| seen | 323 | 288 | 24 | 2 | 9 |
-| in the third nobody looks at | 209 | 193 | 7 | 4 | 5 |
+| seen | 323 | 293 | 24 | 0 | 6 |
+| in the third nobody looks at | 209 | 195 | 9 | 1 | 4 |
 
-So the town of most is right for 96.6 and 95.7 % of them, the town at the middle for 89.8 and 94.3 %.
+So the town of most is right for 98.1 and 97.6 % of them, the town at the middle for 90.7 and 93.8 %. (With only the houses that say their postcode: 96.6 and 95.7 %.)
 
 ### Importance
 
