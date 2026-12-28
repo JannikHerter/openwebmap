@@ -15,6 +15,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
+import type { AirGradient } from "./air/airgradient.ts";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
@@ -179,6 +180,7 @@ export function createApp(
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     eea?: Pick<AirQualityStore, "at" | "recent">;
+    sensors?: Pick<AirGradient, "recent">;
     national?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
@@ -907,7 +909,8 @@ export function createApp(
         s.recent(),
       ),
     };
-    if (body.stations.some((s) => s.license === "CC BY-SA 4.0"))
+    if (c.req.query("sensors") === "1" && deps.sensors) body.sensors = deps.sensors.recent();
+    if (body.sensors?.length || body.stations.some((s) => s.license === "CC BY-SA 4.0"))
       body.databaseLicense = "CC BY-SA 4.0";
     c.header("cache-control", "public, max-age=600");
     return c.json(body);

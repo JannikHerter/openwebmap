@@ -819,8 +819,11 @@
     <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. Aktuelle Messwerte sind vorläufig.</string>
     <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rundet die Messwerte und berechnet den Index.</string>
-    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
+    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern oder von AirGradient, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
     <string name="airProvisional">Vorläufig</string>
+    <string name="airSensor">PM2,5-Sensor zur Orientierung · kein Index</string>
+    <string name="airHourEnding">Stunde bis %1$s Uhr</string>
+    <string name="airSensorFiltered">Von OpenWebMap gefiltert</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
     <string name="airOld">Blasse Punkte: Messwert älter als 2 Stunden</string>

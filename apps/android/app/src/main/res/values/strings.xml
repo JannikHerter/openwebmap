@@ -834,8 +834,11 @@
     <string name="airHourlyNote">Hourly station readings. Nothing is estimated between them. Recent readings are provisional.</string>
     <string name="airAttributionEea">Measurements © European Environment Agency (EEA), stations © European Commission. Index by OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rounds the readings and calculates the index.</string>
-    <string name="airDatabase">When the list includes measurements from Cyprus, OpenWebMap’s rights in the combined station database are licensed under CC BY-SA 4.0. Each publisher’s data keeps its own licence.</string>
+    <string name="airDatabase">When the list includes measurements from Cyprus or AirGradient, OpenWebMap’s rights in the combined station database are licensed under CC BY-SA 4.0. Each publisher’s data keeps its own licence.</string>
     <string name="airProvisional">Provisional</string>
+    <string name="airSensor">Indicative PM2.5 sensor · no index</string>
+    <string name="airHourEnding">Hour ending at %1$s</string>
+    <string name="airSensorFiltered">Filtered by OpenWebMap</string>
     <string name="airMeasuredAt">Measured %1$s</string>
     <string name="airLatest">Latest reading %1$s</string>
     <string name="airOld">Faded dots: reading older than 2 hours</string>
