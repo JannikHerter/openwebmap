@@ -1450,6 +1450,21 @@ test sends. Compose reads these settings only from `infra/.env`, not from the re
 recreate the containers afterwards with the `-f` files the stack runs with
 ([The Docker stack](#the-docker-stack)).
 
+### A simulated day
+
+`packages/bottle` runs the traffic service and the web app, unchanged, in a small made-up country: closures, jams,
+failing feeds, restarts and people driving, on one simulated clock (ADR 0032). A day takes about 20 s, and the
+same number always gives the same day. Worth a run after a change to closures, feeds, the traffic archive, trip planning or navigation:
+
+```bash
+pnpm --filter @openwebmap/bottle bottle 1-5             # five days: does a rule break?
+pnpm --filter @openwebmap/bottle bottle 7 --shrink      # what is the least that breaks it?
+```
+
+`pnpm test` runs one hour of it. If that says that something "isn't in the bottle yet", a service has begun to
+use a part of Node or a feed the simulator doesn't have: add it where the message says
+([its README](../packages/bottle/README.md)).
+
 ### The map in the e2e tests
 
 **A test sees an empty map unless it is tagged `@draws`.** CI's runners have no GPU, so Chrome

@@ -54,6 +54,8 @@ apps/android             Android app with Android Auto (Kotlin, Compose, MapLibr
                          routing, traffic and navigation logic; docs/android.md.
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
+packages/bottle          The traffic service and the web app in a made-up country on a simulated clock: random
+                         days that can be repeated, and rules that must hold on each (ADR 0032).
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
                          …), memory limits per box size (compose.8gb/12gb/16gb.yml), TLS
                          (compose.tls.yml), images from CI (compose.images.yml), Dockerfiles.
@@ -75,6 +77,7 @@ pnpm lint / pnpm fix    # Biome (lint + format)
 pnpm typecheck
 pnpm test               # Vitest (all workspaces)
 pnpm exec vitest run --project @openwebmap/web <file>   # web tests, the whole app included (*.app.test.ts)
+pnpm --filter @openwebmap/bottle bottle 1-5   # five simulated days of traffic service and web app: does a rule break? (docs/development.md#a-simulated-day)
 pnpm dev:web:agent      # interactive agent work only, closes after 10 idle minutes
 pnpm dev:web            # web app on http://localhost:5173, in a git worktree on its own port
                         # (needs the gateway on :8080)

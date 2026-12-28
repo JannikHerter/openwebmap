@@ -299,7 +299,9 @@ export class SimProcess implements Owner {
           getHeapStatistics: () => ({ used_heap_size: 5e7, heap_size_limit: 5e8 }),
         };
       default:
-        throw new Error(`${name} isn't in the bottle yet (packages/bottle/src/sim/process.ts)`);
+        throw new Error(
+          `${name} isn't in the bottle yet: add what the service uses of it in packages/bottle/src/sim/process.ts`,
+        );
     }
   }
 
