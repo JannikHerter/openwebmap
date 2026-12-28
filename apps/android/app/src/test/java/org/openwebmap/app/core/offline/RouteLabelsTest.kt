@@ -70,7 +70,7 @@ class RouteLabelsTest {
             phone += "${file.name} ${path.substringAfterLast('/')}$retry"
             engine.answer(file, path, body)
         },
-        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { closures },
+        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { listOf(closures) },
     )
     private val router = Router(routing, { "en" }) { "" }
 
@@ -186,6 +186,7 @@ class RouteLabelsTest {
             }
         }
         val found = router.routes(points, TravelMode.CAR, RouteOptions()).single()
+        assertTrue(found.passesClosure)
         assertEquals(listOf("B55a", "L100"), found.via)
         assertEquals(listOf("koeln.1 route", "koeln.1 route", "koeln.1 trace_attributes"), phone)
         assertTrue(http.to(trace).isEmpty())

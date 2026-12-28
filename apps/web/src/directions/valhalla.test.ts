@@ -1829,6 +1829,73 @@ describe("a stop the router moved away from a live closure", () => {
     lat + m / 111_195,
   ];
 
+  it.each(["no path", "moved stop"])("keeps a second closure closed after %s", async (failure) => {
+    const direct = [village, town];
+    const detour: [number, number][] = [village, [7.05, 51], [7.19, 51.01], town];
+    const answer = (points: [number, number][]) => {
+      const summary = { length: 14, time: 900 };
+      return Response.json({
+        trip: { summary, legs: [{ shape: encodePolyline(points, 6), summary, maneuvers: [] }] },
+      });
+    };
+    let calls = 0;
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (input.includes("/events/along"))
+        return Response.json({
+          features: [
+            {
+              properties: {
+                id: "b",
+                kind: "closure",
+                active: true,
+                blocking: true,
+                closedRoads: [
+                  encodePolyline(
+                    [
+                      [7.19, 51],
+                      [7.192, 51],
+                    ],
+                    6,
+                  ),
+                ],
+              },
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [7.192, 51],
+                  [7.19, 51],
+                ],
+              },
+            },
+            {
+              properties: { id: "a", kind: "closure", active: true, blocking: true },
+              geometry: { type: "Point", coordinates: [7.02, 51] },
+            },
+          ],
+        });
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 });
+      calls++;
+      const body = JSON.parse(String(init.body)) as {
+        date_time?: unknown;
+        exclude_locations?: { lon: number }[];
+      };
+      if (!body.date_time) return answer(direct);
+      const spots = body.exclude_locations?.map((s) => s.lon) ?? [];
+      if (!asksThroughClosures(init) || spots.includes(7.02)) {
+        if (failure === "moved stop") return answer([[7.04, 51], town]);
+        return Response.json({ error_code: 442 }, { status: 400 });
+      }
+      return answer(
+        spots.length && spots.every((lon) => lon > 7.19 && lon < 7.192) ? detour : direct,
+      );
+    });
+    const route = await fetchLiveRoute(direct, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(route.shape).toEqual(detour);
+    expect(route.passesClosure).toBe(true);
+    expect(route.timeRestricted).toBeFalsy();
+    expect(calls).toBe(failure === "moved stop" ? 4 : 5);
+  });
+
   /**
    * The router moves the stops by `live` metres, and by `through` when closures are ignored
    * (undefined: no answer). Returns how often that was asked.
