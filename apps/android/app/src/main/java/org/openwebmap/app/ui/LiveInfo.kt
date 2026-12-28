@@ -85,6 +85,13 @@ internal val CHARGING_SOURCES = mapOf(
     "ndw" to "NDW (DOT-NL)",
     "chargy" to "Chargy",
     "ocpdb" to "MobiData BW (OCPDB)",
+    "hamburg" to "Bundesnetzagentur (CC BY 4.0), Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation, Elektro Ladestandorte Hamburg (dl-de/by-2-0), modified",
+    "belib" to "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0), Ville de Paris / Total Marketing France, Belib’ (ODbL 1.0), modified",
+    "indigo" to "INDIGO Group (ODbL 1.0), modified",
+    "letel" to "LetEl / SoftControl A/S (CC BY 4.0), modified",
+    "greenmobility" to "Route220 / STA Green Mobility / NOI Open Data Hub (CC0)",
+    "evolt" to "Evolt Network, modified. Contains public sector information licensed under the Open Government Licence v3.0.",
+    "chargyuk" to "char.gy, modified. Contains public sector information licensed under the Open Government Licence v3.0.",
     "bnetza" to "Bundesnetzagentur (CC BY 4.0)",
     "bfe" to "Bundesamt für Energie BFE, \"Ladestationen für Elektroautos\" (Opendata BY ASK)",
     "ecomovement" to "Eco-Movement (CC BY 4.0)",
@@ -150,13 +157,24 @@ private fun LiveHeader(text: String) {
 
 /** "Source: …" for the lists and the EV planner, each publisher once (web: ChargingInfo.tsx `chargingSourcesLine`). */
 @Composable
-fun chargingSourcesLine(sources: List<String>): String =
-    "${stringResource(R.string.chargingSource)}: ${sources.distinct().joinToString("; ") { CHARGING_SOURCES[it] ?: it }}"
+fun chargingSourcesLine(sources: List<String>): String {
+    val shown = sources.toMutableSet()
+    if ("hamburg" in shown) shown.remove("bnetza")
+    if ("belib" in shown) shown.remove("irve")
+    return "${stringResource(R.string.chargingSource)}: ${shown.joinToString("; ") { CHARGING_SOURCES[it] ?: it }}"
+}
 
 /** Under the list: the live counts' publishers, as the prices name theirs (web: CategoryPanel.tsx). */
 @Composable
 fun ChargingListSource(sources: List<String>) =
     SmallNote("${stringResource(R.string.chargingLive)} · ${chargingSourcesLine(sources)}")
+
+internal fun parkingCredit(site: ParkingSite): String =
+    listOfNotNull(site.publisher, PARKING_SOURCES[site.source] ?: site.source).joinToString(", ")
+
+@Composable
+fun ParkingListSource(credits: List<String>) =
+    SmallNote("${stringResource(R.string.parkingLive)} · ${stringResource(R.string.chargingSource)}: ${credits.joinToString("; ")}")
 
 @Composable
 private fun SmallNote(text: String) {
@@ -240,7 +258,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
         )
         val reported = site.updated?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
         // the publisher the licence asks to name, then the platform it came through
-        val source = "${stringResource(R.string.chargingSource)}: ${site.publisher?.let { "$it, " } ?: ""}${PARKING_SOURCES[site.source] ?: site.source}"
+        val source = "${stringResource(R.string.chargingSource)}: ${parkingCredit(site)}"
         SmallNote(listOfNotNull(reported, source).joinToString(" · "))
         site.url?.takeIf { it.startsWith("https://") }?.let { url ->
             androidx.compose.material3.TextButton(

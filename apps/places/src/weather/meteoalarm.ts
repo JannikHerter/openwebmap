@@ -1,11 +1,12 @@
 import type { WarningSeverity, WeatherWarning } from "@openwebmap/shared";
+import { childrenOf, parseXml, textOf, type XmlNode } from "@openwebmap/shared/xml";
 import { type Feed, meteoalarmFeed } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
+import { seaCode, seaRegion } from "./dhmz.ts";
 import type { MapFeed } from "./map.ts";
 import { type CodeAreas, loadCodeAreas } from "./meteoalarm-areas.ts";
-import { byType, type OsmAreas, type Placed } from "./osm-areas.ts";
+import { byType, isCoast, type OsmAreas, type Placed } from "./osm-areas.ts";
 import { type Shape, shapeOf } from "./shapes.ts";
-import { childrenOf, parseXml, textOf, type XmlNode } from "./xml.ts";
 
 /**
  * Official weather warnings of Europe's national services from MeteoAlarm (EUMETNET): an Atom
@@ -72,7 +73,7 @@ export const METEOALARM_MEMBERS: Record<string, Member> = {
 };
 
 /** Countries whose own service we ask directly (dwd.ts): their answers stay as they are. */
-export const OWN_FEEDS = ["de", "nl", "at", "lu"];
+export const OWN_FEEDS = ["de", "nl", "at", "lu", "es", "fi"];
 
 /** The feeds to poll for the region's countries, each once. */
 export function membersOf(countries: readonly string[]): Member[] {
@@ -117,6 +118,9 @@ export interface FeedEntry {
   polygon: boolean;
   /** "EMMA_ID:BE001", where the area is only a code. */
   codes: string[];
+  /** All its areas are the sea or the coast (`isCoast`), by their names in the feed. */
+  coast: boolean;
+  replacement?: boolean;
 }
 
 /**
@@ -145,12 +149,16 @@ export function parseFeed(xml: string): FeedEntry[] {
       urgent: false,
       polygon: false,
       codes: [],
+      coast: true,
     };
     const expires = Date.parse(textOf(e, "expires") ?? "");
     entry.expires = Math.max(entry.expires, Number.isNaN(expires) ? Infinity : expires);
+    if (/^(Update|Cancel)$/.test(textOf(e, "message_type") ?? "")) entry.replacement = true;
     entry.urgent ||= /^(Severe|Extreme)$/.test(textOf(e, "severity") ?? "");
     entry.polygon ||= childrenOf(e, "polygon").length > 0;
-    entry.codes.push(...codesOf(e));
+    const codes = codesOf(e);
+    entry.codes.push(...codes);
+    entry.coast &&= isCoast(codes, textOf(e, "areaDesc") ?? "");
     byUrl.set(url, entry);
   }
   return [...byUrl.values()];
@@ -195,6 +203,8 @@ export interface Alert {
    * one time (ms) for each, Infinity for one without an end.
    */
   unplaced: number[];
+  /** The same for those that are the sea or the coast (`isCoast`): nothing on land is missing. */
+  coast: number[];
 }
 
 /** Where the outlines of area codes come from. */
@@ -243,9 +253,15 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
   /** Polygons read so far: a file may repeat them. */
   const read = new Set<string>();
   let unplaced = 0;
+  /** How many of them are the sea or the coast. */
+  let coast = 0;
   let coded = false;
   let osmUsed = false;
-  for (const area of childrenOf(info, "area")) {
+  const dhmz = new Set<Shape>();
+  const areas = childrenOf(info, "area");
+  // (a file gone wrong: it warns, but doesn't say where)
+  if (!areas.length) unplaced++;
+  for (const area of areas) {
     const texts = [...new Set(childrenOf(area, "polygon").map((p) => p.text.trim()))];
     const ids = codesOf(area);
     if (texts.length && (usePolygon || !ids.length)) {
@@ -266,6 +282,11 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
     }
     key.push(ids.join());
     const name = textOf(area, "areaDesc") ?? "";
+    const marine = seaRegion(ids, name);
+    if (marine) {
+      dhmz.add(marine);
+      continue;
+    }
     if (name) names.push(name);
     let found = osm?.place(ids, name) ?? { shapes: [], missing: 1 };
     let own = true;
@@ -277,6 +298,7 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
       }
     }
     if (found.missing) unplaced++;
+    if (!found.shapes.length && isCoast(ids, name)) coast++;
     if (!found.shapes.length) continue;
     parts.push(found.shapes);
     if (own) osmUsed = true;
@@ -287,8 +309,10 @@ function placed(info: XmlNode, { osm, eumetnet }: Outlines, usePolygon: boolean)
     // (OSM's outlines are shared by all warnings for an area, and a file may repeat one)
     shapes: parts.length === 1 && only ? only : [...new Set(parts.flat())],
     key: key.join(" "),
+    dhmz,
     osmArea: osmUsed ? listNames(names) : undefined,
     unplaced,
+    coast,
     coded,
   };
 }
@@ -306,18 +330,50 @@ export function parseCap(
 ): Alert {
   const alert = childrenOf(parseXml(xml), "alert")[0];
   if (!alert) throw new Error("no CAP alert");
+  return readCap(alert, id, service, outlines);
+}
+
+/** AEMET and FMI supply CAP severity and event codes instead of awareness parameters. */
+export interface DirectCap {
+  source: "aemet" | "fmi";
+  classify: (info: XmlNode) => { severity: WarningSeverity; group: string } | undefined;
+}
+
+export function readCap(
+  alert: XmlNode,
+  id: string,
+  service: string | undefined,
+  outlines: Outlines,
+  direct?: DirectCap,
+): Alert {
   const out: Alert = {
     identifier: kept(textOf(alert, "identifier") ?? ""),
-    // "sender,identifier,sent …", in some files with spaces after the commas
-    replaces: kept((textOf(alert, "references") ?? "").split(/[\s,]+/).filter(Boolean)),
+    replaces: [],
     warnings: [],
     unplaced: [],
+    coast: [],
   };
   const issued = iso(textOf(alert, "sent"));
   const type = textOf(alert, "msgType");
-  if (textOf(alert, "status") !== "Actual" || (type !== "Alert" && type !== "Update") || !issued)
+  if (
+    textOf(alert, "status") !== "Actual" ||
+    !issued ||
+    (textOf(alert, "scope") ?? "Public") !== "Public"
+  )
     return out;
-  if ((textOf(alert, "scope") ?? "Public") !== "Public") return out;
+  if (type === "Update" || type === "Cancel") {
+    // "sender,identifier,sent …", in some files with spaces after the commas.
+    const refs = (textOf(alert, "references") ?? "").replace(/,\s+/g, ",").split(/\s+/);
+    out.replaces = kept(
+      refs.flatMap((ref) => {
+        const [sender, identifier, sent] = ref.split(",");
+        return sender && identifier && iso(sent) && (!direct || sender === textOf(alert, "sender"))
+          ? [identifier]
+          : [];
+      }),
+    );
+  }
+  if (type !== "Alert" && type !== "Update") return out;
 
   interface Group {
     severity: WarningSeverity;
@@ -337,10 +393,15 @@ export function parseCap(
     };
     /** "2; yellow; Moderate" → "2" */
     const code = (name: string) => parameter(name)?.split(";")[0]?.trim() ?? "";
-    const severity = LEVELS[code("awareness_level")];
-    if (!severity) continue;
-    const group = TYPES[code("awareness_type")] ?? "OTHER";
-    const usePolygon = parameter("use_polygon_over_geocode")?.toLowerCase() !== "false";
+    const classification = direct
+      ? direct.classify(info)
+      : {
+          severity: LEVELS[code("awareness_level")],
+          group: TYPES[code("awareness_type")] ?? "OTHER",
+        };
+    if (!classification?.severity) continue;
+    const { severity, group } = classification;
+    const usePolygon = !!direct || parameter("use_polygon_over_geocode")?.toLowerCase() !== "false";
     const area = placed(info, outlines, usePolygon);
     const onset = iso(textOf(info, "onset")) ?? iso(textOf(info, "effective"));
     const expires = iso(textOf(info, "expires"));
@@ -354,14 +415,17 @@ export function parseCap(
     if (known) {
       known.infos.push({ info, lang });
       // (a name can be known in one language and not in the other)
+      const coast = Math.min(area.coast, known.area.coast);
       if (area.unplaced < known.area.unplaced) known.area = area;
+      // (the coast only if it is that in every language)
+      known.area.coast = coast;
     } else groups.set(key, { severity, group, onset, expires, area, infos: [{ info, lang }] });
   }
 
   for (const { severity, group, onset, expires, area, infos } of groups.values()) {
     const ends = expires ? Date.parse(expires) : Number.POSITIVE_INFINITY;
-    for (let i = 0; i < area.unplaced; i++) out.unplaced.push(ends);
-    if (!area.shapes.length) continue;
+    for (let i = 0; i < area.unplaced; i++) (i < area.coast ? out.coast : out.unplaced).push(ends);
+    if (!area.shapes.length && !area.dhmz.size) continue;
     const primary = (lang: string) => lang.split("-")[0] as string;
     // the service's own language first; English is its translation
     const own = infos.find((i) => primary(i.lang) !== "en") ?? infos[0];
@@ -386,21 +450,29 @@ export function parseCap(
     }
     const english = infos.find((i) => primary(i.lang) === "en") ?? own;
     const warning: WeatherWarning = {
-      id: `meteoalarm:${id}:${out.warnings.length}`,
+      id: `${direct?.source ?? "meteoalarm"}:${id}:${out.warnings.length}`,
       group,
       severity,
       ...texts(own.info),
-      source: "meteoalarm",
+      source: direct?.source ?? "meteoalarm",
       issuer: service ?? textOf(english.info, "senderName") ?? "",
       issued,
-      // the outline isn't the service's, so its own words for the area belong to it
-      ...(area.osmArea === undefined ? {} : { osmArea: area.osmArea }),
       ...(area.unplaced ? { areasMissing: true } : {}),
       lang: primary(own.lang),
       ...(Object.keys(translations).length ? { translations } : {}),
       ...(onset ? { onset } : {}),
       ...(expires ? { expires } : {}),
     };
+    // Older clients can credit the land part even if the same CAP names a sea region.
+    if (area.dhmz.size && !direct)
+      out.warnings.push({
+        warning: kept({ ...warning, id: `dhmz:${id}:${out.warnings.length}`, source: "dhmz" }),
+        ...(expires ? { expires: ends } : {}),
+        shapes: [...area.dhmz],
+      });
+    if (!area.shapes.length) continue;
+    if (area.osmArea !== undefined) warning.osmArea = area.osmArea;
+    if (area.dhmz.size) warning.areasMissing = true;
     out.warnings.push({
       warning: kept(warning),
       ...(expires ? { expires: Date.parse(expires) } : {}),
@@ -415,8 +487,13 @@ interface Country extends Member {
   feed: Feed;
   /** By file URL: every file is read once while the feed names it. */
   alerts: Map<string, Alert>;
-  /** Warnings and areas the feed names that couldn't be placed (only a code). */
-  unplaced: number;
+  /**
+   * When the warnings and areas end (ms) that the feed names and that couldn't be placed (only a
+   * code) or read.
+   */
+  unplaced: number[];
+  /** Those for the sea or the coast, which aren't in `unplaced`. */
+  coast: number[];
   /** When its feed and all of its files were last read (ms). */
   checked?: number;
   nextAt: number;
@@ -479,7 +556,8 @@ export class MeteoAlarm {
           ...m,
           feed: meteoalarmFeed(codeOf(m.slug), m.slug, m.service),
           alerts: new Map(),
-          unplaced: 0,
+          unplaced: [],
+          coast: [],
           nextAt: 0,
           failures: 0,
           busy: false,
@@ -497,26 +575,32 @@ export class MeteoAlarm {
   *warnings(now: number): Generator<Warned> {
     for (const country of this.countries)
       for (const alert of country.alerts.values())
-        for (const w of alert.warnings) if (w.expires === undefined || w.expires >= now) yield w;
+        for (const w of alert.warnings) if (w.expires === undefined || w.expires > now) yield w;
   }
 
   /** For the map: how each country's feed is, and whether it has warnings we can't draw. */
-  mapFeeds(now: number): MapFeed[] {
+  mapFeeds(now: number, marine = false): MapFeed[] {
     const bySlug = new Map(this.countries.map((c) => [c.slug, c]));
+    const some = (ends: number[]) => ends.some((end) => end > now);
     return this.codesOfCountries.flatMap((code): MapFeed[] => {
       const country = bySlug.get(METEOALARM_MEMBERS[code]?.slug ?? "");
       if (!country) return [];
       const coded = [...country.alerts.values()].some((a) =>
-        a.warnings.some((w) => w.coded && (w.expires === undefined || w.expires >= now)),
+        a.warnings.some((w) => w.coded && (w.expires === undefined || w.expires > now)),
       );
-      return [
-        {
-          source: "meteoalarm",
-          country: code,
-          checked: country.checked,
-          missing: coded || country.unplaced > 0,
-        },
-      ];
+      const sea =
+        code === "hr" &&
+        [...country.alerts.values()].some((a) =>
+          a.warnings.some((w) => w.warning.source === "dhmz" && (w.expires ?? Infinity) > now),
+        );
+      const feed: MapFeed = {
+        source: "meteoalarm",
+        country: code,
+        checked: country.checked,
+        missing: coded || some(country.unplaced),
+        coast: some(country.coast) || (sea && !marine),
+      };
+      return sea && marine ? [feed, { ...feed, source: "dhmz" }] : [feed];
     });
   }
 
@@ -554,12 +638,21 @@ export class MeteoAlarm {
     const listed = entries
       .sort((a, b) => Number(b.urgent) - Number(a.urgent))
       .slice(0, MAX_FILES_PER_COUNTRY);
-    let unplaced = 0;
+    const unplaced: number[] = entries.slice(MAX_FILES_PER_COUNTRY).map((e) => e.expires);
+    const coast: number[] = [];
+    const active = listed.some((e) => e.expires > now);
     const missing = listed.filter((e) => {
-      if (e.expires < now || country.alerts.has(e.url)) return false;
+      if (country.alerts.has(e.url)) return false;
+      // A cancellation can have neither an area nor any time left. An Icelandic
+      // warning can have a polygon in the CAP even when Atom gives only its code.
+      if (e.replacement && active) return true;
+      if (e.expires <= now) return false;
+      if (country.slug === "iceland" || e.codes.some(seaCode)) return true;
       const { osm, eumetnet } = this.outlines;
       if (e.polygon || osm?.knows(e.codes) || e.codes.some((c) => eumetnet?.has(c))) return true;
-      unplaced++;
+      // (the feed has one language: whether it is the coast in all of them is in the file)
+      if (e.coast) return true;
+      unplaced.push(e.expires);
       return false;
     });
     const read = async ({ url }: FeedEntry) => {
@@ -578,7 +671,10 @@ export class MeteoAlarm {
     await Promise.all(
       Array.from({ length: REQUESTS_PER_COUNTRY }, async () => {
         for (const entry of queue)
-          await read(entry).catch((err: unknown) => errors.push(`${entry.url}: ${String(err)}`));
+          await read(entry).catch((err: unknown) => {
+            errors.push(`${entry.url}: ${String(err)}`);
+            unplaced.push(entry.expires);
+          });
       }),
     );
 
@@ -590,11 +686,14 @@ export class MeteoAlarm {
     for (const alert of country.alerts.values()) {
       // (kept without its warnings, so that its file isn't read again)
       const over = replaced.has(alert.identifier);
-      alert.warnings = alert.warnings.filter((w) => !over && (!w.expires || w.expires >= now));
-      alert.unplaced = alert.unplaced.filter((ends) => !over && ends >= now);
-      unplaced += alert.unplaced.length;
+      alert.warnings = alert.warnings.filter((w) => !over && (!w.expires || w.expires > now));
+      alert.unplaced = alert.unplaced.filter((ends) => !over && ends > now);
+      unplaced.push(...alert.unplaced);
+      alert.coast = alert.coast.filter((ends) => !over && ends > now);
+      coast.push(...alert.coast);
     }
     country.unplaced = unplaced;
+    country.coast = coast;
     this.points = 0;
     this.shapes.clear();
     for (const c of this.countries) for (const a of c.alerts.values()) this.count(a);
@@ -634,12 +733,18 @@ export class MeteoAlarm {
     );
   }
 
-  /** "69 warnings from 2 feeds, without an outline: belgium 4" */
+  /** "69 warnings from 2 feeds, without an outline: belgium 4, for the sea or coast: poland 8" */
   summary(now = Date.now()): string {
-    const unplaced = this.countries.filter((c) => c.unplaced).map((c) => `${c.slug} ${c.unplaced}`);
-    return `${[...this.warnings(now)].length} warnings from ${this.countries.length} feeds${
-      unplaced.length ? `, without an outline: ${unplaced.join(", ")}` : ""
-    }`;
+    const list = (title: string, of: "unplaced" | "coast") => {
+      const some = this.countries
+        .filter((c) => c[of].length)
+        .map((c) => `${c.slug} ${c[of].length}`);
+      return some.length ? `, ${title}: ${some.join(", ")}` : "";
+    };
+    return `${[...this.warnings(now)].length} warnings from ${this.countries.length} feeds${list(
+      "without an outline",
+      "unplaced",
+    )}${list("for the sea or coast", "coast")}`;
   }
 
   /** EUMETNET's outlines of the region's codes (meteoalarm-areas.ts; only with permission). */

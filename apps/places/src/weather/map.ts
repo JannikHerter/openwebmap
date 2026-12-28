@@ -39,6 +39,8 @@ export interface MapFeed {
   checked: number | undefined;
   /** It names warnings whose area we don't have, or may not pass on. */
   missing: boolean;
+  /** It names warnings for the sea or the coast whose area we don't have. */
+  coast?: boolean;
 }
 
 export interface MapInput {
@@ -46,6 +48,8 @@ export interface MapInput {
   feeds: MapFeed[];
   /** The region's countries (ISO, lower case). */
   countries: readonly string[];
+  /** The client knows the gap `coast`; for others it is one of `areas`. */
+  coast?: boolean;
 }
 
 /** An answer has at most this many points in its areas: more, and they get coarser. */
@@ -65,6 +69,10 @@ const OLD_MS: Record<WeatherWarning["source"], number> = {
   knmi: 35 * 60_000,
   meteolux: 35 * 60_000,
   meteoalarm: 10 * 60_000,
+  dhmz: 10 * 60_000,
+  aemet: 20 * 60_000,
+  fmi: 20 * 60_000,
+  anm: 20 * 60_000,
 };
 
 const ORDER: Record<WarningSeverity, number> = { moderate: 0, severe: 1, extreme: 2 };
@@ -118,13 +126,16 @@ function gapShape(country: string): WarningShape {
 }
 
 /** The countries whose warnings the map can't show, or not all of them, and why. */
-function gapsOf(feeds: MapFeed[], countries: readonly string[], now: number): WarningGap[] {
-  const byCountry = new Map(feeds.map((f) => [f.country, f]));
+function gapsOf({ feeds, countries, coast }: MapInput, now: number): WarningGap[] {
   const why = (country: string): WarningGap["why"] | undefined => {
-    const feed = countries.includes(country) ? byCountry.get(country) : undefined;
-    if (!feed) return "none";
-    if (feed.checked === undefined || now - feed.checked > OLD_MS[feed.source]) return "old";
-    return feed.missing ? "areas" : undefined;
+    const feed = countries.includes(country) ? feeds.filter((f) => f.country === country) : [];
+    if (!feed.length) return "none";
+    // A supplemental feed must never hide a gap in the main one.
+    if (feed.every((f) => f.source === "anm" || f.source === "dhmz")) return "areas";
+    if (feed.some((f) => f.checked === undefined || now - f.checked > OLD_MS[f.source]))
+      return "old";
+    if (feed.some((f) => f.missing || (f.coast && !coast))) return "areas";
+    return feed.some((f) => f.coast) ? "coast" : undefined;
   };
   // (also the neighbours we don't serve: nothing drawn there says nothing either)
   return (
@@ -187,11 +198,8 @@ export class WarningsMap {
     return area;
   }
 
-  build(
-    { warnings, feeds, countries }: MapInput,
-    now: number,
-    maxPoints = MAX_POINTS,
-  ): WarningsMapResponse {
+  build(input: MapInput, now: number, maxPoints = MAX_POINTS): WarningsMapResponse {
+    const { warnings, feeds } = input;
     const drawn = [...warnings]
       .map(({ warning, parts }) => ({ warning, areas: parts.map((p) => this.simplified(p)) }))
       // the most severe last: drawn over the others
@@ -234,7 +242,7 @@ export class WarningsMap {
       if (points <= maxPoints) break;
     }
 
-    const gaps = gapsOf(feeds, countries, now);
+    const gaps = gapsOf(input, now);
     const old = new Set(gaps.filter((g) => g.why === "old").map((g) => g.country));
     const checked: WarningsMapResponse["checked"] = {};
     for (const f of feeds) {

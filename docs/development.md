@@ -58,7 +58,7 @@ for Belgium. With images built here (`--build`, or after a change to a service) 
 - **After an error or a reboot** run the same command again. Finished steps are skipped, the
   stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
 - **Newer data:** `rm -r data/quickstart`, then run it again.
-- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 49 countries.
+- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 51 countries.
 - **It is one stack per machine** (compose project `openwebmap`). The script refuses to
   start next to another checkout's, or in a data folder with other countries. Agents: never run it on a
   shared machine. `gh workflow run quickstart.yml -f country=si --ref <branch>` runs it on GitHub.
@@ -79,7 +79,7 @@ For several countries, or to run the steps one by one. For a single country the 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh: 49 countries, more than 100 GB of
+# 1. Download data for the region in scripts/data/regions.sh: 51 countries, more than 100 GB of
 #    downloads, too much for most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
 #    export OWM_COUNTRIES="de nl be lu at ch li"
 #    The OSM extracts are merged with osmium (in a container).
@@ -261,8 +261,10 @@ memory after a job releases its slot.
 - **Emulators on the GPU.** Start them with `-gpu host` where the machine has a GPU. Headless
   (`-no-window`) works with the NVIDIA driver. `-gpu auto` picks software rendering when
   headless. T3 Code's device hub takes extra emulator arguments from
-  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
-  wins over its `-gpu auto`. Close the emulators you started when you're done.
+  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host -feature VulkanAllocateHostMemory"` in T3 Code's
+  environment; a later `-gpu` wins over its `-gpu auto`. Without the feature, the app's 3D buildings
+  can get [spikes](android.md#spikes-from-the-3d-buildings-on-an-emulator). Close the emulators you
+  started when you're done.
 - **The web e2e tests** run 3 browsers at a time locally (`OWM_E2E_WORKERS`; CI: Playwright's
   default). Most don't draw the map ([below](#the-map-in-the-e2e-tests)). Those that do use the
   GPU by themselves where there is one (`/dev/dri/renderD128`, not on CI; `OWM_E2E_GPU=1|0`
@@ -713,10 +715,12 @@ node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es
 
 Many districts are called like their biggest town. When the town's street lacks the house number
 typed, a village's house with it mustn't come first ("Gartenstraße 17 Tübingen" is no house in
-Ammerbuch, Landkreis Tübingen; `town.rs`). `gen-other-town.ts` finds such addresses with a running
-geocoder (category `missing_number`), and those where the village's house is meant, by its postcode, the
-district's whole name or because the town has no such street (`district_house`). `--bbox` keeps
-to a region, for comparing the phone's search with the server's (docs/android.md#offline):
+Ammerbuch, Landkreis Tübingen; `town.rs`). The municipality of a village is no such district:
+the village's house may come before the town's street ("Rue de Boncelles 84 Seraing", in Ougrée). `gen-other-town.ts`
+finds such addresses with a running geocoder (category `missing_number`), and those where the
+village's house is meant, by its postcode, the district's whole name or because the town has no such
+street (`district_house`). `--bbox` keeps to a region, for comparing the phone's search with the
+server's (docs/android.md#offline):
 
 ```bash
 node apps/geocoder/eval/gen-other-town.ts --url http://localhost:2322 --countries de,it,pl,se \
@@ -772,8 +776,9 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
 kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
-`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`) and to the
-Android app's `KindData.kt`; a test fails when the two differ.
+`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`), to the
+Android app's `KindData.kt`, and only the words to the ranking's `kinds.txt` (engine/crates/owm-search); a
+test fails when they differ.
 
 - The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
   says how to get its package.

@@ -99,7 +99,11 @@ export function feedSourceOf(placeId: string): ChargeLocation["source"] | undefi
   return /^charging:([a-z]+):/.exec(placeId)?.[1] as ChargeLocation["source"] | undefined;
 }
 
-const placeId = (loc: ChargeLocation) => `charging:${loc.source}:${loc.id}`;
+// A city report can expire while the card is open. Keep the saved national site's id.
+const placeId = (loc: ChargeLocation) => {
+  const source = loc.source === "hamburg" ? "bnetza" : loc.source === "belib" ? "irve" : loc.source;
+  return `charging:${source}:${loc.id}`;
+};
 
 /**
  * A feed location as a place for the charging list: many stations in the NL/LU feeds have no
