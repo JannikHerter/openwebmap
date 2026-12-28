@@ -66,6 +66,21 @@ it("puts our own rights under CC BY-SA once a timetable under it is loaded, not 
   }
 });
 
+it("credits a database under the Licence Mobilités in the licence's own words, both linked", () => {
+  const paris = {
+    country: "fr",
+    credit: "Réseau de Paris",
+    url: "https://a.example/paris",
+    licence: "Licence Mobilités",
+    licenceUrl: "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx",
+  };
+  const sentence =
+    '<p lang="fr">Contient des informations de <a href="https://a.example/paris" rel="noopener noreferrer">Réseau de Paris</a>, ' +
+    'présentement mises à disposition aux conditions de la « <a href="https://cloud.fabmob.io/s/CJCEzKosfqqNBEx" rel="noopener noreferrer">Licence Mobilités</a> »</p>';
+  expect(creditsPage([...FEEDS, paris, paris], "de").split(sentence)).toHaveLength(2);
+  expect(creditsPage(FEEDS, "de")).not.toContain("Contient des informations");
+});
+
 it("shows the logo a publisher asks for, from our own server, while its timetable is loaded", () => {
   const cyprus = {
     country: "cy",

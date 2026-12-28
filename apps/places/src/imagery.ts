@@ -28,12 +28,14 @@ export const TILE_SIZE = 256;
 type Upstream =
   /**
    * Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible).
-   * "image/jpgpng": a JPEG where photos fill the tile, else a PNG that is transparent beside them.
+   * "image/jpgpng": a JPEG or PNG, transparent beside the photos after clearing any collar.
    */
   | {
       kind: "wmts";
       template: string;
       contentType: "image/jpeg" | "image/png" | "image/jpgpng";
+      /** Padding to clear at borders, even in a JPEG (see WMS below). */
+      collar?: "white" | "black";
     }
   /** WMS 1.3.0 GetMap in EPSG:3857; `bgcolor` (0xRRGGBB) fills where the layer has no data. */
   | {
@@ -541,15 +543,49 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     },
   },
   {
+    id: "pl",
+    regions: ["PL"],
+    name: "Główny Urząd Geodezji i Kartografii (GUGiK)",
+    attribution: "Ortofotomapa: Główny Urząd Geodezji i Kartografii (GUGiK), {year} (tiled)",
+    license: "Regulamin Geoportalu § 3",
+    licenseUrl: "https://www.geoportal.gov.pl/pl/o-geoportalu/regulamin/",
+    url: "https://www.geoportal.gov.pl/pl/dane/ortofotomapa-orto/",
+    upstream: {
+      kind: "wmts",
+      // Only this service. The standard WMS and high-resolution WMTS exclude harvesting.
+      template:
+        "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:3857&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}",
+      contentType: "image/jpgpng",
+      collar: "black",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "sk-2025",
+    regions: ["SK"],
+    name: "GKÚ Bratislava, NLC",
+    attribution: "Ortofotomozaika SR © GKÚ Bratislava, NLC (2023–2025, tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html",
+    disabled: "7 of 14 tile requests timed out (2026-12-28)",
+    limits: { concurrency: 3, ratePerSecond: 4 },
+    upstream: {
+      kind: "wms",
+      url: "https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get",
+      layers: "1",
+    },
+  },
+  {
     id: "si",
     regions: ["SI"],
     name: "Geodetska uprava Republike Slovenije",
     attribution:
-      "Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0)",
+      "Surveying and Mapping Authority of the Republic of Slovenia, orthophoto 2023–2025 (tiled, CC BY 4.0)",
     license: "CC BY 4.0",
     licenseUrl: CC_BY,
-    url: "https://www.e-prostor.gov.si/fileadmin/struktura/EGP/General_terms.pdf",
-    disabled: "the service left 5 of 8 requests without an answer (2026-12-23)",
+    url: "https://www.e-prostor.gov.si/podrocja/drzavni-topografski-sistem/daljinsko-zaznavanje/",
+    limits: { concurrency: 3, ratePerSecond: 4 },
     upstream: {
       kind: "wms",
       url: "https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms",

@@ -5,7 +5,7 @@ import type { ChargeLocation } from "@openwebmap/shared";
 import { type Feed, feedOf } from "../feeds.ts";
 import { belib, CityStates, hamburg } from "./city-states.ts";
 import { inTurn } from "./in-turn.ts";
-import { letel, NetworkPoints, route220, ukPage } from "./regional-points.ts";
+import { indigo, letel, NetworkPoints, route220, ukPage } from "./regional-points.ts";
 import type { ChargingStore } from "./store.ts";
 
 const PARIS =
@@ -24,6 +24,7 @@ export const REGIONAL = [
   "greenmobility",
   "evolt",
   "chargyuk",
+  "indigo",
 ] as const;
 type Source = (typeof REGIONAL)[number];
 
@@ -128,6 +129,15 @@ export class RegionalFeed {
         this.table = table;
         return city;
       }
+      case "indigo":
+        return indigo(
+          (
+            await this.get(
+              "https://transportdata.be/dataset/27f1357d-71ee-48cb-84a1-96f3f4f034b8/resource/d4bc8ddd-c80f-4330-98e5-d86e5b2147c3/download/indigo-data-evcharging-static-datexii.xml",
+            )
+          ).text,
+          Date.now(),
+        );
       case "greenmobility":
         return route220((await this.get(ITALY)).text, Date.now());
       case "letel":
@@ -144,7 +154,7 @@ export class RegionalFeed {
 
   private expire() {
     const age =
-      this.source === "chargyuk"
+      this.source === "chargyuk" || this.source === "indigo"
         ? 7 * DAY
         : Math.max(15 * 60_000, this.feed.status.pollIntervalS * 2500);
     if (this.last && (!this.feeds().length || Date.now() - this.last > age)) {

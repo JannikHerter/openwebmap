@@ -1,10 +1,11 @@
 import type { Position } from "@openwebmap/shared";
+import { fromEcef, toEcef } from "@openwebmap/shared/ecef";
 
 /**
  * Map projections → longitude/latitude, for feeds that give metres on a national grid. Only the
  * two families the grids of Europe use, on the GRS80 ellipsoid. The datums built on it (ETRS89,
  * LKS-94, ISN93, RGF93) are WGS84 to within a metre: nothing for map matching. An older datum
- * (Belgium's BD72, `lambert72.ts`) needs a datum shift on top.
+ * (Belgium's BD72, `@openwebmap/shared/lambert72`) needs a datum shift on top.
  * Verified against PROJ's cs2cs in the tests.
  */
 
@@ -107,26 +108,6 @@ export const isn93ToWgs84 = lambertConic({
   x0: 500_000,
   y0: 500_000,
 });
-
-export function toEcef(lon: number, lat: number, a: number, e2: number): [number, number, number] {
-  const n = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
-  return [
-    n * Math.cos(lat) * Math.cos(lon),
-    n * Math.cos(lat) * Math.sin(lon),
-    n * (1 - e2) * Math.sin(lat),
-  ];
-}
-
-export function fromEcef(x: number, y: number, z: number, a: number, e2: number): [number, number] {
-  const lon = Math.atan2(y, x);
-  const p = Math.hypot(x, y);
-  let lat = Math.atan2(z, p * (1 - e2));
-  for (let i = 0; i < 10; i++) {
-    const n = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
-    lat = Math.atan2(z + e2 * n * Math.sin(lat), p);
-  }
-  return [lon, lat];
-}
 
 const greekGrid = transverseMercator({ lon0: 24, k0: 0.9996, x0: 500_000, y0: 0 });
 

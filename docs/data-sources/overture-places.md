@@ -9,12 +9,15 @@ the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0
 | Publisher | Overture Maps Foundation, https://overturemaps.org |
 | Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
 | Refresh | monthly releases; `build-overture.sh` takes the one in its `RELEASE` (2026-12-16.0), which a person moves on after a look at the new one ([below](#a-new-release)), once a month with the other data (`update-region.sh` step `overture`) |
-| Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
+| Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel, RenderSEO, Birdeye), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
 | Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
 
 ## Licence
 
-What we checked (2026-12), with the texts it rests on:
+[RenderSEO and Birdeye](../research/2026-12-licences-geo.md#overture-places) were added
+to the checked list on 2026-12-28.
+
+We checked the following terms in December 2026.
 
 - **Overture's places are open.** The theme is CDLA-Permissive-2.0 except two sources:
   Foursquare's under Apache-2.0, All the Places' under CC0
@@ -238,6 +241,8 @@ doctors OSM lacks. They are as good as BrightQuery's others: OSM has 76 % of the
 in both.
 
 ## Numbers (release 2026-12-16.0, OSM extract 2026-12-11)
+
+These measurements predate the addition of RenderSEO and Birdeye.
 
 | Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
 |---|---:|---:|---:|---:|

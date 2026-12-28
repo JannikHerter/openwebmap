@@ -201,9 +201,14 @@ before compression), around Rome 908 (227 kB).
   it.
 - **Slovenia**: [goriva.si](https://goriva.si/goriva/splosni-pogoji/) allows reuse, but gives
   access to its API on request.
-- **Croatia**: no terms found.
+- **Croatia**: the ministry lists minGO as open. The licence for the downloadable
+  station records still needs confirmation. The file mixes implausible and plausible
+  prices without individual update times.
 
-The open questions are in [licence-requests.md](licence-requests.md).
+The [28 December review](../research/2026-12-licences-fuel.md) covers the evidence for
+these decisions and the other gaps, including Danish retailer APIs and Lithuania's
+announced January change. Access and permission requests are in
+[licence-requests.md](licence-requests.md).
 
 ## Belgium and Luxembourg: maximum prices
 
