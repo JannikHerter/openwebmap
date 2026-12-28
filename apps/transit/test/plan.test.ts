@@ -356,7 +356,16 @@ describe("plan", () => {
       fromStop: 700,
       post: 7,
       access: ["WALK", "WALK"],
-      closed: true,
+      closed: { byBike: "open", onFoot: "closed" },
+    },
+    {
+      long: "the suggested bikes closed",
+      toStop: 700,
+      pre: 7,
+      fromStop: 700,
+      post: 7,
+      access: ["WALK", "WALK"],
+      closed: { byBike: "closed", onFoot: "open" },
     },
     { long: "neither", toStop: 700, pre: 7, fromStop: 700, post: 7, access: ["BIKE", "BIKE"] },
     { long: "the first", toStop: 1000, pre: 13, fromStop: 700, post: 7, access: ["WALK", "BIKE"] },
@@ -383,7 +392,7 @@ describe("plan", () => {
           const trips = ["open", "closed"].flatMap((tripId) =>
             itineraries.map((it) => ({
               ...it,
-              recommended: tripId === (a.mode === "BIKE" ? "open" : "closed"),
+              recommended: tripId === (a.mode === "BIKE" ? c.closed.byBike : c.closed.onFoot),
               legs: it.legs.map((l) => (l.mode === "BUS" ? { ...l, tripId } : l)),
             })),
           );
