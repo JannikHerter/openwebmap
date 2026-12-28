@@ -335,8 +335,8 @@ impl Index for Engine {
         Ok(out)
     }
 
-    fn is_kind(&self, norm: &str) -> Answer<bool> {
-        Ok(owm_search::kinds::is_kind(norm))
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>> {
+        Ok(owm_search::kinds::of(norm))
     }
 
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {

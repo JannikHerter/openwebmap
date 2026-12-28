@@ -202,7 +202,7 @@ pub fn search(e: &dyn Index, query: &str) -> Result<String, Error> {
     let sp = search_params(e, &Params::new(query))?;
     let hits = search::search(e, &sp)?;
     let mut answer = format::collection_value(e, &hits, &sp.lang)?;
-    if search::asks_for_kind(e, &sp)? {
+    if search::asks_for_kind(e, &sp)?.is_some() {
         answer["kind_word"] = true.into();
     }
     Ok(json::write(&answer))
