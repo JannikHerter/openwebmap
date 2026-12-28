@@ -147,7 +147,7 @@ describe("transit-feeds.jsonl", () => {
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    // (France's 376 files and their realtime apart)
+    // (France's 377 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
       ..."de nl lu ch al-tirana at-oebb at-wiener-linien".split(" "),
@@ -193,8 +193,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 329",
-      "prepare 404",
+      "merged 330",
+      "prepare 407",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

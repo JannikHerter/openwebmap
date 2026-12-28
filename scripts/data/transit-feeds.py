@@ -163,6 +163,9 @@ LICENCES = {
     # the same, and the day of the file and that we processed it: both on the credits page
     "ZTM-Poznan-open-data": ("open data", "https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/"),
     "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
+    # the French transport authorities' own (Paris), share-alike too, and it says itself what that covers
+    # (docs/data-sources/transit-timetable.md#what-the-licence-mobilités-asks)
+    "Licence-Mobilites-2021": ("Licence Mobilités", "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx"),
     # share-alike: only France's access point limits that to what our import does
     # (docs/data-sources/transit-timetable.md)
     "ODbL-1.0": ("ODbL 1.0", "https://opendatacommons.org/licenses/odbl/1-0/"),
