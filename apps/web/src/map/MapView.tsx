@@ -1,7 +1,7 @@
 import { regionBoxes } from "@openwebmap/shared/served-region";
 import type * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
-import { gl, glLoaded, loadGl } from "./gl.ts";
+import { createMap, gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { ServedRegion } from "@openwebmap/shared/served-region";
 import {
@@ -482,7 +482,7 @@ export function MapView({
         : undefined;
     let started: MapLibreMap | undefined;
     try {
-      started = new gl.Map({
+      started = createMap({
         container: container.current,
         ...INITIAL_VIEW,
         // where a finger has moved the start map meanwhile

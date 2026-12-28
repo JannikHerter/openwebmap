@@ -15,6 +15,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
+import type { AirGradient } from "./air/airgradient.ts";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
@@ -179,6 +180,7 @@ export function createApp(
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     eea?: Pick<AirQualityStore, "at" | "recent">;
+    sensors?: Pick<AirGradient, "recent">;
     national?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
@@ -589,7 +591,11 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.parking) return c.json({ sites: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(await deps.parking.inBbox(W, S, E, N, cached !== undefined));
+    const result = await deps.parking.inBbox(W, S, E, N, cached !== undefined);
+    // Older apps would present rider-only spaces as ordinary public parking.
+    if (c.req.query("riders") !== "1")
+      result.sites = result.sites.filter((s) => !s.standardSpacesFor);
+    return c.json(result);
   });
 
   /**
@@ -907,7 +913,8 @@ export function createApp(
         s.recent(),
       ),
     };
-    if (body.stations.some((s) => s.license === "CC BY-SA 4.0"))
+    if (c.req.query("sensors") === "1" && deps.sensors) body.sensors = deps.sensors.recent();
+    if (body.sensors?.length || body.stations.some((s) => s.license === "CC BY-SA 4.0"))
       body.databaseLicense = "CC BY-SA 4.0";
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
@@ -1160,9 +1167,20 @@ export function createApp(
           c.header("retry-after", "5");
           return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
         }
+        const remaining =
+          result.expiresAt === undefined
+            ? undefined
+            : Math.floor((result.expiresAt - Date.now()) / 1000);
         return c.body(new Uint8Array(result.tile.body), 200, {
           "content-type": result.tile.contentType,
-          "cache-control": history ? "public, max-age=2592000" : "public, max-age=604800",
+          "cache-control":
+            remaining !== undefined
+              ? remaining > 0
+                ? `public, max-age=${remaining}`
+                : "no-store"
+              : history
+                ? "public, max-age=2592000"
+                : "public, max-age=604800",
           "x-imagery-source": first.source.id,
         });
       }
@@ -1174,7 +1192,11 @@ export function createApp(
       return c.body(new Uint8Array(stacked.tile.body), 200, {
         "content-type": stacked.tile.contentType,
         // a publisher's photos are missing: the whole tile again soon
-        "cache-control": `public, max-age=${stacked.complete ? 604800 : 300}`,
+        "cache-control": layers.some(
+          ({ source }) => source.upstream.kind === "wmts" && source.upstream.maxAgeS !== undefined,
+        )
+          ? "no-store"
+          : `public, max-age=${stacked.complete ? 604800 : 300}`,
         "x-imagery-source": stacked.drawn.join(","),
       });
     };

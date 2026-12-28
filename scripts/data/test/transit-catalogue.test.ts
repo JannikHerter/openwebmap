@@ -17,6 +17,7 @@ import {
   run,
   SCRIPTS,
   state,
+  zipPath,
 } from "./transit-fixture.ts";
 
 describe("transit-feeds.jsonl", () => {
@@ -85,6 +86,15 @@ describe("transit-feeds.jsonl", () => {
     expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
   });
 
+  it("compares individual Montélibus trips with Drôme instead of dropping seven lines", async () => {
+    list(...feeds.filter((f) => ["fr-montelibus", "fr-drome-26"].includes(f.id)));
+    const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "fr" });
+    expect(out).toContain(`prepare fr-montelibus|--not-in|${zipPath("fr-drome-26")}`);
+    expect(out).toContain("prepare fr-montelibus|--not-in-m|100");
+    expect(out.match(/^prepare fr-montelibus\|--not-in-bus-line\|/gm)).toHaveLength(7);
+    expect(out).not.toContain("prepare fr-montelibus|--drop-line|");
+  });
+
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of [
@@ -106,13 +116,15 @@ describe("transit-feeds.jsonl", () => {
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    // (France's 404 files and their realtime apart)
+    // (France's 411 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
       ..."de nl lu ch al-tirana at-oebb at-wiener-linien".split(" "),
       ..."be-delijn be-sncb be-stib be-tec bg-aytos bg-sofia".split(" "),
       ..."cy-famagusta cy-intercity cy-larnaca".split(" "),
       ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
+      "es-amb",
+      "es-catalonia-intercity-bus",
       ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
       ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
       ..."es-euskadi-errenteria es-euskadi-euskotren es-euskadi-euskotren-bus".split(" "),
@@ -134,7 +146,7 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
       ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-sardegna-trenitalia it-toscana-autolinee it-toscana-tft".split(
+      ..."it-sardegna-ferries it-sardegna-trenitalia it-sta it-toscana-autolinee it-toscana-tft".split(
         " ",
       ),
       ..."it-trento it-trento-extraurbano it-venezia-actv-aut it-venezia-actv-nav".split(" "),
@@ -142,7 +154,8 @@ describe("transit-feeds.jsonl", () => {
       ..."pl-koleje-malopolskie-ald pl-koleje-malopolskie-rail pl-krakow-a pl-krakow-m pl-krakow-t pl-legnica pl-lodz pl-mpk-wroclaw pl-pabianice pl-polregio pl-poznan pl-slupsk pl-szczecin pl-torun pl-transportgzm pl-zielona-gora".split(
         " ",
       ),
-      ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
+      ..."pt-carris pt-carris-metropolitana pt-cascais pt-coimbra pt-fertagus".split(" "),
+      ..."pt-madeira-siga pt-metro-lisboa pt-metro-transportes-do-sul".split(" "),
       ..."pt-tamega-e-sousa ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(
         " ",
       ),
@@ -158,8 +171,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 373",
-      "prepare 464",
+      "merged 386",
+      "prepare 479",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

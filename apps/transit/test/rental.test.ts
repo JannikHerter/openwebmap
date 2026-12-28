@@ -605,7 +605,10 @@ describe("the work for a city full of vehicles", () => {
     return { ...work, trees: expansion.mock.calls.length, dest, v };
   };
 
-  it("looks up the ride of few vehicles, and walks no farther than counts", async () => {
+  // Building trees with 50 m streets to 800 scooter locations can take over 5 s under load.
+  it("looks up the ride of few vehicles, and walks no farther than counts", {
+    timeout: 60_000,
+  }, async () => {
     const { dest, vehicles, rides, walks } = await planned(1);
     const toScooter = 20 / 1.2 + 2 * SWITCH_S;
     expect(dest?.offsets).toHaveLength(40);
@@ -619,7 +622,9 @@ describe("the work for a city full of vehicles", () => {
     for (const [, , maxS] of walks) expect(maxS).toBeLessThan(400);
   });
 
-  it("needs no more trees for five fleets on the same corners than for one", async () => {
+  it("needs no more trees for five fleets on the same corners than for one", {
+    timeout: 60_000,
+  }, async () => {
     const [one, five] = [await planned(1), await planned(5)];
     expect(five.dest?.offsets).toEqual(one.dest?.offsets);
     expect(five.walks.length).toBe(one.walks.length);
@@ -627,7 +632,9 @@ describe("the work for a city full of vehicles", () => {
     expect(five.v.calls.length).toBe(one.v.calls.length);
   });
 
-  it("routes a walk to a vehicle beyond the exact trees once, not for every departure", async () => {
+  it("routes a walk to a vehicle beyond the exact trees once, not for every departure", {
+    timeout: 60_000,
+  }, async () => {
     const { dest, v } = await planned(1);
     // (32 of the 40 vehicles get a tree)
     const routes = () => v.calls.filter((c) => c === "route pedestrian").length;

@@ -23,6 +23,8 @@ export interface LiveTrafficStatus {
   shortcutIndex?: ShortcutIndexStats;
   shortcutIndexError?: string;
   lastWriteAt?: string;
+  /** Sources without a snapshot in the last completed write. Absent until a usable write. */
+  missingSources?: string[];
   /** Result of the reset when the archive was opened (leftovers of a previous writer). */
   lastReset?: {
     at: string;
@@ -58,6 +60,7 @@ export class LiveTrafficWriter {
   /** Valhalla's tile extract, for the shortcut index ("" = no shortcuts). */
   private readonly tilesPath: string;
   private shortcuts: ShortcutIndex | undefined;
+  private mismatched = false;
   /** The tile extract as it was when the index was last built or tried (see `extractId`). */
   private shortcutsFrom: string | undefined;
   /**
@@ -154,6 +157,7 @@ export class LiveTrafficWriter {
     delete this.status.shortcutIndex;
     delete this.status.shortcutIndexError;
     if (!this.tilesPath) return;
+    this.mismatched = false;
     this.shortcutsFrom = this.extractId();
     if (this.shortcutsFrom === "") {
       this.status.shortcutIndexError = `tile extract not found at ${this.tilesPath}`;
@@ -167,6 +171,7 @@ export class LiveTrafficWriter {
       for (const { tileKey, edgeCount } of index.tiles()) {
         const inArchive = archive.tileFor(tileKey)?.edgeCount;
         if (inArchive !== edgeCount) {
+          this.mismatched = true;
           this.status.shortcutIndexError = `tile extract and traffic archive are from different graph builds (tile ${tileKey}: ${edgeCount} edges, ${inArchive ?? "none"} in the archive)`;
           index.close();
           return;
@@ -217,6 +222,12 @@ export class LiveTrafficWriter {
     this.shortcuts?.close();
     this.shortcuts = undefined;
     this.shortcutsFrom = undefined;
+    this.resetCounts();
+  }
+
+  private resetCounts(): void {
+    delete this.status.lastWriteAt;
+    delete this.status.missingSources;
     this.status.edgesWithTraffic = 0;
     this.status.closedEdges = 0;
     this.status.shortcutsWithTraffic = 0;
@@ -232,6 +243,12 @@ export class LiveTrafficWriter {
     // too (a graph swap): checkGraph reopens it soon and indexes the pair then.
     if (this.tilesPath && this.extractId() !== this.shortcutsFrom && !this.fileReplaced())
       this.loadShortcuts(archive);
+
+    // A known mismatch makes even regular edge ids unsafe to use.
+    if (this.mismatched) {
+      if (this.written.size) this.clearAll();
+      return 0;
+    }
 
     // Both lists are in order of edge ids: walk them side by side, and what is written.
     // A direct measurement wins even for a shortcut's id.
@@ -324,6 +341,7 @@ export class LiveTrafficWriter {
     for (let k = 0; k < this.written.size; k++) this.archive.clear(this.written.idAt(k));
     this.written = EdgeValues.empty;
     if (this.exact) this.archive.markAllClean();
+    this.resetCounts();
   }
 
   close(): void {

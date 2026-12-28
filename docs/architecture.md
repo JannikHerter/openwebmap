@@ -98,11 +98,20 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **Stops without a road** (web and Android): the router puts a stop on the nearest way within 35 km, and a ferry line counts as one. So
+  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes and the best order of stops the apps send
+  `search_filter.exclude_ferry` with every stop, but not where someone is while on the way, nor where a detour leaves the route: that can be on
+  a ferry. Matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
+  misses by 5 km or more (`NO_ROAD_M`) gets "no route", unless a closure is the reason: Kaliningrad was routed from a road 33 km away. In a
+  served country the nearest road stays the answer at any distance: a hut, a glacier. So it does for a stop in between, with the note about
+  its last metres below, and for a round trip's points, which can be at sea.
 - **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
   that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
   directions say how far, and that the time doesn't include it, and the map dots the rest in a
-  straight line, also during navigation and on Android Auto (`missedStops`). A round trip's
-  points are left out: they are points on a circle, any way near them will do.
+  straight line, also during navigation and on Android Auto (`missedStops`). When the gap is
+  at the destination, guidance ends at the last routable point. The screen and voice say how
+  far away the destination is, and the apps skip the rating question. A round trip's points
+  are left out: they are points on a circle, any way near them will do.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
@@ -151,8 +160,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
   Auto mark the fastest and shortest routes shown. The fastest is preselected using the
   final estimates, including the driver's motorway speed. Ties use the other measure,
-  then router order. The list keeps the router's order: its first route is the one compared
-  with the best route without traffic. When an alternative is the fastest, the web app also
+  then router order. If the motorway speed adjustment failed on any stretch of a shown
+  route, the first route stays selected and none is marked fastest. Distance alone decides
+  the shortest route, with ties in router order. The list keeps the router's order. Its first
+  route is compared with the best route without traffic. If an alternative is fastest, the web app also
   times that one's own roads without traffic (`trace_route`) and compares it with the quicker
   of the two, so the preselected route has a traffic line as well. A later update to the road
   labels leaves the driver's choice alone.
@@ -177,7 +188,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   - Bike and walking routes don't depend on the clock: no request at all.
   - Warnings: too late for a time, and a place that is closed on arrival or closes during the
     stay. Only places picked in the search have opening hours, a shared link's stops are bare
-    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+    coordinates.
+  - For planned roadworks and closures both apps ask for all reports along the route. They
+    check the schedule against the time the car passes the reported point or stretch. Each
+    leg runs from departure after the stay to arrival at the next stop. Within it the apps
+    estimate passage by distance, since the first route summary has no turn times. Each
+    detour gets its own timetable and check.
   - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
     way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
     counts as done.
@@ -267,7 +283,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
   one by name and distance, so gaps between tracks never count towards the 195 km limit.
   Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
-  scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
+  scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
@@ -303,7 +319,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   go on: a late page is cached for the next visit, and a map that turns out to be newer
   (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
   server while a saved map is shown and says so). Ranges after the header come from an area
-  with the same ETag, also on a good connection: they are the same bytes.
+  with the same ETag, also on a good connection: they are the same bytes. If a tile still
+  hasn't arrived after a second, the map looks for a whole tile in the saved areas too.
+  A miss leaves the live request running. After using another area's tile the map reopens
+  the archive on recovery even if the server still has the same header. To avoid restarting
+  the same slow downloads every ten seconds, requests started in the first ten seconds
+  after a swap try saved tiles only on failure. Later requests get the one-second fallback again.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.
@@ -454,8 +475,8 @@ A small Node process, designed to run as a **single instance per routing graph**
    the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
    all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
    with every country). The first write after a start looks up all edges (2 to 5 s);
-   later writes only new ones. As a sanity check it is skipped when the tile extract and
-   `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
+   later writes only new ones. If the index and `traffic.tar` disagree on a tile's edge count,
+   even regular edges are unsafe to write. The writer clears them and waits for a matching pair.
    On startup the writer resets what a crashed predecessor left in the archive. It reads only
    the tiles that may hold speeds: a tile's `last_update` is set before its first speed and
    cleared (with a mark in the header's unused `spare2`) once all its slots are 0 again, at
@@ -481,6 +502,18 @@ Chosen because it supports **live traffic without restarts**: `mjolnir.traffic_e
 points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed edge, which
 `valhalla_service` memory-maps. Writing a slot changes routing immediately. See
 [ADR 0002](decisions/0002-valhalla-for-routing.md).
+
+Before forwarding a `/api/route/route` request, the gateway asks the traffic service
+`GET /routing-traffic` without the route or client headers. It passes on
+`X-Owm-Traffic-Missing`, the comma-separated country codes (lower case) of feeds that
+are still polling or whose snapshot has yet to reach the **last completed write**
+on this graph. A successful empty poll counts. As for the map, a failed first poll
+or an expired snapshot leaves that feed unavailable without holding up its country.
+`none` means loading is over, without any guarantee of coverage on a particular road.
+`*` means the writer is unavailable or has no usable write yet, including during a reset.
+Routing still works. For live drives the apps keep a warning on the affected routes,
+even if the feeds recover while the directions are open. Only a fresh route can use
+closures that arrived later. An older gateway without the header keeps its old behaviour.
 
 ### Public transport: MOTIS 2
 
@@ -687,9 +720,17 @@ An index of many countries needs five more rules, none of them about single plac
   exactly that name (Çeşme, "fountain"; also a village from importance 0.4) loses it from 600 km on, and a well-known town
   whose shown name begins so (Bergen, "berge") nothing. On 4,644 such searches in 13 languages the first place is
   within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
-  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey. It
-  looks at names and distance, not at the kind: "krankenhaus" may begin with Krankenhausweg. The apps offer the kind
-  itself first ("Hospitals nearby").
+  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey.
+  The apps offer the kind itself first ("Hospitals nearby").
+- **What isn't of that kind loses up to 0.8**, wherever it is, by the tags in `kinds.txt`: "airport" in the middle of
+  Edinburgh is the airport, not the stops called "Airport (Stance 5)", and "kirche" the Lukaskirche, not the bus stop
+  "Kirche". So much because a name that begins with the word has 0.42 more than one that ends with it, and an exact one
+  0.72. Less for well-known places (nothing from importance 0.6), 0.4 for a mere `building=yes`, and nothing for a town
+  called so in the map's own country, from importance 0.4 on: Çeşme in Turkey is the resort, but "stade" in France no
+  town in Germany. Among places of the kind it doesn't count where the word is in the name: "krankenhaus" is the next
+  hospital, "SRH Krankenhaus Sigmaringen", not the one that begins so 48 km away. Words
+  such as "kirche" or "mosque" are kinds for the ranking only: the index doesn't have a place of worship's religion, so
+  the apps have no "Churches nearby".
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.
@@ -705,7 +746,8 @@ when the word is one of several in its name and it is something every town has (
 in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
 When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
 Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
-without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name (Çeşme), leads.
+without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name in the same country that the geocoder has first (Çeşme), leads,
+and the geocoder's order of the others stays: the apps don't know which are of the kind.
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
@@ -956,7 +998,7 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
 
 ### Map layers: aerial imagery and terrain
 
-- **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
+- **Satellite**: open orthophotos from mapping agencies and reviewed drone surveys, fetched and cached
   by the places service (`/v1/imagery/{z}/{x}/{y}`, ADR 0008, `data-sources/imagery.md`).
   The web app draws them under translucent roads and light labels (hybrid style).
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.9 GB):

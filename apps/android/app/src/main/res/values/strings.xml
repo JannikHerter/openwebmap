@@ -98,6 +98,7 @@
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>
     <string name="arriveBy">Arrive by %1$s</string>
+    <string name="routeEnd">End of route</string>
     <string name="arrived">You have arrived</string>
     <string name="arriveLabel">Arrive by…</string>
     <string name="atm">Cash machines</string>
@@ -363,6 +364,7 @@
     <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
     <string name="routeTimeRestrictedShort">Part of the route is closed to cars at this time</string>
+    <string name="routeTrafficIncomplete">Live traffic was incomplete when this route was calculated. It may cross a closed road.</string>
     <string name="routePassesClosure">There is no way round a road closure: this route passes it. The road may not be passable.</string>
     <string name="routePassesClosureShort">The route passes a road closure</string>
     <string name="routeTooFar">Too far for this way of travelling (at most %1$s as the crow flies). Try another one.</string>
@@ -411,6 +413,8 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="recommendedConnection">Recommended</string>
+    <string name="onCallBooking">On-call service · Usually needs advance booking</string>
+    <string name="checkBooking">Check with the operator whether advance booking is needed</string>
     <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
     <string name="riskyLastChange">Short change in %1$s (%2$s): miss it and there is no other connection within a day.</string>
     <string name="ifMissedLater">If you miss %1$s: arrive %2$s, %3$s later</string>
@@ -432,7 +436,7 @@
     <string name="tripGoOnWith">Take %1$s at %2$s instead: you arrive at %3$s.</string>
     <string name="tripSearchAgain">Find other connections</string>
     <string name="tripNoTimeToChange">Not enough time to change</string>
-    <string name="stepFree">Step-free</string>
+    <string name="preferStepFreeWalks">Prefer step-free walks</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
@@ -551,6 +555,10 @@
     <string name="walkHasSteps">This walk has steps or an escalator.</string>
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
+    <string name="stepsToFirstStop">Steps or escalator to the first stop</string>
+    <string name="stepsFromLastStop">Steps or escalator from the last stop</string>
+    <string name="uncheckedToFirstStop">Couldn’t check for steps to the first stop</string>
+    <string name="uncheckedFromLastStop">Couldn’t check for steps from the last stop</string>
     <string name="website">Website</string>
     <string name="reserveTable">Reserve a table · %1$s</string>
     <string name="menuLink">Menu</string>
@@ -661,6 +669,7 @@
     <string name="speedAuto">Automatic</string>
     <string name="motorwaySpeedHint">Only adjusts the estimated time. Measured traffic takes priority.</string>
     <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Check the truck dimensions in Options.</string>
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
@@ -828,8 +837,11 @@
     <string name="airHourlyNote">Hourly station readings. Nothing is estimated between them. Recent readings are provisional.</string>
     <string name="airAttributionEea">Measurements © European Environment Agency (EEA), stations © European Commission. Index by OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rounds the readings and calculates the index.</string>
-    <string name="airDatabase">When the list includes measurements from Cyprus, OpenWebMap’s rights in the combined station database are licensed under CC BY-SA 4.0. Each publisher’s data keeps its own licence.</string>
+    <string name="airDatabase">When the list includes measurements from Cyprus or AirGradient, OpenWebMap’s rights in the combined station database are licensed under CC BY-SA 4.0. Each publisher’s data keeps its own licence.</string>
     <string name="airProvisional">Provisional</string>
+    <string name="airSensor">Indicative PM2.5 sensor · no index</string>
+    <string name="airHourEnding">Hour ending at %1$s</string>
+    <string name="airSensorFiltered">Filtered by OpenWebMap</string>
     <string name="airMeasuredAt">Measured %1$s</string>
     <string name="airLatest">Latest reading %1$s</string>
     <string name="airOld">Faded dots: reading older than 2 hours</string>
@@ -869,6 +881,7 @@
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>
     <string name="parkingFreeOne">1 space free</string>
     <string name="parkingFree">%1$s spaces free</string>
+    <string name="parkingRiders">Standard spaces for %1$s riders only</string>
     <string name="parkingFull">Full</string>
     <string name="parkingUsual">How full it usually is</string>
     <string name="parkingUsualDay">Day</string>
@@ -1254,6 +1267,7 @@
     <string name="reachHintCar">The coloured area shows how far you get from here. Car times include live traffic.</string>
     <string name="reachHintTransit">Leaving %1$s, by the timetable: where you can be from door to door if you leave at the best minute. An estimate, with up to 20 min on foot at each end: a river or motorway in between can make it longer.</string>
     <string name="reachNoStops">No stop within 20 min on foot that we have a timetable of.</string>
+    <string name="reachNoModes">Allow at least one mode of public transport to see the area.</string>
     <string name="reachNoDepartures">By our timetables nothing leaves near here in this hour. Try another time.</string>
     <string name="reachNoTimetable">Our timetables only go from %1$s to %2$s.</string>
     <string name="reachNoTransit">This server can\'t show the area for public transport yet.</string>
@@ -1301,7 +1315,7 @@
     <string name="rentCar">Drive a %1$s car</string>
     <string name="rentOpen">Open the operator\'s page</string>
     <string name="sharingData">Shared vehicles:</string>
-    <string name="transitWheelchairNote">The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren\'t covered yet: check with the operator.</string>
+    <string name="preferStepFreeWalksNote">We try to avoid steps and escalators on walks to the first stop and from the last stop. We still show trips with steps or unchecked walks and flag them in the list. Check transfers, station access, lifts and vehicles with the operator.</string>
     <string name="streetPhotos">Street photos</string>
     <string name="streetView">Street view</string>
     <string name="photoNearby">Taken nearby</string>

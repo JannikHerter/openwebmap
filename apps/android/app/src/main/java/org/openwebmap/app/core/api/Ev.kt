@@ -8,6 +8,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.firstSegment
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
@@ -31,6 +32,7 @@ data class ChargingStop(val location: ChargeLocation, val alongM: Double, val po
         category = "amenity=charging_station",
         address = location.address,
         plannedChargingMinutes = minutes,
+        charger = Charger(location.source, powerKw),
     )
 }
 
@@ -38,7 +40,7 @@ data class ChargingStop(val location: ChargeLocation, val alongM: Double, val po
 private const val MIN_POWER_KW = 50.0
 
 /** For a car that can't charge at those. */
-private const val MIN_AC_KW = 11.0
+internal const val MIN_AC_KW = 11.0
 
 private const val MAX_DETOUR_M = 1500.0
 
@@ -129,7 +131,7 @@ private const val SLACK = 1.15
 data class Charge(val arrive: Span<Double>, val leave: Double, val minutes: Span<Int>?)
 
 /** A charging station that is a stop of the trip already; `minutes`: what the planner gave it, if it did. */
-data class ChargingPlace(val alongM: Double, val minutes: Int?)
+data class ChargingPlace(val alongM: Double, val minutes: Int?, val charger: Charger? = null)
 
 /** `stops`: the planned ones; `others`: at the stations that were stops already. */
 data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arrive: Span<Double>) {
@@ -160,7 +162,7 @@ fun chargePlan(stops: List<ChargingStop>, use: Use, battery: Battery, others: Li
         at = m
         return Span(least / full, most / full)
     }
-    fun charge(alongM: Double, nextM: Double, planned: ChargingStop?, known: Int?): Charge {
+    fun charge(alongM: Double, nextM: Double, powerKw: Double?, known: Int?): Charge {
         val arrive = driveTo(alongM)
         val low = least
         val high = most
@@ -175,12 +177,18 @@ fun chargePlan(stops: List<ChargingStop>, use: Use, battery: Battery, others: Li
         }
         return Charge(
             arrive, to / full,
-            if (to == low) Span(0, 0) else planned?.let { Span(minutes(high, it.powerKw), minutes(low, it.powerKw)) } ?: known?.let { Span(it, it) },
+            when {
+                to == low -> Span(0, 0)
+                powerKw != null -> Span(minutes(high, powerKw), minutes(low, powerKw))
+                else -> known?.let { Span(it, it) }
+            },
         )
     }
     val all = (stops.map { it.alongM to it } + others.map { it.alongM to it }).sortedBy { it.first }
     val charges = all.mapIndexed { i, (at, stop) ->
-        stop to charge(at, all.getOrNull(i + 1)?.first ?: totalM, stop as? ChargingStop, (stop as? ChargingPlace)?.minutes)
+        val existing = stop as? ChargingPlace
+        val powerKw = (stop as? ChargingStop)?.powerKw ?: existing?.charger?.powerKw
+        stop to charge(at, all.getOrNull(i + 1)?.first ?: totalM, powerKw, existing?.minutes)
     }
     val (planned, there) = charges.partition { it.first is ChargingStop }
     return ChargePlan(planned.map { it.second }, there.map { it.second }, driveTo(totalM))

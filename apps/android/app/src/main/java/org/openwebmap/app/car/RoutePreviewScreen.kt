@@ -8,6 +8,7 @@ import org.openwebmap.app.core.api.coveredBy
 import org.openwebmap.app.core.api.tripUse
 import org.openwebmap.app.core.api.Use
 import org.openwebmap.app.core.api.warmthAlong
+import org.openwebmap.app.core.api.alternativeBaselineS
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.Battery
@@ -177,7 +178,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
                         val visible = ready.take(limit)
-                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops, here)
+                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex() ?: 0, to, stops, here)
                     }
                     // Back on the worker, before the router asks for the road names.
                     container.ensureServer(server)
@@ -195,7 +196,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 State.Ready(routes, options, here, chargers, server, plans)
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
-            selected = preview.routes.fastestRouteIndex()
+            selected = preview.routes.fastestRouteIndex() ?: 0
             env.map.showPreview(preview.routes, selected, to, stops, here)
             preview
         } catch (e: RoutingException) {
@@ -299,7 +300,6 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val s = state as? State.Ready ?: return
         val to = destination ?: return
         val route = s.routes.getOrNull(selected) ?: return
-        val fastest = s.routes.fastestRouteIndex()
         container.recordRecent(to)
         val minutes = s.charging.getOrNull(selected)?.minutes.orEmpty()
         val chargers = s.chargers.mapIndexed { i, stop -> stop.waypoint(carContext.getString(R.string.charging), minutes[i]) }
@@ -308,7 +308,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             waypoints = listOf(env.myLocation(s.from)) + chargers + to,
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes[fastest].timeS.takeIf { selected != fastest },
+            fastestTimeS = s.routes.alternativeBaselineS(selected),
             simulation = if (env.autoDrive) Simulation(speedup = container.simulationSpeedup) else null,
         )
         env.showNavigation()

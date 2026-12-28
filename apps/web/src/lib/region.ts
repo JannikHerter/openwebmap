@@ -49,6 +49,10 @@ export function inCountries([lon, lat]: LngLat): boolean {
   return inRegion(servedRegion(), lon, lat);
 }
 
+/** Whether a point is in a country OpenWebMap has the roads of. */
+export const hasOurRoads = (p: LngLat, countryAt: CountryAt): boolean =>
+  servedRegion().countries.includes(countryAt(p) ?? "");
+
 /** The first country at these points that OpenWebMap has no roads of. */
 export function unservedCountry(points: LngLat[], countryAt?: CountryAt): string | undefined {
   const served = servedRegion().countries;

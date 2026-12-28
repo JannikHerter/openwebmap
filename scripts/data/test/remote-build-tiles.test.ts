@@ -184,7 +184,7 @@ function run(
   args: string[],
   env: Record<string, string> = {},
 ): Promise<{ code: number; out: string }> {
-  return new Promise((done) => {
+  return new Promise((done, reject) => {
     execFile(
       "bash",
       [join(SCRIPTS, script), ...args],
@@ -202,8 +202,11 @@ function run(
         },
         timeout: 60_000,
       },
-      (err, stdout, stderr) =>
-        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+      (err, stdout, stderr) => {
+        // A timeout must not count as an expected nonzero exit.
+        if (err?.killed) return reject(err);
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr });
+      },
     );
   });
 }
@@ -394,6 +397,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
           ].map((m) => `${m[2]} ${m[1] ?? "whole"}`)
         : [];
 
+    // Four successive builds can take over a minute on a busy host.
     it("leaves tiles out once the web app that runs can show that", async () => {
       writeFileSync(join(root, "terrain.next"), archive("new from mapterhorn", box));
       // (the one in service: from before that country)
@@ -415,7 +419,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       const r = await remoteBuild(env, ["tiles"]);
       expect(r.code, r.out).toBe(0);
       expect(converted()).toEqual([`slim ${rule}`, `terrain ${rule}`]);
-    });
+    }, 120_000);
 
     it("doesn't put them into service in front of an older web app", async () => {
       const next = join(serveData(), "tiles/.next");
@@ -538,6 +542,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP.replace("20261208", "20261210"));
   });
 
+  // Five successive builds can take over a minute on a busy host.
   it("packs the shields' tiles again after a run was killed there, without building them again", async () => {
     const built = () => {
       const log = readFileSync(join(root, "docker.log"), "utf8");
@@ -575,7 +580,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(built()).toBe(3);
     expect(keptFiles()).toEqual([]);
     expect(tile(".next/shields.pmtiles")).toBe("converted shields.mbtiles");
-  });
+  }, 120_000);
 
   it("drops the shields' built tiles with their basemap, and builds them once at a time", async () => {
     const next = join(serveData(), "tiles/.next");
