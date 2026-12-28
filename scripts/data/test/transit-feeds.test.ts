@@ -174,13 +174,19 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
       ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
-      ..."hr-hz hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(" "),
-      ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
-      ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
-      ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-toscana-autolinee it-toscana-tft it-trento it-trento-extraurbano lt lv-riga lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
+      ..."hr-gradski-parking hr-hz hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(
         " ",
       ),
+      ..."it-campania-eav it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(
+        " ",
+      ),
+      ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
+      ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
+      ..."it-sardegna-ferries it-sardegna-trenitalia it-toscana-autolinee it-toscana-tft".split(
+        " ",
+      ),
+      ..."it-trento it-trento-extraurbano it-venezia-actv-aut it-venezia-actv-nav".split(" "),
+      ..."lt lv-riga lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(" "),
       ..."pl-koleje-malopolskie-ald pl-koleje-malopolskie-rail pl-krakow-a pl-krakow-m pl-krakow-t pl-legnica pl-lodz pl-mpk-wroclaw pl-pabianice pl-polregio pl-poznan pl-slupsk pl-szczecin pl-torun pl-transportgzm pl-zielona-gora".split(
         " ",
       ),
@@ -200,8 +206,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 368",
-      "prepare 459",
+      "merged 373",
+      "prepare 464",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
