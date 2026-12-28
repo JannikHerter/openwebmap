@@ -142,29 +142,15 @@ describe("plausible", () => {
     expect(plausible(raw, Date.parse(at), "alerts")).toEqual(feedAt(at, route, stop));
   });
 
-  it("leaves out trips without a date at night, when they may be yesterday's", () => {
+  it("leaves trips without a date to MOTIS, at night too", () => {
     const vehicle = pb(2, [pb(1, "v"), pb(4, [pb(1, [pb(1, "bus")]), pb(4, 7)])]);
-    const cancelled = pb(2, [pb(1, "c"), pb(3, [pb(1, [pb(1, "train"), pb(4, 3)])])]);
-    const notice = pb(2, [pb(1, "n"), pb(5, [pb(5, [pb(4, [pb(1, "bus")])])])]);
     const all = [
       delayed("a", 60),
       delayed("b", 60, DATE),
       vehicle,
-      cancelled,
-      notice,
-      delayed("e", 0),
       delayed("empty", 0, [pb(3, "")]),
-      delayed("scheduled", 0, [pb(4, 0)]),
-      delayed("added", 0, [pb(4, 1)]),
-      delayed("new", 0, [pb(4, 8)]),
     ];
-    // 1:30 in Kraków is 0:30 UTC of the day after the bus's own
-    const kept = [false, true, false, true, true, false, false, false, true, true];
-    for (const night of ["2026-12-26T00:00:00Z", "2026-12-26T03:59:59Z", "2026-07-04T02:59:59Z"])
-      expect(left(night, ...all)).toEqual(kept);
-    // 5:00 in Central Europe
-    for (const day of ["2026-12-25T23:59:59Z", "2026-12-26T04:00:00Z", "2026-07-04T03:00:00Z"])
-      expect(left(day, ...all)).toEqual(all.map(() => true));
+    expect(left("2026-12-26T00:30:00Z", ...all)).toEqual([true, true, true, true]);
   });
 
   it("leaves out trips hours before their time, or a day late", () => {
@@ -174,7 +160,7 @@ describe("plausible", () => {
     ).toEqual([false, true, true, true, false, false, false]);
     const arrival = (delay: number, more: Uint8Array[] = []) =>
       pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "x"), ...more]), pb(2, [pb(2, [pb(1, delay)])])])]);
-    // (MOTIS doesn't look at a cancelled trip's times)
+    // (a cancelled trip stays cancelled)
     expect(
       left("2026-12-26T12:00:00Z", arrival(60), arrival(-7200), arrival(-7200, [pb(4, 3)])),
     ).toEqual([true, false, true]);
@@ -373,13 +359,13 @@ describe("RtRelay", FILES, () => {
     expect(s?.error).toBe("not a protobuf message");
   });
 
-  it("serves a feed without the trips that may be another day's, by the feed's own time", async () => {
-    const t = setup(); // at 8:00 UTC
-    const [bus, cancelled] = [delayed("bus", 60), delayed("train", 0, [pb(4, 3)])];
-    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(feedAt("2026-12-04T00:30:00Z", bus, cancelled))]);
+  it("serves a feed without the trips whose delay can't be right", async () => {
+    const t = setup();
+    const [bus, wrong] = [delayed("bus", 60), delayed("early", -7200)];
+    t.answers.set(FEEDS[0]?.url ?? "", [t.ok(feedAt("2026-12-04T00:30:00Z", bus, wrong))]);
     await run(t, 1);
     expect(await bytesOf(t.relay.get("nl-1"))).toEqual(
-      new Uint8Array(feedAt("2026-12-04T00:30:00Z", cancelled)),
+      new Uint8Array(feedAt("2026-12-04T00:30:00Z", bus)),
     );
   });
 

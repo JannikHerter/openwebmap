@@ -23,8 +23,9 @@ Renfe identifies each dataset as CC BY 4.0. The credits name Renfe Operadora and
 [its realtime catalogue](https://data.renfe.com/dataset?res_format=GTFS-RT).
 
 - At 08:56 UTC all 361 updates matched a trip running that Saturday. Of these, 355 gave one
-  arrival time each and six cancelled a trip. None gave a service date. The relay's
-  [overnight filter](../data-sources/transit.md#delays-on-the-wrong-day) applies.
+  arrival time each and six cancelled a trip. None gave a service date, so MOTIS
+  finds [the day](../data-sources/transit.md#delays-that-cant-be-right) of each trip. (The relay held them
+  back overnight at the time.)
 - The import dropped 2,388 of 130,290 trips already covered in full in the other timetable.
   MOTIS matched 357 of 361 updates (98.9%), including all six cancellations. The four misses
   were for dropped trips. Of the 351 matched arrival times, 197 equalled the timetable.

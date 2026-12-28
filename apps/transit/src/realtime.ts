@@ -17,7 +17,7 @@
 //   they are what is held in memory.
 // - Conditional requests (If-None-Match / If-Modified-Since); a 304 confirms the copy.
 // - A response replaces the copy only when it is a GTFS-RT FeedMessage (feedMessageProblem).
-// - What would move a trip to a wrong day or by hours is left out of the copy (plausible).
+// - A delay that would move a trip to another day or by hours is left out of the copy (plausible).
 // - MOTIS gets the last good copy, or 503 when the publisher hasn't confirmed it for
 //   maxAgeS (no delays then, rather than old ones). A feed that is slow to change (the DE
 //   alerts mirror rewrites its file every ~10 min) stays served as long as it is confirmed.
@@ -200,32 +200,18 @@ export async function loadRtHostGaps(path: string): Promise<Record<string, numbe
 /** Never less between two requests to one host. */
 const MIN_GAP_S = 0.2;
 
-/**
- * A trip without a date is one of MOTIS' "today", the UTC date of the feed's timestamp. A bus at 1:30 belongs to
- * yesterday's timetable ("25:30"), so from midnight UTC on tonight's delay moves the next night's bus, by a day if
- * the feed has times. By 5:00 in Central Europe nearly all trips on the road are today's.
- */
-function isNight(at: number): boolean {
-  return new Date(at).getUTCHours() < 5 && Number(BERLIN_HOUR.format(at)) < 5;
-}
-const BERLIN_HOUR = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Berlin",
-  hour: "2-digit",
-});
-/** No bus leaves that early: the vehicle has a later trip already, or the feed is wrong (transit.md#delays-on-the-wrong-day). */
+/** No bus leaves that early: the vehicle has a later trip already, or the feed is wrong (transit.md#delays-that-cant-be-right). */
 const TOO_EARLY_S = -3600;
 /** Later than this it's another day's trip. Trains can be hours late. */
 const TOO_LATE_S = 12 * 3600;
-// GTFS-RT's TripDescriptor.ScheduleRelationship
+/** GTFS-RT's TripDescriptor.ScheduleRelationship */
 const CANCELED = 3;
-const ADDED = [1, 8]; // and NEW
 
-/** Whether MOTIS may have the trip_update or vehicle in buf[from, to). */
+/** Whether MOTIS may have the trip_update in buf[from, to). */
 function plausibleTrip(
   buf: Uint8Array,
   from: number,
   to: number,
-  night: boolean,
   at: number,
   adapter?: Adapter,
 ): boolean {
@@ -256,7 +242,6 @@ function plausibleTrip(
         }
         if (n === 4 && w === 0) relationship = a;
       });
-    // (a vehicle's field 2 is its position, all floats)
     if (num === 2) {
       let sequence = -1;
       fields(buf, start, end, (n, w, a, b) => {
@@ -276,17 +261,16 @@ function plausibleTrip(
     }
   });
   if (national) return dated && good && (relationship === 0 || relationship === CANCELED);
-  // An added trip needs no date, and without its live data there is no such bus at all.
-  if (relationship === CANCELED) return true;
-  return good && (dated || !night || ADDED.includes(relationship));
+  // (a cancelled trip stays cancelled, whatever its delay)
+  return good || relationship === CANCELED;
 }
 
 /**
- * The (checked) feed without the trips whose delay can't be right, or would land on another day's trip: rather
- * no delay than a bus that is missing in the search. `at`: the feed's timestamp, ms.
+ * The (checked) feed without the trips whose delay can't be right: rather no delay than a bus that is missing in
+ * the search. (MOTIS itself finds the day of a trip without a date, scripts/data/transit-motis/nigiri-days.patch.)
+ * `at`: the feed's timestamp, ms.
  */
 export function plausible(buf: Uint8Array, at: number, adapter?: Adapter): Uint8Array {
-  const night = isNight(at);
   const kept: Uint8Array[] = [];
   let from = 0; // of what is kept
   let pos = 0; // of the field
@@ -311,12 +295,7 @@ export function plausible(buf: Uint8Array, at: number, adapter?: Adapter): Uint8
             if (!scoped) good = false;
           }
         }
-        if (
-          (n === 3 || n === 4) &&
-          w === 2 &&
-          !plausibleTrip(buf, a, b, night, at / 1000, n === 3 ? adapter : undefined)
-        )
-          good = false;
+        if (n === 3 && w === 2 && !plausibleTrip(buf, a, b, at / 1000, adapter)) good = false;
       });
       if (!good) {
         if (pos > from) kept.push(buf.subarray(from, pos));
