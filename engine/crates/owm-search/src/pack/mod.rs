@@ -46,7 +46,7 @@ use crate::countries::{Rules, country_words, indexed_names, texts};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typo, Typos};
 use crate::json;
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
-use crate::search::{MAX_QUERY_CHARS, TagFilter, TagKind, Target, dist_km, tags_pass};
+use crate::search::{MAX_QUERY_CHARS, MAX_RADIUS_KM, TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};
 use crate::text;
 use crate::translit;
@@ -113,8 +113,8 @@ pub struct Limits {
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
-    /// stored bytes of the lists of places that a search for a kind of place takes, the nearest areas'
-    /// first. (Enough for all restaurants within 50 km of any place.)
+    /// stored bytes of the areas' headers and lists of places that a search for a kind of place takes, the
+    /// nearest areas' first
     pub tagged: usize,
     /// bytes of memory that a search may take, about. None on a sound pack comes near it: a damaged one
     /// may have any number of places in small blocks, and is refused then.
@@ -1620,12 +1620,13 @@ impl<'a> Searcher<'a> {
             let b = a.bounds.map(model::dec_coord);
             b[0] < e && b[2] > w && b[1] < north && b[3] > s
         };
-        let mut areas: Vec<usize> =
-            (0..self.pack.areas.len()).filter(|i| there(&self.pack.areas[*i])).collect();
-        if let Some((lon, lat)) = self.center.get() {
-            let km = |i: &usize| self.pack.areas[*i].distance(lon, lat);
-            sort_by(&mut areas, |a, b| km(a).total_cmp(&km(b)));
-        }
+        let areas = self.pack.areas.iter().enumerate().filter(|a| there(a.1));
+        // (the cells reach much further than anybody asks. A bit more: the distance to a box is not exact)
+        let km = |a: &Area| self.center.get().map_or(0.0, |(lon, lat)| a.distance(lon, lat));
+        let mut areas: Vec<(f64, usize)> =
+            areas.map(|(i, a)| (km(a), i)).filter(|a| a.0 < MAX_RADIUS_KM + 1.0).collect();
+        sort_by(&mut areas, |a, b| a.0.total_cmp(&b.0));
+        let areas: Vec<usize> = areas.into_iter().map(|a| a.1).collect();
         let pending = Pending::default();
         let mut lists = Vec::new();
         // the blocks taken, each once (many areas of a damaged pack may name the same), and their bytes
@@ -1635,6 +1636,10 @@ impl<'a> Searcher<'a> {
             lists.push(Rc::new(self.nearest(&areas, cells)?));
         }
         'areas: for i in areas {
+            bytes += self.pack.areas[i].header.len as usize;
+            if bytes > self.pack.limits.tagged || wanted.is_empty() {
+                break;
+            }
             for t in &wanted {
                 let (word, prefix) = match (&t.key, &t.value, t.kind) {
                     (Some(k), Some(v), TagKind::Include) => (area::tag_word(&format!("{k}={v}")), false),
@@ -1838,7 +1843,7 @@ impl Index for Searcher<'_> {
     }
 
     fn house_parts(&self, i: u64) -> Answer<(Option<Names>, Option<Names>)> {
-        Ok(self.house_at(i)?.map(|(s, at)| s.parts(at)).unwrap_or_default())
+        Ok(self.house_at(i)?.map(|(s, at)| s.parts(at, &self.pack.shared)).unwrap_or_default())
     }
 
     fn house_number(&self, i: u64) -> Answer<Option<String>> {

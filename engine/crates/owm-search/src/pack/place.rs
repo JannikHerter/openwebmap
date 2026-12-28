@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 
 use owm_store::Reader;
 
+use super::TEXT;
 use super::houses::IN_SHEET;
 use crate::model::{self, Doc, Info, Names};
 use crate::sort::sort;
@@ -77,11 +78,11 @@ struct Address {
 }
 
 /// Names by the number of their key in `Shared`.
-type Keyed = Vec<(u32, String)>;
+pub(crate) type Keyed = Vec<(u32, String)>;
 
 /// Bytes that names take in memory, about, with their words when somebody asks for those: each has a
 /// string, and most are longer than the space that is left for one letter here.
-fn names_memory(names: &Keyed) -> usize {
+pub(crate) fn names_memory(names: &Keyed) -> usize {
     names.iter().map(|(_, n)| size_of::<(u32, String)>() + 8 * n.len()).sum()
 }
 
@@ -258,13 +259,6 @@ impl Place {
     /// (`has_details`). `None` if the pack is damaged.
     pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
         let (k, v) = shared.kv(self.doc.kv)?;
-        let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
-            let mut out = Names::new();
-            for (k, n) in list {
-                out.insert(keys.get(*k as usize)?.clone(), n.clone());
-            }
-            Some(out)
-        };
         let address = self.table.list.get(self.address as usize)?;
         let mut a = [0; 5];
         let mut terms = shared.country_terms.get(address.country as usize)?.clone();
@@ -423,17 +417,16 @@ pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Opti
     Some(s)
 }
 
-pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
+pub(crate) fn names(list: &Keyed, keys: &[String]) -> Option<Names> {
     let mut out = Names::new();
-    for _ in 0..r.count()? {
-        let k = keys.get(r.count()?)?.clone();
-        out.insert(k, string(r)?);
+    for (k, n) in list {
+        out.insert(keys.get(*k as usize)?.clone(), n.clone());
     }
     Some(out)
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.
-fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
+pub(crate) fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
     let mut out = Vec::new();
     for _ in 0..r.count()? {
         let k = r.count()?;
@@ -538,7 +531,9 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     // (the number after the last one says that it stands here)
     for p in out.iter_mut().filter(|p| p.doc.kv as usize == shared.kv.len()) {
-        p.doc.kv += shared.rare.number(&string(r)?)?;
+        // (they stay as long as the pack is open: a search that ends doesn't free them)
+        let kv = string(r).filter(|kv| kv.len() <= TEXT)?;
+        p.doc.kv += shared.rare.number(&kv)?;
     }
     for p in &mut out {
         p.names = keyed(r, shared.name_keys.len())?;

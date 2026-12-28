@@ -358,6 +358,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     if rare.len() > RARE as usize {
         return Err(io::Error::other("more rare kinds of places than a reader keeps"));
     }
+    if let Some(kv) = rare.iter().map(|i| &e.meta.kv[*i]).find(|kv| kv.len() > TEXT) {
+        return Err(io::Error::other(format!("the kind {kv:?} is too long for a reader")));
+    }
     input.kv.fill(kv_list.len() as u32);
     for (new, old) in kv_list.iter().enumerate() {
         input.kv[*old] = new as u32;
@@ -2243,22 +2246,35 @@ mod tests {
             let (first, t) = host.round(&ask).unwrap();
             let (again, u) = host.round(&ask).unwrap();
             assert!(first[0].0 == 200 && first == again, "{ask:?}");
-            assert!(t.memory > 1000 && u.memory * 4 > t.memory * 3, "{ask:?}: {} {}", t.memory, u.memory);
+            let (cold, warm) = (t.memory, u.memory);
+            assert!(cold > 1000 && warm <= cold && warm * 4 > cold * 3, "{ask:?}: {cold} {warm}");
             assert_eq!(open(t.memory).round(&ask).unwrap().0, first);
             let e = open(t.memory - 1).round(&ask).unwrap_err();
             assert!(e.to_string().ends_with("the pack is damaged"), "{ask:?}: {e}");
         }
-        // the nearest areas' lists of a tag first, and only so many bytes of them
+        // the nearest areas' lists of a tag first, and only so many bytes of them and of what leads to them
         let near = |tagged: usize| {
             let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
             let mut host = Host::open(file, 1 << 24, Limits { tagged, ..Limits::default() }).unwrap();
             let ask = "/reverse?lon=4.2&lat=50.4&radius=50&limit=50&osm_tag=amenity:restaurant";
             let (answers, _) = host.round(&[ask.to_string()]).unwrap();
             let v: Value = serde_json::from_str(&answers[0].1).unwrap();
-            v["features"].as_array().unwrap().len()
+            let ids = v["features"].as_array().unwrap().iter();
+            let loaded = host.by_section.get("areas").map_or(0, |s| s.1);
+            (ids.map(|f| f["properties"]["osm_id"].to_string()).collect::<Vec<_>>(), loaded)
         };
-        let (all, some) = (near(4 << 20), near(2 << 10));
-        assert!(all > 20 && some < all && near(0) == 0, "{some} of {all}");
+        let (all, _) = near(4 << 20);
+        assert!(all.len() > 20);
+        assert_eq!(near(0), (Vec::new(), 0));
+        let mut sizes = BTreeSet::new();
+        for k in 8..16 {
+            let (some, loaded) = near(1 << k);
+            assert!(loaded <= 2 << k, "{loaded} for {}", 1 << k);
+            // (the nearest place of all is in the nearest area)
+            assert!(some.is_empty() || some[0] == all[0], "{some:?} {all:?}");
+            sizes.insert(some.len());
+        }
+        assert!(sizes.len() > 3 && sizes.last() <= Some(&all.len()), "{sizes:?} of {}", all.len());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

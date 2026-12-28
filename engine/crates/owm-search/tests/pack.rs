@@ -383,6 +383,91 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     }
 }
 
+/// `Limits::memory` counts what blocks say they take: the allocator knows how much that is.
+#[test]
+fn what_blocks_say_they_take_is_what_they_take() {
+    let shared = shared();
+    let varint = |v: u64| {
+        let mut out = Vec::new();
+        owm_store::put_varint(&mut out, v);
+        out
+    };
+    let check = |what: &str, bytes: &[u8], read: &dyn Fn(&[u8]) -> (Box<dyn std::any::Any>, usize)| {
+        let before = HELD.get();
+        let (block, said) = read(bytes);
+        let held = (HELD.get() - before) as usize;
+        assert!(held > 100_000 && said < 16 * held && held < 4 * said, "{what}: {held} bytes, {said} said");
+        drop(block);
+    };
+    let of_places = |places: &[owm_search::pack::place::Place]| {
+        let table = places.first().map_or(0, |p| p.addresses_memory());
+        table + places.iter().map(|p| p.memory()).sum::<usize>()
+    };
+    let read_sheet = |b: &[u8]| -> (Box<dyn std::any::Any>, usize) {
+        let (sheet, streets) = Sheet::parse(b, 3, &shared).unwrap();
+        let said = sheet.memory() + of_places(&streets);
+        (Box::new((sheet, streets)), said)
+    };
+    let read_places = |b: &[u8]| -> (Box<dyn std::any::Any>, usize) {
+        let mut r = Reader(b);
+        let table = addresses(&mut r, &shared).unwrap();
+        let found = places(&mut r, &shared, 100, &table).unwrap();
+        let said = of_places(&found);
+        (Box::new((table, found)), said)
+    };
+    // localities that no house has: a list without names, one with a letter, one with many
+    let none = sheet(&[], &shared);
+    for (what, list) in [
+        ("no name", vec![0]),
+        ("a letter", vec![1, 0, 1, b'a']),
+        ("names", [&[60][..], &[1, 4, b'a', b'b', b'c', b'd'].repeat(60)].concat()),
+    ] {
+        let lists = list.iter().copied().cycle().take(5000 * list.len());
+        let b: Vec<u8> = none[..none.len() - 1].iter().copied().chain(varint(5000)).chain(lists).collect();
+        check(what, &b, &read_sheet);
+    }
+    // houses, each with a locality of its own, and streets without houses
+    let source = &sources()[0];
+    let houses: Vec<SourceHouse> = (0..2000)
+        .map(|i| SourceHouse {
+            house: House { osm: i, number: i.to_string(), postcode: Some("4001".into()), ..House::default() },
+            parts: [names(&[("default", &format!("Lallange {i}"))]), Names::new()],
+        })
+        .collect();
+    let street = |id, houses| SourceStreet { id, place: source, houses, before: 0, all: 2000 };
+    check("houses", &sheet(&[street(1, &houses)], &shared), &read_sheet);
+    check("streets", &sheet(&(0..900).map(|i| street(i, &[])).collect::<Vec<_>>(), &shared), &read_sheet);
+    // places with many addresses, names, tags, points
+    let many = |change: &dyn Fn(usize, &mut Source)| -> Vec<u8> {
+        let mut list = vec![sources().swap_remove(1); 900];
+        list.iter_mut().enumerate().for_each(|(i, s)| change(i, s));
+        block(&shared, &list)
+    };
+    check("places", &many(&|_, _| ()), &read_places);
+    let towns = |i: usize, s: &mut Source| s.address.parts[2] = names(&[("default", &format!("Esch {i}"))]);
+    check("towns", &many(&towns), &read_places);
+    check("tags", &many(&|_, s| s.info.x = names(&[("cuisine", &"pizza;".repeat(40))])), &read_places);
+    check("points", &many(&|_, s| s.info.pts = vec![[6.1, 49.6]; 50]), &read_places);
+}
+
+/// A kind of place that the root doesn't have stays in memory until the pack is closed.
+#[test]
+fn a_rare_kind_has_no_long_name() {
+    let shared = shared();
+    let kind = |len: usize| {
+        let mut s = sources().swap_remove(1);
+        s.info.v = "x".repeat(len);
+        s
+    };
+    let read = |b: &[u8]| {
+        let mut r = Reader(b);
+        let table = addresses(&mut r, &shared).unwrap();
+        places(&mut r, &shared, 100, &table).is_some()
+    };
+    let most = owm_search::pack::TEXT - "craft=".len();
+    assert!(read(&block(&shared, &[kind(most)])) && !read(&block(&shared, &[kind(most + 1)])));
+}
+
 #[test]
 fn houses_come_back_as_they_were() {
     let shared = shared();
@@ -414,8 +499,8 @@ fn houses_come_back_as_they_were() {
     assert_eq!(s.houses.len(), 6);
     for (i, (h, w)) in s.houses.iter().zip(all).enumerate() {
         assert_eq!(*h, House { street: if i < 5 { 900 } else { 17 }, ..w.house.clone() });
-        assert_eq!(s.parts(i).0.unwrap_or_default(), w.parts[0]);
-        assert_eq!(s.parts(i).1, None);
+        assert_eq!(s.parts(i, &shared).0.unwrap_or_default(), w.parts[0]);
+        assert_eq!(s.parts(i, &shared).1, None);
     }
     assert_eq!(s.numbers[1], "12a");
     // the streets, with their first houses

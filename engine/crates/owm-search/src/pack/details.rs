@@ -8,7 +8,7 @@
 
 use owm_store::{Link, Reader};
 
-use super::place::{Shared, names};
+use super::place::{Shared, keyed, names};
 use crate::model::Names;
 
 /// Ids of a block. One is loaded for each place that is shown.
@@ -36,7 +36,7 @@ pub fn tags(bytes: &[u8], number: u32, shared: &Shared) -> Option<Names> {
     let mut r = Reader(bytes);
     let n = r.count().filter(|n| *n <= IN_BLOCK as usize)?;
     for i in r.take(n)? {
-        let tags = names(&mut r, &shared.extra_keys)?;
+        let tags = names(&keyed(&mut r, shared.extra_keys.len())?, &shared.extra_keys)?;
         if *i as u32 == number % IN_BLOCK {
             return Some(tags);
         }
