@@ -17,7 +17,9 @@ that dies in between leaves the last index with all its files.
 
 Environment: GITHUB_REPOSITORY (owner/repo), GH_TOKEN with `contents: write` (drafts can't be
 read with less), TRANSIT_STORE (the release's name, default transit-feeds), and for tests
-GITHUB_API_URL, GITHUB_UPLOAD_URL, TRANSIT_STORE_RETRIES.
+GITHUB_API_URL, GITHUB_UPLOAD_URL, TRANSIT_STORE_RETRIES. TRANSIT_TRIAL (a pull request's or a
+branch's import): only reads, a request that would change the store ends the script. A trial runs
+main's copy of this file, not the branch's: a change here is tried by its unit tests only.
 """
 
 import concurrent.futures
@@ -38,6 +40,9 @@ API = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
 UPLOADS = os.environ.get("GITHUB_UPLOAD_URL") or "https://uploads.github.com"
 REPO = f"/repos/{os.environ.get('GITHUB_REPOSITORY', '')}"
 NAME = os.environ.get("TRANSIT_STORE") or "transit-feeds"
+# What restore leaves in data/transit/feeds and the import's scripts read there. One more when those of
+# before couldn't use it (or the new ones not the old): then a branch's trial says so (transit-feeds.py trial)
+FORMAT = 1
 OWN_FILE = 8_000_000
 ARCHIVES = 32
 ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -46,6 +51,9 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 def request(url, *args, out=None):
     """One request to GitHub with curl (it streams files of any size; the token stays out of
     the process list)."""
+    # (a trial's token could write, as drafts can't be read with less: transit-import.yml)
+    if os.environ.get("TRANSIT_TRIAL") and any(a in ("-X", "-d", "-T") for a in args):
+        raise SystemExit("a trial import only reads the store, it never writes to it")
     config = f'header = "Authorization: Bearer {os.environ["GH_TOKEN"]}"\n'
     r = subprocess.run(
         ["curl", "-fsSL", "-K", "-", "--retry", os.environ.get("TRANSIT_STORE_RETRIES") or "4", "--retry-all-errors", "--connect-timeout", "30", "--speed-limit", "1000",
@@ -132,6 +140,8 @@ def save():
     with open(os.path.join(FEEDS, "state.json"), encoding="utf-8") as f:
         state = json.load(f)
     path = {f: os.path.join(FEEDS, f"{f}.gtfs.zip") for f in feeds}
+    # (also of a feed without a file: a trial doesn't ask its publisher again at once)
+    away = {f for f in re.findall(r"^feed ([^|]+)", listed, re.M) if "away" in state.get(f, {})}
     digest = {f: state.get(f, {}).get("sha256") or sha256(path[f]) for f in feeds}
     files, small = [], {}
     for f in feeds:
@@ -175,7 +185,7 @@ def save():
         source = os.path.join(FEEDS, ".store")
         with open(source, "w", encoding="utf-8") as f:
             json.dump({"files": [{k: v for k, v in x.items() if k != "path"} for x in files],
-                       "state": {k: v for k, v in state.items() if k in path or "broken" in v}}, f, ensure_ascii=False)
+                       "state": {k: v for k, v in state.items() if k in path or k in away or "broken" in v}}, f, ensure_ascii=False)
         upload(index, source)
         os.remove(source)
         keep = {index, *(f["name"] for f in files)}

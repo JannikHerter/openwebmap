@@ -23,6 +23,10 @@ it("only starts the turn in a lane when its count and junction match the road", 
   expect(busy.signs).toEqual(at.signs);
   expect(streetScene(shape, cum, details, 50, toM - 15, lanes).laneOffset).toBeUndefined();
   expect(streetScene(shape, cum, details, 50, toM, lanes.slice(1)).laneOffset).toBeUndefined();
+  // Driving north, signs stand to the east, and to the west where people drive on the left.
+  const british = streetScene(shape, cum, details, 50, toM, lanes, false, true);
+  expect(at.signs[0]?.point[0]).toBeGreaterThan(7);
+  expect(british.signs[0]?.point[0]).toBeLessThan(7);
 });
 
 it("keeps the camera on the approach even when the look-ahead would cross the turn", () => {

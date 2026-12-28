@@ -12,7 +12,7 @@ test("a rotated map gets a compass that turns it north up again", async () => {
   expect(compass()).toBeNull();
 });
 
-test("street photos: from the map menu, and a hint when the layer is on", async () => {
+test("street photos: from the map menu, and a legend when the layer is on", async () => {
   const { $, asked, map } = await openApp("/#map=15/50.9413/6.9583", {
     position: null,
     routes: { "/api/places/v1/street": {} },
@@ -27,9 +27,10 @@ test("street photos: from the map menu, and a hint when the layer is on", async 
   await click($("dialog[open] button[aria-label=Close]"));
   expect($("dialog[open]")).toBeNull();
 
-  expect($(".street-hint")).toBeNull();
+  const legend = () => screen.queryByRole("region", { name: "Street photos" });
+  expect(legend()).toBeNull();
   await click(button("Map layers"));
   await click(button("Street photos"));
-  await waitFor(() => expect($(".street-hint")?.textContent).toContain("Blue lines"));
+  await waitFor(() => expect(legend()?.textContent).toContain("Street with photos"));
   expect(map.getLayer("owm-street-sequences")).toBeDefined();
 });

@@ -32,3 +32,6 @@ export function usesPreferredMode(
     trip.legs.some((leg) => leg.vehicle && preferredModes.includes(leg.vehicle))
   );
 }
+
+/** With a shared vehicle on the way. */
+export const usesSharing = (it: TransitItinerary) => it.legs.some((l) => l.kind === "rental");

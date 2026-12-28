@@ -1,0 +1,54 @@
+{
+  "last_updated": "2026-12-25T09:22:55.1929639+01:00",
+  "ttl": 300,
+  "version": "3.1",
+  "data": {
+    "vehicles": [
+      {
+        "vehicle_id": "262FF4067E42B5FE25C02A6F33E35188ECFA35B399F40DBAC710A4991D15A26E",
+        "last_reported": "2026-12-25T02:30:00+01:00",
+        "lat": 48.10477066040039,
+        "lon": -1.6803239583969116,
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "38",
+        "current_range_meters": 300000,
+        "current_fuel_percent": 0.42,
+        "available_until": "2026-12-25T11:45:00+01:00",
+        "station_id": "1572",
+        "vehicle_equipment": [],
+        "home_station_id": "1572"
+      },
+      {
+        "vehicle_id": "DA35C170DCD16499BFBD0E8066647F44EBF5FA3A241E54C8F3ABF09CB004CCB5",
+        "last_reported": "2026-12-25T00:15:37+01:00",
+        "lat": 48.107444763183594,
+        "lon": -1.674556016921997,
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "38",
+        "current_range_meters": 300000,
+        "current_fuel_percent": 0.8,
+        "available_until": "2026-12-25T15:45:00+01:00",
+        "station_id": "1569",
+        "vehicle_equipment": [],
+        "home_station_id": "1569"
+      },
+      {
+        "vehicle_id": "491042AC5BAA1C82C0497BB27147D984DD8F797AD763090812DEB20759BB4550",
+        "last_reported": "2026-12-23T18:09:41+01:00",
+        "lat": 48.10558319091797,
+        "lon": -1.683485984802246,
+        "is_reserved": false,
+        "is_disabled": false,
+        "vehicle_type_id": "22",
+        "current_range_meters": 300000,
+        "current_fuel_percent": 0.87,
+        "available_until": "2026-12-25T18:00:00+01:00",
+        "station_id": "1585",
+        "vehicle_equipment": [],
+        "home_station_id": "1585"
+      }
+    ]
+  }
+}
