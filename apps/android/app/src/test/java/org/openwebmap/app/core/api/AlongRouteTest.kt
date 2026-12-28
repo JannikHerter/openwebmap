@@ -125,9 +125,12 @@ class AlongRouteTest {
 
     @Test
     fun `a chain is asked for by name, a kind of place by its tags`() {
-        assertEquals(AlongQuery(name = "Lidl"), alongQuery("Lidl"))
-        assertEquals(AlongQuery(org.openwebmap.app.core.model.Category.FUEL.osmTags), alongQuery("Tankstelle"))
-        assertTrue(alongQuery("Pizza").extra.single().startsWith("cuisine:pizza"))
+        assertEquals(AlongQuery(listOf("leisure:playground", "leisure:indoor_play")), alongQuery("Spielplatz", "en"))
+        assertEquals(AlongQuery(name = "Lidl"), alongQuery("Lidl", "en"))
+        assertEquals(AlongQuery(name = "Zoo Berlin"), alongQuery("Zoo Berlin", "en"))
+        assertEquals(AlongQuery(name = "Spielplatz in Köln"), alongQuery("Spielplatz in Köln", "en"))
+        assertEquals(AlongQuery(org.openwebmap.app.core.model.Category.FUEL.osmTags), alongQuery("Tankstelle", "en"))
+        assertTrue(alongQuery("Pizza", "en").extra.single().startsWith("cuisine:pizza"))
     }
 
     @Test
