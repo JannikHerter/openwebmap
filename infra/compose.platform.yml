@@ -1,0 +1,73 @@
+# Opens this server to other websites (ADR 0027). Off unless this file is named:
+#
+#   OWM_PLATFORM_SITE=api.maps.example.org OWM_PLATFORM_OFFERS=search,route \
+#     docker compose -f infra/docker-compose.yml … -f infra/compose.platform.yml … up -d
+#
+# OWM_PLATFORM_SITE    the host name (it must point at this box; with compose.tls.yml it gets its
+#                      certificate by itself). For a test without TLS: http://api.localhost:8080
+# OWM_PLATFORM_OFFERS  what other sites may ask: search, route. Empty: only the map
+# OWM_PLATFORM_COMPAT  1: also the layer for sites that come from the Google Maps JavaScript API.
+#                      It can be taken away alone: the interfaces and the map stay
+# OWM_PLATFORM_BLOCKED host names that get nothing, with their subdomains: "spam.example bad.example"
+#
+# To close it again: the same command without this file, and `up -d --remove-orphans`.
+services:
+  platform:
+    build:
+      context: ..
+      dockerfile: infra/platform/Dockerfile
+    # (here and not in compose.images.yml, which would start it everywhere)
+    image: "${OWM_IMAGES:-openwebmap}/platform:${OWM_VERSION:-local}"
+    environment:
+      GEOCODER_URL: "http://geocoder:2322"
+      # not Valhalla itself: the gateway keeps the queue (caddy/platform/site.caddy)
+      VALHALLA_URL: "http://gateway:8005"
+      LIMITS_URL: "http://limits:2324"
+      OWM_PLATFORM_SITE: "${OWM_PLATFORM_SITE:-}"
+      OWM_PLATFORM_BLOCKED: "${OWM_PLATFORM_BLOCKED:-}"
+      OWM_PLATFORM_OFFERS: "${OWM_PLATFORM_OFFERS:-}"
+      OWM_PLATFORM_COMPAT: "${OWM_PLATFORM_COMPAT:-}"
+      OWM_PLATFORM_LIVE_TRAFFIC: "${OWM_PLATFORM_LIVE_TRAFFIC:-}"
+      OWM_PLATFORM_SITE_POINTS: "${OWM_PLATFORM_SITE_POINTS:-}"
+      OWM_PLATFORM_ALL_POINTS: "${OWM_PLATFORM_ALL_POINTS:-}"
+      OWM_PLATFORM_SITE_GB: "${OWM_PLATFORM_SITE_GB:-}"
+      OWM_PLATFORM_ALL_GB: "${OWM_PLATFORM_ALL_GB:-}"
+      OWM_PLATFORM_VISITOR_BURST: "${OWM_PLATFORM_VISITOR_BURST:-}"
+      OWM_PLATFORM_VISITOR_PER_SECOND: "${OWM_PLATFORM_VISITOR_PER_SECOND:-}"
+      OWM_PLATFORM_VISITOR_PER_DAY: "${OWM_PLATFORM_VISITOR_PER_DAY:-}"
+      NODE_OPTIONS: "--max-old-space-size=96"
+    volumes:
+      # the layer's files of earlier versions, for browsers that still have their script
+      - platform-kept:/srv/kept
+    # as in docker-compose.yml, whose anchor this file can't use
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # the least of our services: it passes text on and counts
+    mem_limit: 192m
+    memswap_limit: 192m
+    read_only: true
+    restart: unless-stopped
+    healthcheck:
+      # bash's /dev/tcp: a second node process would cost ~75 MB in the container's limit
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/8098 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+  gateway:
+    environment:
+      OWM_PLATFORM_SITE: "${OWM_PLATFORM_SITE:?set OWM_PLATFORM_SITE, e.g. api.maps.example.org}"
+      # downloads of the map's files at the same time, for all other sites together
+      OWM_PLATFORM_DOWNLOADS: "${OWM_PLATFORM_DOWNLOADS:-128}"
+    volumes:
+      - ./caddy/platform:/etc/caddy/platform:ro
+
+volumes:
+  platform-kept:

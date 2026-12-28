@@ -16,7 +16,7 @@ describe("RateLimiter", () => {
   it("forgets a client once its bucket is full again (the privacy page says so)", () => {
     const limiter = new RateLimiter(3, 1);
     const t0 = 1_000_000;
-    limiter.take("a", t0);
+    limiter.take("a", t0, 3);
     limiter.sweep(t0 + 2999);
     expect(limiter.size).toBe(1);
     limiter.sweep(t0 + 3000);

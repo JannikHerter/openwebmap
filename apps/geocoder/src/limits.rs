@@ -364,6 +364,11 @@ fn cost(req: &Request) -> Option<(Kind, f64)> {
     })
 }
 
+/// The service for other websites reads it, which counts what all of them use (apps/platform).
+fn price(points: f64) -> String {
+    format!("X-Points: {}\r\n", points.ceil())
+}
+
 /// The longest header line: a question of 64 kB (the gateway's limit) in base64.
 const MAX_LINE: usize = 96 * 1024;
 
@@ -390,7 +395,7 @@ pub fn serve(limiter: Limiter, addr: &str) -> std::io::Result<()> {
         };
         let background = req.header("x-owm-lane").is_some_and(|lane| lane.starts_with("background"));
         match limiter.take(req.header("x-client-ip").unwrap_or(""), kind, points, background, ms()) {
-            Ok(()) => (200, String::new(), String::new()),
+            Ok(()) => (200, String::new(), price(points)),
             // the gateway hands this to the client as it is
             Err(seconds) => (
                 429,
@@ -570,6 +575,12 @@ mod tests {
         {
             assert_eq!(points("route", odd), UNREADABLE, "{odd}");
         }
+    }
+
+    #[test]
+    fn an_answer_names_the_price_in_whole_points() {
+        assert_eq!(price(1.0), "X-Points: 1\r\n");
+        assert_eq!(price(24.01), "X-Points: 25\r\n");
     }
 
     #[test]
