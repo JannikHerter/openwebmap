@@ -1,5 +1,5 @@
 import { flowLevel } from "@openwebmap/shared";
-import { transverseMercator } from "../projections.ts";
+import { transverseMercator } from "@openwebmap/shared/projections";
 import { lineAround, POINT_RADIUS_M, POINT_REACH_M } from "../road-point.ts";
 import { germanTime } from "../schedule.ts";
 import type { LocatedEdge } from "../valhalla.ts";

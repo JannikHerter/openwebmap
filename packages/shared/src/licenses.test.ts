@@ -12,6 +12,25 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("links both Madrid registers and their licence", () => {
+    for (const [title, dataset] of [
+      ["Fuentes de agua para beber", "300051-0-fuentes"],
+      ["Aseos públicos fijos con publicidad", "300103-0-aseos-publicos-operativos"],
+    ]) {
+      expect(
+        licenseParts(
+          `Ayuntamiento de Madrid (${title}, datos filtrados y convertidos, CC BY 4.0) · 2026-12-28`,
+        ),
+      ).toEqual([
+        "Ayuntamiento de Madrid (",
+        { text: title, url: `https://datos.madrid.es/dataset/${dataset}/information` },
+        ", datos filtrados y convertidos, ",
+        { text: "CC BY 4.0", url: BY4 },
+        ") · 2026-12-28",
+      ]);
+    }
+  });
+
   it("knows the fuel prices' licences", () => {
     expect(licenseUrl("etalab-2.0")).toBe(licenseUrl("Licence Ouverte 2.0"));
     expect(licenseUrl("MIT")).toBe("https://opensource.org/license/mit");

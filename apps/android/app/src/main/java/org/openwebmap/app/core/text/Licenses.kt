@@ -39,6 +39,12 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
         LicensePart.Licence(m.value, "https://www.govdata.de/dl-de/zero-2-0")
     },
     Regex("""\bMaps Data Amsterdam\b""") to { m -> LicensePart.Licence(m.value, "https://maps.amsterdam.nl/open_geodata/terms.php") },
+    Regex("""\bFuentes de agua para beber\b""") to { m ->
+        LicensePart.Licence(m.value, "https://datos.madrid.es/dataset/300051-0-fuentes/information")
+    },
+    Regex("""\bAseos públicos fijos con publicidad\b""") to { m ->
+        LicensePart.Licence(m.value, "https://datos.madrid.es/dataset/300103-0-aseos-publicos-operativos/information")
+    },
     Regex("""Öffentliche WC-Anlagen Graz\b""") to { m -> LicensePart.Licence(m.value, "https://www.data.gv.at/datasets/oeffentliche-wc-anlagen-graz") },
     // the Overture Maps places: Overture's own licence, Foursquare's and the database we derive
     // from OSM's
