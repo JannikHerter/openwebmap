@@ -1448,6 +1448,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about",
   },
   {
+    name: "Dopravný podnik mesta Prešov, akciová spoločnosť",
+    licence: "CC BY 4.0",
+    url: "https://www.arcgis.com/home/item.html?id=f1033ca6c2f4461d9aba285e1c7cb079",
+  },
+  {
     name: "Železnice Slovenskej republiky",
     licence: "CC BY 1.0",
     url: "https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888",

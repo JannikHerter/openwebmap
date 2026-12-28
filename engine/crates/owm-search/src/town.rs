@@ -241,7 +241,8 @@ impl Found {
             return Ok(());
         }
         self.parts.read(e, missing, &info.a, &self.words)?;
-        let parts: HashSet<String> = parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
+        let parts: HashSet<String> =
+            parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
         let own = || self.parts.own(&info.a).chain([name, &parts]);
         let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
         self.there = whole && levels.iter().all(|l| *l == Level::Word);
@@ -254,11 +255,7 @@ impl Found {
 
     /// The streets of the town typed and the houses in other towns that come after them, or the
     /// street to look for. `best`: the house that ranks best.
-    pub fn before(
-        &mut self,
-        e: &dyn Index,
-        best: Option<Target>,
-    ) -> Answer<(Before, Option<Look>)> {
+    pub fn before(&mut self, e: &dyn Index, best: Option<Target>) -> Answer<(Before, Option<Look>)> {
         let mut out = Before::default();
         if self.there || self.houses.is_empty() {
             return Ok((out, None));
@@ -286,7 +283,8 @@ impl Found {
         for (street, doc, info) in streets {
             let names = today(&info.n);
             let name = word_set(names.values());
-            let wide: HashSet<String> = info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
+            let wide: HashSet<String> =
+                info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
             // by the town's name, not by that of a quarter: a hamlet called like a district isn't what
             // the district is named after
             let by_town = |w: &str| self.level(w, || self.parts.town(&info.a).chain([&name]));
@@ -300,7 +298,8 @@ impl Found {
             };
             let levels: Vec<Vec<Level>> = self.words.iter().map(|words| explained(words)).collect();
             // (of "3 Maja 8" the 8 is left when 3 is read as the number)
-            let lacking = (0..levels.len()).filter(|r| !street.has.contains(r) && !levels[*r].contains(&Level::None));
+            let lacking =
+                (0..levels.len()).filter(|r| !street.has.contains(r) && !levels[*r].contains(&Level::None));
             let lacking: Vec<&String> = lacking.map(|r| &self.numbers[r]).collect();
             if lacking.is_empty() {
                 continue;
