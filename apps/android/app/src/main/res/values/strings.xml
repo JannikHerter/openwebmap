@@ -662,6 +662,7 @@
     <string name="speedAuto">Automatic</string>
     <string name="motorwaySpeedHint">Only adjusts the estimated time. Measured traffic takes priority.</string>
     <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Check the truck dimensions in Options.</string>
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>

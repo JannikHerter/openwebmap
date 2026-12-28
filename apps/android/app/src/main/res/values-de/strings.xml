@@ -648,6 +648,7 @@
     <string name="speedAuto">Automatisch</string>
     <string name="motorwaySpeedHint">Ändert nur die geschätzte Fahrzeit. Gemessene Verkehrsdaten haben Vorrang.</string>
     <string name="ecoRoute">Spritsparend (höchstens 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Prüfe die Lkw-Maße unter „Optionen“.</string>
     <string name="truckHeight">Höhe (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>

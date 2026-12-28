@@ -156,6 +156,8 @@ import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TRUCK_HEIGHT
+import org.openwebmap.app.core.model.TRUCK_WEIGHT
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.TrafficSummary
@@ -193,6 +195,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     // it would rise with them under a short list, and the map with it.
     val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
     Column(high.verticalScroll(scroll.state).testTag("directionsPanel")) {
+        val invalidTruck = !prefs.transit && prefs.mode == TravelMode.CAR && prefs.routeOptions.invalidTruck
         val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {
@@ -229,7 +232,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // with two stops or more, the quickest order of them (which knows nothing of the times to
             // be somewhere)
             if (!prefs.transit && ui.to != null && ui.via.size >= 2 && ui.via.none { it.visit?.isFixed == true }) {
-                TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = ui.optimizeLoad != Load.LOADING) {
+                TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = !invalidTruck && ui.optimizeLoad != Load.LOADING) {
                     OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
                     Text(stringResource(if (ui.optimizeLoad == Load.LOADING) R.string.optimizing else R.string.optimizeStops), Modifier.padding(start = 6.dp))
                 }
@@ -305,6 +308,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 )
             }
         }
+        if (invalidTruck) StatusRow(stringResource(R.string.truckDimensionsInvalid))
         DirectionsCardBox(card == DirectionsCard.OPTIONS) { OptionsCard(vm, prefs) }
         DirectionsCardBox(card == DirectionsCard.MODES && prefs.transit) { TransitModes(vm, prefs.preferredModes) }
         DirectionsCardBox(card == DirectionsCard.TOOLS && !prefs.transit) { TripTools(vm, ui, prefs) }
@@ -746,8 +750,8 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 // an own vehicle knows its engine, range and size
                 val own = prefs.vehicle != null
                 if (o.vehicle == Vehicle.TRUCK && !own) {
-                    FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
-                    FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
+                    FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${o.truckHeightM?.let(::number) ?: "—"}") }, Modifier.testTag("truckHeight"))
+                    FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${o.truckWeightT?.let(::number) ?: "—"}") }, Modifier.testTag("truckWeight"))
                 }
                 FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
                 FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
@@ -857,10 +861,12 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
         }
         else -> {
             val height = editing == OptionField.HEIGHT
+            val limits = if (height) TRUCK_HEIGHT else TRUCK_WEIGHT
             NumberDialog(
                 title = stringResource(if (height) R.string.truckHeight else R.string.truckWeight),
-                initial = number(if (height) o.truckHeightM else o.truckWeightT),
-                parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() } },
+                initial = (if (height) o.truckHeightM else o.truckWeightT)?.let(::number).orEmpty(),
+                hint = "${number(limits.start)}–${number(limits.endInclusive)}",
+                parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it in limits } },
                 onDismiss = { editing = null },
             ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
         }

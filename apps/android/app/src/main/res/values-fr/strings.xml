@@ -648,6 +648,7 @@
     <string name="speedAuto">Automatique</string>
     <string name="motorwaySpeedHint">Ajuste uniquement la durée estimée. Les données de circulation mesurées sont prioritaires.</string>
     <string name="ecoRoute">Économe en carburant (100 km/h au maximum)</string>
+    <string name="truckDimensionsInvalid">Vérifiez les dimensions du poids lourd dans les options.</string>
     <string name="truckHeight">Hauteur (m)</string>
     <string name="truckWeight">Poids (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
