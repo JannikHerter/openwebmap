@@ -1182,7 +1182,7 @@ class Router(
                 request(
                     waypoints, mode, options, live, alternates, timed = withTime, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
                     planned = planned, weights = weights, elevation = elevation, nearby = stops, throughClosures = closures, retries = retry,
-                    waitsS = waitsS, underway = underway,
+                    waitsS = waitsS, underway = underway, alongRoute = alongRoute,
                 ).takeIf { it.trip != null }
             } catch (e: RoutingException) {
                 // only the router's "no path" is an answer to go on from: a lost connection says

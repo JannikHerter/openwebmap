@@ -2354,6 +2354,12 @@ class RouterTest {
             listOf("{}", """{"exclude_ferry":true}""", "{}"),
             routeRequests().first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() },
         )
+        // nor does a truck lose the ferry when its stop is asked for again, on a road nearby
+        http.requests.clear()
+        fun Request.ferries() = json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"]!!.jsonObject["exclude_ferry"] == null }
+        http.on("/api/route/route") { r -> if (r.json["locations"]!!.jsonArray[1].jsonObject["radius"] == null) error(442) else ok(fixture("route/koeln-car.json")) }
+        assertNotNull(router.tripTime(listOf(LngLat(19.0, 55.0), dom, LngLat(19.2, 55.0)), TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK), live = true))
+        assertEquals(List(2) { listOf(true, false, true) }, routeRequests().map { it.ferries() })
     }
 
     @Test
