@@ -1335,6 +1335,15 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(state().checked).toBe(confirmed);
     expect(asked.map((r) => r.ims)).toEqual([undefined, undefined, undefined]);
 
+    // the report names a file that the publisher didn't confirm to our server since yesterday
+    const report = async () => (await run(["report"], { OWM_TODAY: "2026-12-22" })).out;
+    const row =
+      /^\| a \| file of 2026-12-21, last confirmed 2026-12-22 \| the publisher hasn't confirmed it to our server since 2026-12-22 04:40 UTC; ends on 20\d\d-\d\d-\d\d \|$/m;
+    expect(await report()).toMatch(row);
+    files["/served/a.zip"].confirmed = new Date().toISOString().replace(/\.\d+Z$/, "+00:00");
+    await run(["download"], env);
+    expect(await report()).not.toContain("| a |");
+
     // the list has a new address, and our server still the old one's file: not a word of "not modified"
     list({ id: "a", ...whole, url: `${host}/moved.zip` });
     const gone = await run(["download"], env);

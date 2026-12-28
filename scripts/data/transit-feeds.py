@@ -1567,9 +1567,13 @@ def report(out):
         # (a next file that waits for its day is no failure: on 31 December dozens can do)
         if st.get("error") and not (renewed and st["error"].startswith("file: starts on")):
             failed.append(fid)
-        if st.get("error") or not there or ended or (ending or fading) and look_at or notes:
+        # (our server hands its last file on for some days: for the import that is no failed download)
+        silent = f.get("fetch") and there and not st.get("error") and st.get("checked") and (
+            dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(st["checked"]) > dt.timedelta(days=1))
+        if st.get("error") or silent or not there or ended or (ending or fading) and look_at or notes:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            why = [st.get("error"), f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None, *notes]
+            why = [st.get("error"), f"the publisher hasn't confirmed it to our server since {st['checked'][:16].replace('T', ' ')} UTC" if silent else None,
+                   f"ended on {last}" if ended else f"ends on {last}" if ending or silent else "most trips end within days" if fading else None, *notes]
             why = "; ".join(w for w in why if w) or "not downloaded"
             table.append(f"| {fid} | {uses} | {why.replace('|', '/')} |")
         if there:
