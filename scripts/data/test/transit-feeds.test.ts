@@ -187,14 +187,14 @@ describe("transit-feeds.jsonl", () => {
       ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
       ..."cz-pid cz-pid es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
       ..."es-renfe-cercanias es-renfe-cercanias hu-mor".split(" "),
-      ..."it-toscana-autolinee it-toscana-autolinee no no".split(" "),
+      ..."it-roma it-toscana-autolinee it-toscana-autolinee no no".split(" "),
       ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-a pl-krakow-m pl-krakow-m".split(" "),
       ..."pl-krakow-t pl-krakow-t pl-lodz pl-lodz pl-poznan pl-szczecin pl-szczecin pl-szczecin".split(
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 329",
-      "prepare 404",
+      "merged 328",
+      "prepare 403",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
