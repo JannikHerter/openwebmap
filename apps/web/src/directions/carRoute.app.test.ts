@@ -225,6 +225,30 @@ test.each([
   expect($$(".route-option")[0]?.getAttribute("aria-pressed")).toBe("false");
 });
 
+test("a route planned during the reset still warns after the feeds recover", async () => {
+  const { $ } = await openApp("/?dir=7,51;7.02,51&names=Origin|Destination&mode=auto", {
+    routes: {
+      ...straightRoutes(() =>
+        Response.json(
+          {
+            trip: straightTrip([
+              [7, 51],
+              [7.02, 51],
+            ]),
+          },
+          { headers: { "X-Owm-Traffic-Missing": "nl,de" } },
+        ),
+      ),
+      "/api/traffic/v1/sources": {
+        sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }],
+      },
+    },
+  });
+  await screen.findByText(/Live traffic was incomplete/);
+  expect($(".traffic-summary")).toBeNull();
+  expect($(".route-summary")).not.toBeNull();
+});
+
 test("the Start bar explains a closure only once lifting it changes the live route", async () => {
   const from: LngLat = [7, 51];
   const to: LngLat = [7.02, 51];

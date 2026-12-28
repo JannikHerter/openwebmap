@@ -59,10 +59,21 @@ port.on("message", (request: LiveRequest) => {
     case "write": {
       const merged = speeds.merged();
       reply.written = { edges: merged.ids.length, changed: writer.apply(merged) };
+      // Only a completed write counts. A poll can finish while an earlier write is in flight.
+      if (
+        writer.status.lastWriteAt &&
+        !writer.status.error &&
+        !writer.status.shortcutIndexError &&
+        writer.status.edgesWithTraffic === merged.ids.length &&
+        !writer.fileReplaced()
+      )
+        writer.status.missingSources = speeds.missing();
+      else delete writer.status.missingSources;
       break;
     }
     case "fileReplaced":
       reply.replaced = writer.fileReplaced();
+      if (reply.replaced) delete writer.status.missingSources;
       break;
     case "reopen":
       // the ids in these speeds belong to the graph that is gone
@@ -70,6 +81,7 @@ port.on("message", (request: LiveRequest) => {
       writer.reopen();
       break;
     case "shutdown":
+      delete writer.status.missingSources;
       clearInterval(heartbeat);
       writer.clearAll();
       writer.close();

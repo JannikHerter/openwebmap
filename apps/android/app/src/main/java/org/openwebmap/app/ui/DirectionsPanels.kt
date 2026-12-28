@@ -1552,7 +1552,14 @@ private fun RouteCard(
                 )
             }
             // computed on the phone: nothing known of the traffic
-            if (!route.onPhone) {
+            if (route.trafficIncomplete) {
+                Text(
+                    stringResource(R.string.routeTrafficIncomplete),
+                    Modifier.testTag("routeTrafficIncomplete"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (!route.onPhone) {
                 when (traffic) {
                     is TrafficSummary.Delay -> Text(
                         stringResource(R.string.trafficDelay, traffic.minutes.toString()),

@@ -66,6 +66,7 @@ import {
   closuresAhead,
   eventsAhead,
   positionEvents,
+  routeWarning,
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
@@ -127,6 +128,7 @@ type Guidance = Pick<
   | "departAt"
   | "timeRestricted"
   | "passesClosure"
+  | "trafficIncomplete"
 >;
 
 // The router may name a side of the road, and join the arrival to the previous turn's
@@ -162,6 +164,7 @@ function useGuidance(selected: Route | undefined, endsShort: boolean): Guidance 
       selected?.departAt,
       selected?.timeRestricted,
       selected?.passesClosure,
+      selected?.trafficIncomplete,
     ],
   );
 }
@@ -655,6 +658,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   const gap = routeEnd && destination ? distanceM(routeEnd, destination.lngLat) : 0;
   const endsShort = gap >= MISSED_STOP_M;
   const route = useGuidance(selected, endsShort);
+  const warning = routeWarning(route);
   const simulateParam = useMemo(
     () => new URLSearchParams(window.location.search).get("simulate"),
     [],
@@ -1217,8 +1221,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           // navigation ended (or the route changed) while asking: nothing to switch
           if (controller.signal.aborted) return;
           if (!now || tripRef.current.routeStatus !== "ready") return;
-          // a way that is closed to cars at this hour, or through a closure, is never one to
-          // switch to unasked (the Android app's NavigationSession has the same rule)
+          // Never switch unasked to a route that may be closed (as on Android).
           if (candidate.timeRestricted || candidate.passesClosure) return;
           // the position was lost while asking: the answer starts where the car no longer is
           if (gpsProblemRef.current) return;
@@ -1251,7 +1254,11 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           )
             saving = Number.POSITIVE_INFINITY;
           // no way round (or the bridge is beside our road): faster by the times, if at all
-          else if (remainingS !== undefined && !candidate.speedIncomplete)
+          else if (
+            remainingS !== undefined &&
+            !candidate.speedIncomplete &&
+            !candidate.trafficIncomplete
+          )
             saving = worthSwitching({
               remainingS,
               remainingShape,
@@ -1563,10 +1570,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           <Lanes lanes={lanes} />
         ) : null}
         {/* as on Android, for as long as it is the way: there may be no report of the closure */}
-        {route && !arrived && (route.timeRestricted || route.passesClosure) ? (
+        {warning && !arrived ? (
           <div className="nav-traffic" role="status">
             <Icon name="warning" size={18} />
-            <span>{t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}</span>
+            <span>{t(warning)}</span>
           </div>
         ) : null}
         {faster && !arrived ? (

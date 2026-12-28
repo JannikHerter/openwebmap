@@ -56,6 +56,7 @@
   "avoidFerries": "Avoid ferries",
   "usesMotorwayAnyway": "This route still uses a motorway – there is no reasonable alternative.",
   "routeTimeRestricted": "Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.",
+  "routeTrafficIncomplete": "Live traffic was incomplete when this route was calculated. It may cross a closed road.",
   "routePassesClosure": "There is no way round a road closure: this route passes it. The road may not be passable.",
   "options": "Options",
   "routing": "Finding routes…",

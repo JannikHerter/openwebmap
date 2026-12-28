@@ -270,6 +270,8 @@ data class Route(
      * destination): this route passes it. Shown with a warning, never taken by itself.
      */
     val passesClosure: Boolean = false,
+    /** Some feeds had not reached the router when it chose these roads. */
+    val trafficIncomplete: Boolean = false,
     /** A live closure on the usual route, confirmed by routing again with closures ignored. */
     val avoidedClosure: TrafficEvent? = null,
     /**
