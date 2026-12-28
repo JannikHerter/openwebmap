@@ -197,7 +197,7 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
     }
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
-private const val LABELS_START_LAYER = "water_waterway_label"
+internal const val LABELS_START_LAYER = "water_waterway_label"
 internal const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
 
@@ -245,6 +245,8 @@ private const val SRC_ROUTES = "owm-routes"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
+/** Dots from where the route ends to the place itself, where no way of the trip leads there. */
+private const val SRC_ROUTE_GAP = "owm-route-gap"
 private const val SRC_ROUTE_PREFIX = "owm-route-prefix"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
@@ -425,6 +427,7 @@ class MapController(
     private var flow: List<FlowSegment> = emptyList()
     private var events: List<TrafficEvent> = emptyList()
     private var routes: List<Route> = emptyList()
+    private var routeGaps: List<List<LngLat>> = emptyList()
     private var transitLegs: List<TransitLeg> = emptyList()
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
@@ -459,6 +462,7 @@ class MapController(
         map.addOnCameraIdleListener {
             rested = restCounts()
             if (rested) {
+                writeForecast()
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
@@ -682,6 +686,7 @@ class MapController(
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
                 if (warnings != null) syncWarnings(loaded)
+                if (forecast != null) syncForecast(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncLayerStates(fresh = true)
@@ -937,6 +942,26 @@ class MapController(
             style.getLayer(LABELS_START_LAYER) != null -> style.addLayerBelow(layer, LABELS_START_LAYER)
             else -> style.addLayer(layer)
         }
+    }
+
+    private var forecast: ForecastPicture? = null
+
+    /** The wind or temperature layer (ForecastOverlay.kt). Null: off. */
+    fun setForecast(picture: ForecastPicture?) {
+        if (picture === forecast) return
+        forecast = picture
+        style?.let(::syncForecast)
+    }
+
+    private fun syncForecast(style: Style) {
+        val picture = forecast ?: return ForecastOverlay.remove(style)
+        ForecastOverlay.draw(style, picture, dark = styleKind == MapStyleKind.DARK)
+        writeForecast()
+    }
+
+    /** The numbers of the view, when the map has come to rest. */
+    private fun writeForecast() {
+        ForecastOverlay.write(style ?: return, forecast ?: return, visibleBounds, zoom)
     }
 
     private var warnings: WarningShapes? = null
@@ -1204,6 +1229,19 @@ class MapController(
             ).apply { minZoom = 9f },
         )
 
+        // Round, zero-length dashes make dots, the same distance apart in widths of each line.
+        // Below the routes, so they seem to go on from where a route ends.
+        val gap = overlay(SRC_ROUTE_GAP, gapFeatures())
+        for (casing in listOf(true, false)) {
+            gap.below(
+                LineLayer(if (casing) "$SRC_ROUTE_GAP-casing" else SRC_ROUTE_GAP, SRC_ROUTE_GAP).withProperties(
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineColor(if (casing) "#ffffff" else "#475569"),
+                    lineWidth(if (casing) 7f else 4f),
+                    lineDasharray(arrayOf(0f, if (casing) 12 / 7f else 3f)),
+                ),
+            )
+        }
         val route = overlay(SRC_ROUTES, routeFeatures())
         route.below(
             LineLayer(LAYER_ROUTE_ALT, SRC_ROUTES).withProperties(
@@ -1323,18 +1361,23 @@ class MapController(
         )
         // what a tool draws: a route's traffic lights, a measured line, the reachable area
         val drawing = overlay(SRC_SKETCH, sketchFeatures())
+        val dark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        val isReach = eq(get("kind"), literal("reach"))
         drawing.below(
             FillLayer("owm-sketch-fill", SRC_SKETCH).withProperties(
                 PropertyFactory.fillColor(get("color")),
-                PropertyFactory.fillOpacity(get("opacity")),
+                PropertyFactory.fillOpacity(if (dark) Expression.switchCase(isReach, Expression.product(get("opacity"), literal(1.4f)), get("opacity")) else get("opacity")),
             ).withFilter(eq(Expression.geometryType(), literal("Polygon"))),
         )
         drawing.above(
             LineLayer("owm-sketch-line", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
-                lineColor(Expression.coalesce(get("outline"), get("color"))),
-                lineWidth(get("width")),
+                lineColor(
+                    Expression.coalesce(get("outline"), get("color")).let { if (dark) Expression.switchCase(isReach, literal("#4ade80"), it) else it },
+                ),
+                // (many small areas far away: their edges would hide them)
+                lineWidth(interpolate(linear(), zoom(), stop(7, Expression.switchCase(isReach, Expression.product(get("width"), literal(0.35f)), get("width"))), stop(11, get("width")))),
             ).withFilter(Expression.neq(get("kind"), literal("measure"))),
         )
         // the measured line: dashed and dark, in a white casing that keeps it seen on the dark map and on imagery
@@ -1362,7 +1405,21 @@ class MapController(
                 circleRadius(6f),
                 circleStrokeColor(get("color")),
                 circleStrokeWidth(3f),
-            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
+            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")), Expression.not(Expression.has("label")))),
+        )
+        drawing.above(
+            SymbolLayer("owm-sketch-labels", SRC_SKETCH).withProperties(
+                PropertyFactory.textField(get("label")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                PropertyFactory.textSize(14f),
+                // (beside its point where another label is above it)
+                PropertyFactory.textVariableAnchor(arrayOf(Property.TEXT_ANCHOR_BOTTOM, Property.TEXT_ANCHOR_RIGHT, Property.TEXT_ANCHOR_LEFT, Property.TEXT_ANCHOR_TOP)),
+                PropertyFactory.textRadialOffset(0.3f),
+                PropertyFactory.textPadding(4f),
+                PropertyFactory.textColor(if (dark) "#bbf7d0" else "#14532d"),
+                PropertyFactory.textHaloColor(if (dark) "#111418" else "#ffffff"),
+                PropertyFactory.textHaloWidth(2f),
+            ).withFilter(Expression.has("label")),
         )
         // traffic lights as the web app's: small traffic-light icons, from zoom 13
         style.addImage(IMG_SIGNAL, signalBitmap())
@@ -1593,6 +1650,8 @@ class MapController(
         },
     )
 
+    private fun gapFeatures() = FeatureCollection.fromFeatures(routeGaps.map { Feature.fromGeometry(line(it)) })
+
     private fun transitFeatures(): FeatureCollection {
         val features = ArrayList<Feature>()
         for (leg in transitLegs) {
@@ -1674,12 +1733,13 @@ class MapController(
             }
             when (item) {
                 is Sketch.Dot -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props)
+                is Sketch.Label -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props.apply { addProperty("label", item.text) })
                 is Sketch.Path -> Feature.fromGeometry(line(item.points), props.apply { addProperty("width", item.width) })
                 is Sketch.Area -> Feature.fromGeometry(
                     Polygon.fromLngLats(item.rings.map { ring -> ring.map { Point.fromLngLat(it.lon, it.lat) } }),
                     props.apply {
                         addProperty("opacity", item.opacity)
-                        addProperty("width", 2f)
+                        addProperty("width", item.width)
                         item.outline?.let { addProperty("outline", it) }
                     },
                 )
@@ -1798,6 +1858,13 @@ class MapController(
         routes = list
         selectedRoute = selected
         if (!same) overlays[SRC_ROUTES]?.setGeoJson(routeFeatures())
+    }
+
+    /** What is left from where the route ends to its places, in straight lines (`missedStops`). */
+    fun setRouteGaps(gaps: List<List<LngLat>>) {
+        if (gaps == routeGaps) return
+        routeGaps = gaps
+        overlays[SRC_ROUTE_GAP]?.setGeoJson(gapFeatures())
     }
 
     /** The legs of a public transport connection (none: nothing drawn). */

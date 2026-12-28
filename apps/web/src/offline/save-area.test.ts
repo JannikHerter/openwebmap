@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Bbox, rangeKey, saveArea } from "./offline.ts";
 
 const world: Bbox = [-180, -85, 180, 85];
@@ -28,19 +28,18 @@ function archive(url: string) {
 
 function setup(intercept?: (url: string, range: string, response: Response) => Response) {
   const saved = new Map<string, Response>();
-  const remove = vi.fn();
-  const publish = vi.fn();
   const controller = new AbortController();
   const progress = vi.fn();
   const reads: string[] = [];
   vi.stubGlobal("window", { location: { origin: "https://map.test" } });
-  vi.stubGlobal("localStorage", { setItem: publish, getItem: () => publish.mock.lastCall?.[1] });
   vi.stubGlobal("caches", {
     open: async () => ({
       add: async () => {},
       put: async (key: string, res: Response) => saved.set(key, res),
+      match: async (key: string) => saved.get(key)?.clone(),
+      keys: async () => [...saved.keys()].map((key) => ({ url: `https://map.test${key}` })),
+      delete: async ({ url }: Request) => saved.delete(url.slice("https://map.test".length)),
     }),
-    delete: remove,
   });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const range = new Headers(init.headers).get("range") ?? "";
@@ -57,9 +56,9 @@ function setup(intercept?: (url: string, range: string, response: Response) => R
     });
     return intercept?.(url, range, response) ?? response;
   });
-  const save = (update?: Parameters<typeof saveArea>[5]) =>
-    saveArea("world", world, plan, progress, controller.signal, update);
-  return { saved, remove, publish, controller, progress, reads, save };
+  const save = (options?: Omit<Parameters<typeof saveArea>[5], "id">) =>
+    saveArea("world", world, plan, progress, controller.signal, { id: "area", ...options });
+  return { saved, controller, progress, reads, save };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -112,39 +111,105 @@ it("can still save from exact ranges when the service worker misses a grouped re
   expect(saved.size).toBe(8);
 });
 
-it.each(["etag", "content-range", "length", "status"])(
-  "rejects a changed %s without publishing a partial area",
-  async (field) => {
-    const { save, remove, publish } = setup((_, range, res) => {
-      if (range !== "bytes=16400-16403") return res;
-      if (field === "length")
-        return new Response(new Uint8Array(3), { status: 206, headers: res.headers });
-      if (field === "status") return new Response();
-      res.headers.set(field, field === "etag" ? '"new"' : "bytes 16401-16404/16406");
-      return res;
-    });
-    await expect(save()).rejects.toThrow("tile download");
-    expect(remove).toHaveBeenCalledOnce();
-    expect(publish).not.toHaveBeenCalled();
-  },
-);
-
-it("saves an update only from the expected archives and leaves publishing to the updater", async () => {
-  const { save, remove, publish } = setup();
-  const versions = new Map([base, shields].map((url) => [url, `"${url}"`]));
-  await expect(save({ id: "next", versions })).resolves.toMatchObject({ id: "next" });
-  expect(remove).not.toHaveBeenCalled();
-  versions.set(shields, '"newer"');
-  await expect(save({ id: "next", versions })).rejects.toThrow("tile download");
-  expect(remove).toHaveBeenCalledOnce();
-  expect(publish).not.toHaveBeenCalled();
+it.each(["etag", "content-range", "length", "status"])("rejects a changed %s", async (field) => {
+  const { save } = setup((_, range, res) => {
+    if (range !== "bytes=16400-16403") return res;
+    if (field === "length")
+      return new Response(new Uint8Array(3), { status: 206, headers: res.headers });
+    if (field === "status") return new Response();
+    res.headers.set(field, field === "etag" ? '"new"' : "bytes 16401-16404/16406");
+    return res;
+  });
+  await expect(save()).rejects.toThrow("tile download");
 });
 
-it("stops progress and discards the cache when cancelled during a write", async () => {
-  const { save, progress, controller, remove, publish } = setup();
+it("saves an update only from the expected archives", async () => {
+  const { save } = setup();
+  const versions = new Map([base, shields].map((url) => [url, `"${url}"`]));
+  await expect(save({ versions })).resolves.toMatchObject({ id: "area" });
+  versions.set(shields, '"newer"');
+  await expect(save({ versions })).rejects.toThrow("tile download");
+});
+
+it("stops progress when cancelled during a write", async () => {
+  const { save, progress, controller } = setup();
   progress.mockImplementationOnce(() => controller.abort());
   await expect(save()).rejects.toMatchObject({ name: "AbortError" });
   expect(progress).toHaveBeenCalledOnce();
-  expect(remove).toHaveBeenCalledOnce();
-  expect(publish).not.toHaveBeenCalled();
+});
+
+describe("going on with an interrupted save", () => {
+  const header = (url: string) => rangeKey(url, "bytes=0-16383");
+  const last = rangeKey(base, "bytes=16405-16405");
+  /** Everything but the last tile is there. Then `between` happens. */
+  async function interrupted(between: (saved: Map<string, Response>) => void) {
+    let etag = "";
+    const { saved, reads, save, progress } = setup((_, _range, res) => {
+      if (etag) res.headers.set("etag", etag);
+      return res;
+    });
+    await save();
+    saved.delete(last);
+    const update = () => {
+      etag = '"new"';
+    };
+    between(saved);
+    reads.length = 0;
+    progress.mockClear();
+    return { saved, reads, save, progress, update };
+  }
+
+  it("asks only for the headers and what is missing", async () => {
+    const { reads, save, saved, progress } = await interrupted(() => {});
+    const area = await save({ resumed: true });
+    expect(reads.sort()).toEqual([header(base), last, header(shields)].sort());
+    expect(saved.size).toBe(8);
+    expect(progress.mock.calls).toEqual([
+      [4, 5],
+      [5, 5],
+    ]);
+    // as large as one saved in one go
+    vi.unstubAllGlobals();
+    expect(area.bytes).toBe((await setup().save()).bytes);
+  });
+
+  it("downloads a damaged piece again", async () => {
+    const damaged = rangeKey(base, "bytes=16400-16401");
+    const other = rangeKey(base, "bytes=16402-16403");
+    const { reads, save, saved } = await interrupted((saved) => {
+      const { headers } = saved.get(damaged) as Response;
+      saved.set(damaged, new Response(new Uint8Array(1), { headers }));
+      saved.set(other, new Response(new Uint8Array(2), { headers: { etag: '"old"' } }));
+    });
+    await save({ resumed: true });
+    expect(reads.sort()).toEqual(
+      [header(base), rangeKey(base, "bytes=16400-16403"), last, header(shields)].sort(),
+    );
+    expect(await saved.get(damaged)?.arrayBuffer()).toEqual(new Uint8Array([11, 12]).buffer);
+    expect(await saved.get(other)?.arrayBuffer()).toEqual(new Uint8Array([13, 14]).buffer);
+  });
+
+  it.each(["at once", "after it stopped while it threw the old map away"])(
+    "starts over when the map was updated meanwhile, %s",
+    async (when) => {
+      const { reads, save, saved, update } = await interrupted((saved) => {
+        // a piece the new map no longer has at this place
+        saved.set(rangeKey(base, "bytes=99-100"), new Response("ab", { headers: { etag: "old" } }));
+        if (when !== "at once") saved.delete(header(base));
+      });
+      update();
+      await save({ resumed: true });
+      expect(reads).toHaveLength(7);
+      expect(saved.size).toBe(8);
+      for (const copy of saved.values()) expect(copy.headers.get("etag")).toBe('"new"');
+    },
+  );
+
+  it("starts over when the server doesn't say which version it has", async () => {
+    const { save, reads } = await interrupted((saved) => {
+      for (const copy of saved.values()) copy.headers.set("etag", 'W/"weak"');
+    });
+    await save({ resumed: true });
+    expect(reads).toHaveLength(7);
+  });
 });

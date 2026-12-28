@@ -380,8 +380,13 @@ export class TrafficState {
   expire(now: number): string[] {
     const expired: string[] = [];
     for (const s of this.sources.values()) {
-      const maxAge = s.status.pollIntervalS * 1000 * 4;
-      if (s.snapshotAt !== undefined && now - s.snapshotAt > maxAge) {
+      const maxAge = s.status.pollIntervalS * 1000 * (s.source.timedNotices ? 2 : 4);
+      const stalePublication =
+        s.source.timedNotices &&
+        s.status.dataAt &&
+        s.status.maxDataAgeS &&
+        now - Date.parse(s.status.dataAt) > s.status.maxDataAgeS * 1000;
+      if (s.snapshotAt !== undefined && (now - s.snapshotAt > maxAge || stalePublication)) {
         delete s.snapshotAt;
         expired.push(s.source.info.id);
         s.events = [];
@@ -392,6 +397,17 @@ export class TrafficState {
         }
         s.flow = [];
         s.flowBoxes = NO_BOXES;
+      } else if (s.source.timedNotices && s.events.length) {
+        // A daily file can announce an hour of works. Only these notices have a
+        // single continuous window and no corresponding speeds to update.
+        const current = s.events.filter(({ props }) => {
+          props.active = Date.parse(props.startsAt ?? "") <= now;
+          return Date.parse(props.endsAt ?? "") > now;
+        });
+        if (current.length !== s.events.length) {
+          s.events = current;
+          s.eventBoxes = boxesOf(current, s.eventBoxes);
+        }
       }
     }
     return expired;
@@ -422,6 +438,8 @@ export class TrafficState {
     const simplifyM = opts.simplifyM ?? 0;
     const round = [round3, round4, round5][flowPrecision(simplifyM) - 3] ?? round5;
     for (const s of this.sources.values()) {
+      if (s.source.timedNotices && (opts.routingRelevantOnly || opts.plannedAt !== undefined))
+        continue;
       if (bbox && !bboxIntersects(bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (bbox && !boxIntersects(bbox, s.eventBoxes, k)) continue;
@@ -463,7 +481,9 @@ export class TrafficState {
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values()) {
-      if (!bboxIntersects(index.bbox, s.eventBoxes.bounds)) continue;
+      // A nearby point or ramp can be on another road. A map notice would
+      // otherwise become a spoken warning even though it doesn't affect routing.
+      if (s.source.timedNotices || !bboxIntersects(index.bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (!boxIntersects(index.bbox, s.eventBoxes, k)) continue;
         const stored = s.events[k] as StoredEvent;

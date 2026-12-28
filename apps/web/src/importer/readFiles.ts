@@ -1,6 +1,6 @@
 import { isPlacesCsv, readCsv } from "./csv.ts";
 import { readGeoJson } from "./geojson.ts";
-import { readGpx } from "./gpx.ts";
+import { type GpxTrack, MAX_TRACK_FILE_BYTES, parseTracks, readGpx } from "./gpx.ts";
 import type { Contents, ImportItem } from "./item.ts";
 import { readKml } from "./kml.ts";
 import { chunksOf, zipEntries } from "./zip.ts";
@@ -15,6 +15,8 @@ export const MAX_ITEMS = 10_000;
 const HEAD_BYTES = 4096;
 
 export interface Imported extends Contents {
+  /** A single GPX without places can be followed directly from the import. */
+  tracks?: GpxTrack[];
   /** Something was left out because it was too big. */
   tooBig?: boolean;
   /** A file, or one in a ZIP, couldn't be read. */
@@ -82,6 +84,7 @@ export async function readFiles(
 ): Promise<Imported> {
   const items: ImportItem[] = [];
   let shapes = false;
+  let tracks: GpxTrack[] | undefined;
   let tooBig = false;
   let damaged = false;
   let left = limits.total;
@@ -114,10 +117,20 @@ export async function readFiles(
     return all;
   };
 
-  const add = async (name: string, chunks: AsyncIterable<Uint8Array>) => {
+  const add = async (name: string, chunks: AsyncIterable<Uint8Array>, standalone = false) => {
     const bytes = await collect(chunks, (head) => formatOf(head) !== undefined);
     if (!bytes) return;
-    const read = readText(decode(bytes), name);
+    const text = decode(bytes);
+    const read = readText(text, name);
+    if (
+      standalone &&
+      read.shapes &&
+      !read.items.length &&
+      formatOf(text.slice(0, HEAD_BYTES)) === "gpx"
+    ) {
+      if (bytes.length > MAX_TRACK_FILE_BYTES) tooBig = true;
+      else tracks = parseTracks(text);
+    }
     const room = MAX_ITEMS - items.length;
     if (read.items.length > room) tooBig = true;
     items.push(...read.items.slice(0, room));
@@ -146,12 +159,12 @@ export async function readFiles(
       const start = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
       // (a table can begin with "PK" too)
       if (start.join() === "80,75,3,4") await unzip(blob, false);
-      else await add(name, chunksOf(blob.stream()));
+      else await add(name, chunksOf(blob.stream()), files.length === 1);
     } catch {
       damaged = true;
     }
   }
-  return { items: joinGoogle(items), shapes, tooBig, damaged };
+  return { items: joinGoogle(items), shapes, tooBig, damaged, ...(tracks ? { tracks } : {}) };
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);

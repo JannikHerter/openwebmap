@@ -34,12 +34,51 @@ export interface AreaRule {
   list?: boolean;
 }
 
+// Met Éireann's CAP guide, pp. 8–9. A grouped area can name a province but
+// give one FIPS code for each county. Never infer FIPS numbers from EMMA_ID.
+const IRISH_COUNTIES = new Map(
+  Object.entries({
+    EI01: "carlow",
+    EI02: "cavan",
+    EI03: "clare",
+    EI04: "cork",
+    EI06: "donegal",
+    EI07: "dublin",
+    EI10: "galway",
+    EI11: "kerry",
+    EI12: "kildare",
+    EI13: "kilkenny",
+    EI14: "leitrim",
+    EI15: "laois",
+    EI16: "limerick",
+    EI18: "longford",
+    EI19: "louth",
+    EI20: "mayo",
+    EI21: "meath",
+    EI22: "monaghan",
+    EI23: "offaly",
+    EI24: "roscommon",
+    EI25: "sligo",
+    EI26: "tipperary",
+    EI27: "waterford",
+    EI29: "westmeath",
+    EI30: "wexford",
+    EI31: "wicklow",
+  }),
+);
+
 /** By country. What scripts/data/warning-areas.ts takes from OSM for each is there. */
 export const AREA_RULES: Record<string, AreaRule> = {
   // the provinces KMI warns for (the coast is an area of its own)
-  be: { codes: /^EMMA_ID:BE0\d\d$/, by: "name", optional: ["provincie", "province"] },
+  be: {
+    codes: /^(?:EMMA_ID:BE0\d\d|NUTS2:BE\d\d)$/,
+    by: "name",
+    optional: ["provincie", "province"],
+  },
   // the oblasti, which are NUTS 3
   bg: { codes: /^NUTS3:(BG\d{3})$/, by: "code" },
+  cy: { codes: /^EMMA_ID:CY001$/, by: "name" },
+  gr: { codes: /^EMMA_ID:GR016$/, by: "name" },
   // districts of municipalities with extended powers, by the statistical office's CISORP
   cz: { codes: /^(?:CISORP:|EMMA_ID:CZ0)(\d{4})$/, by: "code" },
   // the regions; in the north municipalities
@@ -50,7 +89,7 @@ export const AREA_RULES: Record<string, AreaRule> = {
   // regions: all counties whose NUTS 3 code begins with the region's NUTS 2 code; HU10, which
   // OSM doesn't have any more, is its two successors HU11 and HU12
   hu: { codes: /^NUTS2:(HU\d\d)$/, by: "code" },
-  ie: { codes: /^EMMA_ID:EI0\d\d$/, by: "name", optional: ["county", "co"] },
+  ie: { codes: /^(?:EMMA_ID:EI0\d\d|FIPS:EI\d\d)$/, by: "name", optional: ["county", "co"] },
   it: { codes: /^EMMA_ID:IT0\d\d$/, by: "name", optional: ["e"] },
   lt: { codes: /^EMMA_ID:LT0\d\d$/, by: "name" },
   md: {
@@ -62,15 +101,55 @@ export const AREA_RULES: Record<string, AreaRule> = {
   },
   // the powiaty, by their number in the TERYT register
   pl: { codes: /^EMMA_ID:PL(\d{4})$/, by: "code", named: true, optional: ["powiat"] },
-  // the districts of the mainland (the Azores' groups and Madeira's coasts are none)
+  // Mainland districts and the Azores (see below).
   pt: { codes: /^EMMA_ID:PT0\d\d$/, by: "name" },
   ro: {
     codes: /^(EMMA_ID:RO0\d\d|NUTS3:RO\d{3})$/,
     by: "name",
     optional: ["judetul", "municipiul"],
   },
+  rs: { codes: /^EMMA_ID:RS003$/, by: "name", optional: ["city", "of", "grad", "град"] },
   sk: { codes: /^EMMA_ID:SK[1-7]\d\d$/, by: "name", optional: ["okres"] },
 };
+
+/**
+ * Areas that are the sea or the coast, by country. MeteoAlarm's 8xx codes are for those, but
+ * EUMETNET publishes no definition, and some services use them for land by the sea (Montenegro's
+ * "Adriatic coast region", Croatia's Kvarner). So the service's own words have to say it too,
+ * in its language and in English. A country whose names don't isn't here: unknown stays unknown.
+ * Nor is Spain: after "Costa - " any place name follows, which may say more than the coast.
+ */
+const COAST: { codes: RegExp; name: RegExp; list?: boolean }[] = [
+  // Met Éireann's guide, pp. 8–9: these are exclusively sea areas.
+  { codes: /^EMMA_ID:EI8(?:0[5-9]|1\d|2[0-5])$/, name: /^.+$/ },
+  // "Ahvenanmeri, Selkämeren eteläosa, Merenkurkku, Suomenlahden itäosa": a sea, a part of a sea
+  // or gulf, the strait between two (not "Merijärvi", which is a town)
+  {
+    codes: /^EMMA_ID:FI8\d\d$/,
+    name: /^(Merenkurkku|[\p{L}-]+meri|[\p{L}-]+(meren|lahden) \p{L}+osa)$/iu,
+    list: true,
+  },
+  // "Southern Gulf of Riga", "Gulf of Riga East", "Central Baltic East", "Rīgas līča rietumu daļa",
+  // "Baltijas jūras centrālā daļa"
+  {
+    codes: /^EMMA_ID:LV8\d\d$/,
+    name: /^(((North|South|East|West)ern |Central )?(Gulf of Riga|Baltic( Sea)?)( (North|South|East|West))?|(Rīgas līča|Baltijas jūras) \p{L}+ daļa)$/iu,
+  },
+  // "Strefa brzegowa - część zachodnia", "Western coastal zone": of the Baltic
+  {
+    codes: /^EMMA_ID:PL8\d\d$/,
+    name: /^(strefa brzegowa( - część \p{L}+)?|(\p{L}+ern )?coastal zone)$/iu,
+  },
+];
+
+/** Whether an area is surely the sea or the coast: all its codes and all of its name say so. */
+export const isCoast = (ids: readonly string[], areaDesc: string): boolean =>
+  ids.length > 0 &&
+  COAST.some(
+    ({ codes, name, list }) =>
+      ids.every((id) => codes.test(id)) &&
+      (list ? areaDesc.split(",") : [areaDesc]).every((part) => name.test(part.trim())),
+  );
 
 /** How a name is compared: without accents, case, hyphens and optional words. */
 export function foldName(name: string, rule: Pick<AreaRule, "optional" | "spelling">): string {
@@ -188,6 +267,24 @@ export class OsmAreas {
       };
     };
     if (rule.by === "name") {
+      if (country === "ie") {
+        const fips = types.find(([id]) => id?.startsWith("FIPS:"));
+        if (fips)
+          return collect(
+            fips.map((id) => IRISH_COUNTIES.get(id.slice(5)) ?? ""),
+            count,
+          );
+      }
+      // IPMA's island groups must match by code AND name. Never use a district or
+      // an individual island in their place (or a group for some other code).
+      if (
+        country === "pt" &&
+        (ids.some((id) => /^EMMA_ID:PT00[123]$/.test(id)) ||
+          foldName(areaDesc, rule).startsWith("acores "))
+      ) {
+        if (ids.length !== 1) return none;
+        return collect([`${ids[0]} ${foldName(areaDesc, rule)}`], 1);
+      }
       const names = rule.list && count > 1 ? areaDesc.split(",") : [areaDesc];
       return collect(
         names.map((name) => foldName(name, rule)),
