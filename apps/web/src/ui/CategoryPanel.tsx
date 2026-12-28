@@ -109,7 +109,7 @@ const RADIUS_KM = 1;
  */
 const RADIUS_STEPS_KM = [RADIUS_KM, 3, 8, 20];
 const ENOUGH = 20;
-/** Places per lookup (the geocoder's most): a full answer is the nearest, wider ones the same. */
+/** Places per ordinary lookup. A wider radius returns the same nearest places once full. */
 const LIMIT = 50;
 
 /** A new, nearer station mustn't take the place of the row or pin being pressed. Let the
@@ -951,10 +951,10 @@ export function CategoryPanel() {
     const extra = extraParams(wanted);
     const passes = (p: Place) => !extra.length || matchesIntent(p, wanted);
     const tags = [...tagToDef.keys()];
-    const lookup = (radiusKm: number, kinds: string[], steps: number[] = []) =>
+    const lookup = (radiusKm: number, kinds: string[], limit: number, steps: number[] = []) =>
       nearbyStep(center, kinds, {
         radiusKm,
-        limit: LIMIT,
+        limit,
         signal: controller.signal,
         extra,
         widen: { steps, minimum: ENOUGH },
@@ -962,29 +962,39 @@ export function CategoryPanel() {
     const byTag = widenUntil(
       RADIUS_STEPS_KM,
       async (radiusKm, steps) => {
-        const { answer, km, full } = await lookup(radiusKm, tags, steps);
+        const { answer, km, full } = await lookup(radiusKm, tags, LIMIT, steps);
         const found = answer.filter(passes);
         if (!openOnly) return { answer: { found, count: found.length }, km };
         const states = await openStatesOf(found, at);
         const matches = found.filter((p) => states.get(p.id)?.state === "open");
         if (!full) return { answer: { found, count: matches.length }, km };
-        // A wider search returns the same nearest 50. Try less common kinds once,
-        // e.g. overnight takeaways among closed restaurants, as on Android.
-        if (matches.length < 3 && tags.length > 1) {
+        // Widening returns the same nearest 50. At the same radius ask once for up to
+        // 100, keeping the first answer if this fails or an older server repeats it.
+        if (matches.length < 3) {
+          const ids = new Set(found.map((p) => p.id));
+          const add = async (kinds: string[], limit: number) => {
+            controller.signal.throwIfAborted();
+            const more = await lookup(km ?? radiusKm, kinds, limit).catch(() => undefined);
+            for (const p of more?.answer ?? []) {
+              if (ids.has(p.id) || !passes(p)) continue;
+              ids.add(p.id);
+              found.push(p);
+            }
+          };
+          // Also keep the separate search for less common kinds, e.g. overnight
+          // takeaways even when the nearest 100 are all restaurants.
           const counts = new Map<string, number>();
           for (const p of found) {
             const tag = p.category?.replace("=", ":");
             if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1);
           }
           const common = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-          if (common && tags.includes(common)) {
-            const more = await lookup(
-              km ?? radiusKm,
+          await add(tags, 2 * LIMIT);
+          if (tags.length > 1 && common && tags.includes(common))
+            await add(
               tags.filter((t) => t !== common),
-            ).catch(() => undefined);
-            const ids = new Set(found.map((p) => p.id));
-            for (const p of more?.answer ?? []) if (!ids.has(p.id) && passes(p)) found.push(p);
-          }
+              LIMIT,
+            );
         }
         return { answer: { found, count: ENOUGH }, km };
       },
@@ -1105,7 +1115,7 @@ export function CategoryPanel() {
         };
 
         // Keep stations and addresses already on screen at this centre. Match them
-        // again since the geocoder's 50 can now include a previously feed-only station.
+        // again since the geocoder can now include a previously feed-only station.
         const adding = chargingDef || parkingDef || fuelDef || facilities;
         for (const p of lastComplete.current) ids.add(p.id);
         const preview = adding ? withFeeds(lastFeeds.current).filter((p) => ids.has(p.id)) : [];

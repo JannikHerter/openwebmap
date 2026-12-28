@@ -866,6 +866,12 @@ only `radius`. If Photon rejects the new parameters, the app retries without the
 In both cases the app steps through the remaining radii itself. Searches split across
 several tag requests always step together on the client.
 
+Increasing the radius cannot help when the nearest 50 are all closed. If a full reply
+has fewer than three confirmed open places, both apps ask once for the nearest 100 at
+the same radius. They also try less common kinds separately, for example takeaways
+among restaurants. The apps merge by place ID and check the time locally. Only
+`/reverse` with `osm_tag` accepts a limit up to 100. Older servers may repeat the first 50.
+
 `osm_extra=cuisine:pizza,italian` keeps only places
 whose extra tag has one of the values (`|` between alternatives, e.g.
 `diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored

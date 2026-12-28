@@ -2613,6 +2613,22 @@ fn out_of_time_between_two_rounds() {
 }
 
 #[test]
+fn nearby_can_ask_for_the_next_fifty_places() {
+    let pharmacies = (1..=101)
+        .map(|id| dumped("de", id, "amenity=pharmacy", 0.1, &format!("Pharmacy {id}"), (9.0, 48.0 + id as f64 / 10000.0)))
+        .collect();
+    let (_dir, e) = index_of("nearby-limit", pharmacies);
+    let near = |params: &str| features(&e, &format!("lon=9&lat=48&radius=2&{params}"), true);
+    let first = near("osm_tag=amenity:pharmacy&limit=50");
+    let more = near("osm_tag=amenity:pharmacy&limit=101");
+    assert_eq!(first.len(), 50);
+    assert_eq!(more.len(), 100);
+    assert_eq!(first, more[..50]);
+    assert_eq!(more[50]["properties"]["osm_id"], 51);
+    assert_eq!(near("limit=101").len(), 50);
+}
+
+#[test]
 fn nearby_facilities_without_names() {
     use std::io::Read;
     let dir = TempDir::new("facilities");
