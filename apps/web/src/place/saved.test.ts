@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { parsePlaces } from "../importer/geojson.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
-  groupByList,
   MAX_SAVED,
   namesOnePlace,
   resolveTapped,
   type SavedPlace,
   sameName,
   savedTapped,
-  withDetails,
   withLabel,
+  withNote,
+  withOwnLabel,
   withResolved,
   withSaved,
 } from "./saved.ts";
@@ -20,28 +21,35 @@ const office: Place = { id: "n2", name: "Office", lngLat: [6.9, 50.9] };
 
 describe("withLabel", () => {
   it("saves the place, keeps one home and takes the label back on a second tap", () => {
-    let saved = withLabel([], dom, "home");
+    let saved = withLabel([], dom, "home") ?? [];
     expect(saved).toEqual([{ ...dom, label: "home" }]);
-    saved = withLabel(saved, office, "home");
+    saved = withLabel(saved, office, "home") ?? [];
     expect(saved.find((p) => p.id === "w1")?.label).toBeUndefined();
     expect(saved.find((p) => p.id === "n2")?.label).toBe("home");
-    saved = withLabel(saved, office, "home");
+    saved = withLabel(saved, office, "home") ?? [];
     expect(saved.some((p) => p.label)).toBe(false);
     expect(saved).toHaveLength(2);
   });
 });
 
-describe("withDetails and groupByList", () => {
-  it("stores trimmed notes and lists and groups by list", () => {
-    let saved: SavedPlace[] = [dom, office];
-    saved = withDetails(saved, "w1", { note: "  Tower closes at 5  ", list: " Trip  2027 " });
-    expect(saved[0]).toMatchObject({ note: "Tower closes at 5", list: "Trip 2027" });
-    expect(groupByList(saved)).toEqual([
-      { places: [office] },
-      { list: "Trip 2027", places: [saved[0]] },
-    ]);
-    saved = withDetails(saved, "w1", { note: "", list: "" });
-    expect(saved[0]).toEqual(dom);
+describe("withNote and withOwnLabel", () => {
+  it("trims a note, and empty text removes it", () => {
+    const saved = withNote([dom, office], "w1", "  Tower closes at 5  ");
+    expect(saved).toEqual([{ ...dom, note: "Tower closes at 5" }, office]);
+    expect(withNote(saved, "w1", " ")).toEqual([dom, office]);
+    expect(withNote(saved, "w1", "Tower closes at 5")).toBe(saved);
+  });
+
+  it("gives a place one label: home, work or the user's own", () => {
+    let saved = withOwnLabel([], office, " 🏋️  Gym ") ?? [];
+    expect(saved).toEqual([{ ...office, ownLabel: "🏋️ Gym" }]);
+    saved = withLabel(saved, office, "work") ?? [];
+    expect(saved).toEqual([{ ...office, label: "work" }]);
+    saved = withOwnLabel(saved, office, "Gym") ?? [];
+    expect(saved).toEqual([{ ...office, ownLabel: "Gym" }]);
+    expect(withOwnLabel(saved, office, "")).toEqual([office]);
+    // nothing typed for a place that isn't saved: not saved for it
+    expect(withOwnLabel([], office, " ")).toEqual([]);
   });
 });
 
@@ -50,14 +58,13 @@ describe("export and import", () => {
     const mine: SavedPlace[] = [{ ...dom, note: "Tower", list: "Trip", label: "home" }];
     const back = parsePlaces(toGeoJSON(mine));
     expect(back[0]).toMatchObject({ note: "Tower", list: "Trip", label: "home" });
-    expect(parsePlaces(toGPX(mine))[0]?.note).toBe("Tower");
     const merged = mergePlaces([{ ...office, label: "home" }], back).saved;
     expect(merged.filter((p) => p.label === "home")).toHaveLength(1);
     expect(merged[1]?.label).toBeUndefined();
   });
 });
 
-describe("withSaved", () => {
+describe("a full list", () => {
   const places = (prefix: string, n: number): SavedPlace[] =>
     Array.from({ length: n }, (_, i) => ({
       id: `${prefix}${i}`,
@@ -65,43 +72,24 @@ describe("withSaved", () => {
       lngLat: [6, 50],
     }));
 
-  it("imports only what fits, so the next save drops none of it", () => {
-    const own = places("own", 90);
+  it("takes no new place, and never drops one for it", () => {
+    const room = places("own", MAX_SAVED - 1);
+    const full = withSaved(room, dom);
+    expect(full).toEqual([dom, ...room]);
+    expect(withSaved(full ?? [], office)).toBeUndefined();
+    expect(withLabel(full ?? [], office, "home")).toBeUndefined();
+    // a place on it can still become home
+    expect(withLabel(full ?? [], dom, "home")).toEqual([{ ...dom, label: "home" }, ...room]);
+  });
+
+  it("imports only what fits", () => {
+    const own = places("own", MAX_SAVED - 10);
     const { saved, added, skipped } = mergePlaces(own, [
       ...places("imp", 200),
       own[0] as SavedPlace,
     ]);
-    expect(saved).toHaveLength(MAX_SAVED);
-    expect(added).toBe(10);
-    expect(skipped).toBe(190);
-    expect(saved.slice(0, 90)).toEqual(own);
-    const next = withSaved(saved, dom);
-    expect(next).toHaveLength(MAX_SAVED);
-    expect(next.filter((p) => p.id.startsWith("own"))).toHaveLength(90);
-    expect(next.filter((p) => p.id.startsWith("imp"))).toHaveLength(9);
-  });
-
-  it("drops one place at most from a list over the limit", () => {
-    // imported before imports kept to the limit
-    const over = places("p", 290);
-    const next = withSaved(over, dom);
-    expect(next).toHaveLength(290);
-    expect(next[0]?.id).toBe("w1");
-    expect(next.some((p) => p.id === "p289")).toBe(false);
-  });
-
-  it("drops the oldest place when full, but never home or work", () => {
-    const many: SavedPlace[] = Array.from({ length: 100 }, (_, i) => ({
-      id: `n${i}`,
-      name: `P${i}`,
-      lngLat: [6, 50],
-      ...(i === 99 ? { label: "work" as const } : {}),
-    }));
-    const next = withSaved(many, dom);
-    expect(next).toHaveLength(100);
-    expect(next[0]?.id).toBe("w1");
-    expect(next.some((p) => p.label === "work")).toBe(true);
-    expect(next.some((p) => p.id === "n98")).toBe(false);
+    expect(saved).toEqual([...own, ...places("imp", 10)]);
+    expect([added, skipped]).toEqual([10, 190]);
   });
 });
 

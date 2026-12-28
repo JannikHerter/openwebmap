@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FlowLevel, FlowSegment, Position, SourceId } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import type { Matcher } from "../matcher.ts";
 import { lineLengthM } from "../polyline.ts";
 import { connectedParts, type MatchedEdge, type MatchResult, splitFlow } from "../valhalla.ts";
@@ -327,8 +328,8 @@ export function createHamburgFlowSource(): TrafficSource {
       name: "Verkehrslage Hamburg",
       country: "DE",
       publisher: "Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende",
-      license: "Datenlizenz Deutschland – Namensnennung 2.0",
-      // dl-de/by-2-0 asks for a note on changes: km/h are estimated from the traffic levels
+      // We estimate km/h from traffic levels. Both apps show the licence but omit attribution.
+      license: "Datenlizenz Deutschland – Namensnennung 2.0 [Daten bearbeitet]",
       attribution: "© Freie und Hansestadt Hamburg, BVM (dl-de/by-2-0) [Daten bearbeitet]",
       homepage: "https://api.hamburg.de/datasets/v1/verkehrslage",
       provides: ["flow"],
@@ -350,9 +351,9 @@ export function createHamburgFlowSource(): TrafficSource {
         } catch (err) {
           // without any full set there is nothing to show; with one, the jam list still works
           // and the 22 MB download is tried again in FULL_EVERY_MS, not every poll
-          if (!full) throw new Error(`Verkehrslage Hamburg: ${(err as Error).message}`);
+          if (!full) throw new Error(`Verkehrslage Hamburg: ${describeError(err)}`);
           ctx.log(
-            `hamburg-flow: full download failed, keeping the last one: ${(err as Error).message}`,
+            `hamburg-flow: full download failed, keeping the last one: ${describeError(err)}`,
           );
           full.at = ctx.now();
         }

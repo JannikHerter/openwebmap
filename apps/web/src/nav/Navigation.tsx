@@ -13,17 +13,21 @@ import {
   stopShapeIndices,
 } from "../directions/routeDetails.ts";
 import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
+import { MISSED_STOP_M } from "../directions/trace.ts";
 import {
   fetchLiveRoute,
   isMotorised,
   type Maneuver,
   type ManeuverSign,
+  mphAt,
   type Route,
 } from "../directions/valhalla.ts";
+import { timesAhead, waits } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
+import { toMph } from "../lib/roadRules.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -38,12 +42,14 @@ import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import "./drive3d.css";
+import "./notices.css";
 import "./steps.css";
 import "./tripBar.css";
 import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
+  firstSnap,
   remainingTime,
   snapAhead,
   stopPositions,
@@ -60,6 +66,7 @@ import {
   closuresAhead,
   eventsAhead,
   positionEvents,
+  routeWarning,
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
@@ -79,7 +86,7 @@ const MOVED_M = 10;
 const JUMP_M = 100;
 const OFF_ROUTE_FIXES = 3;
 const ARRIVAL_M = 25;
-/** How far from the destination itself a fix may be to count as arrived. */
+/** How far from the end of the route a fix may be to count as arrived. */
 const ARRIVAL_RADIUS_M = 50;
 /** Fixes vaguer than this never announce arrival (or save the parking spot). */
 const ARRIVAL_MAX_ACCURACY_M = 100;
@@ -114,27 +121,50 @@ type Guidance = Pick<
   | "shape"
   | "maneuvers"
   | "timeS"
+  | "legTimesS"
   | "lengthM"
   | "costing"
+  | "mph"
   | "departAt"
   | "timeRestricted"
   | "passesClosure"
+  | "trafficIncomplete"
 >;
 
-function useGuidance(selected: Route | undefined): Guidance | undefined {
+// The router may name a side of the road, and join the arrival to the previous turn's
+// spoken prompt. Its alert says just that turn, with the names prepared for speech.
+function guidanceSteps(route: Route): Guidance {
+  if (!isArrival(route.maneuvers.at(-1)?.type ?? 0)) return route;
+  const last = route.maneuvers.length - 1;
+  const maneuvers = route.maneuvers.map((step, i) => {
+    if (i === last - 1) return { ...step, verbalPre: step.verbalAlert ?? step.instruction };
+    if (i !== last) return step;
+    const end = { ...step, type: 4, instruction: tSpeech("routeEnd") };
+    delete end.verbalPre;
+    delete end.verbalAlert;
+    return end;
+  });
+  return { ...route, maneuvers };
+}
+
+function useGuidance(selected: Route | undefined, endsShort: boolean): Guidance | undefined {
   // biome-ignore lint/correctness/useExhaustiveDependencies: compare only the fields of Guidance
   return useMemo(
-    () => selected,
+    () => (selected && endsShort ? guidanceSteps(selected) : selected),
     [
+      endsShort,
       selected?.id,
       selected?.shape,
       selected?.maneuvers,
       selected?.timeS,
+      selected?.legTimesS,
       selected?.lengthM,
       selected?.costing,
+      selected?.mph,
       selected?.departAt,
       selected?.timeRestricted,
       selected?.passesClosure,
+      selected?.trafficIncomplete,
     ],
   );
 }
@@ -329,13 +359,13 @@ function useWakeLock() {
 /** Speed limits + lanes for the route being navigated (motorised modes only). */
 function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined {
   // A late route label or comparison time doesn't change the roads the router must match.
-  const { shape, costing, maneuvers } = route ?? {};
+  const { shape, costing, maneuvers, mph } = route ?? {};
   const trace = useMemo(
     () =>
       shape && maneuvers && costing && isMotorised(costing)
-        ? { shape, costing, maneuvers }
+        ? { shape, costing, maneuvers, ...(mph && { mph }) }
         : undefined,
-    [shape, costing, maneuvers],
+    [shape, costing, maneuvers, mph],
   );
   const [result, setResult] = useState<{ trace: typeof trace; details: RouteDetails }>();
   useEffect(() => {
@@ -425,7 +455,7 @@ function NavigationSteps({
                 const previous = offset > 0 ? maneuvers[first + offset - 1] : undefined;
                 return (
                   <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-                    <Icon name={maneuverIcon(m.type)} />
+                    <Icon name={maneuverIcon(m)} />
                     <div>
                       <strong>
                         {previous
@@ -447,29 +477,37 @@ function NavigationSteps({
   );
 }
 
-/** Round speed-limit sign + current speed (red when clearly above the limit). */
-function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?: number }) {
-  const kmh = speedMps !== undefined && speedMps >= 0 ? Math.round(speedMps * 3.6) : undefined;
-  const over = typeof limit === "number" && kmh !== undefined && kmh > limit * 1.05 + 2;
+/**
+ * Round speed-limit sign + current speed (red when clearly above the limit), both in the unit of
+ * the signs at the road, whatever unit distances are shown in.
+ */
+function SpeedDisplay({
+  limit,
+  speedMps,
+  mph,
+}: {
+  limit?: number | "none";
+  speedMps?: number;
+  mph: boolean;
+}) {
+  const kmh = speedMps !== undefined && speedMps >= 0 ? speedMps * 3.6 : undefined;
+  const over = typeof limit === "number" && kmh !== undefined && Math.round(kmh) > limit * 1.05 + 2;
   if (limit === undefined && kmh === undefined) return null;
+  const posted = typeof limit === "number" && mph ? toMph(limit) : limit;
+  const label = posted !== undefined && t(mph ? "speedLimitMph" : "speedLimit", { speed: posted });
   return (
     <div className="nav-speed">
       {limit === "none" ? (
         <span className="speed-sign none" role="img" aria-label={t("noSpeedLimit")} />
-      ) : limit !== undefined ? (
-        <span
-          className="speed-sign"
-          role="img"
-          aria-label={t("speedLimit", { speed: limit })}
-          title={t("speedLimit", { speed: limit })}
-        >
-          {limit}
+      ) : label ? (
+        <span className="speed-sign" role="img" aria-label={label} title={label}>
+          {posted}
         </span>
       ) : null}
       {kmh !== undefined ? (
         <span className={`speedometer${over ? " over" : ""}`} title={t("currentSpeed")}>
-          <strong>{kmh}</strong>
-          <small>km/h</small>
+          <strong>{mph ? toMph(kmh) : Math.round(kmh)}</strong>
+          <small>{mph ? "mph" : "km/h"}</small>
         </span>
       ) : null}
     </div>
@@ -521,7 +559,7 @@ function JunctionSign({
     <>
       {name ? (
         <div className="junction-name">
-          <Icon name={maneuverIcon(turn.type)} size={20} />
+          <Icon name={maneuverIcon(turn)} size={20} />
           <bdi>{name}</bdi>
         </div>
       ) : null}
@@ -612,10 +650,15 @@ function overviewPadding() {
 export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
   const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
-  const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
+  const { routes, selectedRoute, waypoints, routeStatus, options, charging } = useAppState();
   const dispatch = useDispatch();
   const selected = routes[selectedRoute];
-  const route = useGuidance(selected);
+  const destination = waypoints.at(-1);
+  const routeEnd = selected?.shape.at(-1);
+  const gap = routeEnd && destination ? distanceM(routeEnd, destination.lngLat) : 0;
+  const endsShort = gap >= MISSED_STOP_M;
+  const route = useGuidance(selected, endsShort);
+  const warning = routeWarning(route);
   const simulateParam = useMemo(
     () => new URLSearchParams(window.location.search).get("simulate"),
     [],
@@ -752,7 +795,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     // position's error: drift while standing)
     // a new route: nothing of the one before (its first render already counts stops)
     if (lastAlong.current.shape !== route.shape) {
-      lastAlong.current = { shape: route.shape };
+      // One asked from where the car is begins there: not at the nearest spot, which may be on
+      // the way back beyond a stop when the car drove on away from it meanwhile.
+      lastAlong.current = { shape: route.shape, m: rerouted.current ? 0 : undefined };
       moved.current = {};
     }
     // A fix as vague as the route is wide moves neither the last spot along it nor where the
@@ -765,18 +810,21 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       const step = from && (movedM ?? 0) <= JUMP_M;
       moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
     }
-    const snap = snapAhead(
-      route.shape,
-      fix.lngLat,
-      lastAlong.current.m,
-      OFF_ROUTE_M,
-      moved.current.deg,
-      // (the direction decides only near a stop, where the route may turn back)
-      stops,
-      cum,
-    );
+    const last = lastAlong.current.m;
+    const deg = moved.current.deg;
+    const done = reached.current.shape === route.shape ? reached.current.n : 0;
+    const first =
+      last === undefined
+        ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
+        : undefined;
+    // (the direction decides only near a stop, where the route may turn back, and after a gap)
+    const snap =
+      last === undefined
+        ? first?.snap
+        : snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, stops, cum, done);
     if (!snap) return undefined;
-    if (snap.distanceM <= OFF_ROUTE_M && precise) lastAlong.current.m = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise && !first?.unsure)
+      lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
@@ -980,6 +1028,27 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     );
   }, [route]);
 
+  // The clock and "Stop reached" must use the same fix, even if the car stays there.
+  const previous = reached.current.shape === route?.shape ? reached.current : undefined;
+  const precise = (fix?.accuracyM ?? 0) < OFF_ROUTE_M;
+  const behind =
+    progress &&
+    fix &&
+    route &&
+    routeStatus === "ready" &&
+    arrivedOn !== route &&
+    previous?.fix !== fix
+      ? stopsReached(
+          stops,
+          waypoints,
+          previous?.n ?? 0,
+          // A vague fix can put the car beyond a stop it is still short of.
+          precise && progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined,
+          precise ? fix.lngLat : undefined,
+          rerouted.current,
+        )
+      : (previous?.n ?? 0);
+
   // off-route detection → reroute from the current position
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready" || (route && arrivedOn === route)) return;
@@ -990,18 +1059,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       if (reached.current.fix === fix) return;
       reached.current.fix = fix;
       before = reached.current.n;
-      reached.current.n = stopsReached(
-        stops,
-        waypoints,
-        before,
-        // (a fix as vague as the route is wide says nothing of either: 100 m of error can put
-        // it beyond a stop the car is still short of)
-        progress.snap.distanceM <= OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M
-          ? progress.snap.alongM
-          : undefined,
-        (fix.accuracyM ?? 0) < OFF_ROUTE_M ? fix.lngLat : undefined,
-        rerouted.current,
-      );
+      reached.current.n = behind;
       // "Stop reached" for each stop reached with this position
       for (let i = before + 1; i <= reached.current.n; i++) {
         const key = `${route.id}:${route.shape.length}:stop:${i}`;
@@ -1058,7 +1116,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
       }
     }
-  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, stops]);
+  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, behind]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -1100,8 +1158,20 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // faster? Then switch to it (no tap needed while driving) and say so.
   const progressRef = useRef(progress);
   progressRef.current = progress;
-  const tripRef = useRef({ waypoints, options, routeStatus, routes, selectedRoute, arrivedOn });
-  tripRef.current = { waypoints, options, routeStatus, routes, selectedRoute, arrivedOn };
+  const visits = useMemo(
+    () => waypoints.map((w) => w && (charging?.get(w) ?? w.visit)),
+    [waypoints, charging],
+  );
+  const tripRef = useRef({
+    waypoints,
+    visits,
+    options,
+    routeStatus,
+    routes,
+    selectedRoute,
+    arrivedOn,
+  });
+  tripRef.current = { waypoints, visits, options, routeStatus, routes, selectedRoute, arrivedOn };
   const gpsProblemRef = useRef(gps.problem);
   gpsProblemRef.current = gps.problem;
   useEffect(() => {
@@ -1135,20 +1205,33 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
       const { fastest } = routeChoices(trip.routes);
-      const chosenGapS = route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
+      const chosenGapS =
+        fastest === undefined ? 0 : route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
       const remainingShape = route.shape.slice(p.snap.index);
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
       // about a jam that built up on it since
+      // … and with the stays ahead: a jam behind a long one is gone by then, on both
+      const waitsS = waits(
+        timesAhead(p.remainingS, route.legTimesS ?? [], trip.visits, reachedAsked, Date.now()),
+      );
       asking = true;
-      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal);
+      const when = { arriveBy: false, waitsS };
+      const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, when, {
+        underway: true,
+      });
+      const stops = stopShapeIndices(route.maneuvers, p.snap.index);
       // without it a closure can still be gone round
       const left = fetchLiveTimeS(
         remainingShape,
         route.costing,
         trip.options,
-        stopShapeIndices(route.maneuvers, p.snap.index),
+        stops,
         controller.signal,
+        undefined,
+        true,
+        // (from the end: a stop counts as reached a little before its point on the route)
+        waitsS.slice(-stops.length - 1, -1),
       ).catch(() => undefined);
       // the next check may ask when both of this one's requests are over
       void Promise.allSettled([fresh, left]).then(() => {
@@ -1160,8 +1243,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           // navigation ended (or the route changed) while asking: nothing to switch
           if (controller.signal.aborted) return;
           if (!now || tripRef.current.routeStatus !== "ready") return;
-          // a way that is closed to cars at this hour, or through a closure, is never one to
-          // switch to unasked (the Android app's NavigationSession has the same rule)
+          // Never switch unasked to a route that may be closed (as on Android).
           if (candidate.timeRestricted || candidate.passesClosure) return;
           // the position was lost while asking: the answer starts where the car no longer is
           if (gpsProblemRef.current) return;
@@ -1189,12 +1271,16 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
               closures,
               candidate.shape,
               remainingShape,
-              trip.selectedRoute === fastest,
+              trip.selectedRoute === (fastest ?? 0),
             )
           )
             saving = Number.POSITIVE_INFINITY;
           // no way round (or the bridge is beside our road): faster by the times, if at all
-          else if (remainingS !== undefined && !candidate.speedIncomplete)
+          else if (
+            remainingS !== undefined &&
+            !candidate.speedIncomplete &&
+            !candidate.trafficIncomplete
+          )
             saving = worthSwitching({
               remainingS,
               remainingShape,
@@ -1266,7 +1352,6 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // Not only along the route: an off-route fix snaps to the end too (300 m past the
   // destination is "0 m to go" on the route). The fix must really be there, and be precise.
-  const routeEnd = route?.shape[route.shape.length - 1];
   const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
   const arrivedNow =
     progress !== undefined &&
@@ -1280,10 +1365,15 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
   if (arrivedNow && route && arrivedOn !== route) setArrivedOn(route);
   const arrived = arrivedNow || (route !== undefined && arrivedOn === route);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival, even if units change
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just
     // before the end may still be spoken)
-    if (arrived) speak(tSpeech("arrived"), speech.current, { interrupt: false });
+    if (!arrived) return;
+    const message = endsShort
+      ? tSpeech("routeEndsShort", { distance: formatSpokenDistance(gap) })
+      : tSpeech("arrived");
+    speak(message, speech.current, { interrupt: false });
   }, [arrived]);
 
   // arrived by car/motorbike: remember where it is parked (on this device only)
@@ -1295,10 +1385,20 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   }, [arrived]);
 
   const next = progress?.next;
-  const destination = waypoints[waypoints.length - 1];
   const zoneAt = useZoneAt();
   // on the clock of the destination: a drive to Finland arrives on Finnish time
-  const etaMs = progress ? Date.now() + progress.remainingS * 1000 : 0;
+  // with the stays at the stops ahead
+  const times = progress
+    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind, Date.now())
+    : [];
+  const etaMs = times.at(-1)?.arrive ?? 0;
+  // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
+  // While rerouting the waypoints may already be shorter than the route we still show.
+  const chargingMin = charging
+    ? waypoints
+        .slice(1 - times.length, -1)
+        .reduce((sum, w) => sum + ((w && charging.get(w)?.stayMin) ?? 0), 0)
+    : 0;
   const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
   const etaTime = progress ? formatTime(etaMs, etaZone) : "";
   const eta =
@@ -1370,6 +1470,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     scene ? progress.snap.alongM : undefined,
     arrow && cum[arrow.beginShapeIndex],
     turning && progress ? details?.lanes.get(progress.nextIndex - 1) : lanes,
+    next?.driveOnLeft,
   );
   useTurnArrow(
     map,
@@ -1417,12 +1518,16 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           </div>
         ) : null}
         {!route ? (
-          <div className="nav-instruction">{t(toTrip ? "routeFromHere" : "rerouting")}</div>
+          routeStatus === "ready" ? (
+            <div className="nav-instruction">{t(toTrip ? "routeFromHere" : "rerouting")}</div>
+          ) : null
         ) : arrived ? (
           <div className="nav-instruction">
             <Icon name="arrive" size={36} />
             <div>
-              <div className="nav-main">{t("arrived")}</div>
+              <div className="nav-main">
+                {endsShort ? t("routeEndsShort", { distance: formatDistance(gap) }) : t("arrived")}
+              </div>
               {destination ? (
                 <div className="nav-sub">
                   {[
@@ -1437,7 +1542,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
                     .join(" · ")}
                 </div>
               ) : null}
-              {destination ? <ArrivalRating key={destination.id} place={destination} /> : null}
+              {destination && !endsShort ? (
+                <ArrivalRating key={destination.id} place={destination} />
+              ) : null}
             </div>
           </div>
         ) : next &&
@@ -1457,7 +1564,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           </div>
         ) : !live ? null : next ? (
           <div className="nav-instruction">
-            <Icon name={maneuverIcon(next.type)} size={40} />
+            <Icon name={maneuverIcon(next)} size={40} />
             <div>
               {routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M ? (
                 <NavigationSteps
@@ -1489,6 +1596,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           // lanes in their order on the road, left to right, in every language
           <Lanes lanes={lanes} />
         ) : null}
+        {/* as on Android, for as long as it is the way: there may be no report of the closure */}
+        {warning && !arrived ? (
+          <div className="nav-traffic" role="status">
+            <Icon name="warning" size={18} />
+            <span>{t(warning)}</span>
+          </div>
+        ) : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}
@@ -1518,7 +1632,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">
-            {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
+            {t("thenLabel")} <Icon name={maneuverIcon(progress.after)} size={18} />
           </div>
         ) : null}
         {!voice && mode !== "muted" ? (
@@ -1526,14 +1640,21 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ) : null}
       </div>
 
-      {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}
+      {!arrived ? (
+        <SpeedDisplay
+          limit={limit}
+          speedMps={fix?.speedMps}
+          mph={!!progress && mphAt(route?.mph, progress.snap.index)}
+        />
+      ) : null}
 
       <div className="nav-footer">
-        {progress ? (
+        {arrived && endsShort ? null : progress ? (
           <div className="nav-eta">
             <strong>{eta}</strong>
             <span>
-              {formatDuration(progress.remainingS)} · {formatDistance(progress.remainingM)}
+              {formatDuration(progress.remainingS + chargingMin * 60)} ·{" "}
+              {formatDistance(progress.remainingM)}
             </span>
           </div>
         ) : (

@@ -11,6 +11,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Cuisine
 import org.openwebmap.app.core.model.Filter
+import org.openwebmap.app.core.model.ListedKind
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.extraParams
 import org.openwebmap.app.core.model.matchesIntent
@@ -21,7 +22,7 @@ private const val ENOUGH = 3
 
 /** The nearby list and, when live feeds can add to it, the radius searched (web: CategoryPanel). */
 internal suspend fun Geocoder.nearbyPlaces(
-    categories: List<Category>, center: LngLat, radiusKm: Double,
+    categories: List<ListedKind>, center: LngLat, radiusKm: Double,
     cuisine: Cuisine?, filters: List<Filter>, hasIndex: Boolean, open: ((Place) -> Boolean)?,
 ): Pair<Found, Double?> = coroutineScope {
     val tags = categories.flatMap { it.osmTags }.distinct()
@@ -63,23 +64,24 @@ internal suspend fun Geocoder.nearbyPlaces(
         } },
         ENOUGH,
     )
-    // In a city centre 50 mostly closed restaurants can hide the next open takeaway.
-    // Try the less common kinds once, at the same radius. Keep the chosen time on the phone.
+    // Widening returns the same nearest 50. Ask once for up to 100 at the same
+    // radius, and still try less common kinds (takeaways among closed restaurants).
     var kinds = tagged
-    if (open != null && tags.size > 1 && tagged.nearbyLimitReached && tagged.places.count(open) < ENOUGH) {
+    if (open != null && tagged.nearbyLimitReached && tagged.places.count(open) < ENOUGH) {
         val common = tagged.places.groupingBy { it.category?.replace('=', ':') }.eachCount().maxByOrNull { it.value }?.key
-        if (common != null && common in tags) {
-            val more = try {
-                findNearby(center, tags - common, usedKm, LIMIT, extra)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (more != null) {
-                val places = (tagged.places + more.places.filter(::matches)).distinctBy { it.id }.filter(open)
-                kinds = Found(places.sortedBy { distanceM(center, it.lngLat) }.take(LIMIT), tagged.fromPhone || more.fromPhone)
-            }
+        suspend fun more(query: List<String>, limit: Int) = try {
+            findNearby(center, query, usedKm, limit, extra)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val expanded = more(tags, 2 * LIMIT)
+        val other = if (tags.size > 1 && common != null && common in tags) more(tags - common, LIMIT) else null
+        val replies = listOfNotNull(expanded, other)
+        if (replies.isNotEmpty()) {
+            val places = (tagged.places + replies.flatMap { it.places }.filter(::matches)).distinctBy { it.id }.filter(open)
+            kinds = Found(places.sortedBy { distanceM(center, it.lngLat) }.take(LIMIT), tagged.fromPhone || replies.any { it.fromPhone })
         }
     }
     slots?.release()
@@ -95,6 +97,6 @@ internal suspend fun Geocoder.nearbyPlaces(
     }
     // No live feeds offline, and their places have no OSM tags to pass a filter.
     val feeds = !answer.fromPhone && extra.isEmpty() &&
-        (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories)
+        (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories || tags.any(::facilityTag))
     answer to usedKm.takeIf { feeds }
 }

@@ -57,8 +57,8 @@ class VisitNames(
         return saved()
             .map { it to distanceM(it.place.lngLat, visit.center) }
             .filter { it.second <= reach }
-            .minWithOrNull(compareBy<Pair<SavedPlace, Double>>({ if (it.first.label != null) 0 else 1 }, { it.second }))
-            ?.first?.let { VisitName(it.place.name, it.label, saved = true) }
+            .minWithOrNull(compareBy<Pair<SavedPlace, Double>>({ if (it.first.label != null || it.first.ownLabel != null) 0 else 1 }, { it.second }))
+            ?.first?.let { VisitName(it.ownLabel ?: it.place.name, it.label, saved = true) }
     }
 
     /** The name asked for nearest the visit's middle, if it is close enough (the same place, another day). */

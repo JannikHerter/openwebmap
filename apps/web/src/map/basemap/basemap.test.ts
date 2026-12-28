@@ -308,10 +308,20 @@ describe("which POIs are shown", () => {
     expect(shown({ kind: "toilets" }, 16.9)).toBe(false);
     expect(shown({ kind: "toilets" }, 17)).toBe(true);
     expect(shown({ kind: "drinking_water" }, 18)).toBe(true);
-    expect(shown({ kind: "playground" }, 16.9)).toBe(false);
-    expect(shown({ kind: "playground" }, 17)).toBe(true);
     expect(shown({ kind: "fire_station" }, 18)).toBe(false);
     expect(shown({ kind: "restaurant" }, 18)).toBe(false);
+  });
+
+  it("draws playgrounds only from the layer that checks access, even when both have a point", () => {
+    const filter = poiFilter(EXTRA_POI_KINDS);
+    const playgrounds: Props[] = [{ kind: "playground" }, { kind: "playground", name: "Park" }];
+    for (const props of playgrounds) {
+      const from = props.name ? 16 : 17;
+      expect(shown(props, 18)).toBe(false);
+      expect(evaluate(filter, props, from - 0.1)).toBe(false);
+      expect(evaluate(filter, props, from)).toBe(true);
+      expect(evaluate(poiIcon(EXTRA_POI_KINDS), props)).toBe("poi:nature:maki:playground");
+    }
   });
 
   it("kinds without a category are not drawn", () => {
@@ -326,10 +336,8 @@ describe("which POIs are shown", () => {
     expect(extra(lawyer, 16.9)).toBe(false);
     expect(extra(lawyer, 17)).toBe(true);
     expect(extra({ kind: "doctor", name: "Dr. Weber" }, 16)).toBe(true);
-    // toilets and playgrounds mapped as an area, which the basemap leaves out unnamed
+    // toilets mapped as an area, which the basemap leaves out unnamed
     expect(extra({ kind: "toilets" }, 17)).toBe(true);
-    expect(extra({ kind: "playground" }, 16.9)).toBe(false);
-    expect(extra({ kind: "playground" }, 17)).toBe(true);
     expect(extra({ kind: "restaurant" }, 18)).toBe(false);
     // a university's office isn't the university (tier 1 in the basemap)
     expect(extra({ kind: "university", name: "Prüfungsamt" }, 15.9)).toBe(false);

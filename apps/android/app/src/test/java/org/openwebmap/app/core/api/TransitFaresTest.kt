@@ -1,7 +1,9 @@
 package org.openwebmap.app.core.api
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 
@@ -108,6 +110,8 @@ class TransitFaresTest {
         val duesseldorf = stop("Düsseldorf Hbf", 6.794, 51.22, "de_de:05111:18235")
         assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf)))))
         assertEquals(Fare.Deutschlandticket, itineraryFare(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf), ride("BUS", duesseldorf, duesseldorf)))))
+        assertTrue(deutschlandticketCovers(trip(listOf(ride("REGIONAL_RAIL", koeln, duesseldorf)))))
+        assertFalse(deutschlandticketCovers(trip(listOf(ride("HIGHSPEED_RAIL", koeln, duesseldorf)))))
         // railways the Deutschlandticket doesn't cover; Eurobahn is excluded in the Netherlands only
         val garmisch = stop("Garmisch-Partenkirchen", 11.096, 47.491, "de_de:09180:1")
         val eibsee = stop("Eibsee", 10.99, 47.457, "de_de:09180:2")
@@ -232,6 +236,26 @@ class TransitFaresTest {
         val paged = groups.first() + re1(20, "too late")
         assertEquals(direct, paged.preferredTrip(null))
         assertEquals(later, paged.preferredTrip(40 * MIN))
+    }
+
+    @Test
+    fun `preferring trains after paging keeps the requested minute first in a group`() {
+        val early = s7(5, "early")
+        val onTime = re1(10, "on time")
+        val plan = TransitPlan(listOf(onTime)).withPage(TransitPlan(listOf(early)), earlier = true)
+        val search = TransitSearch(plan, 10 * MIN + 45_000, arriveBy = false, fewerTransfers = false)
+        val trains = search.copy(preferredModes = setOf(VehicleKind.TRAIN))
+        val group = trains.results.groups.single()
+        assertEquals("on time", group.preferredTrip(null).id)
+        assertEquals(listOf(onTime, early), group)
+        assertFalse(trains.preferredModesMissing)
+        assertEquals(onTime, trains.copy(preferredModes = emptySet()).suggested)
+        // If only the early train matches, keep the timetable order but show the bus on the map.
+        val bus = trip(listOf(ride("BUS", berlinHbf, potsdamHbf, 12 * MIN, 30 * MIN, line = "B")), "bus")
+        val alternatives = trains.copy(plan = TransitPlan(listOf(early, bus)))
+        assertTrue(alternatives.preferredModesMissing)
+        assertEquals(alternatives.plan, alternatives.results)
+        assertEquals(bus, alternatives.suggested)
     }
 
     @Test

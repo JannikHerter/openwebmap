@@ -24,7 +24,10 @@ export type Category =
   | "typo"
   | "reverse"
   | "common_near"
-  | "landmark";
+  | "landmark"
+  | "abbreviation"
+  | "missing_number"
+  | "district_house";
 
 export type OsmType = "N" | "W" | "R";
 
@@ -233,6 +236,16 @@ export function parseArgs(argv: string[]): Map<string, string[]> {
     out.set(key, list);
   }
   return out;
+}
+
+/** Filter by category before sampling evenly across the matching queries. */
+export function selectQueries(queries: Query[], category?: string, max?: string): Query[] {
+  const cats = category?.split(",");
+  const filtered = cats ? queries.filter((q) => cats.includes(q.category)) : queries;
+  const n = max ? Number(max) : filtered.length;
+  if (n >= filtered.length) return filtered;
+  const step = filtered.length / n;
+  return Array.from({ length: n }, (_, i) => filtered[Math.floor(i * step)] as Query);
 }
 
 /** Builds the query string; array values become repeated parameters. */

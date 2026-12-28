@@ -33,8 +33,9 @@
 
 Results only compare between servers with the same data and without realtime/GBFS
 (their updates change answers from minute to minute): use a copy of the data with the
-`rt:` lists removed from its config.yml, and a transit service on a frozen sharing snapshot
-(TRANSIT_GBFS_SNAPSHOT, apps/transit/scripts/gbfs-snapshot.ts --save).
+`rt:` lists removed from its config.yml, and a transit service without sharing feeds
+(TRANSIT_GBFS_FEEDS set to a file that doesn't exist). Sharing can only be compared live, both
+sides at the same time: vehicle positions may not be kept (docs/data-sources/transit.md).
 """
 
 import argparse

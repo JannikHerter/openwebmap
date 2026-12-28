@@ -1,4 +1,5 @@
 import { VectorTile } from "@mapbox/vector-tile";
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { PbfReader } from "pbf";
 import { PMTiles } from "pmtiles";
 import { distanceM, type LngLat } from "../lib/geo.ts";
@@ -56,8 +57,9 @@ async function labelsOf(area: OfflineArea): Promise<Label[]> {
   for (let x = minX; x <= maxX; x++) {
     for (let y = minY; y <= maxY; y++) {
       const tile = await map.getZxy(z, x, y);
-      if (!tile) continue;
-      const { layers } = new VectorTile(new PbfReader(new Uint8Array(tile.data)));
+      const bytes = tile && new Uint8Array(tile.data);
+      if (!bytes || isCoarserTile(bytes)) continue;
+      const { layers } = new VectorTile(new PbfReader(bytes));
       for (const layer of [layers.places, layers.pois]) {
         if (!layer) continue;
         for (let i = 0; i < layer.length; i++) {
@@ -68,7 +70,20 @@ async function labelsOf(area: OfflineArea): Promise<Label[]> {
           if (point.type !== "Point") continue;
           const [lon, lat] = point.coordinates as LngLat;
           if (lon < west || lon > east || lat < south || lat > north) continue;
-          labels.push({ name, words: words(name), kind: String(kind), lngLat: [lon, lat] });
+          const label: Label = { name, words: words(name), kind: String(kind), lngLat: [lon, lat] };
+          labels.push(label);
+          if (kind === "locality") {
+            // Match one translation at a time, keeping the local name for display and deduplication.
+            const seen = new Set([label.words.join(" ")]);
+            for (const [key, value] of Object.entries(feature.properties)) {
+              if (!key.startsWith("name:") || typeof value !== "string") continue;
+              const alias = words(value);
+              const phrase = alias.join(" ");
+              if (!phrase || seen.has(phrase)) continue;
+              seen.add(phrase);
+              labels.push({ ...label, words: alias });
+            }
+          }
         }
       }
     }

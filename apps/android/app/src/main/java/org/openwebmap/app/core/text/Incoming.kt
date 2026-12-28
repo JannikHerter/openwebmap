@@ -1,8 +1,12 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.api.CHARGING_SOURCE_IDS
+import org.openwebmap.app.core.api.MIN_AC_KW
+import org.openwebmap.app.core.api.visitFrom
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.parseLiveLink
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.place.OVERTURE_ID
@@ -137,6 +141,13 @@ private val WEB_MODES = setOf("auto", "bicycle", "pedestrian", "transit")
 /** At most a start, 25 stops and a destination, as the app plans them. */
 private const val MAX_STOPS = 27
 
+private fun chargerFrom(value: String): Charger? {
+    val source = value.substringBefore(':')
+    if (source !in CHARGING_SOURCE_IDS) return null
+    val kw = number(value.substringAfter(':', "")) ?: return null
+    return if (kw.isFinite() && kw >= MIN_AC_KW) Charger(source, kw) else null
+}
+
 /**
  * The trip in a link of the web app (`https://…/?dir=6.95,50.94;6.97,50.93&names=A|B&mode=auto`),
  * as its lib/url.ts reads it; null for any other link, or one without a destination. Of any
@@ -147,7 +158,13 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
     val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
     val parts = params["dir"]?.split(';')?.takeIf { it.size in 2..MAX_STOPS } ?: return null
     val names = params["names"].orEmpty().split('|')
-    val charging = params["chg"].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+    // chgKw follows chg, including empty slots. Match both before dropping broken waypoints.
+    val powers = params["chgKw"].orEmpty().split(',')
+    val charging = mutableMapOf<Int, Charger?>()
+    params["chg"].orEmpty().split(',').forEachIndexed { j, raw ->
+        val i = raw.toIntOrNull() ?: return@forEachIndexed
+        if (i in 1 until parts.lastIndex) charging[i] = powers.getOrNull(j)?.let(::chargerFrom)
+    }
     val stops = parts.mapIndexed { i, part ->
         val xy = part.split(',')
         if (xy.size != 2 || xy.any { it.isBlank() }) return@mapIndexed null
@@ -159,7 +176,9 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
             name = names.getOrNull(i)?.take(MAX_NAME)?.ifBlank { null } ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
             lngLat = LngLat(lon, lat),
             isPin = true,
-            category = "amenity=charging_station".takeIf { i in charging && i > 0 && i < parts.size - 1 },
+            category = "amenity=charging_station".takeIf { i in charging },
+            charger = charging[i],
+            visit = visitFrom(params, i).takeIf { i > 0 },
         )
     }
     // the app plans to a destination; stops on the way that aren't places are left out

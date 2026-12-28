@@ -1,0 +1,29 @@
+{
+  "modifiedAt": "2026-12-25T08:12:18.863Z",
+  "statuses": [
+    {
+      "evseId": "FI*PLG*E26758",
+      "modifiedAt": "2026-12-23T18:19:02.481Z",
+      "lastUpdatedAt": "2026-12-25T04:30:01.742Z",
+      "status": "AVAILABLE"
+    },
+    {
+      "evseId": "FI*PLG*E26757",
+      "modifiedAt": "2026-12-24T07:08:28.543Z",
+      "lastUpdatedAt": "2026-12-25T04:30:01.742Z",
+      "status": "AVAILABLE"
+    },
+    {
+      "evseId": "FI*001*E58326",
+      "modifiedAt": "2026-10-13T08:28:55.089Z",
+      "lastUpdatedAt": "2026-12-21T15:49:20.851Z",
+      "status": "OUTOFORDER"
+    },
+    {
+      "evseId": "FI*001*E58325",
+      "modifiedAt": "2026-10-13T08:28:55.089Z",
+      "lastUpdatedAt": "2026-12-21T15:49:20.851Z",
+      "status": "OUTOFORDER"
+    }
+  ]
+}
