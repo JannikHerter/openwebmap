@@ -236,6 +236,12 @@ const ownFare = (leg: TransitLeg, country: string) =>
 
 // ---- Connections ---------------------------------------------------------------------------
 
+/** All of it on local transport in Germany, as far as known. */
+export function deutschlandticketCovers(it: TransitItinerary, countryAt?: CountryAt): boolean {
+  const kind = itineraryFare(it, countryAt)?.kind;
+  return kind === "deutschlandticket" || kind === "single";
+}
+
 export function itineraryFare(it: TransitItinerary, countryAt?: CountryAt): Fare | undefined {
   // a shared bike or scooter costs money of its own: no "free"
   if (it.legs.some((l) => l.kind === "rental")) return undefined;

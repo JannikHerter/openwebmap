@@ -1,0 +1,9 @@
+id_pdc_itinerance,etat_pdc,occupation_pdc,horodatage,etat_prise_type_2,etat_prise_type_combo_ccs,etat_prise_type_chademo,etat_prise_type_ef
+FRCG0E000005,en_service,occupe,2026-12-22 12:42:56,,,,
+FRCG0E000005,en_service,libre,2026-12-23T22:49:17Z,,,,
+FRFR1EBLZS1,en_service,libre,2026-12-24 11:45:21,,,,
+FRFR1EGUMP1,hors_service,libre,2026-12-24 00:26:53,,,,
+FRFR1EPNUJ1,en_service,libre,2026-12-24 11:45:34,,,,
+FRBMPE2670,en_service,libre,2026-12-19 06:03:01+00:00,fonctionnel,inconnu,inconnu,inconnu
+FRPVDEVGANN74D011,en_service,libre,2026-12-25 07:45:34.713000+00:00,inconnu,fonctionnel,inconnu,inconnu
+FRPVDEVGANN74D011,en_service,occupe,2026-12-24 03:50:53,,,,

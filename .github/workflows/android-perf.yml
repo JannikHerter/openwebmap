@@ -6,14 +6,14 @@
 # docs/android-performance.md#on-ci-the-android-perf-job). Advisory: not a required check. The
 # table is in the job's summary, the raw numbers in `android-perf-<n>`.
 #
-# Runs on PRs with the `perf` label that change what the benchmarks time, and by hand: Actions →
+# Runs on PRs that change what the benchmarks time when the `perf` label is set, and by hand: Actions →
 # Android speed → Run workflow (a branch against its merge base with main; `aa` compares main
 # with itself, to measure the noise again). Not on every PR, as web-perf.yml.
 name: Android speed
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [labeled]
     paths:
       - apps/android/app/src/main/java/org/openwebmap/app/core/**
       - apps/android/app/src/main/java/org/openwebmap/app/map/StyleLayers.kt
@@ -42,11 +42,11 @@ permissions:
 
 jobs:
   android-perf:
-    # another label, or a PR without `perf`: nothing to do (as in web-perf.yml)
+    # when `perf` is set, and once more when the PR is finished (as in web-perf.yml)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'perf') ||
-      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'perf'))
+      github.event.label.name == 'perf' ||
+      (github.event.label.name == 'ready-to-merge' && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -60,16 +60,16 @@ jobs:
       BENCH_RUNS: ${{ inputs.runs || '10' }}
       AA: ${{ inputs.aa && '1' || '' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
       # Kotlin's compiler and the libraries from the `android` job's Gradle cache (ci.yml), only
       # read: core-test.sh takes them from there, no Gradle run. Keep the key in step with ci.yml.
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: true
         env:
@@ -77,7 +77,7 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
       # the verdict (TypeScript, no packages)
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # A: what the PR is merged into (the merge commit's first parent), or the branch's merge
@@ -94,7 +94,7 @@ jobs:
           if [[ -n "$AA" ]]; then b="$RUNNER_TEMP/a" && export BENCH_NAMES="main,main again"; fi
           scripts/ci/android-bench-ab.sh "$RUNNER_TEMP/a" "$b" bench-out
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-perf-${{ matrix.repeat }}
           # the rounds and logs, not the two jars

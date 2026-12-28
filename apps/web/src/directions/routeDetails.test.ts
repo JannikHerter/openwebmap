@@ -1,17 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
-  chunkShape,
   fetchRouteDetails,
   laneIcon,
-  MISSED_STOP_M,
-  missedStop,
+  missedStops,
   type SpeedLimitSpan,
   signalPositions,
   speedLimitAt,
   speedLimitSpans,
   traceDistances,
 } from "./routeDetails.ts";
+import { chunkShape, MISSED_STOP_M } from "./trace.ts";
 import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
 describe("chunkShape", () => {
@@ -162,6 +161,23 @@ describe("fetchRouteDetails", () => {
     expect(speedLimitAt(speedLimits, 334_000)).toBe("none");
   });
 
+  it("gives the signs along the road their number, in mph up to the border", async () => {
+    // the third edge crosses the border: its limit is the new country's, its stretch is not yet
+    const line: LngLat[] = [50, 50.005, 50.01, 50.015, 50.02].map((lat) => [7, lat]);
+    const at = (begin_shape_index: number, speed_limit: number) => ({
+      ...{ begin_shape_index, end_shape_index: begin_shape_index + 1 },
+      ...{ speed_limit, length: 0.556 },
+    });
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) =>
+      Response.json({
+        shape: JSON.parse(String(init.body)).encoded_polyline,
+        edges: [at(0, 97), at(1, 48), at(2, 100), at(3, 100)],
+      }),
+    );
+    const { streets } = await fetchRouteDetails({ ...route, shape: line, mph: [[0, 3]] });
+    expect(streets.map((s) => s.limit)).toEqual([30, 100]);
+  });
+
   it("stops publishing when navigation cancels even if the remaining responses still arrive", async () => {
     const controller = new AbortController();
     vi.stubGlobal("fetch", async () => Response.json({ edges: [{ speed_limit: 30, length: 1 }] }));
@@ -177,6 +193,12 @@ describe("laneIcon", () => {
       laneIcon({ indications: ["straight", "right"], valid: true, validIndication: "right" }),
     ).toBe("arrow-right");
     expect(laneIcon({ indications: ["slight left"], valid: false })).toBe("arrow-slight-left");
+  });
+
+  it("turns round to the right where people drive on the left", () => {
+    const lane = { indications: ["uturn"], valid: true };
+    expect(laneIcon(lane)).toBe("uturn-left");
+    expect(laneIcon({ ...lane, driveOnLeft: true })).toBe("uturn-right");
   });
 });
 
@@ -267,7 +289,7 @@ describe("signalPositions", () => {
   });
 });
 
-describe("missedStop", () => {
+describe("missedStops", () => {
   const a: LngLat = [11, 47.4];
   const b: LngLat = [11.01, 47.4];
   const c: LngLat = [11.02, 47.4];
@@ -279,17 +301,20 @@ describe("missedStop", () => {
   const off = (p: LngLat, m: number): LngLat => [p[0], p[1] + m / 111_320];
 
   it("finds the stop the router moved, also one on the way", () => {
-    expect(missedStop(route([a, b, c]), [a, b, c])).toBeUndefined();
-    const moved = missedStop(route([a, off(b, -2000), c]), [a, b, c]);
+    expect(missedStops(route([a, b, c]), [a, b, c])).toEqual([]);
+    const [moved] = missedStops(route([a, off(b, -2000), c]), [a, b, c]);
     expect(moved?.index).toBe(1);
     expect(moved?.meters).toBeGreaterThan(1900);
-    expect(missedStop(route([off(a, 500), b, c]), [a, b, c])?.index).toBe(0);
-    expect(missedStop(route([a, b, off(c, 900)]), [a, b, c])?.index).toBe(2);
+    // drawn from the route to the stop
+    expect(moved?.line).toEqual([off(b, -2000), b]);
+    expect(missedStops(route([off(a, 500), b, c]), [a, b, c])[0]?.index).toBe(0);
+    expect(missedStops(route([a, b, off(c, 900)]), [a, b, c])[0]?.index).toBe(2);
   });
 
-  it("names the worst one, skips unchecked stops and keeps small moves quiet", () => {
-    expect(missedStop(route([off(a, 500), off(b, 900), c]), [a, b, c])?.index).toBe(1);
-    expect(missedStop(route([a, off(b, 900), c]), [a, null, c])).toBeUndefined();
-    expect(missedStop(route([a, off(b, MISSED_STOP_M - 20), c]), [a, b, c])).toBeUndefined();
+  it("gives the worst one first, skips unchecked stops and keeps small moves quiet", () => {
+    const both = missedStops(route([off(a, 500), off(b, 900), c]), [a, b, c]);
+    expect(both.map((m) => m.index)).toEqual([1, 0]);
+    expect(missedStops(route([a, off(b, 900), c]), [a, null, c])).toEqual([]);
+    expect(missedStops(route([a, off(b, MISSED_STOP_M - 20), c]), [a, b, c])).toEqual([]);
   });
 });

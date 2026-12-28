@@ -1,0 +1,38 @@
+{
+  "last_updated": 1798186983,
+  "ttl": 60,
+  "data": {
+    "stations": [
+      {
+        "station_id": "74",
+        "name": "66+%3a+M%c3%a9diath%c3%a8que",
+        "lat": 50.9496993616027,
+        "lon": 1.85696949511488,
+        "capacity": 6,
+        "region_id": "",
+        "rental_methods": [],
+        "has_kiosk": false
+      },
+      {
+        "station_id": "3",
+        "name": "03+%3a+H%c3%b4tel+de+ville",
+        "lat": 50.9520355054771,
+        "lon": 1.8536337018013,
+        "capacity": 9,
+        "region_id": "",
+        "rental_methods": [],
+        "has_kiosk": false
+      },
+      {
+        "station_id": "14",
+        "name": "14+%3a+Cit%c3%a9+de+la+dentelle",
+        "lat": 50.950728811046,
+        "lon": 1.85985445976257,
+        "capacity": 6,
+        "region_id": "",
+        "rental_methods": [],
+        "has_kiosk": false
+      }
+    ]
+  }
+}

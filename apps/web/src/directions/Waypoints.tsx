@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { useSaved } from "../place/savedStore.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
@@ -30,7 +31,7 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
   const state = useAppState();
   const { waypoints, mode, picking } = state;
   const dispatch = useDispatch();
-  const [saved] = useStored<Place[]>("saved", []);
+  const [saved] = useSaved();
   const [recent] = useStored<Place[]>("recent", []);
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const [drag, setDrag] = useState<Drag>();

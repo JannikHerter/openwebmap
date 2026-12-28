@@ -1,7 +1,8 @@
 import { packText, unpackText } from "../lib/transfer.ts";
 import type { Place } from "../search/photon.ts";
+import { listNamed, listNames, listsOf, MAX_LIST_NAME, withLists } from "./lists.ts";
 import { OVERTURE_ID, overtureId, overtureRef, overtureTagsFromRef } from "./overture.ts";
-import { MAX_LIST_NAME, MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts";
+import { MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts";
 
 /**
  * Sharing one list of saved places by link, read-only, without a server: the list travels
@@ -24,7 +25,10 @@ export interface SharedList {
   places: SavedPlace[];
 }
 
-/** More than one person's saved places can hold (MAX_SAVED), for lists made elsewhere. */
+/**
+ * The most a link's list holds: a longer one would be cut by whoever opens it (also by the
+ * apps already released), so none is made of it. Each place is a dot of its own on the map.
+ */
 export const MAX_SHARED_PLACES = 200;
 
 /** Above this a link gets cut by some apps: Telegram splits messages at 4096 characters. */
@@ -52,7 +56,7 @@ export const placeKey = (p: Place) => {
  * The places of a list as they are shared: never home or work (that's where someone lives),
  * also not a copy of them saved under another id (`saved`: all the user's saved places),
  * notes only when the user says so (they are written as private), nothing else of what the
- * user added.
+ * user added: not their own label for a place ("Mum"), nor its other lists.
  */
 export function shareablePlaces(
   places: SavedPlace[],
@@ -63,7 +67,7 @@ export function shareablePlaces(
   const homes = new Set(saved.filter((p) => p.label).flatMap((p) => [placeKey(p), coordKey(p)]));
   return places.flatMap((p) => {
     if (p.label || homes.has(placeKey(p)) || homes.has(coordKey(p))) return [];
-    const { label: _label, list: _list, note, ...place } = p;
+    const { label: _label, ownLabel: _own, list: _list, moreLists: _more, note, ...place } = p;
     return [{ ...place, ...(withNotes && note ? { note } : {}) }];
   });
 }
@@ -164,18 +168,31 @@ export async function readSharedList(value: string): Promise<SharedList | undefi
 /**
  * A shared list saved as a copy: its places go into the user's list of its name (`fallbackName`
  * for a list without one), with the sharer's notes, first (the newest). Places already saved
- * stay as they are. Only as many as fit into the saved places (MAX_SAVED): the user's own are
- * never dropped.
+ * stay as they are, and are on that list too. Only as many new ones as fit into the saved places
+ * (MAX_SAVED). `saved` itself when there is nothing to do.
  */
 export function withSavedCopy(
   saved: SavedPlace[],
   list: SharedList,
   fallbackName: string,
-): { saved: SavedPlace[]; added: number; skipped: number } {
-  const keys = new Set(saved.map(placeKey));
-  const fresh = list.places.filter((p) => !keys.has(placeKey(p)));
+): { saved: SavedPlace[]; added: number; skipped: number; name: string } {
+  const name = listNamed(listNames(saved), list.name || fallbackName) ?? fallbackName;
+  const own = new Set(saved.map(placeKey));
+  const shared = new Set(list.places.map(placeKey));
+  const fresh = list.places.filter((p) => !own.has(placeKey(p)));
   const room = Math.max(0, MAX_SAVED - saved.length);
-  const name = list.name || fallbackName;
   const added = fresh.slice(0, room).map((p) => ({ ...p, list: name }));
-  return { saved: [...added, ...saved], added: added.length, skipped: fresh.length - added.length };
+  let changed = added.length > 0;
+  const kept = saved.map((p) => {
+    // (never home or work: they aren't in the list, a hand-made link may say otherwise)
+    if (p.label || !shared.has(placeKey(p)) || listsOf(p).includes(name)) return p;
+    changed = true;
+    return withLists(p, [...listsOf(p), name]);
+  });
+  return {
+    saved: changed ? [...added, ...kept] : saved,
+    added: added.length,
+    skipped: fresh.length - added.length,
+    name,
+  };
 }

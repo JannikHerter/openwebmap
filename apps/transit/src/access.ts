@@ -43,9 +43,11 @@ export async function walkAccess(
 ): Promise<WalkAccess | undefined> {
   // a stop can't be farther away (crow-fly) than one can walk in that time
   const near = motis.stopsNear(point, maxS * valhalla.walkSpeed, signal);
+  const placed = valhalla.placements(point, signal);
+  placed.catch(() => {}); // (awaited below, after the stops)
   const walkS = maxS > CITY_WALK_S && (await near).length > CITY_STOPS ? CITY_WALK_S : maxS;
   const [tree, stops] = await Promise.all([
-    valhalla.expansion(point, costing, walkS, reverse, signal),
+    placed.then((p) => valhalla.expansion(point, costing, walkS, reverse, signal, p)),
     near,
   ]);
   if (!tree) return undefined;

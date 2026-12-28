@@ -4,9 +4,10 @@ window.addEventListener("message", ({ data, ports: [port] }) => {
   openMap(data, port).catch(() => port.postMessage("failed"));
 }, { once: true });
 
-async function openMap(camera, port) {
+async function openMap(start, port) {
   const { Map } = await import("./maplibre-gl.mjs");
-  const [lng, lat, zoom, bearing, pitch] = camera.split(",").map(Number);
+  // The camera, then the served region: it can grow without an app release.
+  const [lng, lat, zoom, bearing, pitch, w, s, e, n] = start.split(",").map(Number);
   const style = await (await fetch("/style.json")).json();
   for (const source of Object.values(style.sources)) {
     if (source.url?.startsWith("pmtiles://")) source.url = source.url.slice("pmtiles://".length);
@@ -25,7 +26,12 @@ async function openMap(camera, port) {
     maxPitch: 70,
     minZoom: 3,
     maxZoom: 19.5,
-    maxBounds: [[-20, 25], [35, 70]],
+    // Like phoneCameraBounds on the web. It holds the whole screen, not just its centre: the
+    // region's own size on every side leaves that room at its edges, zoomed out too.
+    maxBounds: [
+      [Math.min(-20, w - (e - w)), Math.max(-85, Math.min(25, s - (n - s)))],
+      [Math.max(35, e + (e - w)), Math.min(85, Math.max(70, n + (n - s)))],
+    ],
     pixelRatio: Math.min(devicePixelRatio, 2),
     attributionControl: false,
     validateStyle: false,
@@ -35,8 +41,8 @@ async function openMap(camera, port) {
     const { lng, lat } = map.getCenter();
     const bounds = map.getBounds();
     // Like syncBackdrop on the web: only download the world tiles beyond the regional map.
-    const show = bounds.getWest() < 2.5 || bounds.getEast() > 17.2 ||
-      bounds.getSouth() < 45.8 || bounds.getNorth() > 55.1;
+    const show = bounds.getWest() < w || bounds.getEast() > e ||
+      bounds.getSouth() < s || bounds.getNorth() > n;
     if (outside !== show) {
       outside = show;
       for (const layer of backdrop) map.setLayoutProperty(layer.id, "visibility", show ? "visible" : "none");

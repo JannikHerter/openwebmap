@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
+import org.openwebmap.app.core.geo.COARSER_TILE
 import org.openwebmap.app.core.geo.PmTile
 import org.openwebmap.app.core.geo.PmTilesHeader
 import org.openwebmap.app.core.geo.PmTilesReader
@@ -71,6 +72,17 @@ internal class TerrainTiles(
     suspend fun header(name: String): PmTilesHeader? {
         if (!active()) return null
         return archives.computeIfAbsent(name, ::Archive).reader.header().takeIf { active() }
+    }
+
+    /**
+     * What the 3D view's MapLibre gets: null is a 404, for which a `sparse` vector source enlarges
+     * the coarser tile. Only a tile left out on purpose may do that. A place without a tile (open
+     * sea) and one that couldn't be read are an empty vector tile, and ask for nothing more.
+     */
+    suspend fun answer(name: String, z: Int, x: Int, y: Int, terrain: Boolean): ByteArray? {
+        val bytes = runCatching { tile(name, z, x, y) }.getOrNull()
+            ?: return if (terrain) null else ByteArray(0)
+        return bytes.takeUnless { it.contentEquals(COARSER_TILE) }
     }
 
     suspend fun tile(name: String, z: Int, x: Int, y: Int): ByteArray? {
