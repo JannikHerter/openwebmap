@@ -1,0 +1,41 @@
+name: Trial - memory of searches on a pack
+# Benelux and the west of Germany: what searches take in memory, and wide searches for a kind of place next to the server's
+on: { push: { branches: [t3/trial-pack-memory] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 40 }
+  memory:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: The programs, the index, the pack
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup
+          mkdir -p files bin data; git worktree add -q code "$(cat trial/new)"
+          (for i in 0 1 2 3 4 5; do
+            curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe51-20261226/search.tar.zst.00$i"
+          done | zstd -dc --long=31 | tar -x -C data) & load=$!
+          export CARGO_TARGET_DIR=$PWD/target
+          (cd code/engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -3); (cd code/apps/geocoder && cargo build --release --locked 2>&1 | tail -3)
+          cp target/release/{search-pack,geocoder} bin/; wait $load
+          index=$(dirname "$(find data -name docs.bin | head -1)"); echo "index=$index" >> "$GITHUB_ENV"
+          bin/search-pack build --index "$index" --out files/new.pack --bbox 2.5,49.4,9.5,53.6 --threads 4 > files/build.txt 2> err.txt || { tail err.txt; exit 1; }
+          ls -l files
+        shell: bash -o pipefail {0}
+      - name: Searches
+        run: |
+          bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 2 2> server.log &
+          code/scripts/dev/wait-http.sh http://127.0.0.1:2331/status --timeout 120
+          node trial/memory.mjs http://127.0.0.1:2331 | tee result.txt
+          bin/search-pack typing --pack files/new.pack --queries typed.jsonl --every 1 --worst 5 | tee -a result.txt
+        shell: bash -o pipefail {0}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: memory, path: "result.txt\ntyped.jsonl\nfiles/build.txt\n*.log" }
