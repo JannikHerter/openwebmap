@@ -1576,7 +1576,7 @@ describe("transit-prepare-feed.py", () => {
       "",
     ];
     const trips = (signs: string[]) =>
-      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r1,now,t${i},${s},b\n`).join("")}`;
+      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r3,now,t${i},${s},b\n`).join("")}`;
     const zip = feed({ ...FILES, "trips.txt": trips([...codes, ...places]) });
     const log = run(zip);
     expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));
