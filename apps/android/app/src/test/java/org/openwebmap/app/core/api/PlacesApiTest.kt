@@ -253,6 +253,20 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `indicative outdoor observations stay unindexed and keep their contributor`() = runTest {
+        http.on("/api/places/v1/air/stations") {
+            ok("""{"stations":[],"sensors":[{"id":"airgradient:12","monitorId":12,"contributor":"Example","source":"AirGradient","license":"CC BY-SA 4.0","lon":44.5,"lat":40.2,"components":[{"code":"PM2.5","value":12.3,"unit":"µg/m³"}]}]}""")
+        }
+        val sensor = org.openwebmap.app.core.model.mapAirStations(api.airStations()!!).single()
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("sensors"))
+        assertNull(sensor.index)
+        assertEquals(12L, sensor.monitorId)
+        assertEquals("Example", sensor.contributor)
+        assertEquals("CC BY-SA 4.0", sensor.license)
+        assertEquals("PM2.5", sensor.components.single().code)
+    }
+
+    @Test
     fun `the air quality layer's stations, German and Belgian`() = runTest {
         http.on("/api/places/v1/air/stations") { ok(org.openwebmap.app.testing.fixture("places/air-stations.json")) }
         val stations = api.airStations()!!

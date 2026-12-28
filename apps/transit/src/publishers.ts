@@ -1338,6 +1338,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.sardegnamobilita.it/open-data/quadri-orari-trenitalia",
   },
   {
+    name: "STA – altoadigemobilità (Open Data Hub)",
+    licence: "CC0",
+    url: "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables",
+  },
+  {
     name: "Regione Toscana, Autolinee Toscane S.p.A.",
     licence: "CC BY 4.0",
     url: "https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371",

@@ -1,0 +1,22 @@
+/* Keep the warning and retry in reach even with the directions sheet collapsed. */
+.panel-header:has(.location-fallback) {
+  flex-wrap: wrap;
+}
+
+.location-fallback {
+  order: 1;
+  flex-basis: 100%;
+}
+
+@media (width < 768px) {
+  /* Only a short screen needs extra room for the warning and a row to edit below it. */
+  .directions-panel:has(.location-fallback) {
+    max-height: clamp(55%, 14rem, 85%);
+  }
+}
+
+@media print {
+  .location-fallback button {
+    display: none;
+  }
+}

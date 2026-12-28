@@ -1014,6 +1014,89 @@ describe("transit-prepare-feed.py", () => {
     expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,all\n");
   });
 
+  it("keeps the 08:57 from Montboucher and leaves out only rides the coach covers on every day", () => {
+    // Line 35 on 7 January 2027, shortened to three of its eight calls. Different stop ids in Drôme.
+    const head = "trip_id,stop_id,stop_sequence,arrival_time,departure_time,pickup_type\n";
+    const call = (trip: string, stop: string, seq: number, time: string, pickup = 0) =>
+      `${trip},${stop},${seq},${time}:00,${time}:00,${pickup}\n`;
+    const local = (trip: string, hour: number) =>
+      call(trip, "f", 1, `${hour}:57`) +
+      call(trip, "v", 2, `${hour + 1}:00`) +
+      call(trip, "g", 3, `${hour + 1}:15`);
+    // Two calls at 11:00 need two stops in order. The coach visits d before b.
+    const loop =
+      call("return", "f", 1, "10:57") +
+      call("return", "v", 2, "11:00") +
+      call("return", "d", 3, "11:00") +
+      call("return", "g", 4, "11:15");
+    // A second copy continues beyond the station without a change of bus.
+    const through =
+      local("through", 10) + call("next", "g", 1, "11:16") + call("next", "d", 2, "11:25");
+    const kept =
+      "r,both,partial,\nr,both,return,\nx,both,other,\nr,both,through,block\nx,both,next,block\n";
+    const common = {
+      "agency.txt": FILES["agency.txt"],
+      "calendar_dates.txt":
+        "service_id,date,exception_type\nboth,20270107,1\nboth,20270108,1\none,20270107,1\n",
+    };
+    const stops = "stop_id,stop_name,stop_lat,stop_lon\n";
+    const zip = feed({
+      ...common,
+      "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,35,3\nx,A,36,3\n",
+      "stops.txt":
+        stops +
+        "f,Fontgrave,44.548,4.800\nv,Village,44.552,4.807\ng,Montélimar Gare,44.558,4.745\nd,D,44.553,4.807\n",
+      "trips.txt": `route_id,service_id,trip_id,block_id\nr,both,school,\nr,both,copy,\n${kept}`,
+      "stop_times.txt":
+        head +
+        local("school", 8) +
+        local("copy", 10) +
+        local("partial", 12) +
+        loop +
+        local("other", 10) +
+        through,
+    });
+    const coach = feed(
+      {
+        ...common,
+        "routes.txt": "route_id,agency_id,route_short_name,route_type\nd,A,D35,200\n",
+        "stops.txt": `${stops}a,A,44.5481,4.800\nb,B,44.552,4.807\nc,C,44.558,4.745\nd,D,44.553,4.807\n`,
+        "trips.txt":
+          "route_id,service_id,trip_id\nd,both,regional\nd,one,fridayOff\nd,both,restricted\n",
+        "stop_times.txt":
+          head +
+          call("regional", "a", 1, "10:57") +
+          call("regional", "d", 2, "11:00") +
+          call("regional", "c", 4, "11:15") +
+          call("regional", "b", 3, "11:00") +
+          call("fridayOff", "a", 1, "12:57") +
+          call("fridayOff", "b", 2, "13:00") +
+          call("fridayOff", "c", 3, "13:15") +
+          call("restricted", "a", 1, "12:57") +
+          call("restricted", "b", 2, "13:00", 1) +
+          call("restricted", "c", 3, "13:15"),
+      },
+      "drome",
+    );
+    run(
+      zip,
+      "--first-day",
+      "2027-01-07",
+      "--days",
+      "2",
+      "--not-in",
+      coach,
+      "--not-in-m",
+      "100",
+      "--not-in-bus-line",
+      "35@A",
+    );
+    expect(out("trips.txt")).toBe(`route_id,service_id,trip_id,block_id\nr,both,school,\n${kept}`);
+    expect(out("stop_times.txt")).toBe(
+      head + local("school", 8) + local("partial", 12) + loop + local("other", 10) + through,
+    );
+  });
+
   it("leaves out the trains that another publisher's file has whole, by where they stop", () => {
     const calendar = FILES["calendar.txt"];
     const head = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n";

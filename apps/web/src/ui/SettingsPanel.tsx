@@ -21,6 +21,7 @@ import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
 import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
+import { FONT_LICENSE } from "../offline/offline.ts";
 import { ReviewKeySettings } from "../place/ReviewKeySettings.tsx";
 import { downloadBackup } from "../place/SavedNotice.tsx";
 import { useSaved } from "../place/savedStore.ts";
@@ -375,6 +376,7 @@ export function SettingsPanel() {
         </a>
         {/* the libraries in the bundle and their licences, written by the build (third-party-licenses.ts) */}
         <a href="/third-party-licenses.txt">{t("openSourceLicenses")}</a>
+        <a href={FONT_LICENSE}>{t("mapFontLicense")}</a>
       </nav>
     </section>
   );

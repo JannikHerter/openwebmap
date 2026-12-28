@@ -17,6 +17,7 @@ import {
   run,
   SCRIPTS,
   state,
+  zipPath,
 } from "./transit-fixture.ts";
 
 describe("transit-feeds.jsonl", () => {
@@ -85,6 +86,15 @@ describe("transit-feeds.jsonl", () => {
     expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
   });
 
+  it("compares individual Montélibus trips with Drôme instead of dropping seven lines", async () => {
+    list(...feeds.filter((f) => ["fr-montelibus", "fr-drome-26"].includes(f.id)));
+    const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "fr" });
+    expect(out).toContain(`prepare fr-montelibus|--not-in|${zipPath("fr-drome-26")}`);
+    expect(out).toContain("prepare fr-montelibus|--not-in-m|100");
+    expect(out.match(/^prepare fr-montelibus\|--not-in-bus-line\|/gm)).toHaveLength(7);
+    expect(out).not.toContain("prepare fr-montelibus|--drop-line|");
+  });
+
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of [
@@ -136,7 +146,7 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
       ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-sardegna-trenitalia it-toscana-autolinee it-toscana-tft".split(
+      ..."it-sardegna-ferries it-sardegna-trenitalia it-sta it-toscana-autolinee it-toscana-tft".split(
         " ",
       ),
       ..."it-trento it-trento-extraurbano it-venezia-actv-aut it-venezia-actv-nav".split(" "),
@@ -161,8 +171,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 385",
-      "prepare 476",
+      "merged 386",
+      "prepare 479",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

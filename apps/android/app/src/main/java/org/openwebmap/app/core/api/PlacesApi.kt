@@ -282,7 +282,9 @@ data class AirStation(
     val name: String = "",
     val lon: Double,
     val lat: Double,
-    val index: Int,
+    val index: Int? = null,
+    val monitorId: Long? = null,
+    val contributor: String? = null,
     val measuredAt: String = "",
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
@@ -291,7 +293,10 @@ data class AirStation(
 )
 
 @Serializable
-private data class AirStationsResponse(val stations: List<AirStation> = emptyList())
+private data class AirStationsResponse(
+    val stations: List<AirStation> = emptyList(),
+    val sensors: List<AirStation> = emptyList(),
+)
 
 /** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
 @Serializable
@@ -522,7 +527,9 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The stations with a recent reading; null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1"))?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1", "sensors" to "1"))?.let { body ->
+            body.stations + body.sensors.filter { it.index == null && (it.monitorId ?: 0) > 0 }
+        }
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

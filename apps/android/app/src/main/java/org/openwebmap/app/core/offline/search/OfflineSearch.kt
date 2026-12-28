@@ -323,16 +323,16 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
     // another word is one (a postcode in one word, "10115", may be: "Rue du 9 mai 1944").
     fun partOfPostcode(i: Int) = postcodes.any { it.first != it.last && i in it }
     val streets = rules.streetNumbers(q)
-    val otherNumber = words.indices.any { isHnWord(words[it]) && !inPostcode(it) && !streets[it] }
+    val otherNumber = words.indices.any { isHnWord(q.numberWords[it]) && !inPostcode(it) && !streets[it] }
     // readings of "18/2" and "15-17" don't count towards the limit below ("Straße 7 12 13059 Berlin"),
     // nor do those without the postcode-looking words ("Allée de la Jeunesse Sacrifiée 1940-1945 22A")
     var uncounted = 0
-    for ((i, w) in words.withIndex()) {
+    for ((i, w) in q.numberWords.withIndex()) {
         // (a street's own number, "1974. Sokak 22": read as a house number it finds every street
         // with a 22 in its name)
         if (!isHnWord(w) || streets[i] || (otherNumber && partOfPostcode(i))) continue
         val digits = isDigits(w)
-        val next = words.getOrNull(i + 1)?.takeIf { !partOfPostcode(i + 1) || !otherNumber }
+        val next = q.numberWords.getOrNull(i + 1)?.takeIf { !partOfPostcode(i + 1) || !otherNumber }
         val variants = ArrayList<Pair<String, IntRange>>()
         // "бл. 62": the block is part of the number
         if (i > 0 && rules.isBlock(words[i - 1])) variants += "${words[i - 1]}.$w" to i - 1..i
@@ -340,7 +340,7 @@ internal fun hnReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, St
             val sep = q.seps[i + 1]
             if (digits && next.codePointCount(0, next.length) == 1 && isLetters(next)) {
                 // Latvia's "49 k-2", a block of number 49
-                val block = words.getOrNull(i + 2)?.takeIf { q.seps[i + 2] == '-' && isHnWord(it) }
+                val block = q.numberWords.getOrNull(i + 2)?.takeIf { q.seps[i + 2] == '-' && isHnWord(it) }
                 if (block != null) variants += "$w$next-$block" to i..i + 2
                 // "12 a" (both readings: in "69 's-Gravenzande" the "s" belongs to the place)
                 variants += "$w$next" to i..i + 1
@@ -410,7 +410,8 @@ private val STREET_WORDS = listOf("strasse", "weg", "platz", "allee", "ring", "d
  * "Gottlieb-Daimler-Straße 6", and "amsterdam" no "amster dam". At most MAX_QUERY_WORDS words.
  * (search.rs `split_street_words`)
  */
-internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbreviated: Boolean): Pair<List<String>, List<List<String>>>? {
+internal fun splitStreetWords(query: QueryWords, lastPartial: Boolean, abbreviated: Boolean): Pair<QueryWords, List<List<String>>>? {
+    val words = query.words
     // "strasse" written "str"
     fun abbr(rest: String) = STREET_WORDS.any { it.removeSuffix("asse") != it && it.removeSuffix("asse") == rest }
     fun splitOne(w: String, typing: Boolean): Pair<String, String>? {
@@ -426,10 +427,10 @@ internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbrevi
         }
         return null
     }
-    val out = ArrayList<String>(words.size + 1)
+    val out = QueryWords.Builder()
     val phrases = ArrayList<List<String>>()
     for ((i, w) in words.withIndex()) {
-        val room = out.size + (words.size - i) < MAX_QUERY_WORDS
+        val room = out.words.size + (words.size - i) < MAX_QUERY_WORDS
         val typing = lastPartial && i + 1 == words.size
         val split = if (room) splitOne(w, typing) else null
         if (split != null) {
@@ -439,13 +440,13 @@ internal fun splitStreetWords(words: List<String>, lastPartial: Boolean, abbrevi
                 abbr(rest) -> listOf(" $stem $rest ", " $stem ${rest}asse ")
                 else -> listOf(" $stem $rest ")
             }
-            out += split.first
-            out += split.second
+            out.append(stem, query.seps[i])
+            out.append(rest, ' ')
         } else {
-            out += w
+            out.appendFrom(query, i)
         }
     }
-    return if (phrases.isNotEmpty()) out to phrases else null
+    return if (phrases.isNotEmpty()) out.build() to phrases else null
 }
 
 /** Photon's (OpenSearch's) fuzziness "AUTO": 0 edits up to 2 characters, 1 up to 6, else 2. */
@@ -503,6 +504,10 @@ internal object W {
     /** the word for a kind of place asks for one around the map: this much less, in full KIND_BY km beyond FAR_SPOT_KM (search.rs) */
     const val FAR_KIND = 1.0
     const val KIND_BY = 300.0
+
+    /** … and what isn't tagged as one of the kind this much less, a mere building=yes SOME_BUILDING */
+    const val OTHER_KIND = 0.8
+    const val SOME_BUILDING = 0.4
     /** … but from FAR_KM on for a town of exactly that name (Çeşme, "fountain") and a village this important (search.rs) */
     const val KIND_TOWN = 0.4
     /** none of these for places (of a kind asked for: towns) this important, in part from KNOWN to KNOWN_BY above it */
@@ -813,12 +818,12 @@ class OfflineSearch(val index: RegionIndex) {
         // a street name typed as one word ("Rastatterstraße") is found written apart too
         // ("Rastatter Straße", as German writes streets named after a place), after the same name
         // as typed
-        splitStreetWords(words, lastPartial, !first.near)?.let { (split, phrases) ->
-            val sraw = split.joinToString(" ") + if (lastPartial) "" else " "
+        splitStreetWords(typed, lastPartial, !first.near)?.let { (split, phrases) ->
+            val sraw = split.words.joinToString(" ") + if (lastPartial) "" else " "
             // the stem of a word being typed isn't complete either ("rastatter" of
             // "rastatterstraße"): as typed, the same name would score the same
-            val typing = if (lastPartial && split.last() != words.last()) 2 else ctx.typing
-            val sctx = Ctx(QueryWords.spaced(split), lastPartial, typing, phrases, Sets())
+            val typing = if (lastPartial && split.words.last() != words.last()) 2 else ctx.typing
+            val sctx = Ctx(split, lastPartial, typing, phrases, Sets())
             val (sfound, sreadings) = gather(p, sctx, short, includes, hasBias, cells)
             sfound.keys.removeAll(seen)
             // (nothing found yet, but a house number typed: the street may have none, `scoreInTown`)
@@ -1367,6 +1372,8 @@ class OfflineSearch(val index: RegionIndex) {
         val less: Double,
         /** `Hit.ifCalled` */
         val ifCalled: Double = 0.0,
+        /** `rr`, or 1 for one of the kind of place asked for */
+        val called: Double = rr,
         /** `rr` as far as it says that the place searched for is found (`rerank` without `parts`) */
         val sure: Double = rr,
         /** a street, and whether its whole name was typed */
@@ -1931,7 +1938,7 @@ class OfflineSearch(val index: RegionIndex) {
         val hnWanted = ArrayList<Pair<Int, String>>()
         val hnOf = IntArray(ctx.words.size) { it }
         for ((i, hn, _) in readings) {
-            if (ctx.words.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
+            if (ctx.query.numberWords.getOrNull(i) != hn && i + 1 < hnOf.size) hnOf[i + 1] = hnOf[i]
             hnWanted += hnOf.getOrElse(i) { i } to normHousenumber(hn)
         }
         val codes = airportCodesCount(p)
@@ -1946,7 +1953,8 @@ class OfflineSearch(val index: RegionIndex) {
         }
         // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
         // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
-        val kind = isKind(normPhrase(p.q))
+        val kindTags = KIND_TAGS[normPhrase(p.q)]
+        val kind = kindTags != null
         // km from the map's centre, and whether it is in another country (nothing if we don't know
         // ours, at sea: only a kind of place is one around there too)
         fun km(lon: Double, lat: Double) = if (p.bias == null || !kind && p.home == null) 0.0 else distKm(p.bias.first, p.bias.second, lon, lat)
@@ -1977,6 +1985,10 @@ class OfflineSearch(val index: RegionIndex) {
             return if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
             else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * unknown
         }
+        // … and for not being of the kind asked for: a pub called "Airport Tavern"
+        fun otherKind(k: String, v: String, imp: Double) =
+            if (kindTags == null || isOne(kindTags, k, v)) 0.0
+            else (if (k == "building" && v == "yes") W.SOME_BUILDING else W.OTHER_KIND) * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY))
         // pre-selection from the records alone (they don't have the country: a region has few)
         val postcodesAt = index.rules.postcodes(ctx.query)
         val postcodes = postcodesAt.map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
@@ -1992,6 +2004,8 @@ class OfflineSearch(val index: RegionIndex) {
         val pre = found.map { (id, fl) ->
             var s = W.PRE[fl.rank] + W.SEL_FACTOR * wimp * index.importance(id)
             if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
+            val (k, v) = kvOf(id)
+            if (k != "place" || v != "city" && v != "town") s -= W.SEL_FACTOR * otherKind(k, v, index.importance(id))
             if (pcQuery && index.flags(id) and F_POSTCODE != 0) s += 50.0
             Pre(s, id, fl)
         }
@@ -2199,11 +2213,22 @@ class OfflineSearch(val index: RegionIndex) {
                 (v == "city" || v == "town") && vw.name?.startsWith(q.norm) == true -> Town.BEGUN
                 else -> Town.NO
             }
-            val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp)
-            val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp)
+            // (a town shown by that name isn't too much either: a larger one at home, a small one near)
+            val named = town == Town.CALLED && v != "village" && vw.name == q.norm
+            val unlike = otherKind(k, v, imp) * when {
+                !named -> 1.0
+                imp >= W.KIND_TOWN && !abroad(info) -> 0.0
+                else -> ramp(away, 50.0, 50.0)
+            }
+            // one of the kind counts as called just that, whatever its name: the next hospital, not the
+            // one whose name begins with "Krankenhaus"
+            val alike = !fuzzy && kindTags != null && isOne(kindTags, k, v)
+            val called = if (alike) 1.0 else rr
+            val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp) + unlike
+            val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp) + unlike
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
-                sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
+                sel(textSel, called, imp, lon, lat, other) + (if (starts || alike) W.SEL_START else 0.0) + (if (called >= 0.95) W.SEL_EXACT else 0.0) -
                     W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
                 all = all && !forHouses, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
@@ -2216,6 +2241,7 @@ class OfflineSearch(val index: RegionIndex) {
                 km = away,
                 abroad = abroad(info),
                 less = far,
+                called = called,
                 ifCalled = asCalled - far,
                 sure = sure,
                 // (F_STREET is also a bus stop's: everything OSM has as highway=*)
@@ -2284,7 +2310,7 @@ class OfflineSearch(val index: RegionIndex) {
         val maxTx = max(cands.take(head).maxOfOrNull { it.tx } ?: 0.0, 1e-9)
         val hits = cands.mapIndexed { rank, c ->
             val text = W.TEXT * c.cov / maxCov + W.TEXT_IDF * c.tx / maxTx +
-                (if (c.rr >= 0.95 && c.target != Target(0, 0)) W.TEXT_EXACT else 0.0)
+                (if (c.called >= 0.95 && c.target != Target(0, 0)) W.TEXT_EXACT else 0.0)
             val loc = bias?.score(c.lon, c.lat) ?: 0.0
             val addr = when {
                 !c.target.isHn -> 0.0
@@ -2296,10 +2322,10 @@ class OfflineSearch(val index: RegionIndex) {
                 Named.AROUND -> W.CITY_AROUND
                 null -> 0.0
             }
-            val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
+            val imp = if (c.called >= 0.95) c.imp else c.imp * impFactor
             val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
             val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + c.less
-            val s = text + c.rr + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
+            val s = text + c.called + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat, c.ifCalled)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         return Scored(streetFirst(hits, before), strong, near, calledNear, streetsHere, offPhrase, look)

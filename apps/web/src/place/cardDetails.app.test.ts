@@ -1,6 +1,18 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { box, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
+import {
+  box,
+  click,
+  fill,
+  later,
+  openApp,
+  option,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+import { askedRouter, stopsOf, straightRoutes } from "../test/router.ts";
 
 type Found = { at: [number, number]; properties: object };
 /** An answer of the search service. */
@@ -155,4 +167,77 @@ test("an airport is found by its code and lists its terminals", async () => {
   ]);
   await click(terminals.getAllByRole("button")[0]);
   await waitFor(() => expect(heading()).toBe("Terminal 1"));
+});
+
+test("Directions at Frankfurt Airport lets me choose a terminal even while the list loads", async () => {
+  const pending = later<void>();
+  const terminal = (id: number, name: string, at: [number, number]) => ({
+    at,
+    properties: { osm_type: "W", osm_id: id, osm_key: "aeroway", osm_value: "terminal", name },
+  });
+  const app = await openApp(
+    "/?place=8.5552003,50.0244126&name=Frankfurt+Airport&cat=aeroway%3Daerodrome",
+    {
+      position: [8.663, 50.107],
+      routes: {
+        ...straightRoutes(),
+        "/api/search/reverse": async (_, { searchParams }) => {
+          if (searchParams.get("osm_tag") !== "aeroway:terminal") return found();
+          await pending.promise;
+          return found(
+            terminal(1, "Terminal 1", [8.5733387, 50.0506146]),
+            terminal(2, "Terminal 2", [8.5857784, 50.0518729]),
+            terminal(3, "Pier J", [8.5739211, 50.0311572]),
+          );
+        },
+      },
+    },
+  );
+  await click(within(screen.getByRole("article")).getByRole("button", { name: "Directions" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Choose a terminal" }));
+  expect(dialog.getByRole("status").textContent).toBe("Loading…");
+  await pending.resolve();
+  expect(dialog.queryByRole("button", { name: "Pier J" })).toBeNull();
+  await click(await dialog.findByRole("button", { name: "Terminal 2" }));
+  await waitFor(() => expect(box("Destination").value).toBe("Terminal 2"));
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  expect(stopsOf((await askedRouter(app))[0])).toEqual([
+    [8.663, 50.107],
+    [8.5857784, 50.0518729],
+  ]);
+});
+
+test("when the terminal lookup fails the airport point is still an explicit choice", async () => {
+  const { $ } = await openApp(
+    "/?place=8.5552,50.0244&name=Frankfurt+Airport&cat=aeroway%3Daerodrome",
+    {
+      mobile: true,
+      routes: { "/api/search/reverse": new Response("", { status: 503 }) },
+    },
+  );
+  // The search bar stays visible when the sheet hides the card and everything in it.
+  await click(screen.getByRole("button", { name: "Show more map" }));
+  await click(within($(".search-bar") as HTMLElement).getByRole("button", { name: "Directions" }));
+  const picker = screen.getByRole("dialog", { name: "Choose a terminal" });
+  expect(picker.closest(".panel-body")).toBeNull();
+  const dialog = within(picker);
+  await dialog.findByText("Can't be loaded right now.");
+  await click(dialog.getByRole("button", { name: "Use airport map point" }));
+  await waitFor(() => expect(box("Destination").value).toBe("Frankfurt Airport"));
+});
+
+test("Directions keeps a dropped pin at the airport's exact point", async () => {
+  const app = await openApp("/?place=8.5552,50.0244&cat=aeroway%3Daerodrome", {
+    routes: { "/api/search/reverse": found() },
+  });
+  await click(within(screen.getByRole("article")).getByRole("button", { name: "Directions" }));
+  await waitFor(() => expect(box("Destination")).toBeTruthy());
+  expect(new URLSearchParams(location.search).get("dir")).toBe(";8.555200,50.024400");
+  expect(
+    app
+      .asked("/api/search/reverse")
+      .some((u) => u.searchParams.get("osm_tag") === "aeroway:terminal"),
+  ).toBe(false);
 });

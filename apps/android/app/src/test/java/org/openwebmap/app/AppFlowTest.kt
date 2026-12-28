@@ -235,8 +235,10 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("iD Tagging Schema", substring = true))
         compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
         compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
-        waitForTag("licenceText:BSD-2-Clause")
-        compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceText:BSD-2-Clause:0"))
+        compose.onNodeWithTag("licenceText:BSD-2-Clause:0").assertTextContains("Copyright (c) 2018-2021 MapTiler.com", substring = true)
+        saveScreen("maplibre-licence")
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("libmaplibre.so", substring = true))
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
     }
@@ -1302,6 +1304,11 @@ open class AppFlowTest : AppTest() {
             assertEquals(1, vm.ui.value.selectedRoute)
             assertTrue(ready !== vm.ui.value.route)
             assertTrue(ready.shape === vm.ui.value.route?.shape)
+            assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
+            // The chosen route takes 2698 s, its own trace without traffic 400 s.
+            waitForText(app.getString(R.string.trafficDelay, "38"))
+            compose.onNodeWithTag("route-1").assertTextContains(app.getString(R.string.trafficDelay, "38"), substring = true)
+            assertNotNull(vm.ui.value.route?.trafficDelayS)
             assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
             compose.onNodeWithTag("startButton").assertIsEnabled()
         } finally {
@@ -3080,6 +3087,23 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the charging stop is on the recorded drive to Düsseldorf")
+    fun aSharedChargingStopShowsItsTimeAndSourceWithoutAddingItAgain() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        val trip = "https://openwebmap.org/?dir=6.918302,50.951226;6.817258,51.082026;6.773406,51.227679" +
+            "&names=Köln%7CCharger%7CDüsseldorf&chg=1&chgKw=bnetza%3A150&mode=auto&ev=100&evs=50"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.evCovered))
+        waitForText("150 kW")
+        waitForText(app.getString(R.string.evChargeMin, "5"))
+        waitForText("Bundesnetzagentur")
+        assertEquals(0, shown("evAddStops"))
+        assertTrue(vm().tripLink()!!.contains("chgKw=bnetza%3A150"))
+        scrollToInSheet("evStops")
+        saveScreen("shared-charging-stop", "evStops")
+    }
+
+    @Test
     fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
         fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
         launch()
@@ -3795,6 +3819,7 @@ open class AppFlowTest : AppTest() {
         waitForTag("route-0")
         tap("mode-TRANSIT")
         waitForTag("transitWalk")
+        compose.onNodeWithTag("transitWalk").assertTextContains(app.getString(R.string.walkStepsUnchecked))
         assertEquals(0, shown("itinerary-0"))
         tap(hasText(app.getString(R.string.transitLater)))
         waitForTag("itinerary-0")
@@ -3963,6 +3988,30 @@ open class AppFlowTest : AppTest() {
     private fun at(utc: String) = clockTime(app, ofThatDay(utc))
 
     @Test
+    fun bookingIsVisibleBeforeChoosingAConnection() {
+        launch()
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            val trips = plan.getJSONArray("itineraries")
+            fun leg(trip: Int, index: Int) = trips.getJSONObject(trip).getJSONArray("legs").getJSONObject(index)
+            leg(0, 3).put("mode", "ODM")
+            leg(1, 1).put("mode", "BUS").put("headsign", "Alt-Tegel")
+            leg(2, 1).put("mode", "BUS").put("routeLongName", "Rufbus A26")
+            plan.toString()
+        }
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        val onCall = hasText(app.getString(R.string.onCallBooking))
+        val check = hasText(app.getString(R.string.checkBooking))
+        compose.onNodeWithTag("itinerary-0").assert(onCall)
+        compose.onNodeWithTag("itinerary-1").assert(!onCall and !check)
+        compose.onNodeWithTag("itinerary-2").assert(check and !onCall)
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -3975,6 +4024,11 @@ open class AppFlowTest : AppTest() {
         // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
         waitForTag("transitAttribution")
+        // The service flags stairs and escalators alike. An unchecked walk is a separate warning.
+        val toStop = app.getString(R.string.uncheckedToFirstStop)
+        val fromStop = app.getString(R.string.stepsFromLastStop)
+        scrollToInSheet("itinerary-0").assertTextContains(toStop).assertTextContains(fromStop)
+        saveScreen("transit-walk-warnings")
         // the fixture's change to the ICE is short: what missing it costs, in the list and the trip
         compose.onNodeWithTag("itinerary-0").assertTextContains("Short change in", substring = true)
         assertEquals("true", fakeHttp().planQueries.last { "missedChanges" in it }["missedChanges"])
@@ -3983,6 +4037,8 @@ open class AppFlowTest : AppTest() {
         assertEquals(0, compose.onAllNodesWithText("Ferienfahrplan", substring = true).fetchSemanticsNodes().size)
         tap("itinerary-0")
         waitForTag("transitTripPanel")
+        compose.onNodeWithText(toStop).assertExists()
+        compose.onNodeWithText(fromStop).assertExists()
         scrollToInSheet(hasText("RB 48 hält hier nicht. Ursache: Stromausfall"))
         saveScreen("transit-notice")
         assertEquals(1, compose.onAllNodesWithText("Ferienfahrplan").fetchSemanticsNodes().size)
@@ -3998,9 +4054,9 @@ open class AppFlowTest : AppTest() {
         assertEquals(0, shown("seatForecast-3"))
         // The fixture adds an exit description. It mustn't hide the steps warning.
         scrollToInSheet(hasText(app.getString(R.string.nearbyStationExit, "Konrad-Adenauer-Platz")))
-        // its last walk has steps (so the transit service says): said at that walk only
-        assertEquals(1, shown("walkSteps"))
-        compose.onNodeWithTag("walkSteps", useUnmergedTree = true).assertTextContains(app.getString(R.string.walkHasSteps))
+        assertEquals(2, shown("walkSteps"))
+        compose.onNodeWithText(app.getString(R.string.walkStepsUnchecked)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.walkHasSteps)).assertExists()
         saveScreen("transit-exit")
         pressBack()
         waitForTag("itinerary-0")
@@ -4039,6 +4095,9 @@ open class AppFlowTest : AppTest() {
         waitForText(app.getString(R.string.transitParkRideNote).take(20))
         tap("parkRide")
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.parkRide }
+        // Step-free walks are a preference.
+        tap("stepFree")
+        waitForText(app.getString(R.string.preferStepFreeWalksNote).take(20))
         // back to the car: its routes again
         tap("mode-CAR")
         waitForTag("route-0")

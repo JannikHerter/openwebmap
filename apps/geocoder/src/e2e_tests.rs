@@ -1108,7 +1108,7 @@ fn a_dash_after_the_house_number() {
     let lines = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}},{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
-        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW"]),
+        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW", "13-AE", "13-OE2", "13-UE", "13AE"]),
         street(20, "nl", [5.12, 52.09], "Hoofdstraat", "Utrecht", &["13", "13-ZW", "15-HS"]),
         street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
         street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
@@ -1130,6 +1130,13 @@ fn a_dash_after_the_house_number() {
     build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     for (q, houses) in [
+        ("Hoofdstraat+13-A,+Haarlem", vec![12]),
+        ("Hoofdstraat+13-ae,+Haarlem", vec![14]),
+        ("Hoofdstraat+13-OE2,+Haarlem", vec![15]),
+        ("Hoofdstraat+13-UE,+Haarlem", vec![16]),
+        ("Hoofdstraat+13AE,+Haarlem", vec![17]),
+        ("Hoofdstraat+nr.+13-AE,+Haarlem", vec![14]),
+        ("Hauptstraße+5-Koeln", vec![31]),
         ("Hoofdstraat+13-ZW,+Haarlem", vec![13]),
         ("Hoofdstraat+13+Haarlem", vec![11]),
         // the town, also with a typo, and not the same number elsewhere
@@ -2196,13 +2203,31 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 502, "historic=memorial", 0.1, "Kino", (14.18, 51.12)));
     places.push(dumped("sk", 503, "place=suburb", 0.2, "Kino", (17.11, 48.15)));
     // a town called like a kind of place, farther than one of the kind, and a well-known one of a kind
-    places.push(dumped("cz", 504, "place=town", 0.3, "Radnice", (13.61, 49.86)));
+    places.push(dumped("cz", 504, "place=town", 0.45, "Radnice", (13.61, 49.86)));
     places.push(dumped("de", 505, "amenity=townhall", 0.0, "Radnice", (8.4, 49.0)));
+    places.push(dumped("cz", 515, "amenity=townhall", 0.0, "Radnice", (14.0, 50.6)));
     places.push(dumped("pl", 506, "amenity=library", 0.7, "Biblioteka Narodowa", (21.0, 52.21)));
     places.push(dumped("de", 507, "amenity=library", 0.0, "Biblioteka Ulm", (9.99, 48.4)));
     // a well-known town whose name begins so
     places.push(dumped("be", 508, "place=city", 0.6, "Bergen", (3.95, 50.45)));
     places.push(dumped("de", 509, "tourism=hotel", 0.0, "Berge Hotel", (8.0, 49.0)));
+    // one of a kind, and what is only named after it: more of that, nearer or by just the word
+    places.push(dumped("de", 510, "aeroway=aerodrome", 0.3, "Laupheim Airport", (9.6, 48.2)));
+    places.push(dumped("de", 518, "aeroway=terminal", 0.0, "Airport", (9.598, 48.199)));
+    places.push(dumped("de", 511, "amenity=pub", 0.0, "Airport Tavern", (9.58, 48.2)));
+    places.extend((0..70).map(|i| {
+        let at = (9.55 + i as f64 * 0.001, 48.2);
+        dumped("de", 520 + i, "highway=bus_stop", 0.0, &format!("Airport (Stance {i})"), at)
+    }));
+    places.push(dumped("de", 516, "amenity=hospital", 0.0, "Krankenhaus Stockach", (9.01, 47.85)));
+    places.push(dumped("de", 517, "amenity=hospital", 0.0, "SRH Krankenhaus Sigmaringen", (9.22, 48.09)));
+    places.push(dumped("de", 512, "highway=bus_stop", 0.0, "Kirche", (9.58, 48.21)));
+    places.push(dumped("de", 513, "amenity=place_of_worship", 0.0, "Heilig-Kreuz-Kirche", (9.6, 48.21)));
+    places.push(dumped("de", 514, "place=town", 0.4, "Kirchen (Sieg)", (7.88, 50.81)));
+    // the airport here isn't called "Flughafen", only its terminal is
+    places.push(dumped("de", 590, "aeroway=aerodrome", 0.4, "Albrecht-Dürer-Airport Nürnberg", (11.078, 49.498)));
+    places.push(dumped("de", 591, "aeroway=terminal", 0.0, "Flughafen-Terminal", (11.079, 49.495)));
+    places.push(dumped("de", 592, "aeroway=aerodrome", 0.55, "Flughafen München", (11.79, 48.35)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -2219,17 +2244,26 @@ fn the_nearest_in_the_country() {
         cinemas[..2].sort_unstable();
         assert_eq!(cinemas[..2], [500, 501], "zoom {zoom}");
         assert_eq!(ids(&e, &format!("q=biblioteka{at}"))[0], 507, "zoom {zoom}");
-        // unless a town is called so
-        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 504, "zoom {zoom}");
+        // … and not a town abroad that is called so, only one in the map's own country
+        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 505, "zoom {zoom}");
+        let prague = format!("&lon=14.4&lat=50.1&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        assert_eq!(ids(&e, &format!("q=radnice{prague}"))[0], 504, "zoom {zoom}");
         // … or may still be being typed
         assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
+        // one of the kind before what is only called so
+        assert_eq!(ids(&e, &format!("q=airport{at}"))[0], 510, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
+        let nuremberg = format!("&lon=11.077&lat=49.452&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        assert_eq!(ids(&e, &format!("q=flughafen{nuremberg}"))[0], 591, "zoom {zoom}");
+        // the nearer one of the kind, wherever the word is in its name
+        assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }
     // the apps are told that it is a kind of place, in any spelling the ranking knows
     let told = |q: &str| {
         let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();
         serde_json::from_str::<Value>(&answer).unwrap()["kind_word"].clone()
     };
-    for q in ["kino", "Kino.", "biblioteka", "Baeckerei"] {
+    for q in ["kino", "Kino.", "biblioteka", "Baeckerei", "kirche"] {
         assert_eq!(told(q), Value::Bool(true), "{q}");
     }
     for q in ["kin", "Kino Saulgau", "hno", "Berge Sigmaringen"] {
@@ -2583,6 +2617,22 @@ fn out_of_time_between_two_rounds() {
     let filter = Filter::default();
     let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
     ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
+}
+
+#[test]
+fn nearby_can_ask_for_the_next_fifty_places() {
+    let pharmacies = (1..=101)
+        .map(|id| dumped("de", id, "amenity=pharmacy", 0.1, &format!("Pharmacy {id}"), (9.0, 48.0 + id as f64 / 10000.0)))
+        .collect();
+    let (_dir, e) = index_of("nearby-limit", pharmacies);
+    let near = |params: &str| features(&e, &format!("lon=9&lat=48&radius=2&{params}"), true);
+    let first = near("osm_tag=amenity:pharmacy&limit=50");
+    let more = near("osm_tag=amenity:pharmacy&limit=101");
+    assert_eq!(first.len(), 50);
+    assert_eq!(more.len(), 100);
+    assert_eq!(first, more[..50]);
+    assert_eq!(more[50]["properties"]["osm_id"], 51);
+    assert_eq!(near("limit=101").len(), 50);
 }
 
 #[test]

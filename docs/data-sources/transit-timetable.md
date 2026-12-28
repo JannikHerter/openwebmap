@@ -28,6 +28,12 @@ no known platforms at its position (an individual trip may lack the platform cod
 times or a straight-line speed over 200 km/h even with a minute for rounding. Unused POLREGIO
 stops go too. A trip left out loses all its calls.
 
+For [South Tyrol](transit.md#south-tyrol) we take STA’s rail routes whose IDs begin with `3-`,
+except for the through trains on 124 and 400 listed by number in `sta_trips` in the download script.
+We omit lines 140, 273, 811, B400 and SEV223.
+The same checks on sequence, times and speed as for POLREGIO apply, with 120 km/h for buses
+and 200 km/h otherwise. We keep the stops of the remaining trips and their parent stations.
+
 [Additional filters checked on 28 December](../research/2026-12-licences-west.md#verification):
 
 - For scheduled coaches in Nord we keep three-digit line numbers beginning with 8 or 9,
@@ -110,8 +116,9 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
      the time a file gives for that change
      ([our patch](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)): 10 min from A to B stay 10,
      even when A–C–B takes 4. So a time can only get longer than the publisher's: by rounding up to whole minutes, by the 2 min, or by the
-     walk below. Where the file allows certain trips or lines a shorter change there, that time is the minimum for
-     everybody, because MOTIS can't tell them apart. A time for them alone makes none.
+     walk below. Where the file allows certain trips or lines a shorter change there, MOTIS searches with the
+     shorter time. The [transit service checks](../../scripts/data/transit-motis/README.md#which-trips-can-make-a-short-change)
+     that only those trips or lines get it in a plan. A time for them alone makes no general minimum.
    - In such a group ways of more than 15 min aren't built. (Two stops linked only with each other keep theirs.) Where a shorter one exists, it gets the time that the file gives, even one over 15 min.
    - A transfer given in one direction links both, but its time is the minimum only in that direction. If the file
      doesn't give the way back, that one can be shorter over other stops. "Transfer not possible" (type 3)
@@ -204,12 +211,18 @@ Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Ré
 **Six are off, because their file is about to end** and there was no newer one: Le Péage-de-Roussillon, Rochefort, Ambérieu, Albertville and Liancourt (on demand)
 on 31 December, Thiers on 2 January. Once their publisher has a new file, take the `off` away.
 
-**Lines in two files.** The complete copy stays (`replaces_lines`), and the other comes back if that file is missing or about to end:
+**Lines in two files.** Normally the complete copy stays (`replaces_lines`). Around Montélimar
+we compare individual trips instead (`not_in_bus_lines`). On every day the local bus runs in the
+import window, one regional coach must serve all its stops in order, within 100 m and at the same
+arrival and departure minutes. The coach may serve more stops. We keep the local trip if passengers
+would lose a boarding, a drop-off or a ride through to another trip. Where the files disagree this
+can leave similar trips in both. Even when the times agree, keeping a through ride can show a departure
+twice. If the preferred file is missing or about to end, the other copy comes back.
 
 | Line | Stays | Left out |
 |---|---|---|
 | E18 Montélimar – Privas | Montélimar's file: the same trips, and it has delays | Ardèche's |
-| 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's, which has the whole way to Valence and Dieulefit | Montélimar's, which has only the part near the city. One trip on school days is only there (8:57 from Montboucher) |
+| 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's through coaches to Valence and Dieulefit and local trips such as the 08:57 from Montboucher on school days | Trips of Montélimar's file that Drôme covers, except those in a through ride |
 | 283 Mende – Clermont-Ferrand | Lio's (Occitanie), which has more trips and stops | Cantal's |
 | LTP01 near La Tour-du-Pin | The local network's (`fr-va`) | Isère's, the same trips |
 | X Belfort – Montbéliard | Belfort's: both files have six trips a day that the other lacks or has twice | Montbéliard's, which has each trip twice |

@@ -2645,7 +2645,7 @@ details[open] > summary:not(.plain)::after {
   position: absolute;
   z-index: 1;
   inset-inline-end: 64px;
-  bottom: 36px;
+  bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
   max-width: calc(100vw - var(--panel-width) - 200px);
   padding: 2px 8px;
   border-radius: 6px;
@@ -3459,7 +3459,6 @@ details[open] > summary:not(.plain)::after {
   .imagery-credit {
     inset-inline-start: 8px;
     inset-inline-end: 64px;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
     max-width: none;
     white-space: normal;
   }
