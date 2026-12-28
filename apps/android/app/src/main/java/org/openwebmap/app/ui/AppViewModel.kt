@@ -5286,8 +5286,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val shown = if (nav.value != null) routes.take(it.routes.size) else routes
                         // Keep the selection and work in progress for its exact geometry, even
                         // when the user chose an alternative before the primary labels arrived.
+                        // Walking and cycling reuse the exact list cached for the mode tab.
+                        if (lone || mode != TravelMode.CAR) return@update it.withRouteDetails(shown)
                         // The explanation of an avoided closure can arrive after a comparison.
-                        it.withRouteDetails(if (lone) shown else shown.mapIndexed { i, route ->
+                        it.withRouteDetails(shown.mapIndexed { i, route ->
                             val old = it.routes.getOrNull(i)
                             if (i > 0 && old?.baselineTimeS != null && old.shape === route.shape)
                                 route.copy(baselineTimeS = old.baselineTimeS)
