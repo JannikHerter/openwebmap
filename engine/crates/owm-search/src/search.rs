@@ -2215,7 +2215,7 @@ fn score(
             let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
             let s = text + c.called + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
-                let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.rr, imp, loc, addr, away, c.sel].map(thousandths);
+                let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.called, imp, loc, addr, away, c.sel].map(thousandths);
                 let home = home_cc.unwrap_or("");
                 format!("score {s} = text {text} + rerank {rr} + importance {imp} + location {loc} + address {addr} - away {away}; home {home}; selection {sel}")
             });
