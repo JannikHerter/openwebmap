@@ -36,6 +36,8 @@ declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18b
 # Separate patches so a tree with the mmap patches already applied can be reused.
 patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
   nigiri.departures nigiri-times nigiri-days osr motis motis.departures motis.times)
+# (nigiri.walks uses its given_time())
+patches+=(nigiri-transfers)
 disabled=()
 suffix=""
 # from nigiri's master, not needed once MOTIS pins a nigiri from 2026-12-11 or later

@@ -261,8 +261,10 @@ memory after a job releases its slot.
 - **Emulators on the GPU.** Start them with `-gpu host` where the machine has a GPU. Headless
   (`-no-window`) works with the NVIDIA driver. `-gpu auto` picks software rendering when
   headless. T3 Code's device hub takes extra emulator arguments from
-  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
-  wins over its `-gpu auto`. Close the emulators you started when you're done.
+  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host -feature VulkanAllocateHostMemory"` in T3 Code's
+  environment; a later `-gpu` wins over its `-gpu auto`. Without the feature, the app's 3D buildings
+  can get [spikes](android.md#spikes-from-the-3d-buildings-on-an-emulator). Close the emulators you
+  started when you're done.
 - **The web e2e tests** run 3 browsers at a time locally (`OWM_E2E_WORKERS`; CI: Playwright's
   default). Most don't draw the map ([below](#the-map-in-the-e2e-tests)). Those that do use the
   GPU by themselves where there is one (`/dev/dri/renderD128`, not on CI; `OWM_E2E_GPU=1|0`
@@ -772,8 +774,9 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
 kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
-`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`) and to the
-Android app's `KindData.kt`; a test fails when the two differ.
+`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`), to the
+Android app's `KindData.kt`, and only the words to the ranking's `kinds.txt` (engine/crates/owm-search); a
+test fails when they differ.
 
 - The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
   says how to get its package.

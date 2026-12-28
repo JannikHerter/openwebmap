@@ -131,9 +131,10 @@ describe("RentalPathCache", () => {
           return Response.json({ version: "test", tileset_last_modified: 1 });
         if (String(url).endsWith("/locate"))
           return Response.json([{ edges: [{ edge: { tunnel: true, access: { car: true } } }] }]);
-        attempts++;
-        if (JSON.parse(String(options?.body)).locations[0].search_filter)
-          return new Response("", { status: 400 });
+        const [location] = JSON.parse(String(options?.body)).locations;
+        // (a tree this small is asked for once more, without a new placement)
+        if (!location.search_cutoff) attempts++;
+        if (location.search_filter) return new Response("", { status: 400 });
         return new Response(expansionPbf(starGeoJson(origin, [stop], 1.2)));
       },
     });

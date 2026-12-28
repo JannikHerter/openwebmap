@@ -50,9 +50,21 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
+  | "madrid-flow"
   | "sct"
   | "saxony"
   | "brandenburg"
+  | "bologna"
+  | "copenhagen"
+  | "dortmund"
+  | "madrid-works"
+  | "paris"
+  | "pch"
+  | "salzburg"
+  | "south-tyrol"
+  | "vegvesen"
+  | "wales"
+  | "zurich"
   | "schleswig-holstein";
 
 export type TrafficEventKind =
@@ -357,7 +369,7 @@ export interface PlacePhoto {
 
 /**
  * How a photo was linked to the place: "osm" = the OSM object's own `image`,
- * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's image (P18); "article" =
+ * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's images (P18, P5775, P3451); "article" =
  * the Wikipedia article's lead image; "category" = a file of the tagged Commons category;
  * "depicts" = a Commons file that depicts the item (P180), taken nearby; "nearby" = a
  * Commons file taken within 100 m whose title names the place; "street" = a street-level
@@ -642,6 +654,8 @@ export interface ChargeLocation {
    * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
    * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
    * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
+   * hamburg and belib: city states on national sites. letel, greenmobility and evolt:
+   * regional or operator feeds. chargyuk and indigo: UK and Belgian inventory only.
    */
   source:
     | "ndw"
@@ -654,7 +668,14 @@ export interface ChargeLocation {
     | "fintraffic"
     | "vialietuva"
     | "tii"
-    | "yme";
+    | "yme"
+    | "hamburg"
+    | "belib"
+    | "letel"
+    | "greenmobility"
+    | "evolt"
+    | "chargyuk"
+    | "indigo";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -681,7 +702,7 @@ export interface ParkingSite {
   updated?: string;
   /** The operator's page. */
   url?: string;
-  source: "mobidata-bw" | "rdw" | "gent";
+  source: "mobidata-bw" | "rdw" | "gent" | "vdl" | "city";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }
@@ -736,19 +757,16 @@ export interface VenueOccupancy {
 // --- Fuel prices (apps/places /v1/fuel) ---------------------------------------------------
 
 /**
- * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
+ * petrol: standard petrol without an ethanol rating, e5: E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
  * lpg: autogas, e85: ethanol (France). Germany's market transparency unit (MTS-K) reports
  * e5, e10 and diesel.
  */
-export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
+export type FuelKind = "petrol" | "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 
-/** Prices in €/l including VAT, as published (3 decimals). */
+/** Prices per litre including VAT, in the station's currency (caps are in euros). */
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
-/**
- * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
- * approved consumer information service).
- */
+/** One station's own prices. */
 export interface FuelStation {
   /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
   id: string;
@@ -759,10 +777,12 @@ export interface FuelStation {
   address?: string;
   lngLat: Position;
   prices: FuelPrices;
+  /** ISO 4217, major units. Absent on older euro feeds. Only sent with currencies=1. */
+  currency?: "GBP" | "RON" | "ISK" | "EUR";
   /** ISO code in lower case; missing for MTS-K's, all of them German. */
   country?: string;
   /**
-   * When the station last changed a price (ISO). The open feeds' times are the station's own
+   * Newest price or snapshot time (ISO). The open feeds' times are the station's own
    * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
@@ -785,6 +805,10 @@ export interface FuelSource {
   /** The publisher, with the licence's name if there is one. */
   name: string;
   url: string;
+  /** Times refer to the published snapshot, not individual price changes. */
+  snapshot?: boolean;
+  /** Full notice where the licence requires it in redistributed copies. */
+  notice?: string;
   /** What the pumps there call the fuels ("Gazole"); FUEL_LABELS where one is missing. */
   names?: Partial<Record<FuelKind, string>>;
   /** What they call a price with service ("servito"). */
@@ -856,7 +880,16 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi" | "geosphere" | "meteolux" | "meteoalarm";
+  source:
+    | "dwd"
+    | "knmi"
+    | "geosphere"
+    | "meteolux"
+    | "meteoalarm"
+    | "dhmz"
+    | "aemet"
+    | "fmi"
+    | "anm";
   /**
    * MeteoAlarm: the national service that issued it, and when. Its terms ask to show both with
    * every warning, with a link to meteoalarm.org and its disclaimer (docs/data-sources/weather.md).
@@ -892,7 +925,7 @@ export interface AirComponent {
 }
 
 export interface AirQuality {
-  /** Near-real-time E2a data, subject to revision. */
+  /** Near-real-time air quality data, subject to revision. */
   provisional?: true;
   /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
   index: number;
@@ -910,7 +943,7 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
-  /** Near-real-time E2a data, subject to revision. */
+  /** Near-real-time air quality data, subject to revision. */
   provisional?: true;
   /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
   id: string;
@@ -926,6 +959,8 @@ export interface AirStation {
 }
 
 export interface AirStationsResponse {
+  /** OpenWebMap's rights in the combined database only. Each station keeps its own licence. */
+  databaseLicense?: "CC BY-SA 4.0";
   /** Stations whose latest reading is at most four hours old (measured values, not a model). */
   stations: AirStation[];
 }

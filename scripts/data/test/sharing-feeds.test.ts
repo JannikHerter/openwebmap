@@ -24,6 +24,8 @@ interface Entry {
   docks?: boolean;
   every?: number;
   header?: string;
+  name?: string;
+  ownName?: true;
 }
 const json = (env?: Record<string, string>) => JSON.parse(run(["json"], env).out) as Entry[];
 const withHeader = () => JSON.parse(run(["json-header"]).out) as Entry[];
@@ -60,6 +62,15 @@ describe("sharing-feeds.jsonl", () => {
     // (an authority can have records of its own for each of its networks)
     for (const name of ["nextbike", "Donkey Republic", "JCDecaux", "Beryl", "MobiData BW", "Entur"])
       expect(byName.get(name)?.size, name).toBe(1);
+  });
+
+  it("hands on the names of the systems that the apps call by them", () => {
+    const named = systems.filter((s) => !s.off && "ownName" in s);
+    const passed = [...json(), ...withHeader()].filter((f) => f.ownName === true);
+    const names = (l: Array<{ id?: string; name?: string }>) => l.map((f) => [f.id, f.name]).sort();
+    expect(names(passed)).toEqual(names(named));
+    for (const f of passed) expect(f.name, f.id).toBeTruthy();
+    expect(passed.some((f) => f.header) && passed.some((f) => !f.header)).toBe(true);
   });
 
   it("gives apps from before `credits=1` only what is CC0 or from a publisher they name", () => {

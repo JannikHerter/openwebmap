@@ -45,12 +45,43 @@
         les montre telles qu'OpenStreetMap les décrit. Cela ne dit rien de leur statut.
       </p>
 
-      <h2>Qualité de l’air</h2>
+      <h2 id="air">Qualité de l’air</h2>
       <p>
         <a href="https://eeadmz1-downloads-webapp.azurewebsites.net/">Mesures horaires provisoires (E2a)</a> © Agence européenne pour l’environnement (EEA),
         <a href="https://sdi.eea.europa.eu/catalogue/srv/api/records/83eb503b-d132-4bf4-8f63-df56b7a80370">données des stations</a> © Commission européenne
         (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).
         OpenWebMap sélectionne les mesures récentes, arrondit les valeurs et calcule l’indice.
+      </p>
+      <p>
+        <a href="https://api-luftmalinger.miljodirektoratet.no/swagger/index.html">Miljødirektoratet</a>
+        (<a href="https://data.norge.no/nlod/en/2.0">NLOD 2.0</a>),
+        <a href="https://www.arso.gov.si/xml/zrak/ones_zrak_urni_podatki_zadnji.xml">ARSO – Urni podatki za kakovost zunanjega zraka</a>,
+        <a href="https://www.ilmatieteenlaitos.fi/liite-2">FMI / mittausverkot</a>
+        (Helsingin seudun ympäristöpalvelut, Helsingin yliopisto, Hämeenlinnan kaupunki, Ilmatieteen laitos,
+        Imatran kaupunki, Lappeenrannan kaupunki, Joensuun kaupunki, Jyväskylän kaupunki, Jämsän
+        kaupunki, Kajaanin kaupunki, Kemin kaupunki, Metsä Fibre, Kokkolan kaupunki, Kotkan kaupunki,
+        Kouvolan kaupunki, Kuopion kaupunki, Lahden kaupunki, Maarianhaminan kaupunki, Mikkelin kaupunki
+        ja muut osallistuvat kaupungit, Neste Oyj, Nokia, Oulun kaupunki, Pietarsaaren kaupunki, Porin
+        kaupunki, Harjavallan kaupunki, Raahen kaupunki, Ranua, Suhanko Arctic Platinium Oy, Rauman
+        kaupunki, Metsä Fibre Oy, Rauman Biovoima Oy, Forchem Oy, Rovaniemen kaupunki, Seinäjoen
+        kaupunki, Sotkamo, Terrafame Oy, Tampereen kaupunki, Tornion kaupunki, Outokumpu Oyj, Turun
+        seudun ilmansuojelun yhteistyöryhmä, Vaasan kaupunki, Äänekosken kaupunki),
+        <a href="https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29">Datenquelle: Land Oberösterreich - data.ooe.gv.at</a>,
+        <a href="https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station">Amt für Umwelt und Energie Basel-Stadt</a>,
+        <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ</a>,
+        <a href="https://datos.madrid.es/dataset/212531-0-calidad-aire-tiempo-real/information">Ayuntamiento de Madrid</a>,
+        <a href="https://apps.arpae.it/data-hub/aria-hub">Arpae Emilia-Romagna</a>
+        (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>),
+        <a href="https://www.geodair.fr/">LCSQA / Geod’air</a>
+        (<a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf">Licence Ouverte 2.0</a>),
+        <a href="https://datavardluft.smhi.se/52North/api/">Naturvårdsverket / SMHI</a>
+        (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>),
+        <a href="https://opendata.kosava.cloud/api-docs">SEPA / Košava</a>
+        (<a href="https://data.gov.rs/sr/terms/">SODL</a>),
+        <a href="https://zrak.fhmzbih.gov.ba/">Federalni hidrometeorološki zavod (FHMZ)</a>,
+        <a href="https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api">Department of Labour Inspection (Cyprus)</a>
+        (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>).
+        Si la liste comprend des mesures de Chypre, les droits d’OpenWebMap sur la base de données des stations réunies sont sous licence <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Les données de chaque fournisseur conservent leur propre licence.
       </p>
 
       <h2>Données d'adresses</h2>
@@ -97,7 +128,7 @@
       <h2>Lieux d'Overture Maps</h2>
       <p>La carte et la recherche montrent aussi des commerces, cabinets médicaux, bureaux et autres lieux qu'OpenStreetMap n'a pas encore, issus des lieux de l'<a href="https://overturemaps.org">Overture Maps Foundation</a>. Nous prenons ceux dont Overture est sûr et laissons de côté ceux qu'OpenStreetMap a déjà : le résultat est une base de données dérivée de celle d'OpenStreetMap, sous <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a> comme les données cartographiques. Comment nous la créons : <a href="https://github.com/JannikHerter/openwebmap/blob/main/scripts/data/build-overture.sh">build-overture.sh</a>. Les sources d'Overture et leurs licences :</p>
       <ul>
-        <li>Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel Alliance et d'autres : <a href="https://cdla.dev/permissive-2-0/">CDLA-Permissive-2.0</a></li>
+        <li>Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, RenderSEO, Birdeye, OpenTravel Alliance et d'autres : <a href="https://cdla.dev/permissive-2-0/">CDLA-Permissive-2.0</a></li>
         <li>Foursquare : © 2026 Foursquare Labs, Inc. All rights reserved. <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a> ; transformées au schéma d'Overture par Overture, modifiées par nous comme décrit ci-dessus : <a href="/foursquare-places-notice.txt">NOTICE</a></li>
         <li>All the Places : <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a></li>
       </ul>

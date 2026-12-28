@@ -26,11 +26,48 @@ times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_W
 pairs, and what it brings and costs:
 [Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
 
-The default profile and the timetable's format stay as they are: any 2.11.4 server reads the
-result. Without the patch or its variables an import has no such walks, and MOTIS falls back
+This patch changes neither the default profile nor the timetable's format: a server needs no new
+image for it. Without the patch or its variables an import has no such walks, and MOTIS falls back
 to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
 with its own street graph, which we don't have (ADR 0012).
 `scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
+
+## A publisher's time to change
+
+`nigiri-transfers.patch` is ours, for the import only. A file can say how long the change from one stop to
+another takes (`transfers.txt`). nigiri takes that as one way among others: when a chain over other stops, linked by the
+file or by nigiri itself because they are close, is shorter, that one counts. And it drops the seconds. In the timetable
+of 2026-12-26 the patch makes 166,053 of 8.2 million changes between two stops longer, 47,158 of them by two minutes or more.
+
+With the patch, the time that a file gives for A to B is the least that this change takes, whichever way it is found
+(`given_time()` in `build_footpaths.cc`), and it is rounded up. Changes without a time of their own stay as they were: as
+a link in a longer chain the time is still rounded down. (Rounded up there too, Sofia lost 87,503 chains to the limit of
+15 minutes, tried on 2026-12-26.) This holds in both sets of walks: the default one, which is the
+only one in a wheelchair, and that of `nigiri.walks.patch`, which asks `given_time()` too.
+
+A row from a stop to itself is the time for a change at that stop, for example 30 s at the platforms of
+Winterthur in the Swiss file. It is the least there too, but nigiri also takes it for every walk to or from the stop. So the walks are
+built with the time as nigiri reads it, and only then it is raised (`apply_given_times()`, at the end of `finalize`).
+
+- Only a row for everybody, with a time above 0, makes a minimum. But where the file gives certain trips or lines less for the
+  same change, or lets them wait for each other (type 1), the minimum is that shorter time, rounded up: a change that the publisher
+  allows must not disappear. In Sweden's file 521 stops have such trips, mostly with 0 s. (With everybody's time as the minimum, some
+  9,000 connections a day that the file promises there were gone.) A shorter time for a station counts for its platforms too.
+- **Everybody's time for a station isn't passed on to its platforms**, as before the patch. Of our 434 files (2026-12-27) that concerns one:
+  8 changes between the platforms of two neighbouring stations in Saint-Nazaire (`fr-yceo`) may be 2 to 3 minutes shorter than the
+  stations' time (computed from the file, not looked up in a timetable).
+- **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
+  without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
+- Only the direction that the file gives. The way back has its own row or none.
+- Between stops of two files there is no given time. MOTIS keeps no time over 255 minutes: two Swedish stops ask for 5 and 10 hours.
+- In a group of more than two linked stops, ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
+  publisher's time, even when that is longer than 15 minutes. "Not possible" (type 3) isn't read, as before.
+
+The timetable's format stays as it is, so the server needs no new image for it. MOTIS doesn't notice that the
+importer has changed: an import into a folder with an older `tt.bin` keeps that when no file, setting or walk has changed.
+The daily import on GitHub starts empty. Elsewhere the new times come with the next changed file.
+The patch has tests (`loader.build_footpaths_not_shorter_than_given`); the image build doesn't run them, but
+`scripts/ci/smoke-transit-walks.py` checks the given time on a tiny feed.
 
 ## The same train in two feeds
 
@@ -119,8 +156,8 @@ both counts: a round trip has its first stop twice. A time of 0 is none. Days ar
 - **More than 22 days ahead** only cancellations count: the live timetable has no room for later times, and showed Eurostar trains of
   late January days too early. Extra trips that far ahead are left out.
 
-The transit service still keeps updates without a date from MOTIS between midnight UTC and 5:00 (`plausible` in
-`apps/transit/src/realtime.ts`). That can go once the image with this patch runs, not before.
+The transit service relies on this patch: from 2026-12-26 until MOTIS had it, the service kept updates without a date from MOTIS (but for
+cancelled and added trips) between midnight UTC and 5:00 in Central Europe.
 
 Not solved: a feed that gives the leaving date and only a delay (some of Zagreb's night buses) still changes the next night's bus.
 

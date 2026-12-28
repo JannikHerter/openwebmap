@@ -69,7 +69,12 @@
 # Wikimedia asks for a User-Agent that says how to reach the operator: set WIKI_USER_AGENT
 # (without one it allows 10 requests a minute, not 200, and the script keeps to that).
 #
-# Env: GEOCODER_IMAGE (an image with the `geocoder offline` command; default: the one in
+# Env: OFFLINE_SEARCH (the address of a release of .github/workflows/offline-search.yml,
+#      https://github.com/<owner>/<repo>/releases/download/offline-data-…: takes the search files, texts
+#      included, from there instead of cutting them, which reads most of the live search index here.
+#      Empty: cuts them. On a box running CI's images it has to be set, to one or the other),
+#      CUT_MEMORY (2g: what cutting a search file may use, its part of the page cache included),
+#      GEOCODER_IMAGE (an image with the `geocoder offline` command; default: the one in
 #      infra/.env (OWM_IMAGES/geocoder:OWM_VERSION) on a box running CI's images, else built
 #      from infra/geocoder/Dockerfile as openwebmap/geocoder:local), OFFLINE_WIKI=cached (only the
 #      texts the cache has, nothing is fetched: regions built before keep theirs, new ones may have
@@ -93,7 +98,7 @@ TILES_TAR="${VALHALLA_TILES_TAR:-data/valhalla/valhalla_tiles.tar}"
 OFFLINE_FILES="${OFFLINE_FILES:-0}"
 OFFLINE_WIKI="${OFFLINE_WIKI:-1}"
 [[ $OFFLINE_WIKI == [01] || $OFFLINE_WIKI == cached ]] || { echo "OFFLINE_WIKI is 1, cached or 0, not $OFFLINE_WIKI" >&2; exit 1; }
-[[ $OFFLINE_WIKI != cached || -s data/offline-wiki/cache.sqlite ]] || { echo "OFFLINE_WIKI=cached: no data/offline-wiki/cache.sqlite" >&2; exit 1; }
+[[ $OFFLINE_WIKI != cached || -n ${OFFLINE_SEARCH:-} || -s data/offline-wiki/cache.sqlite ]] || { echo "OFFLINE_WIKI=cached: no data/offline-wiki/cache.sqlite" >&2; exit 1; }
 # the map's detail offline: one zoom below the server's (MapLibre enlarges it), which
 # roughly halves the download
 MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
@@ -102,6 +107,12 @@ MAP_MAXZOOM="${MAP_MAXZOOM:-14}"
 POIS_MAXZOOM=15
 
 SEARCH_ONLY="${SEARCH_ONLY:-0}"
+if [[ -z ${OFFLINE_SEARCH+set} && $SEARCH_ONLY == 0 && ${PACK_ONLY:-0} == 0 ]] && grep -qs '^OWM_IMAGES=.' infra/.env; then
+  echo "OFFLINE_SEARCH says where the search files come from: https://github.com/<owner>/<repo>/releases/download/offline-data-… (offline-search.yml makes them), or OFFLINE_SEARCH= cuts them on this server, which slows the live search down for hours" >&2
+  exit 1
+fi
+OFFLINE_SEARCH="${OFFLINE_SEARCH:-}"
+[[ -z $OFFLINE_SEARCH || $SEARCH_ONLY == 0 ]] || { echo "SEARCH_ONLY cuts the search files: not with OFFLINE_SEARCH" >&2; exit 1; }
 PACK_ONLY="${PACK_ONLY:-0}"
 # Serialize builds before checking the source files. A data swap can use
 # the same lock to keep the inputs stable through publication.
@@ -169,12 +180,12 @@ fi
 # the tool that cuts the search index, unless one is given: on a box running CI's images
 # (infra/.env: OWM_IMAGES, OWM_VERSION) the geocoder image it serves with, as compose picks it;
 # otherwise the geocoder of this checkout (cached by Docker)
-if [[ -z ${GEOCODER_IMAGE:-} && -f infra/.env ]]; then
+if [[ -z $OFFLINE_SEARCH && -z ${GEOCODER_IMAGE:-} && -f infra/.env ]]; then
   images="$(sed -n 's/^OWM_IMAGES=//p' infra/.env | tail -n 1 | tr -d "\"'")"
   version="$(sed -n 's/^OWM_VERSION=//p' infra/.env | tail -n 1 | tr -d "\"'")"
   [[ -n $images && -n $version ]] && GEOCODER_IMAGE="$images/geocoder:$version"
 fi
-if [[ -z ${GEOCODER_IMAGE:-} ]]; then
+if [[ -z $OFFLINE_SEARCH && -z ${GEOCODER_IMAGE:-} ]]; then
   GEOCODER_IMAGE=openwebmap/geocoder:local
   docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile . >/dev/null
 fi
@@ -190,18 +201,21 @@ check_search_source() {
 }
 # what a run cut short left half written (no other run is writing now; a search-only run
 # writes only search indexes)
-if [[ $SEARCH_ONLY == 0 ]]; then
-  rm -f "$OUT"/*.part "$OUT"/.sources/*.part
-else
-  rm -f "$OUT"/*.search.sqlite.part
-fi
+clean_up() {
+  if [[ $SEARCH_ONLY == 0 ]]; then
+    rm -f "$OUT"/*.part "$OUT"/.sources/*.part
+  else
+    rm -f "$OUT"/*.search.sqlite.part
+  fi
+}
+[[ $SEARCH_ONLY == 0 ]] || clean_up # (else below, once it is sure that there is something to do)
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
   local listed
   check_search_source
   # a low CPU weight: on a serving box the live services come first (only when CPU is short)
-  docker run --rm --cpu-shares 256 --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
+  docker run --rm --cpu-shares 256 --memory "${CUT_MEMORY:-2g}" --memory-swap "${CUT_MEMORY:-2g}" --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
     "$GEOCODER_IMAGE" offline --index /index --bbox "$3" --region "$1" --out "/out/$1.$2.search.sqlite.part"
   check_search_source
   # A newer region list can reach an older geocoder on the serve host. Fail
@@ -225,6 +239,25 @@ PY
       ;;
   esac
   mv "$OUT/$1.$2.search.sqlite.part" "$OUT/$1.$2.search.sqlite"
+}
+
+# the search file of a region's build out of the release OFFLINE_SEARCH, checked
+take_search() { # id build bbox
+  local file="$OUT/$1.$2.search.sqlite" size sum attempt
+  read -r size sum < <(awk -F'\t' -v id="$1" '$1 == id { print $2, $3 }' <<<"$search_files")
+  # (not curl's --retry: that begins at the start again. A dropped connection goes on where it was)
+  for attempt in {1..8}; do
+    nice -n 10 curl -fsSL --connect-timeout 30 --speed-limit 50000 --speed-time 60 -C - \
+      -o "$file.part" "$OFFLINE_SEARCH/$1.search.sqlite" && break
+    ((attempt < 8)) || { echo "$1: the search file can't be downloaded" >&2; exit 1; }
+    sleep "${RETRY_S:-$((attempt * 5))}"
+  done
+  [[ $(stat -c %s "$file.part") == "$size" && $(sha256sum <"$file.part") == "$sum  -" ]] ||
+    { echo "$1: the downloaded search file differs from its checksum" >&2; exit 1; }
+  python3 -I "$scripts/offline-virtual.py" check-search "$file.part" "$1" "$3"
+  sync "$file.part"
+  check_search_source
+  mv "$file.part" "$file"
 }
 
 # the regions of the countries we serve (regions.sh): id, name, box, and the countries whose
@@ -330,6 +363,17 @@ room_for() { # <bytes> <what>
 region_bytes() {
   find -H "$OUT" -maxdepth 1 -type f -name "$1.*" -printf '%s\n' | awk '{ n += $1 } END { printf "%.0f", n }'
 }
+
+# (before any work: are there files for all regions, cut from the index that is live here?)
+search_files=""
+if [[ -n $OFFLINE_SEARCH ]]; then
+  for id in "$@"; do
+    cut -f1 <<<"$regions" | grep -xF -- "$id" >/dev/null || { echo "no such region: $id" >&2; exit 1; }
+  done
+  wanted="$(awk -F'\t' -v asked=" $* " 'NF && (asked ~ /^ *$/ || index(asked, " " $1 " ")) { print $1 "\t" $3 }' <<<"$regions")"
+  search_files="$(python3 -I "$scripts/offline-search-files.py" offered "$OFFLINE_SEARCH" data/geocoder/index/meta.json "$wanted")"
+fi
+clean_up
 
 # the main archives the builds are cut from, named after their size and time (the same name for
 # the same archive): the maps linked, the routing graph's tiles packed once
@@ -512,14 +556,19 @@ while IFS=$'\t' read -r id name bbox country; do
   # app takes files of the name it is downloading as that build's)
   # (what it has now stays until the new build is listed. Three times: adding the texts rewrites
   # the search file through a copy)
-  room_for $(($(region_bytes "$id") * 3)) "$id"
+  # (OFFLINE_FILES=1: the map and routes are files too, about as large as those there now)
+  if [[ -n $OFFLINE_SEARCH ]]; then
+    size="$(awk -F'\t' -v id="$id" '$1 == id { print $2 }' <<<"$search_files")"
+    [[ $OFFLINE_FILES == 0 ]] || size=$((size + $(region_bytes "$id")))
+    room_for "$size" "$id"
+  else room_for $(($(region_bytes "$id") * 3)) "$id"; fi
   build=$(date -u +%Y%m%dT%H%M%SZ)$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
   echo "==> $id ($name, $bbox), build $build"
   # the routing tiles first (as recipes, see above): the build counts once its map is there
   files="$OUT/$id.$build"
   python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
   [[ $OFFLINE_FILES != 0 ]] || python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
-  cut_search "$id" "$build" "$bbox"
+  if [[ -n $OFFLINE_SEARCH ]]; then take_search "$id" "$build" "$bbox"; else cut_search "$id" "$build" "$bbox"; fi
   with_pois=0
   if [[ -n $POIS_SRC ]]; then
     python3 "$scripts/offline-virtual.py" pois "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
@@ -554,6 +603,8 @@ PY
   fi
   check_search_source
   publish "$id" "$id.$build"
+  # (read to check it: out of the page cache, which the live services need)
+  dd if="$files.search.sqlite" iflag=nocache count=0 status=none
   completed+=("$id.$build")
 done <<<"$regions"
 check_search_source

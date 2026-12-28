@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTime, formatTimeAt } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { legalPage } from "../lib/legal.ts";
 import { isDark } from "../lib/theme.ts";
 import { zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -92,7 +93,7 @@ function addLayer(map: maplibregl.Map) {
   map.addSource(SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
-    attribution: `${t("attrAir")} Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), ${t("airAttributionEea")} (${licenseLink("CC BY 4.0")})`,
+    attribution: `${t("attrAir")} <a href="${legalPage("legal-notice")}#air" target="_blank" rel="noopener">${t("attrSources")}</a> · Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), ${t("airAttributionEea")} (${licenseLink("CC BY 4.0")})`,
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(
@@ -145,7 +146,7 @@ export function AirQualityLayer() {
     controller.current?.abort();
     const c = new AbortController();
     controller.current = c;
-    fetch("/api/places/v1/air/stations?eea=1", { signal: withTimeout(c.signal) })
+    fetch("/api/places/v1/air/stations?eea=1&national=1", { signal: withTimeout(c.signal) })
       .then((r) => {
         if (!r.ok) throw new Error(`air: HTTP ${r.status}`);
         return r.json() as Promise<AirStationsResponse>;

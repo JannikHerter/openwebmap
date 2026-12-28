@@ -655,7 +655,7 @@ An address counts with whichever of its street's names explains the query best: 
 ("Gediminas-Prospekt"). A former name doesn't count. The answer has the street's other names
 (`street_names`): the apps put the address that was typed first, and compare it with them too.
 
-An index of many countries needs four more rules, none of them about single places or countries:
+An index of many countries needs five more rules, none of them about single places or countries:
 
 - **Importance is levelled between countries.** It comes from Wikipedia, and the median village has
   0.56 in France, 0.52 in Spain, 0.23 in Germany, because bots wrote articles about every French
@@ -676,6 +676,16 @@ An index of many countries needs four more rules, none of them about single plac
   villages and towns listed before no longer are (146 of 7,838); their full names find them as before. On a map wider than 30 km
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
+- **The word for a kind of place asks for one around the map.** When the whole search is one ("kino", "hastane":
+  `kinds.txt`, [the apps' table](development.md#the-kinds-of-place-the-search-knows)), whatever is far away loses up
+  to 1.0, from 30 km (on a wider map its radius, 600 km at most) and in full 300 km further, however well known it is.
+  With less, being called just "Kino" outweighs the distance: a memorial 477 km away came before the cinemas. A town of
+  exactly that name (Çeşme, "fountain"; also a village from importance 0.4) loses it from 600 km on, and a well-known town
+  whose shown name begins so (Bergen, "berge") nothing. On 4,644 such searches in 13 languages the first place is
+  within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
+  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey. It
+  looks at names and distance, not at the kind: "krankenhaus" may begin with Krankenhausweg. The apps offer the kind
+  itself first ("Hospitals nearby").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.
@@ -689,6 +699,9 @@ The apps put its best-known answer first only when nothing near the map is calle
 100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt"). The same
 when the word is one of several in its name and it is something every town has ("kino" → Kino International
 in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
+When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
+Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
+without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name (Çeşme), leads.
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
@@ -728,11 +741,18 @@ country behind a town (`letters`: the AG of "Reinach AG" is Aargau, the FL of "M
 never the other way round) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
-no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
+no house was found for a house number (or a street word was typed, see below), is it searched in other words (`Rules::rewrites`): in Latin letters, without the
 flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"; "21/9" and "16-14" are tried as one house's number before
 number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
-these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
+these results rank 0.2 below the same match as typed.
+Streets are often asked for by their English name, and OSM has it only partly: Tbilisi's avenue is
+"Shota Rustaveli Avenue" there, Athens' Ermou Street just Ερμού with the Latin letters "Ermou". So part
+of a name in a language that isn't shown counts too, a tenth less than the same part of the name shown
+(for the order only: it doesn't end the search, as a good match of the name shown does), and "Street" is a street word of Georgia, Armenia, Greece, Bulgaria and their neighbours in the Balkans (`omit`). If such a word was typed, the query is searched without it even when something matched well (a
+"Street Coffee" in the street, or a street of the next town that does have its English name); from that search
+only streets near the map count whose whole name was typed. A name OSM has in no language ("King Milan Street" for Краља
+Милана) is not found. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
 (`engine/crates/owm-search/testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
@@ -745,11 +765,13 @@ areas of one feature (same name and class — street, waterway, railway, place/b
 use, water …) within 1 km of each other or of the other's extent are shown once; further
 candidates in selection order fill the freed places. A street merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
-district (not just its county or state) gives it a bonus, and results of the same name in
-the named city share their importance, so the nearest wins (likewise, from zoom 13 on, the
-streets named exactly what was typed that are near the map); a place whose name is the
-typed address comes before the bare house. Address results carry the house's own locality and
-district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
+district (not just its county or state) gives it a bonus, and results of the same name in the
+named city share their importance, so the nearest branch of a chain wins, also over its head
+office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
+map). Sights, stops and roads share it only with their own kind (`sort_of`), so that a sight
+stays better known than the stops named after it. A place whose name is the typed address
+comes before the bare house. Address results carry the house's own locality and district
+(`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
 **Chains** (`brand.rs`, `/brand?q=&lat=&lon=&limit=`, our own endpoint; Photon answers it
@@ -936,8 +958,8 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider. In
   Switzerland, Liechtenstein and Austria the places service draws MeteoSwiss's radar and
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
-  Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
-  forecast.
+  Europe uses EUMETNET OPERA's composite in a second, coarser image around DWD's. Radar-DPC
+  adds rain in gaps over Italy and Vatican City. Neither source supplies a forecast.
 - **Wind and temperature**: DWD's weather model ICON-EU for five days, read and drawn by the
   places service (`/v1/weather-map/…`, `data-sources/weather.md`). The pictures' palette indices
   are the values, so the apps read the numbers from what they draw.

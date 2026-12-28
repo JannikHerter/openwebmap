@@ -315,7 +315,7 @@ class AppDeviceTest : AppTest() {
         // 2 km at forty times the route's speed: about ten seconds
         waitForTag("navArrived", timeoutMs = 90_000)
         compose.onNodeWithTag("navStop").performClick()
-        waitForTag("searchBar")
+        waitForTag("route-0")
         assertNull(app.container.navigation.state.value)
     }
 

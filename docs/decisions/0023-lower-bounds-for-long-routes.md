@@ -51,7 +51,8 @@ Options looked at:
   the best route, which is what the bounds save, and at that length the old search is quick. It can miss the best
   route, so that one comes from a search of its own with the bounds: the same as in an answer without alternatives.
   It runs at the same time, on a thread of its own, and is the shorter of the two: nobody waits for it. If one of them finds no way,
-  the other one stops too, and both are asked again one after the other with Valhalla's second pass.
+  the other one stops too, and both are asked again one after the other with Valhalla's second pass
+  (only the alternatives if the best route was found just before).
   Only two such threads run at once in the whole router (`thor.second_searches` in `valhalla.json`, 2 if it isn't set; 0 switches them off).
   Further requests search one after the other. Without that limit, on a machine with 4 cores and 4 times the usual load, car routes under 30 km
   took 685 ms instead of 476 (slowest 5 %).
@@ -70,7 +71,24 @@ Options looked at:
   | 400 / 400 | 25 | 8 | 7.4 % | 127 ms |
   | 4,000 / 1,000 | 1 | 0 | 0.05 % | 173 ms |
 
-  The last column is for 200–1,400 km; over 1,500 km it is 204 ms today and 461 ms with the highest limits. Raising them is a decision of its own.
+  The last column is for 200–1,400 km; over 1,500 km it is 204 ms today and 461 ms with the highest limits.
+
+  Raising only the limit for the smallest roads was tried on 2026-12-28 and turned down (#1126), on the graph of 51 countries, most trips with two alternatives and a fixed departure time.
+  Of 771 car and truck trips 400 made 81 first routes cheaper, 16 of them by over 1 % (at most 1.8 %), and 5 dearer (at most 2.2 %): a search that stays longer on small roads
+  can also stop on another route. 200 made 43 cheaper, 6 of them by over 1 %, and 4 dearer. No trip lost its route. Under load that costs what the two searches at once had gained.
+  Mean time of car routes of 300–1,000 km, with 1,200 of 1,404 routes under 100 km:
+
+  | Routes at a time | One search after the other (before #997) | **400 / 100** | 400 / 200 | 400 / 400 |
+  | --- | --- | --- | --- | --- |
+  | 1 | 312 ms | 245 ms | 269 ms | 283 ms |
+  | 4 | 448 ms | 399 ms | 443 ms | 480 ms |
+  | 8 | 734 ms | 692 ms | 758 ms | 816 ms |
+
+  - Car routes under 100 km that leave now hardly change (middle at 8 at a time: 87, 88 and 92 ms). Without a departure time they take 121, 135 and 143 ms.
+  - How far to trust it: one GitHub runner with 4 cores (the server has 8), 8.5 GB for Valhalla, routes all over Europe without a pause. Each column had two turns, but one with 400 and one
+    from before #997 are left out: they had to fetch far less of the graph into memory again than the same turn before, cause unknown. So those two columns rest on one turn each.
+  - Open: car routes under 100 km that leave now were a few ms faster before #997 (middle 26 ms instead of 30 at 4 at a time, 78 instead of 87 at 8). The router also got
+    another reader for the bounds in between (#966), so the cause isn't known. Nobody notices a few ms: look again only if short routes are reported as slow.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking

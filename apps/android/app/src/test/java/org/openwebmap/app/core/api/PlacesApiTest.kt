@@ -177,7 +177,11 @@ class PlacesApiTest {
         assertEquals("Severe gusts", swiss.textIn("fr")?.headline)
         assertEquals("Drinnen bleiben", swiss.textIn("de")?.instruction)
         assertEquals("Zware windstoten", swiss.copy(translations = emptyMap()).textIn("fr")?.headline)
-        assertTrue(http.to("/api/places/v1/warnings").single().param("sources")!!.split(",").contains("meteoalarm"))
+        val sources = http.to("/api/places/v1/warnings").single().param("sources")!!.split(",")
+        for (source in listOf("meteoalarm", "aemet", "fmi", "dhmz", "anm")) {
+            assertTrue(source in sources)
+            assertEquals("Severe gusts", swiss.copy(source = source).textIn("fr")?.headline)
+        }
         // no points, no question; no answer, no warnings
         http.requests.clear()
         assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))
@@ -194,6 +198,7 @@ class PlacesApiTest {
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
         assertEquals("1", http.to("/api/places/v1/air").single().param("eea"))
+        assertEquals("1", http.to("/api/places/v1/air").single().param("national"))
         http.on("/api/places/v1/air") { ok("{}") }
         assertEquals(null, api.air(dom.lngLat))
     }
@@ -240,7 +245,7 @@ class PlacesApiTest {
         val measured = RadarFrame("202612111500")
         val radar = "https://example.org/api/places/v1/radar"
         assertEquals("$radar/202612111500/image?sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", measured))
-        assertEquals("$radar/202612111500/around?sources=opera", radarAroundUrl("https://example.org", measured))
+        assertEquals("$radar/202612111500/around?sources=opera,dpc", radarAroundUrl("https://example.org", measured))
         // a forecast has another address than the measurement of the same time later
         val forecast = measured.copy(forecast = true)
         assertEquals("$radar/202612111500/image?forecast=1&sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", forecast))
@@ -258,6 +263,7 @@ class PlacesApiTest {
         assertEquals("NO2", cottbus.components.last().code)
         assertEquals("IRCEL-CELINE", stations.last().source)
         assertEquals("1", http.to("/api/places/v1/air/stations").single().param("eea"))
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("national"))
         // no answer: nothing to show, not an empty map
         http.on("/api/places/v1/air/stations") { HttpResponse(502, "") }
         assertNull(api.airStations())

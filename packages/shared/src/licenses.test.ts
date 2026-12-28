@@ -14,6 +14,9 @@ describe("licenseParts", () => {
 
   it("knows the fuel prices' licences", () => {
     expect(licenseUrl("etalab-2.0")).toBe(licenseUrl("Licence Ouverte 2.0"));
+    expect(licenseUrl("MIT")).toBe("https://opensource.org/license/mit");
+    expect(licenseUrl("CeCarburant")).toBe("https://cecarburant.ro");
+    expect(licenseUrl("www.cyfuel.online")).toBe("https://www.cyfuel.online/data/prices.json");
     expect(licenseUrl("Licence Ouverte 2.0")).toBe(
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
     );
@@ -59,6 +62,13 @@ describe("licenseParts", () => {
   it("knows the spellings the feeds and Commons use", () => {
     const urls = (text: string) =>
       licenseParts(text).flatMap((p) => (typeof p === "string" ? [] : [[p.text, p.url]]));
+    const austria = "Datenquelle: Land Oberösterreich - data.ooe.gv.at";
+    const basel = "Amt für Umwelt und Energie Basel-Stadt";
+    expect(urls(`${austria}, ${basel} (CC BY 4.0)`)).toEqual([
+      [austria, "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29"],
+      [basel, "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station"],
+      ["CC BY 4.0", BY4],
+    ]);
     expect(urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons")).toEqual([
       ["CC BY-SA 3.0 de", "https://creativecommons.org/licenses/by-sa/3.0/de/"],
     ]);
@@ -120,6 +130,9 @@ describe("licenseParts", () => {
       ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
       ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
     ]);
+    expect(urls("Open Government Licence v3.0.")[0]?.[1]).toBe(
+      "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    );
     expect(urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified")[0]).toEqual([
       "ev.vialietuva.lt",
       "https://ev.vialietuva.lt/en/data-provision",
@@ -161,7 +174,9 @@ describe("licenseParts", () => {
   });
 
   it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
+    expect(licenseUrl("Licence Mobilités")).toBe("https://cloud.fabmob.io/s/CJCEzKosfqqNBEx");
     expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("POLREGIO open data")).toBe("https://polregio.pl/pl/bip/rozklad-jazdy/");
     expect(licenseUrl("ZTM open data")).toBe(
       "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
     );

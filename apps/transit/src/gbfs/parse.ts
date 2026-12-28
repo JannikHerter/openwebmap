@@ -754,7 +754,7 @@ export function applyFile(
   name: FeedFileName,
   root: unknown,
   fetchedAt: number,
-  cfg: Pick<FeedConfig, "docks" | "everyS" | "credit" | "bikes"> = {},
+  cfg: Pick<FeedConfig, "name" | "docks" | "everyS" | "credit" | "bikes"> = {},
 ): { feed: ParsedFeed; ttlS?: number; lastUpdated?: number; skipped: number } {
   let file: GbfsFile<unknown>;
   const next: ParsedFeed = { ...feed };
@@ -777,6 +777,7 @@ export function applyFile(
           throw new Error("check the bike feed licence");
         f.data.name = bikes.name;
       }
+      if (cfg.name) f.data.name = cfg.name;
       next.systemInformation = f.data;
       file = f;
       break;

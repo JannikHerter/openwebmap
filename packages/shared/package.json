@@ -28,6 +28,7 @@
     "./transit-attribution": "./src/transit-attribution.ts",
     "./transit-credits": "./src/transit-credits.ts",
     "./week": "./src/week.ts",
+    "./xml": "./src/xml.ts",
     "./zone": "./src/zone.ts",
     "./zone-at": "./src/zone-at.ts"
   },

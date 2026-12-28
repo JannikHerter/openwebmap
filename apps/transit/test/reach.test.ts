@@ -1,6 +1,8 @@
 import { RateLimiter } from "@openwebmap/shared/limits";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, it } from "vitest";
-import { distanceM } from "../src/geo.ts";
+import { distanceM, type LatLon } from "../src/geo.ts";
+import { HikingRoutes } from "../src/hikes.ts";
 import type { MotisStop } from "../src/motis.ts";
 import { type Reached, reachedStops, thinned, timetableRange } from "../src/reach.ts";
 import { createApp } from "../src/server.ts";
@@ -196,4 +198,47 @@ it("the endpoint refuses what it can't answer, and too much of it", async () => 
   // (known already: costs nothing)
   expect((await ask("max=3600")).status).toBe(200);
   expect((await ask("max=1800")).status).toBe(429);
+});
+
+it("the endpoints keep two areas and two hikes per client, and a hike of somebody else waits for one area", async () => {
+  const held: Array<() => void> = [];
+  class Held extends Trains {
+    override async stopsNear(p: LatLon, radiusM: number) {
+      await new Promise<void>((go) => held.push(go));
+      return super.stopsNear(p, radiusM);
+    }
+  }
+  const trail = [HOME, FAR].map((p): [number, number] => [p.lon, p.lat]);
+  const hikingRoutes = new HikingRoutes([
+    { id: "r1", name: "Trail", lengthM: 60_000, line: encodePolyline(trail, 5) },
+  ]);
+  const { deps } = setup(new Held());
+  const app = createApp({ ...deps, maxPrePostS: 1800, maxDirectS: 7200, hikingRoutes });
+  const done: string[] = [];
+  const ask = async (name: string, path: string, client: string) => {
+    const res = await app.request(`/api/v1/${path}`, { headers: { "x-client-ip": client } });
+    done.push(`${name} ${res.status}`);
+  };
+  /** Lets everything that can go on now do so. */
+  const settled = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  };
+  const area = (max: number) => `reach?lat=48.4&lon=10&time=${START}&max=${max}`;
+  // (one network's addresses are one client)
+  ask("first", area(1800), "2001:db8:1:2::1");
+  await settled();
+  ask("second", area(2400), "2001:db8:1:2::2");
+  ask("third", area(3000), "2001:db8:1:2::3");
+  // (there is no such route: it is enough to see that they had their turn)
+  const hike = "hikes/route?id=r9&lat=48&lon=10";
+  for (const name of ["hike 1", "hike 2", "hike 3"]) ask(name, hike, "198.51.100.7");
+  await settled();
+  // (503 for a hike would tell the apps that there are none here)
+  expect(done).toEqual(["second 503", "hike 1 429"]);
+  held.shift()?.();
+  await settled();
+  expect(done.slice(2).sort()).toEqual(["first 200", "hike 2 404"]);
+  held.shift()?.();
+  await settled();
+  expect(done.slice(4).sort()).toEqual(["hike 3 404", "third 200"]);
 });

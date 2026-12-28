@@ -26,15 +26,17 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
-import { MAX_SOURCES, MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
+import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
+  canSortByPrice,
   FUEL_KINDS,
   FUEL_LABELS,
   fetchFuel,
   formatFuelPrice,
   fuelLabel,
   isFeedStation,
+  MAX_SOURCES,
   maxPricesAt,
   placeFromStation,
   reportedAt,
@@ -45,6 +47,7 @@ import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf, withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
+import { namesInBothScripts } from "../lib/latin.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
@@ -52,7 +55,13 @@ import { useZoneAt } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
-import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
+import {
+  assignSites,
+  fetchParking,
+  freeLabel,
+  matchesParkingSite,
+  parkingCredit,
+} from "../parking/parking.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -279,16 +288,17 @@ function useListAnswer<T>(stations: Nearby[], empty: T) {
   return [answer?.ids === ids ? answer.value : empty, publish] as const;
 }
 
-/** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
+/** Live free spaces for the car parks in the list. */
 function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   const parks = places.filter((p) => p.def?.id === "parking");
-  const [byId, setById] = useListAnswer(parks, new Map<string, { free: number; total?: number }>());
+  type ParkingBadge = { free: number; credit: string };
+  const [byId, setById] = useListAnswer(parks, new Map<string, ParkingBadge>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
     if (!parks.length) return;
     const xs = parks.map((p) => p.lngLat[0]);
     const ys = parks.map((p) => p.lngLat[1]);
-    const pad = 0.002;
+    const pad = 0.003; // includes a 200 m reach east-west in Luxembourg
     const controller = new AbortController();
     fetchParking(
       [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
@@ -297,10 +307,10 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
       .then(async (res) => {
         if (tap.current) await tap.current;
         if (controller.signal.aborted) return;
-        const map = new Map<string, { free: number; total?: number }>();
+        const map = new Map<string, ParkingBadge>();
         for (const [id, site] of assignSites(parks, res.sites)) {
           const label = freeLabel(site);
-          if (label) map.set(id, label);
+          if (label) map.set(id, { free: label.free, credit: parkingCredit(site) });
         }
         setById(map);
       })
@@ -1055,7 +1065,7 @@ export function CategoryPanel() {
               if (
                 known.some((p) => {
                   const d = distanceM(p.lngLat, at);
-                  return d < 120 || (d < 300 && sameCarPark(p.name, site.name));
+                  return matchesParkingSite(p.name, site, d);
                 })
               )
                 continue;
@@ -1219,6 +1229,7 @@ export function CategoryPanel() {
   const listSource = priceSource ? fuel.sources[priceSource] : undefined;
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
+  const parkingSources = new Set(visible.map((p) => parking.get(p.id)?.credit).filter(Boolean));
   const chargingSources = visible.flatMap((p) =>
     [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
       (s) => s !== undefined,
@@ -1456,7 +1467,7 @@ export function CategoryPanel() {
               {fuelLabel(k, undefined, listSource)}
             </button>
           ))}
-          {visible.some((p) => fuel.byId.has(p.id)) ? (
+          {canSortByPrice(visible, fuel.byId, kind) ? (
             <button
               type="button"
               className={`chip-button${cheapestFirst ? " active" : ""}`}
@@ -1521,7 +1532,7 @@ export function CategoryPanel() {
             p.addr?.city ??
             p.feedAddress ??
             (feedSourceOf(p.id) || isFeedStation(p.id) ? p.address : undefined);
-          const detail = [
+          const details = [
             // a chain's stores are all of one kind: where each one is tells them apart
             brand
               ? shortAddress(p.address)
@@ -1534,6 +1545,7 @@ export function CategoryPanel() {
           ]
             .filter(Boolean)
             .join(" · ");
+          const detail = namesInBothScripts(details, [], p.country);
           const extra = media.get(p.id);
           // "Castle" over "Castle · 7 km" says nothing
           const summary =
@@ -1589,9 +1601,9 @@ export function CategoryPanel() {
                   ) : null}
                   {own !== undefined && kind ? (
                     <span className="charging-badge fuel-price">
-                      {fuelLabel(kind, station, source)} {formatFuelPrice(own)}
+                      {fuelLabel(kind, station, source)} {formatFuelPrice(own, station?.currency)}
                       {station && source ? (
-                        <span className="muted"> {reportedAt(station, kind)}</span>
+                        <span className="muted"> {reportedAt(station, kind, source)}</span>
                       ) : null}
                     </span>
                   ) : null}
@@ -1639,6 +1651,13 @@ export function CategoryPanel() {
           </p>
         ),
       )}
+      {parkingSources.size ? (
+        <p className="muted small parking-source">
+          <LicensedText
+            text={`${t("parkingLive")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
+          />
+        </p>
+      ) : null}
       {chargingSources.length ? (
         // the live counts name their publishers once, as the prices do
         <p className="muted small charging-source">
