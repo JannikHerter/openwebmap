@@ -57,7 +57,7 @@ export function shaOf(path: string, patch?: { apply: Patch }): string {
 
 async function build(entry: string, patch?: { name: string; apply: Patch }): Promise<Program> {
   const name = createHash("sha1")
-    .update(`${entry}|${patch?.name ?? ""}`)
+    .update(`${entry}|${shaOf(import.meta.filename)}|${patch?.name ?? ""}`)
     .digest("hex")
     .slice(0, 12);
   const file = join(CACHE, `${name}.json`);

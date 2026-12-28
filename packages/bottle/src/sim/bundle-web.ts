@@ -27,7 +27,7 @@ const built = new Map<string, Promise<Program>>();
 
 async function make(patch?: { name: string; apply: Patch }): Promise<Program> {
   const name = createHash("sha1")
-    .update(`web|${patch?.name ?? ""}`)
+    .update(`web|${shaOf(import.meta.filename)}|${patch?.name ?? ""}`)
     .digest("hex")
     .slice(0, 12);
   const file = join(CACHE, `web-${name}.json`);
@@ -66,7 +66,7 @@ export default fakeMapLibre;`;
       return patched === source ? null : patched;
     },
   };
-  const result = await build({
+  const result = await asForProduction({
     configFile: false,
     root: WEB,
     logLevel: "error",
@@ -92,6 +92,18 @@ export default fakeMapLibre;`;
   writeFileSync(`${file}.${process.pid}`, JSON.stringify({ entry: "apps/web", code, id, from }));
   renameSync(`${file}.${process.pid}`, file);
   return { entry: "apps/web", code, id };
+}
+
+/** Vite and React take what to build from the environment: in a test it would be React's slow half. */
+async function asForProduction(config: Parameters<typeof build>[0]) {
+  const { NODE_ENV } = process.env;
+  process.env.NODE_ENV = "production";
+  try {
+    return await build(config);
+  } finally {
+    if (NODE_ENV === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = NODE_ENV;
+  }
 }
 
 const MAP_NAMES = [

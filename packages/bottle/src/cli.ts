@@ -103,10 +103,12 @@ for (let seed = from; seed <= to; seed++) {
   const rule = violations.find(
     (v) => (!patch || news.has(v.rule)) && (!wanted || v.rule === wanted),
   )?.rule;
-  if (wanted && !rule && flags.includes("--shrink"))
+  if (wanted && !rule && flags.includes("--shrink")) {
+    const breaks = violations.some((v) => v.rule === wanted);
     console.log(
-      `  not shrunk: ${wanted} ${usual.includes(wanted) ? "breaks without the patch too" : "holds on this day"}`,
+      `  not shrunk: ${wanted} ${breaks ? "breaks without the patch too" : `holds on this day${patch ? " with the patch" : ""}`}`,
     );
+  }
   if (rule && flags.includes("--shrink")) {
     const small = await shrink(result, rule, { ...(patch && { patch }) }, (l) =>
       console.log(`    ${l}`),

@@ -60,6 +60,12 @@ export const FAULTS: Record<string, () => NamedPatch> = {
       'app.use("/v1/events/*", etag({ weak: true }))',
       'app.use("/v1/events/*", etag({ weak: true, generateDigest: () => new Uint8Array([1]).buffer }))',
     ),
+  "one address never answers": () =>
+    planted(
+      `${T}/server.ts`,
+      'app.get("/v1/sources", (c) => {',
+      'app.get("/v1/sources", async (c) => {\n    await new Promise(() => {});',
+    ),
   "nobody notices the arrival": () =>
     planted(
       `${W}/nav/Navigation.tsx`,

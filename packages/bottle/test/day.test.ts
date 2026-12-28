@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "vitest";
 import { FAULTS } from "../src/faults.ts";
+import { webProgram } from "../src/sim/bundle-web.ts";
 import type { Closure, Item, Plan } from "../src/world/plan.ts";
 import { type DayResult, day, planOf } from "../src/world/world.ts";
 
@@ -26,6 +27,20 @@ function anHour(): Plan {
   };
   return { ...plan, start, hours: 1, items: [closure] };
 }
+
+test("the web app is built alike in a test and on the command line", async () => {
+  const { NODE_ENV } = process.env;
+  const here = await webProgram();
+  process.env.NODE_ENV = "production";
+  try {
+    // (a name of its own, or it would be the one in memory)
+    const there = await webProgram({ name: "nothing", apply: (_, source) => source });
+    expect(there.id).toBe(here.id);
+  } finally {
+    process.env.NODE_ENV = NODE_ENV;
+  }
+  expect(here.code).not.toContain("jsxDEV");
+}, 180_000);
 
 let good: DayResult;
 beforeAll(async () => {

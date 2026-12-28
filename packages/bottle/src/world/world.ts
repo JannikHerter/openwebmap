@@ -535,6 +535,14 @@ export class World {
     };
     const answers: Record<string, { status: number; body: unknown } | undefined> = {};
     let open = Object.keys(paths).length;
+    let judged = false;
+    const judge = () => {
+      if (!judged && this.traffic?.alive) this.rules.api(answers);
+      judged = true;
+    };
+    // one that never answers mustn't keep the others from being looked at
+    for (const name of Object.keys(paths)) answers[name] = undefined;
+    this.after(MIN, "the look is over", judge);
     for (const [name, path] of Object.entries(paths))
       this.network.send(
         {
@@ -553,8 +561,8 @@ export class World {
                 status: answer.status,
                 body: text.startsWith("{") ? JSON.parse(text) : text,
               };
-            } else answers[name] = undefined;
-            if (--open === 0 && this.traffic?.alive) this.rules.api(answers);
+            }
+            if (--open === 0) judge();
           });
         },
       );
