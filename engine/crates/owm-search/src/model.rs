@@ -31,6 +31,10 @@ pub const F_STREET: u8 = 1;
 pub const F_HIDDEN: u8 = 2;
 pub const F_POSTCODE: u8 = 4;
 pub const F_HAS_HN: u8 = 8;
+/// A restricted or duplicate facility: keep its name and address, omit from category lists.
+pub const F_NO_NEARBY: u8 = 16;
+/// An unnamed facility without an address: no words or reverse address point.
+pub const F_CATEGORY_ONLY: u8 = 32;
 
 pub const KINDS: [&str; 9] =
     ["house", "street", "locality", "district", "city", "county", "state", "country", "other"];

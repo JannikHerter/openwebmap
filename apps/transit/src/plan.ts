@@ -63,6 +63,7 @@ export interface PlanDeps {
   stationExits?: StationExits;
   /** Shared vehicles (GBFS); none: plans with sharing are plans on foot. */
   rental?: RentalPlanner;
+  rentalOpen?: (it: MotisItinerary) => boolean;
   /** The feeds for an app that doesn't ask with `credits=1` (sharing-credits.ts); none: all. */
   forOldApps?: (feedId: string) => boolean;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
@@ -673,6 +674,56 @@ async function planBetween(
   params: URLSearchParams,
   signal?: AbortSignal,
 ): Promise<MotisPlan> {
+  const result = await planTrips(deps, params, signal);
+  // MOTIS keeps only the faster access to each departure. If the time of a
+  // filled leg rules out the bike, ask again with the walks so the bus stays.
+  if (!deps.rentalOpen) return result;
+  const open = result.itineraries.filter(deps.rentalOpen);
+  if (open.length === result.itineraries.length) return result;
+  const { rental: _, ...onFoot } = deps;
+  const walked = await planTrips(onFoot, params, signal).catch(() => {
+    signal?.throwIfAborted();
+    return undefined;
+  });
+  if (!walked) return { ...result, itineraries: open };
+  // MOTIS sizes pages by the trips it finds. Continue from the nearer
+  // cursor, or the next page could skip departures only reachable on foot.
+  const rides = pageOf(result, params);
+  const walks = pageOf(walked, params);
+  const shorter = rides && walks && (rides.back ? walks.from > rides.from : walks.to < rides.to);
+  const page = shorter ? walks : rides;
+  const onPage = (it: MotisItinerary) => !page || isOn(page, timeOn(page, it));
+  const itineraries = open.filter(onPage);
+  const key = (it: MotisItinerary) =>
+    JSON.stringify(
+      it.legs
+        .filter((l) => l.tripId)
+        .map((l) => [l.tripId, l.scheduledStartTime, l.from.stopId, l.to.stopId]),
+    );
+  const kept = new Set(itineraries.map(key));
+  const recommended = itineraries.some((it) => it.recommended);
+  for (const it of walked.itineraries) {
+    if (!onPage(it) || kept.has(key(it))) continue;
+    if (recommended) delete it.recommended;
+    itineraries.push(it);
+  }
+  itineraries.sort(
+    (a, b) =>
+      Date.parse(a.startTime) - Date.parse(b.startTime) ||
+      Date.parse(a.endTime) - Date.parse(b.endTime),
+  );
+  const direct = [
+    ...walked.direct,
+    ...result.direct.filter((it) => it.legs.some((l) => l.rental)),
+  ].sort((a, b) => a.duration - b.duration);
+  return { ...(shorter ? walked : result), itineraries, direct };
+}
+
+async function planTrips(
+  deps: PlanDeps,
+  params: URLSearchParams,
+  signal?: AbortSignal,
+): Promise<MotisPlan> {
   const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
@@ -782,10 +833,12 @@ async function planBetween(
   if (preModes.has("WALK") || preModes.has("RENTAL")) startSides.push(walkSide(walkFrom));
   if (postModes.has("WALK") || postModes.has("RENTAL"))
     destSides.push(walkSide(walkTo, wheelchair ? undefined : deps.stationExits));
-  if (rent?.start) startSides.push(shorterRides(rent.start, rent.direct));
+  const rides =
+    rent && deps.rentalOpen ? rent.direct.filter(deps.rentalOpen) : (rent?.direct ?? []);
+  if (rent?.start) startSides.push(shorterRides(rent.start, rides));
   if (parked) startSides.push(parked);
-  if (rent?.dest) destSides.push(shorterRides(rent.dest, rent.direct));
-  let direct = [...(walkDirect ? [walkDirect] : []), ...(rent?.direct ?? [])].sort(
+  if (rent?.dest) destSides.push(shorterRides(rent.dest, rides));
+  let direct = [...(walkDirect ? [walkDirect] : []), ...rides].sort(
     (a, b) => a.duration - b.duration,
   );
   // Only the first page is held to the time asked for: earlier and later pages are meant to

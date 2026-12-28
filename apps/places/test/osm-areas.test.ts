@@ -44,6 +44,12 @@ describe("OSM's outlines for area codes", () => {
   it("places what the services warn for, by number or by name", () => {
     // (codes and names as in warnings of December 2026)
     const areas: [ids: string[], areaDesc: string, inside: At, outside: At][] = [
+      [["EMMA_ID:CY001"], "Cyprus", [33.36, 35.17], [33.6, 34.8]],
+      [["EMMA_ID:GR016"], "Κρήτη", [25.13, 35.33], [25.13, 35.6]],
+      [["EMMA_ID:RS003"], "Beograd", [20.44, 44.81], [19.9, 44.81]],
+      [["EMMA_ID:PT003"], "Açores - Grupo Oriental", [-25.48, 37.78], [-25.4, 37.25]],
+      [["EMMA_ID:PT002"], "Açores - Grupo Central", [-27.2, 38.72], [-25.48, 37.78]],
+      [["NUTS2:BE21"], "Antwerpen", [4.4, 51.21], [4.35, 50.85]],
       // around the city of Poznań, which is a district of its own
       [["EMMA_ID:PL3021"], "województwo wielkopolskie powiat poznański", SWARZEDZ, [16.93, 52.41]],
       [["EMMA_ID:PL3064"], "Wielkopolskie Province Poznań County", [16.93, 52.41], SWARZEDZ],
@@ -63,8 +69,26 @@ describe("OSM's outlines for area codes", () => {
     }
   });
 
+  it("uses explicit FIPS codes for grouped counties and distinguishes Irish sea areas", () => {
+    const grouped = ["EI10", "EI14", "EI20", "EI25", "EI06", "EI24"].map((c) => `FIPS:${c}`);
+    expect(osm.place(grouped, "Connacht, Donegal").shapes).toHaveLength(6);
+    expect(holds(grouped, "Connacht, Donegal", [-9.05, 53.27])).toBe(true);
+    expect(holds(grouped, "Connacht, Donegal", [-6.26, 53.35])).toBe(false);
+    expect(
+      isCoast(
+        ["EMMA_ID:EI822", "EMMA_ID:EI806"],
+        "From Erris Head to Bloody Foreland to Belfast Lough",
+      ),
+    ).toBe(true);
+    expect(isCoast(["EMMA_ID:EI822", "EMMA_ID:EI010"], "Galway")).toBe(false);
+  });
+
   it("leaves out what it can't confirm", () => {
     const missing: [string[], string][] = [
+      [["EMMA_ID:PT002"], "Açores - Grupo Oriental"],
+      [["EMMA_ID:RS007"], "Belgrade"],
+      [["EMMA_ID:CY002"], "Cyprus"],
+      [["EMMA_ID:BE004"], "Brabant"],
       // sea and coast
       [["EMMA_ID:HR802"], "Rijeka region"],
       // the number of one district and the name of another
@@ -396,4 +420,56 @@ describe("MeteoAlarm warnings with OSM's outlines", () => {
     expect(failed).toEqual([]);
     expect(store.summary(DURING)).toContain("40 warnings");
   });
+});
+
+it("places all six DHMZ sea regions, with holes for the islands and a gap for older maps", async () => {
+  for (const [code, name, point] of [
+    ["HR801", "West Istrian coast region", [13.47, 45.07]],
+    ["HR802", "Kvarner i Kvarneric region", [14.06, 44.66]],
+    ["HR803", "Velebit channel region", [14.89, 44.68]],
+    ["HR804", "North Dalmatia region", [15.16, 43.75]],
+    ["HR805", "Middle Dalmatia region", [15.78, 43.15]],
+    ["HR806", "South Dalmatia region", [17.26, 42.61]],
+  ] as const) {
+    const id = `EMMA_ID:${code}`;
+    const xml = capFor([name, id]);
+    const [w] = parseCap(xml, "x", "DHMZ", { osm }).warnings;
+    expect(w?.warning.source).toBe("dhmz");
+    expect(
+      w?.shapes.some((s) => inShape([...point], s)),
+      code,
+    ).toBe(true);
+    expect(
+      w?.shapes.some((s) => inShape([16.55, 43.31], s)),
+      "Brač",
+    ).toBe(false);
+    expect(
+      w?.shapes.some((s) => inShape([16.45, 43.52], s)),
+      "Split",
+    ).toBe(false);
+  }
+  const mixed = capFor(
+    ["Middle Dalmatia region", "EMMA_ID:HR805"],
+    ["Splitsko-dalmatinska", "EMMA_ID:HR017"],
+  );
+  expect(parseCap(mixed, "x", "DHMZ", { osm }).warnings).toMatchObject([
+    { warning: { source: "dhmz" }, shapes: { length: 1 } },
+    { warning: { source: "meteoalarm", areasMissing: true }, shapes: { length: 1 } },
+  ]);
+  const cap = capFor(["Middle Dalmatia region", "EMMA_ID:HR805"]);
+  const impl = (async (url: string) =>
+    new Response(
+      url.endsWith("/w") ? cap : `<feed>${entry("w", "EMMA_ID:HR805")}</feed>`,
+    )) as typeof fetch;
+  const store = new MeteoAlarm(["hr"], "test", impl, osm);
+  await store.poll(DURING);
+  const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
+  const map = (sources: string[]) => all.onMap(["hr"], sources, { now: DURING, coast: true });
+  expect(map(["meteoalarm"]).warnings).toHaveLength(0);
+  expect(map(["meteoalarm"]).gaps.find((g) => g.country === "hr")?.why).toBe("coast");
+  expect(map(["meteoalarm", "dhmz"]).warnings).toMatchObject([{ source: "dhmz" }]);
+  expect(map(["meteoalarm", "dhmz"]).gaps.find((g) => g.country === "hr")).toBeUndefined();
+  expect(
+    parseCap(capFor(["Kvarner", "EMMA_ID:HR805"]), "x", "DHMZ", { osm }).warnings,
+  ).toHaveLength(0);
 });

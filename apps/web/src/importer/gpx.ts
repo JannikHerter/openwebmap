@@ -1,4 +1,4 @@
-import type { LngLat } from "../lib/geo.ts";
+import { type LngLat, lineLength } from "../lib/geo.ts";
 import {
   type Contents,
   fromOwnProps,
@@ -78,19 +78,45 @@ export function readGpx(xml: string): Contents {
   return { items, shapes };
 }
 
+export const MAX_TRACK_FILE_BYTES = 10 * 1024 * 1024;
+
+export interface GpxTrack {
+  name: string;
+  points: LngLat[];
+  distanceM: number;
+}
+
 /**
- * Points of the track in a GPX file, in order; a route (`rtept`) only if there is no track,
- * since files often carry both for the same way.
+ * Each track is a separate choice. Joining them in file order would route across gaps
+ * and count those jumps against the router's distance limit. Prefer tracks to routes
+ * since a file often carries both for the same way.
  */
-export function parseTrack(xml: string): LngLat[] {
-  const points: Record<string, LngLat[]> = { trkpt: [], rtept: [] };
+export function parseTracks(xml: string): GpxTrack[] {
+  const tracks: GpxTrack[] = [];
+  const routes: GpxTrack[] = [];
+  let title = "";
+  let points: LngLat[] = [];
+  let active: "trk" | "rte" | undefined;
   readXml(xml, {
     open(name, attr) {
-      const line = points[localName(name)];
-      const at = line && validLngLat(number(attr("lon")), number(attr("lat")));
-      if (at) line.push(at);
+      const tag = localName(name);
+      if (tag === "trk" || tag === "rte") {
+        active = tag;
+        title = "";
+        points = [];
+      } else if (active && tag === `${active}pt`) {
+        const at = validLngLat(number(attr("lon")), number(attr("lat")));
+        if (at) points.push(at);
+      }
+    },
+    close(name, text, parent) {
+      const tag = localName(name);
+      if (tag === "name" && localName(parent) === active) title = text.slice(0, 200);
+      if (tag !== active) return;
+      active = undefined;
+      const distanceM = lineLength(points);
+      if (distanceM > 0) (tag === "trk" ? tracks : routes).push({ name: title, points, distanceM });
     },
   });
-  const { trkpt = [], rtept = [] } = points;
-  return trkpt.length >= 2 ? trkpt : rtept;
+  return tracks.length ? tracks : routes;
 }

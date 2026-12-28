@@ -111,7 +111,11 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
               <span>
                 <span className="result-name">{text}</span>
                 <span className="result-address">
-                  {place.address ? <AddressText text={place.address} /> : place.name}
+                  {place.address ? (
+                    <AddressText text={place.address} country={place.country} />
+                  ) : (
+                    place.name
+                  )}
                 </span>
               </span>
             </button>

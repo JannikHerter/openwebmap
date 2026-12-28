@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.importer.parsePlaces
-import org.openwebmap.app.core.importer.parseTrack
+import org.openwebmap.app.core.importer.parseTracks
 import org.openwebmap.app.core.importer.readGpx
 import org.openwebmap.app.core.importer.toSaved
 import org.openwebmap.app.core.model.Place
@@ -101,13 +101,13 @@ class ExchangeTest {
         assertTrue(gpx.contains("<trkpt lat=\"50.740000\" lon=\"7.100000\"/>"))
         assertTrue(gpx.contains("<name>Köln → Bonn</name>"))
         assertEquals(listOf("Köln"), readGpx(gpx).items.map { it.name })
-        assertEquals(listOf(LngLat(6.96, 50.94), LngLat(7.1, 50.74)), parseTrack(gpx))
+        assertEquals(listOf(LngLat(6.96, 50.94), LngLat(7.1, 50.74)), parseTracks(gpx).single().points)
     }
 
     @Test
     fun `reads a route when the file has no track`() {
         val gpx = """<gpx><rte><rtept lat="50.1" lon="6.1"/><rtept lat='50.2' lon='6.2'></rtept></rte></gpx>"""
-        assertEquals(listOf(LngLat(6.1, 50.1), LngLat(6.2, 50.2)), parseTrack(gpx))
+        assertEquals(listOf(LngLat(6.1, 50.1), LngLat(6.2, 50.2)), parseTracks(gpx).single().points)
     }
 
     @Test
@@ -115,7 +115,7 @@ class ExchangeTest {
         // Kotlin reads "50.1d" and "0x1p5" as numbers; a file's coordinates are decimals
         val gpx = """<gpx><trk><trkseg><trkpt lat="50.1d" lon="6.1"/><trkpt lat="0x1p5" lon="6.2"/>""" +
             """<trkpt lat=" 50.3 " lon="6.3"/><trkpt lat="5.04e1" lon="6.4"/></trkseg></trk></gpx>"""
-        assertEquals(listOf(LngLat(6.3, 50.3), LngLat(6.4, 50.4)), parseTrack(gpx))
+        assertEquals(listOf(LngLat(6.3, 50.3), LngLat(6.4, 50.4)), parseTracks(gpx).single().points)
         assertNull(readGpx("""<gpx><wpt lat="50.1f" lon="6.1"><name>A</name></wpt></gpx>""").items.single().lngLat)
     }
 }
