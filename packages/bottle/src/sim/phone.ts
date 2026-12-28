@@ -228,10 +228,13 @@ export class Phone {
         const id = ++lastFrame;
         // the next multiple of a frame; a hidden page draws none, until it is shown
         const wait = () => {
-          const next = 1000 / 60 - ((kernel.now - process.startedAt) % (1000 / 60));
+          // counted, as adding up fractions may give the same time again
+          let n = Math.floor(((kernel.now - process.startedAt) * 60) / 1000);
+          const at = () => process.startedAt + (n * 1000) / 60;
+          while (at() <= kernel.now) n++;
           frames.set(
             id,
-            kernel.after(this.visible ? next : 1000, process, "frame", () => {
+            kernel.at(this.visible ? at() : kernel.now + 1000, process, "frame", () => {
               if (!this.visible) return wait();
               frames.delete(id);
               run(kernel.now - process.startedAt);

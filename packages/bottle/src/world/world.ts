@@ -26,6 +26,8 @@ const MIN = 60_000;
 export const SITE = "openwebmap.org";
 /** More requests of one page in a minute than any use of it needs. */
 const STORM = 60;
+/** The feeds' longest interval, and a little. */
+const ASKED_EVERY_MS = 6 * MIN;
 const TAR = "/bottle/valhalla/traffic.tar";
 const TILES = "/bottle/valhalla/valhalla_tiles.tar";
 
@@ -267,11 +269,23 @@ export class World {
     ) as { how: string; from: number } | undefined;
   }
 
-  /** How long a feed has been failing (ms), 0 = it is well. */
+  /**
+   * How long a feed has been failing (ms), 0 = it is well. Illnesses count as one that overlap, or
+   * follow each other sooner than the feed is asked again.
+   */
   illFor(host: Host | ""): number {
     const { now } = this.kernel;
-    const all = host ? [host] : (["router", "gateway"] as const);
-    return Math.max(0, ...all.map((h) => now - (this.illness(h)?.from ?? now + 1) + 1));
+    const all: readonly Host[] = host ? [host] : ["router", "gateway"];
+    const since = (h: Host): number => {
+      let from = this.illness(h)?.from;
+      if (from === undefined) return 0;
+      const own = this.plan.items.flatMap((i) => (i.kind === "ill" && i.host === h ? [i] : []));
+      // from the latest to the earliest, as long as they hang together
+      for (const i of own.sort((a, b) => b.to - a.to))
+        if (i.from < from && i.to > from - ASKED_EVERY_MS) from = i.from;
+      return now - from + 1;
+    };
+    return Math.max(...all.map(since));
   }
 
   /** The feed answers, but not with what is so, and nobody could tell. */

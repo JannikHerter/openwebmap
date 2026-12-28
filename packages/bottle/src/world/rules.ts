@@ -135,7 +135,8 @@ export class Rules {
     const { truth } = this.world;
     const free = truth.edge(key).speedKph;
     if (live >= free * 0.8) return;
-    if (this.world.lies("ndw") || this.world.illFor("ndw") || this.world.illFor("autobahn")) return;
+    if ((["ndw", "autobahn"] as const).some((h) => this.world.lies(h) || this.world.illFor(h)))
+      return;
     const at = [0, 3, 6, 9, 12, 15, 20, 25].map((m) => now - m * MIN);
     const slow = this.world
       .near(key)
