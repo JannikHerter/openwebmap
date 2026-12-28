@@ -383,6 +383,9 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     }
 }
 
+/// A block taken apart, and the bytes it says it takes.
+type Taken = (Box<dyn std::any::Any>, usize);
+
 /// `Limits::memory` counts what blocks say they take: the allocator knows how much that is.
 #[test]
 fn what_blocks_say_they_take_is_what_they_take() {
@@ -392,7 +395,7 @@ fn what_blocks_say_they_take_is_what_they_take() {
         owm_store::put_varint(&mut out, v);
         out
     };
-    let check = |what: &str, bytes: &[u8], read: &dyn Fn(&[u8]) -> (Box<dyn std::any::Any>, usize)| {
+    let check = |what: &str, bytes: &[u8], read: &dyn Fn(&[u8]) -> Taken| {
         let before = HELD.get();
         let (block, said) = read(bytes);
         let held = (HELD.get() - before) as usize;
@@ -403,12 +406,12 @@ fn what_blocks_say_they_take_is_what_they_take() {
         let table = places.first().map_or(0, |p| p.addresses_memory());
         table + places.iter().map(|p| p.memory()).sum::<usize>()
     };
-    let read_sheet = |b: &[u8]| -> (Box<dyn std::any::Any>, usize) {
+    let read_sheet = |b: &[u8]| -> Taken {
         let (sheet, streets) = Sheet::parse(b, 3, &shared).unwrap();
         let said = sheet.memory() + of_places(&streets);
         (Box::new((sheet, streets)), said)
     };
-    let read_places = |b: &[u8]| -> (Box<dyn std::any::Any>, usize) {
+    let read_places = |b: &[u8]| -> Taken {
         let mut r = Reader(b);
         let table = addresses(&mut r, &shared).unwrap();
         let found = places(&mut r, &shared, 100, &table).unwrap();
