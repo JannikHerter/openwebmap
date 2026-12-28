@@ -31,11 +31,13 @@ jobs:
       - name: Great Britain's files
         run: |
           sed -i 's/^UA = .*/UA = "timetable-data-scripts"/' scripts/data/transit-feeds.py
+          TRANSIT_COUNTRIES="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"') gb"; export TRANSIT_COUNTRIES
           f=$(grep -o '"id": "gb-[a-z-]*"' scripts/data/transit-feeds.jsonl | cut -d'"' -f4 | grep -v 'flixbus\|northern-ireland'); python3 -I scripts/data/transit-feeds.py download $f || true
           for n in 1 2; do m=(); for x in $f; do [[ -s data/transit/feeds/$x.gtfs.zip ]] || m+=("$x"); done; ((${#m[@]})) || break; echo "missing: ${m[*]}, again in 10 minutes"; sleep 600; python3 -I scripts/data/transit-feeds.py download "${m[@]}" || true; done
           ls -l data/transit/feeds/gb-*
       - run: python3 -I trial/gbdays.py data/transit/feeds 2>&1 | tee out/gbdays.txt
-      - run: python3 -I trial/far-stops.py data/transit/feeds 2>&1 | tee out/far-stops.txt
+      - if: always()
+        run: python3 -I trial/far-stops.py data/transit/feeds 2>&1 | tee out/far-stops.txt
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: files, path: out, retention-days: 7 }
