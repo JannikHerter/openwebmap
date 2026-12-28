@@ -108,6 +108,33 @@ pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String
     besides(&today(names), &typed, same, count).iter().any(Vec::is_empty)
 }
 
+/// The street's town, quarter or postcode was typed too, not only its name and perhaps the country: "Hoofdstraat
+/// Haren", but not "Rue Haute France". A word of the name typed says nothing about the town.
+pub fn town_typed(
+    e: &dyn Index,
+    missing: &Missing,
+    info: &Info,
+    typed: &[String],
+    same: &[(String, Vec<String>)],
+) -> Answer<bool> {
+    let mut town: HashSet<String> = info.pc.iter().flat_map(|pc| text::words(pc)).collect();
+    town.extend(info.pc.as_deref().map(text::norm_postcode));
+    for id in info.a[..=CITY].iter().filter(|id| **id != 0) {
+        // ("France" isn't Tremblay-en-France)
+        town.extend(town_words(&missing.now(e.part(*id))?.flatten().unwrap_or_default(), &[typed.to_vec()]));
+    }
+    // (every word typed, so not an "alt_name" like "Weg te Haren")
+    let names = today(&info.n);
+    let whole = |(k, n): &(&String, &String)| {
+        besides(&Names::from([((*k).clone(), (*n).clone())]), typed, same, |_| true).iter().any(Vec::is_empty)
+    };
+    let name = word_set(names.iter().filter(whole).map(|(_, n)| n));
+    // (still typing: "Hare", but "FR" isn't Frévent)
+    let begins = |w: &String| long(w) && town.iter().any(|t| t.starts_with(w.as_str()));
+    let of = |words: &HashSet<String>, w: &String| words.contains(w) || others(same, w).iter().any(|o| words.contains(o));
+    Ok(typed.iter().any(|w| (of(&town, w) || begins(w)) && !of(&name, w)))
+}
+
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {

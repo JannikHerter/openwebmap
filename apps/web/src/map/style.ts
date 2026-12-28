@@ -610,7 +610,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       tiles: [
         options.imageryYear
           ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=5`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=9`,
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=10`,
       ],
       tileSize: 256,
       // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's
