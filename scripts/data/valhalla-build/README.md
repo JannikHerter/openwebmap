@@ -87,8 +87,8 @@ at 106 instead of 122. For roads with a limit above 50 km/h the patch takes
 - Roundabouts, driveways and rough surfaces keep their own values.
 - A direction without a limit of its own has the road's general one. Valhalla gave it the other direction's (`maxspeed=60` with
   `maxspeed:backward=80`: 80 both ways; 13 such ways in the Netherlands).
-- Roads without a tagged limit keep the average. Two equal roads can so differ by a third or more in speed because
-  only one of them is tagged.
+- Roads without a tagged limit keep the average in towns, and motorways everywhere. Outside towns (road density up to 3 of 15) trunk to
+  tertiary roads get `90^0.7 · average^0.3 · (1 - 0.04 · curvature)`, at least the average: see below.
 
 **The router's own image has to be newer than such a graph**: without `infra/valhalla/speed-penalty.patch` the
 eco option (`top_speed` 100) avoids motorways the more, the faster they are in the graph.
@@ -139,16 +139,42 @@ stretches are left out, because another rule compared there had no value for the
 
 - **Roads with a lower limit in winter** need `seasonal-limits.patch` (below): with this patch alone Lithuania's motorways went from 5 to 12 %, Finland's fast roads from 7 to 13 %.
 - Motorways with a limit of 120 or 130 where cars drive 90 to 110: around Thessaloniki 17 to 25 % (24 stretches), in France 12 to 18 % (12).
-- Winding trunk roads with a limit of 90: 16 to 18 % (63).
-- The slowest roads: where the GPS tracks show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
+- On the GPS tracks, here with the slower cars too (the table has those that reach 60 km/h): winding trunk roads with a limit of 90 16 to 18 % (63).
+- The slowest roads, on the same wider choice of tracks: where they show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
   52 %, at 40 to 50 km/h (72) 10 and 25 %.
-- For Sweden and Turkey the tracks are too few to show a gain. Where the map has no limit nothing changes: half to two thirds
+- For Sweden and Turkey the tracks are too few to show a gain. The map has no limit for half to two thirds
   of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
 
-It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
+The rule for tagged limits changes routes, not only times. Between the two graphs of the Netherlands 124 of 871 car trips take another way (less than 80 %
 shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
 speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
 Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
+
+**Roads without a limit in the map.** Outside towns the general limit counts there, 80 to 100 by country. Cars drove 63 km/h in the median where
+we planned 51. The rule was fitted on 1,101 stretches of public GPS tracks, then tested on 633 others across 22 countries, sampled mainly where the map
+lacks limits. No test recording shares its number or a point with the fitted ones. But half of the recordings are anonymous, without a number: another part of one
+could have been in the fit. So the table has the identifiable ones on their own. It is an estimate: the rule is computed from the speeds of a graph without it.
+
+| Outside towns, no limit in the map | Stretches | Typical miss, before | After | Time off in the median |
+|---|---:|---:|---:|---:|
+| Identifiable recordings (137) | 325 | 36 % | 20 % | +28 → +5 % |
+| of these the most winding third | 109 | 35 % | 22 % | +26 → +8 % |
+| of these the slower half of the tracks | 175 | 34 % | 23 % | +18 → -6 % |
+| With the anonymous ones | 633 | 37 % | 20 % | +28 → +3 % |
+
+By country, with the anonymous ones: **Cyprus got worse**, 39 to 48 % (17 stretches of 7 anonymous recordings). Our time is 58 % too short there in the median,
+before 43 %. None of the 13 countries with 20 stretches or more got worse, but in Albania, Italy and Portugal the gain isn't certain.
+An earlier rule, with a limit of 80 and without the bends, made Albania worse (22 to 27 %).
+In Thessaloniki's streets without a limit, a town, the average is right (+2 %), so towns keep it. The tracks come from people out for a drive, some on motorbikes.
+
+The estimate differs from a built graph in two ways: the build takes the density of an edge's start node, the estimate the average of both ends; and the
+build knows limits tagged for one direction only (`maxspeed:backward`), the estimate takes such a road for one without a limit. Albania was built with the
+patch: 95 % of all 121 stretches without a limit measured there are within 22 % of the estimate, half are the same. Of the 27 of them in the test the typical miss is 25 % before,
+20 % by the estimate and 19 % as built, too few to be sure of the gain.
+
+Routes change too. Two graphs of Albania from the same map, with and without the rule, random trips: 62 of 500 by car take another way (21 by more than a fifth), those
+2 % shorter in the median. Whether they are faster wasn't measured. By bike 58 of 388 (35 by more than a fifth): **bikes avoid the roads that are now fast, and ride more on
+unpaved ones**, 651 km instead of 518 on the rides that change. No truck speed changes.
 
 The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked against NDW's times of two quiet days, 24 and 25 December,
 on the stretches of at least 100 m that are mostly ramp and have five good measurements or more. "Typical miss" is the median of how far we are off, whichever way:
