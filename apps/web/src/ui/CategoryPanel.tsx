@@ -875,11 +875,14 @@ export function CategoryPanel() {
     const last = previous.current;
     previous.current = { defs, categoryOpens, nearbyIntent, resumeCenter };
     if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
-    if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent) {
+    const returned = saved && last.resumeCenter !== resumeCenter;
+    if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent || returned) {
       setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
-      if (nearbyIntent?.nearest && !saved) setCheapestFirst(false);
+      setQuickestFirst(saved?.quickestFirst ?? false);
+      if (saved) setCheapestFirst(saved.cheapestFirst);
+      else if (nearbyIntent?.nearest) setCheapestFirst(false);
     }
-    if (last.nearbyIntent !== nearbyIntent || (saved && last.resumeCenter !== resumeCenter)) {
+    if (last.nearbyIntent !== nearbyIntent || returned) {
       setHours(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
     }
     if (last.nearbyIntent !== nearbyIntent) {
@@ -1244,8 +1247,8 @@ export function CategoryPanel() {
     ),
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
-  const driving = useDrivingTimes(center, complete);
-  const drives = visible.some((p) => driving.get(p.id));
+  const driving = useDrivingTimes(center, complete, tap);
+  const drives = visible.some((p) => driving.get(p.id) != null);
   const shown =
     drives && quickestFirst
       ? byDrivingTime(visible, driving)
@@ -1634,7 +1637,7 @@ export function CategoryPanel() {
                     ) : null}
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
-                    {drive ? (
+                    {drive != null ? (
                       <>
                         {" · "}
                         <span className="drive-time">

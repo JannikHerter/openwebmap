@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import type { DeviceDriving } from "../engine/driving.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { readStored } from "../lib/storage.ts";
@@ -10,7 +10,7 @@ import { readStored } from "../lib/storage.ts";
  */
 const files = () => readStored<string | null>("routeFiles", null);
 
-/** As many as one question may have (`MOST` in engine/driving.ts, loaded later). */
+/** As many as one question may have (`MOST` in engine/crates/owm-route/src/ask.rs). */
 const AT_ONCE = 100;
 
 let device: Promise<DeviceDriving> | undefined;
@@ -28,11 +28,13 @@ const NONE: Times = new Map();
 
 /**
  * Seconds by car from a place to others, by id: they come later, or never. Null: no road leads
- * there. What is known stays while places come and go.
+ * there. What is known stays while places come and go. `tap`: they may move the rows, so they wait
+ * until the one being pressed has its click.
  */
 export function useDrivingTimes(
   from: LngLat | undefined,
   places: readonly { id: string; lngLat: LngLat }[],
+  tap: RefObject<Promise<void> | undefined>,
 ): Times {
   const [known, setKnown] = useState<{ from?: LngLat; times: Times }>({ times: NONE });
   const times = known.from === from ? known.times : NONE;
@@ -50,7 +52,8 @@ export function useDrivingTimes(
           controller.signal,
         ),
       )
-      .then((found) => {
+      .then(async (found) => {
+        if (tap.current) await tap.current;
         if (controller.signal.aborted) return;
         const all = new Map(times);
         asked.forEach((p, i) => {
@@ -60,7 +63,7 @@ export function useDrivingTimes(
       })
       .catch(() => {}); // the list is complete without them
     return () => controller.abort();
-  }, [from, places, times]);
+  }, [from, places, times, tap]);
   return times;
 }
 

@@ -31,6 +31,7 @@ const manifest = new URL(self.name, self.location.href);
 const running = new Map<number, AbortController>();
 let engine: Promise<{ host: EngineHost; live: URL | undefined }> | undefined;
 let liveAt = Number.NEGATIVE_INFINITY;
+let refreshing: Promise<void> | undefined;
 
 async function get(url: URL, init?: RequestInit) {
   const response = await fetch(url, init);
@@ -49,13 +50,20 @@ async function open() {
 }
 
 /** Everyday times are better than none: without the live file it goes on. */
-async function refreshLive(host: EngineHost, url: URL) {
-  if (performance.now() - liveAt < LIVE_MS) return;
-  liveAt = performance.now();
+async function loadLive(host: EngineHost, url: URL) {
   try {
     const file = await (await get(url, { cache: "no-cache" })).arrayBuffer();
     await host.ask("route.live", new Uint8Array(file));
   } catch {}
+}
+
+/** Questions that come while it loads wait for the same file. */
+function refreshLive(host: EngineHost, url: URL) {
+  if (performance.now() - liveAt >= LIVE_MS) {
+    liveAt = performance.now();
+    refreshing = loadLive(host, url);
+  }
+  return refreshing;
 }
 
 async function ask(id: number, from: [number, number], to: [number, number][]) {

@@ -1,38 +1,41 @@
 import type { LngLat } from "../lib/geo.ts";
 import type { FromWorker, ToWorker } from "./driving.worker.ts";
 
-/** The most places of one question. */
-export const MOST = 100;
-
 /** Driving times worked out on this device (engine/crates/owm-route), from static files. */
 export class DeviceDriving {
-  private readonly worker: Worker;
+  /** Made at the first question, and anew at the next one after it failed (no connection). */
+  private worker: Worker | undefined;
+  private readonly manifest: string;
   private readonly waiting = new Map<number, (answer: FromWorker) => void>();
   private last = 0;
-  private broken = false;
 
   /** `manifest`: the URL that says where the files are. */
   constructor(manifest: string) {
-    this.worker = new Worker(new URL("./driving.worker.ts", import.meta.url), {
+    this.manifest = manifest;
+  }
+
+  private start() {
+    const worker = new Worker(new URL("./driving.worker.ts", import.meta.url), {
       type: "module",
-      name: manifest,
+      name: this.manifest,
     });
-    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+    worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
       this.waiting.get(data.id)?.(data);
       this.waiting.delete(data.id);
     };
-    this.worker.onerror = () => {
-      this.broken = true;
+    worker.onerror = () => {
+      worker.terminate();
+      this.worker = undefined;
       for (const [id, answer] of this.waiting) answer({ id, error: "The worker failed" });
       this.waiting.clear();
     };
+    return worker;
   }
 
-  /** Seconds by car to at most `MOST` places, null where no road leads. */
+  /** Seconds by car to at most 100 places (`MOST` in the engine's ask.rs), null where no road leads. */
   times(from: LngLat, to: LngLat[], signal: AbortSignal): Promise<(number | null)[]> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) return reject(signal.reason);
-      if (this.broken) return reject(new Error("The worker failed"));
       const id = ++this.last;
       const abort = () => {
         this.waiting.delete(id);
@@ -50,6 +53,7 @@ export class DeviceDriving {
   }
 
   private send(message: ToWorker) {
+    this.worker ??= this.start();
     this.worker.postMessage(message);
   }
 }
