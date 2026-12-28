@@ -1683,8 +1683,8 @@ class MapController(
         return FeatureCollection.fromFeatures(features)
     }
 
-    private fun traveledFeatures(part: List<LngLat>) = FeatureCollection.fromFeatures(
-        listOfNotNull(part.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) }),
+    private fun traveledFeatures(parts: List<List<LngLat>>) = FeatureCollection.fromFeatures(
+        parts.map { Feature.fromGeometry(line(it)) },
     )
 
     private fun congestionFeatures() = FeatureCollection.fromFeatures(
