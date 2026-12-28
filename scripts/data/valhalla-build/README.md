@@ -92,7 +92,7 @@ eco option (`top_speed` 100) avoids motorways the more, the faster they are in t
 **The offline regions of the Android app wait.** The phone routes with a Valhalla of its own. Apps from 0.10.0 on tell it not to avoid fast roads
 (`speed_penalty_factor`, `RoutingHttp.kt`), older ones can't, and all of them read the same list of regions. So `build-offline.sh` refuses
 a graph with these speeds (`owm_limit_speeds` in its `valhalla.json`), and the phones keep the regions of the graph before. Allow it
-with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days: apps from 0.6.0 on look for a new version every day.
+with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days, on 25 January 2027: apps from 0.6.0 on look for a new version every day.
 Who still has an older app after that gets detours on eco trips without a connection, until they update. Until then the disk of the server also
 holds the basemap and the packed graph the old regions are cut from.
 
@@ -120,23 +120,25 @@ The formula was fitted in the Netherlands only. Elsewhere it was checked on road
 | | Measured by | Stretches | Typical miss, before | After |
 |---|---|---:|---:|---:|
 | Great Britain, main roads | detectors, 2 days in June | 751 | 36 % | 10 % |
-| Flanders | detectors | 429 | 14 % | 6 % |
-| Finland, October | detectors | 335 | 15 % | 7 % |
+| Flanders | detectors | 421 | 14 % | 6 % |
+| Finland, October | detectors | 329 | 15 % | 6 % |
 | Lithuania | detectors | 269 | 22 % | 9 % |
 | Luxembourg | detectors | 315 | 19 % | 10 % |
 | France, national roads | detectors | 251 | 8 % | 6 % |
 | Thessaloniki | cars under way, 3 months | 392 | 46 % | 22 % |
-| 26 countries, mostly without detectors | public GPS tracks of OpenStreetMap | 2,339 | 31 % | 15 % |
-| of these the most winding third | | 780 | 33 % | 17 % |
+| 26 countries, mostly without detectors | public GPS tracks of OpenStreetMap | 2,185 | 30 % | 15 % |
+| of these the most winding third | | 729 | 32 % | 17 % |
 
 "Typical miss" is here the mean over the stretches. Only Lithuania was measured on a built graph, the others by the formula on the
-speeds of a graph without the patch; in Lithuania the two agree within 3 km/h on 95 % of the stretches. What got worse:
+speeds of a graph without the patch; in Lithuania the two agree within 3 km/h on 95 % of the stretches. In Luxembourg and France 33 and 36
+stretches are left out, because another rule compared there had no value for them. What got worse:
 
 - **Roads with a lower limit in winter**, which the build doesn't read yet: Lithuania's motorways 5 to 12 %, Finland's fast roads 7 to 13 %.
   Don't use a graph with this patch in winter without them.
 - Motorways with a limit of 120 or 130 where cars drive 90 to 110: around Thessaloniki 17 to 25 % (24 stretches), in France 12 to 18 % (12).
-- Winding trunk roads with a limit of 90: 17 to 19 % (68). On the few roads where cars really drive below 40 km/h the time is now 21 % too
-  short in the median (41 stretches, before: 1 % too long).
+- Winding trunk roads with a limit of 90: 16 to 18 % (63).
+- The slowest roads: where the GPS tracks show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
+  52 %, at 40 to 50 km/h (72) 10 and 25 %.
 - For Sweden and Turkey the tracks are too few to show a gain. Where the map has no limit nothing changes: half to two thirds
   of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
 
