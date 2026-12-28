@@ -53,6 +53,12 @@ jobs:
           c="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"')"; [[ $SET != gb ]] || c+=" gb"
           echo "TRANSIT_COUNTRIES=$c" | tee -a "$GITHUB_ENV"; export TRANSIT_COUNTRIES="$c"
           s=$SECONDS; python3 -I scripts/data/transit-feeds.py trial "$RUNNER_TEMP/base-feeds.txt" "$RUNNER_TEMP/base/scripts/data"; echo "download and check: $((SECONDS - s)) s" | tee out/summary.txt
+          # the publisher's server had two bad quarters of an hour on 28 December: the missing files again, twice at most
+          if [[ $SET == gb ]]; then for n in 1 2; do
+            missing=(); for f in $(grep -o '"id": "gb-[a-z-]*"' scripts/data/transit-feeds.jsonl | cut -d'"' -f4 | grep -v 'flixbus\|northern-ireland'); do [[ -s data/transit/feeds/$f.gtfs.zip ]] || missing+=("$f"); done
+            if ((${#missing[@]} == 0)); then break; fi
+            echo "missing: ${missing[*]}, again in 10 minutes"; sleep 600; python3 -I scripts/data/transit-feeds.py download "${missing[@]}" || true
+          done; fi
           ls data/transit/feeds/*.gtfs.zip | wc -l
           if [[ $SET == gb ]]; then ls data/transit/feeds/gb-*.gtfs.zip | wc -l; [[ $(ls data/transit/feeds/gb-*.gtfs.zip | wc -l) == 11 ]] || { echo "::error::not all of Great Britain's files"; exit 1; }
             python3 -I trial/gbwhat.py data/transit/feeds | tee out/gbwhat.txt; fi
