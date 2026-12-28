@@ -324,6 +324,30 @@ class ProgressTest {
     }
 
     @Test
+    fun `keeps the stop ahead when a loop starts backwards but accepts a return after a gap`() {
+        fun xy(x: Int, y: Int) = LngLat(13 + x / 68_457.0, 52 + y / 111_195.0)
+        val home = xy(0, 0)
+        val stop = xy(300, 300)
+        val loop = listOf(home, xy(300, 0), stop, xy(0, 300), home)
+        val route = Route(id = "r", mode = TravelMode.CAR, shape = loop, maneuvers = emptyList(), lengthM = 1200.0, timeS = 120.0)
+        val cum = cumulative(loop)
+        val stops = listOf(cum[2])
+        val trip = listOf(at(13.0), at(13.0, "via").copy(lngLat = stop), at(13.0))
+        val last = firstSnap(loop, home, 50.0, 5.0, 0.0)!!.snap.alongM
+        fun check(p: LngLat, heading: Double?, expected: Double, reached: Int) {
+            val along = snapAhead(loop, p, last, 50.0, heading, stops, cum)!!.alongM
+            assertEquals(reached, stopsReached(route, trip, 0, along, p, positions = stops))
+            assertEquals(expected, along, 0.5)
+        }
+        check(xy(0, 40), 0.0, 0.0, 0)
+        check(xy(0, 45), 180.0, 0.0, 0) // correcting the wrong start
+        check(xy(0, 150), null, 0.0, 0)
+        // No fix at the stop. Far along the next street, or heading home on the last one.
+        check(xy(150, 300), null, 750.0, 1)
+        check(xy(0, 150), 180.0, 1050.0, 1)
+    }
+
+    @Test
     fun `a car that drives away from its stop is not matched beyond it on the way back`() {
         fun at(m: Double, side: Double = 0.0) = LngLat(13.0 + m / 68_640.0, 52.0 + side / 110_540.0)
         // a new route: 200 m to the stop and back past where it was asked for

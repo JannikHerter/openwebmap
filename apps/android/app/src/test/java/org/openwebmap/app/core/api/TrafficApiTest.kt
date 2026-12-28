@@ -253,6 +253,24 @@ class TrafficApiTest {
     }
 
     @Test
+    fun `a report that begins where the route turns into its road is on it`() {
+        // the web app's test
+        val turn = LngLat(7.02, 51.0)
+        val route = listOf(LngLat(7.02, 50.99), turn, LngLat(7.1, 51.0))
+        val after = lineAt(turn, LngLat(7.03, 51.0))
+        assertTrue(eventOnRoute(after, route))
+        // too short to look past the turn: the road the service names tells
+        val short = lineAt(turn, LngLat(7.0205, 51.0))
+        assertTrue(eventOnRoute(short, route, short.coordinates))
+        // the other carriageway, up to the turn
+        val other = lineAt(LngLat(7.03, 51.0002), LngLat(7.02, 51.0002))
+        assertFalse(eventOnRoute(other, route))
+        assertFalse(eventOnRoute(after, route, other.coordinates))
+        // the road opposite, which ends at the turn
+        assertFalse(eventOnRoute(lineAt(LngLat(7.01, 51.0), LngLat(7.0197, 51.0), turn), route))
+    }
+
+    @Test
     fun `the road the service names tells a closed road from an open one beside it`() {
         // the web app's test: a lane 20 m beside the route, joined to it at both ends
         val lane = listOf(road[1], LngLat(7.002, 51.00018), LngLat(7.018, 51.00018), road[19])

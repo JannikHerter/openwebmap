@@ -128,15 +128,19 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the way back). And a spot beyond a stop that isn't reached is not taken when the route
   passes the car's last spot again on the way there (within 40 m, and within half the
   distance from that spot to the stop): the car got there directly, not by way of the stop.
-  It is then behind on the way out or off the route, and gets a new route to the stop. That
-  also holds for a car that did visit the stop, all of it without a position, and is back
-  behind its last one: it is sent to the stop again. The same in the web app.
+  On a loop the way back can be another street. If the new spot is less than half as far
+  from the last one as the stop is, it counts only if it is more than 100 m away and the
+  car is heading along that street in the right direction. A shorter move could just be
+  a driver correcting a wrong start. If the match is rejected, the car stays on the way
+  out or goes off the route and gets a new route to the stop. That can send a driver
+  back to a stop visited entirely without a position, on a loop or on a shared road.
+  The same in the web app.
 - **After kilometres without a position** (more than 2 km along the route: a tunnel, the
   browser in the background) several parts of the route can fit about equally well. The car is
   on the first one ahead of its last spot, so not beyond a stop it may not have got to, unless
   it drives along a later one: then it was at the stop meanwhile, and the stop counts as
-  reached. Until its direction shows which one, that is a guess, and the next position is matched from
-  the last spot before the gap again. The same in the web app.
+  reached. Until its direction shows which one, that is a guess, and the next position is
+  matched from the last spot before the gap again. The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to
@@ -362,9 +366,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`reservation:website`, `website:reservation`, `website:booking`) show the destination host and
   open it only on a tap. The tags come from the search index (`EXTRA_TAGS`), offline regions get
   them with their next build, and few places have one ([coverage](research/2026-12-menus.md)). The app shows reservation policy, never live availability.
-  Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
-  `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
+  Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") belong to the day they begin
+  on, also when the next day has a rule of its own, as in the web app
+  ([why](data-sources/opening-hours.md)). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
   date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
   (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its

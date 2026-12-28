@@ -130,7 +130,7 @@ fun snapAhead(
     /**
      * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
      * see `behind`: where the route may turn back, and the stop counts as reached anyway) does
-     * the direction decide, and positions are matched only up to where the next stop's reach
+     * the direction change the score, and positions are matched only up to where the next stop's reach
      * begins.
      * A car that turns round long before its stop stays on the way out (and gets a new route
      * to the stop), not on the way back beyond the stop.
@@ -222,12 +222,12 @@ fun snapAhead(
         // then, not past a stop it never got to)
         val anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.let { it.snap.copy(unsure = it.unsure) }
         if (anywhere == null || best == null || anywhere.alongM <= untilM ||
-            (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere))
+            (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere, headingDeg))
         ) best = anywhere
     }
     if (best == null || near || limitM.isFinite()) return best
     val stop = turnsAlongM.drop(reached).firstOrNull { it != null && it > lastAlongM }
-    if (stop == null || !comesBack(shape, cum, lastAlongM, stop, best)) return best
+    if (stop == null || !comesBack(shape, cum, lastAlongM, stop, best, headingDeg)) return best
     return snapAhead(
         shape, p, lastAlongM, maxDistanceM, headingDeg, turnsAlongM, cum, reached, accuracyM,
         limitM = max(lastAlongM, stop - STOP_REACHED_M),
@@ -235,16 +235,26 @@ fun snapAhead(
 }
 
 /**
- * Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there
+ * Whether the route comes back to the last spot or close to it after the stop. A car there
  * got there from the last spot, not by way of the stop: it turned back before it, or drives
  * away from it behind the start of a new route.
  */
-private fun comesBack(shape: List<LngLat>, cum: DoubleArray, lastAlongM: Double, stopM: Double, to: Snap): Boolean {
+private fun comesBack(
+    shape: List<LngLat>, cum: DoubleArray, lastAlongM: Double, stopM: Double, to: Snap, headingDeg: Double?,
+): Boolean {
     if (to.alongM <= stopM) return false
     val last = pointAlong(shape, cum, lastAlongM).point
+    val halfway = distanceM(last, pointAlong(shape, cum, stopM).point) / 2
+    // A loop may come back on another street. A short move even in the right direction
+    // can just be a corrected wrong start. Further out, require a heading along that street.
+    val awayM = distanceM(last, to.point)
+    if (awayM < halfway) {
+        if (awayM <= SNAP_BACK_M || headingDeg == null) return true
+        if (angleDiff(bearingDeg(shape[to.index], shape[to.index + 1]), headingDeg) > WITH_DEG) return true
+    }
     // (also on the other carriageway; and less than to the stop, so that a road straight on
     // past the stop doesn't count)
-    val nearM = min(STOP_REACHED_M, distanceM(last, pointAlong(shape, cum, stopM).point) / 2)
+    val nearM = min(STOP_REACHED_M, halfway)
     val back = snapToLine(shape.subList(0, min(to.index + 2, shape.size)), last, stopM) ?: return false
     return back.distanceM <= nearM && to.alongM >= back.alongM - nearM
 }

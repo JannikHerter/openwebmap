@@ -79,12 +79,14 @@ export function firstSnap(
   passes.sort((a, b) => Number(a.alongM < fromM) - Number(b.alongM < fromM));
   const first = passes[0] ?? nearest;
   if (passes.length < 2 || first.alongM <= maxDistanceM) return { snap: first, unsure: false };
-  const driven = passes.find(({ index }) => {
-    if (headingDeg === undefined) return false;
-    const turn = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat) - headingDeg;
-    return Math.abs(((turn + 540) % 360) - 180) <= WITH_DEG;
-  });
+  const driven = passes.find(({ index }) => drivesAlong(shape, index, headingDeg));
   return { snap: driven ?? first, unsure: !driven };
+}
+
+function drivesAlong(shape: LngLat[], index: number, headingDeg?: number) {
+  if (headingDeg === undefined) return false;
+  const turn = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat) - headingDeg;
+  return Math.abs(((turn + 540) % 360) - 180) <= WITH_DEG;
 }
 
 /**
@@ -103,7 +105,7 @@ export function snapAhead(
   /**
    * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
    * but not from before the middle to the stop before it; see `behind`: where the route may
-   * turn back, and the stop counts as reached anyway) does the direction decide, and
+   * turn back, and the stop counts as reached anyway) does the direction change the score, and
    * positions are matched only up to where the next stop's reach begins. A car that turns
    * round long before its stop stays on the way out (and gets a new route to the stop), not
    * on the way back beyond the stop. The Android app's `snapAhead` does the same.
@@ -204,13 +206,16 @@ export function snapAhead(
       !best ||
       anywhere.alongM <= untilM ||
       (next !== undefined &&
-        !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere))
+        !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere, headingDeg))
     )
       best = anywhere;
   }
   if (!best || near || Number.isFinite(limitM)) return best;
   const stop = turnsAlongM.slice(reached).find((t) => t !== undefined && t > lastAlongM);
-  if (stop === undefined || !comesBack(shape, cum ?? cumulative(shape), lastAlongM, stop, best))
+  if (
+    stop === undefined ||
+    !comesBack(shape, cum ?? cumulative(shape), lastAlongM, stop, best, headingDeg)
+  )
     return best;
   const limit = Math.max(lastAlongM, stop - STOP_REACHED_M);
   return snapAhead(
@@ -228,16 +233,29 @@ export function snapAhead(
 }
 
 /**
- * Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there
+ * Whether the route comes back to the last spot or close to it after the stop. A car there
  * got there from the last spot, not by way of the stop: it turned back before it, or drives
  * away from it behind the start of a new route.
  */
-function comesBack(shape: LngLat[], cum: number[], lastAlongM: number, stopM: number, to: Snap) {
+function comesBack(
+  shape: LngLat[],
+  cum: number[],
+  lastAlongM: number,
+  stopM: number,
+  to: Snap,
+  headingDeg?: number,
+) {
   if (to.alongM <= stopM) return false;
   const last = pointAlong(shape, cum, lastAlongM).point;
+  const halfway = distanceM(last, pointAlong(shape, cum, stopM).point) / 2;
+  // A loop may come back on another street. A short move even in the right direction
+  // can just be a corrected wrong start. Further out, require a heading along that street.
+  const awayM = distanceM(last, to.point);
+  if (awayM < halfway && (awayM <= SNAP_BACK_M || !drivesAlong(shape, to.index, headingDeg)))
+    return true;
   // (also on the other carriageway; and less than to the stop, so that a road straight on
   // past the stop doesn't count)
-  const nearM = Math.min(STOP_REACHED_M, distanceM(last, pointAlong(shape, cum, stopM).point) / 2);
+  const nearM = Math.min(STOP_REACHED_M, halfway);
   const back = snapToLine(shape.slice(0, to.index + 2), last, 0, stopM);
   return back !== undefined && back.distanceM <= nearM && to.alongM >= back.alongM - nearM;
 }

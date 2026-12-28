@@ -431,8 +431,7 @@ Quirks (2026-12-06):
   geometry (the match cache keys on it anyway).
 - The same data on `api.hamburg.de/datasets/v1/verkehrslage` (OGC API, gzipped) has only the
   11,021 features with distinct ids, its lines run **backwards**, and its `zeitstempel` is
-  local time marked as UTC. Not used. (The police reports of `hamburg` come from the same
-  API and are also drawn against the driving direction, which `hamburg.ts` corrects.)
+  local time marked as UTC. Not used. The police reports of `hamburg` also use WFS.
 - `strassenklasse` is unreliable (motorways appear as "Hauptverkehrsstraße"): not used.
 - The CSV download (`geodienste.hamburg.de/download?url=…wfs_hh_verkehrslage&f=csv`) is a
   3.5 MB zip with the same 20,430 segments in WGS84 and UTM. It would need a zip reader;
@@ -1041,21 +1040,21 @@ rest the description ("zwischen … und …", what happens, until when).
 | | `bw-incidents` | `hamburg` |
 |---|---|---|
 | Publisher | Landesmeldestelle BW + Stuttgart traffic control centre (IVLZ), via MobiData BW | Landesmeldestelle der Polizei Hamburg, via the city's Urban Data Platform |
-| Endpoint | `https://api.mobidata-bw.de/datasets/traffic/incidents/incidents_lmsbw.datex2.xml` ([dataset](https://mobidata-bw.de/dataset/meldung)), no registration | `https://api.hamburg.de/datasets/v1/verkehrsinformation/collections/meldungen_linien/items` ([dataset](https://api.hamburg.de/datasets/v1/verkehrsinformation)), OGC API Features, no registration |
+| Endpoint | `https://api.mobidata-bw.de/datasets/traffic/incidents/incidents_lmsbw.datex2.xml` ([dataset](https://mobidata-bw.de/dataset/meldung)), no registration | WFS 2.0.0 `https://geodienste.hamburg.de/wfs_verkehrsinformation`, layer `de.hh.up:meldungen_linien` ([dataset](https://metaver.de/trefferanzeige?docuuid=4ADDBB29-154D-40FF-B5BC-D6E86D890658)), no registration |
 | Format | DATEX II **v2.0** `SituationPublication`, ~1 MB of XML, ~45 KB gzipped | GeoJSON; `art`/`art_detail` are DATEX II record types, `start`/`end` UTC without a zone |
-| Content | ~35 reports (2026-12-05): ~25 closures, mostly Stuttgart city streets, and live incidents on B roads and motorways | ~370 current reports (2026-12-05): ~130 closures, roadworks, jams; Hamburg and the motorways around it |
-| Locations | `linearByCoordinates` (start, numbered intermediate points, end) on every record, in driving direction; one record per direction (`…_OPP` the opposite one). OpenLR and ALERT-C ignored | One line per report, drawn **against** the driving direction (from the head of a queue back, as ALERT-C counts): 98% of 1,200 motorway reports 2024–2026 |
-| Validity | `overallStartTime` + a `validPeriod` with the end; cleared reports stay a while as `suspended` + `cancel` | The collection is an archive (~50,000 reports since 2024); a CQL2 filter asks for `end` > now and `start` < now + 7 days. `end` is also when a report stopped being sent |
-| Refresh | Every few minutes; we poll every 5 min | Live; we poll every 5 min (~400 KB). The server's "next" link encodes the filter twice and fails: we page with `offset` |
-| Licence | **dl-de/by-2-0**, Ministerium für Verkehr Baden-Württemberg (MobiData BW) | **dl-de/by-2-0**, Freie und Hansestadt Hamburg, Polizei Hamburg |
+| Content | ~35 reports (2026-12-05): ~25 closures, mostly Stuttgart city streets, and live incidents on B roads and motorways | 255 line reports (2026-12-28), including 81 closures. Covers Hamburg and the motorways around it |
+| Locations | `linearByCoordinates` (start, numbered intermediate points, end) on every record, in driving direction; one record per direction (`…_OPP` the opposite one). OpenLR and ALERT-C ignored | One line per report, in driving direction (`srsName=EPSG:4326`, longitude first) |
+| Validity | `overallStartTime` + a `validPeriod` with the end; cleared reports stay a while as `suspended` + `cancel` | The layer is an archive. A WFS filter asks for `end` > now and `start` < now + 7 days. `end` is also when a report stopped being sent |
+| Refresh | Every few minutes; we poll every 5 min | Every 5 min (~500 KB). No paging advertised, so we request one more than the 5,000 report limit and reject a truncated answer |
+| Licence | **dl-de/by-2-0**, Ministerium für Verkehr Baden-Württemberg (MobiData BW) | [**dl-de/by-2-0**](https://www.govdata.de/dl-de/by-2-0), Freie und Hansestadt Hamburg, Polizei Hamburg [Daten bearbeitet] |
 
 Rules:
 - One report per `situation` (BW) or report id (Hamburg). Closures (`roadClosed`,
   `carriagewayClosures`) close the road; queues (`stationaryTraffic` / `queuingTraffic` /
   `slowTraffic`) slow it to 10 / 20 / 40 km/h, in their direction. The rest is shown only.
-- Directions: BW's records each close their own line's direction. Hamburg's lines are turned
-  round; a report naming one direction ("Richtung …", "stadteinwärts") closes that one, the
-  others ("in beiden Richtungen", or none named) close the way back too (`closureEdges`).
+- Directions: BW's records each close their own line's direction. Hamburg's WFS lines already
+  run in driving direction. A report naming one direction ("Richtung …", "stadteinwärts")
+  closes that one, the others ("in beiden Richtungen", or none named) close the way back too (`closureEdges`).
 - Trust: a closure with an end is hard however long it is planned for (as for BW's roadworks;
   an event of a week or more: 5 km/h penalty); a report without an end counts from its start
   until now, and a year of that only gets the penalty, so a fresh accident closure is hard and
@@ -1070,6 +1069,13 @@ Rules:
   slow anything.
 - Overlap: some Stuttgart closures are also in `bw-roadworks`, Hamburg's motorway reports
   overlap `autobahn`. The router closes the same edges twice; the map shows both reports.
+- Hamburg's earlier endpoint (`api.hamburg.de/datasets/v1/verkehrsinformation`) returned
+  HTTP 503 on 2026-12-28, even for the landing page. Its lines ran backwards. The same
+  reports on WFS run the other way, e.g. Am Dalmannkai eastbound. Keep the WFS order.
+- The Hamburg filter requires both dates. This excludes open-ended incidents, including
+  some short-lived queues and emergency closures. The times of planned works agree with
+  UTC. Some emergency reports in the archive have a start later than the time of
+  retrieval in UTC, so don't infer their validity from the start alone.
 - Hamburg's points-only reports (`hauptmeldungen_aktuell`, ~30 without a line) are not read.
 
 The DATEX II v3 feeds of CITA and Verkeerscentrum are read by the generic v3 reader `src/datex3.ts` (+ `src/sources/situations.ts` for
@@ -1229,7 +1235,14 @@ closed, in the road network's own shape (polylines, from the matched edges). A r
 the same shape there, so the apps also want the route within 3 m of it for 50 m, or for half of a
 shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only scheduled get it
 too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure with a line that
-couldn't be placed) the 40 m alone decide.
+couldn't be placed) the 40 m and the line's direction decide.
+
+The direction is compared where the line comes onto the route. Where the route turns into the reported
+road, the road before the turn is just as near there, so it is compared again 100 m along the line. With
+`closedRoads` it isn't compared: driving along the road proves it. Measured 2026-12-28 on 4,792 routes
+past 300 placed closures, 1,412 of them along the closed road (within 3 m, as above): 1,038 are told so
+(809 before). With `closedRoads` ignored, 1,002 are (809), and wrongly 242 of the 3,380 others (237).
+Of the 374 still missed with it, 327 have a line that runs against the route.
 
 Measured 2026-12-24 with that morning's 560 different placed closures and 2,114 routes past or over them,
 the edges of each route compared with the closed ones:
@@ -1348,7 +1361,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE (BW) | MobiData BW "Verkehrsmeldungen" (Landesmeldestelle BW) | Closures, jams, accidents | ✅ in use (`bw-incidents`) |
 | DE (BW) | MobiData BW roadworks | Roadworks and closures on B/L/K roads | ✅ in use (`bw-roadworks`) |
 | DE (SN, BB, SH) | Closures of Saxony, Brandenburg, Schleswig-Holstein | Closures and roadworks on all roads but the motorways | ✅ in use (`saxony`, `brandenburg`, `schleswig-holstein`) |
-| DE (HH) | Polizei Hamburg, api.hamburg.de `verkehrsinformation` | Closures, jams, accidents | ✅ in use (`hamburg`) |
+| DE (HH) | Polizei Hamburg, `wfs_verkehrsinformation` | Closures, jams, accidents | ✅ in use (`hamburg`) |
 | DE (HH) | Hamburg "Baustellen" (Bauweiser, api.hamburg.de `baustellen`) | Planned roadworks (~135, plus ~540 of the grid operator), **points** with texts | Open, dl-de/by-2-0; points only, the closures are in the police reports: not read |
 | DE (BW) | MobiData BW `rerouting_management_svzbw.datex2.xml` | The signposted detours of the roadworks (34 MB) | Open; detours are routes, nothing to close |
 | DE (BY) | Munich "Baustellen – temporäre Einschränkungen" (geoportal.muenchen.de WFS) | ~2,700 works + ~2,600 parking bans, **polygons**, closure only in the text | Open, dl-de/by-2-0; display only at best |
