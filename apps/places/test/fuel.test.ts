@@ -161,6 +161,16 @@ describe("FuelStore and /v1/fuel", () => {
     answers.bestat = JSON.stringify(statbel);
   });
 
+  it("asks LUSTAT in a language: it answers Node's default with HTTP 500", async () => {
+    const asked: unknown[] = [];
+    const store = new FuelStore("test", (async (url: string, init: RequestInit) => {
+      asked.push(new Headers(init.headers).get("accept-language"));
+      return fakeFetch(url);
+    }) as typeof fetch);
+    await store.refreshLuxembourg();
+    expect(asked).toEqual(["en", "en", "en"]);
+  });
+
   it("keeps a Luxembourg table's last answer when it fails (LUSTAT's HTTP 500)", async () => {
     const store = new FuelStore("test", fakeFetch);
     await store.refreshLuxembourg();

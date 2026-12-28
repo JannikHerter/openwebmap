@@ -1,0 +1,78 @@
+{
+  "type": "FeatureCollection",
+  "numberMatched": 3,
+  "features": [
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.22966004, 59.74971772], [10.23047257, 59.7458992]]
+      },
+      "properties": {
+        "PUB_ID": 1798362524,
+        "NUM_PERIODS": 0,
+        "CONFIDENTIALITY": "noRestriction",
+        "PROBABILITY": "certain",
+        "VEHICLE_USAGE": null,
+        "SITUATION_ID": "NPRA_HBT_23-01-2026.14720",
+        "START_TIME": "2026-01-26T00:00:00+01:00",
+        "END_TIME": "2026-12-31T23:59:59+01:00",
+        "LAST_UPDATE_TIME": "2026-12-18T16:53:53.092+01:00",
+        "DESCRIPTION": "Vegarbeid, vegen er stengt.|Omkjøring er skiltet.",
+        "LOCATION_DESCRIPTION": "Fv. 2704 Nøste i Lier, Buskerud - fv. 2704 Fjellheim skole i Drammen, Buskerud",
+        "ROAD_NUMBER": "F2704",
+        "SITUATION_TYPE": "MaintenanceWorks",
+        "ROAD_OR_CARRIAGEWAY_OR_LANE_MANAGEMENT_TYPE": null,
+        "IS_MAIN_RECORD": 1,
+        "ACTIVE": 0
+      }
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[10.22966004, 59.74971772], [10.23047257, 59.7458992]]
+      },
+      "properties": {
+        "PUB_ID": 1798362524,
+        "NUM_PERIODS": 0,
+        "CONFIDENTIALITY": "noRestriction",
+        "PROBABILITY": "certain",
+        "VEHICLE_USAGE": null,
+        "SITUATION_ID": "NPRA_HBT_23-01-2026.14720",
+        "START_TIME": "2026-01-26T00:00:00+01:00",
+        "END_TIME": "2026-12-31T23:59:59+01:00",
+        "LAST_UPDATE_TIME": "2026-12-18T16:53:53.092+01:00",
+        "DESCRIPTION": "Vegarbeid, vegen er stengt.|Omkjøring er skiltet.",
+        "LOCATION_DESCRIPTION": "Fv. 2704 Nøste i Lier, Buskerud - fv. 2704 Fjellheim skole i Drammen, Buskerud",
+        "ROAD_NUMBER": "F2704",
+        "SITUATION_TYPE": "RoadOrCarriagewayOrLaneManagement",
+        "ROAD_OR_CARRIAGEWAY_OR_LANE_MANAGEMENT_TYPE": "roadClosed",
+        "IS_MAIN_RECORD": 0,
+        "ACTIVE": 0
+      }
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[6.5927124, 62.45542145], [6.61131335, 62.46347046]]
+      },
+      "properties": {
+        "PUB_ID": 1798362524,
+        "NUM_PERIODS": 0,
+        "CONFIDENTIALITY": "noRestriction",
+        "PROBABILITY": "certain",
+        "VEHICLE_USAGE": null,
+        "SITUATION_ID": "NPRA_HBT_01-10-2026.144829",
+        "START_TIME": "2026-10-01T09:09:00+02:00",
+        "END_TIME": "2027-05-01T00:00:00+02:00",
+        "LAST_UPDATE_TIME": "2026-12-18T17:01:52.246+01:00",
+        "DESCRIPTION": "Aksellastrestriksjon.|Veg stengt, gjelder for lengde større enn 15 m.",
+        "LOCATION_DESCRIPTION": "Fv. 656 Gudmundset i Ålesund, Møre og Romsdal - fv. 656 Honningdal i Ålesund, Møre og Romsdal",
+        "ROAD_NUMBER": "F656",
+        "SITUATION_TYPE": "RoadOrCarriagewayOrLaneManagement",
+        "ROAD_OR_CARRIAGEWAY_OR_LANE_MANAGEMENT_TYPE": "roadClosed",
+        "IS_MAIN_RECORD": 0,
+        "ACTIVE": 0
+      }
+    }
+  ]
+}

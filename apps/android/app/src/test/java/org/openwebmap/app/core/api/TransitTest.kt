@@ -8,7 +8,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.setServedRegion
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
@@ -380,6 +382,21 @@ class TransitTest {
         val plain = TransitApi(server) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = "LATER|x"))
         assertTrue(plain.laterCursor!!.startsWith("LATER|"))
         assertEquals("900", server.requests.last().query.toMap()["maxPreTransitTime"])
+    }
+
+    @Test
+    fun `no walk between two stops in a closed area`() = runTest {
+        val http = FakeHttp()
+        setServedRegion(BUILT_IN_REGION.copy(countries = setOf("am")))
+        try {
+            TransitApi(http) { "en" }.plan(TransitQuery(LngLat(44.955, 39.79), LngLat(44.956, 39.791)))
+            fail("a walk in the enclave")
+        } catch (e: TransitException) {
+            assertTrue(e.noRoute)
+        } finally {
+            setServedRegion(BUILT_IN_REGION)
+        }
+        assertEquals(0, http.requests.size)
     }
 
     // port of motis.test.ts "shared bikes and scooters"

@@ -2,6 +2,8 @@ package org.openwebmap.app.car
 
 import android.graphics.PointF
 import android.graphics.Rect
+import org.openwebmap.app.core.api.gapsAhead
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
@@ -14,6 +16,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.navigationPuck
@@ -33,6 +36,9 @@ interface CarMapRenderer {
     /** There can be cached map tiles while offline even without a downloaded region. */
     fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null, offline: Boolean = false)
     fun setRoutes(routes: List<Route>, selected: Int)
+
+    /** From where the route ends to its places, as in `MapController.setRouteGaps`. */
+    fun setRouteGaps(gaps: List<List<LngLat>>)
     fun setCongestion(spans: List<CongestionSpan>)
 
     /** The part of the route `shape` driven already, up to `snap`, as in `MapController.setTraveled`. */
@@ -88,17 +94,22 @@ class CarMap(
     /** Where the map looks once it rests (the session asks the traffic of that view). */
     private val onView: (BBox, Double) -> Unit = { _, _ -> },
     private val offlineActive: () -> Boolean = { settings.prefs.value.offline },
+    /** What each point of a round trip is called: the way passes them only somewhere near. */
+    private val roundTripPoint: () -> String = { "" },
     private val language: () -> String,
 ) : CarMapRenderer.Listener {
 
     /** The routes offered before a trip, and which of them is highlighted. */
-    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>)
+    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>, val from: LngLat?)
 
     private var dark = false
     private var ready = false
     private var nav: NavState? = null
     private var fix: Fix? = null
     private var preview: Preview? = null
+
+    /** From where the trip's route ends to its places, also while a preview hides them. */
+    private var tripGaps: List<List<LngLat>> = emptyList()
 
     /**
      * The trip as far as the map is concerned: none while a route preview is open (a new
@@ -171,8 +182,8 @@ class CarMap(
     }
 
     /** `charging`: the charging stops the routes go through, numbered on the map as on the phone. */
-    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList()) {
-        preview = Preview(routes, selected, destination, charging)
+    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList(), from: LngLat? = null) {
+        preview = Preview(routes, selected, destination, charging, from)
         // a preview has no "road ahead" part: the routes fit into all that is free
         applyPadding()
         draw()
@@ -290,6 +301,20 @@ class CarMap(
             drawnSelected = selected
             renderer.setRoutes(routes, selected)
         }
+        // from where the route ends to the place itself, where no road leads there
+        val trip = this.nav
+        when {
+            trip == null -> tripGaps = emptyList()
+            // (while a new route is asked for, the stops passed are gone from the trip but not from
+            // the route: the dots stay as they are)
+            trip.status == RouteStatus.READY -> tripGaps = gapsAhead(trip.route, trip.waypoints, roundTripPoint())
+        }
+        renderer.setRouteGaps(
+            if (nav != null) tripGaps
+            else preview?.let { p ->
+                routes.getOrNull(selected)?.let { missedStops(it, listOf(p.from) + p.charging.map(Place::lngLat) + p.destination.lngLat) }
+            }.orEmpty().map { it.line },
+        )
         val congestion = nav?.congestion.orEmpty()
         if (congestion !== drawnCongestion) {
             drawnCongestion = congestion
@@ -346,7 +371,7 @@ class CarMap(
                     fitted.indices.all { fitted[it].shape === preview.routes[it].shape }
                 ) return true
                 fittedRoutes = preview.routes
-                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + preview.destination.lngLat), animate)
+                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + listOfNotNull(preview.from, preview.destination.lngLat)), animate)
             }
             else -> {
                 val at = fix?.lngLat ?: return false
