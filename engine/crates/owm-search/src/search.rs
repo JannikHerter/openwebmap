@@ -1050,7 +1050,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         near_village_found = !near.is_empty();
         strong |= near_village_found;
         hits.extend(near);
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     }
     // a house with the whole address: the postcodes alone, which have less of it, come after it
     // (not for "1300 Wavre", where a house 1300 has the postcode for its number)
@@ -2479,7 +2479,7 @@ fn near_village(
                             ids.extend(missing.now(e.first_k(&ask, VILLAGES))?.unwrap_or_default().ids);
                         }
                     }
-                    ids.sort_unstable();
+                    sort(&mut ids);
                     ids.dedup();
                     let typed = village.join(" ");
                     let (mut at, mut found) = (Vec::new(), HashMap::new());
