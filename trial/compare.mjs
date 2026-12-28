@@ -93,7 +93,19 @@ await pool(4, requests, async (r) => {
 console.log(`${requests.length} requests in ${countries.length} countries; asked again because of a difference: ${again}`);
 console.log("places and houses found by country:", Object.entries(per).map(([c, [a, b]]) => `${c} ${a}/${b}`).join(", "));
 console.table(kinds);
-for (const r of wrong.slice(0, 20)) console.log("DIFFERS", r.cc, r.kind, decodeURIComponent(r.path));
+// (each alone, so that nothing else slows a server down)
+wrong.push({ cc: "ge", kind: "differed on 28 December", path: "/api?q=" + encodeURIComponent("ეკლესია") + "+Street&lang=en&lon=44.071&lat=42.364&zoom=14" });
+for (const r of wrong.slice(0, 12)) {
+  console.log("DIFFERS", r.cc, r.kind, decodeURIComponent(r.path));
+  for (const [name, server] of Object.entries({ OLD: old, MOVED: moved, TYPOS: typos })) {
+    const said = new Map(), ms = [];
+    for (let k = 0; k < 12; k++) { const t = performance.now(), a = await get(server, r.path); ms.push(Math.round(performance.now() - t)); said.set(a, (said.get(a) ?? 0) + 1); }
+    console.log(`  ${name}: ${said.size} different answers of 12 (${[...said.values()].join(", ")}), ms ${ms.join(" ")}`);
+    const debug = await get(server, `${r.path}&debug=1`);
+    try { for (const f of JSON.parse(debug.slice(4)).features) console.log(`    ${f.properties.osm_type}${f.properties.osm_id} ${f.properties.name ?? f.properties.street} ${f.geometry.coordinates} | ${f.properties._debug}`); } catch { console.log(`    ${debug.slice(0, 300)}`); }
+  }
+}
+wrong.pop();
 const right = other.filter((o) => !/typo/.test(o.kind));
 console.log(`#840 changes ${right.length} answers of questions without a made typo:`);
 for (const o of right.slice(0, 60)) console.log(`${o.cc} ${o.kind}: ${new URL(`http://x${o.path}`).searchParams.get("q")}\n     ${o.b || "nothing"}\n  -> ${o.c || "nothing"}`);
