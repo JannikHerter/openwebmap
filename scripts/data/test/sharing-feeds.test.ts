@@ -24,6 +24,8 @@ interface Entry {
   docks?: boolean;
   every?: number;
   header?: string;
+  name?: string;
+  ownName?: true;
 }
 const json = (env?: Record<string, string>) => JSON.parse(run(["json"], env).out) as Entry[];
 const withHeader = () => JSON.parse(run(["json-header"]).out) as Entry[];
@@ -62,6 +64,15 @@ describe("sharing-feeds.jsonl", () => {
       expect(byName.get(name)?.size, name).toBe(1);
   });
 
+  it("hands on the names of the systems that the apps call by them", () => {
+    const named = systems.filter((s) => !s.off && "ownName" in s);
+    const passed = [...json(), ...withHeader()].filter((f) => f.ownName === true);
+    const names = (l: Array<{ id?: string; name?: string }>) => l.map((f) => [f.id, f.name]).sort();
+    expect(names(passed)).toEqual(names(named));
+    for (const f of passed) expect(f.name, f.id).toBeTruthy();
+    expect(passed.some((f) => f.header) && passed.some((f) => !f.header)).toBe(true);
+  });
+
   it("gives apps from before `credits=1` only what is CC0 or from a publisher they name", () => {
     const all = [...json(), ...withHeader()];
     const old = all.filter(({ id }) => forOldApps(new Map(all.map((f) => [f.id, f.credit])))(id));
@@ -83,6 +94,7 @@ describe("sharing-feeds.jsonl", () => {
 
   it("has the systems that need a header only where an older service doesn't look", () => {
     const hosts: Record<string, string> = {
+      "Client-Identifier": "gbfs.urbansharing.com",
       "ET-Client-Name": "api.entur.io",
       Authorization: "sharedmobility.ch",
     };
@@ -96,7 +108,7 @@ describe("sharing-feeds.jsonl", () => {
     expect(plain).toEqual([]);
     const lines = run(["shell"]).out.trim().split("\n");
     expect(lines.length).toBe(json().length);
-    expect(lines.join("\n")).not.toMatch(/entur|sharedmobility/);
+    expect(lines.join("\n")).not.toMatch(/entur|sharedmobility|urbansharing/);
     expect(lines.every((l) => l.split("|").length === 4)).toBe(true);
   });
 });

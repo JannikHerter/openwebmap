@@ -1,11 +1,12 @@
 // Which slots an experiment on GitHub's runners gets, and that every workflow asks for one.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   type Booking,
   bookingName,
   chooseSlots,
+  currentBookings,
   nightLeft,
   parseBooking,
 } from "./experiment-slots.ts";
@@ -60,6 +61,49 @@ it("reads its own bookings and no other artifact", () => {
     booking([2, 11], 45),
   );
   expect(parseBooking("web-dist", NOON)).toBeUndefined();
+});
+
+// 2026-12-27, 22:05:32: the run that booked slot 4 nine seconds before was in no list by status
+it("sees the booking of a run whose next job is just starting", async () => {
+  const at = "2026-12-27T22:05:23Z";
+  const answers: Record<string, unknown> = {
+    "runs?per_page=100": {
+      workflow_runs: [
+        { id: 52178472064, status: "in_progress" }, // itself
+        { id: 52178471109, status: "in_progress" },
+        { id: 52178000000, status: "completed" },
+      ],
+    },
+    "runs?status=in_progress&per_page=100": {
+      workflow_runs: [
+        { id: 52178472064, status: "in_progress" },
+        { id: 52170000000, status: "in_progress" }, // older than the newest page
+      ],
+    },
+    "runs?status=queued&per_page=100": { workflow_runs: [] },
+    "runs?status=pending&per_page=100": { workflow_runs: [] },
+    "runs?status=waiting&per_page=100": { workflow_runs: [] },
+    "runs/52178472064/artifacts?per_page=100": { artifacts: [] },
+    "runs/52178471109/artifacts?per_page=100": {
+      artifacts: [{ name: "experiment-slots_4_250", created_at: at }],
+    },
+    "runs/52170000000/artifacts?per_page=100": {
+      artifacts: [{ name: "experiment-slots_3_350", created_at: at }],
+    },
+  };
+  vi.stubGlobal("fetch", async (url: string) => {
+    const path = url.split("/actions/")[1] ?? "";
+    return path in answers ? Response.json(answers[path]) : new Response(path, { status: 404 });
+  });
+  try {
+    const bookings = await currentBookings();
+    expect(bookings.toSorted((a, b) => (a.slots[0] ?? 0) - (b.slots[0] ?? 0))).toEqual([
+      booking([3], 350, Date.parse(at)),
+      booking([4], 250, Date.parse(at)),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 // The runners are shared (docs/development.md#experiments-on-githubs-runners).

@@ -10,8 +10,8 @@ import { KeyIndex, Texts } from "./packed.ts";
  */
 
 /**
- * A location as the parsers hand it to the store. `evseIds`: the register's charge point ids
- * (normalised, comma-separated), so a register entry that a live feed also has can be left
+ * A location as the parsers hand it to the store. `evseIds`: charge point ids
+ * (normalised, comma-separated), so a duplicate listing in another feed can be left
  * out. Internal: the store doesn't send it.
  */
 export type FeedLocation = ChargeLocation & { evseIds?: string };
