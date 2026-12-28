@@ -334,7 +334,7 @@ class MapOverlaysTest {
         waitFor { map.style?.getLayer("owm-route") != null && drawn("owm-me-dot") }
         compose.runOnUiThread {
             with(checkNotNull(controller)) {
-                expect(Property.NONE, "owm-route", "owm-transit", "owm-sketch-fill", LAYER_MARKERS, LAYER_EVENT_LINES, "owm-flow")
+                expect(Property.NONE, "owm-route", "owm-route-gap", "owm-transit", "owm-sketch-fill", LAYER_MARKERS, LAYER_EVENT_LINES, "owm-flow")
                 setRoutes(listOf(route), 0)
                 setTraveled(shape, Snap(275, shape[276], 0.0, 390.0))
                 setTrafficVisible(false)

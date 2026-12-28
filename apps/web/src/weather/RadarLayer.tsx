@@ -48,7 +48,10 @@ const MAX_FRAME_WAIT_MS = 8000;
  */
 const attribution = (): string => {
   const cc = `<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>`;
-  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss (${cc}), GeoSphere Austria (${cc}), EUMETNET OPERA (${cc})`;
+  const sa = `<a href="${licenseUrl("CC BY-SA 4.0")}" target="_blank" rel="license noopener">CC BY-SA 4.0</a>`;
+  const dpc =
+    '<a href="https://dpc-radar.readthedocs.io/it/latest/" target="_blank" rel="noopener">Radar-DPC</a>';
+  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss (${cc}), GeoSphere Austria (${cc}), EUMETNET OPERA (${cc}) · OPERA + ${dpc} (${t("attrRadarAdapted")}, ${sa})`;
 };
 
 const radarUrl = (path: string) => `${window.location.origin}/api/places/v1/radar/${path}`;
@@ -79,7 +82,7 @@ function picturesOf(frames: RadarFramesResponse, frame: string): Picture[] {
   if (!frames.around) return [main];
   const around = {
     id: AROUND,
-    url: radarUrl(`${forecast ? "forecast" : frame}/around?sources=opera`),
+    url: radarUrl(`${forecast ? "forecast" : frame}/around?sources=opera${forecast ? "" : ",dpc"}`),
     bounds: frames.around.bounds,
   };
   return [around, main];

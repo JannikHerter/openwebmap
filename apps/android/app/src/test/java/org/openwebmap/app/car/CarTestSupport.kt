@@ -212,6 +212,13 @@ class RecordingRenderer : CarMapRenderer {
         routeUpdates++
     }
 
+    var routeGaps: List<List<LngLat>> = emptyList()
+        private set
+
+    override fun setRouteGaps(gaps: List<List<LngLat>>) {
+        routeGaps = gaps
+    }
+
     override fun setCongestion(spans: List<CongestionSpan>) {
         congestion = spans
     }

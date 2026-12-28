@@ -22,17 +22,22 @@
     <string name="attrImagerySources">Beeldbronnen en licenties</string>
     <string name="aboutTraffic">Wegbeheerders publiceren actuele verkeersinformatie als open data.</string>
     <string-array name="aboutTrafficSources">
-        <item>Duitsland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, de stad Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg en LBV.SH</item>
+        <item>Duitsland – Autobahn GmbH, MobiData BW, Digitale Plattform Stadtverkehr Berlin, Polizei Hamburg, de stad Hamburg, Freistaat Sachsen, Landesbetrieb Straßenwesen Brandenburg, LBV.SH en Stadt Dortmund</item>
         <item>Nederland – NDW</item>
-        <item>Luxemburg – CITA</item>
+        <item>Luxemburg – CITA en Administration des ponts et chaussées</item>
         <item>Vlaanderen – Verkeerscentrum, Meten-in-Vlaanderen en GIPOD</item>
-        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg en Département de la Charente-Maritime</item>
+        <item>Frankrijk – Bison Futé, Bordeaux Métropole, Rennes Métropole, Eurométropole de Strasbourg, Département de la Charente-Maritime en Ville de Paris</item>
         <item>Kroatië – Grad Zagreb</item>
         <item>Finland – Fintraffic</item>
         <item>Litouwen – Via Lietuva</item>
         <item>IJsland – Vegagerðin</item>
-        <item>Italië – Autostrada del Brennero</item>
-        <item>Spanje – Ajuntament de Barcelona</item>
+        <item>Italië – Autostrada del Brennero, Comune di Bologna, Settore Mobilità, en Provincia autonoma di Bolzano</item>
+        <item>Spanje – Ajuntament de Barcelona en Ayuntamiento de Madrid</item>
+        <item>Oostenrijk – Stadt Salzburg</item>
+        <item>Zwitserland – Tiefbauamt Kanton Zürich</item>
+        <item>Denemarken – Københavns Kommune</item>
+        <item>Noorwegen – Statens vegvesen</item>
+        <item>Wales – Traffic Wales © Crown copyright</item>
     </string-array>
     <string name="aboutAddressesTitle">Huisnummers in zoekresultaten</string>
     <string name="aboutAddressesIntro">Waar huisnummers in OpenStreetMap ontbreken, zet OpenWebMap gegevens uit officiële adresregisters om en voegt de ontbrekende nummers toe aan de zoekindex.</string>
@@ -470,6 +475,10 @@
     <string name="timetablePublishers">alle uitgevers en licenties</string>
     <string name="realtimeData">Vertragingen en meldingen:</string>
     <string name="to">Bestemming</string>
+    <string name="facilityWorking">In gebruik gemeld</string>
+    <string name="facilityOut">Buiten gebruik gemeld</string>
+    <string name="facilityCheck">Controleer de toegang en openingstijden ter plaatse. De gegevens komen uit een register en zijn niet live.</string>
+    <string name="facilityWater">Drinkwater</string>
     <string name="toilets">Toiletten</string>
     <string name="post">Postkantoren</string>
     <string name="toRoute">Ga naar de route op de kaart.</string>
@@ -625,6 +634,7 @@
     <string name="routeEndsShort">De route eindigt %1$s van de bestemming.</string>
     <string name="routeStartsFar">De route begint %1$s van je vertrekpunt.</string>
     <string name="routeMissesStop">De route komt niet dichter dan %1$s bij tussenstop %2$d.</string>
+    <string name="routeGapNotInTime">Dat stuk zit niet in de reistijd.</string>
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
@@ -641,6 +651,22 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyLitres">≈ %1$s l</string>
+    <string name="tripCost">≈ %1$s zonder tol</string>
+    <string name="tripCostEach">%1$s per persoon</string>
+    <string name="tripCostOld">prijs van %1$s</string>
+    <string name="tripCostEnter">Kosten berekenen</string>
+    <string name="tripCostTitle">Kosten van deze rit</string>
+    <string name="tripCostWithout">Een schatting, zonder tol, vignetten, veerboten en parkeren.</string>
+    <string name="tripCostPower">Elke kWh telt mee met jouw ene prijs. Onderweg laden kost meestal meer dan thuis, en wat bij het laden verloren gaat komt erbij.</string>
+    <string name="tripCostBorder">Dezelfde prijs geldt hier ook in het buitenland, waar die anders kan zijn.</string>
+    <string name="tripCostAround">de middelste prijs van de tankstations rond het vertrekpunt, gemeld op %1$s.</string>
+    <string name="tripCostSnapshot">de middelste prijs van de tankstations rond het vertrekpunt. Momentopname %1$s.</string>
+    <string name="tripCostYours">Jouw prijs per %1$s</string>
+    <string name="tripCostCurrency">Valuta</string>
+    <string name="tripCostPeople">Personen in de auto</string>
+    <string name="tripCostSaved">Je prijs is van %1$s.</string>
+    <string name="tripCostOnDevice">Je prijs blijft op dit apparaat.</string>
+    <string name="tripCostHint">Laat leeg om de gepubliceerde prijs rond het vertrekpunt te gebruiken, als die er is.</string>
     <string name="switchToRoute">Kies de route van %1$s</string>
     <string name="lessLitres">≈ %1$s l minder</string>
     <string name="lessKwh">≈ %1$s kWh minder</string>
@@ -727,6 +753,14 @@
     <string name="wxOsmArea">Door de dienst genoemd gebied: %1$s.</string>
     <string name="wxOsmOutline">De omtrek komt van bestuurlijke grenzen in OpenStreetMap.</string>
     <string name="wxAreasMissing">Niet alle gebieden van deze waarschuwing staan op de kaart, maar ze geldt voor allemaal.</string>
+    <string name="wxRoad">gevaarlijke rijomstandigheden</string>
+    <string name="wxPedestrian">gladde voetpaden</string>
+    <string name="wxDust">stof in de lucht</string>
+    <string name="wxMelt">smeltende sneeuw</string>
+    <string name="wxSourceAemet">Fuente: AEMET</string>
+    <string name="wxSourceFmi">Bewerkt naar · © Finnish Meteorological Institute (alerts.fmi.fi, CC BY 4.0)</string>
+    <string name="wxSourceDhmz">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0) · Zeegebieden bewerkt naar DHMZ (Otvorena dozvola, 27 december 2026)</string>
+    <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Bewerkt naar ANM. Alleen ter informatie. Raadpleeg de officiële waarschuwingen.</string>
     <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
     <string name="wxWarnings">Weerwaarschuwingen</string>
     <string name="wxMapTime">Tijd van de waarschuwingen</string>
@@ -748,6 +782,23 @@
     <string name="wxGapNote">Een lege kaart betekent hier niet dat er geen waarschuwing is.</string>
     <string name="wxMapToday">Vandaag</string>
     <string name="wxMapTomorrow">Morgen</string>
+    <string name="layerTemperature">Temperatuur</string>
+    <string name="layerWind">Wind</string>
+    <string name="wxModelTime">Tijd van de verwachting</string>
+    <string name="wxModelPlay">Verwachting afspelen</string>
+    <string name="wxModelPause">Verwachting pauzeren</string>
+    <string name="wxModelHere">In het midden van de kaart: %1$s</string>
+    <string name="wxWindFrom">%1$s uit het %2$s</string>
+    <string name="wxModelNote">Berekend %1$s door het model ICON-EU, één waarde voor ongeveer 7 km. Op bergen en in dalen is de verwachting van de plaats zelf nauwkeuriger.</string>
+    <string name="wxModelSource">Gebaseerd op gegevens van</string>
+    <string name="dirN">noorden</string>
+    <string name="dirNE">noordoosten</string>
+    <string name="dirE">oosten</string>
+    <string name="dirSE">zuidoosten</string>
+    <string name="dirS">zuiden</string>
+    <string name="dirSW">zuidwesten</string>
+    <string name="dirW">westen</string>
+    <string name="dirNW">noordwesten</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -759,7 +810,11 @@
     <string name="airAttributionBe">IRCEL-CELINE (Intergewestelijke Cel voor het Leefmilieu)</string>
     <string name="attrAir">Luchtkwaliteit:</string>
     <string name="airLegend">Luchtkwaliteitsindex, van zeer goed tot zeer slecht</string>
-    <string name="airLayerNote">Elk uur gemeten bij meetstations in Duitsland en België. Daartussen wordt niets geschat.</string>
+    <string name="airHourlyNote">Uurlijkse metingen op stations. Daartussen wordt niets geschat. Recente metingen zijn voorlopig.</string>
+    <string name="airAttributionEea">Metingen © Europees Milieuagentschap (EEA), stations © Europese Commissie. Index van OpenWebMap.</string>
+    <string name="airProcessed">OpenWebMap rondt de metingen af en berekent de index.</string>
+    <string name="airDatabase">Als de lijst metingen uit Cyprus bevat, vallen de rechten van OpenWebMap op de gecombineerde stationsdatabank onder CC BY-SA 4.0. De gegevens van elke aanbieder behouden hun eigen licentie.</string>
+    <string name="airProvisional">Voorlopig</string>
     <string name="airMeasuredAt">Gemeten %1$s</string>
     <string name="airLatest">Laatste meting %1$s</string>
     <string name="airOld">Vage stippen: meting ouder dan 2 uur</string>
@@ -774,6 +829,7 @@
     <string name="radarHeavy">zwaar</string>
     <string name="radarLegend">Regen van licht tot zwaar</string>
     <string name="attrRadar">Radar:</string>
+    <string name="attrRadarAdapted">opnieuw geprojecteerd en ingekleurd</string>
     <string name="chargingLive">Laadpunten</string>
     <string name="chargingPoints">Laadpunten</string>
     <string name="plugType2">Type 2</string>
@@ -921,6 +977,7 @@
         <item quantity="one">%d plaats importeren</item>
         <item quantity="other">%d plaatsen importeren</item>
     </plurals>
+    <string name="importTracks">Dit bestand bevat tracks, maar geen plaatsen om op te slaan.</string>
     <string name="importShapes">Lijnen, tracks en gebieden in het bestand kunnen niet als plaats worden opgeslagen.</string>
     <string name="importTooBig">Een bestand is te groot. Kies bij Google Takeout alleen ‘Opgeslagen’ en ‘Maps (je plaatsen)’.</string>
     <string name="importDamaged">Een deel van een bestand kon niet worden gelezen, dus er kunnen plaatsen ontbreken. Pak een ZIP-bestand uit en kies de bestanden erin.</string>
@@ -1146,6 +1203,7 @@
     <string name="meetingNone">Geen cafés of restaurants in het midden gevonden.</string>
     <string name="meetingFailed">De ontmoetingsplek kon niet worden berekend.</string>
     <string name="trackFollow">GPX-track</string>
+    <string name="trackPick">Kies een track om te volgen</string>
     <string name="trackChoose">GPX-bestand volgen</string>
     <string name="trackActive">Je volgt je GPX-track.</string>
     <string name="trackNotShared">Gedeelde links bevatten alleen start en einde.</string>
@@ -1178,6 +1236,12 @@
     <string name="reachError">Het gebied kon niet worden berekend.</string>
     <string name="reachHint">Het gekleurde gebied laat zien hoe ver je vanaf hier komt.</string>
     <string name="reachHintCar">Het gekleurde gebied toont hoe ver je van hier komt. Autotijden houden rekening met actueel verkeer.</string>
+    <string name="reachHintTransit">Vertrek %1$s, volgens de dienstregeling: zo ver kom je van deur tot deur als je op het beste moment vertrekt. Een schatting met tot 20 min lopen aan elk eind: een rivier of snelweg ertussen kan het langer maken.</string>
+    <string name="reachNoStops">Geen halte binnen 20 min lopen waarvan we een dienstregeling hebben.</string>
+    <string name="reachNoDepartures">Volgens onze dienstregelingen vertrekt hier in dit uur niets. Probeer een andere tijd.</string>
+    <string name="reachNoTimetable">Onze dienstregelingen lopen alleen van %1$s tot en met %2$s.</string>
+    <string name="reachNoTransit">Deze server kan het gebied voor het openbaar vervoer nog niet tonen.</string>
+    <string name="reachSteps">Trappen en liften zijn voor dit gebied niet gecontroleerd.</string>
     <string name="minutesShort">%1$s min</string>
     <string name="landmarkAt">bij %1$s</string>
     <string name="landmarkSpoken">Bij %1$s.</string>
@@ -1261,7 +1325,7 @@
     <string name="transitIncomplete">%1$s: tot nu toe zijn alleen sommige dienstregelingen opgenomen, vaak die van enkele regio\'s en steden of alleen die van de treinen, sommige alleen voor de komende twee weken. Er kunnen verbindingen ontbreken.</string>
     <string name="transitNoTrains">%1$s: de meeste treinen ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
     <string name="transitNoTrainsOrMetros">%1$s: de meeste treinen en de metro van sommige steden ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
-    <string name="transitNoTrainsOrWarsawMetro">%1$s: de meeste treinen en de metro van Warschau ontbreken hier, omdat we hun dienstregeling niet hebben. Er kan een trein of metro zijn, ook als er geen wordt getoond. Tot nu toe is alleen het stads- en streekvervoer van enkele steden en regio\'s opgenomen, deels alleen voor de komende dagen.</string>
+    <string name="transitNoTrainsOrWarsawMetro">%1$s: Veel treinen en de metro van Warschau ontbreken hier. We hebben een deel van de ritten van POLREGIO en het lokale vervoer van enkele steden en regio\'s, soms alleen voor de komende dagen.</string>
     <string name="transitNoCities">%1$s: de meeste treinen zijn opgenomen, maar in veel steden en regio\'s ontbreken bussen, trams en metro\'s nog. Er kan een betere verbinding zijn dan de getoonde.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
@@ -1340,6 +1404,7 @@
         <item quantity="other">%d plaatsen</item>
     </plurals>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
+    <string name="fuelSnapshot">Momentopname %1$s</string>
     <string name="fuelPrices">Brandstofprijzen</string>
     <string name="fuelMaxPrices">Maximumprijzen</string>
     <string name="fuelMaxNote">%1$s: officiële maximumprijzen vanaf %2$s. Tankstations mogen minder vragen.</string>

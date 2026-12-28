@@ -12,7 +12,16 @@ import {
 import { PublisherQueue, SharedWork, type Work } from "./imagery-queue.ts";
 import { cutJpeg } from "./jpeg-crop.ts";
 import { decodeJpeg } from "./jpeg-decode.ts";
-import { clearCollar, crop, decodePng, encodePng, enlarge, type Rgba, stack } from "./png.ts";
+import {
+  clearCollar,
+  crop,
+  decodePng,
+  encodePng,
+  enlarge,
+  isPng,
+  type Rgba,
+  stack,
+} from "./png.ts";
 
 /**
  * Disk cache + polite fetching for imagery tiles.
@@ -151,8 +160,8 @@ export class TileCache {
   }
 
   /**
-   * A tile of one publisher; `transparent` (a WMS only: a WMTS sends what it has) as a PNG
-   * that is transparent where the publisher has no photos, cached apart from the JPEG.
+   * For `transparent`, ask a WMS for a PNG and clear any padding (even on a WMTS).
+   * Cache the result apart from the unprocessed tile.
    * `signal` aborts when the client has gone; what it gets then ("busy") nobody sees.
    */
   async get(
@@ -176,7 +185,7 @@ export class TileCache {
         return { status: "error" };
       }
     }
-    const clear = transparent && source.upstream.kind === "wms";
+    const clear = transparent && (source.upstream.kind === "wms" || !!source.upstream.collar);
     const key = `${source.id}/${clear ? "t" : ""}${z}-${x}-${y}`;
     const cached = await this.read(key);
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
@@ -403,6 +412,9 @@ export class TileCache {
       if (!res.ok || !EXT[contentType]) return undefined;
       const body = Buffer.from(await res.arrayBuffer());
       if (body.length === 0 || body.length > 4 * 1024 * 1024) return undefined;
+      // Poland's WMTS labels even its transparent coastal PNGs as JPEG. Keep their alpha
+      // when stacking and choose the right extension for subsequent cache hits.
+      if (contentType === "image/jpeg" && isPng(body)) return { body, contentType: "image/png" };
       return { body, contentType };
     } catch {
       return undefined;
@@ -484,10 +496,13 @@ export class TileCache {
 
 /** A transparent tile without what its publisher paints around the photos (`collar`). */
 function withoutCollar(source: ImagerySource, tile: ImageryTile): ImageryTile | undefined {
-  const colour = source.upstream.kind === "wms" ? source.upstream.collar : undefined;
+  const colour = source.upstream.collar;
   if (!colour) return tile;
   try {
-    const image = decodePng(tile.body, TILE_SIZE);
+    const image =
+      tile.contentType === "image/jpeg"
+        ? decodeJpeg(tile.body, TILE_SIZE)
+        : decodePng(tile.body, TILE_SIZE);
     return clearCollar(image, colour) ? { body: encodePng(image), contentType: "image/png" } : tile;
   } catch (err) {
     console.warn(`imagery ${source.id}: ${(err as Error).message}`);
