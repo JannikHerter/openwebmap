@@ -253,6 +253,11 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
       [swap("stop_times.txt", ride("x", "08"), ""), "trip x has no first or last stop"],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1,x,\n"), "trip_id x is there twice"],
       [swap("trips.txt", "5,1,x,p\n", "6,1,x,p\n"), "trip x has no line"],
+      // (a list of trips that was cut off)
+      [
+        (t: Tables) => (t["stop_times.txt"] += ride("gone", "09")),
+        "times of a trip that isn't there: gone",
+      ],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,9,y,p\n"), "trip y has no days"],
       [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1, x ,\n"), "values of trip_id that only"],
       // (two services, of which only the second doesn't run on the 29th)

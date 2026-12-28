@@ -119,6 +119,8 @@ def complete(z, counts, shared):
     for r in t.rows:
         if not r:
             continue
+        if r[trip] not in ids["trip_id"]:
+            raise ValueError(f"times of a trip that isn't there: {r[trip]}")
         if r[stop] not in ids["stop_id"] or not r[seq].isdecimal() or any(r[i] and not TIME.fullmatch(r[i]) for i in (arr, dep)):
             raise ValueError(f"trip {r[trip]} has a stop or time that is none: {','.join(r)[:80]}")
         call = int(r[seq]), bool(r[arr] and r[dep])

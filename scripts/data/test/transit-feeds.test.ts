@@ -999,7 +999,7 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     const other = "route_id,agency_id,route_short_name,route_type\nr,A,2,3\n";
     for (const [file, why] of [
       [undefined, "without the next file: "],
-      [{ body: Buffer.from("no zip") }, "without the next file: BadZipFile"],
+      [{ body: Buffer.from("no zip") }, "without the next file: file: unreadable: BadZipFile"],
       [body({ "stop_times.txt": null }), "no complete timetable: stop_times.txt missing"],
       [body({ "routes.txt": other }), "route_id r is another one in the next file"],
     ] as const) {
@@ -1089,6 +1089,49 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     files["/get?file=20261230_20270103.zip"] = { body: Buffer.from("no zip") };
     expect((await load()).out).toContain("without the next file");
     expect(state().trips.slice(0, 5)).toEqual([21, 21, 21, 21, 0]);
+  });
+
+  it("compares a file with itself, also when the later one is gone again", async () => {
+    list(feed());
+    const long = (trips: number) => put("20261227", "20261231", undefined, trips);
+    const [now, next] = [long(30), put("20261230", "20270103", undefined, 100)];
+    page(now, next);
+    await run(["download"], { OWM_TODAY: "2026-12-28" });
+    await run(["imported"]);
+    expect(
+      Object.values(state().each as Record<string, { trips: number[] }>).map((s) =>
+        s.trips.slice(0, 5),
+      ),
+    ).toEqual([
+      [30, 30, 30, 30, 0],
+      [0, 0, 100, 100, 100],
+    ]);
+    // the 100 trips from the 30th on were the other file's
+    page(now);
+    long(31);
+    const alone = await run(["download"], { OWM_TODAY: "2026-12-29" });
+    expect(alone.out).toContain("a: new,");
+    expect(state().trips.slice(0, 4)).toEqual([31, 31, 31, 0]);
+    expect(state().each).toBeUndefined();
+
+    // the later file by itself, on its days
+    rmSync(feedDir(), { recursive: true });
+    page(now, next);
+    await run(["download"], { OWM_TODAY: "2026-12-29" });
+    await run(["imported"]);
+    put("20261230", "20270103", undefined, 40);
+    const fewer = await run(["download"], { OWM_TODAY: "2026-12-30" });
+    expect(fewer.out).toContain("collapsed: 40 trips on its busiest day of the next 14, 100 before");
+  });
+
+  it("takes no later file with half the trips on the days of another one", async () => {
+    list(feed());
+    page(put("20261227", "20261231", undefined, 100), put("20261230", "20261231", undefined, 49));
+    const { out } = await run(["download"], { OWM_TODAY: "2026-12-28" });
+    expect(out).toContain(
+      "without the next file: 49 trips on the busiest day of those that another file has too",
+    );
+    expect(state().trips.slice(0, 5)).toEqual([100, 100, 100, 100, 0]);
   });
 
   it("counts a file that begins later than its name says as a failure", async () => {

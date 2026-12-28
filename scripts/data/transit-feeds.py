@@ -764,6 +764,11 @@ def follows(feed, st, day):
     return (full - thin).days <= 3
 
 
+def halved(was, now):
+    # (a handful of trips halves easily)
+    return was >= 20 and now < was / 2
+
+
 def refuse(new, old, day):
     """Why a new file (its check's result) mustn't replace the old one, or None."""
     if new["last_day"] < day.isoformat():
@@ -776,8 +781,7 @@ def refuse(new, old, day):
             return f"starts on {new['first_day']}, the older file has {trips_on(old, d)} trips on {d}"
     span = [day + dt.timedelta(days=i) for i in range(COMPARE_DAYS)]
     was, now = (max(trips_on(s, d) for d in span) for s in (old, new))
-    # (a handful of trips halves easily)
-    if was >= 20 and now < was / 2:
+    if halved(was, now):
         return f"collapsed: {now} trips on its busiest day of the next {COMPARE_DAYS}, {was} before"
     return None
 
@@ -836,13 +840,14 @@ def romania(url, part, head, same, end):
 NEXT_FILE_MB = 300
 
 
-def join_days(url, part, checks, end):
-    """The file in `part` (the first of the addresses that resolve found) and the later ones as one GTFS file.
-    Returns its path in the folder `part`.days and a line for the log; raises Bad."""
+def join_days(url, part, stats, checks, end):
+    """The file in `part` (the first of the addresses that resolve found, with its check's result) and the later
+    ones as one GTFS file. Returns its path in the folder `part`.days, a line for the log and the check's result
+    of each file by its address; raises Bad."""
     folder = part + ".days"
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
-    files = []
+    files, each = [], {}
     for n, address in enumerate(url.split(" ")):
         address, days = address.rsplit("#", 1)
         path = os.path.join(folder, f"{n}.zip") if n else part
@@ -850,6 +855,16 @@ def join_days(url, part, checks, end):
             curl(address, "--max-time", "120", "--max-filesize", str(NEXT_FILE_MB << 20), "-o", path, end=end)
             if os.path.getsize(path) > NEXT_FILE_MB << 20:  # (older versions of curl only know it beforehand)
                 raise Bad(f"over {NEXT_FILE_MB} MB")
+            stats = checked(path, checks)
+            # (as on its first day, when it would be compared with the file before it)
+            first, last = (dt.datetime.strptime(d, "%Y%m%d").date() for d in days.split("-"))
+            for other in each.values():
+                shared = [d for d in (today() + dt.timedelta(days=i) for i in range(HORIZON))
+                          if first <= d <= last and trips_on(other, d)]
+                was, now = (max((trips_on(s, d) for d in shared), default=0) for s in (other, stats))
+                if halved(was, now):
+                    raise Bad(f"{now} trips on the busiest day of those that another file has too, {was} there")
+        each[address] = {k: stats[k] for k in ("from", "trips", "first_day", "last_day")}
         files.append(f"{path}:{days.replace('-', ':')}")
     out = os.path.join(folder, "joined.zip")
     try:
@@ -860,7 +875,7 @@ def join_days(url, part, checks, end):
         raise Bad("joining them took too long") from None
     if r.returncode:
         raise Bad((r.stderr.strip().splitlines() or ["they can't be joined"])[-1][:200])
-    return out, f"\n        {r.stdout.strip()}"
+    return out, f"\n        {r.stdout.strip()}", each
 
 
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
@@ -1013,22 +1028,28 @@ def about(part, stats, where, headers):
     return {**stats, **where, "sha256": sha256(part), "bytes": os.path.getsize(part), "date": date.isoformat()}
 
 
-def accept(part, path, feed, old, checks, until=None, compare=True):
-    """The check's result for a loaded file. Raises Refused or Waits when it is no good or worse than the one before.
-    `until`: the last day on which a file of a `days:` address counts, when a later one follows."""
-    broken = old.get("broken")
-    if broken and broken["sha256"] == sha256(part) and os.environ.get("FORCE") != "1":
-        if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
-            raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
+def checked(part, checks):
     with checks:
         c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if c.returncode:
         raise Refused(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
-    stats = json.loads(c.stdout)
+    return json.loads(c.stdout)
+
+
+def accept(part, path, feed, old, checks, source, compare=True):
+    """The check's result for a loaded file. Raises Refused or Waits when it is no good or worse than the one before."""
+    broken = old.get("broken")
+    if broken and broken["sha256"] == sha256(part) and os.environ.get("FORCE") != "1":
+        if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
+            raise Refused(f"still the file that broke the import on {broken['on']}: {broken['why']}")
+    stats = checked(part, checks)
     before = old if os.path.exists(path) and old.get("trips") else None
     if feed["url"].startswith("days:"):  # (this file is for its days: those after them aren't compared)
-        end = min(dt.date.fromisoformat(stats["last_day"]), until or dt.date.max)
+        # Of files that were joined only one is compared: this one as it was then, or the one that ran then
+        if before and "each" in old:
+            before = {**old, **(old["each"].get(source) or next(iter(old["each"].values())))}
+        end = dt.date.fromisoformat(stats["last_day"])
         within = lambda s: {**s, "trips": s["trips"][:max(0, (end - dt.date.fromisoformat(s["from"])).days + 1)]}
         before = before and within(before)
         why = refuse(within(stats), before, today()) if compare else None
@@ -1043,7 +1064,7 @@ def take(part, path, feed, old, good, where, said, headers, checks, **how):
     """Puts a loaded file (`part`) in its place if it is good. Returns the feed's new state and a line for the log; raises Refused."""
     if os.path.exists(path) and sha256(part) == old.get("sha256"):
         return {**good, **where}, "the same file again" + said
-    stats = accept(part, path, feed, old, checks, **how)
+    stats = accept(part, path, feed, old, checks, where["source"], **how)
     new = about(part, stats, where, headers)
     # the file of the last import stays until the next one has worked (broken, imported)
     # (a file without a state is one from before state.json)
@@ -1137,12 +1158,11 @@ def fetch_from(address, feed, old, seconds, checks):
             return take(part, path, feed, old, good, where, said, headers, checks)
         # Later files are an extra: today's must be good by itself, and whatever is wrong with them or with
         # the joined file, it comes in alone
-        starts = [dt.datetime.strptime(a.rsplit("#", 1)[1][:8], "%Y%m%d").date() for a in url.split(" ")[1:]]
-        until = min((d for d in starts if d > today()), default=dt.date.max) - dt.timedelta(days=1)
-        single = {**where, "source": url.split("#")[0]}
-        stats = accept(part, path, feed, old, checks, until)
+        single = {**where, "source": url.split(" ")[0].rsplit("#", 1)[0]}
+        stats = accept(part, path, feed, old, checks, single["source"])
         try:
-            joined, line = join_days(url, part, checks, end)
+            joined, line, each = join_days(url, part, stats, checks, end)
+            where["each"] = each
             # (the publisher's word on its age is about one of them: the zip has the newest table's)
             new, line = take(joined, path, feed, old, good, where, line, "", checks, compare=False)
         except (Bad, OSError) as e:
@@ -1152,7 +1172,7 @@ def fetch_from(address, feed, old, seconds, checks):
                 new["alone"] = about(part, stats, single, headers)
                 os.replace(part, path + ".alone")
             return new, line
-        new, line = take(part, path, feed, old, good, single, line, headers, checks, until=until)
+        new, line = take(part, path, feed, old, good, single, line, headers, checks)
         # (a joined file that broke the import isn't tried again tomorrow)
         return ({**new, "broken": old["broken"]} if "broken" in old else new), line
     finally:
