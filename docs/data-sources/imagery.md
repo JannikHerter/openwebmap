@@ -53,20 +53,29 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   out (Mecklenburg-Vorpommern below zoom 11, Thüringen below 9, Bayern below 7).
 - With a past year picked (NL history), the tiles further out are this overview as well,
   everywhere it covers.
-- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=9` (history `?v=5`), so
+- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=11` (web history `?v=6`), so
   browsers don't keep showing photos they cached (for up to 7 days, history 30). Bump it
   whenever what a tile URL returns changes.
 
-### Türkiye
+### Türkiye, Armenia and Georgia
 
 The [ESA WorldCover annual composite](https://esa-worldcover.org/en/data-access) fills the
 gaps in BKG along the Aegean and farther east. It is the **2021 median true-colour image**,
 so recent changes on the ground will be missing. It is used only for the overview. At tile
-zooms 8–11, tiles touching 26–45° E, 35.8–42.2° N get WorldCover below BKG, with both
-requested as transparent PNGs where they overlap. A tile may extend beyond Türkiye.
+zooms 8–11, we request tiles that touch the Türkiye box (26–45° E, 35.8–42.2° N) or
+the [shared OSM outlines](../../packages/shared/src/countries.ts) of Armenia or Georgia.
+The whole tile shows even where its centre is across a border. Where the mosaics overlap,
+both are transparent PNGs and BKG goes on top.
 Colours can change at the seam and a few missing pixels show the map beneath.
 On 2026-12-27 BKG had no pixels over İzmir or Ankara at z10 and filled the Istanbul tile.
 The composite also covers Van. The year picker uses the same overview.
+
+On 2026-12-28 the WMTS returned detailed 256 px images at Goris (10/643/389),
+Telavi (10/641/380) and Mestia (10/633/376). Checks at the eastern tips of Armenia and
+Georgia and the northern edge of Georgia returned imagery at all four tile zooms.
+The tiles either side of the old request limit at 10/640–641/385 and 10/633/378–379
+had no transparent pixels. The coast near Batumi and a few mountain pixels at Mestia
+were partly transparent.
 
 [Terrascope](https://docs.terrascope.be/Developers/WebServices/OGC/WMTSv2.html) serves the
 true-colour layer directly. Its EPSG:3857 WMTS starts at 8. At 6 and 7 the separate WMS
@@ -74,7 +83,10 @@ timed out over Ankara or showed seams, so those levels keep BKG alone with trans
 the date even though the layer has one year. Its KVP endpoint worked, the advertised
 REST template returned HTTP 400. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 allows caching, modification and commercial redistribution. The credit below includes
-ESA's requested source note for maps.
+ESA's requested source note for maps. [Terrascope's terms](https://terrascope.be/en/terms-use)
+allow use for any lawful purpose provided it does not harm other users or overload the service.
+The three countries share one queue and cache, with at most three concurrent requests
+and four per second on average.
 
 ## Sources
 
@@ -125,7 +137,7 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `no-dik-2026` | Dikeveien, Fredrikstad, Norway | Johannes Andersen | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Dikeveien, 19 Jul 2026 · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0) | 1.22 m served |
 | `hr-2025` | Eastern and southern Croatia | Državna geodetska uprava | [DOF5 WMS](https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities), `OI.OrthoimageCoverage` | [Otvorena dozvola](https://data.gov.hr/otvorena-dozvola) | Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola) | DOF5, 1:5,000 |
 | `md-2021` | Southern Moldova | AGCC | WMS `geodata.gov.md/geoserver/ows`, `orthophoto:2021_ortofoto_moldova_sud` | No conditions on access and use (see below) | Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled) | 20 cm |
-| `s2-2021` | Türkiye overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
+| `s2-2021` | Türkiye, Armenia and Georgia overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
 | `it-2024` | Italy: Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria | AGEA (Agenzia per le Erogazioni in Agricoltura) | WMTS `geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_2024/ImageServer/WMTS`, `GoogleMapsCompatible` (row before column), JPEG inside, transparent PNG at the edges, z0–18 | CC BY 4.0 (see below) | Ortofoto 2024: AGEA (tiled, CC BY 4.0) | 20 cm |
 | `it-2023` | Italy: Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio with the Vatican, Campania, Basilicata and San Marino | AGEA | the same with `2023` | CC BY 4.0 (see below) | Ortofoto 2023: AGEA (tiled, CC BY 4.0) | 20 cm |
 | `it-2022` | Italy: Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna | AGEA | the same with `2022` | CC BY 4.0 (see below) | Ortofoto 2022: AGEA (tiled, CC BY 4.0) | 20 cm |

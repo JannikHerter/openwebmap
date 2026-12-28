@@ -290,6 +290,21 @@ describe("tile → layers", () => {
     expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14)).toEqual([]);
   });
 
+  it("includes WorldCover tiles that reach Armenia or Georgia even from across the border", () => {
+    for (const z of [8, 9, 10, 11]) {
+      // Both eastern tips lie in tiles centred beyond the served region at z8.
+      expect(layers(46.62, 39.23, z)).toEqual(["s2-2021 (transparent)"]);
+      expect(layers(46.73, 41.28, z)).toEqual(["s2-2021 (transparent)"]);
+      expect(layers(42.73, 43.04, z)).toEqual(["s2-2021 (transparent)"]); // Mestia
+      expect(layers(46.5, 40.3, z)).toEqual([]); // between the two eastern tips
+    }
+    for (const z of [7, 12]) expect(layers(46.34, 39.51, z)).toEqual([]); // Goris
+    const view: [number, number, number, number] = [46.33, 39.5, 46.35, 39.52];
+    expect(sourcesInView(sources, view, 9)).toEqual([WORLDCOVER]);
+    expect(sourcesInView(sources, view, 11)).toEqual([]);
+    expect(sourcesInView(sources, view, 11, true)).toEqual([WORLDCOVER]);
+  });
+
   it("inside one publisher's area: its tile as it is", () => {
     expect(layers(9.182, 48.776)).toEqual(["de-bw"]); // Stuttgart
     expect(layers(13.405, 52.52)).toEqual(["de-be"]); // Berlin, inside Brandenburg's outline

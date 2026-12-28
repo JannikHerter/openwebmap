@@ -194,7 +194,8 @@ What the columns mean, and what ◐ stands for:
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on. ◐ some regions or cities only. Further out, the
   [Sentinel-2 overview](imagery.md#further-out-sentinel-2-zoom-510) reaches beyond those
-  surveys, including parts of Türkiye where WorldCover fills the gaps in BKG.
+  surveys. [WorldCover](imagery.md#türkiye-armenia-and-georgia) fills gaps in BKG in Türkiye
+  and provides the overview in Armenia and Georgia at tile zooms 8–11.
 - **Charging**: ✅ says whether a charger is free, ◐ only some of them do, or none
   ([charging.md](charging.md)).
 - **Fuel prices**: ✅ nationwide station feed, ◐ some stations (CY, IS, RO) or national caps (BE, LU) ([fuel.md](fuel.md)).
