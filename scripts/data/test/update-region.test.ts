@@ -148,7 +148,7 @@ cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
   // Execute the remote shell locally, without our environment like ssh, and wait for its detached worker.
   writeFileSync(
     join(root, "test-ssh"),
-    '#!/bin/bash\nunset OFFLINE_LIMIT_SPEEDS\neval "$2"\nwait\n',
+    '#!/bin/bash\nunset OFFLINE_LIMIT_SPEEDS OFFLINE_SEARCH\neval "$2"\nwait\n',
     { mode: 0o755 },
   );
   const launch = () =>
