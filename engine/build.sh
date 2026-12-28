@@ -59,7 +59,8 @@ fi
 if ! command -v rustup >/dev/null; then
   version=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
   echo "engine: building $what in Docker (rust:$version)" >&2
-  mounts=(-v "$PWD:/engine" -v "$cache:/cache" -v "owm-engine-rustup:/usr/local/rustup" -v "$out:/out")
+  # (apps/tiles: tools/height-pack builds on it, and cargo reads every member of the workspace)
+  mounts=(-v "$PWD:/engine" -v "$PWD/../apps/tiles:/apps/tiles:ro" -v "$cache:/cache" -v "owm-engine-rustup:/usr/local/rustup" -v "$out:/out")
   [[ $what != android ]] ||
     mounts+=(-v "${ANDROID_NDK_HOME:?the folder of the Android NDK}:/ndk:ro" -e ANDROID_NDK_HOME=/ndk)
   mkdir -p "$cache"

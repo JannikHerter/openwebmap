@@ -10,6 +10,8 @@ FROM rust:1.100.1-slim-bookworm AS engine
 ENV RUSTUP_TOOLCHAIN=1.100.1
 RUN rustup target add wasm32-unknown-unknown
 COPY engine /engine
+# (engine/tools/height-pack builds on it, and cargo reads every member of the workspace)
+COPY apps/tiles /apps/tiles
 RUN /engine/build.sh wasm /out
 
 FROM node:24-slim AS web

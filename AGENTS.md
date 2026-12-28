@@ -42,13 +42,20 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/signs               Lists the roads whose speed limit is probably wrong on the map: road signs in open
+                         street photos (Panoramax) and Flanders' sign register against the router's
+                         limits. By hand, no service; the web app's layer "Speed limits to check" asks
+                         people about them (src/signs). docs/data-sources/street-signs.md.
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
 engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours and
                          alternative routes so far), behind `owm-ffi`, WebAssembly in the web app and a native
                          library in the Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
-                         static files of blocks, by byte range; `owm-search` is the search's ranking (ADR 0026).
+                         static files of blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the
+                         road graph in cells of a pack, which tools/graph-pack makes from Valhalla's graph;
+                         `owm-heights` makes terrain tiles from heights stored near their source's resolution,
+                         in packs that tools/height-pack makes and checks (ADR 0026).
                          `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
                          changes, and the map tiles made from it.
 packages/shared          Types shared by the apps (traffic + places API contracts).

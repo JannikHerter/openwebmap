@@ -81,8 +81,8 @@ function library(value: string, region: Region, local: number) {
   };
 }
 
-/** Compares at 41 minutes past every 7th hour of so many days. */
-function compare(value: string, region: Region, from: string, days: number) {
+/** Compares at 41 minutes past every 7th hour of so many days. `theirs`: what the library is asked. */
+function compare(value: string, region: Region, from: string, days: number, theirs = value) {
   const zone = process.env.TZ;
   process.env.TZ = "UTC";
   try {
@@ -91,7 +91,7 @@ function compare(value: string, region: Region, from: string, days: number) {
     for (let at = start; at < start + days * DAY; at += 7 * 60 * MINUTE) {
       const own = ours(value, region, at);
       if (!own) continue;
-      expect(own, `${value} at ${new Date(at)}`).toEqual(library(value, region, at));
+      expect(own, `${value} at ${new Date(at)}`).toEqual(library(theirs, region, at));
       compared++;
     }
     expect(compared).toBeGreaterThan(3 * days);
@@ -112,8 +112,10 @@ it.each([
   "Mo,We,Fr 09:00-12:00",
   "Mo-Fr 07:00-19:00; We 07:00-13:00",
   "10:00-18:00",
-  "Mo-Su 18:00-02:00; Fr 10:00-12:00",
   "Sa 10:00-14:00; Fr 18:00-02:00",
+  "Th-Fr 18:00-02:00; Fr 00:00-02:00 off",
+  "open; Mo-We 23:00-06:00 off",
+  '07:00-24:00 open "Restaurant" || 07:00-01:00 open "Drive-in"',
   "Mo-Fr 10:00-25:30",
   "Mo 10:00-12:00, Tu 10:00-12:00",
   "Mo-Fr 08:00-18:00 || closed",
@@ -132,6 +134,24 @@ it.each([
   "reads %s as the library does",
   // over Easter and the change to summer time
   (value) => compare(value, "de", "2027-03-20", 18),
+  60_000,
+);
+
+// The one wanted difference: to us a night belongs to the day it begins on, the library ends it at
+// midnight if the next day has a rule after a ";" (docs/data-sources/opening-hours.md). It is asked
+// the same hours written so that no rule replaces another.
+it.each([
+  ["Tu-Th 18:00-01:00; Fr-Sa 18:00-02:00", "Tu-Th 18:00-01:00, Fr-Sa 18:00-02:00"],
+  ["Mo-Su 18:00-02:00; Tu off", "Mo,We-Su 18:00-02:00"],
+  ["Mo-Su 18:00-02:00; Fr 10:00-12:00", "Mo-Th,Sa-Su 18:00-02:00, Fr 10:00-12:00"],
+  ["Fr-Sa 18:00-05:00; Fr 18:00-01:00", "Sa 18:00-05:00, Fr 18:00-01:00"],
+  ["Mo-Su 18:00-02:00; Apr 1 off", "Jan 1-Mar 31 18:00-02:00, Apr 2-Dec 31 18:00-02:00"],
+])(
+  "reads the nights of %s as the library reads %s",
+  (value, theirs) => {
+    compare(value, "de", "2027-03-20", 18, theirs);
+    expect(() => compare(value, "de", "2027-03-20", 18)).toThrow();
+  },
   60_000,
 );
 
