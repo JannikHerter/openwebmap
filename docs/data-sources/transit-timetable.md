@@ -203,12 +203,18 @@ Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Ré
 **Six are off, because their file is about to end** and there was no newer one: Le Péage-de-Roussillon, Rochefort, Ambérieu, Albertville and Liancourt (on demand)
 on 31 December, Thiers on 2 January. Once their publisher has a new file, take the `off` away.
 
-**Lines in two files.** The complete copy stays (`replaces_lines`), and the other comes back if that file is missing or about to end:
+**Lines in two files.** Normally the complete copy stays (`replaces_lines`). Around Montélimar
+we compare individual trips instead (`not_in_bus_lines`). On every day the local bus runs in the
+import window, one regional coach must serve all its stops in order, within 100 m and at the same
+arrival and departure minutes. The coach may serve more stops. We keep the local trip if passengers
+would lose a boarding, a drop-off or a ride through to another trip. Where the files disagree this
+can leave similar trips in both. Even when the times agree, keeping a through ride can show a departure
+twice. If the preferred file is missing or about to end, the other copy comes back.
 
 | Line | Stays | Left out |
 |---|---|---|
 | E18 Montélimar – Privas | Montélimar's file: the same trips, and it has delays | Ardèche's |
-| 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's, which has the whole way to Valence and Dieulefit | Montélimar's, which has only the part near the city. One trip on school days is only there (8:57 from Montboucher) |
+| 27, 28, 30, 35, 35D, 52, 53 around Montélimar | Drôme's through coaches to Valence and Dieulefit and local trips such as the 08:57 from Montboucher on school days | Trips of Montélimar's file that Drôme covers, except those in a through ride |
 | 283 Mende – Clermont-Ferrand | Lio's (Occitanie), which has more trips and stops | Cantal's |
 | LTP01 near La Tour-du-Pin | The local network's (`fr-va`) | Isère's, the same trips |
 | X Belfort – Montbéliard | Belfort's: both files have six trips a day that the other lacks or has twice | Montbéliard's, which has each trip twice |
