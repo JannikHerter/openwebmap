@@ -61,7 +61,7 @@ function attribution(): string {
   const link = (url: string, text: string) =>
     `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
   const cc = link(licenseUrl("CC BY 4.0") ?? "", "CC BY 4.0");
-  return `${t("wxWarnings")}: Deutscher Wetterdienst (${cc}), KNMI (${cc}), GeoSphere Austria (${cc}), MeteoLux (CC0), ${link(licenseUrl(METEOALARM) ?? "", "EUMETNET – MeteoAlarm")}`;
+  return `${t("wxWarnings")}: Deutscher Wetterdienst (${cc}), KNMI (${cc}), GeoSphere Austria (${cc}), MeteoLux (CC0), Fuente: AEMET, FMI (${cc}), ANM (${cc}), ${link(licenseUrl("DHMZ") ?? "", "DHMZ")} (${link(licenseUrl("Otvorena dozvola") ?? "", "Otvorena dozvola")}), ${link(licenseUrl(METEOALARM) ?? "", "EUMETNET – MeteoAlarm")}`;
 }
 
 /** Under the other layers over the whole map and the labels, in whatever order they came. */
@@ -354,7 +354,11 @@ export function WarningsLayer() {
                 <details className="warnings-sources">
                   <summary>{t("wxMapSources")}</summary>
                   <SourceCredits
-                    sources={Object.keys(data?.read.checked ?? {}) as WeatherWarning["source"][]}
+                    sources={[
+                      ...(Object.keys(data?.read.checked ?? {}) as WeatherWarning["source"][]),
+                      // A stale feed can still have warnings on the map.
+                      ...(data?.read.warnings.map((w) => w.warning.source) ?? []),
+                    ]}
                     note={(source) => {
                       const at = data?.read.checked[source];
                       return at ? ` · ${t("wxMapChecked", { ago: formatAgo(at, now) })}` : "";

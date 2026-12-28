@@ -255,8 +255,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     if (steps != null) LoadLaterDepartures(vm, steps, ui, prefs)
     val turn = steps?.point
     val previewing by rememberUpdatedState(turn != null)
-    BackHandler(enabled = !navigating && ui.stack.size > 1) {
-        if (turn != null) steps?.index = null else vm.back()
+    BackHandler(enabled = navigating || ui.stack.size > 1) {
+        when {
+            navigating && ui.navEvent != null -> vm.closeNavEvent()
+            navigating -> vm.stopNavigation()
+            turn != null -> steps.index = null
+            else -> vm.back()
+        }
     }
 
     LaunchedEffect(Unit) { vm.locationRequests.collect { requestLocation() } }
@@ -1154,6 +1159,16 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
+    // Fitting the planned route also resets tilt and bearing. A separate reset would cancel the fit.
+    val margin = with(LocalDensity.current) { 56.dp.roundToPx() }
+    var wasNavigating by remember(c) { mutableStateOf(false) }
+    LaunchedEffect(c, navigating) {
+        if (!navigating) {
+            val preview = ui.route?.takeIf { wasNavigating && ui.panel == Panel.DIRECTIONS }
+            if (preview != null) c.fit(bboxOf(preview.shape), margin, routePreview = true) else c.resetNorth()
+        }
+        wasNavigating = navigating
+    }
     MotionEffects(c, nav, shownFix, headingState, ui.navCamera, nav3d, ui.following, prefs.navigationNorthUp)
 }
 
@@ -1211,10 +1226,6 @@ private fun MotionEffects(
             if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, course,
         )
         c.ride(view, nav.route.shape)
-    }
-    LaunchedEffect(c, navigating) {
-        // back from navigation: flat and north up again
-        if (!navigating) c.resetNorth()
     }
     // On leaving a trip, reset the camera before following the device again.
     PositionEffects(c, nav, shownFix, headingState, following)

@@ -23,6 +23,7 @@ import {
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { direction, locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { bothScripts } from "../lib/latin.ts";
 import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
@@ -45,7 +46,7 @@ import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import {
   outsideTransitCoverage,
   partialTransitCoverage,
-  type TransitGap,
+  TRANSIT_GAP_TEXTS,
 } from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
@@ -723,15 +724,6 @@ const MODES: Array<{
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
 
-/** What to say about a country's missing timetables. */
-const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
-  noTrains: "transitNoTrains",
-  noTrainsOrMetros: "transitNoTrainsOrMetros",
-  noTrainsOrWarsawMetro: "transitNoTrainsOrWarsawMetro",
-  noCities: "transitNoCities",
-  some: "transitIncomplete",
-};
-
 const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
 
 /** Countries with a working live traffic feed (from the traffic service), loaded once. */
@@ -1286,7 +1278,7 @@ export function DirectionsPanel() {
                         })
                       : null}
                     {energy?.tenths[i] && r.via.length ? " · " : null}
-                    {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
+                    {r.via.length ? t("viaRoads", { roads: viaNames(r) }) : null}
                   </span>
                 ) : null}
                 {sunAlong.sun[i] ? (
@@ -1359,7 +1351,7 @@ export function DirectionsPanel() {
               ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
-                  {t("viaRoads", { roads: route.via.join(", ") })}
+                  {t("viaRoads", { roads: viaNames(route) })}
                 </span>
               ) : null}
               {routes.length === 1 && sunAlong.sun[0] ? (
@@ -1560,6 +1552,12 @@ function Arrival({ leg }: { leg: LegLabel | undefined }) {
       {leg.durationFrom ? <span className="leg-duration">{leg.durationFrom}</span> : null}
     </span>
   );
+}
+
+/** "A2, Ерменски пат (Ermenski pat)" */
+function viaNames({ via, countries, roadCountries }: Route) {
+  const country = countries?.length === 1 ? countries[0] : undefined;
+  return via.map((name) => bothScripts(name, roadCountries?.[name] ?? country)).join(", ");
 }
 
 // Road labels, traffic and mode times update separately. The instructions stay the same.

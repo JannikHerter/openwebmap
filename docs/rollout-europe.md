@@ -20,7 +20,8 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
 From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
-The first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
+The step `offline` takes the regions' search files, texts included, from GitHub ([hosting.md](hosting.md#offline-search-files)); the rest of this
+paragraph is about cutting them on the server (`OFFLINE_SEARCH=`). There the first offline regions of so many countries take days: `build-offline.sh` asks Wikipedia for each region's texts, one request at a time
 (~2 h for Baden-Württemberg; Wikimedia allows a client without a contact in `WIKI_USER_AGENT` only
 [10 requests a minute](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits), one with it 200), and lists each new region when it is built. The previous basemap stays on the disk until the last one. `OFFLINE_WIKI=cached` in front of `region-update.sh` (or of `build-offline.sh`) fetches nothing: regions
 whose texts are in `data/offline-wiki/cache.sqlite` have them, that is every region built before, and the new ones come without
@@ -139,8 +140,9 @@ the pull requests ask for: new index, new basemap with shields, new graph with l
 regions.
 
 ```bash
-DRY_RUN=1 scripts/data/monthly-update.sh $box     # look first
-scripts/data/monthly-update.sh $box
+# (OFFLINE_SEARCH= : the server cuts the offline regions' search files itself)
+OFFLINE_SEARCH= DRY_RUN=1 scripts/data/monthly-update.sh $box     # look first
+OFFLINE_SEARCH= scripts/data/monthly-update.sh $box
 ```
 
 It takes longer than last month: the PC compiles Valhalla twice (once for the graph build of #723,
@@ -166,22 +168,22 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 - **Lower Saxony** (#754) asks to tell its survey office, LGLN, about the use (AGNB 7.2). Nobody has yet.
 - **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then go on where it
   stopped (more cases: hosting.md, just above [The tiles phase](hosting.md#the-tiles-phase)):
-  - *The build on your PC failed:* run `scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
+  - *The build on your PC failed:* run `OFFLINE_SEARCH= scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
     what the PC still has from last time.
   - *Only the search import on the server failed:*
 
     ```bash
     STEPS=search scripts/data/remote-build.sh local $box search swap
-    scripts/data/monthly-update.sh $box offline
+    OFFLINE_SEARCH= scripts/data/monthly-update.sh $box offline
     ```
 
   - *The build was finished, the upload or the swap stopped.* `STEPS` leaves out the timetables: without it, your PC's old
     ones would replace the server's.
 
     ```bash
-    STEPS="download tiles terrain overture worship search routing overlays" \
+    STEPS="download tiles terrain overture worship facilities search routing overlays" \
       scripts/data/remote-build.sh local $box fetch swap
-    scripts/data/monthly-update.sh $box offline
+    OFFLINE_SEARCH= scripts/data/monthly-update.sh $box offline
     ```
 
 - **Single parts**, for example only the map: `STEPS="tiles" scripts/data/remote-build.sh local $box`.
@@ -305,8 +307,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
    includes the new country's shops and church names.
 
    ```bash
-   UPDATE_SERIAL=1 STEPS="download tiles terrain overture worship search routing overlays venues" \
-     scripts/data/monthly-update.sh owm@maps.example.org
+   UPDATE_SERIAL=1 STEPS="download tiles terrain overture worship facilities search routing overlays venues" \
+     OFFLINE_SEARCH= scripts/data/monthly-update.sh owm@maps.example.org
    ```
 
    If it stops: [how to go on](hosting.md#using-less-disk-during-the-update). `region.json` goes live with the tiles: from then on
@@ -432,7 +434,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
    Every step looks at the disk before its download and stops there if it is too full: what was live stays live. Cut in the middle, the same command goes on.
    `basemap` asks for more than it leaves: the whole 50 GB before slimming, 5 % and the reserve, ~63 GB e, with the previous graph counted as free.
-5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job can go on now, with Türkiye's region.
+5. Look at it by hand (step 6 [above](#2-adding-the-next-country)). The texts job stays off: `offline-search.yml` collects the texts on GitHub.
 6. Once all is well, delete `data/keep`.
 7. A newer search index, if there is a release of it alone (built with `parts: search`, for the same countries). It touches neither the graph nor the map:
 
@@ -442,11 +444,33 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
    The way back is the same command with the big release's name. From here on name every step: a run without one would go on with the search release, and
    stop at `basemap`.
-8. Later: stop the texts job, `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`. It needs ~27 GB free right before it e, the 10 GB reserve included, and took
-   3 h 40 min for 48 countries. The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete:
-   their recipes read the previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end.
-   Cut, or stopped by "not enough disk for …" (before less than 10 GB stay free), it leaves some regions new and the others as they were. Both can be downloaded, and the
-   same command builds all of them again.
+8. Later: the offline regions. Their search files, texts included, are cut on GitHub from the index that is live, so start this for the release step 7 took (or
+   for the big one, if there was no step 7):
+
+   ```bash
+   gh workflow run offline-search.yml -f generation=<that release>   # publishes offline-<that release>, hours later
+   systemctl --user stop owm-update
+   quiet wait offline # on the server, once that is published (a new shell doesn't know `quiet`: step 4 has it)
+   ```
+
+   This needs the server's scripts to know the setting `OFFLINE_SEARCH`: deploy them first. The step finds the release by the live index, whichever release is
+   under way, and stops before any change if it is missing or was cut from another index. [More on it](hosting.md#offline-search-files). It needs ~27 GB free
+   right before it e, the 10 GB reserve included. With the 51 countries (2026-12-27, on
+   openwebmap.org) it took 27 minutes for all 122 regions m, and `MemoryMax=2G` was enough. The peak was that whole limit, 2.15 GB m, but it counts the page
+   cache, which the kernel gives back when it needs the room. The same step on a GitHub runner, with the real graph and a small stand-in for the map, peaked at
+   0.71 GB m. If it is ever killed for memory, set `MemoryMax=3G` in `quiet` and run it again.
+
+   To cut the files on the server instead, without `quiet` (its containers aren't in the service anyway): 3 h 40 min for 48 countries, and searches are slow
+   meanwhile.
+
+   ```bash
+   OFFLINE_SEARCH= OFFLINE_WIKI=cached scripts/data/region-update.sh offline
+   ```
+
+   The app offers each new region as soon as it is built, and the region's old files go then. The regions still to come stay complete: their recipes read the
+   previous basemap through hard links in `data/tiles/offline/.sources`. That one (38 GB) and the old packed routing tiles go at the very end. Cut, or stopped
+   by "not enough disk for …" (before less than 10 GB stay free), it leaves some regions new and the others as they were. Both can be downloaded, and the same
+   command builds all of them again.
 9. `rm data/jobs/region-update/current`: the next update starts anew.
 
 **The way back** once a step's own health check has passed:
@@ -479,7 +503,7 @@ Served from its data update on. The owner decided on 2026-12-25 to add it.
 
   ```bash
   rm data/tiles/offline/turkey.*
-  DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
+  OFFLINE_SEARCH= DISK_MARGIN_GB=10 OFFLINE_WIKI=cached scripts/data/build-offline.sh luxembourg
   ```
 
 - **Forward again:** `GENERATION=data-europe49-…` with `wait` and the steps, as in step 4. What isn't in service any more is downloaded again.
@@ -537,7 +561,7 @@ Served from their data update on, both in one.
 3. `quiet wait search layers terrain`, then right before the graph `region-update.sh disk`, then `quiet graph`. Not between 05:40 and 07:05 German time: the timetables arrive then and need room too.
 4. Look at routes and load for some hours, then `quiet basemap`, with 3 GB of memory ("Memory" below).
 5. The offline regions, once for all 51. Which command depends on the scripts on the server (`grep -c OFFLINE_SEARCH scripts/data/region-update.sh`):
-   - 1 or more: `quiet wait offline`. It takes the search files, Wikipedia's texts included, from the release `offline-data-europe51-…` that
+   - 1 or more: `quiet wait offline` (`MemoryMax=2G` is enough, the 3G of step 4 do no harm). It takes the search files, Wikipedia's texts included, from the release `offline-data-europe51-…` that
      [`offline-search.yml`](hosting.md#offline-search-files) made from the live index. It stops before any change if that is missing or was cut from another index.
    - 0: `OFFLINE_WIKI=cached scripts/data/region-update.sh offline`, without `quiet`. It cuts them on the server, which takes hours and slows the search down.
 
@@ -567,7 +591,7 @@ What is different from the update to 49:
   | `terrain` | 63 e | 27 GB whole m (`--dry-run`), 85 % more while it is rewritten, 5 % reserve |
   | `graph`, plain | 72 e | the 49's is 58.0 m, the two add 0.34 m |
   | `basemap` | 63 e, the previous graph (55 m) counted as free | 50 GB before slimming m, 5 % reserve |
-  | `offline` | 27 e | as for the 49 |
+  | `offline` | 27 e | as for the 49; it took 27 min m |
 
   On 2026-12-26 87 GB were free on openwebmap.org. That leaves 10 to 14 GB e to spare before `graph`, the tightest place, ~28 e after it, and ~82 e after `basemap`, which deletes the
   previous graph and replaces the 49's map. `offline` then writes a new packed graph (~14 e) and frees the 48's (13.6 m).
@@ -641,7 +665,7 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
 
 | Group | Country: feeds, MB of stop times | Sum |
 |---|---|---|
-| Initial groups | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · FI 1, 2,206 · NO 1, 907 · SE 1, 424 · IE 2, 573 · AT 1, 17 (ÖBB) · ES 10, 641 · PT 2, 1,637 · IT 7, 799 · PL 5, 351 · DK 1, 204 · LT 1, 87 · BG 1, 62 (Sofia) · CY 7, 44 | 434 feeds, at most 20.1 GB |
+| Initial groups | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · FI 1, 2,206 · NO 1, 907 · SE 1, 424 · IE 2, 573 · AT 1, 17 (ÖBB) · ES 10, 641 · PT 2, 1,637 · IT 7, 799 · PL 5, 351 · DK 1, 204 · LT 1, 87 · BG 1, 62 (Sofia) · CY 7, 44 · RO 2, 1.1 (through [our server](data-sources/transit.md#romania-ro)) | 436 feeds, at most 20.1 GB |
 | 1, what is left | LV 1 (buses: refuses GitHub's runners), 6 | 1 feed |
 | 2 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
 
@@ -649,10 +673,8 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
   biggest) [have times to change of their own](data-sources/transit-timetable.md#files-with-times-to-change-of-their-own) and came later.
   See the [trial import with the original four feeds](data-sources/transit.md#feeds).
-- **Missing networks** include Austrian local transport and most Belgian operators, which
-  [require registration](data-sources/transit.md#not-included-owner-must-register--sign).
-  The [TEC timetable](data-sources/transit.md#feeds) for Wallonia is available but disabled.
-  Romania's trains are ready but [the import can't download them](data-sources/transit.md#romania-ro).
+- **Missing networks** include Austrian local transport outside Vienna, which
+  [requires registration](data-sources/transit.md#not-included-owner-must-register--sign).
 - **Coaches across borders** (`eu`: FlixBus, BlaBlaCar Bus, 29 MB) are on: the entry `eu` in `TIMETABLES`. Not in the apps'
   coverage lists, `eu` isn't a country. DELFI's FlixBus and FlixTrain trips are left out while FlixBus' file is there. Check that the first
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).

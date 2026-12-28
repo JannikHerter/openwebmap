@@ -1,6 +1,7 @@
 import type { TrafficSummaryResponse } from "@openwebmap/shared";
 import type { LngLat } from "../lib/geo.ts";
 import { tn } from "../lib/i18n.ts";
+import { bothScripts } from "../lib/latin.ts";
 import { snapToGrid } from "../traffic/grid.ts";
 
 /**
@@ -136,10 +137,13 @@ export function areaName(a: AreaAddress, level: NameLevel): string | undefined {
   // a place node itself (a village far from any street) carries its own name
   const own = a.type === "city" || a.type === "locality" ? a.name : undefined;
   const city = a.city ?? own ?? a.locality ?? a.county;
-  if (level === "state") return a.state ?? a.county ?? city;
-  if (level === "district" && a.district && city && a.district !== city)
-    return `${a.district}, ${city}`;
-  return city ?? a.state;
+  const parts =
+    level === "state"
+      ? [a.state ?? a.county ?? city]
+      : [level === "district" && city && a.district !== city && a.district, city ?? a.state];
+  const country = a.countrycode?.toLowerCase();
+  const name = parts.flatMap((n) => (n ? [bothScripts(n, country)] : [])).join(", ");
+  return name || undefined;
 }
 
 export type TrafficLevel = "light" | "moderate" | "heavy";

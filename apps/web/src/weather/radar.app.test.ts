@@ -80,7 +80,15 @@ test("rain radar shows the rest of Europe around DWD's image, and says where the
   const url = () => app.map.getSource("owm-radar-around")?.url;
   await click(button("Map layers"));
   await click(button("Rain radar"));
-  await waitFor(() => expect(url()).toBe(`${API}/202611241500/around?sources=opera`));
+  await waitFor(() => expect(url()).toBe(`${API}/202611241500/around?sources=opera,dpc`));
+  const credit = document.createElement("div");
+  credit.innerHTML = app.map.getSource("owm-radar").attribution;
+  expect(credit.textContent).toContain(
+    "OPERA + Radar-DPC (reprojected and recoloured, CC BY-SA 4.0)",
+  );
+  expect(
+    credit.querySelector("a[href='https://creativecommons.org/licenses/by-sa/4.0/']"),
+  ).toBeTruthy();
   expect(app.map.getSource("owm-radar-around").coordinates[0]).toEqual([-12.2, 64.4]);
   // both under the labels, and its pixels end where DWD's image starts
   const ids = app.map.getStyle().layers.map((l: { id: string }) => l.id);

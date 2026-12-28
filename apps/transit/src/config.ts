@@ -53,6 +53,10 @@ export const config = {
    * sharedmobility.ch (Switzerland) a mail address. Each value goes only to its `origin`.
    */
   gbfsHeaders: {
+    "Client-Identifier": {
+      origin: "https://gbfs.urbansharing.com",
+      value: "openwebmap-transit",
+    },
     "ET-Client-Name": {
       origin: "https://api.entur.io",
       value: env("TRANSIT_ENTUR_CLIENT_NAME", ""),

@@ -1,0 +1,142 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "TravelTimeSimple_v2.25696938",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [5.12587569, 60.36273873],
+          [5.12398317, 60.36241593],
+          [5.12297761, 60.36206006],
+          [5.12220634, 60.36159507],
+          [5.12122766, 60.36055353],
+          [5.12042393, 60.35989608],
+          [5.1194098, 60.35944906],
+          [5.11821229, 60.35912399],
+          [5.11562099, 60.35875769],
+          [5.1142304, 60.35852668],
+          [5.11202226, 60.35786331],
+          [5.11058467, 60.35724869],
+          [5.10833019, 60.35631937],
+          [5.10743102, 60.35603469],
+          [5.1061748, 60.35572319],
+          [5.10443166, 60.35551083],
+          [5.10232058, 60.3556056],
+          [5.10095992, 60.35557575],
+          [5.09983417, 60.35525589],
+          [5.09928896, 60.35488917],
+          [5.09899972, 60.35434261],
+          [5.09906803, 60.35394056],
+          [5.09951084, 60.35315043],
+          [5.09979406, 60.35228496],
+          [5.09966338, 60.3515784],
+          [5.09936333, 60.35106723],
+          [5.09927789, 60.35098842]
+        ]
+      },
+      "geometry_name": "GEOM",
+      "properties": {
+        "VALID_AT_TIME": "2026-12-27T10:15:15+01:00",
+        "SIST_OPPDATERT": "2026-12-27T10:15:22.987+01:00",
+        "TREND_TYPE": "stable",
+        "TRAVEL_TIME_TYPE": "estimated",
+        "ACTUAL_TIME": 240,
+        "EXPECTED_TIME": 120,
+        "DELAYED_TIME": 120,
+        "DELAYED_PERCENT": 100,
+        "MISSING_DATA": "0",
+        "TRAFFIC_STATUS_VALUE": "slow",
+        "Z_ORDER": 10000,
+        "REFERENCE_ID": "100275",
+        "LOCATION_DESCRIPTION": "Sartor - Kolltveittunnelen",
+        "TYPE": "Feature",
+        "RECORD_ID": "100275",
+        "PUBLICATION_TIME": "2026-12-27T10:15:15+01:00",
+        "PUB_ID": 1798362915
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "TravelTimeSimple_v2.25696950",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [5.69967444, 58.95979157],
+          [5.6989535, 58.95864583],
+          [5.69898958, 58.95799777],
+          [5.69932063, 58.95755184],
+          [5.69996646, 58.95684858],
+          [5.69969045, 58.95651227],
+          [5.69788945, 58.95592986],
+          [5.69595278, 58.95513876],
+          [5.6940198, 58.9545919],
+          [5.69362015, 58.95451773]
+        ]
+      },
+      "geometry_name": "GEOM",
+      "properties": {
+        "VALID_AT_TIME": "2026-12-27T10:15:15+01:00",
+        "SIST_OPPDATERT": "2026-12-27T10:15:23.087+01:00",
+        "TREND_TYPE": "stable",
+        "TRAVEL_TIME_TYPE": "estimated",
+        "ACTUAL_TIME": 80,
+        "EXPECTED_TIME": 73,
+        "DELAYED_TIME": 7,
+        "DELAYED_PERCENT": 10,
+        "MISSING_DATA": "0",
+        "TRAFFIC_STATUS_VALUE": "freeFlow",
+        "Z_ORDER": 10000,
+        "REFERENCE_ID": "100289",
+        "LOCATION_DESCRIPTION": "Tjensvoll - Madlaveien ved DNB Arena",
+        "TYPE": "Feature",
+        "RECORD_ID": "100289",
+        "PUBLICATION_TIME": "2026-12-27T10:15:15+01:00",
+        "PUB_ID": 1798362915
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "TravelTimeSimple_v2.25696953",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [5.69365416, 58.95445693],
+          [5.69599672, 58.9551058],
+          [5.69751595, 58.95569493],
+          [5.69905479, 58.95627642],
+          [5.70009705, 58.95649656],
+          [5.70036401, 58.95647976],
+          [5.7005139, 58.95657196],
+          [5.70046064, 58.95670365],
+          [5.70009889, 58.95687625],
+          [5.69971639, 58.95731845],
+          [5.69910967, 58.95800648],
+          [5.69900737, 58.95864069],
+          [5.69973072, 58.95977758]
+        ]
+      },
+      "geometry_name": "GEOM",
+      "properties": {
+        "VALID_AT_TIME": "2026-12-27T10:15:15+01:00",
+        "SIST_OPPDATERT": "2026-12-27T10:15:23.111+01:00",
+        "TREND_TYPE": "stable",
+        "TRAVEL_TIME_TYPE": "estimated",
+        "ACTUAL_TIME": 83,
+        "EXPECTED_TIME": 73,
+        "DELAYED_TIME": 10,
+        "DELAYED_PERCENT": 14,
+        "MISSING_DATA": "0",
+        "TRAFFIC_STATUS_VALUE": "freeFlow",
+        "Z_ORDER": 10000,
+        "REFERENCE_ID": "100290",
+        "LOCATION_DESCRIPTION": "Madlaveien ved DNB Arena - Tjensvoll",
+        "TYPE": "Feature",
+        "RECORD_ID": "100290",
+        "PUBLICATION_TIME": "2026-12-27T10:15:15+01:00",
+        "PUB_ID": 1798362915
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import {
   listLocationFor,
   locationFor,
   nearestLocation,
+  placeFromLocation,
 } from "./charging.ts";
 
 const loc = (id: string, lngLat: [number, number], available?: number): ChargeLocation => ({
@@ -44,6 +45,12 @@ describe("charging helpers", () => {
     const at: [number, number] = [10.53, 52.27];
     const a = { ...loc("ocpdb:1", at), source: "ocpdb" as const };
     const b = { ...loc("ocpdb:2", at), source: "ocpdb" as const };
+    const register = { ...loc("bnetza:2", at), source: "bnetza" as const };
+    const city = { ...register, source: "hamburg" as const };
+    const saved = placeFromLocation(city, "Station");
+    expect(saved.id).toBe(placeFromLocation(register, "Station").id);
+    expect(locationFor([a, register], saved)).toBe(register);
+    expect(listLocationFor([a, city])(saved)).toBe(city);
     expect(locationFor([a, b], { id: "charging:ocpdb:ocpdb:2", name: "B", lngLat: at })?.id).toBe(
       "ocpdb:2",
     );
