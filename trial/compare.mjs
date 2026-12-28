@@ -80,14 +80,16 @@ await pool(4, requests, async (r) => {
   let [a, b, c] = await Promise.all([get(old, r.path), get(moved, r.path), get(typos, r.path)]);
   // a slow disk can cut a search short: only what differs every time is a difference
   for (let k = 0; k < 4 && a !== b; k++) { again++; [a, b] = await Promise.all([get(old, r.path), get(moved, r.path)]); }
-  for (let k = 0; k < 2 && b !== c; k++) [b, c] = await Promise.all([get(moved, r.path), get(typos, r.path)]);
+  // (`b` stays what it was compared with: another answer to it, not cut short, made two differences of none)
+  let b2 = b;
+  for (let k = 0; k < 2 && b2 !== c; k++) [b2, c] = await Promise.all([get(moved, r.path), get(typos, r.path)]);
   const n = (kinds[r.kind] ??= { asked: 0, "main and #803 differ": 0, "#840 differs": 0, "#840: other first": 0 });
   n.asked++;
   if (a !== b) { n["main and #803 differ"]++; wrong.push(r); }
-  if (b !== c) {
+  if (b2 !== c) {
     n["#840 differs"]++;
-    if (place(b).split(" | ")[0] !== place(c).split(" | ")[0]) n["#840: other first"]++;
-    other.push({ ...r, b: place(b), c: place(c) });
+    if (place(b2).split(" | ")[0] !== place(c).split(" | ")[0]) n["#840: other first"]++;
+    other.push({ ...r, b: place(b2), c: place(c) });
   }
 });
 console.log(`${requests.length} requests in ${countries.length} countries; asked again because of a difference: ${again}`);
