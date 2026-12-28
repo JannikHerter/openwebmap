@@ -98,6 +98,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **Stops without a road** (web and Android): the router puts a stop on the nearest way within 35 km, and a ferry line counts as one. So
+  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes and the best order of stops the apps send
+  `search_filter.exclude_ferry` with every stop, but not where someone is while on the way, nor where a detour leaves the route: that can be on
+  a ferry. Matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
+  misses by 5 km or more (`NO_ROAD_M`) gets "no route", unless a closure is the reason: Kaliningrad was routed from a road 33 km away. In a
+  served country the nearest road stays the answer at any distance: a hut, a glacier. So it does for a stop in between, with the note about
+  its last metres below, and for a round trip's points, which can be at sea.
 - **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
   that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
   directions say how far, and that the time doesn't include it, and the map dots the rest in a
@@ -153,11 +160,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
   Auto mark the fastest and shortest routes shown. The fastest is preselected using the
   final estimates, including the driver's motorway speed. Ties use the other measure,
-  then router order. The list keeps the router's order: its first route is the one compared
-  with the best route without traffic. When an alternative is the fastest, the web app also
-  times that one's own roads without traffic (`trace_route`) and compares it with the quicker
-  of the two, so the preselected route has a traffic line as well. A later update to the road
-  labels leaves the driver's choice alone.
+  then router order. If the motorway speed adjustment failed on any stretch of a shown
+  route, the first route stays selected and none is marked fastest. Distance alone decides
+  the shortest route, with ties in router order. The list keeps the router's order. Its first
+  route is compared with the best route without traffic. Selecting an alternative times its own
+  roads without traffic (`trace_route`) once per preview. For the fastest alternative the
+  apps use the quicker of the two times, so a detour around a jam counts too. For any
+  other alternative they use only its own time, so a longer drive by itself adds no
+  traffic delay. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
@@ -179,7 +189,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   - Bike and walking routes don't depend on the clock: no request at all.
   - Warnings: too late for a time, and a place that is closed on arrival or closes during the
     stay. Only places picked in the search have opening hours, a shared link's stops are bare
-    coordinates. Scheduled roadworks are looked up for the trip's departure, not per leg.
+    coordinates.
+  - For planned roadworks and closures both apps ask for all reports along the route. They
+    check the schedule against the time the car passes the reported point or stretch. Each
+    leg runs from departure after the stay to arrival at the next stop. Within it the apps
+    estimate passage by distance, since the first route summary has no turn times. Each
+    detour gets its own timetable and check.
   - While driving, the arrival time has the stays ahead in it, and so does the check for a faster
     way, on both routes it compares: a jam behind a long stay is gone by then. A stop reached
     counts as done.
@@ -269,7 +284,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
   one by name and distance, so gaps between tracks never count towards the 195 km limit.
   Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
-  scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
+  scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
@@ -461,8 +476,8 @@ A small Node process, designed to run as a **single instance per routing graph**
    the graph has: ~15 MB for the ~120 k edges with live data in DE+NL+BE+LU (a full index of
    all 724 k shortcuts over 6.7 M edges was 56 MB and 10–20 s at every start, and would grow
    with every country). The first write after a start looks up all edges (2 to 5 s);
-   later writes only new ones. As a sanity check it is skipped when the tile extract and
-   `traffic.tar` disagree on a tile's edge count (a mismatched pair of builds).
+   later writes only new ones. If the index and `traffic.tar` disagree on a tile's edge count,
+   even regular edges are unsafe to write. The writer clears them and waits for a matching pair.
    On startup the writer resets what a crashed predecessor left in the archive. It reads only
    the tiles that may hold speeds: a tile's `last_update` is set before its first speed and
    cleared (with a mark in the header's unused `spare2`) once all its slots are 0 again, at
@@ -488,6 +503,18 @@ Chosen because it supports **live traffic without restarts**: `mjolnir.traffic_e
 points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed edge, which
 `valhalla_service` memory-maps. Writing a slot changes routing immediately. See
 [ADR 0002](decisions/0002-valhalla-for-routing.md).
+
+Before forwarding a `/api/route/route` request, the gateway asks the traffic service
+`GET /routing-traffic` without the route or client headers. It passes on
+`X-Owm-Traffic-Missing`, the comma-separated country codes (lower case) of feeds that
+are still polling or whose snapshot has yet to reach the **last completed write**
+on this graph. A successful empty poll counts. As for the map, a failed first poll
+or an expired snapshot leaves that feed unavailable without holding up its country.
+`none` means loading is over, without any guarantee of coverage on a particular road.
+`*` means the writer is unavailable or has no usable write yet, including during a reset.
+Routing still works. For live drives the apps keep a warning on the affected routes,
+even if the feeds recover while the directions are open. Only a fresh route can use
+closures that arrived later. An older gateway without the header keeps its old behaviour.
 
 ### Public transport: MOTIS 2
 
@@ -854,6 +881,12 @@ only `radius`. If Photon rejects the new parameters, the app retries without the
 In both cases the app steps through the remaining radii itself. Searches split across
 several tag requests always step together on the client.
 
+Increasing the radius cannot help when the nearest 50 are all closed. If a full reply
+has fewer than three confirmed open places, both apps ask once for the nearest 100 at
+the same radius. They also try less common kinds separately, for example takeaways
+among restaurants. The apps merge by place ID and check the time locally. Only
+`/reverse` with `osm_tag` accepts a limit up to 100. Older servers may repeat the first 50.
+
 `osm_extra=cuisine:pizza,italian` keeps only places
 whose extra tag has one of the values (`|` between alternatives, e.g.
 `diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
@@ -972,7 +1005,7 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
 
 ### Map layers: aerial imagery and terrain
 
-- **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
+- **Satellite**: open orthophotos from mapping agencies and reviewed drone surveys, fetched and cached
   by the places service (`/v1/imagery/{z}/{x}/{y}`, ADR 0008, `data-sources/imagery.md`).
   The web app draws them under translucent roads and light labels (hybrid style).
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.9 GB):

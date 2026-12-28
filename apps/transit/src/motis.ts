@@ -4,6 +4,7 @@ import { get as httpsGet, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
+import { checkTransfers, type ShortTransfers } from "./short-transfers.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
 export interface MotisPlace {
@@ -232,7 +233,15 @@ export class Motis {
   /** MOTIS' `stops_max_results` limit (data/transit/live/config.yml). */
   private readonly maxStops: number;
 
-  constructor(base: string, fetchFn: typeof fetch = httpFetch, maxStops = 2000) {
+  private readonly shortTransfers: ShortTransfers | undefined;
+
+  constructor(
+    base: string,
+    fetchFn: typeof fetch = httpFetch,
+    maxStops = 2000,
+    shortTransfers?: ShortTransfers,
+  ) {
+    this.shortTransfers = shortTransfers;
     this.base = base;
     this.fetch = fetchFn;
     this.maxStops = maxStops;
@@ -430,6 +439,13 @@ export class Motis {
     const out = new Array<MotisItinerary[] | undefined>(departures.length).fill(undefined);
     if (limitMs < 2 * ANSWER_MS) return out;
     const began = Date.now();
+    // These follow-up searches share a deadline. An invalid change alone
+    // means the way on is unknown, not that there is no later connection.
+    const ways = (trips: MotisItinerary[]) => {
+      if (!this.shortTransfers || !trips.length) return trips;
+      const eligible = trips.filter((it) => !this.shortTransfers?.(it, query));
+      return eligible.length ? eligible : undefined;
+    };
     if (this.takesDepartures) {
       // (the first one also as MOTIS' own parameters, for a build that knows only these)
       const q = one(first);
@@ -439,24 +455,29 @@ export class Motis {
         const departuresTimeout = Math.max(1, left);
         return { fromOffsets: first.fromOffsets, toOffsets, departures, departuresTimeout };
       };
-      const { itineraries, debugOutput } = await this.postPlan(q, body, signal, turn);
+      const result = await this.postPlan(q, body, signal, turn);
+      const { debugOutput } = result;
       const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;
       if (done !== undefined) {
-        for (let i = 0; i < done; i++) out[i] = itineraries.filter((it) => it.departure === i);
+        for (let i = 0; i < done; i++)
+          out[i] = ways(result.itineraries.filter((it) => it.departure === i));
         return out;
       }
       this.takesDepartures = false;
       console.warn(`${new Date().toISOString()} MOTIS takes one departure at a time: slower`);
-      out[0] = itineraries;
+      out[0] = ways(result.itineraries);
     } else others.unshift(first);
     const next = others.entries();
     const skipped = departures.length - others.length;
     const worker = async () => {
       for (const [i, d] of next) {
-        const found = await this.plan(one(d), d.fromOffsets, toOffsets, signal, turn).catch(
-          () => null,
-        );
-        if (found) out[i + skipped] = found.itineraries;
+        const found = await this.postPlan(
+          one(d),
+          () => ({ fromOffsets: d.fromOffsets, toOffsets }),
+          signal,
+          turn,
+        ).catch(() => null);
+        if (found) out[i + skipped] = ways(found.itineraries);
       }
     };
     const all = Promise.all(Array.from({ length: 4 }, worker));
@@ -469,14 +490,19 @@ export class Motis {
   }
 
   /** POST /api/v6/plan: the query string as for GET, the offsets in the body. */
-  plan(
+  async plan(
     query: URLSearchParams,
     fromOffsets: PlanOffset[],
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
     turn?: Turn,
   ): Promise<MotisPlan> {
-    return this.postPlan(query, () => ({ fromOffsets, toOffsets }), signal, turn);
+    const search = (q: URLSearchParams) =>
+      this.postPlan(q, () => ({ fromOffsets, toOffsets }), signal, turn);
+    const plan = await search(query);
+    return this.shortTransfers
+      ? checkTransfers(this.shortTransfers, query, plan, search, signal)
+      : plan;
   }
 
   private postPlan(

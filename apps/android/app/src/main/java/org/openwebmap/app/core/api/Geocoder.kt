@@ -842,7 +842,7 @@ class Geocoder(
         carChargersOnly: Boolean = false,
     ): List<Place> {
         if (!carChargersOnly) return findNearby(center, osmTags, radiusKm, limit).places
-        // Ask for the index's maximum before applying the car host's (often six-row) limit.
+        // Ask for 50 before applying the car host's (often six-row) limit.
         return findNearby(center, osmTags, radiusKm, limit = 50).places.filter { isCarCharger(it.tags) }.take(limit)
     }
 

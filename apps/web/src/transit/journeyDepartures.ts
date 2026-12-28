@@ -34,7 +34,16 @@ function directRide(trip: TransitItinerary, countryAt?: CountryAt) {
   const from = station(ride.from);
   const to = station(ride.to);
   if (!from?.trim() || !to?.trim() || from === to) return;
-  return { ride, key: JSON.stringify([from, to, ride.vehicle, itineraryFare(trip, countryAt)]) };
+  return {
+    ride,
+    key: JSON.stringify([
+      from,
+      to,
+      ride.vehicle,
+      ride.possibleOnCall,
+      itineraryFare(trip, countryAt),
+    ]),
+  };
 }
 
 type Choice = { trip: TransitItinerary; index: number };

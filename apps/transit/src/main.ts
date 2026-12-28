@@ -26,6 +26,7 @@ import { RentalPlanner } from "./rental.ts";
 import { prepareInWorker } from "./rt-worker.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { sharingCredits, sharingPublishers } from "./sharing-credits.ts";
+import { loadShortTransfers } from "./short-transfers.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -39,7 +40,8 @@ const valhalla = new Valhalla(
   },
   new Limiter(config.valhallaConcurrency),
 );
-const motis = new Motis(config.motisUrl);
+const shortTransfers = loadShortTransfers(join(dirname(config.credits), "short-transfers.sqlite"));
+const motis = new Motis(config.motisUrl, undefined, undefined, shortTransfers);
 
 // Shared vehicles, polled live
 let store: GbfsStore | undefined;
