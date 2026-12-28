@@ -2031,7 +2031,7 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 502, "historic=memorial", 0.1, "Kino", (14.18, 51.12)));
     places.push(dumped("sk", 503, "place=suburb", 0.2, "Kino", (17.11, 48.15)));
     // a town called like a kind of place, farther than one of the kind, and a well-known one of a kind
-    places.push(dumped("cz", 504, "place=town", 0.3, "Radnice", (13.61, 49.86)));
+    places.push(dumped("cz", 504, "place=town", 0.45, "Radnice", (13.61, 49.86)));
     places.push(dumped("de", 505, "amenity=townhall", 0.0, "Radnice", (8.4, 49.0)));
     places.push(dumped("cz", 515, "amenity=townhall", 0.0, "Radnice", (14.0, 50.6)));
     places.push(dumped("pl", 506, "amenity=library", 0.7, "Biblioteka Narodowa", (21.0, 52.21)));
@@ -2046,6 +2046,8 @@ fn the_nearest_in_the_country() {
         let at = (9.55 + i as f64 * 0.001, 48.2);
         dumped("de", 520 + i, "highway=bus_stop", 0.0, &format!("Airport (Stance {i})"), at)
     }));
+    places.push(dumped("de", 516, "amenity=hospital", 0.0, "Krankenhaus Stockach", (9.01, 47.85)));
+    places.push(dumped("de", 517, "amenity=hospital", 0.0, "SRH Krankenhaus Sigmaringen", (9.22, 48.09)));
     places.push(dumped("de", 512, "highway=bus_stop", 0.0, "Kirche", (9.58, 48.21)));
     places.push(dumped("de", 513, "amenity=place_of_worship", 0.0, "Heilig-Kreuz-Kirche", (9.6, 48.21)));
     places.push(dumped("de", 514, "place=town", 0.4, "Kirchen (Sieg)", (7.88, 50.81)));
@@ -2074,6 +2076,8 @@ fn the_nearest_in_the_country() {
         // one of the kind before what is only called so
         assert_eq!(ids(&e, &format!("q=airport{at}"))[0], 510, "zoom {zoom}");
         assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
+        // the nearer one of the kind, wherever the word is in its name
+        assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }
     // the apps are told that it is a kind of place, in any spelling the ranking knows
     let told = |q: &str| {

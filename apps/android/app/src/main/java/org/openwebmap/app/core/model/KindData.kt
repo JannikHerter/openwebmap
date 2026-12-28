@@ -340,7 +340,6 @@ internal val KIND_ALSO_TAGGED = mapOf(
     "historic=castle" to "tourism=attraction tourism=museum historic=ruins historic=archaeological_site historic=manor",
     "shop=supermarket" to "shop=convenience shop=grocery",
     "shop=bakery" to "shop=pastry craft=bakery",
-    "aeroway=aerodrome" to "aeroway=terminal",
     "amenity=kindergarten" to "amenity=childcare",
     "amenity=townhall" to "building=public building=civic building=government office=government tourism=attraction",
     "amenity=theatre" to "amenity=cinema",

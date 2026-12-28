@@ -693,7 +693,9 @@ An index of many countries needs five more rules, none of them about single plac
   Edinburgh is the airport, not the stops called "Airport (Stance 5)", and "kirche" the Lukaskirche, not the bus stop
   "Kirche". So much because a name that begins with the word has 0.42 more than one that ends with it, and an exact one
   0.72. Less for well-known places (nothing from importance 0.6), 0.4 for a mere `building=yes`, and nothing for a town
-  called so in the map's own country: Çeşme in Turkey is the resort, but "stade" in France no town in Germany. Words
+  called so in the map's own country, from importance 0.4 on: Çeşme in Turkey is the resort, but "stade" in France no
+  town in Germany. Among places of the kind it doesn't count where the word is in the name: "krankenhaus" is the next
+  hospital, "SRH Krankenhaus Sigmaringen", not the one that begins so 48 km away. Words
   such as "kirche" or "mosque" are kinds for the ranking only: the index doesn't have a place of worship's religion, so
   the apps have no "Churches nearby".
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
@@ -711,7 +713,7 @@ when the word is one of several in its name and it is something every town has (
 in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
 When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
 Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
-without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name in the same country (Çeşme), leads,
+without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name that the geocoder has first (Çeşme), leads,
 and the geocoder's order of the others stays: the apps don't know which are of the kind.
 
 Typos: like Photon's lenient retry

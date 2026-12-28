@@ -473,11 +473,12 @@ describe("mergeResults (search bias)", () => {
     const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
     const both = [spring, cesme];
     expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
-    // … but not one in another country
-    const stade = { ...town("stade", "Stade"), country: "de" };
+    // … but not one the geocoder has after others (the one in Germany, for a map of France)
+    const stade = town("stade", "Stade");
     const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);
-    const lead = (country: string) => ids("stade", [{ ...stadium, country }], [stade])[0];
-    expect([lead("fr"), lead("de")]).toEqual(["stadium", "stade"]);
+    const france = at("france", "Stade de France", [2.36, 48.92], known("leisure=stadium"));
+    expect(ids("stade", [stadium], [france, stade])).toEqual(["stadium", "stade"]);
+    expect(ids("stade", [stadium], [stade, france])).toEqual(["stade", "stadium"]);
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 

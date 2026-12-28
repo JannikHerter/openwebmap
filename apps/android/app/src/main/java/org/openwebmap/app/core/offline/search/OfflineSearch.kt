@@ -1291,6 +1291,8 @@ class OfflineSearch(val index: RegionIndex) {
         val less: Double,
         /** `Hit.ifCalled` */
         val ifCalled: Double = 0.0,
+        /** `rr`, or 1 for one of the kind of place asked for */
+        val called: Double = rr,
         /** `rr` as far as it says that the place searched for is found (`rerank` without `parts`) */
         val sure: Double = rr,
         /** a street, and whether its whole name was typed */
@@ -2015,14 +2017,22 @@ class OfflineSearch(val index: RegionIndex) {
                 (v == "city" || v == "town") && vw.name?.startsWith(q.norm) == true -> Town.BEGUN
                 else -> Town.NO
             }
-            // (a town at home that is shown by that name, or one just over the border)
+            // (a town shown by that name isn't too much either: a larger one at home, a small one near)
             val named = town == Town.CALLED && v != "village" && vw.name == q.norm
-            val unlike = otherKind(k, v, imp) * if (!named) 1.0 else if (abroad(info)) ramp(away, 50.0, 50.0) else 0.0
+            val unlike = otherKind(k, v, imp) * when {
+                !named -> 1.0
+                imp >= W.KIND_TOWN && !abroad(info) -> 0.0
+                else -> ramp(away, 50.0, 50.0)
+            }
+            // one of the kind counts as called just that, whatever its name: the next hospital, not the
+            // one whose name begins with "Krankenhaus"
+            val alike = !fuzzy && kindTags != null && isOne(kindTags, k, v)
+            val called = if (alike) 1.0 else rr
             val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp) + unlike
             val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp) + unlike
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
-                sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -
+                sel(textSel, called, imp, lon, lat, other) + (if (starts || alike) W.SEL_START else 0.0) + (if (called >= 0.95) W.SEL_EXACT else 0.0) -
                     W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
                 all = all && !forHouses, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
@@ -2035,6 +2045,7 @@ class OfflineSearch(val index: RegionIndex) {
                 km = away,
                 abroad = abroad(info),
                 less = far,
+                called = called,
                 ifCalled = asCalled - far,
                 sure = sure,
                 // (F_STREET is also a bus stop's: everything OSM has as highway=*)
@@ -2103,7 +2114,7 @@ class OfflineSearch(val index: RegionIndex) {
         val maxTx = max(cands.take(head).maxOfOrNull { it.tx } ?: 0.0, 1e-9)
         val hits = cands.mapIndexed { rank, c ->
             val text = W.TEXT * c.cov / maxCov + W.TEXT_IDF * c.tx / maxTx +
-                (if (c.rr >= 0.95 && c.target != Target(0, 0)) W.TEXT_EXACT else 0.0)
+                (if (c.called >= 0.95 && c.target != Target(0, 0)) W.TEXT_EXACT else 0.0)
             val loc = bias?.score(c.lon, c.lat) ?: 0.0
             val addr = when {
                 !c.target.isHn -> 0.0
@@ -2115,10 +2126,10 @@ class OfflineSearch(val index: RegionIndex) {
                 Named.AROUND -> W.CITY_AROUND
                 null -> 0.0
             }
-            val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
+            val imp = if (c.called >= 0.95) c.imp else c.imp * impFactor
             val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
             val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + c.less
-            val s = text + c.rr + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
+            val s = text + c.called + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat, c.ifCalled)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         return Scored(streetFirst(hits, before), strong, near, calledNear, streetsHere, offPhrase, look)

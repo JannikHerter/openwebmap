@@ -150,7 +150,6 @@ export const ALSO_TAGGED: Record<string, string> = {
     "tourism=attraction tourism=museum historic=ruins historic=archaeological_site historic=manor",
   "shop=supermarket": "shop=convenience shop=grocery",
   "shop=bakery": "shop=pastry craft=bakery",
-  "aeroway=aerodrome": "aeroway=terminal",
   "amenity=kindergarten": "amenity=childcare",
   "amenity=townhall":
     "building=public building=civic building=government office=government tourism=attraction",

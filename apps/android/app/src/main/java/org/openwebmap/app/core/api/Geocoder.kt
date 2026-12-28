@@ -397,7 +397,7 @@ fun mergeResults(
     /**
      * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the
      * ones around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-     * exactly that name in the same country still leads.
+     * exactly that name still leads, if the geocoder has it first.
      */
     kind: Boolean = false,
 ): List<Place> {
@@ -407,12 +407,10 @@ fun mergeResults(
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     fun around(p: Place) = near(p) || (view != null && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000)
-    // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain", but
-    // in France "stade" is no town in Germany; the country is that of the place found nearest)
-    val home = if (!kind || view == null) null
-    else biased.filter { it.country != null && around(it) }.minByOrNull { distanceM(it.lngLat, view.center) }?.country
+    // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
+    // means it: Çeşme, "fountain", in Turkey, but in France "stade" is no town in Germany)
     fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && name(p) == q &&
-        (home == null || p.country == null || p.country == home || around(p)))
+        (around(p) || global.isEmpty() || p.id == global[0].id))
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
