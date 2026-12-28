@@ -1348,14 +1348,34 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://otwartedane.gdynia.pl/pl/dataset/informacje-o-rozkladach-jazdy-i-lokalizacji-przystankow",
   },
   {
+    name: "Koleje Małopolskie sp. z o.o.",
+    licence: "Koleje Małopolskie open data",
+    url: "https://gtfs.kolejemalopolskie.com.pl/",
+  },
+  {
     name: "ZTP w Krakowie",
     licence: "CC BY 4.0",
     url: "https://gtfs.ztp.krakow.pl/",
   },
   {
+    name: "Gmina Legnica",
+    licence: "CC BY 4.0",
+    url: "https://opendata.legnica.eu/open-data.php",
+  },
+  {
     name: "Urząd Miasta Łodzi",
     licence: "open data",
     url: "https://otwarte.miasto.lodz.pl/transport_komunikacja/",
+  },
+  {
+    name: "Urząd Miejski Wrocławia – Wydział Transportu",
+    licence: "CC0",
+    url: "https://open-data.cui.wroclaw.pl/hdb/metadane/13/",
+  },
+  {
+    name: "MZK-Pabianice Sp. z o.o.",
+    licence: "MZK-Pabianice open data",
+    url: "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/",
   },
   {
     name: "POLREGIO S.A.",
@@ -1368,14 +1388,29 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.ztm.poznan.pl/otwarte-dane/",
   },
   {
+    name: "Zarząd Infrastruktury Miejskiej w Słupsku",
+    licence: "ZIM Słupsk open data",
+    url: "https://zimslupsk.pl/otwarte-dane.html",
+  },
+  {
     name: "ZDiTM Szczecin",
     licence: "CC0",
     url: "https://www.zditm.szczecin.pl/pl/zditm/dla-programistow/gtfs",
   },
   {
+    name: "Wydział Gospodarki Komunalnej w Toruniu",
+    licence: "CC0",
+    url: "https://gtfs.um.torun.pl/docs",
+  },
+  {
     name: "GZM ZTM",
     licence: "CC BY 4.0",
     url: "https://otwartedane.metropoliagzm.pl/dataset/rozklady-jazdy-gtfs-wersja-tymczasowa",
+  },
+  {
+    name: "MZK Zielona Góra",
+    licence: "MZK Zielona Góra open data",
+    url: "https://www.mzk.zgora.pl/dla-deweloperow",
   },
   {
     name: "Carris",
