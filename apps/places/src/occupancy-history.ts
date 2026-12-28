@@ -85,7 +85,7 @@ export class OccupancyHistory {
     }
   }
 
-  /** A count of people, in the hour it was taken on the venue's own clock. */
+  /** A timestamped reading (people or share taken), in the site's own hour, counted once. */
   recordCount(id: string, count: number, timestamp: number, timeZone: string): void {
     if ((this.sites.get(id)?.lastReading ?? 0) >= timestamp) return;
     this.recordValue(id, count, weekHour(timestamp, timeZone), timestamp);

@@ -9,6 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { config } from "../src/config.ts";
 import { GbfsPoller, loadFeedList, validateFeedList } from "../src/gbfs/poller.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { FeedConfig, FeedStatus } from "../src/gbfs/types.ts";
@@ -30,8 +31,10 @@ if (!Number.isInteger(concurrency) || concurrency < 1) {
 /** The region's systems; those that need a header are asked only when it is set, as in main.ts. */
 function feedsOfRegion(): FeedConfig[] {
   const script = fileURLToPath(new URL("../../../scripts/data/sharing-feeds.py", import.meta.url));
-  const json = execFileSync("python3", ["-I", script, "json"], { encoding: "utf8" });
-  return validateFeedList(JSON.parse(json));
+  return ["json", "json-header"].flatMap((command) => {
+    const json = execFileSync("python3", ["-I", script, command], { encoding: "utf8" });
+    return validateFeedList(JSON.parse(json), config.gbfsHeaders);
+  });
 }
 
 const gc = (globalThis as { gc?: () => void }).gc;
@@ -42,7 +45,7 @@ const heapMb = () => {
 
 const heap0 = heapMb();
 const t0 = performance.now();
-const feeds = values.feeds ? await loadFeedList(values.feeds) : feedsOfRegion();
+const feeds = values.feeds ? await loadFeedList(values.feeds, config.gbfsHeaders) : feedsOfRegion();
 const store = new GbfsStore();
 const poller = new GbfsPoller({ feeds, store, userAgent: "OpenWebMap-transit", concurrency });
 await poller.pollDue();

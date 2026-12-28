@@ -14,7 +14,15 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 @Serializable
-private class Look(val name: String, val bounds: List<Double>, val span: String, val state: String?, val known: Boolean = true, val gaps: List<String>)
+private class Look(
+    val name: String,
+    val bounds: List<Double>,
+    val span: String,
+    val state: String?,
+    val known: Boolean = true,
+    val gaps: List<String>,
+    val coast: List<String> = emptyList(),
+)
 
 @Serializable
 private class Tap(val at: List<Double>, val span: String, val warnings: List<String>, val gap: String?)
@@ -37,7 +45,7 @@ class WarningsMapTest {
         for (v in cases.views) {
             val (w, s, e, n) = v.bounds
             val seen = data.lookAt(BBox(w, s, e, n), LngLat((w + e) / 2, (s + n) / 2), span(v.span)) { v.known }
-            assertEquals(v.name, WarningsLook(states.getValue(v.state), v.gaps), seen)
+            assertEquals(v.name, WarningsLook(states.getValue(v.state), v.gaps, v.coast), seen)
         }
     }
 
