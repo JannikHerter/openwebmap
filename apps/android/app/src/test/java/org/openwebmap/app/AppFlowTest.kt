@@ -3795,6 +3795,7 @@ open class AppFlowTest : AppTest() {
         waitForTag("route-0")
         tap("mode-TRANSIT")
         waitForTag("transitWalk")
+        compose.onNodeWithTag("transitWalk").assertTextContains(app.getString(R.string.walkStepsUnchecked))
         assertEquals(0, shown("itinerary-0"))
         tap(hasText(app.getString(R.string.transitLater)))
         waitForTag("itinerary-0")
@@ -3975,6 +3976,11 @@ open class AppFlowTest : AppTest() {
         // the recorded connections: RB 48, then ICE 118, with whose timetables they are
         waitForText("RB 48")
         waitForTag("transitAttribution")
+        // The service flags stairs and escalators alike. An unchecked walk is a separate warning.
+        val toStop = app.getString(R.string.uncheckedToFirstStop)
+        val fromStop = app.getString(R.string.stepsFromLastStop)
+        scrollToInSheet("itinerary-0").assertTextContains(toStop).assertTextContains(fromStop)
+        saveScreen("transit-walk-warnings")
         // the fixture's change to the ICE is short: what missing it costs, in the list and the trip
         compose.onNodeWithTag("itinerary-0").assertTextContains("Short change in", substring = true)
         assertEquals("true", fakeHttp().planQueries.last { "missedChanges" in it }["missedChanges"])
@@ -3983,6 +3989,8 @@ open class AppFlowTest : AppTest() {
         assertEquals(0, compose.onAllNodesWithText("Ferienfahrplan", substring = true).fetchSemanticsNodes().size)
         tap("itinerary-0")
         waitForTag("transitTripPanel")
+        compose.onNodeWithText(toStop).assertExists()
+        compose.onNodeWithText(fromStop).assertExists()
         scrollToInSheet(hasText("RB 48 hält hier nicht. Ursache: Stromausfall"))
         saveScreen("transit-notice")
         assertEquals(1, compose.onAllNodesWithText("Ferienfahrplan").fetchSemanticsNodes().size)
@@ -3998,9 +4006,9 @@ open class AppFlowTest : AppTest() {
         assertEquals(0, shown("seatForecast-3"))
         // The fixture adds an exit description. It mustn't hide the steps warning.
         scrollToInSheet(hasText(app.getString(R.string.nearbyStationExit, "Konrad-Adenauer-Platz")))
-        // its last walk has steps (so the transit service says): said at that walk only
-        assertEquals(1, shown("walkSteps"))
-        compose.onNodeWithTag("walkSteps", useUnmergedTree = true).assertTextContains(app.getString(R.string.walkHasSteps))
+        assertEquals(2, shown("walkSteps"))
+        compose.onNodeWithText(app.getString(R.string.walkStepsUnchecked)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.walkHasSteps)).assertExists()
         saveScreen("transit-exit")
         pressBack()
         waitForTag("itinerary-0")
@@ -4039,6 +4047,9 @@ open class AppFlowTest : AppTest() {
         waitForText(app.getString(R.string.transitParkRideNote).take(20))
         tap("parkRide")
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.routeOptions.parkRide }
+        // Step-free walks are a preference.
+        tap("stepFree")
+        waitForText(app.getString(R.string.preferStepFreeWalksNote).take(20))
         // back to the car: its routes again
         tap("mode-CAR")
         waitForTag("route-0")

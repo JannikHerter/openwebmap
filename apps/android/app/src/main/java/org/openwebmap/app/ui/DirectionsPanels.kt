@@ -529,11 +529,11 @@ private fun TransitModes(vm: AppViewModel, preferred: Set<VehicleKind>) {
 @Composable
 private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = prefs.wheelchair,
                 onClick = { vm.setWheelchair(!prefs.wheelchair) },
-                label = { Text(stringResource(R.string.stepFree)) },
+                label = { Text(stringResource(R.string.preferStepFreeWalks)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
                 modifier = Modifier.testTag("stepFree"),
             )
@@ -582,7 +582,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         }
         val notes = listOfNotNull(
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
-            stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+            stringResource(R.string.preferStepFreeWalksNote).takeIf { prefs.wheelchair },
             stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
             stringResource(R.string.transitParkRideNote).takeIf { prefs.routeOptions.parkRide && !prefs.wheelchair },
         )

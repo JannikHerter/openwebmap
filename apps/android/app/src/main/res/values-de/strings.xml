@@ -419,7 +419,7 @@
     <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
     <string name="tripSearchAgain">Andere Verbindungen suchen</string>
     <string name="tripNoTimeToChange">Zu wenig Zeit zum Umsteigen</string>
-    <string name="stepFree">Stufenlos</string>
+    <string name="preferStepFreeWalks">Stufenlose Wege bevorzugen</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
@@ -538,6 +538,10 @@
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
+    <string name="stepsToFirstStop">Stufen oder Rolltreppe zur ersten Haltestelle</string>
+    <string name="stepsFromLastStop">Stufen oder Rolltreppe ab der letzten Haltestelle</string>
+    <string name="uncheckedToFirstStop">Weg zur ersten Haltestelle nicht auf Stufen geprüft</string>
+    <string name="uncheckedFromLastStop">Weg ab der letzten Haltestelle nicht auf Stufen geprüft</string>
     <string name="website">Webseite</string>
     <string name="reserveTable">Tisch reservieren · %1$s</string>
     <string name="menuLink">Speisekarte</string>
@@ -1287,7 +1291,7 @@
     <string name="rentCar">Mit einem Auto von %1$s</string>
     <string name="rentOpen">Seite des Anbieters öffnen</string>
     <string name="sharingData">Leihfahrzeuge:</string>
-    <string name="transitWheelchairNote">Die Wege zur ersten und von der letzten Haltestelle meiden Stufen und Rolltreppen. Umstiege und ob Bahnhöfe und Fahrzeuge stufenlos sind, sind noch nicht berücksichtigt: bitte beim Verkehrsunternehmen nachfragen.</string>
+    <string name="preferStepFreeWalksNote">Wir versuchen, auf den Wegen zur ersten und ab der letzten Haltestelle Stufen und Rolltreppen zu meiden. Verbindungen mit Stufen oder ungeprüften Wegen bleiben in der Liste und sind gekennzeichnet. Bitte erkundige dich beim Verkehrsunternehmen nach Umstiegen, Stationszugängen, Aufzügen und Fahrzeugen.</string>
     <string name="streetPhotos">Straßenfotos</string>
     <string name="streetView">Straßenansicht</string>
     <string name="photoNearby">In der Nähe aufgenommen</string>

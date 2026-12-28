@@ -419,7 +419,7 @@
     <string name="tripGoOnWith">Neem in plaats daarvan %1$s om %2$s: aankomst %3$s.</string>
     <string name="tripSearchAgain">Andere verbindingen zoeken</string>
     <string name="tripNoTimeToChange">Te weinig tijd om over te stappen</string>
-    <string name="stepFree">Traploos</string>
+    <string name="preferStepFreeWalks">Liever zonder trappen</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
     <string name="fewerTransfers">Minder overstappen</string>
     <string name="regionalOnlyNote">Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.</string>
@@ -538,6 +538,10 @@
     <string name="walkHasSteps">Deze looproute heeft trappen of een roltrap.</string>
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
+    <string name="stepsToFirstStop">Traptreden of roltrap naar de eerste halte</string>
+    <string name="stepsFromLastStop">Traptreden of roltrap vanaf de laatste halte</string>
+    <string name="uncheckedToFirstStop">Route naar de eerste halte niet op traptreden gecontroleerd</string>
+    <string name="uncheckedFromLastStop">Route vanaf de laatste halte niet op traptreden gecontroleerd</string>
     <string name="website">Website</string>
     <string name="reserveTable">Tafel reserveren · %1$s</string>
     <string name="menuLink">Menukaart</string>
@@ -1287,7 +1291,7 @@
     <string name="rentCar">Met een auto van %1$s</string>
     <string name="rentOpen">Pagina van de aanbieder openen</string>
     <string name="sharingData">Deelvoertuigen:</string>
-    <string name="transitWheelchairNote">De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.</string>
+    <string name="preferStepFreeWalksNote">We proberen trappen en roltrappen te vermijden op weg naar de eerste halte en vanaf de laatste halte. Reizen met trappen of ongecontroleerde looproutes blijven in de lijst staan met een waarschuwing. Vraag de vervoerder naar overstappen, toegang tot stations, liften en voertuigen.</string>
     <string name="streetPhotos">Straatfoto\'s</string>
     <string name="streetView">Straatbeeld</string>
     <string name="photoNearby">In de buurt gemaakt</string>
