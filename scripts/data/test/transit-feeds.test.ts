@@ -1121,7 +1121,9 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     await run(["imported"]);
     put("20261230", "20270103", undefined, 40);
     const fewer = await run(["download"], { OWM_TODAY: "2026-12-30" });
-    expect(fewer.out).toContain("collapsed: 40 trips on its busiest day of the next 14, 100 before");
+    expect(fewer.out).toContain(
+      "collapsed: 40 trips on its busiest day of the next 14, 100 before",
+    );
   });
 
   it("takes no later file with half the trips on the days of another one", async () => {
