@@ -18,6 +18,7 @@ jobs:
         run: |
           (cd engine && cargo --version && cargo fmt --version && cargo clippy --version) && (cd engine/tools/search-pack && cargo --version)
           use() { git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$1" -- engine/crates/owm-search engine/tools/search-pack; }
+          git checkout "origin/$(cat trial/new)" -- engine/tools/search-module
           git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store
           use "origin/$(cat trial/new)"; git checkout "origin/$(cat trial/new)" -- apps/geocoder
           export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
@@ -31,8 +32,8 @@ jobs:
           for v in new; do
             [ $v = new ] || { use "$(cat trial/old)"; git checkout "$(cat trial/old)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/crc.rs engine/crates/owm-store/src/pack.rs; }
             (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
-            cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; brotli -q 11 -c files/$v.wasm | wc -c
-            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip=false' 2>&1 | tail -1); cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v-names.wasm; node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
+            cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; (cd engine/tools/search-module && cargo build --profile wasm --target wasm32-unknown-unknown --locked 2>&1 | tail -5) || bad=1; brotli -q 11 -c target/wasm32-unknown-unknown/wasm/search_module.wasm | wc -c; brotli -q 11 -c files/$v.wasm | wc -c
+            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip="debuginfo"' 2>&1 | tail -1); cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v-names.wasm; node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
             (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30) && cp target/release/search-pack bin/$v || bad=1
           done
           (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
