@@ -1,5 +1,8 @@
 # Weather warnings, forecasts and air quality
 
+See the [28 December licence review](../research/2026-12-licences-weather.md)
+for sources still missing, the evidence for each decision and the remaining coverage gaps.
+
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
@@ -12,8 +15,8 @@ samples along a route). A map layer shows all of them as areas ([below](#on-the-
 | DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
 | AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
 | LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
-| CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (it has no warnings API of its own, 2026-12-11) | terms equivalent to CC BY 4.0, with conditions | ✅ |
-| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) (its own data isn't open) | same | ✅ for provinces, with [OSM's outlines](#outlines-from-openstreetmap) (no real warning seen yet), ⏸ for the coast |
+| CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (no warnings API on its [roadmap](https://opendatadocs.meteoswiss.ch/general/roadmap), 2026-12-28) | terms equivalent to CC BY 4.0, with conditions | ✅ |
+| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) | same for MeteoAlarm. The separate [RMI archive](https://opendata.meteo.be/geonetwork/srv/eng/catalog.search#/metadata/RMI_DATASET_WARNINGS) is CC BY 4.0 | ◐ [OSM outlines](#outlines-from-openstreetmap) for provinces. Brabant and the coast unresolved |
 | ES | [AEMET](#national-publications) national CAP archive | [AEMET reuse terms](https://www.aemet.es/es/nota_legal), Fuente: AEMET and issue date | ✅ |
 | FI | [Finnish Meteorological Institute](#national-publications), embedded CAP | CC BY 4.0 | ✅ |
 | RO | [ANM](#national-publications) nowcasts alongside MeteoAlarm | CC BY 4.0 | ◐ only corroborated polygons |
@@ -98,7 +101,7 @@ a new country in `regions.sh` is polled without a change here).
   remains partial. The others name an area code (`EMMA_ID`, `NUTS2`, `NUTS3`, …). Where that is
   an ordinary administrative area, it gets [OSM's outline](#outlines-from-openstreetmap). The codes' own
   outlines are a file of EUMETNET's whose use the terms don't grant, so the other warnings are
-  **left out** (and counted in the log: "without an outline: spain 33"). `PLACES_METEOALARM_AREAS=1` places them too:
+  **left out** (and counted in the log). `PLACES_METEOALARM_AREAS=1` places them too:
   the service then reads the file from the publisher at start and weekly, keeps the region's
   outlines in memory (simplified to 200 m) and never passes them on. Only with permission.
 - **At borders:** a place in a country with a feed of its own keeps to it, also where a
@@ -141,7 +144,7 @@ without an outline, and the map hatches the country, unless it is surely the sea
 
 | | Codes | Area in OSM | Found by | Warnings placed, before → after |
 |---|---|---|---|---|
-| BE | `BE0nn`, `NUTS2` | 10 provinces and Brussels | name | none recorded |
+| BE | `BE0nn`, `NUTS2` | 10 provinces and Brussels | name | 0 → 7 of 8 (RMI archive, 20 December) |
 | BG | `NUTS3` | 28 oblasti | `ref:nuts:3` | 0 → 4 of 4 |
 | CY | `CY001` | Cyprus island | name | 0 → 1 |
 | CZ | `CISORP`, `CZ0nnnn` | 206 districts of municipalities with extended powers | CISORP number, by the statistical office's list of names | 0 → 1 of 1 |
@@ -164,6 +167,10 @@ without an outline, and the map hatches the country, unless it is surely the sea
 (Files recorded on 2026-12-23, ended ones too, and for HU and SK on 2026-12-25. A file can have several
 warnings or areas.)
 
+- **Belgium.** [Replaying the national CAP files](../research/2026-12-licences-weather.md#countries-with-code-only-or-partial-warnings)
+  on 28 December confirmed seven NUTS2 name matches. The eighth, BE004, names
+  Brabant without saying which modern areas it covers. No additional geometry
+  from the archive, so we keep a single live feed.
 - **Samples of 27 December 2026.** Cyprus, Crete and the central and eastern
   [Azores groups](https://jo.azores.gov.pt/pdf/jornais/I-2024-061-S0.pdf#page=12)
   use OSM island outlines, excluding the sea between islands. Only the City of
