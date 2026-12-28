@@ -24,6 +24,7 @@ data class CountryRules(
     val flats: List<String> = emptyList(),
     val numbered: List<String> = emptyList(),
     val quarters: List<String> = emptyList(),
+    val letters: List<String> = emptyList(),
     val languages: List<String> = emptyList(),
 )
 
@@ -156,6 +157,8 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     private val flats = countries.values.flatMap { it.flats }
     private val numbered = countries.values.flatMapTo(HashSet()) { it.numbered.map(::fold) }
     private val quarters = countries.values.flatMapTo(HashSet()) { it.quarters.map(::fold) }
+    /** "ag" → "aargau": the letters of a canton or the country behind a town, only this way round. */
+    private val letters = HashMap<String, ArrayList<String>>()
     private val twoNumbers = countries.filterValues { it.two_numbers }.keys
 
     init {
@@ -164,6 +167,9 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             c.postcodes.mapTo(all, PostcodePattern::of)
             c.glued.mapTo(glued, ::fold)
             c.blocks.mapTo(blocks, ::fold)
+            for (l in c.letters) {
+                if (' ' in l) letters.getOrPut(fold(l.substringBefore(' '))) { ArrayList() } += fold(l.substringAfter(' '))
+            }
             val own = c.omit.map(::fold)
             omit += own
             for (group in c.kinds + c.same) {
@@ -193,6 +199,9 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
 
     /** "бл" of "бл. 62": part of the house number. */
     fun isBlock(w: String): Boolean = w in blocks
+
+    /** Whether a word only says that something is a street ("ulica", "Street"), and names may lack it. */
+    fun isStreetWord(w: String): Boolean = w in omit
 
     /**
      * Which words are a street's own number: the 1974 of "1974. Sokak 22", 641 and 1 in "641/1 Sk.",
@@ -264,7 +273,12 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     private fun rewritesIn(typed: QueryWords, q: QueryWords, country: String?, out: ArrayList<Rewrite>) {
         fun add(w: QueryWords, whole: Boolean, quarter: List<String> = emptyList(), postcode: String? = null) {
             val others = LinkedHashMap<String, List<String>>()
-            for (x in w.words) same[x]?.let { others.putIfAbsent(x, it) }
+            for ((i, x) in w.words.withIndex()) {
+                // (behind a town: not "AG Weser" or "Hauptstrasse 10 ge")
+                val behind = if (i > 0 && isLetters(w.words[i - 1])) letters[x].orEmpty() else emptyList()
+                val all = same[x].orEmpty() + behind
+                if (all.isNotEmpty()) others.putIfAbsent(x, all)
+            }
             val new = w.words != typed.words || others.isNotEmpty()
             if (new && out.none { it.query.words == w.words && it.country == country && it.whole == whole }) out += Rewrite(w, others, country, whole, quarter, postcode)
         }

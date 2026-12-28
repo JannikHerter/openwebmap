@@ -8,6 +8,7 @@ services:
   places:
     environment:
       PLACES_CHARGING: "0"
+      PLACES_FACILITIES: "0"
       PLACES_PARKING: "0"
       PLACES_OCCUPANCY: "0"
       PLACES_FUEL: "0"

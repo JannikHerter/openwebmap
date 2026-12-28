@@ -63,3 +63,63 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   expect(screen.queryByRole("region", { name: "Air quality" })).toBeNull();
   expect($(".air-popup")).toBeNull();
 });
+
+test("EEA measurements are provisional and credit both publishers on the card and the map", async () => {
+  const eea = {
+    ...station("eea:LU0102A", "Esch/Alzette", 5.97694, 49.50504, 1),
+    source: "EEA",
+    license: "CC BY 4.0",
+    provisional: true,
+  };
+  const { map, $, asked } = await openApp("/?place=5.97694,49.50504&name=Esch", {
+    routes: {
+      "/api/places/v1/air": { air: { ...eea, station: eea.name, distanceM: 0 } },
+      "/api/places/v1/air/stations": { stations: [eea] },
+    },
+  });
+  await waitFor(() => expect($(".air-quality summary")?.textContent).toContain("Provisional"));
+  expect(asked("/api/places/v1/air")[0]?.searchParams.get("eea")).toBe("1");
+  expect($(".air-quality")?.textContent).toContain("European Environment Agency");
+  expect($(".air-quality")?.textContent).not.toContain("Umweltbundesamt");
+  await press("Escape");
+  await click(button("Map layers"));
+  await click(button("Air quality"));
+  await waitFor(() => expect(map.data("owm-air")).toHaveLength(1));
+  expect(asked("/api/places/v1/air/stations")[0]?.searchParams.get("eea")).toBe("1");
+  expect(map.getSource("owm-air").attribution).toContain("European Commission");
+  await press("Escape");
+  map.features = [{ ...map.data("owm-air")[0], layer: { id: "owm-air-stations" } }];
+  await act(async () => map.pointer("click", [eea.lon, eea.lat]));
+  expect($(".air-popup")?.textContent).toContain("Provisional");
+  expect($(".air-popup")?.textContent).toContain("European Commission");
+  expect($(".air-popup a")?.getAttribute("href")).toContain("creativecommons.org/licenses/by/4.0");
+});
+
+test("a national reading links the publisher and licence, and the map links the full credits", async () => {
+  const air = {
+    ...station("air-no:NO0059A", "Danmarks plass", 5.34, 60.37, 0),
+    station: "Danmarks plass",
+    distanceM: 10,
+    source: "Miljødirektoratet",
+    license: "NLOD 2.0",
+    provisional: true,
+  };
+  const { map, $, asked } = await openApp("/?place=5.34,60.37&name=Bergen", {
+    routes: { "/api/places/v1/air": { air }, "/api/places/v1/air/stations": { stations: [air] } },
+  });
+  await waitFor(() => expect($(".air-quality")?.textContent).toContain("Miljødirektoratet"));
+  expect(asked("/api/places/v1/air")[0]?.searchParams.get("national")).toBe("1");
+  expect($(".air-quality")?.textContent).toContain("OpenWebMap rounds");
+  expect($(".air-quality a")?.getAttribute("href")).toContain(
+    "api-luftmalinger.miljodirektoratet.no",
+  );
+  expect($(".air-quality a:last-child")?.getAttribute("href")).toBe(
+    "https://data.norge.no/nlod/en/2.0",
+  );
+  await press("Escape");
+  await click(button("Map layers"));
+  await click(button("Air quality"));
+  await waitFor(() => expect(map.data("owm-air")).toHaveLength(1));
+  expect(asked("/api/places/v1/air/stations")[0]?.searchParams.get("national")).toBe("1");
+  expect(map.getSource("owm-air").attribution).toContain("/legal-notice#air");
+});

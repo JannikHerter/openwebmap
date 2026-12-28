@@ -109,6 +109,72 @@ describe("station departures", () => {
     expect(await board(wismar, alert)).toEqual([{ ...vbb, notices: [{ title: "Bauarbeiten" }] }]);
   });
 
+  it("shows a train once when only one of the listings has the platform", async () => {
+    // (Berlin Hbf on 26 Dec 2026: the operator's trips have only the station)
+    const { scheduledTrack: _, track: __, parentId: ___, ...place } = wismar.place;
+    const at = { ...place, stopId: "de_de:11000:900003200", lat: 52.525592, lon: 13.369545 };
+    const operator = { ...wismar, place: at };
+    const located = { ...vbb, place: { ...vbb.place, lat: 52.524959, lon: 13.368911 } };
+    expect(await board(operator, located)).toEqual([located]);
+    expect(await board(located, operator)).toEqual([located]);
+    // Magdeburg Hbf's id in one of them
+    const id = (stopId: string) => ({ ...located.tripTo, stopId });
+    const [plain, twice] = [
+      { ...operator, tripTo: id("de_de:15003:8010224") },
+      { ...located, tripTo: id("de_de:15003:8010224_G_G") },
+    ];
+    expect(await board(plain, twice)).toEqual([twice]);
+    // neither has it
+    const unknown = { ...located, place: { ...at, stopId: "de_de:11000:900003200:1:50" } };
+    expect(await board(operator, unknown)).toEqual([operator]);
+    // another station, 5 km away
+    const away = { ...operator, place: { ...at, lat: 52.48 } };
+    expect(await board(away, located)).toEqual([away, located]);
+    // at its first stop it has no arrival
+    const starts = (row: typeof operator) => ({
+      ...row,
+      place: { ...row.place, scheduledArrival: undefined },
+    });
+    expect(await board(starts(operator), starts(located))).toHaveLength(1);
+    // the one with a report stays, with the other's platform
+    const late = { ...operator, realTime: true };
+    expect(await board(late, located)).toEqual([
+      { ...late, place: { ...late.place, scheduledTrack: "8", track: "8" } },
+    ]);
+    // two reports with two platforms: nobody knows which one a third is about
+    const [five, six] = ["5", "6"].map((track) => ({
+      ...located,
+      realTime: true,
+      place: { ...located.place, track },
+    }));
+    expect(await board(five, six, late)).toEqual([five, six, late]);
+    // two stations 670 m apart, and a stop in between: nobody knows which of them it is
+    const [south, between, north] = [52.522, 52.525, 52.528].map((lat, i) => ({
+      ...located,
+      place: { ...(i === 1 ? at : located.place), parentId: undefined, stopId: `de_${i}`, lat },
+    }));
+    expect(await board(between, south, north)).toEqual([between, south, north]);
+    // nor does a report in between get a platform of one of them
+    const report = { ...between, realTime: true };
+    expect(await board(south, report, north)).toEqual([south, report, north]);
+    // "3" is a line's number, not a train's: two may leave at once
+    const line = [operator, located].map((row) => ({ ...row, tripShortName: "3" }));
+    expect(await board(...line)).toEqual(line);
+    // two platforms: two trains, and the one without a platform is one of them
+    const nine = { ...located, place: { ...located.place, scheduledTrack: "9", track: "9" } };
+    const eight = { ...located, tripId: "20261215_08:41_de_8" };
+    for (const rows of [
+      [eight, nine, operator],
+      [eight, operator, nine],
+      [operator, eight, nine],
+    ]) {
+      expect(await board(...rows)).toEqual([eight, nine]);
+      // nobody knows which of them a report is about
+      const live = rows.map((row) => (row === operator ? late : row));
+      expect(await board(...live)).toEqual(live);
+    }
+  });
+
   it("leaves distinct trains, incomplete identities and other modes alone", async () => {
     const rows = [
       wismar,
@@ -229,6 +295,154 @@ describe("station departures", () => {
     // two reports: nobody knows which one is right
     const other = { ...delfi, realTime: true };
     expect(await board(late, other)).toEqual([late, other]);
+  });
+
+  it("names where a train goes that both files end at the border", async () => {
+    // Wien on 26 Dec 2026: people stay seated at Břeclav, and only DELFI knows that it goes on to Berlin
+    const end = { stopId: "at-oebb_1", name: "Břeclav", lat: 48.754, lon: 16.892 };
+    const wien = { lat: 48.185, lon: 16.376, scheduledDeparture: "2026-12-26T12:10:00Z" };
+    const oebb = {
+      mode: "HIGHSPEED_RAIL",
+      tripShortName: "RJ 250",
+      tripId: "20261226_13:10_at-oebb_1",
+      headsign: "Praha hl.n.",
+      tripFrom: { stopId: "at-oebb_at:49:1349", name: "Wien Hbf", lat: 48.185, lon: 16.376 },
+      tripTo: end,
+      realTime: false,
+      place: { ...wien, stopId: "at-oebb_at:49:1349" },
+    };
+    const german = {
+      ...oebb,
+      tripShortName: "000250",
+      tripId: "20261226_13:10_de_1",
+      headsign: "S+U Berlin Hauptbahnhof",
+      tripTo: { ...end, stopId: "de_1", name: "Breclav" },
+      place: { ...wien, stopId: "de_at:49:1349" },
+    };
+    // (Austria's file has most of the board's trains)
+    const others = ["RJ 1", "RJ 2"].map((tripShortName) => ({ ...oebb, tripShortName }));
+    const berlin = { ...oebb, headsign: german.headsign };
+    expect(await board(...others, oebb, german)).toEqual([...others, berlin]);
+    expect(await board(...others, german, oebb)).toEqual([...others, berlin]);
+    // a delay stays
+    const late = { ...oebb, realTime: true };
+    expect(await board(...others, late, german)).toEqual([
+      ...others,
+      { ...late, headsign: german.headsign },
+    ]);
+    // DELFI has most of the trains here: the station is in Austria all the same
+    const more = [1, 2, 3].map((n) => ({ ...german, tripShortName: `RJ ${n}` }));
+    expect(await board(...more, german, oebb)).toEqual([...more, { ...german }]);
+    expect(await board(...more, german, late)).toEqual([
+      ...more,
+      { ...late, headsign: "S+U Berlin Hauptbahnhof" },
+    ]);
+    // DELFI's says no more than the last stop, or no place
+    for (const headsign of ["Breclav", "Břeclav", "via Brno", "250"])
+      expect(await board(...others, oebb, { ...german, headsign })).toEqual([...others, oebb]);
+    const via = { ...german, headsign: "Berlin (via Praha)" };
+    expect(await board(...others, oebb, via)).toEqual([
+      ...others,
+      { ...oebb, headsign: via.headsign },
+    ]);
+    // it ends elsewhere, as far from here
+    const west = { ...german, headsign: "Dresden", tripTo: { ...german.tripTo, lon: 15.86 } };
+    expect(await board(...others, oebb, west)).toEqual([...others, oebb]);
+    expect(await board(late, west)).toEqual([late]);
+    expect(await board(west, late)).toEqual([late]);
+    // one word in common isn't one place
+    const [main, oder] = ["Frankfurt (Main) Hbf", "Frankfurt (Oder)"];
+    expect(await board({ ...late, headsign: main }, { ...german, headsign: oder })).toEqual([
+      { ...late, headsign: oder },
+    ]);
+    // nor is another spelling another place
+    const polish = { ...late, headsign: "Przemysl Główny" };
+    expect(await board(polish, { ...german, headsign: "Przemysl Glowny" })).toEqual([polish]);
+    // two others that disagree
+    const czech = {
+      ...german,
+      headsign: "Děčín",
+      place: { ...wien, stopId: "cz-pid_1" },
+    };
+    expect(await board(...others, oebb, german, czech)).toEqual([...others, oebb]);
+    const [viaBrno, viaPardubice] = [
+      { ...german, headsign: "Berlin via Brno" },
+      { ...czech, headsign: "Dresden via Pardubice" },
+    ];
+    expect(await board(...others, oebb, viaBrno, viaPardubice)).toEqual([...others, oebb]);
+    // one word in common isn't one place, but the longer name of one is
+    for (const [one, other, says] of [
+      ["Frankfurt (Main) Hbf", "Frankfurt (Oder)", oebb.headsign],
+      ["Berlin Hbf", "Berlin Gesundbrunnen", "Berlin Gesundbrunnen"],
+      ["Berlin Hbf", "S+U Berlin Hauptbahnhof", "Berlin Hbf"],
+    ] as const) {
+      const two = [
+        { ...german, headsign: one },
+        { ...czech, headsign: other },
+      ];
+      const expected = [...others, { ...oebb, headsign: says }];
+      expect(await board(...others, oebb, ...two)).toEqual(expected);
+      expect(await board(...others, oebb, ...two.reverse())).toEqual(expected);
+    }
+    // it says the same all the way, also at a station in Germany (S6 5412 at Mittenwald, NJ 40490 at Passau)
+    const stop = (row: typeof oebb, stopId: string) => ({
+      ...row,
+      place: { ...row.place, stopId },
+    });
+    const there = [stop(oebb, "at-oebb_de:09180:1"), stop(german, "de_de:09180:1")];
+    expect((await board(...there)).map((row) => (row as typeof oebb).headsign)).toEqual([
+      german.headsign,
+    ]);
+    // from a third country neither knows better
+    const hungary = [oebb, german].map((row) => ({
+      ...row,
+      tripFrom: { ...row.tripFrom, stopId: "de_hu:1" },
+    }));
+    expect(await board(...hungary)).toEqual([hungary[0]]);
+    // nor if no id says the country
+    const unknown = [oebb, german].map((row) => ({
+      ...row,
+      tripFrom: { ...row.tripFrom, stopId: "1" },
+    }));
+    expect(await board(...unknown)).toEqual([unknown[0]]);
+    // the country is the furthest start's: a nearer one's isn't taken instead, in whatever order the rows are
+    const swiss = {
+      ...oebb,
+      tripId: "20261226_13:10_ch_1",
+      headsign: "Břeclav",
+      tripFrom: { stopId: "ch_8503000", name: "Zürich HB", lat: 47.378, lon: 8.54 },
+      place: { ...wien, stopId: "ch_1" },
+    };
+    const passau = { stopId: "de_de:1", name: "Passau Hbf", lat: 48.574, lon: 13.451 };
+    const [a, b, c] = [swiss, oebb, { ...german, realTime: true, tripFrom: passau }];
+    const all = [
+      [a, b, c],
+      [a, c, b],
+      [b, a, c],
+      [b, c, a],
+      [c, a, b],
+      [c, b, a],
+    ];
+    const signs = async (change: (row: typeof oebb) => object) => {
+      const boards = await Promise.all(all.map((rows) => board(...rows.map(change))));
+      // (one row each)
+      return new Set(boards.map((b) => b.map((r) => (r as typeof oebb).headsign).join(" + ")));
+    };
+    // (nobody knows the country, and two name a place: the one with the report keeps its own)
+    expect(await signs((row) => row)).toEqual(new Set([c.headsign]));
+    // only the nearest start's country is known
+    const near = (row: typeof oebb) =>
+      row === oebb
+        ? { ...row, realTime: true }
+        : { ...row, realTime: false, tripFrom: { ...row.tripFrom, stopId: "1" } };
+    expect(await signs(near)).toEqual(new Set([oebb.headsign]));
+    // one start, which the files put in two countries
+    const ids = new Map([swiss, oebb].map((row, i) => [row, ["ch_1", "at-oebb_at:1"][i]]));
+    const tied = (row: typeof oebb) => ({
+      ...row,
+      tripFrom: { ...passau, stopId: ids.get(row) ?? passau.stopId },
+    });
+    expect(await signs(tied)).toEqual(new Set([c.headsign]));
   });
 
   it("moves an alert to the listing that goes further", async () => {

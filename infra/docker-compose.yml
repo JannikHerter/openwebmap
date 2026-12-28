@@ -231,6 +231,9 @@ services:
       PLACES_PUBLIC_ORIGIN: "${PLACES_PUBLIC_ORIGIN:-}"
       # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
+      # Hourly air quality. Turn both off to keep just Germany and Belgium.
+      PLACES_AIR_NATIONAL: "${PLACES_AIR_NATIONAL:-1}"
+      PLACES_AIR_EEA: "${PLACES_AIR_EEA:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-1}"
       # weather warnings of the countries without a feed of their own here, from MeteoAlarm
@@ -241,6 +244,9 @@ services:
       PLACES_METEOALARM_AREAS: "${PLACES_METEOALARM_AREAS:-0}"
       # the rest of Europe's rain, from EUMETNET OPERA (docs/data-sources/weather.md); 0: without
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-1}"
+      # wind and temperature on the map, from DWD's model ICON-EU
+      # (docs/data-sources/weather.md#wind-and-temperature-on-the-map); 0 turns them off
+      PLACES_WEATHER_MAP: "${PLACES_WEATHER_MAP:-1}"
       # live charging in Switzerland and Liechtenstein (docs/data-sources/charging.md#switzerland);
       # 0 turns it off
       PLACES_CHARGING_BFE: "${PLACES_CHARGING_BFE:-1}"
@@ -251,8 +257,16 @@ services:
       PLACES_CHARGING_VIALIETUVA: "${PLACES_CHARGING_VIALIETUVA:-1}"
       PLACES_CHARGING_TII: "${PLACES_CHARGING_TII:-1}"
       PLACES_CHARGING_YME: "${PLACES_CHARGING_YME:-1}"
+      # Regional and operator feeds, while their country is served
+      PLACES_CHARGING_HAMBURG: "${PLACES_CHARGING_HAMBURG:-1}"
+      PLACES_CHARGING_BELIB: "${PLACES_CHARGING_BELIB:-1}"
+      PLACES_CHARGING_LETEL: "${PLACES_CHARGING_LETEL:-1}"
+      PLACES_CHARGING_GREENMOBILITY: "${PLACES_CHARGING_GREENMOBILITY:-1}"
+      PLACES_CHARGING_EVOLT: "${PLACES_CHARGING_EVOLT:-1}"
+      PLACES_CHARGING_CHARGYUK: "${PLACES_CHARGING_CHARGYUK:-1}"
+      PLACES_CHARGING_INDIGO: "${PLACES_CHARGING_INDIGO:-1}"
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
-      # a secret in .env; empty leaves them out
+      # a secret in .env; empty leaves out Eco-Movement
       PLACES_ECOMOVEMENT_TOKEN: "${PLACES_ECOMOVEMENT_TOKEN:-}"
       # Dutch weather warnings (docs/data-sources/weather.md#knmi-nl): a free key of our own, a
       # secret in .env; empty shares KNMI's anonymous one, which is often refused
@@ -343,6 +357,7 @@ services:
       TRANSIT_CREDITS_FILE: "/transit/live/feeds.json"
       # publishers' files this server fetched for the import (owm-transit-fetch.timer)
       TRANSIT_SERVED_DIR: "/transit/served/public"
+      TRANSIT_TRANSFER_TIMES_DIR: "/transit/live/transfer-times"
       # park-and-ride and hiking car parks (import-transit.sh)
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"

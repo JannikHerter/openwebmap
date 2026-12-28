@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CATEGORIES } from "../../../apps/web/src/ui/categories.ts";
 import { PLACE_KINDS } from "../../../packages/shared/src/place-kinds.ts";
-import { KOTLIN_DATA, kotlinData } from "../place-kinds.ts";
+import { KOTLIN_DATA, kotlinData, SEARCH_WORDS, searchWords } from "../place-kinds.ts";
 import {
   ALSO_NAMES,
   CATEGORY_KINDS,
@@ -18,9 +18,11 @@ const ids = kinds.map((k) => k.id);
 
 describe("the table of the kinds of place", () => {
   // else: node scripts/data/place-kinds.ts (see there)
-  it("is the same for the web app and the Android app, and made from today's list", () => {
-    const kotlin = readFileSync(join(import.meta.dirname, "../../..", KOTLIN_DATA), "utf8");
-    expect(kotlin).toBe(kotlinData(PLACE_KINDS));
+  it("is the same for the apps and the search, and made from today's list", () => {
+    const read = (path: string) =>
+      readFileSync(join(import.meta.dirname, "../../..", path), "utf8");
+    expect(read(KOTLIN_DATA)).toBe(kotlinData(PLACE_KINDS));
+    expect(read(SEARCH_WORDS)).toBe(searchWords(PLACE_KINDS));
     expect(alsoNames).toEqual(ALSO_NAMES);
     expect(ids).toEqual([...Object.keys(CATEGORY_KINDS), ...KINDS.map((k) => k.id)]);
   });
