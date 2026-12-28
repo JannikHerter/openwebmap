@@ -2309,6 +2309,14 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `with few positions the car goes on from the stop it was at`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        for (m in listOf(9800.0, 9820.0, 12_000.0, 11_700.0, 11_680.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(11_690.0, state.progress!!.remainingM, 20.0)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+    }
+
+    @Test
     fun `turned round before a stop, driving on away from it does not reach it on the way back`() = navTest {
         // one straight street, out to the bakery and back home
         fun street(m: Double) = LngLat(6.95 + m / 70_120, 50.943)

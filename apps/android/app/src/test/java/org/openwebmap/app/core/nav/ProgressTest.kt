@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.nav
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
@@ -356,6 +357,14 @@ class ProgressTest {
         assertEquals(18_003.0, after(onRoad(6000.0, -1.0), last = 14_003.0, reached = 1), 5.0)
         // turned back before the stop, past where the signal was lost: not beyond the stop
         assertTrue(after(onRoad(4000.0, 4.0), 270.0) < 12_000)
+        // the last position was at a stop before that one
+        fun both(p: LngLat, heading: Double? = null) =
+            snapAhead(road, p, 7000.0, 50.0, heading, listOf(7000.0, 12_000.0), reached = 1, accuracyM = 8.0)!!
+        assertEquals(14_003.0, both(onRoad(10_000.0, -1.0), 270.0).alongM, 5.0)
+        // a guess without a direction along the road (a bend), but not where only one part fits
+        assertTrue(both(onRoad(10_000.0)).unsure)
+        assertTrue(both(onRoad(10_000.0), 0.0).unsure)
+        assertFalse(both(onRoad(12_000.0)).unsure)
     }
 
     @Test

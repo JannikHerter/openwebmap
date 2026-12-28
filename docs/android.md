@@ -135,7 +135,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   browser in the background) several parts of the route can fit about equally well. The car is
   on the first one ahead of its last spot, so not beyond a stop it may not have got to, unless
   it drives along a later one: then it was at the stop meanwhile, and the stop counts as
-  reached. Until its direction is known, that is a guess, and the next position is matched from
+  reached. Until its direction shows which one, that is a guess, and the next position is matched from
   the last spot before the gap again. The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead

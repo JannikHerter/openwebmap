@@ -28,7 +28,7 @@ const val STOP_REACHED_M = 40.0
 private const val SNAP_BACK_M = 100.0
 
 /** … or this far ahead (a gap between fixes at motorway speed). */
-internal const val SNAP_AHEAD_M = 2000.0
+private const val SNAP_AHEAD_M = 2000.0
 
 /**
  * Metres of distance from the line one metre along the route is worth: prefer the spot the
@@ -118,8 +118,8 @@ fun firstSnap(
  * Where the position is on the route, looking only near the last known spot along it, so a
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
  * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap): to
- * the first part ahead, or the one the car drives along. More than `SNAP_AHEAD_M` on without a
- * direction it is a guess: ask again from the same last spot with the next position.
+ * the first part ahead, or the one the car drives along. `unsure` as in `firstSnap`: ask again
+ * from the same last spot with the next position.
  */
 fun snapAhead(
     shape: List<LngLat>,
@@ -217,11 +217,13 @@ fun snapAhead(
         }
     }
     if (best == null || best.distanceM > maxDistanceM) {
-        // nothing near in the window: the whole line, but near a stop not beyond the next one's
-        // reach (a car turned round early, after a gap, is off the route then, not past a stop it
-        // never got to)
-        val anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.snap
-        if (anywhere == null || anywhere.alongM <= untilM || best == null) best = anywhere
+        // nothing near in the window: the whole line, but near a stop not beyond the next one when
+        // the route comes back from it (a car turned round early, after a gap, is off the route
+        // then, not past a stop it never got to)
+        val anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.let { it.snap.copy(unsure = it.unsure) }
+        if (anywhere == null || best == null || anywhere.alongM <= untilM ||
+            (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere))
+        ) best = anywhere
     }
     if (best == null || near || limitM.isFinite()) return best
     val stop = turnsAlongM.drop(reached).firstOrNull { it != null && it > lastAlongM }

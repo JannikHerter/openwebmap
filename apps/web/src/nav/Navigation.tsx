@@ -50,7 +50,6 @@ import { positionIcons } from "./positionIcons.ts";
 import {
   firstSnap,
   remainingTime,
-  SNAP_AHEAD_M,
   snapAhead,
   stopPositions,
   stopsReached,
@@ -793,9 +792,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
         : undefined;
     // (the direction decides only near a stop, where the route may turn back, and after a gap)
-    const snap =
+    const ahead =
       last === undefined
-        ? first?.snap
+        ? undefined
         : snapAhead(
             route.shape,
             fix.lngLat,
@@ -807,12 +806,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             done,
             fix.accuracyM,
           );
+    const snap = first?.snap ?? ahead;
+    const unsure = first?.unsure ?? ahead?.unsure;
     if (!snap) return undefined;
-    // (after a gap the way back may be the car's: not settled before its direction is known)
-    const guess =
-      last !== undefined && deg === undefined && Math.abs(snap.alongM - last) > SNAP_AHEAD_M;
-    if (snap.distanceM <= OFF_ROUTE_M && precise && !first?.unsure && !guess)
-      lastAlong.current.m = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise && !unsure) lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];

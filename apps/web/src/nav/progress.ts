@@ -15,7 +15,7 @@ export const STOP_REACHED_M = 40;
 /** The next position may lie this far behind the last one (GPS jitter) … */
 const SNAP_BACK_M = 100;
 /** … or this far ahead (a gap between fixes at motorway speed). */
-export const SNAP_AHEAD_M = 2000;
+const SNAP_AHEAD_M = 2000;
 /** Metres of distance from the line one metre along the route is worth: prefer the spot
  * the driver is most likely at when two parts of the route are both close. */
 const ALONG_WEIGHT = 0.02;
@@ -91,8 +91,8 @@ export function firstSnap(
  * Where the position is on the route, looking only near the last known spot along it, so a
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
  * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap): to
- * the first part ahead, or the one the car drives along. More than `SNAP_AHEAD_M` on without a
- * direction it is a guess: ask again from the same last spot with the next position.
+ * the first part ahead, or the one the car drives along. `unsure` as in `firstSnap`: ask again
+ * from the same last spot with the next position.
  */
 export function snapAhead(
   shape: LngLat[],
@@ -116,7 +116,7 @@ export function snapAhead(
   accuracyM = 0,
   /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
   limitM = Number.POSITIVE_INFINITY,
-): Snap | undefined {
+): (Snap & { unsure?: boolean }) | undefined {
   if (lastAlongM === undefined) return firstSnap(shape, p, maxDistanceM, 0, headingDeg)?.snap;
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
   // between it and the stop before it, or the start; see `behind`)
@@ -144,7 +144,7 @@ export function snapAhead(
   const backWeight = near ? BACK_WEIGHT : ALONG_WEIGHT;
   const kx = Math.cos(p[1] * rad) * R * rad;
   const ky = R * rad;
-  let best: Snap | undefined;
+  let best: (Snap & { unsure?: boolean }) | undefined;
   let bestScore = Number.POSITIVE_INFINITY;
   const fromM = lastAlongM - SNAP_BACK_M;
   const toM = Math.min(lastAlongM + SNAP_AHEAD_M, untilM);
@@ -194,11 +194,19 @@ export function snapAhead(
     along += segM;
   }
   if (!best || best.distanceM > maxDistanceM) {
-    // nothing near in the window: the whole line, but near a stop not beyond the next one's
-    // reach (a car turned round early, after a gap, is off the route then, not past a stop it
-    // never got to)
-    const anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.snap;
-    if (!anywhere || anywhere.alongM <= untilM || !best) best = anywhere;
+    // nothing near in the window: the whole line, but near a stop not beyond the next one when
+    // the route comes back from it (a car turned round early, after a gap, is off the route
+    // then, not past a stop it never got to)
+    const first = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM);
+    const anywhere = first && { ...first.snap, unsure: first.unsure };
+    if (
+      !anywhere ||
+      !best ||
+      anywhere.alongM <= untilM ||
+      (next !== undefined &&
+        !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere))
+    )
+      best = anywhere;
   }
   if (!best || near || Number.isFinite(limitM)) return best;
   const stop = turnsAlongM.slice(reached).find((t) => t !== undefined && t > lastAlongM);

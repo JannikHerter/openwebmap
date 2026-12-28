@@ -54,7 +54,6 @@ import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withDistance
 import org.openwebmap.app.core.text.withOneLanguage
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -886,9 +885,7 @@ class NavigationSession(
         val snap = first?.snap
             ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops, accuracyM = fix.accuracyM ?: 0.0)
             ?: return null
-        // (after a gap the way back may be the car's: not settled before its direction is known)
-        val guess = last != null && deg == null && abs(snap.alongM - last) > SNAP_AHEAD_M
-        if (snap.distanceM <= OFF_ROUTE_M && precise && first?.unsure != true && !guess) lastAlong = snap.alongM
+        if (snap.distanceM <= OFF_ROUTE_M && precise && !(first?.unsure ?: snap.unsure)) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
         val next = if (nextIndex >= 0) route.maneuvers[nextIndex] else route.maneuvers.lastOrNull()

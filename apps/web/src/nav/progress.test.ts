@@ -362,6 +362,14 @@ describe("snapAhead", () => {
     expect(Math.abs(after(at(6000, -1), undefined, 14_003, 1) - 18_003)).toBeLessThan(5);
     // turned back before the stop, past where the signal was lost: not beyond the stop
     expect(after(at(4000, 4), 270)).toBeLessThan(12_000);
+    // the last position was at a stop before that one
+    const both = (p: LngLat, heading?: number) =>
+      snapAhead(road, p, 7000, 50, heading, [7000, 12_000], undefined, 1, 8);
+    expect(Math.abs((both(at(10_000, -1), 270)?.alongM ?? 0) - 14_003)).toBeLessThan(5);
+    // a guess without a direction along the road (a bend), but not where only one part fits
+    expect(both(at(10_000))?.unsure).toBe(true);
+    expect(both(at(10_000), 0)?.unsure).toBe(true);
+    expect(both(at(12_000))?.unsure).toBe(false);
   });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
