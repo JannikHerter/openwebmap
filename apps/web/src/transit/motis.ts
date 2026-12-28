@@ -119,6 +119,7 @@ export interface MotisLeg {
   routeType?: number;
   agencyName?: string;
   tripId?: string;
+  routeLongName?: string;
   routeShortName?: string;
   tripShortName?: string;
   displayName?: string;
@@ -236,6 +237,7 @@ export interface TransitLeg {
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
   mode?: MotisMode;
+  possibleOnCall?: boolean;
   /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */
   run?: { id: string; start: number; end: number };
   from: TransitStop;
@@ -523,6 +525,11 @@ function headlines(alerts: MotisAlert[] = []): TransitNotice[] {
   return [...new Set(titles)].filter(Boolean).map((title) => ({ title, general: false }));
 }
 
+// Same clues as the planner (longwalks.ts). A bus name alone is only a reason to check.
+const ON_CALL_NAME = /ruf-?(?:bus|taxi)|anruf|taxi-?bus|bedarfsverkehr/i;
+// No lookbehind on the web (Safari before 16.4).
+const ON_CALL_CODE = /(?:^|\P{L})A[SL]T(?!\p{L})/u;
+
 export function parseLeg(leg: MotisLeg): TransitLeg {
   const street = STREET_MODES[leg.mode];
   const out: TransitLeg = {
@@ -568,6 +575,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const vehicle = vehicleKind(leg.mode);
     out.vehicle = vehicle;
     out.mode = leg.mode;
+    if (leg.mode === "BUS") {
+      const names = `${leg.headsign ?? ""}|${leg.displayName ?? ""}|${leg.routeLongName ?? ""}`;
+      if (ON_CALL_NAME.test(names) || ON_CALL_CODE.test(names)) out.possibleOnCall = true;
+    }
     if (leg.tripId) {
       const { tripId: id, scheduledStartTime, scheduledEndTime } = leg;
       out.run = { id, start: Date.parse(scheduledStartTime), end: Date.parse(scheduledEndTime) };

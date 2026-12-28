@@ -399,6 +399,8 @@
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
     <string name="recommendedConnection">Recommandé</string>
+    <string name="onCallBooking">Transport à la demande · Réservation généralement nécessaire</string>
+    <string name="checkBooking">Vérifiez auprès du transporteur si vous devez réserver à l’avance</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
     <string name="riskyLastChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, il n’y a pas d’autre trajet dans la journée qui suit.</string>
     <string name="ifMissedLater">Si vous manquez %1$s : arrivée %2$s, %3$s plus tard</string>

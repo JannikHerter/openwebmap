@@ -99,6 +99,7 @@ internal data class MotisLeg(
     val routeTextColor: String? = null,
     val agencyName: String? = null,
     val tripId: String? = null,
+    val routeLongName: String? = null,
     val routeShortName: String? = null,
     val tripShortName: String? = null,
     val displayName: String? = null,
@@ -245,6 +246,7 @@ data class TransitLeg(
     val vehicle: VehicleKind? = null,
     /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
     val mode: String? = null,
+    val possibleOnCall: Boolean = false,
     val run: Run? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
@@ -483,6 +485,16 @@ private fun headlines(alerts: List<MotisAlert>?): List<TransitNotice> =
     alerts.orEmpty().mapNotNull { a -> (a.headerText?.takeIf { it.isNotEmpty() } ?: a.descriptionText).orEmpty().trim().takeIf { it.isNotEmpty() } }
         .distinct().map { TransitNotice(it) }
 
+// Same clues as the planner (longwalks.ts). A bus name alone is only a reason to check.
+private val ON_CALL_NAME = Regex("ruf-?(?:bus|taxi)|anruf|taxi-?bus|bedarfsverkehr", RegexOption.IGNORE_CASE)
+private val ON_CALL_CODE = Regex("""(?<!\p{L})A[SL]T(?!\p{L})""")
+
+private fun MotisLeg.possibleOnCall(): Boolean {
+    if (mode != "BUS") return false
+    val names = "$headsign|$displayName|$routeLongName"
+    return ON_CALL_NAME.containsMatchIn(names) || ON_CALL_CODE.containsMatchIn(names)
+}
+
 internal fun parseLeg(leg: MotisLeg): TransitLeg {
     val street = STREET_MODES[leg.mode]
     val shape = if (leg.legGeometry.points.isNotEmpty()) decodePolyline(leg.legGeometry.points, leg.legGeometry.precision)
@@ -522,6 +534,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         out = out.copy(
             vehicle = vehicle,
             mode = leg.mode,
+            possibleOnCall = leg.possibleOnCall(),
             run = leg.tripId?.takeIf { it.isNotEmpty() }?.let { Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0) },
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
