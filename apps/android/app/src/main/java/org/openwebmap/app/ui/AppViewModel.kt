@@ -579,8 +579,8 @@ data class UiState(
      */
     val linkOptions: RouteOptions? = null,
     /**
-     * Options imposed by a designed Tour or a two-wheeler intent stay with that trip even
-     * when edited. A shared directions link's options are taken over when changed.
+     * A designed Tour, a two-wheeler intent or a truck link that needs correction keeps its
+     * options on this trip even when edited. Other links' options are taken over when changed.
      */
     val tripOnly: Boolean = false,
     /**
@@ -3692,7 +3692,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own }, tripOnly = false,
+                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+                tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -5146,18 +5147,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         alongJob?.cancel()
         evJob?.cancel()
         val transit = prefs.value.transit
+        val mode = prefs.value.mode
+        val options = routing
+        val invalidTruck = !transit && mode == TravelMode.CAR && options.invalidTruck
         _ui.update {
             // what was found along the routes of before is not along the new ones
-            if (keepShown && !transit && it.routes.isNotEmpty()) {
+            if (keepShown && !transit && !invalidTruck && it.routes.isNotEmpty()) {
                 it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE, ev = null)
             } else it.copy(
-                routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
+                routes = emptyList(), selectedRoute = 0, routeLoad = if (invalidTruck) RouteLoad.IDLE else RouteLoad.LOADING,
+                incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
                 transitSearch = null, itinerary = null, transitPaging = false,
             )
         }
-        val mode = prefs.value.mode
-        val options = routing
+        if (invalidTruck) {
+            clearModeTimes()
+            return
+        }
         routeJob = viewModelScope.launch {
             // "Your location" is a null start, or a place after swapping the ends or planning
             // a loop. Refresh both ends from one fix. Without one, reuse this trip's position.

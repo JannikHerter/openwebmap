@@ -433,7 +433,7 @@
     <string name="tripGoOnWith">Take %1$s at %2$s instead: you arrive at %3$s.</string>
     <string name="tripSearchAgain">Find other connections</string>
     <string name="tripNoTimeToChange">Not enough time to change</string>
-    <string name="stepFree">Step-free</string>
+    <string name="preferStepFreeWalks">Prefer step-free walks</string>
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
@@ -552,6 +552,10 @@
     <string name="walkHasSteps">This walk has steps or an escalator.</string>
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
+    <string name="stepsToFirstStop">Steps or escalator to the first stop</string>
+    <string name="stepsFromLastStop">Steps or escalator from the last stop</string>
+    <string name="uncheckedToFirstStop">Couldn’t check for steps to the first stop</string>
+    <string name="uncheckedFromLastStop">Couldn’t check for steps from the last stop</string>
     <string name="website">Website</string>
     <string name="reserveTable">Reserve a table · %1$s</string>
     <string name="menuLink">Menu</string>
@@ -662,6 +666,7 @@
     <string name="speedAuto">Automatic</string>
     <string name="motorwaySpeedHint">Only adjusts the estimated time. Measured traffic takes priority.</string>
     <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Check the truck dimensions in Options.</string>
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
@@ -1302,7 +1307,7 @@
     <string name="rentCar">Drive a %1$s car</string>
     <string name="rentOpen">Open the operator\'s page</string>
     <string name="sharingData">Shared vehicles:</string>
-    <string name="transitWheelchairNote">The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren\'t covered yet: check with the operator.</string>
+    <string name="preferStepFreeWalksNote">We try to avoid steps and escalators on walks to the first stop and from the last stop. We still show trips with steps or unchecked walks and flag them in the list. Check transfers, station access, lifts and vehicles with the operator.</string>
     <string name="streetPhotos">Street photos</string>
     <string name="streetView">Street view</string>
     <string name="photoNearby">Taken nearby</string>

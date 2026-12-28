@@ -241,7 +241,10 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OwmIcon(R.drawable.ic_walk, null, size = 18.dp)
-                Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)))
+                    WalkWarnings(walk)
+                }
             }
         }
         actions()
@@ -486,6 +489,7 @@ private fun ItineraryCard(
             // all legs, wrapping onto a next line (sideways scrolling inside a card that is
             // tapped hid the last ones); an arrow stays with the leg it leads to
             LegChips(itinerary, Modifier.padding(top = 6.dp))
+            WalkWarnings(itinerary)
             val notes = buildList {
                 if (itinerary.cancelled) add(stringResource(R.string.cancelled))
                 if (first != null) add(transfersText(itinerary.transfers))
@@ -524,6 +528,23 @@ private fun ItineraryCard(
                 HorizontalDivider(Modifier.padding(top = 8.dp))
                 DeparturePicker(group, found, deadline, onClick)
             }
+        }
+    }
+}
+
+/** Say which end of the trip is affected, or just describe the walk when it is the whole trip. */
+@Composable
+private fun WalkWarnings(itinerary: TransitItinerary, modifier: Modifier = Modifier) {
+    itinerary.legs.forEachIndexed { index, leg ->
+        if (!leg.steps && !leg.stepsUnchecked) return@forEachIndexed
+        val warning = when {
+            itinerary.legs.size == 1 -> if (leg.steps) R.string.walkHasSteps else R.string.walkStepsUnchecked
+            index == 0 -> if (leg.steps) R.string.stepsToFirstStop else R.string.uncheckedToFirstStop
+            else -> if (leg.steps) R.string.stepsFromLastStop else R.string.uncheckedFromLastStop
+        }
+        Row(modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
+            OwmIcon(R.drawable.ic_warning, null, size = 16.dp, tint = MaterialTheme.colorScheme.error)
+            Text(stringResource(warning), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -648,6 +669,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             Modifier.padding(horizontal = 16.dp),
             color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        WalkWarnings(itinerary, Modifier.padding(horizontal = 16.dp))
         LiveStatus(
             found, live,
             onSearch = {

@@ -28,6 +28,26 @@ no known platforms at its position (an individual trip may lack the platform cod
 times or a straight-line speed over 200 km/h even with a minute for rounding. Unused POLREGIO
 stops go too. A trip left out loses all its calls.
 
+For [South Tyrol](transit.md#south-tyrol) we take STA’s rail routes whose IDs begin with `3-`,
+except for the through trains on 124 and 400 listed by number in `sta_trips` in the download script.
+We omit lines 140, 273, 811, B400 and SEV223.
+The same checks on sequence, times and speed as for POLREGIO apply, with 120 km/h for buses
+and 200 km/h otherwise. We keep the stops of the remaining trips and their parent stations.
+
+[Additional filters checked on 28 December](../research/2026-12-licences-west.md#verification):
+
+- For scheduled coaches in Nord we keep three-digit line numbers beginning with 8 or 9,
+  optionally followed by E. In Aisne we keep three digits beginning with 5. This leaves out
+  school circuits and on-demand variants. No stops or planned times are corrected.
+- In the Barcelona metropolitan and Catalan intercity files, leave out trips with fewer
+  than two calls or pickup or drop-off codes 2 or 3. In the latter we also leave out lines marked TAD, demanda or Clic.cat
+  and trips qualified by separate notes. For AMB we limit regular days and exceptions
+  to the dates confirmed by `feed_info.txt`.
+- In Metro Transportes do Sul's file we skip macOS metadata and read the misspelled
+  `DS_inveno` in the exceptions as `DS_inverno`. This removes winter weekday service
+  on holidays when the publisher adds Sunday service (348 trips instead of 1,024 on
+  26 March 2027).
+
 Before the import, per file
 ([`transit-prepare-feed.py`](../../scripts/data/transit-prepare-feed.py)):
 
@@ -123,7 +143,7 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 
 ## What the ODbL asks
 
-We may use 142 files under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
+The initial review covered 142 files under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
 France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, of which 33
 [have times to change of their own](#files-with-times-to-change-of-their-own), and those of [FlixBus and BlaBlaCar
 Bus](#coaches-across-borders). This is our reading of the texts, not legal advice.
@@ -166,13 +186,17 @@ go to transport.data.gouv.fr. Don't add such a step without that.
 
 ### Files with times to change of their own
 
-33 of the 140 French files have a `transfers.txt` of their own. They waited for the question whether step 6 above is an "ajustement des
+On 28 December two more files with transfer pairs came in, Nord 1 and 2. Neither gives
+a positive minimum time. The four Oise files stay off because 1,463 transfer times
+would change. See the [publisher records](../research/2026-12-licences-west.md#région-hauts-de-france).
+
+33 of the original 140 French files have a `transfers.txt` of their own. They waited for the question whether step 6 above is an "ajustement des
 temps de correspondance". What the owner decided is in `QUESTIONS` in [`transit-feeds.py`](../../scripts/data/transit-feeds.py), and the files have
 `"waits_for": "transfer-times"` in the list: `False` there switches all of them off again. Only Toulouse, Belfort, Concarneau and Rochefort
 give any *times* (the last one is off, below). The others only list pairs of stops. No time that a file gives gets shorter (6 above).
 
 All were read again on 2026-12-26: each has the ODbL at the access point, and each file was compared trip by trip with all
-French files in use, FlixBus' and BlaBlaCar's. **27 are on:** Toulouse (`fr-tisseo`, 10,564 trips on 29 December), Belfort, Concarneau, Roanne, Aurillac,
+French files in use, FlixBus' and BlaBlaCar's. **27 of these are on:** Toulouse (`fr-tisseo`, 10,564 trips on 29 December), Belfort, Concarneau, Roanne, Aurillac,
 Landerneau, Lannion, Oyonnax, Valserhône, Tain-Tournon, Douarnenez, Miribel, Trévoux, and the regional coaches of Isère, Loire, Ardèche, Puy-de-Dôme, Drôme,
 Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Région Express and the ski shuttles of Isère.
 

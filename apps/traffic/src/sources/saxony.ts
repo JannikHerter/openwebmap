@@ -1,6 +1,6 @@
+import { transverseMercator } from "@openwebmap/shared/projections";
 import { datesIn } from "../closure-dates.ts";
 import { type Closing, closingOf } from "../closure-text.ts";
-import { transverseMercator } from "../projections.ts";
 import { germanTime } from "../schedule.ts";
 import { unzipFile } from "../zip.ts";
 import {

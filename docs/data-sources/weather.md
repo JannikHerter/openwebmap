@@ -898,6 +898,34 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
   site and pollutant, quality A, validity 1 or 4 for ozone only. Skip overseas local
   times and estimates. In the 2026-12-27 trial, 388 sites had recent observations,
   including 81 absent from E2a. All 1,107 comparable readings agreed within 0.1 µg/m³.
+- [Defra UK-AIR](https://uk-air.defra.gov.uk/about-these-pages) (United Kingdom, `air-gb`).
+  Four sequential [expanded SOS requests](https://uk-air.defra.gov.uk/sos-ukair/api/v1/timeseries?phenomenon=8&expanded=true)
+  per hour, one per pollutant. The [service capabilities](https://uk-air.defra.gov.uk/sos-ukair/service?service=SOS&request=GetCapabilities)
+  specify [OGL v3](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+  in AccessConstraints. Defra [expressly permits commercial use, adaptation and redistribution](https://uk-air.defra.gov.uk/data/so/about/)
+  of observations and spatial objects, including monitoring sites. The coordinates come
+  from SOS sampling features. All 525 located series matched a feature ID in the capabilities
+  on 28 December, and the coordinates checked against the register at
+  [Liverpool Speke](https://environment.data.gov.uk/air-quality/so/GB_SamplingFeature_1005)
+  and [Belfast Centre](https://environment.data.gov.uk/air-quality/so/GB_SamplingFeature_759).
+  No separate [GIS products](https://uk-air.defra.gov.uk/data/gis-licences) are used.
+  © Crown 2026 copyright Defra via uk-air.defra.gov.uk, licenced under the Open Government Licence (OGL).
+  API responses, station popups, place cards and Android’s map credits include the
+  current year. The web map links to the list of sources in the legal notice.
+  - Use the latest hourly concentration in `ug.m-3`, excluding −99 and other negative values.
+    As elsewhere, colours use UBA thresholds. The UK DAQI uses different averaging periods.
+  - SOS assigns separate station and procedure IDs per pollutant. Match station names after
+    removing the pollutant suffix. Require each series to have its own point (latitude first),
+    with exactly one position across all series of a name. On 28 December 2026 this excluded
+    conflicting positions at Camden Kerbside and London N. Kensington. Replay at 14:24 UTC
+    gave 173 distinct sites and 474 components ending at 13:00 UTC across the four UK nations.
+  - [Defra’s hourly CSV](https://uk-air.defra.gov.uk/data/flat_files?site_id=MY1) uses GMT
+    hour ends all year. SOS interprets those as London local time. For example, on 14 July 2026
+    Marylebone Road PM10 of 39.614 µg/m³ ends at 01:00 GMT in the CSV and
+    [00:00 UTC in SOS](https://uk-air.defra.gov.uk/sos-ukair/api/v1/timeseries/2212/getData?timespan=2026-07-14T00:00:00Z/2026-07-15T00:00:00Z).
+    Add one hour in summer. Skip the duplicated 01:00 UTC at the spring change.
+    In autumn SOS skips 00:00 UTC. If summer ends start landing in the future,
+    compare the two sources again before changing the correction.
 
 **Replay, 2026-12-27 09:19 UTC.** With the same four-hour cutoff on all the downloads,
 the map route returned 504 stations with UBA and IRCEL, 1,475 with E2a and 1,938
