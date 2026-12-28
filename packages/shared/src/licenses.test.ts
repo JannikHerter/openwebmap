@@ -175,6 +175,16 @@ describe("licenseParts", () => {
   it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
     expect(licenseUrl("Licence Mobilités")).toBe("https://cloud.fabmob.io/s/CJCEzKosfqqNBEx");
     expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("Koleje Małopolskie open data")).toBe(
+      "https://bip.malopolska.pl/malopolskiekoleje,p,YWN0aXZlOjI5MzQxNjc.html",
+    );
+    expect(licenseUrl("MZK-Pabianice open data")).toBe(
+      "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/",
+    );
+    expect(licenseUrl("ZIM Słupsk open data")).toBe("https://zimslupsk.pl/otwarte-dane.html");
+    expect(licenseUrl("MZK Zielona Góra open data")).toBe(
+      "https://www.mzk.zgora.pl/dla-deweloperow",
+    );
     expect(licenseUrl("POLREGIO open data")).toBe("https://polregio.pl/pl/bip/rozklad-jazdy/");
     expect(licenseUrl("ZTM open data")).toBe(
       "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",

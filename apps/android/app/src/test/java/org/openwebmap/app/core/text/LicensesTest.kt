@@ -173,6 +173,10 @@ class LicensesTest {
     fun `knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables`() {
         assertEquals(listOf("Licence Mobilités" to "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx"), urls("IDFM (Licence Mobilités)"))
         assertEquals(listOf("CRTM open data" to "https://www.crtm.es/licencia-de-uso"), urls("CRTM (CRTM open data)"))
+        assertEquals(listOf("Koleje Małopolskie open data" to "https://bip.malopolska.pl/malopolskiekoleje,p,YWN0aXZlOjI5MzQxNjc.html"), urls("Koleje Małopolskie open data"))
+        assertEquals(listOf("MZK-Pabianice open data" to "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"), urls("MZK-Pabianice open data"))
+        assertEquals(listOf("ZIM Słupsk open data" to "https://zimslupsk.pl/otwarte-dane.html"), urls("ZIM Słupsk open data"))
+        assertEquals(listOf("MZK Zielona Góra open data" to "https://www.mzk.zgora.pl/dla-deweloperow"), urls("MZK Zielona Góra open data"))
         assertEquals(listOf("POLREGIO open data" to "https://polregio.pl/pl/bip/rozklad-jazdy/"), urls("POLREGIO open data"))
         assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
         assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))
