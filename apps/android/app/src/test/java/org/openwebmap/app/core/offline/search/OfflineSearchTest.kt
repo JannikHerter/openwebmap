@@ -238,6 +238,13 @@ class OfflineSearchTest {
         // search.rs `a_dash_after_the_house_number`: "13-ZW" is one number, "5-Köln" a number and a town
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/number-addition.search.sqlite"))) }
         for ((q, houses) in listOf(
+            "Hoofdstraat 13-A, Haarlem" to listOf("12"),
+            "Hoofdstraat 13-ae, Haarlem" to listOf("14"),
+            "Hoofdstraat 13-OE2, Haarlem" to listOf("15"),
+            "Hoofdstraat 13-UE, Haarlem" to listOf("16"),
+            "Hoofdstraat 13AE, Haarlem" to listOf("17"),
+            "Hoofdstraat nr. 13-AE, Haarlem" to listOf("14"),
+            "Hauptstraße 5-Koeln" to listOf("31"),
             "Hoofdstraat 13-ZW, Haarlem" to listOf("13"),
             "Hoofdstraat 13 Haarlem" to listOf("11"),
             "Hauptstraße 5-Köln" to listOf("31"),
@@ -480,7 +487,7 @@ class OfflineSearchTest {
     @Test
     fun `street words written apart, as search rs splits them`() {
         // (the search trims the query: its last word is always being typed; the helper takes both)
-        fun split(s: String) = splitStreetWords(wordsFolded(fold(s), false), !s.endsWith(' '), false)?.first?.joinToString(" ")
+        fun split(s: String) = splitStreetWords(QueryWords.of(s), !s.endsWith(' '), false)?.first?.words?.joinToString(" ")
         assertEquals("rastatter strasse", split("Rastatterstraße"))
         assertEquals("rastatter strasse", split("Rastatterstraße "))
         assertEquals("rastatter strasse 5", split("Rastatterstraße 5"))
@@ -489,17 +496,17 @@ class OfflineSearchTest {
         assertEquals("frankfurter landstrasse", split("Frankfurterlandstraße"))
         assertEquals("bremer heerstrasse", split("Bremerheerstraße"))
         // the abbreviation of a complete word when nothing matched well as typed
-        assertEquals("rastatter str 7", splitStreetWords(wordsFolded(fold("Rastatterstr 7"), false), true, true)?.first?.joinToString(" "))
-        assertEquals("frankfurter landstr 12", splitStreetWords(wordsFolded(fold("Frankfurterlandstr 12"), false), true, true)?.first?.joinToString(" "))
+        assertEquals("rastatter str 7", splitStreetWords(QueryWords.of("Rastatterstr 7"), true, true)?.first?.words?.joinToString(" "))
+        assertEquals("frankfurter landstr 12", splitStreetWords(QueryWords.of("Frankfurterlandstr 12"), true, true)?.first?.words?.joinToString(" "))
         assertEquals("frankfurter landstr", split("Frankfurterlandstr"))
         // a complete street word as a whole word, the one being typed as a prefix
-        assertEquals(listOf(listOf(" rastatter strasse "), listOf(" kolner weg")), splitStreetWords(wordsFolded(fold("Rastatterstraße Kölnerweg"), false), true, false)?.second)
+        assertEquals(listOf(listOf(" rastatter strasse "), listOf(" kolner weg")), splitStreetWords(QueryWords.of("Rastatterstraße Kölnerweg"), true, false)?.second)
         // a complete abbreviation: as written or the street word, as whole words
-        assertEquals(listOf(listOf(" bremer str ", " bremer strasse ")), splitStreetWords(wordsFolded(fold("Bremerstr Bremen"), false), true, true)?.second)
-        assertEquals(null, splitStreetWords(wordsFolded(fold("Berlinerpl 7"), false), true, true))
+        assertEquals(listOf(listOf(" bremer str ", " bremer strasse ")), splitStreetWords(QueryWords.of("Bremerstr Bremen"), true, true)?.second)
+        assertEquals(null, splitStreetWords(QueryWords.of("Berlinerpl 7"), true, true))
         // no more than MAX_QUERY_WORDS words
-        assertEquals(MAX_QUERY_WORDS, splitStreetWords(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }, true, false)?.first?.size)
-        assertEquals(null, splitStreetWords(List(MAX_QUERY_WORDS) { "rastatterstrasse" }, true, false))
+        assertEquals(MAX_QUERY_WORDS, splitStreetWords(QueryWords.spaced(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }), true, false)?.first?.words?.size)
+        assertEquals(null, splitStreetWords(QueryWords.spaced(List(MAX_QUERY_WORDS) { "rastatterstrasse" }), true, false))
         assertEquals("rastatter str", split("rastatterstr"))
         assertEquals("berliner plat", split("Berlinerplat"))
         for (none in listOf("Berlinerpla", "rastatterstr ", "Daimlerstr 6", "Amsterdam", "Hauptstraße", "Rastatterst", "Merweg", "Rastatter Straße", "Wasserburg")) {
