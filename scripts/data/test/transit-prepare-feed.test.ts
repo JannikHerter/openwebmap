@@ -1711,7 +1711,7 @@ describe("transit-prepare-feed.py", () => {
       ]);
       expect(stops).toBe("a c");
       expect(log).toContain(
-        "1 calls left out at 1 stops in a wrong place: Stop wrong (wrong) 553 km from Stop a, trip t",
+        "1 of 3 calls left out, at 1 stops in a wrong place: Stop wrong (wrong) 553 km from Stop a, trip t",
       );
     });
 
@@ -1719,7 +1719,7 @@ describe("transit-prepare-feed.py", () => {
       const line = ["a", "zero", "b", "zero", "wrong", "c", "d", "a", "b", "c"];
       const { stops, log } = left(line.map((stop, i) => [stop, `08:${10 + i}:00`]));
       expect(stops).toBe("a b c d a b c");
-      expect(log).toContain("3 calls left out at 2 stops");
+      expect(log).toContain("3 of 10 calls left out, at 2 stops");
     });
 
     it("leaves out every call at 0, 0, also when they are most of the trip", () => {
@@ -1728,6 +1728,25 @@ describe("transit-prepare-feed.py", () => {
       // (a trip needs two)
       expect(at(["zero", "a", "zero"])).toBe("zero a zero");
       expect(at(["zero", "zero", "zero"])).toBe("zero zero zero");
+    });
+
+    it("leaves nothing out of a file that would lose a tenth of its calls, and names it", () => {
+      const file = (trips: number) => {
+        const ids = Array.from({ length: trips }, (_, i) => `t${i}`);
+        const calls = ids.flatMap((id) =>
+          ["a", "wrong", "c"].map((stop, i) => `${id},08:0${i}:00,08:0${i}:00,${stop},${i}\n`),
+        );
+        return left([], "3", {
+          "trips.txt": `route_id,service_id,trip_id\n${ids.map((id) => `r,s,${id}\n`).join("")}`,
+          "stop_times.txt": `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${calls.join("")}`,
+        });
+      };
+      expect(file(100).stops.split(" ")).toHaveLength(200);
+      const { stops, log } = file(101);
+      expect(stops.split(" ")).toHaveLength(303);
+      expect(log).toContain(
+        "101 of 303 calls NOT left out, too many to be single mistakes, at 1 stops in a wrong place: Stop wrong",
+      );
     });
 
     it("leaves a trip alone whose calls are out of reach in several places of the region", () => {
@@ -1756,7 +1775,7 @@ describe("transit-prepare-feed.py", () => {
       const trips = "route_id,service_id,trip_id\nr,s,t\nr,s,u\n";
       const { stops, log } = left([], "3", { "stop_times.txt": file, "trips.txt": trips });
       expect(stops).toBe("a a c c");
-      expect(log).toContain("2 calls left out at 1 stops");
+      expect(log).toContain("2 of 6 calls left out, at 1 stops");
     });
 
     it("leaves out the first or last stop only when no plane gets there", () => {

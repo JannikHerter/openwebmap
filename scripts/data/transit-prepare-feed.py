@@ -124,7 +124,9 @@ what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
    its stops in no order, and nobody can say which calls are right. The first and last call have only one neighbour, and
    which of the two is wrong is less sure: they only go when they are more than END_KM away and no plane is that fast. The
    first call of a trip of frequencies.txt stays, because its times count from there. Calls at latitude 0, longitude 0
-   always go, unless fewer than two others are left. The line this prints is for the publisher.
+   always go, unless fewer than two others are left. A file that would lose more than MISPLACED_FILE_SHARE of its calls
+   stays as it is. The line this prints is for the publisher, in the day's report, which also says when there are many
+   more than the day before (transit-feeds.py).
 
 Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
 at the first one, without a word (one that ends in CRLF it takes for a row without values).
@@ -218,6 +220,9 @@ ROUNDED_S = 120
 PLANE_KMH = 1200
 # Where more of a trip's calls are out of reach, its order or its times are wrong, or it runs on demand
 MISPLACED_SHARE = 1 / 3
+# Where more of a file's calls would go, and more than a few, its positions or times are wrong as a whole: nothing is
+# left out. (Guadeloupe's has 4 %, the next one 0.7 %)
+MISPLACED_FILE_SHARE, MISPLACED_FEW = 0.1, 100
 # A block with more trips isn't one vehicle's day, and comparing them all takes long
 BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -1235,10 +1240,11 @@ def misplaced(calls, at, kmh, fixed_start=False):
 
 def leave_out_misplaced(folder):
     """Leaves the calls at stops in a wrong place out of an unpacked feed (11. above). Returns
-    {stop_id: [calls left out, its km to the next stop its vehicle did get to, that stop's id, a trip_id]}."""
+    {stop_id: [calls left out, its km to the next stop its vehicle did get to, that stop's id, a trip_id]}, how many calls
+    the feed has, and whether they were left out: not when they are too many."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"} <= names:
-        return {}
+        return {}, 0, False
     at, number = {}, {}
     for r in read_rows(z, "stops.txt"):
         try:
@@ -1285,13 +1291,14 @@ def leave_out_misplaced(folder):
         def cells(line, last):
             return line.rstrip(b"\r\n").split(b",", last + 1) if b'"' not in line else [x.encode() for x in fields(line)]
 
-        trip, order, stops, start, here = None, -1, [], 0, len(first)
+        trip, order, stops, start, here, total = None, -1, [], 0, len(first), 0
         for line in raw:
             at_line = here
             here += len(line)
             c = cells(line, last)
             if len(c) <= last:
                 continue
+            total += 1
             if c[col] != trip:
                 if worth(stops):
                     maybe[trip] = [(start, at_line)]
@@ -1327,7 +1334,7 @@ def leave_out_misplaced(folder):
         del rows
     del distance, looks
     if not maybe:
-        return {}
+        return {}, total, False
 
     kind = {r.get("route_id"): r.get("route_type") for r in read_rows(z, "routes.txt")}
     kmh = {r["trip_id"].encode(): fastest(kind.get(r.get("route_id"))) for r in read_rows(z, "trips.txt")
@@ -1358,14 +1365,15 @@ def leave_out_misplaced(folder):
                 n[0] += 1
                 if (km := km_between(at[stop_id], at[rows[near][1]])) > n[1]:
                     n[1:] = km, rows[near][1], trip.decode()
-    if gone:
+    left_out = 0 < len(gone) <= max(MISPLACED_FEW, MISPLACED_FILE_SHARE * total)
+    if left_out:
         with open(path, "rb") as src, open(path + ".new", "wb") as dst:
             for start, end in sorted(gone):
                 copy(src, dst, start - src.tell())
                 src.seek(end)
             shutil.copyfileobj(src, dst, 1 << 20)
         os.replace(path + ".new", path)
-    return found
+    return found, total, left_out
 
 
 def copy(src, dst, size):
@@ -1375,7 +1383,7 @@ def copy(src, dst, size):
         size -= len(some)
 
 
-def misplaced_line(wrong, folder):
+def misplaced_line(wrong, total, left_out, folder):
     """What leave_out_misplaced() found, as one line for the import's log and report. (The names are the publisher's:
     without the characters that mean something there)"""
     def plain(text):
@@ -1383,7 +1391,9 @@ def misplaced_line(wrong, folder):
 
     names = {r.get("stop_id"): plain(r.get("stop_name")) for r in read_rows(Folder(folder), "stops.txt")}
     worst = sorted(wrong.items(), key=lambda s: -s[1][1])
-    return (f"    {sum(n for n, *_ in wrong.values())} calls left out at {len(wrong)} stops in a wrong place: "
+    return (f"    {sum(n for n, *_ in wrong.values())} of {total} calls "
+            + ("left out, " if left_out else "NOT left out, too many to be single mistakes, ")
+            + f"at {len(wrong)} stops in a wrong place: "
             + "; ".join(f"{names.get(stop)} ({plain(stop)}) {km:.0f} km from {names.get(near)}, trip {plain(trip)}"
                         for stop, (_, km, near, trip) in worst[:8])
             + (" …" if len(worst) > 8 else ""))
@@ -1779,8 +1789,9 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             print(f"    {name}: empty lines left out, MOTIS would not read the {n} rows after the first")
     # (whatever can't be read stays as it is)
     try:
-        if wrong := leave_out_misplaced(part):
-            print(misplaced_line(wrong, part))
+        wrong, *numbers = leave_out_misplaced(part)
+        if wrong:
+            print(misplaced_line(wrong, *numbers, part))
     except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
         print(f"    no stop's position is checked: {e!r}")
     if keep:

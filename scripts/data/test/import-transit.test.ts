@@ -187,10 +187,10 @@ describe("prepare_feeds", () => {
     const stub = `
         python3() {
           mkdir -p "$4"; echo x >>"$T/calls"
-          [[ $3 != *short* ]] || echo "    2 calls left out at 1 stops in a wrong place: A (1) 72 km from B, trip t"
+          [[ $3 != *short* ]] || echo "    2 of 9 calls left out, at 1 stops in a wrong place: A (1) 72 km from B, trip t"
         }`;
     const line =
-      "- **short**: 2 calls left out at 1 stops in a wrong place: A (1) 72 km from B, trip t\n";
+      "- **short**: 2 of 9 calls left out, at 1 stops in a wrong place: A (1) 72 km from B, trip t\n";
     prepare(stub);
     expect(readFileSync(join(dir, "build/misplaced.md"), "utf8")).toBe(line);
     expect(prepare(stub)).toHaveLength(2);

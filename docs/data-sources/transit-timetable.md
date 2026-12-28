@@ -93,6 +93,7 @@ Before the import, per file
    A call goes only when no vehicle of its kind could get to the stop from the calls before and after it, while these fit each other. A trip's first and
    last call go only when they are over 100 km away and no plane is that fast. Trips in which more than a third of the calls would go, or calls in several places of
    the region, stay as they are: there the order is wrong, not a position. Calls at latitude 0, longitude 0 always go.
+   A file that would lose more than a tenth of its calls (and more than 100) stays as it is.
    The import's log and report have one line for every such file, with the stops farthest off, so that the publisher can be told
    ([`transit-prepare-feed.py`](../../scripts/data/transit-prepare-feed.py), 11.).
 
