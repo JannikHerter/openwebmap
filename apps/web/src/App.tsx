@@ -236,6 +236,10 @@ function UrlSync() {
       const forward = (entry?.nth ?? 0) > nth.current;
       nth.current = entry?.nth ?? 0;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
+      // Form numbers start over on reload. Replace a stale entry with the map so Back
+      // can continue past it without reopening an old note as an unsent form.
+      if (restored.view === "addPlace" && restored.addPlaceForm?.page !== performance.timeOrigin)
+        restored = { ...restored, view: "home" };
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
