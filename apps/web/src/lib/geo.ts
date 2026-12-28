@@ -18,7 +18,6 @@ export function bearingDeg(a: LngLat, b: LngLat): number {
 export interface Snap {
   /** Index of the segment start in the line. */
   index: number;
-  /** Snapped point. */
   point: LngLat;
   /** Distance from the input point to the line in metres. */
   distanceM: number;
@@ -152,15 +151,30 @@ export function cumulative(line: LngLat[]): number[] {
   return out;
 }
 
+/** First segment ending at or beyond this distance, or the last vertex if past the end.
+ * Equal distances at repeated vertices belong to the first such segment, as on Android. */
+export function firstSegment(cum: number[], meters: number): number {
+  let lo = 0;
+  let hi = cum.length - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if ((cum[mid + 1] as number) >= meters) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 /** Point at a given distance along the line. */
 export function pointAlong(
   line: LngLat[],
   cum: number[],
   meters: number,
-  fromIndex = 0,
+  fromIndex?: number,
 ): { point: LngLat; index: number } {
   if (meters <= 0) return { point: line[0] as LngLat, index: 0 };
-  for (let i = fromIndex + 1; i < line.length; i++) {
+  // Ordered samples can continue from their last segment. A single lookup can start anywhere.
+  const start = fromIndex ?? firstSegment(cum, meters);
+  for (let i = start + 1; i < line.length; i++) {
     const c = cum[i] as number;
     if (c >= meters) {
       const prev = cum[i - 1] as number;

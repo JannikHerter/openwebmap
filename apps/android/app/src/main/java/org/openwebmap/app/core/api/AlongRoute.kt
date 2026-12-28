@@ -78,10 +78,7 @@ const val MAX_ALONG = 40
 /** Charging stations asked for, the geocoder's most: some are for bikes only. */
 private const val MAX_CHARGERS = 100
 
-/**
- * Points to search around: every ~4 km, at most MAX_QUERIES, start and end included. `fromM`:
- * only the route from there on (the part still ahead while driving it).
- */
+/** Sample from [fromM] through the end at about 4 km intervals up to MAX_QUERIES points. */
 fun samplePoints(shape: List<LngLat>, fromM: Double = 0.0): Pair<List<LngLat>, Double> {
     val cum = cumulative(shape)
     val end = cum.lastOrNull() ?: 0.0
@@ -90,7 +87,7 @@ fun samplePoints(shape: List<LngLat>, fromM: Double = 0.0): Pair<List<LngLat>, D
     val n = max(2, min(MAX_QUERIES, ceil(total / 4000).toInt() + 1))
     val spacing = total / (n - 1)
     val points = List(n) { i -> pointAlong(shape, cum, start + i * spacing).point }
-    // circles must overlap along the line; capped so a long trip doesn't search whole regions
+    // The radius cap limits the area searched and can leave gaps on long trips.
     val radiusKm = min(6.0, max(1.5, spacing / 1000 * 0.6))
     return points to radiusKm
 }

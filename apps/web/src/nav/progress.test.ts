@@ -4,10 +4,7 @@ import { cumulative, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import {
   firstSnap,
-  passedStops,
-  passedStopsOf,
   remainingTime,
-  rerouteWaypoints,
   snapAhead,
   stopPositions,
   stopsReached,
@@ -20,11 +17,16 @@ const at = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: 
 // a straight route east along 52° N, about 685 m per 0.01°
 const shape: LngLat[] = Array.from({ length: 11 }, (_, i) => [13 + i * 0.01, 52]);
 
-describe("passedStops", () => {
+function reachedAt(path: LngLat[] | Route, trip: Place[], alongM: number) {
+  const route = Array.isArray(path) ? { shape: path, maneuvers: [] } : path;
+  return stopsReached(stopPositions(route, trip), trip, 0, alongM, undefined);
+}
+
+describe("stopsReached", () => {
   it("counts the stops behind the position", () => {
     const trip = [at(13), at(13.02, "via1"), at(13.08, "via2"), at(13.1)];
-    expect(passedStops(shape, trip, 2000)).toEqual([1]);
-    expect(passedStops(shape, trip, 100)).toEqual([]);
+    expect(reachedAt(shape, trip, 2000)).toBe(1);
+    expect(reachedAt(shape, trip, 100)).toBe(0);
   });
 
   it("a stop visited twice a few metres apart is placed by the router's legs", () => {
@@ -66,19 +68,17 @@ describe("passedStops", () => {
       at(13 + 90 * m, "D"),
     ];
     // 40 m before the first B: reached (told, and left out of a reroute)
-    expect(passedStopsOf(legs, trip, 60)).toEqual([1]);
-    expect(rerouteWaypoints(at(13 + 60 * m, "here"), legs, trip, 60).map((p) => p?.name)).toEqual([
-      "here",
-      "C",
-      "B",
-      "D",
-    ]);
+    expect(reachedAt(legs, trip, 60)).toBe(1);
+    expect(
+      tripFrom(at(13 + 60 * m, "here"), trip, reachedAt(legs, trip, 60)).map((p) => p?.name),
+    ).toEqual(["here", "C", "B", "D"]);
     // at the first B: C and the second B, 20 and 40 m on, are still ahead
-    expect(passedStopsOf(legs, trip, 100)).toEqual([1]);
-    expect(rerouteWaypoints(at(13 + 100 * m, "here"), legs, trip, 100).map((p) => p?.name)).toEqual(
-      ["here", "C", "B", "D"],
-    );
-    expect(passedStopsOf(legs, trip, 140)).toEqual([1, 2, 3]);
+    expect(reachedAt(legs, trip, 100)).toBe(1);
+    expect(
+      tripFrom(at(13 + 100 * m, "here"), trip, reachedAt(legs, trip, 100)).map((p) => p?.name),
+    ).toEqual(["here", "C", "B", "D"]);
+    expect(reachedAt(legs, trip, 120)).toBe(2);
+    expect(reachedAt(legs, trip, 140)).toBe(3);
   });
 
   it("a stop visited twice is passed once at each visit", () => {
@@ -89,25 +89,25 @@ describe("passedStops", () => {
     ];
     const trip = [at(13, "A"), at(13.03, "B"), at(13.06, "C"), at(13.03, "B"), at(13, "D")];
     // just after the first visit of B: only that one
-    expect(passedStops(outAndBack, trip, 2_300)).toEqual([1]);
+    expect(reachedAt(outAndBack, trip, 2_300)).toBe(1);
     expect(
-      rerouteWaypoints(at(13.035, "here"), outAndBack, trip, 2_300).map((p) => p?.name),
+      tripFrom(at(13.035, "here"), trip, reachedAt(outAndBack, trip, 2_300)).map((p) => p?.name),
     ).toEqual(["here", "C", "B", "D"]);
-    expect(passedStops(outAndBack, trip, 4_300)).toEqual([1, 2]);
-    expect(passedStops(outAndBack, trip, 6_400)).toEqual([1, 2, 3]);
+    expect(reachedAt(outAndBack, trip, 4_300)).toBe(2);
+    expect(reachedAt(outAndBack, trip, 6_400)).toBe(3);
   });
 });
 
-describe("rerouteWaypoints", () => {
+describe("tripFrom", () => {
   it("leaves out a stop told as reached (its car park 30 m before it)", () => {
     const trip = [at(13), at(13.02, "via"), at(13.1, "goal")];
     const stopAt = 1369;
-    expect(passedStops(shape, trip, stopAt - 30)).toEqual([1]);
+    expect(reachedAt(shape, trip, stopAt - 30)).toBe(1);
     expect(
-      rerouteWaypoints(at(13.019, "here"), shape, trip, stopAt - 30).map((p) => p?.name),
+      tripFrom(at(13.019, "here"), trip, reachedAt(shape, trip, stopAt - 30)).map((p) => p?.name),
     ).toEqual(["here", "goal"]);
     expect(
-      rerouteWaypoints(at(13.019, "here"), shape, trip, stopAt - 60).map((p) => p?.name),
+      tripFrom(at(13.019, "here"), trip, reachedAt(shape, trip, stopAt - 60)).map((p) => p?.name),
     ).toEqual(["here", "via", "goal"]);
   });
 
@@ -152,7 +152,7 @@ describe("rerouteWaypoints", () => {
   it("drops the stops already passed and keeps the destination", () => {
     const trip = [at(13), at(13.02, "via1"), at(13.08, "via2"), at(13.1, "goal")];
     const here = at(13.03, "here");
-    expect(rerouteWaypoints(here, shape, trip, 2100).map((p) => p?.name)).toEqual([
+    expect(tripFrom(here, trip, reachedAt(shape, trip, 2100)).map((p) => p?.name)).toEqual([
       "here",
       "via2",
       "goal",
@@ -161,6 +161,24 @@ describe("rerouteWaypoints", () => {
 });
 
 describe("snapAhead", () => {
+  it("skips the travelled part of a long route on each GPS fix", () => {
+    const line = Array.from({ length: 5001 }, (_, i): LngLat => [13 + i * 0.00013, 52]);
+    const cum = cumulative(line);
+    let prefixReads = 0;
+    const watched = <T>(array: T[]) =>
+      new Proxy(array, {
+        get(values, key) {
+          if (typeof key === "string" && Number(key) < 4500) prefixReads++;
+          return Reflect.get(values, key);
+        },
+      });
+    const fix = line[4801] as LngLat;
+    expect(snapAhead(watched(line), fix, cum[4800], 50, undefined, [], watched(cum))).toEqual(
+      snapAhead(line, fix, cum[4800], 50),
+    );
+    expect(prefixReads).toBeLessThan(32);
+  });
+
   it("uses the same travel window with precomputed distances, including duplicate points", () => {
     const turn: LngLat = [13.05, 52];
     const loop = [...shape.slice(0, 5), turn, turn, turn, ...shape.slice(0, 5).reverse()];

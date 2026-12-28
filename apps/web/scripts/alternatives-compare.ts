@@ -233,7 +233,7 @@ for (const { name, from, to } of ROUTES) {
     continue;
   }
   const asks = [
-    ...exclusionSpots(best, undefined, mode).map((s) => ({
+    ...exclusionSpots(best, mode).map((s) => ({
       label: `spot ${s.lon},${s.lat}`,
       exclude: [s],
       weights: undefined,

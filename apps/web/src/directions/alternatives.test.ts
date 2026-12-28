@@ -538,7 +538,7 @@ describe("exclusionSpots", () => {
 
   it("gives a walk of 1.5 km spots, nearer the ends and junctions", () => {
     const pts = Array.from({ length: 16 }, (_, i) => km(i * 0.1, 0));
-    const spots = exclusionSpots(route(pts, 5), undefined, "pedestrian");
+    const spots = exclusionSpots(route(pts, 5), "pedestrian");
     expect(spots.length).toBeGreaterThan(0);
     for (const s of spots) {
       const x = (s.lon - 9) * LON_M;
@@ -609,7 +609,7 @@ describe("Münster Hbf → Schloss by bike (recorded)", () => {
   });
 
   it("asks with the spots that were recorded", () => {
-    expect(exclusionSpots(best, undefined, "bicycle")).toEqual(
+    expect(exclusionSpots(best, "bicycle")).toEqual(
       muenster.spots.flatMap((s) => s.exclude_locations),
     );
   });

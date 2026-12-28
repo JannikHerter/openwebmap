@@ -777,39 +777,26 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // Looking around pauses the camera until "Re-centre". In north-up mode,
   // let the user get back to north even after rotating in place without a new fix.
+  // Only zooms in overview should leave the camera free.
+  const overview = cameraMode === "overview";
   useEffect(() => {
     if (!map) return;
     const pause = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent) setCameraMode("free");
     };
     map.on("dragstart", pause);
-    if (northUp) {
+    if (overview) map.on("zoomstart", pause);
+    if (northUp || overview) {
       map.on("rotatestart", pause);
       map.on("pitchstart", pause);
     }
     return () => {
       map.off("dragstart", pause);
+      map.off("zoomstart", pause);
       map.off("rotatestart", pause);
       map.off("pitchstart", pause);
     };
-  }, [map, northUp]);
-
-  // The follow camera takes a zoom back with the next position. The overview stays as the user
-  // left it, also after a reroute or a resize.
-  useEffect(() => {
-    if (!map || cameraMode !== "overview") return;
-    const leave = (e: { originalEvent?: unknown }) => {
-      if (e.originalEvent) setCameraMode("free");
-    };
-    map.on("zoomstart", leave);
-    map.on("rotatestart", leave);
-    map.on("pitchstart", leave);
-    return () => {
-      map.off("zoomstart", leave);
-      map.off("rotatestart", leave);
-      map.off("pitchstart", leave);
-    };
-  }, [map, cameraMode]);
+  }, [map, northUp, overview]);
 
   const stops = useMemo(
     () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
@@ -1098,25 +1085,22 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // off-route detection → reroute from the current position
   useEffect(() => {
-    if (!progress || !fix || routeStatus !== "ready" || (route && arrivedOn === route)) return;
-    let before: number | undefined;
-    if (route) {
-      if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
-      // An address arriving for a pin can change the waypoints between GPS fixes.
-      if (reached.current.fix === fix) return;
-      reached.current.fix = fix;
-      before = reached.current.n;
-      reached.current.n = behind;
-      // "Stop reached" for each stop reached with this position
-      for (let i = before + 1; i <= reached.current.n; i++) {
-        const key = `${route.id}:${route.shape.length}:stop:${i}`;
-        if (spoken.current.has(key)) continue;
-        spoken.current.add(key);
-        // queued behind a turn prompt of this same position, not cutting it off
-        speak(tSpeech("stopReached", { name: waypoints[i]?.name ?? "" }), speech.current, {
-          interrupt: false,
-        });
-      }
+    if (!progress || !fix || !route || routeStatus !== "ready" || arrivedOn === route) return;
+    if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
+    // An address arriving for a pin can change the waypoints between GPS fixes.
+    if (reached.current.fix === fix) return;
+    reached.current.fix = fix;
+    const before = reached.current.n;
+    reached.current.n = behind;
+    // "Stop reached" for each stop reached with this position
+    for (let i = before + 1; i <= reached.current.n; i++) {
+      const key = `${route.id}:${route.shape.length}:stop:${i}`;
+      if (spoken.current.has(key)) continue;
+      spoken.current.add(key);
+      // queued behind a turn prompt of this same position, not cutting it off
+      speak(tSpeech("stopReached", { name: waypoints[i]?.name ?? "" }), speech.current, {
+        interrupt: false,
+      });
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
       // Asked from this spot already, and this route was the answer: it begins on the nearest
@@ -1147,13 +1131,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         dispatch({
           type: "reroute",
           // the stops reached stay behind (and only those)
-          waypoints: route
-            ? tripFrom(
-                here,
-                waypoints,
-                reached.current.shape === route.shape ? reached.current.n : 0,
-              )
-            : [here, ...waypoints.slice(1)],
+          waypoints: tripFrom(here, waypoints, reached.current.n),
         });
       }
     } else {

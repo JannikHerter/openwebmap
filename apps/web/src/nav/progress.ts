@@ -3,6 +3,7 @@ import {
   bearingDeg,
   cumulative,
   distanceM,
+  firstSegment,
   type LngLat,
   pointAlong,
   type Snap,
@@ -99,7 +100,7 @@ export function snapAhead(
   headingDeg?: number,
   /**
    * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
-   * but not from before the middle to the stop before it; see `behind`: where the route may
+   * but not from before the middle to the stop before it; see `stopToleranceM`: where the route may
    * turn back, and the stop counts as reached anyway) does the direction change the score, and
    * positions are matched only up to where the next stop's reach begins. A car that turns
    * round long before its stop stays on the way out (and gets a new route to the stop), not
@@ -115,25 +116,22 @@ export function snapAhead(
 ): Snap | undefined {
   if (lastAlongM === undefined) return firstSnap(shape, p, maxDistanceM, 0, headingDeg)?.snap;
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
-  // between it and the stop before it, or the start; see `behind`)
+  // between it and the stop before it, or the start; see `stopToleranceM`)
   let prev = 0;
   const known = turnsAlongM.filter((t): t is number => t !== undefined);
-  const open = known.map((t) => {
-    const before = Math.min(STOP_REACHED_M, Math.max(0, (t - prev) / 2));
+  // Of two stops close together, keep the later one whose reach the car is in.
+  let at = -1;
+  for (const [i, t] of known.entries()) {
+    const before = stopToleranceM(prev, t);
     prev = t;
-    return lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M;
-  });
-  // (of two stops close together, the later one whose reach the car is in)
-  const at = open.lastIndexOf(true);
+    if (lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M) at = i;
+  }
   const near = at >= 0;
   // … and then only up to the next stop ahead: the way back beyond a later stop on the same
   // road is no turn at this one (that stop would be passed unvisited)
   const next = near ? known.slice(at + 1).find((t) => t > lastAlongM) : undefined;
   // (to where that stop's reach begins: the way back from it counts once the car got there)
-  const untilM =
-    next === undefined
-      ? limitM
-      : next - Math.min(STOP_REACHED_M, Math.max(0, (next - (known[at] ?? 0)) / 2));
+  const untilM = next === undefined ? limitM : next - stopToleranceM(known[at] ?? 0, next);
   const heading = near ? headingDeg : undefined;
   // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
   // stop is behind on the way out, not beyond the stop on the way back
@@ -146,8 +144,7 @@ export function snapAhead(
   const toM = Math.min(lastAlongM + SNAP_AHEAD_M, untilM);
   // Only project segments in the window. Keep one extra metre before it because a
   // zero-length segment uses a denominator of 1 in the boundary test below.
-  let start = 0;
-  if (cum) while ((cum[start + 1] ?? Infinity) < fromM - 1) start++;
+  const start = cum ? firstSegment(cum, fromM - 1) : 0;
   let along = cum?.[start] ?? 0;
   for (let i = start; i < shape.length - 1 && along <= toM; i++) {
     const a = shape[i] as LngLat;
@@ -245,50 +242,19 @@ function comesBack(
   return back !== undefined && back.distanceM <= nearM && to.alongM >= back.alongM - nearM;
 }
 
-/**
- * The stops (indices into the waypoints) behind `alongM`, of their positions along the route:
- * each counts as reached from `toleranceM` before it, but never from before the middle between
- * it and the stop before it (stops a few metres apart are reached one after the other).
- */
-function behind(along: Array<[number, number]>, alongM: number, toleranceM: number): number[] {
-  const passed: number[] = [];
+/** Never count a stop from before halfway there from the previous one, or the start. */
+function stopToleranceM(previous: number, stop: number): number {
+  return Math.min(STOP_REACHED_M, Math.max(0, (stop - previous) / 2));
+}
+
+/** Only consecutive stops count. An unplaced or unreached stop ends the run. */
+function stopsBehind(positions: Array<number | undefined>, alongM: number): number {
   let prev = 0;
-  for (const [i, m] of along) {
-    const tolerance = Math.min(toleranceM, Math.max(0, (m - prev) / 2));
-    if (m <= alongM + tolerance) passed.push(i);
-    prev = m;
+  for (const [i, stop] of positions.entries()) {
+    if (stop === undefined || !(stop <= alongM + stopToleranceM(prev, stop))) return i;
+    prev = stop;
   }
-  return passed;
-}
-
-/** Where each intermediate stop lies along the line, each after the one before it. */
-function stopsOnLine(shape: LngLat[], waypoints: Array<Place | null>): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
-  let from = 0;
-  for (let i = 1; i < waypoints.length - 1; i++) {
-    const stop = waypoints[i];
-    if (!stop) continue;
-    const at = snapToLine(shape, stop.lngLat, 0, from) ?? snapToLine(shape, stop.lngLat);
-    if (!at) continue;
-    out.push([i, at.alongM]);
-    // the next stop comes after this one (a little after: not this visit again)
-    from = at.alongM + STOP_REACHED_M;
-  }
-  return out;
-}
-
-/**
- * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
- * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
- * passed once at the first visit, and its second visit is still ahead.
- */
-export function passedStops(
-  shape: LngLat[],
-  waypoints: Array<Place | null>,
-  alongM: number,
-  toleranceM = STOP_REACHED_M,
-) {
-  return behind(stopsOnLine(shape, waypoints), alongM, toleranceM);
+  return positions.length;
 }
 
 /**
@@ -310,26 +276,6 @@ export function stopsAlong(
 }
 
 /**
- * The stops behind `alongM` on a route: by the router's leg ends when the route was asked
- * with these stops (exact, also for a stop visited twice a few metres apart), else by where
- * each stop lies on the line.
- */
-export function passedStopsOf(
-  route: Route,
-  waypoints: Array<Place | null>,
-  alongM: number,
-  toleranceM = STOP_REACHED_M,
-) {
-  const along = stopsAlong(route, waypoints.length - 2);
-  if (!along) return passedStops(route.shape, waypoints, alongM, toleranceM);
-  return behind(
-    along.map((m, i): [number, number] => [i + 1, m]),
-    alongM,
-    toleranceM,
-  );
-}
-
-/**
  * Within this straight-line distance of the next stop it counts as reached: a car park's or a
  * driveway's entrance often lies short of where the router put the stop on the road.
  */
@@ -342,14 +288,6 @@ export const STOP_NEAR_M = 40;
  */
 export const STOP_APPROACH_M = 150;
 
-/** How many stops lead the list 1, 2, … of these indices. */
-function leadingRun(indices: number[]): number {
-  const set = new Set(indices);
-  let k = 0;
-  while (set.has(k + 1)) k++;
-  return k;
-}
-
 /** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
 export function stopPositions(
   route: Pick<Route, "shape" | "maneuvers">,
@@ -357,9 +295,15 @@ export function stopPositions(
 ): Array<number | undefined> {
   const legs = stopsAlong(route, waypoints.length - 2);
   if (legs) return legs;
-  const out: Array<number | undefined> = waypoints.slice(1, -1).map(() => undefined);
-  for (const [i, m] of stopsOnLine(route.shape, waypoints)) out[i - 1] = m;
-  return out;
+  let from = 0;
+  return waypoints.slice(1, -1).map((stop) => {
+    if (!stop) return undefined;
+    const at =
+      snapToLine(route.shape, stop.lngLat, 0, from) ?? snapToLine(route.shape, stop.lngLat);
+    // Look beyond this visit when the trip stops at the same place twice.
+    if (at) from = at.alongM + STOP_REACHED_M;
+    return at?.alongM;
+  });
 }
 
 /**
@@ -381,12 +325,7 @@ export function stopsReached(
   const stops = waypoints.length - 2;
   if (stops <= 0) return 0;
   let n = reached;
-  if (onRouteAlongM !== undefined) {
-    const known = along.flatMap(
-      (m, k): Array<[number, number]> => (m === undefined ? [] : [[k + 1, m]]),
-    );
-    n = Math.max(n, leadingRun(behind(known, onRouteAlongM, STOP_REACHED_M)));
-  }
+  if (onRouteAlongM !== undefined) n = Math.max(n, stopsBehind(along, onRouteAlongM));
   while (n < stops && at) {
     const ahead = along[n];
     if (
@@ -534,23 +473,6 @@ export function tripFrom(
 ): Array<Place | null> {
   if (waypoints.length < 2) return [here, waypoints[waypoints.length - 1] ?? null];
   return [here, ...waypoints.slice(1, -1).slice(reached), waypoints[waypoints.length - 1] ?? null];
-}
-
-/** The trip from here: the stops still ahead and the destination. */
-export function rerouteWaypoints(
-  here: Place,
-  shapeOrRoute: LngLat[] | Route,
-  waypoints: Array<Place | null>,
-  alongM: number,
-): Array<Place | null> {
-  // the same rule as "stop reached": a stop told as reached is not driven back to
-  const passed = new Set(
-    Array.isArray(shapeOrRoute)
-      ? passedStops(shapeOrRoute, waypoints, alongM)
-      : passedStopsOf(shapeOrRoute, waypoints, alongM),
-  );
-  const ahead = waypoints.slice(1, -1).filter((_, i) => !passed.has(i + 1));
-  return [here, ...ahead, waypoints[waypoints.length - 1] ?? null];
 }
 
 /**

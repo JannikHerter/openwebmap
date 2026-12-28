@@ -4,6 +4,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import kotlin.math.PI
@@ -272,12 +273,9 @@ private fun samples(shape: List<LngLat>, metres: DoubleArray, stepM: Double): Li
     var i = 0
     var at = 0.0
     while (at < total) {
-        while (i < shape.size - 2 && metres[i + 1] < at) i++
-        val a = shape[i]
-        val b = shape.getOrElse(i + 1) { a }
-        val seg = metres.getOrElse(i + 1) { metres[i] } - metres[i]
-        val f = if (seg > 0) (at - metres[i]) / seg else 0.0
-        out += Sample(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), at)
+        val hit = pointAlong(shape, metres, at, i)
+        out += Sample(hit.point, at)
+        i = hit.index
         at += stepM
     }
     for (k in 1 until shape.size) {
@@ -352,22 +350,7 @@ private fun sameWay(a: Prepared, atA: Double, b: Prepared, atB: Double): Boolean
     return min(d, 360 - d) <= SAME_WAY_DEG
 }
 
-/** The point `at` metres along a route. */
-private fun pointAt(route: Prepared, at: Double): LngLat {
-    val shape = route.route.shape
-    val metres = route.metres
-    var lo = 0
-    var hi = shape.size - 1
-    while (hi - lo > 1) {
-        val mid = (lo + hi) / 2
-        if (metres[mid] <= at) lo = mid else hi = mid
-    }
-    val a = shape[lo]
-    val b = shape.getOrElse(hi) { a }
-    val seg = metres.getOrElse(hi) { metres[lo] } - metres[lo]
-    val f = if (seg > 0) ((at - metres[lo]) / seg).coerceIn(0.0, 1.0) else 0.0
-    return LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f)
-}
+private fun pointAt(route: Prepared, at: Double) = pointAlong(route.route.shape, route.metres, at).point
 
 /**
  * Where `candidate` runs on roads of its own, apart from `other`: each stretch with the time
@@ -549,7 +532,7 @@ private class Stretch(val from: Double, val to: Double, val motorway: Boolean)
  * way gets spots on it anyway. Spots closer to each other than 15 % of the route are one.
  * Bikes and walks keep closer to the ends and to junctions.
  */
-fun exclusionSpots(route: Route, max: Int = TARGETS.size, mode: TravelMode = TravelMode.CAR): List<ExcludedSpot> {
+fun exclusionSpots(route: Route, mode: TravelMode = TravelMode.CAR): List<ExcludedSpot> {
     val scale = scale(mode)
     val shape = route.shape
     if (shape.size < 2) return emptyList()
@@ -567,7 +550,6 @@ fun exclusionSpots(route: Route, max: Int = TARGETS.size, mode: TravelMode = Tra
     }
     val picked = ArrayList<Double>()
     for (f in TARGETS) {
-        if (picked.size >= max) break
         val target = total * f
         fun nearest(motorway: Boolean): Double? {
             var best: Double? = null
@@ -589,17 +571,12 @@ fun exclusionSpots(route: Route, max: Int = TARGETS.size, mode: TravelMode = Tra
 
 /** The point `at` metres along the shape, with the direction of travel there. */
 private fun spotAt(shape: List<LngLat>, metres: DoubleArray, at: Double): ExcludedSpot {
-    var i = 0
-    while (i < shape.size - 2 && metres[i + 1] < at) i++
-    val a = shape[i]
-    val b = shape.getOrElse(i + 1) { a }
-    val seg = metres.getOrElse(i + 1) { metres[i] } - metres[i]
-    val f = if (seg > 0) (at - metres[i]) / seg else 0.0
+    val (point, i) = pointAlong(shape, metres, at)
     return ExcludedSpot(
-        lon = Math.round((a.lon + (b.lon - a.lon) * f) * 1e6) / 1e6,
-        lat = Math.round((a.lat + (b.lat - a.lat) * f) * 1e6) / 1e6,
+        lon = Math.round(point.lon * 1e6) / 1e6,
+        lat = Math.round(point.lat * 1e6) / 1e6,
         // only our carriageway: on a dual carriageway the other one may be nearer the point
-        heading = bearingDeg(a, b).roundToInt(),
+        heading = bearingDeg(shape[i], shape[i + 1]).roundToInt(),
         headingTolerance = 45,
     )
 }

@@ -124,7 +124,7 @@ fun snapAhead(
     headingDeg: Double? = null,
     /**
      * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
-     * see `behind`: where the route may turn back, and the stop counts as reached anyway) does
+     * see `stopToleranceM`: where the route may turn back, and the stop counts as reached anyway) does
      * the direction change the score, and positions are matched only up to where the next stop's reach
      * begins.
      * A car that turns round long before its stop stays on the way out (and gets a new route
@@ -140,13 +140,13 @@ fun snapAhead(
 ): Snap? {
     if (lastAlongM == null) return firstSnap(shape, p, maxDistanceM, headingDeg = headingDeg)?.snap
     // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
-    // between it and the stop before it, or the start; see `behind`)
+    // between it and the stop before it, or the start; see `stopToleranceM`)
     var prev = 0.0
     val known = if (turnsAlongM.isEmpty()) emptyList() else turnsAlongM.filterNotNull()
     // Of two stops close together, the later one whose reach the car is in.
     var at = -1
     known.forEachIndexed { index, t ->
-        val before = min(STOP_REACHED_M, max(0.0, (t - prev) / 2))
+        val before = stopToleranceM(prev, t)
         prev = t
         if (lastAlongM >= t - before && lastAlongM <= t + STOP_REACHED_M) at = index
     }
@@ -155,7 +155,7 @@ fun snapAhead(
     // road is no turn at this one (that stop would be passed unvisited)
     // (to where that stop's reach begins: the way back from it counts once the car got there)
     val nextStop = if (near) known.drop(at + 1).firstOrNull { it > lastAlongM } else null
-    val untilM = nextStop?.let { it - min(STOP_REACHED_M, max(0.0, (it - known[at]) / 2)) } ?: limitM
+    val untilM = nextStop?.let { it - stopToleranceM(known[at], it) } ?: limitM
     val heading = headingDeg?.takeIf { near }
     // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
     // stop is behind on the way out, not beyond the stop on the way back
@@ -251,21 +251,18 @@ private fun comesBack(
     return back.distanceM <= nearM && to.alongM >= back.alongM - nearM
 }
 
-/**
- * The stops (1-based) behind `alongM`, of their positions along the route: each counts as
- * reached from `toleranceM` before it, but never from before the middle between it and the
- * stop before it (stops a few metres apart are reached one after the other).
- */
-private fun behind(along: List<Double?>, alongM: Double, toleranceM: Double): List<Int> {
-    val passed = ArrayList<Int>()
+/** Never count a stop from before halfway there from the previous one, or the start. */
+private fun stopToleranceM(previous: Double, stop: Double): Double =
+    min(STOP_REACHED_M, max(0.0, (stop - previous) / 2))
+
+/** Only consecutive stops count. An unplaced or unreached stop ends the run. */
+private fun stopsBehind(positions: List<Double?>, alongM: Double): Int {
     var prev = 0.0
-    along.forEachIndexed { k, m ->
-        if (m == null) return@forEachIndexed
-        val tolerance = min(toleranceM, max(0.0, (m - prev) / 2))
-        if (m <= alongM + tolerance) passed += k + 1
-        prev = m
+    positions.forEachIndexed { i, stop ->
+        if (stop == null || !(stop <= alongM + stopToleranceM(prev, stop))) return i
+        prev = stop
     }
-    return passed
+    return positions.size
 }
 
 /** Where each intermediate stop lies along the line, each after the one before it. */
@@ -276,16 +273,6 @@ private fun stopsOnLine(shape: List<LngLat>, waypoints: List<Place>): List<Doubl
         // the next stop comes after this one (a little after: not this visit again)
         at?.alongM?.also { from = it + STOP_REACHED_M }
     }
-}
-
-/**
- * Indices of the intermediate stops that lie behind `alongM` on the route. Each stop is
- * looked for on the route after the one before it: a stop visited twice (A, B, C, B, D) is
- * passed once at the first visit, and its second visit is still ahead.
- */
-fun passedStops(shape: List<LngLat>, waypoints: List<Place>, alongM: Double, toleranceM: Double = STOP_REACHED_M): List<Int> {
-    if (waypoints.size < 3) return emptyList()
-    return behind(stopsOnLine(shape, waypoints), alongM, toleranceM)
 }
 
 /**
@@ -301,17 +288,6 @@ fun stopsAlong(route: Route, stops: Int): List<Double>? {
 }
 
 /**
- * The stops behind `alongM` on a route: by the router's leg ends when the route was asked
- * with these stops (exact, also for a stop visited twice a few metres apart), else by where
- * each stop lies on the line (`passedStops` of the shape).
- */
-fun passedStops(route: Route, waypoints: List<Place>, alongM: Double, toleranceM: Double = STOP_REACHED_M): List<Int> {
-    if (waypoints.size < 3) return emptyList()
-    val along = stopsAlong(route, waypoints.size - 2) ?: return passedStops(route.shape, waypoints, alongM, toleranceM)
-    return behind(along, alongM, toleranceM)
-}
-
-/**
  * Within this straight-line distance of the next stop it counts as reached: a car park's or a
  * driveway's entrance often lies short of where the router put the stop on the road.
  */
@@ -323,14 +299,6 @@ const val STOP_NEAR_M = 40.0
  * other carriageway, before the turning loop back to it).
  */
 const val STOP_APPROACH_M = 150.0
-
-/** How many stops lead the list 1, 2, … of these (1-based) indices. */
-private fun leadingRun(indices: Collection<Int>): Int {
-    val set = indices.toSet()
-    var k = 0
-    while ((k + 1) in set) k++
-    return k
-}
 
 /** Where along the route each intermediate stop is: by the router's leg ends, else on the line. */
 fun stopPositions(route: Route, waypoints: List<Place>): List<Double?> =
@@ -364,7 +332,7 @@ fun stopsReached(
     val stops = waypoints.size - 2
     if (stops <= 0) return 0
     var n = reached
-    if (onRouteAlongM != null) n = max(n, leadingRun(behind(positions, onRouteAlongM, STOP_REACHED_M)))
+    if (onRouteAlongM != null) n = max(n, stopsBehind(positions, onRouteAlongM))
     while (n < stops && at != null) {
         val ahead = positions.getOrNull(n)
         if (onRouteM != null && ahead != null && ahead - onRouteM > STOP_APPROACH_M) break
@@ -380,7 +348,7 @@ fun stopsReached(
 
 /** The furthest stop (1-based; 0 for none) that lies behind `alongM` on the route. */
 fun lastStopBehind(route: Route, waypoints: List<Place>, alongM: Double): Int =
-    if (waypoints.size < 3) 0 else behind(stopPositions(route, waypoints), alongM, 0.0).maxOrNull() ?: 0
+    if (waypoints.size < 3) 0 else stopPositions(route, waypoints).indexOfLast { it != null && it <= alongM } + 1
 
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
 fun tripFrom(here: Place, waypoints: List<Place>, reached: Int): List<Place> =
@@ -388,26 +356,8 @@ fun tripFrom(here: Place, waypoints: List<Place>, reached: Int): List<Place> =
     else listOf(here) + waypoints.subList(1, waypoints.size - 1).drop(reached) + waypoints.last()
 
 /**
- * The trip from `alongM` on the route: the stops still ahead and the destination. The same
- * rule as "stop reached" (a stop told as reached is not driven back to); navigation itself
- * counts the stops reached as it goes (`stopsReached`, `tripFrom`).
- */
-fun rerouteWaypoints(here: Place, route: Route, waypoints: List<Place>, alongM: Double): List<Place> =
-    rerouteWaypoints(here, waypoints, passedStops(route, waypoints, alongM).toSet())
-
-/** As above, for a line without the router's legs. */
-fun rerouteWaypoints(here: Place, shape: List<LngLat>, waypoints: List<Place>, alongM: Double): List<Place> =
-    rerouteWaypoints(here, waypoints, passedStops(shape, waypoints, alongM).toSet())
-
-private fun rerouteWaypoints(here: Place, waypoints: List<Place>, passed: Set<Int>): List<Place> {
-    if (waypoints.size < 2) return listOf(here) + waypoints.takeLast(1)
-    val ahead = waypoints.subList(1, waypoints.size - 1).filterIndexed { i, _ -> (i + 1) !in passed }
-    return listOf(here) + ahead + waypoints.last()
-}
-
-/**
  * The part of the route already driven: from its start to the position on it. Drawn over the
- * route in another colour, so the way ahead stands out (web: progress.ts `traveledPart`).
+ * route in another colour, so the way ahead stands out (web: progress.ts `traveledLine`).
  */
 fun traveledPart(shape: List<LngLat>, snap: Snap): List<LngLat> =
     shape.take(snap.index + 1) + snap.point

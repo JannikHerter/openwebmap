@@ -196,10 +196,16 @@ internal fun firstSegment(cum: DoubleArray, meters: Double): Int {
     return lo
 }
 
-/** Point at a given distance along the line. */
-fun pointAlong(line: List<LngLat>, cum: DoubleArray, meters: Double): PointOnLine {
+/** Point at a given distance. Ordered samples can continue from their last segment. */
+fun pointAlong(
+    line: List<LngLat>,
+    cum: DoubleArray,
+    meters: Double,
+    fromIndex: Int = firstSegment(cum, meters),
+): PointOnLine {
     if (meters <= 0) return PointOnLine(line.first(), 0)
-    val i = firstSegment(cum, meters)
+    var i = fromIndex
+    while (i < line.lastIndex && cum[i + 1] < meters) i++
     if (i >= line.lastIndex) return PointOnLine(line.last(), max(0, line.size - 2))
     val len = cum[i + 1] - cum[i]
     val f = if (len == 0.0) 0.0 else (meters - cum[i]) / len

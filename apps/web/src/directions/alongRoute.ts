@@ -43,14 +43,13 @@ const MAX_QUERIES = 14;
 const MAX_ALONG = 40;
 const MAX_OFF_ROUTE_M = 1500;
 
-/** Points to search around: every `spacingM`, at most MAX_QUERIES, start and end included. */
+/** Include both ends. The radius cap limits area but can leave gaps on long trips. */
 export function samplePoints(shape: LngLat[]): { points: LngLat[]; radiusKm: number } {
   const cum = cumulative(shape);
   const total = cum[cum.length - 1] ?? 0;
   const n = Math.max(2, Math.min(MAX_QUERIES, Math.ceil(total / 4000) + 1));
   const spacing = total / (n - 1);
   const points = Array.from({ length: n }, (_, i) => pointAlong(shape, cum, i * spacing).point);
-  // circles must overlap along the line; capped so a long trip doesn't search whole regions
   const radiusKm = Math.min(6, Math.max(1.5, (spacing / 1000) * 0.6));
   return { points, radiusKm };
 }

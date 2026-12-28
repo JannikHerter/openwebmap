@@ -1,4 +1,4 @@
-import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
+import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { CUT_OFF_M } from "./trace.ts";
 import type { Maneuver, StreetMode } from "./valhalla.ts";
 
@@ -128,9 +128,7 @@ const SHORT_STRETCH_SLACK_S = 20;
 /** Cumulative metres and seconds at each shape point (time spread over each maneuver's length). */
 export function progress(route: RouteGeometry): { metres: number[]; seconds: number[] } {
   const { shape } = route;
-  const metres: number[] = [0];
-  for (let i = 1; i < shape.length; i++)
-    metres.push((metres[i - 1] ?? 0) + distanceM(shape[i - 1] as LngLat, shape[i] as LngLat));
+  const metres = cumulative(shape);
   const seconds: number[] = new Array(shape.length).fill(Number.NaN);
   seconds[0] = 0;
   for (const m of route.maneuvers) {
@@ -284,13 +282,9 @@ function samples(shape: LngLat[], metres: number[], stepM: number): Sample[] {
   const total = metres[metres.length - 1] ?? 0;
   let i = 0;
   for (let at = 0; at < total; at += stepM) {
-    while (i < shape.length - 2 && (metres[i + 1] ?? 0) < at) i++;
-    const a = shape[i] as LngLat;
-    const b = (shape[i + 1] ?? a) as LngLat;
-    const m0 = metres[i] ?? 0;
-    const seg = (metres[i + 1] ?? m0) - m0;
-    const f = seg > 0 ? (at - m0) / seg : 0;
-    out.push({ p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], alongM: at });
+    const hit = pointAlong(shape, metres, at, i);
+    out.push({ p: hit.point, alongM: at });
+    i = hit.index;
   }
   for (let k = 1; k < shape.length; k++) {
     const a = shape[k - 1] as LngLat;
@@ -363,23 +357,8 @@ function sameWay(a: number, b: number): boolean {
   return Math.min(d, 360 - d) <= SAME_WAY_DEG;
 }
 
-/** The point `at` metres along a route. */
 function pointAt(route: Prepared, at: number): LngLat {
-  const { shape } = route.route;
-  const { metres } = route;
-  let lo = 0;
-  let hi = shape.length - 1;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    if ((metres[mid] ?? 0) <= at) lo = mid;
-    else hi = mid;
-  }
-  const a = shape[lo] as LngLat;
-  const b = (shape[hi] ?? a) as LngLat;
-  const m0 = metres[lo] ?? 0;
-  const seg = (metres[hi] ?? m0) - m0;
-  const f = seg > 0 ? Math.max(0, Math.min(1, (at - m0) / seg)) : 0;
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  return pointAlong(route.route.shape, route.metres, at).point;
 }
 
 /**
@@ -573,13 +552,12 @@ const TARGETS = [0.5, 0.3, 0.7];
  */
 export function exclusionSpots(
   route: RouteGeometry,
-  max = TARGETS.length,
   mode: AlternativeMode = "auto",
 ): ExcludedSpot[] {
   const { endM, junctionM } = SCALE[mode];
   const { shape } = route;
   if (shape.length < 2) return [];
-  const { metres } = progress(route);
+  const metres = cumulative(shape);
   const total = metres[metres.length - 1] ?? 0;
   // not near the start or destination: there the router has few other ways
   const lo = Math.max(total * 0.1, endM);
@@ -596,7 +574,6 @@ export function exclusionSpots(
   }
   const picked: number[] = [];
   for (const f of TARGETS) {
-    if (picked.length >= max) break;
     const target = total * f;
     const nearest = (motorway: boolean) => {
       let best: number | undefined;
@@ -619,15 +596,12 @@ export function exclusionSpots(
 
 /** The point `at` metres along the shape, with the direction of travel there. */
 function spotAt(shape: LngLat[], metres: number[], at: number): ExcludedSpot {
-  let i = 0;
-  while (i < shape.length - 2 && (metres[i + 1] ?? 0) < at) i++;
-  const a = shape[i] as LngLat;
-  const b = (shape[i + 1] ?? a) as LngLat;
-  const m0 = metres[i] ?? 0;
-  const seg = (metres[i + 1] ?? m0) - m0;
-  const f = seg > 0 ? (at - m0) / seg : 0;
-  const lon = a[0] + (b[0] - a[0]) * f;
-  const lat = a[1] + (b[1] - a[1]) * f;
+  const {
+    point: [lon, lat],
+    index,
+  } = pointAlong(shape, metres, at);
+  const a = shape[index] as LngLat;
+  const b = shape[index + 1] as LngLat;
   return {
     lon: Math.round(lon * 1e6) / 1e6,
     lat: Math.round(lat * 1e6) / 1e6,

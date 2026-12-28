@@ -210,7 +210,6 @@ export interface Maneuver {
   timeS: number;
   beginShapeIndex: number;
   endShapeIndex: number;
-  roundaboutExit?: number;
   /** Where people drive on the left: roundabouts go clockwise. */
   driveOnLeft?: boolean;
   sign?: ManeuverSign;
@@ -314,7 +313,6 @@ interface ValhallaManeuver {
   begin_shape_index: number;
   highway?: boolean;
   end_shape_index: number;
-  roundabout_exit_count?: number;
   sign?: {
     exit_number_elements?: SignElement[];
     exit_branch_elements?: SignElement[];
@@ -611,7 +609,6 @@ function toRoute(
         maneuver.verbalAlert = spokenNames(m.verbal_transition_alert_instruction, named, country);
       if (m.verbal_post_transition_instruction)
         maneuver.verbalPost = spokenNames(m.verbal_post_transition_instruction, named, country);
-      if (m.roundabout_exit_count) maneuver.roundaboutExit = m.roundabout_exit_count;
       if (drivesOnLeft(country)) maneuver.driveOnLeft = true;
       if (sign)
         maneuver.sign = {
@@ -2117,7 +2114,7 @@ async function moreAlternatives(
       return undefined;
     });
   const answers = await Promise.all([
-    ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
+    ...exclusionSpots(best, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
   const borders = await bordersFor(answers.map((data) => data?.trip));
