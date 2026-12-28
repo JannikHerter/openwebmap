@@ -8,6 +8,16 @@ roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 min
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
 samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
 
+The point response has one `coverage` value per point in request order. The service looks
+up the country using the shared borders and checks the feeds the client can credit, using
+the same freshness limits as the map. Only `covered` at every sample and an empty list
+means no warnings were reported at those points (moderate or higher). A route is sampled,
+so this says nothing about stretches between points. `none` means no data, including
+before the first poll. `old` means a feed is overdue. `areas` and `coast` mean some
+warnings in that country could not be placed, possibly only at sea or on the coast.
+Unexpired warnings still appear with a note about the gap. A failed request or a response
+without coverage cannot confirm an empty list. The legacy `fetched` time is DWD’s only.
+
 | Country | Source | Licence | Status |
 |---|---|---|---|
 | DE | DWD Open Data, GeoServer WFS `dwd:Warnungen_Gemeinden_vereinigt` (merged municipality areas, CAP fields) | GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst" (shown with every warning) | ✅ |

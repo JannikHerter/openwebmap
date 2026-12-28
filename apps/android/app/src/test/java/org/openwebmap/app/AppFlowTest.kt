@@ -4343,6 +4343,21 @@ open class AppFlowTest : AppTest() {
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())
     }
 
+    @Test
+    fun onlyACompleteWeatherFeedCanConfirmNoWarnings() {
+        launch()
+        val vm = vm()
+        fun checkPlace(id: String, reply: String?, expected: String) {
+            fakeHttp().warnings = reply
+            compose.runOnIdle { vm.showPlace(Place(id, id, COLOGNE), lookupAddress = false) }
+            waitForText(expected)
+        }
+        checkPlace("A", """{"warnings":[],"coverage":["covered"]}""", app.getString(R.string.wxNoneHere))
+        checkPlace("B", """{"warnings":[],"coverage":["old"]}""", app.getString(R.string.wxOutdated))
+        checkPlace("C", null, app.getString(R.string.wxUnavailable))
+        compose.onNodeWithText(app.getString(R.string.wxNoneHere)).assertDoesNotExist()
+    }
+
     /** MeteoAlarm's terms: the service and the time of issue, a link and its disclaimer. */
     @Test
     fun aMeteoAlarmWarningIsCredited() {
