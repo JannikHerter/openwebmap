@@ -169,7 +169,8 @@ function checkedTrip(
   if (!id || !/^\d{8}$/.test(date) || (relation !== 0 && relation !== 3)) return;
   if (adapter === "renumbered") {
     const own = renumbered(index.running(feed, date), id, date, updates);
-    if (!own) return;
+    // A cancellation has no times to check the found trip by.
+    if (!own || relation === 3) return;
     id = own;
     route = ""; // from the other export too
   }

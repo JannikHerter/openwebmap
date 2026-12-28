@@ -981,10 +981,10 @@ describe("feeds that need a timetable match", FILES, () => {
     // no delay to tell the plan, and times no trip has
     expect(found(live("77", 20, 3, false))).toEqual([]);
     expect(found(live("77", 23, 3))).toEqual([]);
-    // a cancellation has no stops to check it by
-    expect(
-      found(pb(2, [pb(1, "x"), pb(3, [pb(1, [pb(1, "X1234568"), pb(3, "20261204"), pb(4, 3)])])])),
-    ).toEqual([]);
+    // no cancellations, not even with the trip's stops
+    const cancelled = pb(1, [pb(1, "X1234568"), pb(3, "20261204"), pb(4, 3)]);
+    const stops = ["b", "c"].map((name, i) => pb(2, [pb(1, i + 2), pb(4, name)]));
+    expect(found(pb(2, [pb(1, "x"), pb(3, [cancelled, ...stops])]))).toEqual([]);
     expect(found(live("X1234568", 10, 3, false), "2026-12-04T03:59:00Z")).toEqual([]);
   });
 
