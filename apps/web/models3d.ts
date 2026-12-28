@@ -9,8 +9,9 @@ import {
   type Point,
   roof,
 } from "./maplibre-roofs.ts";
-import { type Neighbours, neighbours, type Sites } from "./maplibre-sites.ts";
+import { type Neighbours, neighbours, type Sites, sourceTileKey, unit } from "./maplibre-sites.ts";
 import { lowHall, platform, station, stationContext } from "./maplibre-stations.ts";
+import { frame, sourceEdge } from "./maplibre-structures.ts";
 import { type Transport, transport } from "./maplibre-transport.ts";
 import { canopy, type Paths } from "./maplibre-woods.ts";
 import { works } from "./maplibre-works.ts";
@@ -37,11 +38,12 @@ export function prepare(
     owmHeights?: Uint8Array;
     owmRings?: Record<number, Point[][]>;
     owmBorderHeights?: Record<number, number>;
+    owmChurchIds?: number[];
   },
   tile: Point & { z: number },
   parent: Inputs[2],
   shapes: Inputs[3],
-  state?: { owmChurches?: Point[]; owmTerrain?: boolean },
+  state?: { owmChurches?: Point[]; owmChurchIds?: Record<string, number[]>; owmTerrain?: boolean },
 ): Context {
   if (bucket.layerIds[0] === "owm-transport-3d") {
     return {
@@ -60,7 +62,16 @@ export function prepare(
       paths: { roads: sources.roads, buildings: sources.buildings },
     };
   const facilities = stationContext(parent, tile, index);
-  const nearby = neighbours(features, sources.pois, parent, shapes, tile, state?.owmChurches);
+  const nearby = neighbours(
+    features,
+    sources.pois,
+    parent,
+    shapes,
+    tile,
+    state?.owmChurches,
+    state?.owmChurchIds?.[sourceTileKey(tile.x, tile.y, tile.z)],
+  );
+  if (nearby?.churchIds) index.owmChurchIds = nearby.churchIds;
   // One byte per feature for queries, even for shapes without a feature id.
   const heights = new Uint8Array(features.length);
   index.owmHeights = heights;
@@ -112,21 +123,52 @@ export function model(
     return canopy(bucket, center, tile, feature, polygon, local.paths);
   }
   const result = building(bucket, center, tile, feature, polygon, whole, local);
-  // Symbol layout follows extrusion layout. A ground-level part can
-  // be taller than its outline. An elevated passage spans the street.
-  const { kind, min_height = 0 } = feature.properties;
+  const { kind, height, min_height: base = 0, owmHeight } = feature.properties;
+  // A tower above a podium can have a separate outline. Require room
+  // for several storeys, leaving narrow shafts and footbridges bare.
+  let upper = false;
+  if (
+    !result &&
+    kind === "building_part" &&
+    base > 0 &&
+    height !== undefined &&
+    height - base >= 10
+  ) {
+    const ring = whole?.ring ?? polygon[0];
+    const f = ring.length <= 128 && frame(ring, whole?.factor ?? 1, unit(tile));
+    if (f) {
+      // Low round drums support domes. A much taller cylinder can be
+      // occupied floors. A wide, shallow roof slab is weak evidence too.
+      const rise = height - base;
+      const drum =
+        ring.length >= 9 &&
+        f.width > 0.84 * f.length &&
+        f.fill >= 0.7 &&
+        f.fill <= 0.88 &&
+        rise < f.length;
+      // At a source boundary only the two heights survive the cut intact.
+      upper = sourceEdge(f, tile)
+        ? rise >= Math.max(24, base)
+        : f.width >= 12 &&
+          f.length >= 16 &&
+          f.fill >= 0.55 &&
+          ((!drum && rise >= 0.4 * f.width) ||
+            (f.length <= 110 && !!local.nearby?.stacked(f, base, height, true)));
+    }
+  }
+  // Symbol layout follows extrusion layout. Use the same evidence for
+  // raising a number as for drawing the floors above it.
   if (
     tile.z >= 18 &&
     local.nearby &&
     (kind === "building" || kind === "building_part") &&
-    min_height <= 0
+    (base <= 0 || upper)
   ) {
-    const { height, owmHeight } = feature.properties;
     const border =
       feature.index === undefined ? undefined : local.nearby.borderHeights[feature.index];
     local.nearby.label(polygon, height ?? owmHeight ?? border ?? 8);
   }
-  return result;
+  return upper ? 4352 : result;
 }
 
 function building(

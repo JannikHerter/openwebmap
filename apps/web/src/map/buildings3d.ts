@@ -1,4 +1,5 @@
 import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
+import { sourceTileKey } from "../../maplibre-sites.ts";
 import { inPolygon } from "../lib/geo.ts";
 import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, CANOPY_LAYER, OVERLAY_SOURCE } from "./style.ts";
 
@@ -49,6 +50,37 @@ export function extraChurches(map: MapLibreMap, labels: MapGeoJSONFeature[]) {
   if (tiles?.length) map.refreshTiles(BASEMAP_SOURCE, tiles);
 }
 
+function church(f: GeoJSONFeature) {
+  const vt = f._vectorTileFeature;
+  return !!(vt as typeof vt & { owmChurch?: boolean })?.owmChurch;
+}
+
+/** When the point is on just one side of a cut, the other side can give
+ * the steeple office windows. Only reparse slices missing the evidence. */
+function shareChurches(map: MapLibreMap, ids: Set<number>, features: GeoJSONFeature[]) {
+  const known = (map.getGlobalState().owmChurchIds ?? {}) as Record<string, number[]>;
+  const next = { ...known };
+  const tiles = new Map<string, { x: number; y: number; z: number }>();
+  for (const f of features) {
+    if (
+      f._z < 15 ||
+      typeof f.id !== "number" ||
+      !ids.has(f.id) ||
+      f.properties.kind !== "building" ||
+      church(f)
+    )
+      continue;
+    const { _x: x, _y: y, _z: z } = f;
+    const key = sourceTileKey(x, y, z);
+    if (known[key]?.includes(f.id)) continue;
+    if (!next[key]?.includes(f.id)) next[key] = [...(next[key] ?? []), f.id];
+    tiles.set(`${z}/${x}/${y}`, { x, y, z });
+  }
+  if (!tiles.size) return;
+  map.setGlobalStateProperty("owmChurchIds", Object.fromEntries(Object.entries(next).slice(-64)));
+  map.refreshTiles(BASEMAP_SOURCE, [...tiles.values()]);
+}
+
 /**
  * OSM convention for 3D buildings: when a building has `building:part`s, only the parts are
  * drawn — the outline usually carries the height of the tallest part (Kölner Dom: a 157 m
@@ -59,6 +91,7 @@ export function extraChurches(map: MapLibreMap, labels: MapGeoJSONFeature[]) {
 function* matchOutlines(map: MapLibreMap) {
   const matches = new Set<string | number>();
   const heights = new Map<string | number, number>();
+  let churches: Set<number> | undefined;
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   yield;
   const parts = new Map<number | string | GeoJSONFeature, Part>();
@@ -87,16 +120,20 @@ function* matchOutlines(map: MapLibreMap) {
         parts.set(key, { p, ground: !(f.properties.min_height > 0), area });
     } else if (f.id !== undefined) {
       const other = outlines.get(f.id);
+      if (other && typeof f.id === "number" && church(f) !== church(other)) {
+        churches ??= new Set();
+        churches.add(f.id);
+      }
       if (!other || footprint(polygonsOf(f)) > footprint(polygonsOf(other))) outlines.set(f.id, f);
     }
   }
-  if (!parts.size) return { matches, features, heights };
+  if (!parts.size) return { matches, features, heights, churches };
   const grid = indexParts(parts.values());
   for (const [id, outline] of outlines) {
     if (++checked % 32 === 0) yield;
     if (coveredByParts(polygonsOf(outline), grid)) matches.add(id);
   }
-  return { matches, features, heights };
+  return { matches, features, heights, churches };
 }
 
 /**
@@ -145,6 +182,7 @@ export function trackBuildingParts(
       }
       stale = false;
       let changed = false;
+      if (result.value.churches) shareChurches(map, result.value.churches, result.value.features);
       // The address and most of the building may be in different tiles.
       // Feature state reaches all current and future slices of that outline.
       for (const [id, height] of result.value.heights) {

@@ -11,6 +11,7 @@ import {
   neighbours,
   queryHeights,
   type Sites,
+  site,
   sites,
   unit,
 } from "./maplibre-sites.ts";
@@ -738,6 +739,32 @@ test("numbers follow tall and courtyard blocks even when no roof is fitted", () 
   expect(top()).toEqual([8, undefined, 8]);
   tower(2400, "building_part");
   expect(top()).toEqual([8, 25, 8]);
+  // Only the broad stack of floors continues the tower. A skywalk
+  // and a narrow shaft above the same footprint stay unoccupied.
+  const upper = (height: number, width: number) => {
+    const properties = { kind: "building_part", height, min_height: 25 };
+    const part = rectangle(3000 - width / 2, 1000, 3000 + width / 2, 6000);
+    draw({ ...part, properties }, child, { nearby });
+  };
+  upper(29, 1800);
+  upper(56, 400);
+  upper(35, 3600);
+  expect(top()[1]).toBe(25);
+  // A second wide section directly above identifies the first as floors.
+  const next = rectangle(1300, 1000, 4700, 6000).loadGeometry();
+  site(
+    parent,
+    { kind: "building_part", min_height: 35, height: 55 },
+    next[0]?.[0],
+    8192,
+    false,
+    undefined,
+    next,
+  );
+  upper(35, 3600);
+  expect(top()[1]).toBe(35);
+  upper(56, 1800);
+  expect(top()[1]).toBe(56);
 });
 
 test("a cut block proposes a height for the shared id without raising just one half", () => {
@@ -884,6 +911,30 @@ test("a buttressed nave ends at the square tower, never at an ordinary porch", (
   }
 });
 
+test("round off a raised circular roof only when it carries no further storey", () => {
+  const radius = 15 / unit(tile);
+  const circle = building(
+    Array.from({ length: 25 }, (_, i) => {
+      const t = (i * Math.PI) / 12;
+      return [
+        2000 + Math.round(radius * Math.cos(t)),
+        2000 + Math.round(radius * Math.sin(t)),
+      ] as const;
+    }),
+  );
+  const drum = { ...circle, properties: { kind: "building_part", min_height: 25, height: 42 } };
+  const parent = sites();
+  const cap = draw(drum, tile, { parent });
+  expect(cap.vertices.some((v) => (-v.nz & 1024) !== 0 && v.seed >> 10 === 31)).toBe(true);
+  const shaft = rectangle(1970, 1970, 2030, 2030).loadGeometry();
+  for (const base of [42, 0]) {
+    const stack = sites();
+    const part = { kind: "building_part", min_height: base, height: 66 };
+    site(stack, part, shaft[0]?.[0], 8192, false, undefined, shaft);
+    expect(draw(drum, tile, { parent: stack }).fallback).toBe(true);
+  }
+});
+
 test("a high, narrow part takes its steeple from the surrounding church, never a courtyard", () => {
   const tower = {
     ...building([
@@ -899,6 +950,7 @@ test("a high, narrow part takes its steeple from the surrounding church, never a
   const poi = (kind_detail: string) => ({
     length: 1,
     feature: () => ({
+      id: church.id,
       type: 1,
       extent: 4096,
       properties: { kind: "place_of_worship", kind_detail },
@@ -916,6 +968,12 @@ test("a high, narrow part takes its steeple from the surrounding church, never a
     draw(separate, tile, { nearby: place("christian") }).vertices.some((v) => v.nz === -27),
   ).toBe(true);
   expect(draw(tower, tile, { nearby: place("muslim") }).fallback).toBe(true);
+  // The tower can be on the other side of a source-tile boundary from the POI.
+  const across = (id: number) =>
+    neighbours([{ feature: church }], undefined, undefined, new WeakMap(), tile, undefined, [id]);
+  expect(place("christian")?.churchIds).toEqual([church.id]);
+  expect(draw(tower, tile, { nearby: across(church.id) }).vertices).toEqual(vertices);
+  expect(draw(tower, tile, { nearby: across(8) }).fallback).toBe(true);
   const courtyard = building([
     [4120, 1010],
     [4120, 1070],

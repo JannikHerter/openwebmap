@@ -72,7 +72,8 @@ export const facadeVertex = `
     v_facade = vec4(0.);
     if (u_opacity == 1.) {
         bool night = color.r < .5;
-        float tower = gradient_base > 0. || stone ? 0. : smoothstep(40., 105., gradient_height);
+        bool upper = code == 4352;
+        float tower = (gradient_base > 0. && !upper) || stone ? 0. : smoothstep(40., 105., gradient_height);
         float lit = smoothstep(-.88, .92, dot(normal.xy / 16384., u_lightpos.xy));
         float haze = smoothstep(1., 3.8, gl_Position.w / u_camera_to_center_distance);
         vec2 tile = fract(u_projection_tile_mercator_coords.xy * 32768.) * 256.;
@@ -121,7 +122,7 @@ export const facadeVertex = `
         float weight = night ? haze-1. : 1.-haze;
         vec3 surface;
         float warmth = stone || school ? 0. : 1. - step(timber ? .6 : .81, seed);
-        if (dome) warmth = .89;
+        if (dome) warmth = stone ? .89 : .035;
         float value = dome ? .64 : seed;
         #ifdef OWM_PHOTO
         // A complete roof crossing a tile edge is present in both tiles.
@@ -146,7 +147,7 @@ export const facadeVertex = `
             surface *= .76 + .47*lit;
             if (night) surface = surface * vec3(.18,.25,.39) + vec3(.01,.04,.09);
             vec2 slope = normalize(normal.xy);
-            v_facade = dome ? vec4(seed,climb,-8.,weight)
+            v_facade = dome ? vec4(seed,stone ? climb : 0.,-8.,weight)
                 : vec4(dot(pos,vec2(slope.y,-slope.x)), dot(pos,slope), spire ? -6. : -1., climb);
         } else if (normal.z > 0.) {
             surface = mix(vec3(.475,.51,.53), vec3(.70,.685,.635),value);
@@ -188,13 +189,13 @@ export const facadeVertex = `
             if (face >= 4) {
                 if (face != 7) v_facade = vec4(face == 6 ? 0. : (face == 4 ? -1. : 1.), climb,
                     utility || stone ? -2.5 : -2., weight);
-            } else if (gradient_base == 0. && gradient_height >= 3.5 || utility || stone) {
+            } else if (gradient_base == 0. && gradient_height >= 3.5 || upper || utility || stone) {
                 float rise = max(.1,height-height_terrain3d_offset-gradient_base);
                 float horizontal = abs(normal.x - t) > abs(normal.y) ? pos.y : pos.x;
                 if (pitched) horizontal = seed * 16384. + float((a_normal_ed.w >> 10) & 15);
                 else if (stone) horizontal *= .5;
                 float floors = max(1.,floor(rise/(stone ? 11. : school ? 3.6 : 3.25)+.43));
-                bool attic = !pitched && rise >= 11. && rise < 30.;
+                bool attic = !upper && !pitched && rise >= 11. && rise < 30.;
                 bool gate = pitched && (a_normal_ed.w & 16384) != 0;
                 float kind = utility ? (gate ? -3.25 : -3.) - (timber ? 0. : .45) : stone ? (landmark || dome ? -4.5 : -4.) : floors+(attic ? .5 : .25*tower);
                 if (school) kind = floors + .75;

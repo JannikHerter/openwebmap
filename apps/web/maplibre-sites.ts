@@ -17,6 +17,7 @@ interface SourceFeature {
   id?: number;
   owmRings?: Point[][];
   owmBorderHeight?: number;
+  owmChurch?: boolean;
   loadGeometry(): Point[][];
 }
 
@@ -33,6 +34,12 @@ type Address = Point & { label?: Tags; onRoof?: boolean };
 
 export const MAX_BORDER_HEIGHT = 18;
 
+/** A source tile and all its overzoomed children share one set of POIs. */
+export function sourceTileKey(x: number, y: number, z: number) {
+  const shift = Math.max(0, z - 15);
+  return `${x >> shift}/${y >> shift}`;
+}
+
 /** Use even/odd containment to respect holes and separate outer rings. */
 export function within(areas: Area[] | undefined, point: Point) {
   return areas?.some(({ rings, factor }) => {
@@ -48,7 +55,8 @@ const ADJACENT = [-33, -32, -31, -1, 0, 1, 31, 32, 33];
 export function sites(landuse?: { _values?: unknown[] }, roads?: { _values?: unknown[] }) {
   return {
     addresses: [] as Address[],
-    churches: [] as Point[],
+    churches: [] as (Point & { id?: number })[],
+    tiers: undefined as BuildingBounds[] | undefined,
     attractions: undefined as Set<number> | undefined,
     sports: undefined as (Point & { sport: string })[] | undefined,
     pitches: undefined as Outline[] | undefined,
@@ -144,7 +152,9 @@ export interface Neighbours {
   borderHeights: Record<number, number>;
   schools: Sites["schools"];
   hasSteeples: boolean;
+  stacked(point: Point, base: number, height: number, floors?: boolean): boolean;
   churches: Point[];
+  churchIds?: number[];
   attractions: Set<number> | undefined;
   terrace(
     ring: Point[],
@@ -183,6 +193,13 @@ export function site(
   reach = Infinity,
 ) {
   const { kind, kind_detail, height } = properties;
+  // Keep the uncut centre and outline of possible floors and shafts.
+  const tier =
+    kind === "building_part" &&
+    (height ?? 0) >= 16 &&
+    geometry?.length === 1 &&
+    geometry[0] &&
+    geometry[0].length <= 128;
   // An arcade under elevated railway tracks can be a building or a part.
   // Keep the uncut candidates, including the ends just outside this tile.
   const arcade =
@@ -195,7 +212,7 @@ export function site(
     geometry[0] &&
     geometry[0].length <= 48;
   const shops = kind === "building" ? sites.shops : undefined;
-  if ((arcade || shops) && geometry?.[0] && point) {
+  if ((arcade || shops || tier) && geometry?.[0] && point) {
     let x0 = point.x,
       x1 = x0,
       y0 = point.y,
@@ -208,9 +225,14 @@ export function site(
     }
     const factor = 8192 / extent;
     const support = arcade && Math.max(x1 - x0, y1 - y0) > minSpan;
-    const pad = support ? (sites.station ? Infinity : 10 * minSpan) : reach / factor;
+    // A child's edge may cut off the centre of a 110 m square floor.
+    const pad = support
+      ? sites.station
+        ? Infinity
+        : 10 * minSpan
+      : ((tier ? 5 : 1) * reach) / factor;
     if (
-      (support || shops) &&
+      (support || shops || tier) &&
       x1 >= -pad &&
       y1 >= -pad &&
       x0 <= extent + pad &&
@@ -225,6 +247,10 @@ export function site(
         halfX: ((x1 - x0) * factor) / 2,
         halfY: ((y1 - y0) * factor) / 2,
       };
+      if (tier) {
+        sites.tiers ??= [];
+        sites.tiers.push(block);
+      }
       if (support) {
         sites.supports ??= [];
         sites.supports.push(block);
@@ -361,7 +387,7 @@ export function site(
     y = point.y * scale;
   // Any intact roof fits in this range. A church can span several children.
   if (address && (x < -24576 || x > 32768 || y < -24576 || y > 32768)) return;
-  if (!address) sites.churches.push({ x, y });
+  if (!address) sites.churches.push({ x, y, id });
   else if (labels && x >= 0 && x <= 8192 && y >= 0 && y <= 8192)
     sites.addresses.push({ x, y, label: properties });
   else sites.addresses.push({ x, y });
@@ -399,13 +425,18 @@ export function neighbours(
   shapes: WeakMap<Tags, Outline>,
   tile: Point & { z: number },
   extra?: Point[],
+  shared?: number[],
 ): Neighbours | undefined {
   const { z } = tile;
   if (z < 15) return;
   const local = parent ?? sites();
   if (!parent) {
     for (const { feature: f } of buildings) {
-      site(local, f.properties, f.type === 1 ? f.loadGeometry()[0]?.[0] : undefined, f.extent);
+      const geometry =
+        f.type === 1 || (f.properties.kind === "building_part" && (f.properties.height ?? 0) >= 16)
+          ? f.loadGeometry()
+          : undefined;
+      site(local, f.properties, geometry?.[0]?.[0], f.extent, false, f.id, geometry);
     }
     // At native zoom a tile's MVT value table is already decoded. If it
     // contains no such tag, leave all of its POI features unread.
@@ -413,7 +444,7 @@ export function neighbours(
       for (let i = 0; i < pois.length; i++) {
         const f = pois.feature(i);
         if (f.properties.kind_detail === "christian")
-          site(local, f.properties, f.loadGeometry()[0]?.[0], f.extent);
+          site(local, f.properties, f.loadGeometry()[0]?.[0], f.extent, false, f.id);
         else if (f.properties.kind === "attraction")
           site(local, f.properties, undefined, f.extent, false, f.id);
       }
@@ -432,7 +463,7 @@ export function neighbours(
       churches.push({ x: x * 8192, y: y * 8192 });
     }
   }
-  if (!local.buildings && !churches.length && !numbers) return;
+  if (!local.buildings && !churches.length && !numbers && !shared?.length && !local.tiers) return;
   // Establish the neighbourhood once per bucket. Avoid guessing a barn
   // from a missing street number in a place without mapped addresses.
   const metres = unit(tile);
@@ -490,20 +521,29 @@ export function neighbours(
     east: number;
     south: number;
   })[] = [];
-  if (churches.length) {
+  let churchIds: number[] | undefined;
+  if (churches.length || shared?.length) {
     for (const { feature: f } of buildings) {
       // Only outlines near parts or tile edges have ids in the slim tiles.
       if (f.id == null || f.properties.kind !== "building") continue;
+      const known = shared?.includes(f.id);
+      if (!known && !churches.length) continue;
       const shape = shapes.get(f.properties);
       const rings = shape?.rings ?? f.loadGeometry();
       const ring = rings[0];
       const factor = shape?.factor ?? 8192 / f.extent;
       if (!ring) continue;
       const holes = rings.slice(1);
-      if (
-        !churches.some((p) => inside(p, ring, factor) && !holes.some((h) => inside(p, h, factor)))
-      )
-        continue;
+      const point = churches.find(
+        (p) => inside(p, ring, factor) && !holes.some((h) => inside(p, h, factor)),
+      );
+      if (!known && !point) continue;
+      // Only share an identity if the point and the outline refer to the
+      // same source object. Mere containment can include a larger complex.
+      if (known || point?.id === f.id) {
+        churchIds ??= [];
+        churchIds.push(f.id);
+      }
       places.push({ ring, factor, holes, ...bounds(ring, factor) });
     }
   }
@@ -551,7 +591,21 @@ export function neighbours(
     rural: numbers >= 12 && numbers < 0.56 * local.buildings && density < 500,
     numbered: numbers >= 20 && numbers >= 0.25 * local.buildings,
     hasSteeples: places.length > 0,
+    // A shaft through the centre, or a storey sitting on the top,
+    // makes a round part a deck. A lantern can start at the same base.
+    stacked(p, base, height, floors) {
+      return (
+        local.tiers?.some((b) => {
+          if (Math.abs(b.x - p.x) > b.halfX || Math.abs(b.y - p.y) > b.halfY) return false;
+          const { min_height: start = 0, height: end = 0 } = b.properties;
+          const above = end > height && (start < base || Math.abs(start - height) < 0.25);
+          const below = floors && start > 0 && end - start >= 10 && Math.abs(end - base) < 0.25;
+          return !!(above || below) && inside(p, b.ring, b.factor);
+        }) ?? false
+      );
+    },
     churches,
+    churchIds,
     attractions: local.attractions,
     schools: local.schools,
     typical: measured >= 12 ? total / measured : 0,
@@ -643,7 +697,6 @@ export function neighbours(
       addressed(ring, west, north, east, south, height, polygon);
     },
     church(ring, part, rings, factor = 1) {
-      if (!churches.length) return false;
       if (!part)
         return churches.some(
           (p) => inside(p, ring) && !rings.some((h, i) => i > 0 && inside(p, h, factor)),
@@ -679,6 +732,7 @@ export function queryHeights(
   heights: Uint8Array,
   rings?: Record<number, Point[][]>,
   borderHeights?: Record<number, number>,
+  churchIds?: number[],
 ) {
   if (!layer) return;
   const read = layer.feature.bind(layer);
@@ -688,6 +742,7 @@ export function queryHeights(
     if (height) feature.properties.owmHeight = height / 10;
     if (rings?.[i]) feature.owmRings = rings[i];
     if (borderHeights?.[i]) feature.owmBorderHeight = borderHeights[i];
+    if (churchIds && feature.id != null && churchIds.includes(feature.id)) feature.owmChurch = true;
     return feature;
   };
 }

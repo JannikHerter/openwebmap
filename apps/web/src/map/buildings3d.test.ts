@@ -126,6 +126,55 @@ describe("matching 3D buildings at rest", () => {
     vi.unstubAllGlobals();
   });
 
+  it("shares a church id only with slices missing its point, once and in either order", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", {});
+    const listeners = new Map<string, (event?: unknown) => void>();
+    const state: Record<string, unknown> = {};
+    const slice = (id: number, x: number, church = false) => ({
+      id,
+      properties: { kind: "building" },
+      _vectorTileFeature: { owmChurch: church },
+      geometry: { type: "Polygon", coordinates: [] },
+      _x: x,
+      _y: 40000,
+      _z: 17,
+    });
+    const refreshTiles = vi.fn();
+    const map = {
+      on: (type: string, fn: () => void) => listeners.set(type, fn),
+      isMoving: () => false,
+      getLayer: () => ({}),
+      getLayoutProperty: () => "visible",
+      getGlobalState: () => state,
+      setGlobalStateProperty: (key: string, value: unknown) => {
+        state[key] = value;
+      },
+      refreshTiles,
+      querySourceFeatures: () => [
+        slice(1, 20000, true),
+        slice(1, 19999),
+        slice(2, 20001),
+        slice(2, 19999, true),
+        slice(3, 20000, true),
+        slice(3, 20001, true),
+        slice(4, 20002),
+        slice(4, 20003),
+      ],
+    };
+    trackBuildingParts(map as unknown as MapLibreMap, vi.fn());
+    for (let pass = 0; pass < 2; pass++) {
+      listeners.get("sourcedata")?.({ sourceId: "protomaps", tile: {} });
+      listeners.get("idle")?.();
+      vi.runAllTimers();
+    }
+    expect(state.owmChurchIds).toEqual({ "4999/10000": [1], "5000/10000": [2] });
+    expect(refreshTiles).toHaveBeenCalledExactlyOnceWith("protomaps", [
+      { x: 19999, y: 40000, z: 17 },
+      { x: 20001, y: 40000, z: 17 },
+    ]);
+  });
+
   it("shares the strongest height across cuts but leaves parts and surveyed heights alone", () => {
     vi.useFakeTimers();
     vi.stubGlobal("window", {});

@@ -212,9 +212,22 @@ export function roof(
   if (tile.z < 15 || bucket.layerIds[0] !== "owm-buildings-3d") return false;
   const { kind, height, min_height: base = 0 } = feature.properties;
   const part = kind === "building_part";
-  if (part ? !nearby?.hasSteeples : kind !== "building" || base > 0) return false;
+  const possibleCap =
+    part &&
+    base >= 9 &&
+    height !== undefined &&
+    height >= base + 8 &&
+    (whole?.ring.length ?? polygon[0]?.length ?? 0) >= 15;
+  if (part ? !possibleCap && !nearby?.hasSteeples : kind !== "building" || base > 0) return false;
   const tagged = height !== undefined;
-  if (tagged && (height > 24 || height < 2.2) && !nearby?.churches.length) return false;
+  if (
+    tagged &&
+    (height > 24 || height < 2.2) &&
+    !possibleCap &&
+    !nearby?.churches.length &&
+    !nearby?.churchIds
+  )
+    return false;
   const ring = whole
     ? whole.ring.map((p) => ({
         x: Math.round(p.x * whole.factor),
@@ -230,6 +243,7 @@ export function roof(
   // over the spire. Test the surrounding walls just as for a building part.
   const nested = !part && (height ?? 0) >= 32 && ring.length <= 33 && nearby?.hasSteeples;
   const church =
+    (!part && feature.id != null && nearby?.churchIds?.includes(feature.id)) ||
     nearby?.church(ring, part, rings, whole?.factor) ||
     (nested && nearby?.church(ring, true, rings, whole?.factor));
   let flat: false | number = church ? 16 : false;
@@ -243,7 +257,7 @@ export function roof(
     height >= 32 &&
     feature.id != null &&
     nearby?.attractions?.has(feature.id);
-  if ((part || (height ?? 8) > 24) && !church && !landmark) return flat;
+  if ((part || (height ?? 8) > 24) && !church && !landmark && !possibleCap) return flat;
   if (height !== undefined && height < base + 2.2) return flat;
 
   // Measure at the centre latitude of the original z15 tile. All pieces of the same
@@ -392,6 +406,20 @@ export function roof(
       ? 2048 + 16
       : flat;
   const fullness = size / (width * length);
+  // A low circular upper part can be a dome in its own right. Require
+  // a complete, near-circular perimeter and keep the mapped apex.
+  const cap =
+    possibleCap &&
+    centred &&
+    ratio >= 0.94 &&
+    fullness >= 0.75 &&
+    fullness <= 0.82 &&
+    diameter >= 15 &&
+    diameter <= 80 &&
+    span >= diameter * 0.25 &&
+    span < diameter * 0.9 &&
+    !area?.stacked({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 }, base, height);
+  if (part && !church && !cap) return false;
   // A squat square tower is a poor candidate for a spire. Give more
   // weight to tall sections that start well above a mapped lower tower.
   const spire =
@@ -406,16 +434,17 @@ export function roof(
   // A large round or octagonal drum has a very different silhouette.
   // Keep the entire crown, including its lantern, inside the mapped height.
   const dome =
-    church &&
-    !spire &&
-    centred &&
-    count >= 8 &&
-    diameter >= 22 &&
-    ratio > 0.84 &&
-    fullness >= 0.73 &&
-    fullness <= 0.87 &&
-    span >= diameter * 1.15 &&
-    tagged;
+    cap ||
+    (church &&
+      !spire &&
+      centred &&
+      count >= 8 &&
+      diameter >= 22 &&
+      ratio > 0.84 &&
+      fullness >= 0.73 &&
+      fullness <= 0.87 &&
+      span >= diameter * 1.15 &&
+      tagged);
   if (church && !dome && !spire && ratio > 0.75 && diameter > 8 && span > 22) return flat;
   const city = area?.city ?? 0;
   // Prefer nearby observations. Bound both estimates, even in a tile
@@ -594,6 +623,7 @@ export function roof(
   const hip =
     !panels &&
     !simple &&
+    !dome &&
     !church &&
     !shed &&
     tile.z >= 17 &&
@@ -609,7 +639,7 @@ export function roof(
   // Only infer a flat roof from imagery when every copy can sample
   // the same z17 photo. A roof shared by two photos must keep its shape
   // even when one of the tiles has no imagery or is still loading.
-  if (!flags && tile.z >= 17 && !shared && width >= 6) {
+  if (!flags && !dome && tile.z >= 17 && !shared && width >= 6) {
     const side = 2048 * scale;
     if (
       minX + (x % side) >= 0 &&
@@ -621,7 +651,9 @@ export function roof(
   }
   axisX *= norm;
   axisY *= norm;
-  if (dome) flags |= 1024;
+  // The short profile has no stone lantern, even on a church.
+  if (cap) flags = 1024;
+  else if (dome) flags |= 1024;
   if (hip) flags |= 64;
 
   center.x = sx;
@@ -629,18 +661,27 @@ export function roof(
   center.sampleCount = count;
   const seed = (((sx + count * x) * 17 + (sy + count * y) * 31) / scale) & 1023;
   const { layoutVertexArray: vertices, indexArray: triangles } = bucket;
-  const crown = dome
+  const crown = cap
     ? ([
         [1, 0],
-        [0.96, 6],
-        [0.82, 12],
-        [0.59, 18],
-        [0.29, 23],
-        [0.12, 25],
-        [0.12, 29],
+        [0.94, 11],
+        [0.76, 21],
+        [0.48, 28],
+        [0.24, 31],
         [0, 31],
       ] as const)
-    : undefined;
+    : dome
+      ? ([
+          [1, 0],
+          [0.96, 6],
+          [0.82, 12],
+          [0.59, 18],
+          [0.29, 23],
+          [0.12, 25],
+          [0.12, 29],
+          [0, 31],
+        ] as const)
+      : undefined;
   const segment = bucket.segments.prepareSegment(
     crown
       ? (4 + 2 * crown.length) * count
