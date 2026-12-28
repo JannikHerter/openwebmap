@@ -34,7 +34,11 @@ A file is readable while it grows. A new one starts every day and with every sta
 
 - A measurement can have several pieces of road: they share its speed. An entry in `shapes` counts for the speeds from its `t` on,
   until the id's next one. (Speeds recorded before 26 December 2026, 10:00 can lack theirs: the roads came every six hours then.)
-- `-1` is "not measured in this round", 0 is a standing queue. `free` is the publisher's speed without traffic, else the limit.
+- `speedsOf` returns the recorded speed in `rawKph` (`-1` for no reading, 0 for a standing queue).
+  Use `kph` for training. If an `ndw-traveltime` stretch exceeds 180 km/h, its length likely doesn't fit
+  its travel time. From that round through the end of the file, `kph` gives `-1` for that stretch,
+  even when traffic slows. Earlier rounds are unchanged and each file starts afresh.
+  `free` is the publisher's speed without traffic, else the limit.
 - Speeds are single readings every 5 minutes (most feeds publish the mean of the last minute), not means over the 5 minutes.
 - `date` is the timetable's day. Many feeds leave it out (about 90 French networks, Sofia): then it is the feed's day in UTC.
   From midnight to 4:00 UTC only the cancellations of those trips are recorded, and their `date` can be a day late: a bus at 1:30 belongs to

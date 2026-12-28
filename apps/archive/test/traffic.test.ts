@@ -71,6 +71,32 @@ describe("FlowRecorder", () => {
     expect(lines[2]?.ids).toBeUndefined();
   });
 
+  it("keeps raw NDW travel times but stops using a stretch after an impossible speed", async () => {
+    const a = await archive();
+    const { now, start } = await flowSetup(a);
+    const recorder = await start();
+    const raw = [180, 184, 760, NONE, 95];
+    for (const [i, speed] of raw.entries()) {
+      now.at = T0 + i * 5 * MIN;
+      now.flow = [
+        ["ndw-traveltime:queue", 0, 0, 60],
+        ["ndw-speed:detector", 184, 0, 60],
+      ];
+      if (speed !== NONE) now.flow.push(["ndw-traveltime:stretch", speed, 0, 60]);
+      await recorder.record(now.at);
+    }
+    const [lines = []] = await a.read<FlowLine>("flow/s");
+    const observed = [];
+    const usable = [];
+    for await (const { kph, rawKph } of speedsOf(lines)) {
+      observed.push(rawKph[2]);
+      usable.push(kph[2]);
+      expect(kph.slice(0, 2)).toEqual([0, 184]);
+    }
+    expect(observed).toEqual(raw);
+    expect(usable).toEqual([180, NONE, NONE, NONE, NONE]);
+  });
+
   it("doesn't mix up the roads after an answer that broke off", async () => {
     const a = await archive();
     const good = (at: number, ...items: unknown[][]) => ndjson({ at }, items.map(item));
