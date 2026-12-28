@@ -27,7 +27,7 @@ index eeb727a..c0968db 100644
          way_.set_backward_speed(way_.forward_speed());
          way_.set_backward_tagged_speed(true);
 diff --git a/src/mjolnir/speed_assigner.h b/src/mjolnir/speed_assigner.h
-index 526d5cb..74bbba7 100644
+index 526d5cb..7d6824c 100644
 --- a/src/mjolnir/speed_assigner.h
 +++ b/src/mjolnir/speed_assigner.h
 @@ -6,7 +6,9 @@
@@ -40,7 +40,7 @@ index 526d5cb..74bbba7 100644
  #include <cstdint>
  #include <unordered_map>
  
-@@ -190,6 +192,40 @@ protected:
+@@ -190,6 +192,49 @@ protected:
      return speed_table.way[rc];
    }
  
@@ -48,6 +48,7 @@ index 526d5cb..74bbba7 100644
 +   * The configured speeds are averages of a road class, whatever its limit: a road with 80 km/h got
 +   * the same speed as one with 50 of the same class. Measured speeds follow
 +   * limit^0.7 * average^0.3 above 50 km/h, up to the limit. Below that the average is right.
++   * Ramps follow limit^0.5 * average^0.5: the curve slows cars down as much as the limit does.
 +   *
 +   * @param directededge  the edge, still with the speed from its tags
 +   * @param average       the configured speed of its class
@@ -61,7 +62,8 @@ index 526d5cb..74bbba7 100644
 +    // bicycle costing takes a road's speed for its stress
 +    if (directededge.speed_type() != valhalla::baldr::SpeedType::kTagged ||
 +        directededge.classification() > valhalla::baldr::RoadClass::kTertiary ||
-+        directededge.use() != valhalla::baldr::Use::kRoad || directededge.link() ||
++        (directededge.use() != valhalla::baldr::Use::kRamp &&
++         (directededge.use() != valhalla::baldr::Use::kRoad || directededge.link())) ||
 +        directededge.roundabout() ||
 +        directededge.surface() >= valhalla::baldr::Surface::kPavedRough)
 +      return average;
@@ -74,14 +76,21 @@ index 526d5cb..74bbba7 100644
 +    }
 +    if (limit <= 50)
 +      return average;
-+    const double speed = std::pow(limit, 0.7) * std::pow(average, 0.3);
++    const bool ramp = directededge.use() == valhalla::baldr::Use::kRamp;
++    // the average is too fast already on motorway ramps with a higher limit or a traffic light
++    if (ramp && directededge.classification() == valhalla::baldr::RoadClass::kMotorway &&
++        (limit > 100 || directededge.traffic_signal()))
++      return average;
++    // on ramps nobody drives faster because of a limit above 100
++    const double speed = ramp ? std::sqrt(std::min(limit, 100u) * average)
++                              : std::pow(limit, 0.7) * std::pow(average, 0.3);
 +    return std::min(limit, std::max(average, static_cast<uint32_t>(speed + 0.5)));
 +  }
 +
  public:
    SpeedAssigner(const boost::optional<std::string>& config_file) {
      if (!config_file) {
-@@ -247,6 +283,7 @@ public:
+@@ -247,6 +292,7 @@ public:
     * @param infer_turn_channels  Flag indicating if turn channels were inferred
     * @param country_code         2 letter country code
     * @param state_code           2 letter state code
@@ -89,7 +98,7 @@ index 526d5cb..74bbba7 100644
     * @return  true if config based speeds were used to update the edge.
     *          false indicates the conventional heuristic based approach was used
     */
-@@ -254,7 +291,8 @@ public:
+@@ -254,7 +300,8 @@ public:
                     const uint32_t density,
                     bool infer_turn_channels,
                     const std::string& country_code,
@@ -99,7 +108,7 @@ index 526d5cb..74bbba7 100644
  
      // See if we can get a valid speed loaded from configuration
      auto configured_speed = FromConfig(directededge, density, country_code, state_code);
-@@ -264,7 +302,12 @@ public:
+@@ -264,7 +311,12 @@ public:
          valhalla::mjolnir::build_stats::get().increment(
              valhalla::mjolnir::build_stats::kExceededMaxAssignerSpeed);
        }
