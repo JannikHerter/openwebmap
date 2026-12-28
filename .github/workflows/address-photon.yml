@@ -10,12 +10,12 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 5
+  asked: 6
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 110 }
+    with: { jobs: 1, minutes: 80 }
   compare:
     needs: slots
     strategy:
@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - { index: 0, name: belgium, countries: be, files: belgium, four: be, registers: be-wal be-bru be-vlg }
-          - { index: 1, name: netherlands-austria, countries: nl at, files: "netherlands,austria", four: nl, registers: at }
+          # - { index: 1, name: netherlands-austria, countries: nl at, files: "netherlands,austria", four: nl, registers: at }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 170
