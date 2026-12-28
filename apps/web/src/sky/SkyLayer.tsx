@@ -15,7 +15,7 @@ import { useTraffic } from "../traffic/shown.ts";
 import { LayerLegend, type LayerState } from "../ui/LayerLegend.tsx";
 import { LegendKey } from "../ui/LegendKey.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { inLeaf, SKY_ZOOM } from "./sky.ts";
+import { creditAt, inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
 import "./skyLayer.css";
 import { askForSky, useSky } from "./table.ts";
@@ -38,6 +38,10 @@ const LEGEND = [
   ["tree", "skyTree"],
   ["shade", "skyShade"],
 ] as const;
+
+/** The corners of a box that a view with streets fits in: its centre is rounded, to 0.05° at most. */
+const around = ([lon, lat]: LngLat): LngLat[] =>
+  [-0.15, 0.15].flatMap((x) => [-0.1, 0.1].map((y): LngLat => [lon + x, lat + y]));
 
 /** Each stretch's colour, from its kinds of sky: solid things (`c`), and with trees (`t`). */
 function colorOf(hidden: Hidden, dark: boolean): ExpressionSpecification {
@@ -226,10 +230,14 @@ export function SkyLayer() {
       state={state}
       onRetry={table ? retry : askForSky}
       note={
-        table ? (
+        table && center && (hiddenBySky || !outside) ? (
           <p className="air-note">
             {hiddenBySky ? `${t("skyTraffic")} ` : null}
-            {t("skyNote")} <LicensedText text={table.credit} />
+            {!outside ? (
+              <>
+                {t("skyNote")} <LicensedText text={creditAt(table, around(center))} />
+              </>
+            ) : null}
           </p>
         ) : null
       }

@@ -28,9 +28,13 @@ export interface SkyTable {
   tiles: string;
   /** West, south, east, north of the area with data. */
   bounds: readonly [number, number, number, number];
-  /** Whose height model it is, with its licence. */
+  /** Whose height models they are, with their licences: `creditAt` says which one a place's is. */
   credit: string;
+  /** The same one by one, each with the zoom 9 tiles ("x/y") it has streets in. */
+  credits: readonly { text: string; tiles: ReadonlySet<string> }[];
 }
+
+const CREDIT_ZOOM = 9;
 
 /** One table of the file: two directions share a byte, the first one in its upper half. */
 function parseKinds(packed: unknown, levels: number[]): Kinds | undefined {
@@ -48,6 +52,17 @@ function parseKinds(packed: unknown, levels: number[]): Kinds | undefined {
   });
 }
 
+/** Without `credits`, or with one that makes no sense, the file's whole `credit` is shown. */
+function parseCredits(json: unknown): SkyTable["credits"] {
+  if (!Array.isArray(json)) return [];
+  const credits = json.map((entry: { text?: unknown; tiles?: unknown } | null) =>
+    typeof entry?.text === "string" && Array.isArray(entry.tiles)
+      ? { text: entry.text, tiles: new Set(entry.tiles.map(String)) }
+      : undefined,
+  );
+  return credits.every((c) => c !== undefined) ? credits : [];
+}
+
 /** The file's content, if it makes sense: a file of a later format is no data, not wrong data. */
 export function parseSky(json: unknown): SkyTable | undefined {
   if (typeof json !== "object" || json === null) return undefined;
@@ -62,7 +77,28 @@ export function parseSky(json: unknown): SkyTable | undefined {
   const trees = parseKinds(tables.trees, levels);
   if (!solid || !trees) return undefined;
   const [w, s, e, n] = bounds as [number, number, number, number];
-  return { solid, trees, tiles: `/tiles/${tiles}`, bounds: [w, s, e, n], credit };
+  const credits = parseCredits(tables.credits);
+  return { solid, trees, tiles: `/tiles/${tiles}`, bounds: [w, s, e, n], credit, credits };
+}
+
+/** The tile of a zoom a place is in. */
+export function tileAt([lon, lat]: LngLat, zoom: number): [x: number, y: number] {
+  const n = 2 ** zoom;
+  const phi = lat * (Math.PI / 180);
+  return [
+    Math.floor(((lon + 180) / 360) * n),
+    Math.floor(((1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2) * n),
+  ];
+}
+
+/**
+ * Whose heights the streets at these places were worked out from: every German state has its own,
+ * and all sixteen would fill a phone's screen. Near a border it is both.
+ */
+export function creditAt({ credit, credits }: SkyTable, places: readonly LngLat[]): string {
+  const tiles = new Set(places.map((place) => tileAt(place, CREDIT_ZOOM).join("/")));
+  const here = credits.filter((c) => [...tiles].some((tile) => c.tiles.has(tile)));
+  return here.length ? here.map(({ text }) => text).join("; ") : credit;
 }
 
 /** Whether there is data for a place, as far as the area's box can say. */
