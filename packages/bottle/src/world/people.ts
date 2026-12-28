@@ -24,6 +24,11 @@ interface Way {
   edges: Array<{ edge: Edge; from: number; to: number }>;
 }
 
+type Trouble = Trip["troubles"][number]["what"];
+/** Troubles may overlap: one that ends doesn't end the other. */
+const inTrouble = (all: Trip["troubles"], what: Trouble, seconds: number) =>
+  all.some((t) => t.what === what && t.afterS <= seconds && seconds < t.afterS + t.forS);
+
 /** Somebody with a phone: does one thing after the other, each when its time has come. */
 abstract class Person implements Owner {
   readonly name: string;
@@ -112,13 +117,10 @@ abstract class Person implements Owner {
     return true;
   }
 
-  protected async troubles(all: Trip["troubles"], seconds: number, step: number): Promise<void> {
-    for (const { what, afterS, forS } of all) {
-      const now = seconds >= afterS && seconds < afterS + step;
-      const over = seconds >= afterS + forS && seconds < afterS + forS + step;
-      if (what === "offline" && (now || over)) await this.phone.connection(over);
-      if (what === "hidden" && (now || over)) await this.phone.show(over);
-    }
+  protected async troubles(all: Trip["troubles"], seconds: number): Promise<void> {
+    const { phone } = this;
+    if (phone.online === inTrouble(all, "offline", seconds)) await phone.connection(!phone.online);
+    if (phone.visible === inTrouble(all, "hidden", seconds)) await phone.show(!phone.visible);
   }
 
   /** What the app has put into one of the map's sources. */
@@ -204,7 +206,7 @@ export class Watcher extends Person {
     const step = 30;
     for (let seconds = 0; seconds < watch.forS; seconds += step) {
       yield step * 1000;
-      await this.troubles(watch.troubles, seconds, step);
+      await this.troubles(watch.troubles, seconds);
       const { now } = kernel;
       if (watch.troubles.some((t) => t.afterS <= seconds && seconds < t.afterS + t.forS + step))
         undisturbed = now;
@@ -293,15 +295,12 @@ export class Driver extends Person {
     for (;;) {
       yield TICK_S * 1000;
       const seconds = (kernel.now - this.driveBegan) / 1000;
-      await this.troubles(trip.troubles, seconds, TICK_S);
+      await this.troubles(trip.troubles, seconds);
       await this.look();
       this.lookAhead();
       const drove = this.drive(TICK_S);
       stuck = drove ? 0 : stuck + TICK_S;
-      const on = (what: string) =>
-        trip.troubles.some(
-          (t) => t.what === what && t.afterS <= seconds && seconds < t.afterS + t.forS,
-        );
+      const on = (what: Trouble) => inTrouble(trip.troubles, what, seconds);
       // a phone in the pocket gets no positions, one in a tunnel neither
       if (!on("tunnel") && !on("hidden") && !(quiet && !drove)) {
         const off = coarse-- > 0 ? 700 : 3;
@@ -312,13 +311,14 @@ export class Driver extends Person {
       if (!drove && this.atTheEnd()) {
         this.judged(seconds);
         yield 6000;
-        const text = phone.text();
+        // (not the last turn's "You have arrived at your destination.")
+        const text = phone.text(".nav-main");
         const last = trip.troubles.some(
           (t) => seconds < t.afterS + t.forS + 60 && seconds > t.afterS,
         );
         rules.check(
           "arrival-is-noticed",
-          last || /You have arrived/.test(text),
+          last || text === "You have arrived",
           trip.id,
           () => `${trip.id} is there, the app says: ${text.slice(0, 300)}`,
         );
@@ -368,8 +368,11 @@ export class Driver extends Person {
       if (from <= alongM || this.ahead.has(edge.key)) continue;
       if (world.rules.knownFor(edge.key) < ASKS_MS) continue;
       const round = world.matcher().way(spot, to) ?? [];
-      // (the router also answers with a way that ends before the closure)
-      const arrives = metres(round.at(-1) ?? spot, way.line.at(-1) as Spot) < 30;
+      // (the router also answers with a way that ends before the closure or begins behind it)
+      const whole =
+        round.length > 1 &&
+        metres(round[0] as Spot, spot) < 30 &&
+        metres(round.at(-1) as Spot, way.line.at(-1) as Spot) < 30;
       // where it leaves the way the car is on
       let [shared, furthest, leaves] = [0, alongM, false];
       for (const [i, p] of round.entries()) {
@@ -382,7 +385,7 @@ export class Driver extends Person {
       }
       this.ahead.set(
         edge.key,
-        arrives && leaves && shared > TURN_OFF_M && shared < from - alongM + 5,
+        whole && leaves && shared > TURN_OFF_M && shared < from - alongM + 5,
       );
     }
   }

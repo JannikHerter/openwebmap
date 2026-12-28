@@ -541,7 +541,10 @@ export class SimProcess implements Owner {
     const { databases } = this;
     // (`new` on a function that returns an object gives that object)
     function Opened(path: string, options?: object) {
-      const database = new Database(files.at(path), options ?? {});
+      const database = new Database(
+        path === ":memory:" ? path : files.toWrite(path),
+        options ?? {},
+      );
       databases.add(database);
       return database;
     }

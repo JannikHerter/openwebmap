@@ -32,7 +32,7 @@ export function fromDiff(diffFile: string): NamedPatch {
   const dir = mkdtempSync(join(tmpdir(), "bottle-patch-"));
   try {
     for (const file of new Set([...before, ...files])) {
-      if (relative(REPO, join(REPO, file)).startsWith(".."))
+      if (file.split(/[\\/]/).includes(".."))
         throw new Error(`${diffFile} leaves the repository: ${file}`);
       if (!existsSync(join(REPO, file))) continue;
       mkdirSync(dirname(join(dir, file)), { recursive: true });

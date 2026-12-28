@@ -150,7 +150,7 @@ export class Feeds {
       point: `${lat},${lon}`,
       title: "A1 | Groß Süderbüren - Emsaue",
       subtitle:
-        (line[0]?.[0] ?? 0 < (line.at(-1)?.[0] ?? 0)) ? " Hengelo -> Emsaue" : " Emsaue -> Hengelo",
+        (line[0]?.[0] ?? 0) < (line.at(-1)?.[0] ?? 0) ? " Hengelo -> Emsaue" : " Emsaue -> Hengelo",
       coordinate: { lat, long: lon },
       geometry: { type: "LineString", coordinates: points },
       routeRecommendation: [],

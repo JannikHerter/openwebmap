@@ -99,13 +99,19 @@ export class Kernel {
 
   /** Lets the world go on until this time (inclusive). */
   async run(until: number): Promise<void> {
-    for (;;) {
-      const next = this.heap[0];
-      if (!next || next.time > until) break;
-      this.pop();
-      if (next.cancelled || !next.owner.alive) continue;
-      this.now = next.time;
-      await this.happen(next.owner, next.label, next.run);
+    const { TZ } = process.env;
+    try {
+      for (;;) {
+        const next = this.heap[0];
+        if (!next || next.time > until) break;
+        this.pop();
+        if (next.cancelled || !next.owner.alive) continue;
+        this.now = next.time;
+        await this.happen(next.owner, next.label, next.run);
+      }
+    } finally {
+      if (TZ === undefined) delete process.env.TZ;
+      else process.env.TZ = TZ;
     }
     this.now = Math.max(this.now, until);
   }

@@ -1,5 +1,5 @@
 import * as real from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { Kernel } from "./kernel.ts";
 
 /** Where the bottle's own files seem to be, for the code in it: the same in every run. */
@@ -35,13 +35,17 @@ export class Files {
 
   /** The real path of one in the bottle. */
   at(path: string): string {
-    if (path === BOTTLE_ROOT || path.startsWith(`${BOTTLE_ROOT}/`))
-      return join(this.dir, relative(BOTTLE_ROOT, path));
-    return path;
+    return this.inside(path) ? join(this.dir, relative(BOTTLE_ROOT, path)) : path;
   }
 
   private inside(path: string): boolean {
-    return path.startsWith(BOTTLE_ROOT);
+    return `${resolve(path)}/`.startsWith(`${BOTTLE_ROOT}/`);
+  }
+
+  /** The real path of one that a process writes to: nothing outside the bottle. */
+  toWrite(path: string): string {
+    if (!this.inside(path)) throw code("EROFS", `the bottle writes nothing outside, ${path}`);
+    return this.at(path);
   }
 
   private exists(path: string): boolean {
@@ -88,9 +92,6 @@ export class Files {
     const files = this;
     const text = (path: real.PathLike) =>
       path instanceof URL ? decodeURIComponent(path.pathname) : String(path);
-    const writable = (path: string) => {
-      if (!files.inside(path)) throw code("EROFS", `the bottle writes nothing outside, ${path}`);
-    };
     const missing = (name: string) => () => {
       throw new Error(`node:fs ${name} isn't in the bottle yet (packages/bottle/src/sim/files.ts)`);
     };
@@ -99,7 +100,7 @@ export class Files {
       openSync(path: real.PathLike, flags: string | number = "r", mode?: number) {
         const name = text(path);
         const writes = flags !== "r" && flags !== real.constants.O_RDONLY;
-        if (writes) writable(name);
+        if (writes) files.toWrite(name);
         if (!files.exists(name) && /\.env$/.test(name)) throw code("ENOENT", name);
         const before = real.existsSync(files.at(name));
         const fd = real.openSync(files.at(name), flags, mode);
@@ -118,7 +119,7 @@ export class Files {
       writeSync(fd: number, ...rest: unknown[]) {
         const name = files.open.get(fd);
         if (name) {
-          writable(name);
+          files.toWrite(name);
           files.touched(name);
         }
         return (real.writeSync as (...args: unknown[]) => number)(fd, ...rest);
@@ -142,24 +143,21 @@ export class Files {
       },
       writeFileSync(path: real.PathLike, data: string | Uint8Array) {
         const name = text(path);
-        writable(name);
+        const at = files.toWrite(name);
         if (!files.exists(name)) files.known.delete(name);
-        real.writeFileSync(files.at(name), data);
+        real.writeFileSync(at, data);
         files.touched(name);
       },
       mkdirSync(path: real.PathLike, options?: real.MakeDirectoryOptions) {
-        writable(text(path));
-        return real.mkdirSync(files.at(text(path)), options);
+        return real.mkdirSync(files.toWrite(text(path)), options);
       },
       unlinkSync(path: real.PathLike) {
         const name = text(path);
-        writable(name);
-        real.unlinkSync(files.at(name));
+        real.unlinkSync(files.toWrite(name));
         files.known.delete(name);
       },
       renameSync(from: real.PathLike, to: real.PathLike) {
-        writable(text(to));
-        real.renameSync(files.at(text(from)), files.at(text(to)));
+        real.renameSync(files.toWrite(text(from)), files.toWrite(text(to)));
         files.known.set(text(to), files.entry(text(from)));
         files.known.delete(text(from));
       },

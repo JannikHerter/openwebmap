@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { fromDiff } from "../src/patch.ts";
 import { REPO } from "../src/sim/bundle.ts";
@@ -21,6 +21,6 @@ test("a patch changes what a run reads, not the checkout", () => {
 });
 
 test("a patch stays inside the repository", () => {
-  for (const file of ["../outside.txt", "apps/../../outside.txt"])
+  for (const file of ["../outside.txt", "apps/../../outside.txt", `../${basename(REPO)}/CLAUDE.md`])
     expect(() => fromDiff(diffOf(file, "a", "b")), file).toThrow("leaves the repository");
 });

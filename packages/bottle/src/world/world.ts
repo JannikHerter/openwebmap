@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -540,7 +541,9 @@ export class World {
       );
   }
 
-  private kept: { etag: string; body: string } | undefined;
+  /** What the answers with each ETag had in them (a hash), and the last one's. */
+  private readonly bodies = new Map<string, string>();
+  private etag: string | undefined;
   /**
    * An address asked with the ETag of the last answer, and at once without it: one ETag means one
    * content, and "unchanged" that it is.
@@ -560,26 +563,25 @@ export class World {
           if (!(answer instanceof NetworkError)) then(answer);
         },
       );
-    const last = this.kept;
+    const last = this.etag;
     const unchanged = (then: (is: boolean) => void) =>
-      ask(last ? { "if-none-match": last.etag } : {}, ({ status }) => then(status === 304));
-    const lies = (what: string) =>
-      this.rules.check("etag-is-honest", false, "events", () => `${last?.etag}: ${what}`);
+      ask(last ? { "if-none-match": last } : {}, ({ status }) => then(status === 304));
+    const lies = (what: string) => this.rules.check("etag-is-honest", false, "events", () => what);
     unchanged((was) =>
       ask({}, (whole) => {
         if (whole.status !== 200) return;
         const { etag } = whole.headers;
         if (!this.rules.check("etag-is-honest", !!etag, "none", () => "the events have no ETag"))
           return;
-        const body = new TextDecoder().decode(whole.body);
-        this.kept = { etag: etag as string, body };
-        if (!last) return;
-        if (etag === last.etag) {
-          if (body !== last.body) lies("another content than under this ETag before");
-        } else if (was)
-          // they may have changed between the two questions, but not twice
+        this.etag = etag as string;
+        const body = createHash("sha256").update(whole.body).digest("hex");
+        if ((this.bodies.get(this.etag) ?? body) !== body)
+          lies(`${etag}: another content than under this ETag before`);
+        this.bodies.set(this.etag, body);
+        // they may have changed between the two questions, but not twice
+        if (last && was && etag !== last)
           unchanged((still) => {
-            if (still) lies(`304, but the answer's ETag is ${etag}`);
+            if (still) lies(`304 for ${last}, but the answer's ETag is ${etag}`);
           });
       }),
     );

@@ -60,6 +60,12 @@ export const FAULTS: Record<string, () => NamedPatch> = {
       'app.use("/v1/events/*", etag({ weak: true }))',
       'app.use("/v1/events/*", etag({ weak: true, generateDigest: () => new Uint8Array([1]).buffer }))',
     ),
+  "nobody notices the arrival": () =>
+    planted(
+      `${W}/nav/Navigation.tsx`,
+      "progress.remainingM < ARRIVAL_M &&",
+      "progress.remainingM < -1 &&",
+    ),
   "routes without live traffic": () =>
     planted(
       `${W}/directions/valhalla.ts`,

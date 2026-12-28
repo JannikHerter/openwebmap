@@ -1,5 +1,9 @@
 import { webcrypto } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test } from "vitest";
+import { Files } from "../src/sim/files.ts";
 import { Kernel, type Owner } from "../src/sim/kernel.ts";
 
 const HOUR = 3_600_000;
@@ -63,6 +67,27 @@ test("nothing happens to the dead, and an error stays with whose it is", async (
   await kernel.run(10);
   expect(ran).toBe(false);
   expect(clumsy.errors).toHaveLength(1);
+});
+
+test("nothing is written outside, and the time zone of whoever runs it stays", async () => {
+  const kernel = new Kernel({ seed: 1, start: 0 });
+  const dir = mkdtempSync(join(tmpdir(), "bottle-files-"));
+  const files = new Files(kernel, dir);
+  expect(files.toWrite("/bottle/a/b")).toBe(join(dir, "a/b"));
+  for (const path of ["/bottle-other/a", "/bottle/../etc/a", "/etc/a"])
+    expect(() => files.toWrite(path), path).toThrow("EROFS");
+  rmSync(dir, { recursive: true });
+  const { TZ } = process.env;
+  process.env.TZ = "Asia/Tokyo";
+  let inside = "";
+  kernel.after(1, owner(), "looks", () => {
+    inside = String(process.env.TZ);
+  });
+  await kernel.run(10);
+  const after = process.env.TZ;
+  if (TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = TZ;
+  expect([inside, after]).toEqual(["UTC", "Asia/Tokyo"]);
 });
 
 test("a stream of chance doesn't depend on how much others drew", () => {

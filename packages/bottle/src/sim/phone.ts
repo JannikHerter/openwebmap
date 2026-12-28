@@ -39,6 +39,7 @@ export class Phone {
   process: SimProcess | undefined;
   window: Window | undefined;
   online = true;
+  visible = true;
   /** Errors the app or React wrote to the console. */
   readonly complaints: string[] = [];
   readonly said: string[] = [];
@@ -49,7 +50,6 @@ export class Phone {
   private readonly watches = new Map<number, (fix: Fix) => void>();
   private fix: Fix | undefined;
   private lastWatch = 0;
-  private hidden = false;
 
   constructor(around: Surroundings, options: PhoneOptions) {
     this.around = around;
@@ -201,7 +201,7 @@ export class Phone {
 
   /** The screen goes off or on. */
   show(visible: boolean): Promise<void> {
-    this.hidden = !visible;
+    this.visible = visible;
     return this.act(visible ? "visible" : "hidden", () =>
       this.document.dispatchEvent(new (this.window as Window).Event("visibilitychange")),
     );
@@ -231,8 +231,8 @@ export class Phone {
           const next = 1000 / 60 - ((kernel.now - process.startedAt) % (1000 / 60));
           frames.set(
             id,
-            kernel.after(this.hidden ? 1000 : next, process, "frame", () => {
-              if (this.hidden) return wait();
+            kernel.after(this.visible ? next : 1000, process, "frame", () => {
+              if (!this.visible) return wait();
               frames.delete(id);
               run(kernel.now - process.startedAt);
             }),
@@ -290,8 +290,8 @@ export class Phone {
       geolocation: () => geolocation,
     });
     getters(window.document, {
-      hidden: () => this.hidden,
-      visibilityState: () => (this.hidden ? "hidden" : "visible"),
+      hidden: () => !this.visible,
+      visibilityState: () => (this.visible ? "visible" : "hidden"),
     });
     const position = (fix: Fix) => ({
       timestamp: process.now(),

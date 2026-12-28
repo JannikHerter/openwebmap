@@ -57,9 +57,15 @@ export function buildReal(roads: Roads, folder: string): Record<string, number> 
   const osm = osmPbf(roads);
   const file = join(dir, "country.osm.pbf");
   // the same roads as last time
-  if (existsSync(join(dir, "traffic.tar")) && readFileSync(file).equals(osm)) return {};
+  if (existsSync(join(dir, "traffic.tar")) && existsSync(file) && readFileSync(file).equals(osm))
+    return {};
+  // only what an earlier build made is thrown away
+  const mark = join(dir, ".bottle-build");
+  if (existsSync(dir) && readdirSync(dir).length && !existsSync(mark))
+    throw new Error(`${dir} has files that aren't from a build: choose another folder`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "tiles"), { recursive: true });
+  writeFileSync(mark, "");
   writeFileSync(file, osm);
   const config = join(dir, "valhalla.json");
   writeFileSync(config, JSON.stringify(configFor(dir), null, 1));
