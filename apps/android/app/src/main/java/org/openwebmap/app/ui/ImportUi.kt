@@ -74,7 +74,9 @@ internal fun FileImportStatus(vm: AppViewModel) {
             TextButton(onClick = vm::closeImport) { Text(stringResource(R.string.cancel)) }
         }
         is FileImport.Review -> ImportReviewDialog(vm, now.review)
-        is FileImport.Empty -> Outcome(
+        is FileImport.Empty -> if (now.read.tracks != null) {
+            TrackDialog(vm, now.read.tracks, fromSettings = true, onClose = vm::closeImport)
+        } else Outcome(
             stringResource(
                 when {
                     now.read.tooBig -> R.string.importTooBig

@@ -3,6 +3,7 @@ import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
+import { TrackDialog } from "../trip/TrackDialog.tsx";
 import { type ImportItem, listOf, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
@@ -28,7 +29,7 @@ export function ImportDialog({
     let cancelled = false;
     void readFiles(files.map((blob) => ({ name: blob.name, blob }))).then((found) => {
       if (cancelled) return;
-      if (found.items.length) setRead(found);
+      if (found.items.length || found.tracks) setRead(found);
       else
         done.current(
           t(
@@ -47,6 +48,8 @@ export function ImportDialog({
     };
   }, [files]);
 
+  if (read?.tracks)
+    return <TrackDialog tracks={read.tracks} fromSettings onClose={() => onDone()} />;
   return read ? (
     <Review read={read} onDone={onDone} />
   ) : (

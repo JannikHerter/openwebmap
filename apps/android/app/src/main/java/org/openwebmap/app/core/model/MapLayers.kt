@@ -40,7 +40,13 @@ data class MapLayers(
     val air: Boolean = false,
     /** Official weather warnings as areas in the colour of their severity. */
     val warnings: Boolean = false,
+    /** Temperature or wind of the next five days, one of them at a time. */
+    val temperature: Boolean = false,
+    val wind: Boolean = false,
 ) {
+    /** The forecast that is on the map, if any. */
+    val forecast: ForecastField? get() = if (temperature) ForecastField.TEMPERATURE else if (wind) ForecastField.WIND else null
+
     /** A stored choice made sound (an older or garbled value). */
     fun checked(): MapLayers = if (imageryYear == 0 || imageryYear in IMAGERY_YEARS) this else copy(imageryYear = 0)
 

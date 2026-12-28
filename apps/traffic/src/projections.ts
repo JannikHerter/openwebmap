@@ -1,10 +1,11 @@
 import type { Position } from "@openwebmap/shared";
+import { fromEcef, toEcef } from "@openwebmap/shared/ecef";
 
 /**
  * Map projections → longitude/latitude, for feeds that give metres on a national grid. Only the
  * two families the grids of Europe use, on the GRS80 ellipsoid. The datums built on it (ETRS89,
  * LKS-94, ISN93, RGF93) are WGS84 to within a metre: nothing for map matching. An older datum
- * (Belgium's BD72, `lambert72.ts`) needs a datum shift on top.
+ * (Belgium's BD72, `@openwebmap/shared/lambert72`) needs a datum shift on top.
  * Verified against PROJ's cs2cs in the tests.
  */
 
@@ -107,3 +108,13 @@ export const isn93ToWgs84 = lambertConic({
   x0: 500_000,
   y0: 500_000,
 });
+
+const greekGrid = transverseMercator({ lon0: 24, k0: 0.9996, x0: 500_000, y0: 0 });
+
+/** Greek Grid (EPSG:2100) with the GGRS87 → WGS84 geocentric translation (EPSG:1272). */
+export function greekGridToWgs84(x: number, y: number): Position {
+  const [lon, lat] = greekGrid(x, y);
+  const [X, Y, Z] = toEcef(lon * DEG, lat * DEG, A, E2);
+  const [lambda, phi] = fromEcef(X - 199.87, Y + 74.79, Z + 246.62, A, E2);
+  return [lambda / DEG, phi / DEG];
+}

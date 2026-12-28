@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { distanceM } from "../src/geo.ts";
+import { distanceM, nearDistanceM } from "../src/geo.ts";
 import { ExpansionTree, parseExpansion } from "../src/tree.ts";
-import { compactFromGeoJson, expansionPbf, offset, star } from "./fakes.ts";
+import { compactFromGeoJson, expansionPbf, inPieces, offset, star, starGeoJson } from "./fakes.ts";
 
 const O = { lat: 52.52, lon: 13.4 };
 
@@ -85,6 +85,33 @@ describe("ExpansionTree", () => {
     const times = t.nodesByTime().map((n) => n.timeS);
     expect(times).toEqual([...times].sort((a, b) => a - b));
     expect(times.map((x) => Math.round(x / 100))).toEqual([1, 5, 9]);
+  });
+
+  it("knows a time that nothing at a distance is reached before", () => {
+    // Streets of any speed, in all directions, and the origin 60 m along the first one.
+    const at = (r: number, deg: number) =>
+      offset(O, r * Math.cos((deg * Math.PI) / 180), r * Math.sin((deg * Math.PI) / 180));
+    const features = Array.from({ length: 24 }, (_, i) =>
+      starGeoJson(O, [at(300 + 80 * i, 15 * i)], 1 + ((7 * i) % 17)),
+    ).flatMap((f) => f.features);
+    const tree = new ExpansionTree(
+      compactFromGeoJson(inPieces({ features }, 40)),
+      offset(O, 60, 0),
+      false,
+      1.2,
+    );
+    let reached = 0;
+    for (let north = -2200; north <= 2200; north += 50)
+      for (let east = -2200; east <= 2200; east += 50) {
+        const p = offset(O, north, east);
+        const r = tree.snap(p.lat, p.lon);
+        if (!r) continue;
+        reached++;
+        expect(tree.leastTimeS(nearDistanceM(tree.origin, p))).toBeLessThanOrEqual(r.timeS);
+      }
+    expect(reached).toBeGreaterThan(500);
+    expect(tree.leastTimeS(1500)).toBeGreaterThan(60);
+    expect(tree.leastTimeS(9000)).toBe(Number.POSITIVE_INFINITY);
   });
 });
 

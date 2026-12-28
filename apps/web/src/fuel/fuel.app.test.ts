@@ -219,3 +219,66 @@ test("Belgian gas stations show the official maximum prices", async () => {
     ]),
   );
 });
+
+test("the list and card label snapshot prices and never compare different currencies", async () => {
+  const answer: FuelResponse = {
+    stations: [
+      {
+        id: "fuel:is:ao_000",
+        name: "Atlantsolía",
+        country: "is",
+        source: "is",
+        currency: "ISK",
+        lngLat: [-18.13523, 65.69913],
+        prices: { petrol: 232.1, diesel: 300.9 },
+        updated: "2026-12-25T18:30+00:00",
+      },
+      // A deliberately mixed answer to exercise the border case.
+      {
+        id: "fuel:ro:12",
+        name: "Petrom",
+        country: "ro",
+        source: "ro",
+        currency: "RON",
+        lngLat: [-18.13524, 65.69915],
+        prices: { petrol: 8.94 },
+        updated: "2026-12-27T09:05+02:00",
+      },
+    ],
+    sources: {
+      is: {
+        name: "Gasvaktin (MIT)",
+        url: "https://github.com/gasvaktin/gasvaktin",
+        names: { petrol: "Bensín 95" },
+        snapshot: true,
+      },
+      ro: {
+        name: "CeCarburant (CC BY 4.0)",
+        url: "https://cecarburant.ro",
+        names: { petrol: "Benzină standard" },
+      },
+    },
+    max: [],
+  };
+  const { $, $$, requests } = await openApp("/#map=15/65.6991/-18.1352", {
+    routes: {
+      "/api/search/*": found(osm(1, "Atlantsolía", [-18.13523, 65.69913], "IS")),
+      [FUEL]: answer,
+    },
+  });
+  await click(button("Gas stations"));
+  await waitFor(() =>
+    expect($$(".category .fuel-price").map((el) => el.textContent)).toEqual(
+      expect.arrayContaining([
+        "Bensín 95 232.10 ISK Snapshot Dec 25, 6:30 PM",
+        "Benzină standard 8.94 RON Dec 27, 9:05 AM",
+      ]),
+    ),
+  );
+  expect(requests.some((r) => r.url.includes(FUEL) && r.url.includes("currencies=1"))).toBe(true);
+  expect(screen.queryByRole("button", { name: "Cheapest first" })).toBeNull();
+  await click($$(".category .list-item").find((el) => el.textContent?.includes("Atlantsolía")));
+  await waitFor(() => expect($(".fuel-info")?.textContent).toContain("300.90 ISK"));
+  expect($(".fuel-info")?.textContent).toContain("Snapshot Dec 25");
+  expect($(".fuel-info")?.textContent).not.toContain("€");
+});
