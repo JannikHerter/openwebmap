@@ -172,7 +172,32 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("refuses files that don't fit together", () => {
+  it("gives no trip an id that a later file has for another one", () => {
+    const [d28, d29] = ["20261228", "20261229"];
+    const a = put(d28, d28, base(d28, d28, "5,1,x,p\n", ride("x", "08")));
+    const b = base(d29, d29, "5,1,x,p\n5,1,x~2,p\n", ride("x", "10") + ride("x~2", "11"));
+    expect(run(a, put(d29, d29, b)).code).toBe(0);
+    expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 11:00", "x~3 10:00"] });
+  });
+
+  it("takes a name that says decades without the days of decades", () => {
+    const trips = Array.from({ length: 1000 }, (_, i) => `t${i}`);
+    const a = put(
+      "20261228",
+      "20261228",
+      base("20261228", "20261228", "5,1,x,p\n", ride("x", "08")),
+    );
+    const far = base(
+      "20261229",
+      "20991231",
+      trips.map((t) => `5,1,${t},p\n`).join(""),
+      trips.map((t) => ride(t, "09")).join(""),
+    );
+    expect(run(a, put("20261229", "20991231", far)).out).toContain("1001 trips");
+    expect(new Set(table("trips.txt").map((t) => t.service_id)).size).toBe(2);
+  });
+
+  it("refuses files that don't fit together or aren't whole", () => {
     const a = put(
       "20261228",
       "20261228",
@@ -187,11 +212,35 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
       t[name] = t[name]?.replace(from, to) ?? "";
     };
     expect(next(() => {}).code).toBe(0);
+    // (an empty field is no other value than none)
+    const same = base("20261229", "20261229", "5,1,x,p\n", ride("x", "08"));
+    same["routes.txt"] = "route_id,agency_id,route_short_name,route_type,route_color\n5,A,5,0,\n";
+    expect(run(a, put("20261229", "20261229", same)).code).toBe(0);
     for (const [change, why] of [
       [swap("routes.txt", "5,A,5,", "5,A,6,"), "route_id 5 is another one"],
       [swap("stops.txt", "52.41", "52.42"), "stop_id s2 is another one"],
       [(t: Tables) => (t["frequencies.txt"] = "trip_id\n"), "doesn't know: frequencies.txt"],
       [swap("calendar.txt", "20261229", "soon"), "soon"],
+      [swap("calendar.txt", "20261229,20261229", "20270101,20270101"), "none of its trips runs"],
+      [swap("stop_times.txt", "08:00:00", "xx:00:00"), "a stop or time that is none"],
+      [swap("stop_times.txt", ",s1,", ",s9,"), "a stop or time that is none"],
+      [swap("stop_times.txt", ride("x", "08"), ""), "trip x has no stops"],
+      [swap("trips.txt", "5,1,x,p\n", "5,1,x,p\n5,1,x,\n"), "trip_id x is there twice"],
+      [swap("trips.txt", "5,1,x,p\n", "6,1,x,p\n"), "trip x has no line"],
+      [
+        (t: Tables) => {
+          t["TRIPS.TXT"] = t["trips.txt"] ?? "";
+          delete t["trips.txt"];
+        },
+        "doesn't know: TRIPS.TXT",
+      ],
+      [
+        (t: Tables) => {
+          for (const name of Object.keys(t)) delete t[name];
+          t.README = "";
+        },
+        "no complete timetable: agency.txt",
+      ],
     ] as const) {
       const r = next(change);
       expect(r.code, why).toBe(1);

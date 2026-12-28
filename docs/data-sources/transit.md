@@ -122,7 +122,7 @@ zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web d
 `page:https://PAGE#REGEX#ADDRESS` finds the largest `(…)` of REGEX in a web page and puts it at the `{}` of ADDRESS (Tper's files have their version there).
 `days:https://PAGE#REGEX#ADDRESS` is for files with their first and last day in the name (Poznań's): of those with today in them the one that starts last. Files
 for the days after are joined with it (`transit-join-days.py`): each day has the trips of one file only, chosen the same way. Lines, stops and trips keep their ids, by which the live
-data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded or doesn't fit (a table that the script doesn't know, or an id that means another
+data names them. If two files use a trip's id for different trips, the later one gets another id. If a later file can't be loaded, isn't whole or doesn't fit (a table that the script doesn't know, or an id that means another
 line or stop there), the import takes today's alone and says so in its log.
 `saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
 access point saved of a file. It looks for a new one four times a day. `dcat:https://…/sparql#DATASET` (Slovakia's) asks a catalogue for a dataset's zip.
@@ -985,7 +985,7 @@ Read, counted and tried on 2026-12-25 (Tuesday, 12 January 2027):
 - **Short files:** each covers from one day (Christmas) to some weeks, half of them eight days or less. The next one comes on [ZTM's page](https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/) usually one to three days before it
   begins. ZTM's plain address gives the newest file, which often hasn't begun yet. So the import looks at the page, takes the file with today in it and joins the later ones that are there already (`days:` in [Feeds](#feeds)).
   By the page's list of all files, the plain address would have had no timetable for the day itself on 9 of the 360 days of 2026, this way it is none.
-- **What that means for a search:** Poznań has departures only up to the last day of the newest file. By the dates on ZTM's page, an import at 6:05 would have had nothing for the next day on 4 of the 361 days up to 28 December 2026
+- **What that means for a search:** Poznań has departures only up to the last day of the newest file. By the dates on ZTM's page, an import at 6:05 would have had nothing for the next day on 4 of the 361 days from 2 January to 28 December 2026
   (29 with today's file alone), nothing for the day after that on 13 (57), and nothing for six days ahead on 113 (156). If ZTM's next file is late, Poznań has no departures from then on. The import goes on without it, and its report names the feed ("ended") and calls for a look. It doesn't before that day: files that end within days are the rule here.
 - **Terms**, read at ZTM on [its page for developers](https://www.ztm.poznan.pl/otwarte-dane/dla-deweloperow/): the source, the day of the last update and that the data was processed must be named. All three are on the credits page
   that the apps link under every result: "ZTM Poznań", "File of …" and that we join and change the timetables. The server doesn't say how old a file is, so the day is that of the newest table in the zip.

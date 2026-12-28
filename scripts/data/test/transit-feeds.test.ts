@@ -933,8 +933,14 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
       body: Buffer.from(names.map((n) => `<td>${n}</td><a href="${host}/get?file=${n}">`).join("")),
     };
   };
-  const put = (from: string, to: string, written?: string) => {
-    files[`/get?file=${from}_${to}.zip`] = { body: gtfs(30, from, to, {}, written) };
+  const stops = (trips: number) => ({
+    "stop_times.txt": `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${Array.from(
+      { length: trips },
+      (_, i) => `t${i},8:00:00,8:00:00,s1,1\nt${i},8:10:00,8:10:00,s2,2\n`,
+    ).join("")}`,
+  });
+  const put = (from: string, to: string, written?: string, trips = 30) => {
+    files[`/get?file=${from}_${to}.zip`] = { body: gtfs(trips, from, to, stops(trips), written) };
     return `${from}_${to}.zip`;
   };
   const feed = () => ({
@@ -984,15 +990,18 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     const [now, next] = [put("20261227", "20261229"), put("20261230", "20270103")];
     page(now, next);
     const load = async () => (await run(["download"], { OWM_TODAY: "2026-12-28" })).out;
+    const today = files[`/get?file=${now}`];
+    if (today) today.date = "2026-12-24";
     const good = files[`/get?file=${next}`];
+    const body = (more: Record<string, string | null>) => ({
+      body: gtfs(30, "20261230", "20270103", { ...stops(30), ...more }),
+    });
     const other = "route_id,agency_id,route_short_name,route_type\nr,A,2,3\n";
     for (const [file, why] of [
-      [undefined, "without the next file: address: "],
-      [{ body: Buffer.from("no zip") }, "without the next file: "],
-      [
-        { body: gtfs(30, "20261230", "20270103", { "routes.txt": other }) },
-        "without the next file: route_id r is another one in the next file",
-      ],
+      [undefined, "without the next file: "],
+      [{ body: Buffer.from("no zip") }, "without the next file: BadZipFile"],
+      [body({ "stop_times.txt": null }), "no complete timetable: stop_times.txt missing"],
+      [body({ "routes.txt": other }), "route_id r is another one in the next file"],
     ] as const) {
       if (file) files[`/get?file=${next}`] = file;
       else delete files[`/get?file=${next}`];
@@ -1001,15 +1010,40 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
       expect(out).toContain(why);
       expect(state().last_day).toBe("2026-12-29");
       expect(state().source).toBe(`${host}/get?file=${now}`);
+      expect(state().date).toBe("2026-12-24");
     }
     // there on the next day: both, and the same again changes nothing
     if (good) files[`/get?file=${next}`] = good;
     expect(await load()).toContain("a: new,");
     expect(state().last_day).toBe("2027-01-03");
     expect(await load()).toContain("a: the same file again");
-    expect(
-      readdirSync(join(root, "data/transit/feeds")).filter((f) => f.includes(".part")),
-    ).toEqual([]);
+    const folder = join(root, "data/transit/feeds");
+    expect(readdirSync(folder).filter((f) => f.includes(".part"))).toEqual([]);
+
+    // gone again, and today's has fewer trips than the next one had: today's still comes in
+    delete files[`/get?file=${next}`];
+    expect(await load()).toContain("a: new,");
+    expect(state().last_day).toBe("2026-12-29");
+  });
+
+  it("takes today's file alone while the joined one is known to break the import", async () => {
+    list(feed());
+    page(put("20261227", "20261229", undefined, 20), put("20261230", "20270103", undefined, 100));
+    const load = async (day = "2026-12-28") => (await run(["download"], { OWM_TODAY: day })).out;
+    expect(await load()).toContain("2 files joined: 100 trips");
+    // (there was no import before it)
+    await run(["broken", "a", "no idea"], { OWM_TODAY: "2026-12-28" });
+    expect(existsSync(join(feedDir(), "a.gtfs.zip"))).toBe(false);
+    for (const line of ["a: new,", "a: the same file again"]) {
+      const out = await load("2026-12-29");
+      expect(out).toContain(line);
+      expect(out).toContain("without the next file: still the file that broke the import");
+      expect(out).toContain("0 failed");
+      expect(state().last_day).toBe("2026-12-29");
+    }
+    // its day has come
+    expect(await load("2026-12-30")).toContain("a: new,");
+    expect(state().last_day).toBe("2027-01-03");
   });
 
   it("counts a file that begins later than its name says as a failure", async () => {
