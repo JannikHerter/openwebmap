@@ -26,6 +26,10 @@
 //!   word of the address they stand for ("ag aargau": "Reinach AG"). Only this way round: "Luzern" isn't
 //!   Luxembourg's LU. The word is one of the local name, which every index has.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
+//! - `municipality`: the `admin_level` of municipalities ("LAU" in the table of
+//!   https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative). Only the build needs it: with it a
+//!   village's municipality counts as its address's town. (Not Denmark's: "Roskilde Kommune" is no name
+//!   people type. Towns that are a district of their own, such as Linz, have a lower level: not known here.)
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
@@ -54,6 +58,7 @@ struct Country {
     flats: Vec<String>,
     numbered: Vec<String>,
     quarters: Vec<String>,
+    municipality: Option<u8>,
     letters: Vec<String>,
 }
 
@@ -73,6 +78,7 @@ impl Country {
             flats: list("flats"),
             numbered: list("numbered"),
             quarters: list("quarters"),
+            municipality: row["municipality"].as_f64().map(|level| level as u8),
             letters: list("letters"),
         }
     }
@@ -663,6 +669,11 @@ pub fn two_numbers(cc: &str) -> bool {
     table().get(cc).is_some_and(|c| c.two_numbers)
 }
 
+/// The `admin_level` of the country's municipalities, if the table has it.
+pub fn municipality(cc: &str) -> Option<u8> {
+    table().get(cc).and_then(|c| c.municipality)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,6 +707,7 @@ mod tests {
                 let good = match name.as_str() {
                     "address" => v.is_string(),
                     "two_numbers" => v.is_boolean(),
+                    "municipality" => v.as_u64().is_some_and(|level| (2..=11).contains(&level)),
                     n => LISTS.contains(&n) && v.as_array().is_some_and(|l| l.iter().all(Value::is_string)),
                 };
                 assert!(good, "{cc}: {name}");

@@ -51,7 +51,8 @@
 #      offline-<the live search index's generation> of offline-search.yml; empty: cut here, slow and at
 #      the live search's cost),
 #      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
-#      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
+#      offline regions of many new countries in hours, not days), OFFLINE_LIMIT_SPEEDS=1 (from 25 January 2027 on:
+#      the step offline refuses the first graphs with speeds from the limits without it), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
 set -euo pipefail
 
@@ -501,7 +502,7 @@ PY
   if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
   OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \
     WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
-    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
+    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" OFFLINE_LIMIT_SPEEDS="${OFFLINE_LIMIT_SPEEDS:-0}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 
