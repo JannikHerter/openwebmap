@@ -115,6 +115,9 @@ pub struct Weights {
     /// More than `far_typed`, or being called just "Kino" would outweigh the distance
     pub far_kind: f64,
     pub kind_by: f64,
+    /// … and what isn't tagged as one of the kind loses this much, wherever it is: "airport" is not the
+    /// "Airport Tavern". Not a town of that name, or one that begins so, and not well-known places
+    pub other_kind: f64,
     /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
     /// important
     pub kind_town: f64,
@@ -180,6 +183,7 @@ impl Default for Weights {
             called_km: 75.0,
             far_kind: 1.0,
             kind_by: 300.0,
+            other_kind: 0.8,
             kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
@@ -244,6 +248,7 @@ impl Weights {
                     "called_km" => w.called_km = v,
                     "far_kind" => w.far_kind = v,
                     "kind_by" => w.kind_by = v,
+                    "other_kind" => w.other_kind = v,
                     "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,

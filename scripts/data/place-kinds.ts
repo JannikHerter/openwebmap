@@ -25,6 +25,7 @@ import {
   NEVER_KINDS,
   ONE_PER_TOWN,
   RANKED,
+  RANKING_WORDS,
   WORDS,
 } from "./place-kinds-list.ts";
 
@@ -158,27 +159,41 @@ ${alsoNames.map((name) => `    "${name}",`).join("\n")}
 internal val KIND_ROWS = listOf(
 ${kinds.map((row) => `    "${line(row)}",`).join("\n")}
 )
+
+/** Tags and words that only the search's ranking knows. */
+internal val KIND_RANKING_WORDS = listOf(
+${RANKING_WORDS.map(({ tags, words }) => `    "${tags.join(",")}\\t${wordList(words).join("|")}",`).join("\n")}
+)
 `;
 }
+
+const wordList = (words: string) => words.split("|").map((word) => word.trim());
 
 /** Shorter ones are as likely the start of a name, and "Bar" and "Spa" are towns. */
 const MIN_LETTERS = 4;
 
 /**
- * The words for the ranking (kinds.rs; OfflineSearch.kt picks the same ones from its table), a line
- * each: whatever the language, so without the towns' names.
+ * The words for the ranking (kinds.rs; Kinds.kt picks the same ones from its table), a line each with
+ * the tags of its kinds: whatever the language, so without the towns' names.
  */
 export function searchWords({ alsoNames, kinds }: KindTable): string {
   const names = new Set(alsoNames.map(normalize));
-  const words = kinds.flatMap((k) => Object.values(k.names).flatMap((list) => list.split("|")));
-  const kept = words.filter((word) => {
+  const tagsOf = new Map<string, Set<string>>();
+  const add = (word: string, tags: string[]) => {
     const key = normalize(word);
-    return [...key].length >= MIN_LETTERS && !names.has(key);
-  });
-  // (with their accents: the search folds them its own way, and not the Arabic ones)
-  return [...new Set(kept.map((word) => word.toLowerCase().normalize("NFC")))]
-    .sort()
-    .map((word) => `${word}\n`)
+    if ([...key].length < MIN_LETTERS || names.has(key)) return;
+    // (with their accents: the search folds them its own way, and not the Arabic ones)
+    const line = word.toLowerCase().normalize("NFC");
+    tagsOf.set(line, new Set([...(tagsOf.get(line) ?? []), ...tags]));
+  };
+  for (const { id, tags = [], names } of kinds)
+    for (const list of Object.values(names))
+      for (const word of list.split("|"))
+        add(word, [id, ...tags.map((tag) => tag.replace(":", "="))]);
+  for (const { tags, words } of RANKING_WORDS) for (const word of wordList(words)) add(word, tags);
+  return [...tagsOf]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([word, tags]) => `${word}\t${[...tags].join(",")}\n`)
     .join("");
 }
 

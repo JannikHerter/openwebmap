@@ -492,6 +492,9 @@ internal object W {
     /** the word for a kind of place asks for one around the map: this much less, in full KIND_BY km beyond FAR_SPOT_KM (search.rs) */
     const val FAR_KIND = 1.0
     const val KIND_BY = 300.0
+
+    /** … and what isn't tagged as one of the kind this much less, but for towns called so and well-known places */
+    const val OTHER_KIND = 0.8
     /** … but from FAR_KM on for a town of exactly that name (Çeşme, "fountain") and a village this important (search.rs) */
     const val KIND_TOWN = 0.4
     /** none of these for places (of a kind asked for: towns) this important, in part from KNOWN to KNOWN_BY above it */
@@ -1722,7 +1725,8 @@ class OfflineSearch(val index: RegionIndex) {
         }
         // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
         // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
-        val kind = isKind(normPhrase(p.q))
+        val kindTags = KIND_TAGS[normPhrase(p.q)]
+        val kind = kindTags != null
         // km from the map's centre, and whether it is in another country (nothing if we don't know
         // ours, at sea: only a kind of place is one around there too)
         fun km(lon: Double, lat: Double) = if (p.bias == null || !kind && p.home == null) 0.0 else distKm(p.bias.first, p.bias.second, lon, lat)
@@ -1753,6 +1757,9 @@ class OfflineSearch(val index: RegionIndex) {
             return if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
             else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * unknown
         }
+        // … and for not being of the kind asked for: a pub called "Airport Tavern"
+        fun otherKind(k: String, v: String, imp: Double) =
+            if (kindTags == null || "$k=$v" in kindTags) 0.0 else W.OTHER_KIND * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY))
         // pre-selection from the records alone (they don't have the country: a region has few)
         val postcodesAt = index.rules.postcodes(ctx.query)
         val postcodes = postcodesAt.map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
@@ -1768,6 +1775,8 @@ class OfflineSearch(val index: RegionIndex) {
         val pre = found.map { (id, fl) ->
             var s = W.PRE[fl.rank] + W.SEL_FACTOR * wimp * index.importance(id)
             if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
+            val (k, v) = kvOf(id)
+            if (k != "place") s -= W.SEL_FACTOR * otherKind(k, v, index.importance(id))
             if (pcQuery && index.flags(id) and F_POSTCODE != 0) s += 50.0
             Pre(s, id, fl)
         }
@@ -1964,8 +1973,9 @@ class OfflineSearch(val index: RegionIndex) {
                 (v == "city" || v == "town") && vw.name?.startsWith(q.norm) == true -> Town.BEGUN
                 else -> Town.NO
             }
-            val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp)
-            val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp)
+            val unlike = if (town == Town.NO) otherKind(k, v, imp) else 0.0
+            val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp) + unlike
+            val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp) + unlike
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0) -

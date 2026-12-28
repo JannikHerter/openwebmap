@@ -1733,6 +1733,16 @@ fn the_nearest_in_the_country() {
     // a well-known town whose name begins so
     places.push(dumped("be", 508, "place=city", 0.6, "Bergen", (3.95, 50.45)));
     places.push(dumped("de", 509, "tourism=hotel", 0.0, "Berge Hotel", (8.0, 49.0)));
+    // one of a kind, and what is only named after it: more of that, nearer or by just the word
+    places.push(dumped("de", 510, "aeroway=aerodrome", 0.3, "Laupheim Airport", (9.6, 48.2)));
+    places.push(dumped("de", 511, "amenity=pub", 0.0, "Airport Tavern", (9.58, 48.2)));
+    places.extend((0..70).map(|i| {
+        let at = (9.55 + i as f64 * 0.001, 48.2);
+        dumped("de", 520 + i, "highway=bus_stop", 0.0, &format!("Airport (Stance {i})"), at)
+    }));
+    places.push(dumped("de", 512, "highway=bus_stop", 0.0, "Kirche", (9.58, 48.21)));
+    places.push(dumped("de", 513, "amenity=place_of_worship", 0.0, "Heilig-Kreuz-Kirche", (9.6, 48.21)));
+    places.push(dumped("de", 514, "place=town", 0.4, "Kirchen (Sieg)", (7.88, 50.81)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -1753,13 +1763,16 @@ fn the_nearest_in_the_country() {
         assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 504, "zoom {zoom}");
         // … or may still be being typed
         assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
+        // one of the kind before what is only called so
+        assert_eq!(ids(&e, &format!("q=airport{at}"))[0], 510, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
     }
     // the apps are told that it is a kind of place, in any spelling the ranking knows
     let told = |q: &str| {
         let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();
         serde_json::from_str::<Value>(&answer).unwrap()["kind_word"].clone()
     };
-    for q in ["kino", "Kino.", "biblioteka", "Baeckerei"] {
+    for q in ["kino", "Kino.", "biblioteka", "Baeckerei", "kirche"] {
         assert_eq!(told(q), Value::Bool(true), "{q}");
     }
     for q in ["kin", "Kino Saulgau", "hno", "Berge Sigmaringen"] {

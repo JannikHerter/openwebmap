@@ -1,18 +1,32 @@
-//! The words for a kind of place ("kino", "hastane", "apteka"), in the apps' 13 languages:
-//! `kinds.txt`, one a line, made by scripts/data/place-kinds.ts from the table the apps look them
-//! up in. Without those that are a town's name too, and without short ones ("bar"). Most are from
-//! iD's tagging schema: Copyright (c) iD Contributors, ISC License
+//! The words for a kind of place ("kino", "hastane", "apteka"), in the apps' 13 languages, and the
+//! OSM tags of those places: `kinds.txt`, one a line, made by scripts/data/place-kinds.ts from the
+//! table the apps look them up in. Without those that are a town's name too, and without short ones
+//! ("bar"). Most are from iD's tagging schema: Copyright (c) iD Contributors, ISC License
 //! (packages/shared/src/place-kinds.LICENSE.md).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::text;
 
-/// The whole query (`text::norm_phrase`) is the word for a kind of place.
-pub fn is_kind(norm: &str) -> bool {
-    static WORDS: OnceLock<HashSet<String>> = OnceLock::new();
-    WORDS.get_or_init(|| include_str!("kinds.txt").lines().map(text::norm_phrase).collect()).contains(norm)
+/// The OSM tags (key, value) of a kind of place.
+pub type Tags = Vec<(&'static str, &'static str)>;
+
+/// The kind of place that the whole query (`text::norm_phrase`) is the word for, if it is one.
+pub fn of(norm: &str) -> Option<&'static Tags> {
+    static WORDS: OnceLock<HashMap<String, Tags>> = OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        let mut words: HashMap<String, Tags> = HashMap::new();
+        for (word, tags) in include_str!("kinds.txt").lines().filter_map(|line| line.split_once('\t')) {
+            // (two spellings can be one word here, "cafe" and "café")
+            words
+                .entry(text::norm_phrase(word))
+                .or_default()
+                .extend(tags.split(',').filter_map(|t| t.split_once('=')));
+        }
+        words
+    });
+    words.get(norm)
 }
 
 #[cfg(test)]
@@ -21,12 +35,31 @@ mod tests {
 
     #[test]
     fn words_for_kinds_of_place() {
-        for word in ["Kino", "hastane", "Krankenhaus", "Apteka", "çeşme", "Café", "swimming pool", "مستشفى", "أطباء"] {
-            assert!(is_kind(&text::norm_phrase(word)), "{word}");
+        for word in [
+            "Kino",
+            "hastane",
+            "Krankenhaus",
+            "Apteka",
+            "çeşme",
+            "Café",
+            "swimming pool",
+            "مستشفى",
+            "أطباء",
+            "Kirche",
+            "church",
+        ] {
+            assert!(of(&text::norm_phrase(word)).is_some(), "{word}");
         }
         // names of towns, the start of a word, a word and a name, nothing
-        for word in ["Burg", "Strand", "bar", "kin", "kino saulgau", ""] {
-            assert!(!is_kind(&text::norm_phrase(word)), "{word}");
+        for word in ["Burg", "Strand", "Kirchen", "bar", "kin", "kino saulgau", ""] {
+            assert!(of(&text::norm_phrase(word)).is_none(), "{word}");
         }
+    }
+
+    #[test]
+    fn their_tags() {
+        assert!(of("airport").unwrap().contains(&("aeroway", "aerodrome")));
+        assert!(of("krankenhaus").unwrap().contains(&("healthcare", "hospital")));
+        assert!(of("kirche").unwrap().contains(&("amenity", "place_of_worship")));
     }
 }

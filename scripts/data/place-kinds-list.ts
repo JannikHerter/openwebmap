@@ -136,6 +136,27 @@ craft: brewery winery`
 );
 
 /**
+ * Words only the search's ranking knows as a kind of place, for the tags (`kinds.txt`). The apps offer
+ * no "Churches nearby" for them: the search index doesn't say which religion a place of worship is for.
+ * Without the ones that are a town's name (Kirchen, Kapelle, Kapellen, Iglesias, Duomo, Kaplice).
+ */
+export const RANKING_WORDS: { tags: string[]; words: string }[] = [
+  {
+    tags: [
+      "amenity=place_of_worship",
+      ...["church", "chapel", "cathedral", "mosque", "synagogue"].map((v) => `building=${v}`),
+      "historic=church",
+    ],
+    words: `church|churches|chapel|chapels|cathedral|cathedrals|mosque|mosques|synagogue|synagogues|kirche|kathedrale
+      |moschee|moscheen|synagoge|synagogen|kerk|kerken|kapel|kathedraal|moskee|moskeeën|église|églises|chapelle|chapelles
+      |cathédrale|cathédrales|mosquée|mosquées|cami|camii|camiler|kilise|kiliseler|mescit|sinagog|مسجد|جامع|مساجد|كنيسة
+      |كنائس|كاتدرائية|iglesia|capilla|capillas|catedral|catedrales|mezquita|mezquitas|ermita|sinagoga|chiesa|chiese
+      |cappella|cappelle|cattedrale|moschea|kościół|kościoły|kaplica|katedra|meczet|synagoga|cerkiew|igreja|igrejas|capela
+      |capelas|mesquita|kostel|kostely|kaple|katedrála|mešita|kirke|kirker|domkirke|moské|kyrka|kyrkor|kapell|domkyrka|katedral`,
+  },
+];
+
+/**
  * Words that are the name of a place too: towns (place-kinds.ts --towns lists them), islands,
  * sights. They mean the kind only in the app's own language ("Strand" is a beach for a German, a
  * town in Norway and a street in London for others), and never complete to a longer word

@@ -806,8 +806,8 @@ fn gather(
 /// `Err(Stop::Miss)`: some of the index has to be loaded first, then call again.
 /// The whole query is the word for a kind of place ("kino"), so the ones around come first. The apps
 /// are told (`kind_word`): they put the best-known place anywhere before other answers.
-pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> bool {
-    e.weights().far_kind > 0.0 && kinds::is_kind(&text::norm_phrase(&p.q))
+pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Option<&'static kinds::Tags> {
+    kinds::of(&text::norm_phrase(&p.q)).filter(|_| e.weights().far_kind > 0.0)
 }
 
 pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
@@ -1575,7 +1575,9 @@ fn score(
     // km from the map's centre, and whether it is in another country (nothing if we don't know
     // ours, at sea: only a kind of place is one around there too)
     let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {
-        let Some((blon, blat)) = p.bias.filter(|_| kind || home_cc.is_some()) else { return (0.0, false) };
+        let Some((blon, blat)) = p.bias.filter(|_| kind.is_some() || home_cc.is_some()) else {
+            return (0.0, false);
+        };
         (dist_km(blon, blat, lon, lat), home_cc.is_some_and(|home| e.country(d) != home))
     };
     // what a place abroad loses of its score
@@ -1598,7 +1600,7 @@ fn score(
     // query names its city ("aok hof")
     let far_typed = |km: f64, town: Town, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
         let unknown = 1.0 - ramp(imp, w.known, w.known_by);
-        if kind {
+        if kind.is_some() {
             // (the national library is one of the kind, however well known)
             let (from, less) = match town {
                 Town::Called => (w.far_km, unknown),
@@ -1625,6 +1627,13 @@ fn score(
             s += w.short;
         }
         s
+    };
+    // … and for not being of the kind asked for: a pub called "Airport Tavern"
+    let other_kind = |(k, v): (&str, &str), imp: f64| -> f64 {
+        match kind {
+            Some(tags) if !tags.contains(&(k, v)) => w.other_kind * (1.0 - ramp(imp, w.known, w.known_by)),
+            _ => 0.0,
+        }
     };
     // Pre-selection without the documents' details (which query found it, importance, location):
     // those are the largest part of an index and rarely in memory.
@@ -1660,6 +1669,9 @@ fn score(
                 s += w.sel_factor * (1.0 - wimp) * decay(b, lon, lat);
             }
             s -= w.sel_factor * border(place(&d, lon, lat), lon, lat, e.importance(&d));
+            if e.kv(&d).0 != "place" {
+                s -= w.sel_factor * other_kind(e.kv(&d), e.importance(&d));
+            }
             if pc_query && d.flags & model::F_POSTCODE != 0 {
                 s += 50.0;
             }
@@ -1963,10 +1975,13 @@ fn score(
             _ if fuzzy => Town::No,
             ("place", "city" | "town") if rr >= 0.95 => Town::Called,
             ("place", "village") if rr >= 0.95 && imp >= w.kind_town => Town::Called,
-            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
+            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => {
+                Town::Begun
+            }
             _ => Town::No,
         };
-        let far = far_typed(away.0, town, geo, there, rr, imp);
+        let unlike = if matches!(town, Town::No) { other_kind((k, v), imp) } else { 0.0 };
+        let far = far_typed(away.0, town, geo, there, rr, imp) + unlike;
         let city = city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
         cands.push(Cand {
             target: Target::Doc(id),

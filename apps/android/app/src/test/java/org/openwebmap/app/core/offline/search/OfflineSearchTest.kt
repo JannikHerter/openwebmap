@@ -163,6 +163,9 @@ class OfflineSearchTest {
         assertEquals("504", ids("radnice").first())
         // … or may still be being typed
         assertEquals("508", ids("berge").first())
+        // one of the kind before what is only called so
+        assertEquals("510", ids("airport").first())
+        assertEquals("513", ids("kirche").first())
     }
 
     @Test

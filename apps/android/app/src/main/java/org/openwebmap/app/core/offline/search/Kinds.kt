@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.offline.search
 
 import org.openwebmap.app.core.model.KIND_ALSO_NAMES
+import org.openwebmap.app.core.model.KIND_RANKING_WORDS
 import org.openwebmap.app.core.model.KIND_ROWS
 import org.openwebmap.app.core.model.normalizeQuery
 
@@ -9,18 +10,27 @@ private const val MIN_LETTERS = 4
 
 /**
  * The words for a kind of place in every language of the table, without those that are a town's
- * name too: a port of the engine's kinds.rs, whose list (kinds.txt) scripts/data/place-kinds.ts
- * makes from the same table.
+ * name too, each with the OSM tags of its kinds ("amenity=cinema"): a port of the engine's
+ * kinds.rs, whose list (kinds.txt) scripts/data/place-kinds.ts makes from the same table.
  */
-internal val KIND_PHRASES: Set<String> by lazy {
+internal val KIND_TAGS: Map<String, Set<String>> by lazy {
     val names = KIND_ALSO_NAMES.map(::normalizeQuery).toSet()
-    KIND_ROWS.asSequence()
-        .flatMap { row -> row.split('\t').drop(4) }
-        .flatMap { it.split('|') }
-        .filter { word -> normalizeQuery(word).let { it.codePointCount(0, it.length) >= MIN_LETTERS && it !in names } }
-        .map(::normPhrase)
-        .toSet()
+    val found = HashMap<String, MutableSet<String>>()
+    fun add(word: String, tags: List<String>) {
+        val key = normalizeQuery(word)
+        if (key.codePointCount(0, key.length) >= MIN_LETTERS && key !in names) found.getOrPut(normPhrase(word), ::HashSet) += tags
+    }
+    for (row in KIND_ROWS) {
+        val cells = row.split('\t')
+        val tags = cells[2].split(',').filter { it.isNotEmpty() }.map { it.replaceFirst(':', '=') } + cells[0]
+        for (word in cells.drop(4).flatMap { it.split('|') }) add(word, tags)
+    }
+    for (row in KIND_RANKING_WORDS) {
+        val (tags, words) = row.split('\t')
+        for (word in words.split('|')) add(word, tags.split(','))
+    }
+    found
 }
 
 /** The whole query (`normPhrase`) is the word for a kind of place. */
-internal fun isKind(norm: String): Boolean = norm in KIND_PHRASES
+internal fun isKind(norm: String): Boolean = norm in KIND_TAGS
