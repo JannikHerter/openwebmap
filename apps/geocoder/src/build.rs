@@ -523,8 +523,8 @@ struct Parsed {
 /// hashes, 8 bytes instead of a text.
 #[derive(Default)]
 struct Municipalities {
-    /// the county and state of each municipality of a name (0 = the dump says none)
-    places: HashMap<u64, Vec<[u64; 2]>>,
+    /// the county, the state (0 = the dump says none) and the main name of each municipality of a name
+    places: HashMap<u64, Vec<[u64; 3]>>,
     /// names of larger areas: France's arrondissements are called like their main town
     larger: HashSet<u64>,
 }
@@ -549,9 +549,10 @@ impl Municipalities {
             CmpOrdering::Less => self.larger.extend(names),
             CmpOrdering::Equal => {
                 // (`Place.parts` has the street before `Address.parts`)
-                let at = Self::within(&p.country, [COUNTY, STATE].map(|i| p.parts[i + 1].as_ref()));
+                let [county, state] = Self::within(&p.country, [COUNTY, STATE].map(|i| p.parts[i + 1].as_ref()));
+                let main = p.names.get("default").map_or(0, |n| Self::hash(&p.country, n));
                 for n in names {
-                    self.places.entry(n).or_default().push(at);
+                    self.places.entry(n).or_default().push([county, state, main]);
                 }
             }
             CmpOrdering::Greater => {}
@@ -567,19 +568,23 @@ impl Municipalities {
 
     /// A municipality of this name (its hash) is in this county or, where one of the two has no county, in
     /// this state. (Halle in Zoersel is a village, though there is a town of Halle in another province.)
-    fn is_in(&self, name: u64, [county, state]: [u64; 2]) -> bool {
+    fn is_in(&self, name: u64, at: [u64; 2]) -> bool {
+        self.main_names(name, at).next().is_some()
+    }
+
+    /// The main names of those municipalities.
+    fn main_names(&self, name: u64, [county, state]: [u64; 2]) -> impl Iterator<Item = u64> {
         let same = |a: u64, b: u64| a == 0 || b == 0 || a == b;
-        self.places.get(&name).is_some_and(|all| {
-            all.iter().any(|[c, s]| if *c != 0 && county != 0 { *c == county } else { same(*s, state) })
-        })
+        let here = move |[c, s, _]: &&[u64; 3]| if *c != 0 && county != 0 { *c == county } else { same(*s, state) };
+        self.places.get(&name).into_iter().flatten().filter(here).map(|[.., main]| *main)
     }
 
     /// The municipality among `names`, the further ones of an address with these parts: folded, the longer
     /// names first, as the rescoring takes them out of the query one after another. Of one with two names
     /// ("Spiere-Helkijn - Espierres-Helchin") also each of them, but not of a road "Smiltene - Gulbene".
     ///
-    /// None if the address has its municipality already: then "Versailles" in an address of Vélizy is the
-    /// arrondissement. In a village (Ougrée in Seraing) that may be there besides the municipality; the
+    /// If the address has its municipality already, only another name of that one ("'s-Gravenhage" in "Den
+    /// Haag"): "Versailles" in an address of Vélizy is the arrondissement. In a village (Ougrée in Seraing) that may be there besides the municipality; the
     /// one without a larger namesake is meant.
     fn among(
         &self,
@@ -597,9 +602,11 @@ impl Municipalities {
         }
         let parts = parts()?;
         let at = Self::within(country, [COUNTY, STATE].map(|i| parts[i].as_ref()));
-        let mut own = parts[..=CITY].iter().flatten().filter_map(|n| n.get("default"));
-        if own.any(|n| self.is_in(Self::hash(country, n), at)) {
-            return Ok(Vec::new());
+        let own: HashSet<u64> =
+            parts[..=CITY].iter().flatten().filter_map(|n| n.get("default")).map(|n| Self::hash(country, n)).collect();
+        let towns: HashSet<u64> = own.iter().flat_map(|n| self.main_names(*n, at)).collect();
+        if !towns.is_empty() {
+            found.retain(|(_, h)| !own.contains(h) && self.main_names(*h, at).any(|main| main != 0 && towns.contains(&main)));
         }
         // ("other" has names of streets too, and one of them is a town's somewhere)
         found.retain(|(_, h)| self.is_in(*h, at));

@@ -753,6 +753,43 @@ fn an_arrondissement_is_no_municipality() {
     assert!(terms.contains(&r#"["fr","france","seynod","annecy"]"#), "{terms:?}");
 }
 
+/// The Hague by its other name: of a town that has two, the address shows one and has the other in "other". Without it
+/// the number typed counts as the postcode it looks like.
+#[test]
+fn the_other_name_of_the_town_is_typed() {
+    let mut dump = vec![
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}}]}"#.to_string(),
+        municipality("nl", 1, "Den Haag", 8).replace(r#""extra":{"#, r#""extra":{"official_name":"'s-Gravenhage","#),
+        municipality("nl", 2, "Rijswijk", 8),
+        r#"{"type":"Place","content":[{"place_id":3,"object_type":"N","object_id":3,"osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.3,"name":{"name":"1015 AA"},"address":{"city":"Amsterdam"},"country_code":"nl","centroid":[4.88,52.38]}]}"#.to_string(),
+    ];
+    for (id, hn, address) in [
+        (4, "1015", r#""city":"Den Haag","other":["Den Haag","'s-Gravenhage","Rijswijk"]"#),
+        (5, "15", r#""city":"Den Haag","other":["Den Haag","'s-Gravenhage","Rijswijk"]"#),
+    ] {
+        dump.push(format!(
+            r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"{hn}","address":{{"street":"Hoefkade",{address}}},"country_code":"nl","centroid":[4.31,52.06]}}]}}"#
+        ));
+    }
+    let dir = TempDir::new("other-name");
+    let opts = options(&dir);
+    build::build((dump.join("\n") + "\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("q=Hoefkade+1015+Den+Haag", 4),
+        ("q=Hoefkade+1015+'s-Gravenhage", 4),
+        ("q=Hoefkade+15+'s-Gravenhage", 5),
+    ] {
+        let p = first(&e, q, false);
+        assert_eq!(p["osm_id"].as_u64(), Some(id), "{q}: {p}");
+    }
+    // (Rijswijk is another municipality: no town of this address)
+    let table = crate::store::Table::open(&opts.out, "terms").unwrap();
+    let terms: Vec<&str> = (0..).map_while(|i| table.get_str(i)).collect();
+    assert!(terms.contains(&r#"["den haag","nederland","nl","s gravenhage"]"#), "{terms:?}");
+}
+
 /// The house in the town typed is found among the same address in many villages of its municipality.
 #[test]
 fn a_town_before_the_many_villages_of_its_municipality() {
