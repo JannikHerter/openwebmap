@@ -1954,6 +1954,7 @@ internal fun TransitIncomplete(points: List<LngLat>, locale: Locale) {
         TransitGap.NO_TRAINS -> R.string.transitNoTrains
         TransitGap.NO_TRAINS_OR_METROS -> R.string.transitNoTrainsOrMetros
         TransitGap.NO_TRAINS_OR_WARSAW_METRO -> R.string.transitNoTrainsOrWarsawMetro
+        TransitGap.NO_TRAINS_OR_NORTHERN_IRELAND -> R.string.transitNoTrainsOrNorthernIreland
         TransitGap.NO_CITIES -> R.string.transitNoCities
         TransitGap.SOME -> R.string.transitIncomplete
     }

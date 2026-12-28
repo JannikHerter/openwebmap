@@ -1109,6 +1109,49 @@ The credits page linked by both apps gives HŽ’s independence and contact noti
 liability notice with the source links, licence, file date and description of changes. The import
 includes both notices in English for older servers. Updated servers show the translated notices.
 
+### Great Britain
+
+All local buses of England, Scotland and Wales, their trams and metros but one, coaches and about 40 ferry operators, from the
+Bus Open Data Service (BODS) of the Department for Transport: 11 files, one per region, new every night. **No trains** of National Rail
+and nothing of Northern Ireland: the apps say so (`noTrainsOrNorthernIreland`). Read and counted on 2026-12-28:
+
+| File | Operators | Lines | Trips | Not buses |
+|---|---:|---:|---:|---|
+| `gb-london` | 55 | 1,045 | 461,793 | Underground, DLR, London Tramlink, cable car, Thames Clippers, Woolwich Ferry |
+| `gb-south-east` | 124 | 2,479 | 379,109 | the Underground again, where it leaves London; two ferries |
+| `gb-scotland` | 134 | 2,257 | 341,674 | Edinburgh's trams, Glasgow's Subway, CalMac, Orkney's, Shetland's and other ferries |
+| `gb-south-west` | 106 | 1,826 | 304,429 | ferries, such as those to the Isle of Wight and Torpoint's |
+| `gb-west-midlands` | 62 | 1,374 | 304,396 | West Midlands Metro, the airport's Air-Rail Link |
+| `gb-north-west` | 73 | 1,757 | 218,436 | Manchester's Metrolink, Blackpool's trams, Mersey Ferries |
+| `gb-yorkshire` | 59 | 1,228 | 194,000 | South Yorkshire's trams |
+| `gb-east-midlands` | 67 | 1,228 | 141,664 | none: **Nottingham's trams are missing** |
+| `gb-north-east` | 33 | 776 | 95,436 | Tyne and Wear Metro, the Shields Ferry |
+| `gb-wales` | 66 | 808 | 67,228 | none |
+| `gb-east-anglia` | 38 | 640 | 54,200 | none |
+
+**Licence.** The Open Government Licence: the department's [catalogue entry](https://findtransportdata.dft.gov.uk/dataset/bus-open-data---download-all-timetable-data--18335fb19c4)
+says "UK Open Government Licence (OGL)". It names England only, but the department's
+[guide for operators](https://www.gov.uk/government/publications/bus-open-data-implementation-guide/bus-open-data-implementation-guide) says of these files: "Data for operators in the devolved nations (Wales and
+Scotland), and other transit modes such as subway, tram and ferry - which are also represented in TNDS - are also being included in the GTFS feeds. In this way a complete, GB, multi-modal dataset
+for developers is being provided through BODS." TNDS, Traveline's timetable data for Great Britain, is under the OGL on data.gov.uk too.
+
+The law behind the service, [UK SI 2020/749](https://www.legislation.gov.uk/uksi/2020/749/regulation/16), asks more of apps. Regulation 16(1)(d) makes the data available "without any restriction on its use and
+further disclosure", "subject to paragraphs (2) and (3)":
+
+| 16 | What it asks | What we do |
+|---|---|---|
+| (2) | Nobody may use the data in an app "without having first provided the Secretary of State with" their name, phone number, address and e-mail address | The owner's account at the service |
+| (3)(a) | "acknowledge in a statement of attribution in any App" that the information is from its site | The credits page, with the notice `bods` in `apps/transit/src/credits.ts` |
+| (3)(b) | State "that while the Secretary of State strives to preserve the integrity and quality of information on the bus open data digital service internet site, the Secretary of State cannot warrant the accuracy or quality of the information on the site" | The same notice |
+| (3)(c) | Nothing that implies "the endorsement, affiliation, support or approval of the Secretary of State" | The same notice says that there is none |
+| (3)(d) | "publish the date on which any file … was created" | "File of …" on the credits page is the publisher's date, not that of our import |
+| (3)(e), (f) | No use that "unreasonably impinges on the ability of others to use it", none that is unlawful | Each file once a day, one after another (`transit-hosts.json`) |
+
+- **The server has bad hours.** On 28 December it gave an error page with HTTP 200 instead of 10 of the 11 files, and half an hour later instead of all of them (about 14:20 to 15:00 UTC). The import then keeps the files of the
+  day before. We ask for one file at a time.
+- **Northern Ireland** (`gb-northern-ireland`) stays `off`: its file comes from Ireland's National Transport Authority, whose dataset page lists no licence for it.
+- **Live data** (positions, and delays worked out from them) needs an account and a key: not used.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
@@ -1146,6 +1189,7 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
 | **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); Austria already has [ÖBB's trains](#finland-norway-sweden-ireland-and-öbb), those of the DE feed and [Vienna](#regional-and-city-timetables) |
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
 | **Golemio GTFS-RT** (Prague realtime) | Delays, positions, alerts. All 1,408 trips of a snapshot matched the timetable (2026-12-23) | The [documentation](https://api.golemio.cz/docs/openapi/) asks for a personal key, though the server answers without one | Register for a free key, then the fetch needs a header; or ask Golemio whether the feed may be read without |
+| **National Rail** (Great Britain's trains) | Timetable, delays | Every source needs an account. [Network Rail's feeds](https://www.networkrail.co.uk/who-we-are/transparency-and-ethics/transparency/open-data-feeds/) are for 1,000 users, "first come, first served", under [its own licence](https://www.networkrail.co.uk/who-we-are/transparency-and-ethics/transparency/open-data-feeds/network-rail-infrastructure-limited-data-feeds-licence/), which refers to the OGL. The Rail Delivery Group's timetable is on the [Rail Data Marketplace](https://raildata.org.uk/), whose terms can't be read without a browser (2026-12-28) | Register at one of them and read there whether the timetable may be passed on in our own. Then it needs a converter from the railway's format (CIF) to GTFS |
 
 ## Import
 

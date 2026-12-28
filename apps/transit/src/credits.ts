@@ -34,6 +34,7 @@ const TEXTS = {
     ours: "Our own rights in this merged timetable are licensed under CC BY-SA 4.0, the publishers' data in it stays under the licence listed with each of them.",
     polregio: "POLREGIO S.A. provides GTFS data and accepts no liability for its use.",
     hzpp: "We check for updates daily. OpenWebMap is independent of HŽ Passenger Transport Ltd. Contact OpenWebMap with questions or complaints about the app or its content. For official travel information and transport complaints, contact HŽ Passenger Transport Ltd.",
+    bods: "The timetables of Great Britain are taken from the UK Department for Transport's Bus Open Data Service. While the Secretary of State strives to preserve the integrity and quality of the information there, the Secretary of State cannot warrant its accuracy or quality. OpenWebMap isn't endorsed by or affiliated with the Department.",
     sharing: "Shared bikes, scooters and cars",
     sharingIntro:
       "Where the vehicles are comes from these publishers. We select vehicles and return points for trips and match parking zones to public bike stands in Dublin.",
@@ -56,6 +57,7 @@ const TEXTS = {
     ours: "Unsere eigenen Rechte an diesem zusammengeführten Fahrplan stehen unter CC BY-SA 4.0, die Daten der Herausgeber darin bleiben unter der jeweils genannten Lizenz.",
     polregio: "POLREGIO S.A. stellt GTFS-Daten bereit und haftet nicht für deren Nutzung.",
     hzpp: "Wir prüfen täglich auf Änderungen. OpenWebMap ist unabhängig von HŽ Passenger Transport Ltd. Bei Fragen oder Beschwerden zur App oder ihren Inhalten wenden Sie sich an OpenWebMap, für offizielle Reiseauskünfte und Beschwerden zur Beförderung an HŽ Passenger Transport Ltd.",
+    bods: "Die Fahrpläne Großbritanniens stammen aus dem Bus Open Data Service des britischen Verkehrsministeriums. Der Verkehrsminister bemüht sich, die Integrität und Qualität der Informationen dort zu erhalten, kann aber für ihre Richtigkeit oder Qualität keine Gewähr übernehmen. OpenWebMap wird vom Ministerium nicht unterstützt und ist nicht mit ihm verbunden.",
     sharing: "Geteilte Räder, Roller und Autos",
     sharingIntro:
       "Wo die Fahrzeuge stehen, wissen wir von diesen Stellen. Wir wählen Fahrzeuge und Rückgabeorte für Fahrten aus und gleichen in Dublin die Parkzonen mit öffentlichen Radständern ab.",
@@ -79,6 +81,7 @@ const TEXTS = {
     polregio:
       "POLREGIO S.A. levert GTFS-gegevens en aanvaardt geen aansprakelijkheid voor het gebruik ervan.",
     hzpp: "We controleren dagelijks op wijzigingen. OpenWebMap is onafhankelijk van HŽ Passenger Transport Ltd. Neem bij vragen of klachten over de app of de inhoud contact op met OpenWebMap. Neem voor officiële reisinformatie en klachten over het vervoer contact op met HŽ Passenger Transport Ltd.",
+    bods: "De dienstregelingen van Groot-Brittannië komen uit de Bus Open Data Service van het Britse ministerie van Verkeer. De minister streeft ernaar de integriteit en kwaliteit van de informatie daar te bewaren, maar kan niet instaan voor de juistheid of kwaliteit ervan. OpenWebMap wordt niet door het ministerie ondersteund en is er niet aan verbonden.",
     sharing: "Deelfietsen, -scooters en -auto's",
     sharingIntro:
       "Waar de voertuigen staan, weten we van deze uitgevers. We selecteren voertuigen en inleverpunten voor ritten en koppelen in Dublin parkeerzones aan openbare fietsenrekken.",
@@ -102,6 +105,7 @@ const TEXTS = {
     polregio:
       "POLREGIO S.A. fournit des données GTFS et décline toute responsabilité quant à leur utilisation.",
     hzpp: "Nous vérifions les mises à jour chaque jour. OpenWebMap est indépendant de HŽ Passenger Transport Ltd. Pour toute question ou réclamation concernant l’application ou son contenu, contactez OpenWebMap. Pour les informations officielles sur les voyages et les réclamations concernant le transport, contactez HŽ Passenger Transport Ltd.",
+    bods: "Les horaires de Grande-Bretagne proviennent du Bus Open Data Service du ministère britannique des Transports. Le ministre s'efforce de préserver l'intégrité et la qualité des informations de ce service, mais ne peut en garantir l'exactitude ni la qualité. OpenWebMap n'est ni approuvé par le ministère ni affilié à celui-ci.",
     sharing: "Vélos, trottinettes et voitures en libre-service",
     sharingIntro:
       "La position des véhicules vient de ces producteurs. Nous sélectionnons les véhicules et les points de retour pour les trajets. À Dublin, nous croisons les zones de stationnement avec les arceaux à vélos publics.",
@@ -124,6 +128,7 @@ const TEXTS = {
     ours: "Birleştirilmiş bu tarife üzerindeki kendi haklarımız CC BY-SA 4.0 ile lisanslanmıştır. İçindeki yayıncı verileri, her biri için belirtilen lisansa tabi kalır.",
     polregio: "POLREGIO S.A. GTFS verilerini sağlar ve kullanımlarından sorumluluk kabul etmez.",
     hzpp: "Güncellemeleri her gün kontrol ediyoruz. OpenWebMap, HŽ Passenger Transport Ltd. şirketinden bağımsızdır. Uygulama veya içeriğiyle ilgili soru ve şikâyetler için OpenWebMap ile, resmî seyahat bilgileri ve ulaşımla ilgili şikâyetler için HŽ Passenger Transport Ltd. ile iletişime geçin.",
+    bods: "Büyük Britanya'nın tarifeleri, Birleşik Krallık Ulaştırma Bakanlığı'nın Bus Open Data Service hizmetinden alınmıştır. Bakan, buradaki bilgilerin bütünlüğünü ve kalitesini korumaya çalışır, ancak doğruluğunu veya kalitesini garanti edemez. OpenWebMap bakanlık tarafından desteklenmez ve bakanlıkla bağlantılı değildir.",
     sharing: "Paylaşımlı bisikletler, scooterlar ve arabalar",
     sharingIntro:
       "Araçların yerleri bu yayıncılardan gelir. Yolculuklar için araçları ve iade noktalarını seçiyor, Dublin’de park bölgelerini halka açık bisiklet park yerleriyle eşleştiriyoruz.",
@@ -146,6 +151,7 @@ const TEXTS = {
     ours: "حقوقنا الخاصة في هذا الجدول المدمج مرخَّصة بموجب CC BY-SA 4.0، وتبقى بيانات الجهات الناشرة فيه خاضعة للترخيص المذكور لكل منها.",
     polregio: "توفّر POLREGIO S.A. بيانات GTFS ولا تتحمل مسؤولية استخدامها.",
     hzpp: "نتحقق من التحديثات يوميًا. خدمة OpenWebMap مستقلة عن HŽ Passenger Transport Ltd. للأسئلة والشكاوى حول التطبيق أو محتواه تواصل مع OpenWebMap. لمعلومات السفر الرسمية والشكاوى حول خدمات النقل تواصل مع HŽ Passenger Transport Ltd.",
+    bods: "مواعيد بريطانيا العظمى مأخوذة من خدمة Bus Open Data Service التابعة لوزارة النقل البريطانية. يسعى وزير النقل إلى الحفاظ على سلامة المعلومات الموجودة فيها وجودتها، لكنه لا يستطيع ضمان دقتها أو جودتها. لا تدعم الوزارة OpenWebMap ولا تربطه بها أي صلة.",
     sharing: "الدراجات والسكوترات والسيارات المشتركة",
     sharingIntro:
       "تأتي مواقع المركبات من هذه الجهات الناشرة، ونختار المركبات ونقاط الإرجاع للرحلات. وفي دبلن نطابق مناطق الوقوف مع حوامل الدراجات العامة.",
@@ -176,6 +182,12 @@ const LOGOS = [
     height: 48,
   },
 ];
+
+/**
+ * Who uses its data in an app has to name it, to say that nobody vouches for the data, and to claim no
+ * endorsement (UK SI 2020/749, regulation 16(3), docs/data-sources/transit.md#great-britain).
+ */
+const BODS = "Department for Transport, Bus Open Data Service";
 
 /** The sentence that the Licence Mobilités gives for its article 5.4: the database and the licence, both linked. */
 const mobilites = (f: CreditedFeed) =>
@@ -264,7 +276,9 @@ export function creditsPage(
         ? t.hzpp
         : publisher === "POLREGIO S.A."
           ? t.polregio
-          : undefined;
+          : publisher === BODS
+            ? t.bods
+            : undefined;
     if (notice) notices.add(`<p>${html(notice)}</p>`);
     if (f.licence === "Licence Mobilités") notices.add(mobilites(f));
     const code = f.country?.toUpperCase() ?? "";
