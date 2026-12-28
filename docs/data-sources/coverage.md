@@ -133,7 +133,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Norway</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td>
+<td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Portugal</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td>
@@ -151,7 +151,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Slovakia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Slovenia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
+<td>Slovenia</td><td align="center">◐</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Spain</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>

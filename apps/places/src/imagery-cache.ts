@@ -12,7 +12,16 @@ import {
 import { PublisherQueue, SharedWork, type Work } from "./imagery-queue.ts";
 import { cutJpeg } from "./jpeg-crop.ts";
 import { decodeJpeg } from "./jpeg-decode.ts";
-import { clearCollar, crop, decodePng, encodePng, enlarge, type Rgba, stack } from "./png.ts";
+import {
+  clearCollar,
+  crop,
+  decodePng,
+  encodePng,
+  enlarge,
+  isPng,
+  type Rgba,
+  stack,
+} from "./png.ts";
 
 /**
  * Disk cache + polite fetching for imagery tiles.
@@ -403,6 +412,9 @@ export class TileCache {
       if (!res.ok || !EXT[contentType]) return undefined;
       const body = Buffer.from(await res.arrayBuffer());
       if (body.length === 0 || body.length > 4 * 1024 * 1024) return undefined;
+      // Poland's WMTS labels even its transparent coastal PNGs as JPEG. Keep their alpha
+      // when stacking and choose the right extension for subsequent cache hits.
+      if (contentType === "image/jpeg" && isPng(body)) return { body, contentType: "image/png" };
       return { body, contentType };
     } catch {
       return undefined;
