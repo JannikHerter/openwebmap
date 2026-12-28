@@ -166,7 +166,11 @@ fun rerankStreet(q: RerankQuery, vw: View, names: Map<String, String>): Pair<Dou
     return best
 }
 
-fun rerank(q: RerankQuery, r: View): Double {
+/**
+ * Without `parts` of names in other languages: they say which place is the better one, not that the
+ * place searched for is found, which must not end the search.
+ */
+fun rerank(q: RerankQuery, r: View, parts: Boolean = true): Double {
     val query = q.norm
     if (query.isEmpty()) return 0.0
     // one of the place's other names, whole
@@ -221,29 +225,39 @@ fun rerank(q: RerankQuery, r: View): Double {
         cc = matchCountry(todo, c)
     }
     matches += 0.85 * cc
-    val resultTerms = ArrayList<String>()
+    fun score(matches: Double) = if (matches == 0.0) 0.5 * r.importance else 0.8 * matches / qlen
     val hn = matchAddress(todo, r.housenumber, r.street)
-    if (hn > 0.0) {
-        matches += hn
-        r.name?.let { resultTerms += it }
-        resultTerms.addAll(r.secondary)
-    } else {
-        var main = matchMain(todo, r.name)
-        for (n in r.secondary) {
-            if (main > 0.0) break
-            main = matchMain(todo, n) * 0.9
-        }
-        matches += main
-        r.street?.let { resultTerms += it }
+    if (hn > 0.0) return score(matches + hn + matchTerms(todo, listOfNotNull(r.name) + r.secondary + r.terms))
+    val terms = listOfNotNull(r.street) + r.terms
+    val before = todo.toString()
+    var main = matchMain(todo, r.name)
+    for (n in r.secondary) {
+        if (main > 0.0) break
+        main = matchMain(todo, n) * 0.9
     }
-    if (blank(todo)) return 0.8 * matches / qlen
-    resultTerms.addAll(r.terms)
+    var best = score(matches + main + matchTerms(todo, terms))
+    // part of its name in another language, if that explains more of the query: "Rustaveli
+    // Avenue" for Shota Rustaveli Avenue, which is Rustaweli-Allee in German
+    for (n in if (parts) r.others else emptyList()) {
+        val rest = StringBuilder(before)
+        val other = matchMain(rest, n) * 0.9
+        if (other > 0.0) best = maxOf(best, score(matches + other + matchTerms(rest, terms)))
+    }
+    return best
+}
+
+/**
+ * What the words left of the query are worth that are in the place's address: a whole part of it,
+ * or a word of one.
+ */
+private fun matchTerms(todo: StringBuilder, terms: List<String>): Double {
+    var matches = 0.0
     val rematch = ArrayList<String>()
-    for (term in resultTerms) {
+    for (term in terms) {
+        if (blank(todo)) return matches
         if (term.isEmpty()) continue
         if (take(todo, term)) {
             matches += 0.8 * len(term)
-            if (blank(todo)) return 0.8 * matches / qlen
             continue
         }
         if (' ' in term) rematch.addAll(term.split(' ').filter { it.isNotEmpty() }) else rematch += term
@@ -251,6 +265,5 @@ fun rerank(q: RerankQuery, r: View): Double {
     for (w in todo.split(' ').filter { it.isNotEmpty() }) {
         if (rematch.any { it.startsWith(w) }) matches += 0.4 * len(w)
     }
-    if (matches == 0.0) return 0.5 * r.importance
-    return 0.8 * matches / qlen
+    return matches
 }

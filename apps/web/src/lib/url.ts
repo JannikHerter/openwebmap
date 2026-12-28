@@ -6,7 +6,6 @@ import {
   EV_RESERVE_PCT,
   EV_START_PCT,
   type RouteOptions,
-  type StreetMode,
   TRUCK_HEIGHT,
   TRUCK_WEIGHT,
   type TravelMode,
@@ -18,7 +17,7 @@ import { visitFrom, visitParam } from "../directions/visits.ts";
 import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
-import { type AppState, initialState, REACH_MINUTES, type TransitTime } from "../state.tsx";
+import { type AppState, initialState, reachChoice, type TransitTime } from "../state.tsx";
 import { parseLngLat } from "./geo.ts";
 import { t } from "./i18n.ts";
 import { incomingFromSearch } from "./incoming.ts";
@@ -34,7 +33,7 @@ import { incomingFromSearch } from "./incoming.ts";
  *   ?dir=…&stay=1-45&after=1-2026-11-20T10:00Z&by=2-2026-11-20T12:30Z   (at the stops, by their
  *                                       index in `dir`: minutes to stay, not leaving before, to be
  *                                       there by)
- *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within")
+ *   ?reach=lon,lat&name=...&mode=bicycle&min=15     ("reachable within"; transit: with `at`)
  *   ?parked=1                                       (the car parked on this device)
  * From other apps (read once, then replaced by the above): ?geo=<geo: URI>, ?q=<search>, and
  * ?view=directions|traffic. A share target's share is made one of these at startup
@@ -42,8 +41,6 @@ import { incomingFromSearch } from "./incoming.ts";
  */
 
 const MODES: TravelMode[] = ["auto", "bicycle", "pedestrian", "transit"];
-/** "Reachable within" is street-network only. */
-const REACH_MODES: StreetMode[] = ["auto", "bicycle", "pedestrian"];
 
 /**
  * An Outing around a walk or bike trip: `outing=transit|car|parkride`, and where it starts when that
@@ -113,12 +110,16 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       `place=${encodeURIComponent(reach)}&${paramsWithout(params, "reach")}`,
     );
     if (base.place) {
+      const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
       const minutes = Number(params.get("min"));
       return {
         ...base,
         view: "reach",
-        mode: REACH_MODES.find((m) => m === params.get("mode")) ?? "auto",
-        reachMinutes: REACH_MINUTES.find((m) => m === minutes) ?? initialState.reachMinutes,
+        mode,
+        reachMinutes: reachChoice(mode, 0)[0].includes(minutes)
+          ? minutes
+          : initialState.reachMinutes,
+        ...(mode === "transit" ? { transitTime: transitTimeFrom(params) } : {}),
       };
     }
   }
@@ -383,7 +384,10 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
     if (state.place.category && state.view === "place") params.set("cat", state.place.category);
     if (state.view === "reach") {
       params.set("mode", state.mode);
-      params.set("min", String(state.reachMinutes));
+      params.set("min", String(reachChoice(state.mode, state.reachMinutes)[1]));
+      const { time, arriveBy } = state.transitTime;
+      if (state.mode === "transit" && time !== undefined && !arriveBy)
+        params.set("at", new Date(time).toISOString());
     }
   } else if (
     (state.view === "directions" || state.view === "navigating") &&
@@ -463,6 +467,7 @@ export interface HistorySnapshot {
   /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
   beforeTour?: AppState["beforeTour"];
   addPlace?: AppState["addPlace"];
+  atSharing?: number;
 }
 
 export function snapshotOf(state: AppState): HistorySnapshot {
@@ -494,6 +499,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
   if (state.following) snap.following = true;
+  if (state.atSharing !== undefined) snap.atSharing = state.atSharing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
     // a note on its way: back here later, its answer went to the page of then
@@ -502,6 +508,9 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   }
   return snap;
 }
+
+/** The page of the trip at its list with shared vehicles (`pageKey`). */
+export const SHARING_PAGE = "directions:sharing";
 
 /**
  * Identifies a "page" for browser history: a new entry when this changes (open a place,
@@ -519,6 +528,7 @@ export function pageKey(state: AppState): string {
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
   if (state.view === "directions" && state.following) return "directions:following";
+  if (state.view === "directions" && state.atSharing !== undefined) return SHARING_PAGE;
   return state.view;
 }
 

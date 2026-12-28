@@ -3,7 +3,7 @@ import { fetchChances, type TransitPlan, type TripChances } from "./motis.ts";
 
 /** Asks how sure the arrivals of a plan are, once it is on screen: nobody waits for that. */
 export async function loadChances(
-  { chances }: TransitPlan,
+  { chances }: Pick<TransitPlan, "chances">,
   commit: (action: Action) => void,
   signal?: AbortSignal,
 ) {

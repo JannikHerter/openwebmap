@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.inClosedArea
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.model.Place
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -328,20 +330,17 @@ data class TransitPlan(
 ) {
     val groups by lazy { departureGroups(itineraries) }
 
-    /** With how sure its arrivals are, once that is there (web: state.tsx `chancesLoaded`). */
-    fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>): TransitPlan {
+    /** With how sure its arrivals are, once that is there (web: state.tsx `chancesLoaded`). [shared]: the list with shared vehicles. */
+    fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>, shared: Boolean = false): TransitPlan {
         val suggests = trips.values.any { it.recommended }
-        return copy(
-            itineraries = suggestInTime(
-                isWalkAsQuick,
-                itineraries.map {
-                    // (not the same train of a search with another time, or one with the option off)
-                    if (it.chancesAsked != asked.id) return@map it
-                    val found = trips[it.id]
-                    it.copy(chances = found?.chances, chancesAsked = null, recommended = if (suggests) found?.recommended == true else it.recommended)
-                },
-            ),
-        )
+        val known = itineraries.map {
+            // (not the same train of a search with another time, or one with the option off)
+            if (it.chancesAsked != asked.id) return@map it
+            val found = trips[it.id]
+            it.copy(chances = found?.chances, chancesAsked = null, recommended = if (suggests) found?.recommended == true else it.recommended)
+        }
+        // (a list that comes later leaves the first one's suggestion alone)
+        return copy(itineraries = if (shared) known else suggestInTime(isWalkAsQuick, known))
     }
 
     /** Walking the whole way takes no longer than any connection. */
@@ -888,15 +887,23 @@ data class TransitSearch(
     val foundAt: Long = time,
     /** How the connections that were opened go now, by id. [plan] stays as it was found. */
     val live: Map<String, LiveTrip> = emptyMap(),
+    /** The trips with shared vehicles, when they are a list of their own; null: there is one list, [plan]. */
+    val sharing: SharedTrips? = null,
 ) {
     fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
+
+    /** [asked] for either list: each plan has an answer of its own. */
+    fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>) = copy(
+        plan = plan.withChances(asked, trips),
+        sharing = sharing?.copy(plan = sharing.plan.withChances(asked, trips, shared = true)),
+    )
 
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
 
     // Earlier/later pages can include trips outside the requested time. A rental for the
     // whole way also has zero transfers, but isn't a direct public transport connection.
-    private val ordered = if (!fewerTransfers) plan else plan.copy(
+    private fun ordered(plan: TransitPlan) = if (!fewerTransfers) plan else plan.copy(
         itineraries = plan.itineraries.sortedWith(compareBy(
             { it.cancelled },
             { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
@@ -910,9 +917,15 @@ data class TransitSearch(
 
     // Trips using a preferred mode come first, in the order above. A transitModes filter in
     // the request would lose mixed trips and alternatives.
-    val results = if (preferredModes.isEmpty()) ordered else ordered.copy(
-        itineraries = ordered.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others },
-    )
+    private fun arranged(plan: TransitPlan) = ordered(plan).let {
+        if (preferredModes.isEmpty()) it
+        else it.copy(itineraries = it.itineraries.partition(::usesPreferredMode).let { (preferred, others) -> preferred + others })
+    }
+
+    val results = arranged(plan)
+
+    /** The second list, in the same order. */
+    val sharedResults = sharing?.plan?.let(::arranged)
 
     /**
      * The one the service suggests, unless the user prefers something else: fewer transfers, or
@@ -939,7 +952,7 @@ internal data class CarParkResponse(val id: String, val name: String = "", val l
 internal fun planQuery(query: TransitQuery, language: String): List<Pair<String, String>> {
     // shared bikes and scooters are no option in a wheelchair
     // (nor with a bike of one's own)
-    val q = if (query.wheelchair || query.bike) query.copy(sharing = false) else query
+    val q = query.copy(sharing = query.asksForSharing)
     val long = q.longWalk || q.cursor?.startsWith(LONG_WALK) == true
     val walk = if (long) "2700" else "900"
     return buildList {
@@ -1042,8 +1055,11 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         }
 
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
-    suspend fun planOnce(q: TransitQuery): TransitPlan =
-        parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+    suspend fun planOnce(q: TransitQuery): TransitPlan {
+        // (the service would still answer with the walk between two stops in the same area)
+        if (listOf(q.from, q.to).any { inClosedArea(it, servedRegion.value.countries) }) throw TransitException("a stop is in a closed area", noRoute = true)
+        return parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+    }
 
     /**
      * Leave now, by shared bike or scooter. Empty access modes skip timetable routing while
@@ -1094,6 +1110,10 @@ class TransitApi(private val http: Http, private val language: () -> String) {
                 "sac" to sac.toString(), "min" to org.openwebmap.app.core.outing.MIN_HIKE_S.toString(),
             ),
         )
+
+    /** Where one gets to in time, leaving within an hour from `time` (web: transitArea.ts `fetchTransitArea`). */
+    suspend fun area(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean): TransitArea =
+        get<TransitAreaDto>("/api/transit/v1/reach", transitAreaQuery(at, minutes, time, regionalOnly)).also { keep(it.credits) }.area()
 
     /**
      * Stages of waymarked hiking routes, for [org.openwebmap.app.core.outing.hikesRequest]'s

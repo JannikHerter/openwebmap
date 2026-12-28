@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { SHARING_PAGE } from "../lib/url.ts";
 import {
   type AppState,
   labelPending,
@@ -42,7 +43,7 @@ export function useClosePlace(): () => void {
   const state = useAppState();
   const small = useTripCard();
   const dispatch = useDispatch();
-  const { view, details } = state;
+  const { view, details, overTrip } = state;
   const pending = labelPending(state);
   // Use the list's existing entry so browser Back doesn't reopen the card we just left. Over
   // direct rentals too: their own back arrow goes back in history, to the trip.
@@ -55,10 +56,13 @@ export function useClosePlace(): () => void {
     leaveTripCard();
     // (likewise the directions under a small card, and that card under its details)
     const { under } = (window.history.state ?? {}) as { under?: string };
-    const isUnder = small ? under?.startsWith("directions") : details && under === TRIP_CARD;
+    // (and on a phone the trip at its list with shared vehicles, which is a page too)
+    const isUnder = small
+      ? under?.startsWith("directions")
+      : (details && under === TRIP_CARD) || (overTrip && under === SHARING_PAGE);
     if (inHistory || (isUnder && !pending)) window.history.back();
     else dispatch({ type: "closePlace" });
-  }, [inHistory, small, details, pending, dispatch]);
+  }, [inHistory, small, details, overTrip, pending, dispatch]);
 
   // Escape closes it like its button (not while typing or in a panel/popup)
   useEffect(() => {
