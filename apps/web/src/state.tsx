@@ -387,7 +387,7 @@ export type Action =
    * Ask the router again with the same trip: after a failure, or to refresh it (traffic,
    * departures from now). `here`: a fresh position for the stops at "my location".
    */
-  | { type: "retryRoutes"; here?: LngLat }
+  | { type: "retryRoutes"; here?: LngLat; locationError?: Place["locationRefreshError"] }
   | { type: "routesLoaded"; routes: Route[] }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
@@ -1125,19 +1125,24 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, rentals: { ...state.rentals, selectedRoute: action.index } }
         : state;
     case "retryRoutes": {
-      const { here } = action;
+      const { here, locationError } = action;
+      // Keep the warning with the stop, so moving or replacing it also moves or clears it.
+      const waypoints =
+        here || locationError
+          ? state.waypoints.map((w) =>
+              w?.isMyLocation
+                ? { ...w, lngLat: here ?? w.lngLat, locationRefreshError: locationError }
+                : w,
+            )
+          : state.waypoints;
       // Refresh only the preview unless the underlying trip also has a new GPS position.
       const next = state.rentals ? reducer(state, { type: "openRentals" }) : state;
-      if (state.rentals && !here) return next;
+      if (state.rentals && !here) return { ...next, waypoints };
       return {
         ...next,
-        ...(here
-          ? {
-              // The route still on screen belongs to the previous GPS position.
-              routeStatus: state.routeStatus === "ready" ? "loading" : state.routeStatus,
-              waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
-            }
-          : {}),
+        waypoints,
+        // The route still on screen belongs to the previous GPS position.
+        routeStatus: here && state.routeStatus === "ready" ? "loading" : state.routeStatus,
         ...(state.sharing && { sharing: { ...state.sharing, behind: [] } }),
         routeAttempt: (state.routeAttempt ?? 0) + 1,
       };

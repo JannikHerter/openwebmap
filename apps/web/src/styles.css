@@ -446,6 +446,16 @@ details[open] > summary:not(.plain)::after {
   flex: 1;
 }
 
+/* Keep the warning and retry in reach even with the directions sheet collapsed. */
+.panel-header:has(.location-fallback) {
+  flex-wrap: wrap;
+}
+
+.location-fallback {
+  order: 1;
+  flex-basis: 100%;
+}
+
 .sheet-handle,
 .sheet-toggle {
   display: none;
@@ -3377,6 +3387,11 @@ details[open] > summary:not(.plain)::after {
     max-height: 55%;
   }
 
+  /* Only a short screen needs extra room for the warning and a row to edit below it. */
+  .directions-panel:has(.location-fallback) {
+    max-height: clamp(55%, 14rem, 85%);
+  }
+
   /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
      the card fits above the route's Start bar */
   .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
@@ -4912,6 +4927,7 @@ details[open] > summary:not(.plain)::after {
   .route-list,
   .journey-departures,
   .route-summary .action,
+  .location-fallback button,
   .panel-header .icon-button,
   .icon-button,
   .maplibregl-control-container {
