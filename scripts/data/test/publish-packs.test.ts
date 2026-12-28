@@ -112,6 +112,7 @@ it("replaces only the datasets given, and a release that says nothing new isn't 
   const now = current();
   expect(publish({ transit: "transit" })).toBe("");
   expect(current()).toBe(now);
+  expect(existsSync(join(root, "transit"))).toBe(false);
 });
 
 it("refuses a damaged pack and a hierarchy of another graph, and changes nothing", () => {
@@ -166,6 +167,14 @@ it("leaves the new packs where they were until they are in service", () => {
   expect(publish({ transit: "transit" })).toBe("");
   expect(existsSync(join(root, "transit"))).toBe(false);
   expect(packs()).toEqual([files().transit]);
+
+  // the same pack again: what is in service stays, and is never the file that comes from the build
+  const inode = () => statSync(join(root, "data", files().transit ?? "")).ino;
+  const there = inode();
+  pack("transit", "trips", ["monday"]);
+  pack("graph", "roads", ["one"]);
+  expect(publish({ transit: "transit", graph: "graph" })).toBe("");
+  expect(inode()).toBe(there);
 
   // a link would point to nowhere, a pack in service would lose its name
   pack("other", "trips", ["tuesday"]);

@@ -283,15 +283,18 @@ def publish(folder, region, changes):
         raise Refused("a release without a dataset")
     fits(folder, datasets, new)
     if old and datasets == old["datasets"]:
-        log(f"{before} has the same packs already: nothing to do")
-        return
+        log(f"{before} has the same packs already")
+        return finish(folder, moves)
     release = next_name(folder.releases())
 
     for path, target in moves:
+        # one that is there already stays: with the input in its place, whoever writes the input again
+        # after a failure would write into what is in service
+        if whole(target):
+            continue
         os.chmod(path, 0o644)
         with open(path, "rb") as file:
             os.fsync(file.fileno())
-        # (in place of one with this id: that mends one that was damaged on the disk)
         remove(f"{target}.new")
         os.link(path, f"{target}.new")
         os.rename(f"{target}.new", target)
@@ -303,12 +306,25 @@ def publish(folder, region, changes):
     write(folder.path(manifest), value)
     folder.switch(manifest, before)
     log(f"{manifest} is in service: {', '.join(sorted(datasets))}")
+    finish(folder, moves)
+
+
+def finish(folder, moves):
+    """Also for a call that was cut after the switch and comes again."""
     try:
         for path, _ in moves:
             remove(path)
         clean(folder)
     except (OSError, ValueError, KeyError, Refused) as error:
-        sys.exit(f"ERROR: the new release is in service, but what is older couldn't be deleted: {error!r}")
+        sys.exit(f"ERROR: the release is in service, but what is older couldn't be deleted: {error!r}")
+
+
+def whole(target):
+    """Is the pack of this name there, and undamaged?"""
+    try:
+        return os.path.exists(target) and target.endswith(f"-{Pack(target, whole=True).id}.pack")
+    except Refused:
+        return False
 
 
 def remove(path):
