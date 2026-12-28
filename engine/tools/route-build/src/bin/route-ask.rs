@@ -277,7 +277,7 @@ fn main() {
         let b = match near {
             None => keys[rng.below(keys.len())],
             Some(p) => {
-                let (x, y) = cell::mercator(p.0, p.1);
+                let (x, y) = cell::mercator(p.0 * 10, p.1 * 10);
                 let code = cell::morton(x, y);
                 keys[keys.partition_point(|&k| k < code).min(keys.len() - 1)]
             }
@@ -295,8 +295,8 @@ fn main() {
     let mut turn = Rng(13);
     let mut far = |from: Point, km: f64| {
         let angle = turn.below(360) as f64 * std::f64::consts::PI / 180.0;
-        let north = km * 1000.0 / 111_320.0 * 1e7;
-        let east = north / (f64::from(from.1) * 1e-7).to_radians().cos();
+        let north = km * 1000.0 / 111_320.0 * 1e6;
+        let east = north / (f64::from(from.1) * 1e-6).to_radians().cos();
         ((f64::from(from.0) + east * angle.cos()) as i32, (f64::from(from.1) + north * angle.sin()) as i32)
     };
     let mut asked: Vec<(Point, Point)> = Vec::new();
