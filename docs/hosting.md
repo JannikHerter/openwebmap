@@ -841,13 +841,21 @@ brings a new one to the box. When a merged change touches those patches (as the 
    **Does it read the timetable that is there?** Not if another patch since the box's image changed the timetable's format (the README of the patches says so).
    Then image and timetable go live together, and back together: follow [Switching a server](../scripts/data/transit-motis/README.md#switching-a-server) instead of step 2 and of "Back" below.
 
-2. On the box note the `MOTIS_IMAGE` that `infra/.env` has, write the new name there, and run `docker compose $files up -d motis`. Plans fail for the few seconds until it has
-   started. Nothing is imported: the patch for the chances leaves the timetable's format as it is. The transit service that runs then doesn't ask it for anything new.
+2. On the box give the running one a second name, the new one the name that `infra/.env` has (`MOTIS_IMAGE`: it stays the same, other steps count on it), and start it:
+
+   ```bash
+   docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before
+   docker tag localhost/openwebmap-motis:2.11.4-<commit> localhost/openwebmap-motis:2.11.4-mmap
+   docker compose $files up -d motis
+   ```
+
+   Plans fail for the few seconds until it has started. Nothing is imported: the patch for the chances leaves the timetable's format as it is. The transit service that runs
+   then doesn't ask it for anything new.
 3. Look at its memory with the usual load, at least over a morning: `docker stats motis`, against the limit of `infra/compose.<size>.yml`.
 4. Deploy as [above](#deploying), so that the transit service asks the new questions. Then see that they are answered: `node scripts/dev/check-chances.ts https://openwebmap.org`. It fails when
    MOTIS doesn't know them; the apps then show connections without chances, as before.
 
-Back, with the same timetable format: the old name in `infra/.env` and the same `up`. The old service and the old MOTIS each work with the new other one.
+Back, with the same timetable format: `docker tag localhost/openwebmap-motis:before localhost/openwebmap-motis:2.11.4-mmap` and the same `up`. The old service and the old MOTIS each work with the new other one.
 
 ## Monitoring
 
