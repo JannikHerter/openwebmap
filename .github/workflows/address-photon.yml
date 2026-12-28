@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 4
+  asked: 5
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -32,11 +32,11 @@ jobs:
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
       # the main commit the branch is built on: another branch's change must not count for or against this one
       - id: base
-        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-municipality" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
+        run: echo "sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...t3/search-near-village" --jq .merge_base_commit.sha)" | tee "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with: { ref: "${{ steps.base.outputs.sha }}", path: main, persist-credentials: false }
       - uses: actions/checkout@v7
-        with: { ref: t3/search-municipality, path: new, persist-credentials: false }
+        with: { ref: t3/search-near-village, path: new, persist-credentials: false }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - uses: actions/cache@v6
