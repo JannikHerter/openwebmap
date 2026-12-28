@@ -2466,6 +2466,30 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("counts requests to the router while correcting a shared truck")
+    fun aTruckLinkWaitsForBothDimensionsBeforeRouting() {
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto&veh=truck&th=&tw=90"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.truckDimensionsInvalid))
+        val requests = fakeHttp().routeRequests
+        assertTrue(requests.isEmpty())
+        tap("optionsChip")
+        tap("truckHeight")
+        enterText("numberField", "3.8")
+        compose.onNodeWithTag("numberOk").performClick()
+        tap("truckWeight")
+        enterText("numberField", "90")
+        compose.onNodeWithTag("numberOk").assertIsNotEnabled()
+        assertTrue(requests.isEmpty())
+        enterText("numberField", "20", replace = true)
+        compose.onNodeWithTag("numberOk").performClick()
+        waitForTag("route-0")
+        assertEquals(Vehicle.CAR, app.container.settings.prefs.value.routing.vehicle)
+        val truck = requests.first { "\"costing\":\"truck\"" in it }
+        assertTrue("\"height\":3.8" in truck && "\"weight\":20.0" in truck)
+    }
+
+    @Test
     fun aMotorizedTwoWheelerLinkUsesAMotorcycleForThisTripOnly() {
         val leaf = OwnVehicle("v1", "Leaf", fuel = null, rangeKm = 240, batteryKwh = 39.0)
         app.container.settings.update { it.copy(mode = TravelMode.BIKE, wheelchair = true, vehicles = listOf(leaf), routeOptions = leaf.applyTo(it.routeOptions)) }
