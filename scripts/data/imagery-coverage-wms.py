@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # GI only adds the part south of Spain's land polygon where PNOA has photos.
 SURVEYS = {
     "FI-HEL": ((24.74, 59.94, 25.32, 60.34), 1024, 90),
+    "FI-ESP": ((24.30, 59.98, 24.99, 60.46), 1400, 90),
+    "FI-TKU": ((21.95, 60.27, 22.72, 60.77), 1600, 90),
     "GI": ((-5.371, 36.11, -5.337, 36.156), 512, 20),
     "HR": ((13.4, 42.3, 19.5, 46.6), 1950, 340),
     "IS": ((-24.6, 63.15, -13.1, 66.65), 1900, 450),
@@ -46,7 +48,8 @@ def fetch(up, bbox, size, path):
                   STYLES="", CRS="EPSG:3857", BBOX=",".join(map(str, bbox)),
                   WIDTH=size, HEIGHT=size, FORMAT="image/png", TRANSPARENT="TRUE")
     url = up["url"] + "?" + urllib.parse.urlencode(params)
-    with urllib.request.urlopen(url, timeout=60) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": "OpenWebMap/0.1 (+https://github.com/JannikHerter/openwebmap)"})
+    with urllib.request.urlopen(request, timeout=60) as response:
         body = response.read(16 * 1024 * 1024)
     if path:
         path.write_bytes(body)
@@ -75,14 +78,17 @@ def outline(code, up, cache):
         if (image.width, image.height, image.count) != (size, size, 4):
             raise ValueError(f"{code}: expected an RGBA survey")
         mask = image.read(4) >= 128
-        if up.get("collar") == "black":
+        if up.get("collar") in ("white", "both"):
+            mask &= np.min(image.read([1, 2, 3]), axis=0) < 243
+        if up.get("collar") in ("black", "both"):
             mask &= np.max(image.read([1, 2, 3]), axis=0) > 12
     if mask.all() or not mask.any():
         raise ValueError(f"{code}: missing coverage edge")
     rings = []
     for geom, _ in shapes(mask.astype("uint8"), mask=mask):
         poly = shape(geom)
-        if poly.area < 4:
+        # The grey line between Turku's black and white backgrounds is one pixel wide.
+        if poly.area < 4 or (up.get("collar") == "both" and poly.buffer(-1).is_empty):
             continue
         for line in exteriors(poly):
             projected = Polygon([(w + x * dx, n - y * dy) for x, y in line.coords])
