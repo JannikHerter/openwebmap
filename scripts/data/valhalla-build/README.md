@@ -145,6 +145,11 @@ stretches are left out, because another rule compared there had no value for the
 - For Sweden and Turkey the tracks are too few to show a gain. The map has no limit for half to two thirds
   of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
 
+The rule for tagged limits changes routes, not only times. Between the two graphs of the Netherlands 124 of 871 car trips take another way (less than 80 %
+shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
+speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
+Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
+
 **Roads without a limit in the map.** Outside towns the general limit counts there, 80 to 100 by country. Cars drove 63 km/h in the median where
 we planned 51. The rule was fitted on 1,101 stretches of public GPS tracks, then tested on 633 stretches of 270 other recordings from 22 selected
 countries, the ones where the map lacks the most limits. The table is an estimate: the rule is computed from the speeds of a graph without it.
@@ -163,11 +168,6 @@ The estimate differs from a built graph in two ways: the build takes the density
 build knows limits tagged for one direction only (`maxspeed:backward`), the estimate takes such a road for one without a limit. Albania was built with the
 patch: 95 % of its stretches without a limit are within 22 % of the estimate, half are the same. Of the 27 in the test the typical miss is 25 % before,
 20 % by the estimate and 19 % as built, too few to be sure of the gain.
-
-It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
-shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
-speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
-Bikes read a road's speed as stress: 18 of 300 rides changed. Trucks: 2 of 262.
 
 The ramps' rule was fitted on 883 Dutch ramps (24 December 2026, noon). Checked against NDW's times of two quiet days, 24 and 25 December,
 on the stretches of at least 100 m that are mostly ramp and have five good measurements or more. "Typical miss" is the median of how far we are off, whichever way:
