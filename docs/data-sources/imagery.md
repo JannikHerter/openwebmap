@@ -115,6 +115,8 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
 | `fi-hel-2026` | Helsinki | City of Helsinki | WMS `kartta.hel.fi/ws/geoserver/avoindata/wms`, `Ortoilmakuva_2026_5cm` | [CC BY 4.0](https://kartta.hel.fi/avoindata/dokumentit/HKI_wms-avoin-data-kuvaus.pdf) | © Helsingin kaupunki, kaupunkimittauspalvelut 2026 (tiled, CC BY 4.0) | 5 cm |
+| `fi-esp-2024` | Espoo | City of Espoo | WMS `kartat.espoo.fi/teklaogcweb/wms.ashx`, `Ortokartta_2024` | [CC BY 4.0](https://www.espoo.fi/fi/paikkatiedon-avoin-data) | © Espoon kaupunki, paikkatieto, Espoon ortokartta 2024 (tiled, CC BY 4.0) | 30 cm |
+| `fi-tku-2026` | Turku | City of Turku | WMS `turku.asiointi.fi/TeklaOGCWeb/WMS.ashx`, `Ilmakuva 2026 True ortho` | [CC BY 4.0](https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu) | © Turun kaupunki, Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0) | z19 tested, native resolution unspecified |
 | `se-gbg-2025` | Gothenburg | Göteborgs Stad | WMS `opengeodata.goteborg.se/services/ortofoto/wms/v1`, `orto_2025` | [CC0](https://catalog.goteborg.se/store/6/resource/2689) | Ortofoto 2025, Göteborgs Stad (CC0) | 25 cm |
 | `is-2025` | Eastern Iceland and Öræfi | Náttúrufræðistofnun | WMS `gis.natt.is/mapcache/web-mercator/wms`, `grunnkort-loftmynd` | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/bd0e7245-2f62-4b2a-82c3-3e6e10b7f9ee?language=eng) | Náttúrufræðistofnun 2025, Grunnkort – Loftmynd, 17–22 Aug 2025, Kort.gis.is (tiled, CC BY 4.0) | 25 cm or finer |
 | `hr-2025` | Eastern and southern Croatia | Državna geodetska uprava | [DOF5 WMS](https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities), `OI.OrthoimageCoverage` | [Otvorena dozvola](https://data.gov.hr/otvorena-dozvola) | Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola) | DOF5, 1:5,000 |
@@ -220,6 +222,21 @@ The maps credit the survey year even when a newer edition is on sale elsewhere.
   names the [14–17 April 2026 survey](https://kartta.hel.fi/paikkatietohakemisto/metadata?id=690).
   The open service has its own licence, separate from custom orders. The photos cover land
   and part of the sea. Some of the transparent PNG contains opaque black padding, cleared as in Spain.
+- **Espoo** (checked 2026-12-28). The [city's open inventory](https://www.espoo.fi/fi/paikkatiedon-avoin-data)
+  gives the 22 May–23 June 2024 dates and 30 cm resolution. Those match
+  [`Ortokartta_2024`](https://kartat.espoo.fi/teklaogcweb/wms.ashx?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities).
+  The rolling layer already serves 2026 and the 5 cm layer requires permission. The
+  [service terms](https://admin.espoo.fi/sites/default/files/2026-11/Paikkatieto%20WMS-ja_WFS-rajapintakuvaukset.pdf)
+  keep open datasets under their CC licence. Credit the city, dataset and date. We crop
+  z18 for z19 and keep Helsinki's newer photos on top where the surveys overlap.
+- **Turku** (checked 2026-12-28). The city's [service metadata](https://www.paikkatietohakemisto.fi/geonetwork/srv/api/records/06ade9f0-7a81-48dd-95cf-daffa000ee3d/formatters/xml)
+  grants CC BY 4.0 for the WMS and lists aerial imagery among its examples. Its endpoint
+  redirects to the [live WMS](https://turku.asiointi.fi/TeklaOGCWeb/WMS.ashx?SERVICE=WMS&REQUEST=GetCapabilities)
+  listing the 2026 true ortho. The [city guide, p. 3](https://www.turku.fi/sites/default/files/document/qgis-ohje-avoimet-paikkatietorajapinnat.pdf#page=3)
+  explicitly includes aerial photographs from different years in this free service, without
+  login or contract. Both cities' WMS declare no fees or access constraints. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+  allows commercial use, caching, adaptation and redistribution with attribution. Both apps
+  link the surveys and licence and mark the tiling.
 - **Gothenburg**. The [city WMS](https://opengeodata.goteborg.se/services/ortofoto/wms/v1?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)
   is CC0. We pin 2025. The western islands are only partly covered. Here and in Iceland we
   stop upstream at z18 (about 32 and 25 cm per pixel respectively) and crop for z19.
@@ -242,7 +259,7 @@ The maps credit the survey year even when a newer edition is on sale elsewhere.
   The southern tip stays on the map.
 
 To refresh these outlines, run `python3 scripts/data/imagery-coverage-wms.py` in a Python
-environment with rasterio and shapely 2. Optionally supply a fresh directory to save the six
+environment with rasterio and shapely 2. Optionally supply a fresh directory to save the eight
 PNG responses for a repeat run. The script traces valid image pixels and splits around
 larger holes so the proxy can use transparent tiles there. Verify the edges against close-ups
 and update ids and dates before publishing a new edition.
@@ -295,6 +312,13 @@ Where there are no photos, France paints white and Poland paints black, even in 
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
 nearly that colour connected to them or to the transparent part, and the outermost 2 px of the
 photo, which are blended with it.
+
+Espoo and Turku return PNG even for JPEG requests. Both can leave part of the last row
+or column white or transparent, including inside the survey. We request 272 × 272 PNGs
+at the same ground resolution and keep the central 256 × 256 pixels. At survey edges we
+clear padding before cropping. Espoo can return solid white beyond the photos. Turku
+paints black inside the raster and white beyond it, both on tile 12/2299/1179.
+The outline generator also excludes the thin grey line between those backgrounds.
 
 Tiles stored before a source got its `collar` keep the line for up to 30 days; deleting
 `imagery/<source>/t*` and the files in `imagery/stacked/` with its name brings new ones (Saxony's,
@@ -370,7 +394,7 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   | Ireland | [Tailte Éireann](https://tailte.ie/map-shop/map-licences-and-copyright/) requires permission. OPW publishes separate coastal archives. |
   | United Kingdom | No open photos of the whole country; the Environment Agency's are patches, without a mosaic service |
   | Greece | The [Hellenic Cadastre](https://ktimatologio.gov.gr/citizenwebapp/Orthophotographs_Page.aspx) prohibits commercial use of its viewer and WMS. |
-  | Denmark, Finland outside Helsinki | Open, but only with a (free) API key |
+  | Denmark, Finland outside the Helsinki, Espoo and Turku surveys | Open, but only with a (free) API key |
 
 - Over sea and outside every area: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
 
@@ -493,7 +517,7 @@ where the larger image shows the same photo in the same place:
 | de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
-| cz, si, sk-2025, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
+| cz, si, sk-2025, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, fi-esp-2024, fi-tku-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
 | nl, be-vlg, lu, ch, at, pl, it-…, s2-2021 | never | WMTS: fixed tiles |
 
 ## New photos of a source

@@ -84,6 +84,7 @@
     <string name="addStop">Ajouter une étape</string>
     <string name="arriveAtStop">Arrivée à l\'étape %1$s</string>
     <string name="arriveBy">Arrivée avant %1$s</string>
+    <string name="routeEnd">Fin de l’itinéraire</string>
     <string name="arrived">Vous êtes arrivé</string>
     <string name="arriveLabel">Arrivée avant…</string>
     <string name="atm">Distributeurs</string>
