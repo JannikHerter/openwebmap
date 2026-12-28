@@ -238,7 +238,7 @@ export function createBrandenburgSource(): TrafficSource {
       name: "Baustelleninformationen Brandenburg",
       country: "DE",
       publisher: "Landesbetrieb Straßenwesen Brandenburg",
-      license: "Datenlizenz Deutschland – Namensnennung 2.0",
+      license: "Datenlizenz Deutschland – Namensnennung – Version 2.0 · Daten geändert",
       attribution: "© Landesbetrieb Straßenwesen Brandenburg (dl-de/by-2-0), Daten geändert",
       homepage: "https://ogc-api.geobasis-bb.de/datasets/baustelleninfo",
       provides: ["events", "closures"],

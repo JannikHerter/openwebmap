@@ -396,11 +396,14 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
-  runners) when the web app changes, before a merge on the [merge train](#merge-train) or once the
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile) when the web app
+  changes, before a merge on the [merge train](#merge-train) or once the
   pull request is labelled `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
-  backend: the stack's data don't fit a hosted runner. Here run only the specs your change
-  touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
+  backend. The stack's data don't fit a hosted runner. Three runners split the test bundle's
+  tests. A fourth builds and serves this checkout's production app for `@production` tests
+  (loading chunks and saving maps with the service worker). It fails if any of them skip.
+  Here run only the specs your change touches (`test:e2e e2e/<file>.e2e.ts -g <name>`,
+  seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
@@ -789,13 +792,15 @@ the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pn
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
 kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
 `packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`), to the
-Android app's `KindData.kt`, and only the words to the ranking's `kinds.txt` (engine/crates/owm-search); a
+Android app's `KindData.kt`, and the words with their tags to the ranking's `kinds.txt` (engine/crates/owm-search); a
 test fails when they differ.
 
 - The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
   says how to get its package.
 - Which kinds, our own words for them, and words that must not name one are in
   `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `ALSO_TAGGED` there has further tags of a kind that only the ranking counts as one (a stadium mapped as its pitch).
+- `RANKING_WORDS` there are words only the ranking knows as a kind ("kirche"): the apps offer nothing for them.
 - `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
   `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
   `NEVER_KINDS` (never: "Massa").
@@ -1392,6 +1397,15 @@ serves another checkout. `test:e2e:prod` goes through the gateway, which serves 
 web app built into its image ([The Docker stack](#the-docker-stack): main's), or the
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
+
+To run the production-only tests on this checkout, as in CI, use the following commands.
+Playwright starts and stops Vite preview on the checkout's own port. Only the backend
+requests go to the gateway. Omit `OWM_GATEWAY` to use the local stack.
+
+```bash
+pnpm --filter @openwebmap/web build
+OWM_GATEWAY=https://openwebmap.org OWM_E2E_PREVIEW=1 OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e --grep @production
+```
 
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.

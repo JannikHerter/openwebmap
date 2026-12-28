@@ -305,7 +305,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   go on: a late page is cached for the next visit, and a map that turns out to be newer
   (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
   server while a saved map is shown and says so). Ranges after the header come from an area
-  with the same ETag, also on a good connection: they are the same bytes.
+  with the same ETag, also on a good connection: they are the same bytes. If a tile still
+  hasn't arrived after a second, the map looks for a whole tile in the saved areas too.
+  A miss leaves the live request running. After using another area's tile the map reopens
+  the archive on recovery even if the server still has the same header. To avoid restarting
+  the same slow downloads every ten seconds, requests started in the first ten seconds
+  after a swap try saved tiles only on failure. Later requests get the one-second fallback again.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.
@@ -689,9 +694,17 @@ An index of many countries needs five more rules, none of them about single plac
   exactly that name (Çeşme, "fountain"; also a village from importance 0.4) loses it from 600 km on, and a well-known town
   whose shown name begins so (Bergen, "berge") nothing. On 4,644 such searches in 13 languages the first place is
   within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
-  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey. It
-  looks at names and distance, not at the kind: "krankenhaus" may begin with Krankenhausweg. The apps offer the kind
-  itself first ("Hospitals nearby").
+  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey.
+  The apps offer the kind itself first ("Hospitals nearby").
+- **What isn't of that kind loses up to 0.8**, wherever it is, by the tags in `kinds.txt`: "airport" in the middle of
+  Edinburgh is the airport, not the stops called "Airport (Stance 5)", and "kirche" the Lukaskirche, not the bus stop
+  "Kirche". So much because a name that begins with the word has 0.42 more than one that ends with it, and an exact one
+  0.72. Less for well-known places (nothing from importance 0.6), 0.4 for a mere `building=yes`, and nothing for a town
+  called so in the map's own country, from importance 0.4 on: Çeşme in Turkey is the resort, but "stade" in France no
+  town in Germany. Among places of the kind it doesn't count where the word is in the name: "krankenhaus" is the next
+  hospital, "SRH Krankenhaus Sigmaringen", not the one that begins so 48 km away. Words
+  such as "kirche" or "mosque" are kinds for the ranking only: the index doesn't have a place of worship's religion, so
+  the apps have no "Churches nearby".
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.
@@ -707,7 +720,8 @@ when the word is one of several in its name and it is something every town has (
 in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
 When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
 Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
-without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name (Çeşme), leads.
+without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name in the same country that the geocoder has first (Çeşme), leads,
+and the geocoder's order of the others stays: the apps don't know which are of the kind.
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,

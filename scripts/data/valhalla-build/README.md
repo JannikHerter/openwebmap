@@ -2,7 +2,7 @@
 
 `scripts/data/build-routing.sh` builds graphs with an image of its own:
 `scripts/data/build-routing-valhalla.sh` compiles `valhalla_build_tiles` from Valhalla 3.9.3
-with four patches and puts it into the upstream image. The service has an image of its own with
+with five patches and puts it into the upstream image. The service has an image of its own with
 another patch (`infra/valhalla`, lower bounds for long routes,
 [ADR 0023](../../../docs/decisions/0023-lower-bounds-for-long-routes.md)): it reads the finished
 graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds without the patches.
@@ -11,6 +11,7 @@ graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
 - `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
 - `seasonal-limits.patch` changes the graph: in winter the lower limit the map has for it (below).
+- `driveway-access.patch` keeps access restrictions on driveways (below).
 
 ## The problem
 
@@ -234,6 +235,15 @@ detectors are planned 5 % longer in Finland and 3.5 % in Lithuania (299 each, me
 On 3 December, checked by `apps/truth`'s thread with another matching, Finland's roads whose speed the winter limit changes went 6.6 → 12.1 → 4.2 % (153 directions), but the trunk roads with 100 are
 1.1 points worse than with the averages (3.8 → 4.9 %, 52 directions). **Not shown**: that the other ways are faster, and how good it is away from detectors.
 
+## What driveway-access.patch does
+
+Valhalla 3.9.3 lets every mode use a `highway=service` road by default. It applies the access
+tags, then lets every mode back onto a `service=driveway` if there is no general `access` tag.
+The patch removes that last step. A driveway with `motor_vehicle=no` stays open to people on
+foot and bicycles, and `vehicle=agricultural` rules out ordinary cars and bicycles. A more
+specific permission such as `bicycle=yes` still wins. The image build tests both directions
+with `luajit lua/test_driveway.lua` before compiling the builder.
+
 ## Limits
 
 build-routing.sh is not affected by these: it merges the extracts into one file, sorted by id, and
@@ -261,6 +271,7 @@ git diff HEAD >…/scripts/data/valhalla-build/build.patch
 git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
 git commit -am border && git apply --3way <this folder>/speed-limits.patch      # and again
 git commit -am limits && git apply --3way <this folder>/seasonal-limits.patch    # and again
+git commit -am seasonal && git apply --3way <this folder>/driveway-access.patch
 ```
 
 Then check that the graph is still upstream's with build.patch alone: build a country with each

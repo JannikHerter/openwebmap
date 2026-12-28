@@ -9,6 +9,8 @@ import org.openwebmap.app.core.model.EV_START_PCT
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
+import org.openwebmap.app.core.model.TRUCK_HEIGHT
+import org.openwebmap.app.core.model.TRUCK_WEIGHT
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
@@ -66,8 +68,8 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     )
     if (car && o.vehicle != Vehicle.CAR) p += "veh" to o.vehicle.name.lowercase(Locale.ROOT)
     if (car && o.vehicle == Vehicle.TRUCK) {
-        p += "th" to number(o.truckHeightM)
-        p += "tw" to number(o.truckWeightT)
+        p += "th" to o.truckHeightM?.takeIf { it in TRUCK_HEIGHT }?.let(::number).orEmpty()
+        p += "tw" to o.truckWeightT?.takeIf { it in TRUCK_WEIGHT }?.let(::number).orEmpty()
     }
     if (mode == "bicycle" && o.bikeType != BikeType.CITY) p += "bike" to o.bikeType.name.lowercase(Locale.ROOT)
     if ((mode == "pedestrian" || mode == "transit") && o.wheelchair) p += "wc" to "1"
@@ -100,8 +102,6 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     val avoid = params["avoid"].orEmpty().split(',').toSet()
     var o = base.copy(avoidFerries = "ferries" in avoid)
     if (mode == "auto") {
-        val h = params["th"]?.toDoubleOrNull()
-        val w = params["tw"]?.toDoubleOrNull()
         val ev = params["ev"]?.toIntOrNull()
         val vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR
         val range = ev?.takeIf { it in 50..1000 } ?: 0
@@ -113,10 +113,13 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
             avoidTolls = "tolls" in avoid,
             avoidHighways = "highways" in avoid,
             avoidPlanned = "planned" in avoid,
-            truckHeightM = h?.takeIf { it in 1.5..5.0 } ?: o.truckHeightM,
-            truckWeightT = w?.takeIf { it in 2.0..60.0 } ?: o.truckWeightT,
             evRangeKm = range,
             eco = vehicle != Vehicle.SCOOTER && params["eco"] == "1",
+        )
+        // Old links omitted the dimensions. An empty field explicitly asks for a correction.
+        if (vehicle == Vehicle.TRUCK) o = o.copy(
+            truckHeightM = if ("th" in params) params["th"]?.toDoubleOrNull()?.takeIf { it in TRUCK_HEIGHT } else o.truckHeightM,
+            truckWeightT = if ("tw" in params) params["tw"]?.toDoubleOrNull()?.takeIf { it in TRUCK_WEIGHT } else o.truckWeightT,
         )
         if (o.evRangeKm > 0) {
             val usual = RouteOptions()
