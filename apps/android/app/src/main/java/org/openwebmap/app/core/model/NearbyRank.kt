@@ -22,6 +22,8 @@ private val DETAIL_TAGS = listOf(
     "outdoor_seating", "diet:vegetarian", "diet:vegan",
 )
 
+private val STAR_VALUE = Regex("""^\d+(\.\d+)?""")
+
 /**
  * How notable a place is, from 0 (a name and a kind) to about 2.3. A Wikidata item counts most; a
  * chain's branch often carries the brand's item, so there it counts only with an article.
@@ -32,7 +34,7 @@ fun notability(tags: Map<String, String>): Double {
     if (!tags["wikidata"].isNullOrEmpty() && (article || tags["brand"].isNullOrEmpty())) score += 1.0
     if (article) score += 0.5
     if (!tags["image"].isNullOrEmpty() || !tags["wikimedia_commons"].isNullOrEmpty()) score += 0.25
-    val stars = Regex("""^\d+(\.\d+)?""").find(tags["stars"].orEmpty())?.value?.toDoubleOrNull()
+    val stars = STAR_VALUE.find(tags["stars"].orEmpty())?.value?.toDoubleOrNull()
     if (stars != null && stars > 0) score += min(stars, 5.0) * 0.1
     val details = DETAIL_TAGS.filter { !tags[it].isNullOrEmpty() }.map { it.removePrefix("contact:") }.toSet()
     score += min(details.size, 6) * 0.05
@@ -45,7 +47,10 @@ fun relevance(tags: Map<String, String>, distanceM: Double): Double =
 
 /** Most relevant first; equal ones nearest first. */
 fun <T> byRelevance(list: List<T>, tags: (T) -> Map<String, String>, distanceM: (T) -> Double): List<T> =
-    list.map { Triple(it, relevance(tags(it), distanceM(it)), distanceM(it)) }
+    list.map {
+        val distance = distanceM(it)
+        Triple(it, relevance(tags(it), distance), distance)
+    }
         .sortedWith(compareByDescending<Triple<T, Double, Double>> { it.second }.thenBy { it.third })
         .map { it.first }
 
@@ -86,13 +91,13 @@ private fun has(p: Place, f: NearbyFilter): Boolean = when (f.group) {
 }
 
 /** Any of a group's chips (pizza or burger), and every group (vegan and outdoor seating). */
-fun matchesFilters(p: Place, active: Set<NearbyFilter>): Boolean {
-    if (active.isEmpty()) return true
-    for ((group, filters) in active.groupBy { it.group }) {
-        val pass = if (group == FilterGroup.ATTR) filters.all { has(p, it) } else filters.any { has(p, it) }
-        if (!pass) return false
+fun matchesFilters(active: Set<NearbyFilter>): (Place) -> Boolean {
+    val groups = active.groupBy { it.group }
+    return { p ->
+        groups.all { (group, filters) ->
+            if (group == FilterGroup.ATTR) filters.all { has(p, it) } else filters.any { has(p, it) }
+        }
     }
-    return true
 }
 
 private const val MAX_CUISINES = 6
@@ -112,7 +117,7 @@ fun filterOptions(
     // on (and of the other attributes: they add up), so no chip leads to an empty list
     fun baseOf(group: FilterGroup): List<Place> {
         val others = if (group == FilterGroup.ATTR) active else active.filterTo(HashSet()) { it.group != group }
-        return places.filter { matchesFilters(it, others) }
+        return places.filter(matchesFilters(others))
     }
     fun offer(f: NearbyFilter, n: Int, total: Int, min: Int) = f in active || (n >= min && n < total && labelled(f))
     val out = ArrayList<FilterOption>()
