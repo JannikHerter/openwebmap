@@ -58,7 +58,9 @@ type Upstream =
        * France, all over where it has none): the cache makes it transparent (png.ts
        * `clearCollar`), or it would show at the borders and hide the neighbours' photos.
        */
-      collar?: "white" | "black";
+      collar?: "white" | "black" | "both";
+      /** Extra pixels around the request, cut off before caching. Only for single PNG tiles. */
+      gutter?: number;
     };
 
 export interface ImagerySource extends ImagerySourceInfo {
@@ -459,6 +461,46 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       url: "https://kartta.hel.fi/ws/geoserver/avoindata/wms",
       layers: "Ortoilmakuva_2026_5cm",
       collar: "black",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  // Both Trimble services sometimes leave part of the last row or column blank.
+  // Ask for a margin around the tile. Helsinki's newer photos stay on top.
+  {
+    id: "fi-esp-2024",
+    regions: ["FI-ESP"],
+    name: "Espoon kaupunki",
+    attribution: "© Espoon kaupunki, paikkatieto, Espoon ortokartta 2024 (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.espoo.fi/fi/paikkatiedon-avoin-data",
+    upstream: {
+      kind: "wms",
+      url: "https://kartat.espoo.fi/teklaogcweb/wms.ashx",
+      layers: "Ortokartta_2024",
+      collar: "white",
+      format: "image/png",
+      gutter: 8,
+    },
+    maxZoom: 18,
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "fi-tku-2026",
+    regions: ["FI-TKU"],
+    name: "Turun kaupunki",
+    attribution: "© Turun kaupunki, Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu",
+    upstream: {
+      kind: "wms",
+      url: "https://turku.asiointi.fi/TeklaOGCWeb/WMS.ashx",
+      layers: "Ilmakuva 2026 True ortho",
+      // Black inside the raster, white beyond it, sometimes both on a single tile.
+      collar: "both",
+      format: "image/png",
+      gutter: 8,
     },
     limits: { concurrency: 3, ratePerSecond: 4 },
   },
@@ -1035,7 +1077,9 @@ export function upstreamUrl(
       .replace("{x}", String(x))
       .replace("{y}", String(y));
   }
-  const bbox = tileBbox3857(z, x, y, cols, rows)
+  const gutter = up.gutter ?? 0;
+  const pad = gutter / TILE_SIZE;
+  const bbox = tileBbox3857(z, x - pad, y - pad, cols + 2 * pad, rows + 2 * pad)
     .map((v) => v.toFixed(2))
     .join(",");
   const params = new URLSearchParams({
@@ -1046,8 +1090,8 @@ export function upstreamUrl(
     STYLES: "",
     CRS: "EPSG:3857",
     BBOX: bbox,
-    WIDTH: String(TILE_SIZE * cols),
-    HEIGHT: String(TILE_SIZE * rows),
+    WIDTH: String(TILE_SIZE * cols + 2 * gutter),
+    HEIGHT: String(TILE_SIZE * rows + 2 * gutter),
     ...(transparent
       ? { FORMAT: "image/png", TRANSPARENT: "TRUE" }
       : {
@@ -1138,8 +1182,11 @@ function photosInView(
     there.push(src);
     if (src.rings.some((r) => containsBox(r, near))) break;
   }
-  // (a single one only if it is in the view itself: an island between the samples)
-  if (there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, bbox)))
+  // Both apps round the view to hundredths of a degree. Even a single survey can
+  // have photos in that last half-step, e.g. on Turku's western shore.
+  const rounding = 0.005;
+  const view: Box = [w - rounding, s - rounding, e + rounding, n + rounding];
+  if (there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, view)))
     for (const src of there) found.add(src);
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }

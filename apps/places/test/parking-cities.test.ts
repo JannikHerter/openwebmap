@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
+import { publicUtrecht } from "../src/parking/directories.ts";
 import { local } from "../src/parking/readings.ts";
+import utrechtIds from "../src/parking/utrecht.json" with { type: "json" };
 import { ParkingStore } from "../src/parking.ts";
 
 // Small invented examples in the publishers' formats. All clocks refer to Sunday morning.
@@ -340,41 +342,45 @@ describe("parking directories", () => {
     ]);
   });
 
-  it("only requests public Utrecht IDs present in both directories and checks each reply's ID", async () => {
-    const { poll, sites } = setup("utrecht");
+  it("intersects public Utrecht IDs without a runtime request to the municipal file", async () => {
+    const { poll, sites, store } = setup("utrecht");
     const base = "https://opendata.technolution.nl/opendata/parkingdata/v1";
-    const facility = (n: number) => {
-      const identifier = `89a90ce3-ff9b-44fc-b459-bb0cb7ce3c6${n}`;
-      return {
-        identifier,
-        name: "Centre - Centre",
-        limitedAccess: false,
-        dynamicDataUrl: `${base}/dynamic/${identifier}`,
-        locationForDisplay: { coordinatesType: "WGS84", longitude: 5.11, latitude: 52.09 },
-      };
+    const facility = (identifier: string) => ({
+      identifier,
+      name: "Centre - Centre",
+      limitedAccess: false,
+      dynamicDataUrl: `${base}/dynamic/${identifier}`,
+      locationForDisplay: { coordinatesType: "WGS84", longitude: 5.11, latitude: 52.09 },
+    });
+    const [first, restricted, outside, insecure, mismatch] = utrechtIds.slice(0, 5).map(facility);
+    if (!first || !restricted || !outside || !insecure || !mismatch) throw new Error("Missing IDs");
+    const directory = {
+      parkingFacilities: [
+        first,
+        { ...restricted, limitedAccess: true },
+        { ...outside, locationForDisplay: { ...outside.locationForDisplay, longitude: 6.16 } },
+        { ...insecure, dynamicDataUrl: insecure.dynamicDataUrl.replace("https:", "http:") },
+        mismatch,
+      ],
     };
+    expect(publicUtrecht(directory, "municipal").map((f) => f.identifier)).toEqual([
+      first.identifier,
+      insecure.identifier,
+      mismatch.identifier,
+    ]);
     const seen: string[] = [];
     await poll.refresh(async (url) => {
       seen.push(String(url));
-      if (String(url).includes("data.utrecht.nl"))
-        return Response.json({ parkingFacilities: [1, 2, 3, 4, 5].map(facility) });
       if (url === base)
         return Response.json({
           parkingFacilities: [
-            facility(1),
-            { ...facility(2), limitedAccess: true },
-            {
-              ...facility(3),
-              locationForDisplay: { ...facility(3).locationForDisplay, longitude: 6.16 },
-            },
-            { ...facility(4), dynamicDataUrl: "https://example.org/" },
-            facility(5),
-            facility(6),
+            ...directory.parkingFacilities,
+            facility("89a90ce3-ff9b-44fc-b459-bb0cb7ce3c66"),
           ],
         });
       return Response.json({
         parkingFacilityDynamicInformation: {
-          identifier: facility(1).identifier,
+          identifier: first.identifier,
           facilityActualStatus: {
             open: true,
             full: false,
@@ -385,7 +391,24 @@ describe("parking directories", () => {
         },
       });
     }, "test");
-    expect(seen.slice(2)).toEqual([facility(1).dynamicDataUrl, facility(5).dynamicDataUrl]);
-    expect(sites()).toMatchObject([{ name: "Centre", free: 2 }]);
+    expect(seen).toEqual([base, first.dynamicDataUrl, mismatch.dynamicDataUrl]);
+    expect(sites()).toMatchObject([
+      {
+        name: "Centre",
+        free: 2,
+        publisher: "Gemeente Utrecht / P-route (CC0 1.0), modified · 2026-12-27",
+      },
+    ]);
+
+    // A cached RDW listing with no count must give way to the city's live count.
+    const twin = {
+      id: "rdw:other",
+      source: "rdw",
+      name: "Garage Centre",
+      lngLat: [5.11, 52.09],
+      capacity: 20,
+    };
+    Object.assign(store, { nl: [twin] });
+    expect((await store.inBbox(...poll.source.bounds, true)).sites).toEqual(sites());
   });
 });

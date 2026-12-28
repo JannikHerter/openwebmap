@@ -131,6 +131,7 @@
   "inDistance": "Over {distance}: {text}",
   "spokenMetres": "{n} meter",
   "spokenUnder": "minder dan {distance}",
+  "routeEnd": "Einde van de route",
   "arrived": "U bent aangekomen",
   "directionsFromHere": "Route vanaf hier",
   "directionsToHere": "Route hierheen",
