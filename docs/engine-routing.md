@@ -1,7 +1,7 @@
 # Routes from static files
 
 The routing part of the engine ([ADR 0026](decisions/0026-engine-on-the-device.md)): the user's own device finds the way and loads only small parts of static files.
-Not in the apps yet. It answers the fastest way by car, with live traffic if it has a file of it, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
+Switched off in the web app ([one use](#in-the-web-app)), not in the Android app yet. It answers the fastest way by car, with live traffic if it has a file of it, and the best one by bike, on foot or in a wheelchair, by the same rules and costs as our Valhalla.
 Roads that are open and turns that are allowed only at certain hours count as open and allowed, and the answer says `"hours": true` if its way has one: whoever needs to be right then asks a server.
 In Belgium that is one route in six. An answer without it is right at any hour.
 
@@ -121,6 +121,19 @@ What is finished waits in memory until the last part is done, about twice the si
 
 `--truth` alone isn't enough: it uses our own rules, so a wrong rule passes. Compare with a server too, and look at every route that differs. `--valhalla` also counts the trips for which only one side
 has a way, how far apart the ends are, and has the server price our way by its own rules (without `--live`: along a given way it takes measured speeds differently).
+
+## In the web app
+
+Lists of places nearby say how long the drive to each one is, and can have the shortest drive first (`apps/web/src/place/drivingTimes.ts`). The times are from the place that the list's distances are from, 100
+places at a time. A worker works them out (`src/engine/driving.worker.ts`); it, the module and the files are loaded when a list is there, and the list doesn't wait for them. Without an answer it looks as before.
+
+**It is off for everyone.** It is on in a browser that knows where the files are, for example with a development server that has them (below):
+
+```js
+localStorage["owm:routeFiles"] = '"/tiles/manifest.json"';
+```
+
+The manifest is the one `route-build` writes. `route.wasm` lies next to it, unless it says `"module"`. With `"live": "live.car.pack"` it takes closed roads and jams into account and looks for a new file every two minutes.
 
 ## Lab
 

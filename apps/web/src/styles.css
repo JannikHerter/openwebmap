@@ -680,6 +680,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.drive-time {
+  white-space: nowrap;
+}
+
 /* --- home -------------------------------------------------------------------- */
 
 /* category chips beside the search bar: to its right on desktop (over the map, outside the

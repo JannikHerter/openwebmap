@@ -63,6 +63,7 @@ import {
   matchesParkingSite,
   parkingCredit,
 } from "../parking/parking.ts";
+import { byDrivingTime, useDrivingTimes } from "../place/drivingTimes.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -668,6 +669,7 @@ export function CategoryPanel() {
     ownCar.plugs.every((plug) => chargerFilters.has(plug));
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
+  const [quickestFirst, setQuickestFirst] = useState(saved?.quickestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
   const [nearestFirst, setNearestFirst] = useState(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
   // notable first only where people choose (restaurants, sights), not for a cash machine
@@ -700,6 +702,7 @@ export function CategoryPanel() {
         filters,
         nearestFirst,
         cheapestFirst,
+        quickestFirst,
         scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
         scrollRow,
       };
@@ -708,7 +711,17 @@ export function CategoryPanel() {
         window.history.replaceState({ owm: { ...previous, nearbyList: nearby } }, "");
       return nearby;
     },
-    [center, hours, askCuisine, askFilters, chargerFilters, filters, nearestFirst, cheapestFirst],
+    [
+      center,
+      hours,
+      askCuisine,
+      askFilters,
+      chargerFilters,
+      filters,
+      nearestFirst,
+      cheapestFirst,
+      quickestFirst,
+    ],
   );
   const openResult = useCallback(
     (place: Place, button?: HTMLElement) => {
@@ -1231,7 +1244,14 @@ export function CategoryPanel() {
     ),
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
-  const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
+  const driving = useDrivingTimes(center, complete);
+  const drives = visible.some((p) => driving.get(p.id));
+  const shown =
+    drives && quickestFirst
+      ? byDrivingTime(visible, driving)
+      : cheapestFirst && kind
+        ? sortByPrice(visible, fuel.byId, kind)
+        : visible;
   // the pumps' names of the country the list is in; in general if it is in more than one
   const priceSources = new Set(visible.map((p) => fuel.byId.get(p.id)?.source).filter(Boolean));
   const [priceSource] = priceSources.size === 1 ? priceSources : [];
@@ -1427,7 +1447,7 @@ export function CategoryPanel() {
           ))}
         </fieldset>
       ) : null}
-      {ranked || options.length ? (
+      {ranked || drives || options.length ? (
         <fieldset className="nearby-filters">
           <legend className="visually-hidden">{t("nearbyFilters")}</legend>
           <ScrollRow className="filter-chips">
@@ -1437,9 +1457,26 @@ export function CategoryPanel() {
                 className={`chip-button${nearestFirst ? " active" : ""}`}
                 aria-pressed={nearestFirst}
                 title={nearestFirst ? undefined : t("nearbyRankedHint")}
-                onClick={() => setNearestFirst((v) => !v)}
+                onClick={() => {
+                  setNearestFirst((v) => !v);
+                  setQuickestFirst(false);
+                }}
               >
                 {t("sortNearest")}
+              </button>
+            ) : null}
+            {drives ? (
+              <button
+                type="button"
+                className={`chip-button${quickestFirst ? " active" : ""}`}
+                aria-pressed={quickestFirst}
+                onClick={() => {
+                  setQuickestFirst((v) => !v);
+                  setNearestFirst(false);
+                  setCheapestFirst(false);
+                }}
+              >
+                {t("sortDriving")}
               </button>
             ) : null}
             {options.map((o) => (
@@ -1481,7 +1518,10 @@ export function CategoryPanel() {
               type="button"
               className={`chip-button${cheapestFirst ? " active" : ""}`}
               aria-pressed={cheapestFirst}
-              onClick={() => setCheapestFirst((v) => !v)}
+              onClick={() => {
+                setCheapestFirst((v) => !v);
+                setQuickestFirst(false);
+              }}
             >
               {t("fuelCheapestFirst")}
             </button>
@@ -1568,6 +1608,7 @@ export function CategoryPanel() {
               : undefined;
           const reviews = ratings.get(p.id);
           const rating = reviews ? ratingBadge(reviews) : undefined;
+          const drive = driving.get(p.id);
           return (
             <li
               key={p.id}
@@ -1593,6 +1634,14 @@ export function CategoryPanel() {
                     ) : null}
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
+                    {drive ? (
+                      <>
+                        {" · "}
+                        <span className="drive-time">
+                          {t("legCarMin", { min: Math.max(1, Math.round(drive / 60)) })}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                   {p.facility ? (
                     <span className="result-address">{facilityLine(p.facility)}</span>
