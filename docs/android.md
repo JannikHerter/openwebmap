@@ -355,7 +355,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   open it only on a tap. The tags come from the search index (`EXTRA_TAGS`), offline regions get
   them with their next build, and few places have one ([coverage](research/2026-12-menus.md)). The app shows reservation policy, never live availability.
   The opening hours are worked out by the logic both apps share, in Rust ([Shared logic](development.md#shared-logic-engine)):
-  the hours after midnight count on the next day, holidays and school holidays are those of the place's country and state,
+  a night belongs to the day it begins on ([why](data-sources/opening-hours.md)), holidays and school holidays are those of the place's country and state,
   and what it can't read is shown as written. And what our servers know: departures and arrivals at stops
   (`ui/DepartureBoard.kt`, by time, kind and line as on the web,
   [Stop boards](data-sources/transit.md#stop-boards); asked again every minute while the card is on the screen,
