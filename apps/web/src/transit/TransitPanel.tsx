@@ -1,6 +1,18 @@
 import type { Credit } from "@openwebmap/shared/transit-attribution";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -18,7 +30,7 @@ import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
-  routeRequestKey,
+  type TransitPage,
   type TransitTime,
   transitOrder,
   useAppState,
@@ -26,7 +38,7 @@ import {
 } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { reveal } from "../ui/layout.ts";
+import { reveal, SheetExpanded } from "../ui/layout.ts";
 import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
@@ -34,8 +46,6 @@ import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
 import { type Failure, failureOf, isOtherTime } from "./live.ts";
 import {
   directRentals,
-  optionsQuery,
-  planTransit,
   TransitError,
   type TransitItinerary,
   type TransitLeg,
@@ -43,9 +53,11 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
-import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
+import { askPage, cursorsOf, pagedTrip } from "./pages.ts";
+import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
 import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import "./sharing.css";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
   train: "train",
@@ -484,7 +496,7 @@ function ItineraryOption({
   /** How often this connection runs (frequency.ts). */
   everyMin: number | undefined;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (e: MouseEvent<HTMLElement>) => void;
 }) {
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
@@ -947,8 +959,12 @@ export function TransitOptions() {
   );
 }
 
-function WalkLegView({ leg }: { leg: TransitLeg }) {
+/** `last`: a trip to an airport ends at one of its terminals, which the service names. */
+function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
   const { formatDistance } = useDistances();
+  // (MOTIS' names of a trip's ends are "START" and "END")
+  const terminal =
+    last && !leg.to.stopId && !["", "START", "END"].includes(leg.to.name) ? leg.to.name : undefined;
   return (
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
@@ -960,6 +976,11 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
         {leg.nearbyExit ? (
           <span className="station-exit">
             {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
+          </span>
+        ) : null}
+        {terminal ? (
+          <span className="station-exit">
+            <bdi>{terminal}</bdi>
           </span>
         ) : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
@@ -1022,7 +1043,7 @@ function ItineraryDetails({
               ) : leg.kind === "rental" ? (
                 <RentalLegView leg={leg} />
               ) : (
-                <WalkLegView leg={leg} />
+                <WalkLegView leg={leg} last={i === itinerary.legs.length - 1} />
               )}
             </Fragment>
           );
@@ -1111,19 +1132,13 @@ export function TransitAttribution({
   );
 }
 
-/** Earlier / later connections (MOTIS paging cursors). */
-function usePaging() {
+/** Earlier / later connections (MOTIS paging cursors) of one list. `theirs`: with shared vehicles. */
+function usePaging(theirs: boolean) {
   const state = useAppState();
-  const { waypoints, transitTime, transitCursors, options } = state;
+  const cursors = cursorsOf(state, theirs);
   const dispatch = useDispatch();
-  const [busy, setBusy] = useState<"earlier" | "later" | undefined>();
-  const from = waypoints[0];
-  const to = waypoints[waypoints.length - 1];
-  // the trip a page belongs to: an answer for another trip (swapped ends, new time, other
-  // options such as "local and regional only") that arrives late must not be merged into it
-  const trip = routeRequestKey(state);
-  const current = useRef(trip);
-  current.current = trip;
+  const [busy, setBusy] = useState<TransitPage | undefined>();
+  const trip = pagedTrip(state);
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     void trip;
@@ -1132,41 +1147,22 @@ function usePaging() {
       setBusy(undefined);
     };
   }, [trip]);
-  const load = (page: "earlier" | "later") => {
-    const cursor = transitCursors?.[page];
-    if (!from || !to || !cursor) return;
+  const load = (page: TransitPage) => {
+    if (!cursors?.[page]) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const asked = trip;
     setBusy(page);
-    planTransit(
-      {
-        from: from.lngLat,
-        to: to.lngLat,
-        arriveBy: transitTime.arriveBy,
-        cursor,
-        missedChanges: true,
-        ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
-        ...optionsQuery(options),
-      },
-      controller.signal,
-    )
-      .then((plan) => {
-        if (asked !== current.current || controller.signal.aborted) return;
-        dispatch({
-          type: "itinerariesLoaded",
-          itineraries: plan.itineraries,
-          cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
-          page,
-        });
+    askPage(state, page, theirs, controller.signal)
+      .then((loaded) => {
+        if (loaded && !controller.signal.aborted) dispatch(loaded);
       })
       .catch(() => {})
       .finally(() => {
         if (request.current === controller) setBusy(undefined);
       });
   };
-  return { busy, load, cursors: transitCursors };
+  return { busy, load, cursors };
 }
 
 /** On demand only. The original plan and its selected route stay intact underneath. */
@@ -1216,116 +1212,337 @@ export function RentalResults() {
   );
 }
 
-/** `actions`: shown after the connections, before the timetable credits (the last line). */
+/** One list of connections, with those before and after them a tap away. */
+function Connections({
+  groups,
+  current,
+  every,
+  isOtherDay,
+  hold,
+  theirs = false,
+}: {
+  groups: Connection[];
+  current: Connection | undefined;
+  every: ReturnType<typeof frequencies>;
+  /** Whether a connection leaves on another day than the search's. */
+  isOtherDay: (group: Connection) => boolean;
+  /** Keeps a card where it is when it gets selected. */
+  hold: (card: Element) => void;
+  /** The list with shared vehicles, below the others. */
+  theirs?: boolean;
+}) {
+  const { rentals } = useAppState();
+  const dispatch = useDispatch();
+  const zoneAt = useZoneAt();
+  const { busy, load, cursors: pages } = usePaging(theirs);
+  const cursors = rentals ? undefined : pages;
+  // Then every day's connections get its date. (Not for what the other list has: these stay put.)
+  const showDates = groups.some(isOtherDay);
+  // A day is the one at the place where a connection leaves.
+  const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
+  const more = (page: "earlier" | "later") =>
+    cursors?.[page] ? (
+      <button
+        type="button"
+        className="link-button"
+        disabled={busy !== undefined}
+        onClick={() => load(page)}
+      >
+        {t(
+          busy === page
+            ? "routing"
+            : page === "earlier"
+              ? "earlierConnections"
+              : "laterConnections",
+        )}
+      </button>
+    ) : null;
+  return (
+    <>
+      {more("earlier")}
+      <ul className="route-list">
+        {groups.map((group, i) => {
+          const at = departures[i] as Clock;
+          const before = departures[i - 1];
+          return (
+            <li key={group.departures[0]?.trip.id ?? group.trip.id}>
+              {showDates && !(before && sameDay(at, before)) ? (
+                <h3 className="route-date">{formatDate(...at)}</h3>
+              ) : null}
+              <ItineraryOption
+                itinerary={group.trip}
+                everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
+                selected={group === current}
+                onSelect={(e) => {
+                  hold(e.currentTarget);
+                  dispatch({ type: rentals ? "selectRental" : "selectRoute", index: group.index });
+                }}
+              />
+              <JourneyDepartures group={group} />
+            </li>
+          );
+        })}
+      </ul>
+      {more("later")}
+    </>
+  );
+}
+
+/**
+ * Above the connections: what there is with shared vehicles, whose list comes later and below
+ * them. As high while they are looked for as after it, and it stays when there are none: nothing
+ * under it moves while someone reads or taps. Both lists with the delays known by now.
+ */
+function SharingLine({
+  trips,
+  others,
+  onOpen,
+  button,
+}: {
+  trips: TransitItinerary[];
+  others: TransitItinerary[];
+  onOpen: () => void;
+  button: RefObject<HTMLButtonElement | null>;
+}) {
+  const { sharing, transitTime, transitRequestedAt } = useAppState();
+  const minute = (ms: number) => Math.floor(ms / 60_000);
+  const usable = (list: TransitItinerary[]) => list.filter((it) => !failureOf(it));
+  /** When one is there with these at the earliest ("Earlier" also has some that left before). */
+  const soonest = (list: TransitItinerary[]) =>
+    Math.min(
+      ...usable(list)
+        .filter((it) => it.start >= minute(transitTime.time ?? transitRequestedAt) * 60_000)
+        .map((it) => minute(it.end)),
+    );
+  const sooner = transitTime.arriveBy ? 0 : soonest(others) - soonest(trips);
+  const shortest = (list: TransitItinerary[]) => Math.min(...list.map((it) => it.durationS));
+  const works = usable(trips);
+  const result = (n: number, durationS: number, soonerMin: number) =>
+    [
+      tn("sharingTrips", n, { duration: formatDuration(durationS) }),
+      ...(Number.isFinite(soonerMin) && soonerMin > 0
+        ? [t("sharingSooner", { duration: formatDuration(soonerMin * 60) })]
+        : []),
+    ].join(" · ");
+  // On a narrow phone the text can take two lines. The room for the longest ones is there from the
+  // start (as many digits as minutes can have, and the hours with them). A trip that is there
+  // sooner takes no longer than from the time asked for until the first one of the others is there.
+  const [longest] = useState(() => {
+    const roomy = (min: number) => min - (min % 60) + 58;
+    const wait = roomy(soonest(others) - minute(transitTime.time ?? transitRequestedAt));
+    return [
+      result(20, roomy(Math.floor(shortest(others) / 60) + 60) * 60, 0),
+      ...(Number.isFinite(wait) && !transitTime.arriveBy ? [result(20, wait * 60, wait)] : []),
+    ];
+  });
+  const texts = {
+    gone: t("sharingGone"),
+    loading: t("sharingSearching"),
+    error: t("sharingUnknown"),
+    ready: t("sharingNone"),
+  };
+  const body = (text: string) => (
+    <>
+      <Icon name="bike" />
+      <span>
+        <strong>{t("useSharing")}</strong>
+        <span className="sharing-text">
+          <span>{text}</span>
+          {[...longest, ...Object.values(texts)].map((room) => (
+            <span key={room} data-room={room} />
+          ))}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <div className="sharing-line" role="status">
+      {trips.length ? (
+        <button type="button" ref={button} onClick={onOpen}>
+          {body(works.length ? result(works.length, shortest(works), sooner) : texts.gone)}
+          <Icon name="arrow-down" />
+        </button>
+      ) : (
+        <p>{body(texts[sharing?.status ?? "ready"])}</p>
+      )}
+    </div>
+  );
+}
+
+const panelOf = (el: Element) => el.closest(".panel-body");
+
+/** How far under the top of the panel something is now. */
+const belowTop = (el: Element) =>
+  el.getBoundingClientRect().top - (panelOf(el)?.getBoundingClientRect().top ?? 0);
+
+/**
+ * Focuses it and scrolls the panel until it is so far under the top, or in the middle if the panel
+ * got too low for that (scrollIntoView moves the page behind it too).
+ */
+function bringTo(el: HTMLElement | null, px: number) {
+  const panel = el && panelOf(el);
+  if (!panel) return;
+  el.focus({ preventScroll: true });
+  const room = Math.max(
+    0,
+    panel.getBoundingClientRect().height - el.getBoundingClientRect().height,
+  );
+  panel.scrollTop += belowTop(el) - (px > room ? room / 2 : px);
+}
+
+/**
+ * The details of the trip selected before may go from above a card that gets selected: the panel
+ * is scrolled so that the card stays under the finger. (Not every browser does that by itself.)
+ */
+function useHeld() {
+  const held = useRef<{ card: Element; top: number }>(undefined);
+  useLayoutEffect(() => {
+    const { card, top = 0 } = held.current ?? {};
+    held.current = undefined;
+    const panel = card && panelOf(card);
+    if (panel) panel.scrollTop += belowTop(card) - top;
+  });
+  return useCallback((card: Element) => {
+    held.current = { card, top: belowTop(card) };
+  }, []);
+}
+
+/** From the line above the connections to the list below them, and with Back to where one was. */
+function useSharingJump() {
+  const { atSharing } = useAppState();
+  const dispatch = useDispatch();
+  const button = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const expand = useContext(SheetExpanded);
+  const bring = useCallback(
+    (to: RefObject<HTMLElement | null>, px: number) => {
+      if (!to.current?.closest(".collapsed")) return bringTo(to.current, px);
+      // (nothing scrolls in a phone's folded sheet: open it first)
+      requestAnimationFrame(() => {
+        flushSync(() => expand(true));
+        bringTo(to.current, px);
+      });
+    },
+    [expand],
+  );
+  const jump = useCallback(() => bring(heading, 8), [bring]);
+  useEffect(() => {
+    if (atSharing === undefined) return;
+    jump();
+    // (no button: gone with the trip, or under another page)
+    return () => bring(button, atSharing);
+  }, [atSharing, bring, jump]);
+  return {
+    button,
+    heading,
+    open: () => {
+      if (atSharing !== undefined) jump();
+      else dispatch({ type: "showSharing", from: button.current ? belowTop(button.current) : 0 });
+    },
+  };
+}
+
+/**
+ * `actions`: shown after the connections, before those with shared vehicles (which come later and
+ * would push them away) and the timetable credits (the last line).
+ */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
   const { rentals, transitTime, transitRequestedAt, preferredModes } = state;
   const { itineraries, selectedRoute } = rentals ?? state;
-  const dispatch = useDispatch();
   const zoneAt = useZoneAt();
-  const { busy, load, cursors: pages } = usePaging();
-  const cursors = rentals ? undefined : pages;
   const found = itineraries[selectedRoute];
   const { known, retry } = useLiveTrips(found, transitRequestedAt);
   const live = found && (known.get(found) ?? asFound(found, transitRequestedAt));
   const selected = live?.trip;
   const countryAt = useCountryAt(true);
+  const jump = useSharingJump();
   // (in the order of the search: a delay doesn't move them)
-  const rows = rentals ? [...itineraries.entries()] : transitOrder(state);
-  const groups = departureGroups(
-    rows.map(([i, it]) => [i, known.get(it)?.trip ?? it]),
-    selectedRoute,
-    transitTime.arriveBy ? transitTime.time : undefined,
-    countryAt,
-  );
+  const order = rentals ? [...itineraries.entries()] : transitOrder(state);
+  const rows = order.map(([i, it]): (typeof order)[number] => [i, known.get(it)?.trip ?? it]);
+  const groupsOf = (list: typeof rows) =>
+    departureGroups(
+      list,
+      selectedRoute,
+      transitTime.arriveBy ? transitTime.time : undefined,
+      countryAt,
+    );
+  const sharing = !rentals && state.sharing;
+  const [others, shared] = sharing
+    ? [rows.filter(([, it]) => !usesSharing(it)), rows.filter(([, it]) => usesSharing(it))]
+    : [rows, []];
+  const lists = [groupsOf(others), groupsOf(shared)] as const;
+  const groups = lists.flat();
   const current = groups.find((group) => group.index === selectedRoute);
   // A search for tomorrow can also find connections that leave tonight: then every day's
-  // connections get its date. Shared vehicles always leave now. A day is the one at the place:
-  // where a connection leaves, and for the search the one the time field shows.
+  // connections get its date. Shared vehicles always leave now. The day of the search is the one
+  // the time field shows.
   const place = useTimedPlace();
   const searched = transitTime.time ?? transitRequestedAt;
   const searchZone = place ? zoneAt(place.lngLat) : undefined;
-  const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
-  const showDates = !rentals && departures.some((at) => !sameDay(at, [searched, searchZone]));
-  const days = departures.map((at, i) => {
-    const before = departures[i - 1];
-    return showDates && !(before && sameDay(at, before)) ? formatDate(...at) : undefined;
-  });
+  const isOtherDay = ({ trip }: Connection) =>
+    !rentals && !sameDay(endsOf(trip, zoneAt)[0], [searched, searchZone]);
+  // (of the first list: what comes later with shared vehicles doesn't take the note away)
   const modesMissing =
-    !rentals &&
-    preferredModes.length > 0 &&
-    !itineraries.some((it) => usesPreferredMode(it, state));
-  const every = frequencies(itineraries);
+    !rentals && preferredModes.length > 0 && !others.some(([, it]) => usesPreferredMode(it, state));
+  const list = { current, every: frequencies(itineraries), isOtherDay, hold: useHeld() };
   const fare = selected ? itineraryFare(selected, countryAt) : undefined;
+  // Below the list the trip is in: a list that comes later is under them.
+  const theirs = !!sharing && !!found && usesSharing(found);
+  const own = lists[theirs ? 1 : 0];
+  const details =
+    selected && found ? (
+      <div className="route-details">
+        <div className="route-summary">
+          <div>
+            <strong>{formatDuration(selected.durationS)}</strong>
+            <span className="muted">
+              {" · "}
+              {formatSpan(...endsOf(selected, zoneAt), undefined, own.some(isOtherDay))}
+            </span>
+            <WalkWarnings itinerary={selected} />
+          </div>
+          {current ? <JourneyDepartures group={current} compact /> : null}
+        </div>
+        {fare ? (
+          <p className="fare-note muted small">
+            <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
+          </p>
+        ) : null}
+        {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
+        <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
+      </div>
+    ) : null;
   return (
     <div className="transit-results">
       {itineraries.length ? (
         <>
-          {modesMissing ? <p role="status">{t("transitModesUnavailable")}</p> : null}
-          {cursors?.earlier ? (
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy !== undefined}
-              onClick={() => load("earlier")}
-            >
-              {busy === "earlier" ? t("routing") : t("earlierConnections")}
-            </button>
+          {sharing ? (
+            <SharingLine
+              key={transitRequestedAt}
+              trips={shared.map(([, it]) => it)}
+              others={others.map(([, it]) => it)}
+              onOpen={jump.open}
+              button={jump.button}
+            />
           ) : null}
-          <ul className="route-list">
-            {groups.map((group, i) => (
-              <li key={group.departures[0]?.trip.id ?? group.trip.id}>
-                {days[i] ? <h3 className="route-date">{days[i]}</h3> : null}
-                <ItineraryOption
-                  itinerary={group.trip}
-                  everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
-                  selected={group === current}
-                  onSelect={() =>
-                    dispatch({
-                      type: rentals ? "selectRental" : "selectRoute",
-                      index: group.index,
-                    })
-                  }
-                />
-                <JourneyDepartures group={group} />
-              </li>
-            ))}
-          </ul>
-          {cursors?.later ? (
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy !== undefined}
-              onClick={() => load("later")}
-            >
-              {busy === "later" ? t("routing") : t("laterConnections")}
-            </button>
+          {modesMissing ? (
+            <p role="status">{t(sharing ? "transitModesUnshared" : "transitModesUnavailable")}</p>
           ) : null}
+          <Connections {...list} groups={lists[0]} />
+          {theirs ? null : details}
         </>
       ) : null}
-      {selected && found ? (
-        <div className="route-details">
-          <div className="route-summary">
-            <div>
-              <strong>{formatDuration(selected.durationS)}</strong>
-              <span className="muted">
-                {" · "}
-                {formatSpan(...endsOf(selected, zoneAt), undefined, showDates)}
-              </span>
-              <WalkWarnings itinerary={selected} />
-            </div>
-            {current ? <JourneyDepartures group={current} compact /> : null}
-          </div>
-          {fare ? (
-            <p className="fare-note muted small">
-              <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
-            </p>
-          ) : null}
-          {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
-          <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
-        </div>
-      ) : null}
       {actions}
+      {shared.length ? (
+        <>
+          <h2 className="sharing-title" ref={jump.heading} tabIndex={-1}>
+            {t("useSharing")}
+          </h2>
+          <Connections {...list} groups={lists[1]} theirs />
+          {theirs ? details : null}
+        </>
+      ) : null}
       {itineraries.length ? (
         <TransitAttribution timetable={!rentals} sharing={sharingCredits(itineraries)} />
       ) : null}

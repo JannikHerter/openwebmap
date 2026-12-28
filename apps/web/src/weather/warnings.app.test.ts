@@ -155,3 +155,36 @@ test("a place card shows the air quality at the nearest station, credited", asyn
     "https://www.govdata.de/dl-de/by-2-0",
   );
 });
+
+test("the new warning sources keep their own credits, original text and licence links", async () => {
+  const warnings = [
+    { ...meteoalarm, source: "fmi", group: "ROAD", issuer: "Finnish Meteorological Institute" },
+    { ...meteoalarm, id: "hr", source: "dhmz", issuer: "DHMZ" },
+    {
+      ...meteoalarm,
+      id: "es",
+      source: "aemet",
+      issuer: "Fuente: AEMET",
+      lang: "es",
+      headline: "Costeros",
+      translations: {},
+    },
+  ] satisfies WarningsResponse["warnings"];
+  const { asked } = await openApp(DOM, { routes: { [WARNINGS]: { warnings } } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(asked(WARNINGS).at(-1)?.searchParams.get("sources")?.split(",")).toEqual(
+    expect.arrayContaining(["aemet", "fmi", "dhmz", "anm"]),
+  );
+  expect(card.textContent).toContain("hazardous driving conditions");
+  expect(card.textContent).toContain("Costeros");
+  expect(card.textContent).toContain("Sea areas adapted from DHMZ");
+  const links = [...card.querySelectorAll("a")].map((a) => a.href);
+  expect(links).toEqual(
+    expect.arrayContaining([
+      "https://www.aemet.es/es/nota_legal",
+      "https://alerts.fmi.fi/cap/feed/atom_fi-FI.xml",
+      "https://data.gov.hr/otvorena-dozvola",
+      "https://meteo.hr/upozorenja/Croatia_Sea_Regions.tar",
+    ]),
+  );
+});

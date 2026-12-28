@@ -2,7 +2,8 @@
 
 OpenWebMap only uses traffic data that is **publicly available**. This file documents every
 source: who publishes it, the licence, how often it changes, how locations are referenced
-and how we map them onto OSM.
+and how we map them onto OSM. The [December reuse check](../research/2026-12-licences-traffic.md)
+also covers feeds we leave out, including the two opt-ins below.
 
 ## In use
 
@@ -22,7 +23,7 @@ Quirks:
   derived from the German validity text (`schedule.ts`), e.g.
   `Jeden Montag … zwischen dem 17.11.26 und dem 28.11.26 von 20:00 bis 05:00 Uhr.`
 - Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
-  terms for these are unclear, so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
+  [terms for these remain unclear](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic), so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
 - `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
   bad match can't close the main carriageway.
 
@@ -204,7 +205,7 @@ Comments are road-crew notes in Luxembourgish/French; phone numbers in them are 
 | Endpoint | `https://www.verkeerscentrum.be/uitwisseling/datex2v3full` (`/situations` needs auth) |
 | Format | DATEX II **v3** `SituationPublication` (~500 records, ~1.2 MB, not compressed) |
 | Content | Queues (with length), accidents, broken-down vehicles, roadworks, lane layouts and temporary traffic lights on the Flemish motorways and AWV's regional roads (N roads) |
-| Locations | **Lambert 72 (EPSG:31370)** everywhere — GML `posList` "x y", and even inside `<latitude>`/`<longitude>` of points (y/x). Converted in `src/lambert72.ts` (verified against PROJ). ALERT-C codes (table 601) are ignored |
+| Locations | **Lambert 72 (EPSG:31370)** everywhere — GML `posList` "x y", and even inside `<latitude>`/`<longitude>` of points (y/x). Converted in `packages/shared/src/lambert72.ts` (verified against PROJ). ALERT-C codes (table 601) are ignored |
 | Refresh | Live; we poll every 2 min |
 | Licence | **[Modellicentie Gratis Hergebruik v1.0](https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0)**: free reuse, also commercial, with attribution (AWV named none, so we name the publisher: "Vlaams Verkeerscentrum", AWV in the sources list); no impression of acting for AWV (confirmed by AWV 2026-12-09, [licence-requests.md](licence-requests.md)) |
 
@@ -530,7 +531,7 @@ Rules (`src/sources/cita-flow.ts`):
 | Content | Closures, slow traffic, lane closures, works, accidents, stranded vehicles, winter equipment. State, regional and provincial roads; not Catalonia and the Basque Country, which run their own services |
 | Locations | A stretch by its two ends (`tpegLinearLocation`: WGS84, road number, kilometre points, compass direction and the way the kilometres run), or one point. No line, no text |
 | Refresh | Written every minute; we poll every 5 min |
-| Licence | **Not confirmed, so the source is off unless `TRAFFIC_SOURCES` names it** (`optIn`). The dataset page with the licence field answered 503 and 504 on 2026-12-23. Search results name CC BY for an older version of the feed and for the DGT's safety messages on datos.gob.es, which isn't this dataset. Once read: quote it here, set `license` and `attribution` in `dgt.ts` and remove `optIn` ([open request](licence-requests.md)) |
+| Licence | **Unconfirmed.** Off unless named in `TRAFFIC_SOURCES` (`optIn`). On 2026-12-28 the v3.7 catalogue pages returned 503 and CKAN returned 403. [What we could verify](../research/2026-12-licences-traffic.md#spain). Confirm the exact grant and credit before changing `license`, `attribution` and `optIn` in `dgt.ts` ([open request](licence-requests.md)). |
 
 Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-ends)):
 - `to` comes before `from` in the XML. `from` → `to` is the driving direction: `positive` stretches run
@@ -710,6 +711,33 @@ Turned round, 11 of the other 58 would fit, so a name or a one-way street is wro
 **326 of the 418 (250 km) had a state at all** in December. Of those with one, 12 % were slow at 18 h and 2 to
 3 % at night.
 
+### Speeds on Madrid's M-30 (ES) — `madrid-flow`
+
+| | |
+|---|---|
+| Publisher | Ayuntamiento de Madrid, [Tráfico en tiempo real](https://datos.madrid.es/dataset/202087-0-trafico-intensidad/information) |
+| Endpoint | [pm.xml](https://informo.madrid.es/informo/tmadrid/pm.xml), 2.2 MB, no registration |
+| Content | Mean speed, flow and occupancy. The city streets give no speeds. |
+| Refresh | Every five minutes, polled at that interval. Ignore files more than 15 minutes from the current time. |
+| Licence | CC BY 4.0 on the dataset page, checked 2026-12-26. Credit the city and mark the changes. |
+
+The [city's manual, pp. 24–25](https://datos.madrid.es/en/dataset/202539-0-semaforos-avisadores/resource/202539-5-semaforos-avisadores/download/202539-5-semaforos-avisadores.pdf#page=24)
+explains the detector code. For example, `PM10091` is on the inner ring (1), at km 0.9 (009),
+on the main carriageway (1). Leave out ramps, parallel lanes and roads leading to Madrid.
+Some codes are old. Check which side each carriageway is on against the other one, and that
+the nearest edge of the road network has the M-30 number and heads within 45° of the
+direction from the neighbouring detectors. It must lie within 6 m, with every alternative
+at least 8 m farther. The map shows up to 400 m each side along this edge. Only edges up to
+800 m can be slowed. A speed of −1 means no reading. Require occupancy in the range 0–100%.
+Apply [CITA's](#cita-detector-speeds-lu--cita-flow)
+checks for too few vehicles and implausible speeds.
+
+On 26 December 2026 the 08:55 UTC file had 4,903 points. All 253 with positive speed and
+`error=N` agreed with the city's November [location table](https://datos.madrid.es/dataset/202468-0-intensidad-trafico/information)
+to within a millimetre in UTM zone 30N. In the 09:00 file, 76 main carriageway readings
+passed the checks and **40** matched the local graph. All 40 were free flowing.
+[Other feeds checked](../research/2026-12-mobility-followup.md).
+
 ### Servei Català de Trànsit (ES) — `sct`
 
 | | |
@@ -832,6 +860,46 @@ Rules (`src/sources/eismoinfo.ts`, `src/sources/eismoinfo-flow.ts`):
   36 vehicles an hour is used.
 - The feed's limits are the road class's, not the place's (90 at a counter in a village). Slow is
   below 85 % of the lowest limit there is: the feed's two and OSM's along the stretch.
+
+### Attiki Odos motorway detectors around Athens (GR) — `attiki-odos`
+
+[Attiki Odos via Greece’s National Access Point](https://data.nap.gov.gr/dataset/traffic-data-from-vehicle-detection-sensors-in-attiki-odos)
+publishes a minute of loop readings as XML and a table of 590 detectors (CKAN, refreshed daily).
+The readings, the table and the matched data are under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+As for Rennes above, the API identifies the matched data by source, the apps credit and link
+the licence, and the conversion is public in `src/sources/attiki-odos.ts` and `src/projections.ts`.
+
+- Join `unitID` to `Device ID`. The table’s X/Y are consistent with Greek Grid (EPSG:2100),
+  including the datum shift. The direction comes from adjacent kilometre posts in the same
+  carriageway series, including where the eastbound motorway goes south. Leave out ramps,
+  unnumbered points and EWPM, whose post order disagrees with the road.
+- The closest drivable edge must be a motorway mainline within 10 m, at least 3 m closer than
+  any other edge, heading within 30° of the series. On 2026-12-27, 219 of 408 numbered positions
+  passed. All 219 matched the nearest way in a separate OSM extract of motorways and ramps.
+- Use only working detectors with plausible speed (km/h), occupancy and flow. A minute can
+  represent just 20 seconds, so require at least 540 vehicles/h (three in 20 seconds). The
+  minute ends in Athens local time. Drop future, ambiguous and over-three-minute-old values.
+  At 09:08 UTC 144 readings passed on the graph. As for NDW, combine their paces per edge and
+  only slow edges covering at most 3 km per reading.
+
+### Statens vegvesen travel times (NO) — `vegvesen-flow`
+
+[Reisetider](https://dataut.vegvesen.no/dataset/reisetider) covers selected Norwegian main roads.
+Statens vegvesen publishes the directed lines and times every five minutes via public WFS
+(`TravelTimeSimple_v2` GeoJSON), under [NLOD 2.0](https://data.norge.no/nlod/en/2.0).
+The agency is [retiring the antennas through 2027](https://www.vegvesen.no/fag/teknologi/apne-data/et-utvalg-apne-data/datex/informasjon-og-nyheter/planlagt-sanering-av-reisetidsdata/).
+
+- Use the stable `REFERENCE_ID`, not the changing feature id. Reject missing data, unknown
+  status, inconsistent seconds or implausible speeds, and publications older than ten minutes.
+  Publication time advances for every section together. After the first observation require
+  a change within 15 minutes. Never slow a road before its first change.
+- A free-flow report can take nearly twice the expected time. Require the status and the ratio
+  to agree before showing a speed. A slow or queuing report below 80% of expected speed scales
+  the router’s own speeds by expected / actual travel time, excluding both partial end edges.
+- Follow the directed line, up to 20 km, within 5% of its length and 20 m of its course.
+  From 2026-12-27 09:05 to 09:15 UTC the three publications each had 202 sections. The replay
+  placed 161, 162 and 161. The single slow report had no confirmed change. Its trace would
+  also have been 31% too short.
 
 ### Vegagerðin road conditions (IS) — `vegagerdin`
 
@@ -1012,6 +1080,51 @@ items to the same matching as the v3 feeds (`applyItems` in `situations.ts`).
 
 Idea, not built: veto a closure when NDW loop detectors (real vehicle counts, not
 reconstituted travel times) measure free-flowing traffic on the same edges.
+
+### Road notices on the map
+
+The sources below publish useful reports without enough information to choose which
+directed edges to close. They provide `events` only. Even a notice marked `closure` has
+`blocking: false`, no penalty and no `routable` flag. These sources can't change a route,
+including trips planned ahead and offline navigation. The service excludes them
+from route warnings, where a nearby point could be on another road. At street level the map shows
+the authority's location and the report in its original language.
+
+The dates bracket a report or a construction project. Restrictions can apply to
+part of that time, to one direction, or with exceptions in the description. Neither
+a lane count nor words like “Vollsperrung” establish a full road closure. Every notice
+needs a start and end. The service rechecks them every 30 seconds between polls
+and drops a snapshot after two polling intervals or when the publication gets
+too old, whichever comes first. A replacement snapshot also withdraws missing
+reports. A failed daily download retries after an hour, doubling the delay up
+to a day. Daily sources can miss an early reopening.
+
+| Source and publisher | Terms | Poll and selection |
+|---|---|---|
+| `vegvesen` · [Statens vegvesen](https://www.vegvesen.no/fag/teknologi/apne-data/et-utvalg-apne-data/datex/hva-er-datex/) | [NLOD 2.0](https://data.norge.no/nlod/en/2.0), [messages stay in Norwegian](https://www.vegvesen.no/fag/teknologi/apne-data/et-utvalg-apne-data/datex/bestille-tilgang-til-datex/) | Every 5 min, [public WFS SituationSimple_v2](https://git.vegvesen.no/projects/DATEX2/repos/datex2-spesifications/raw/3.1/wfs-wms/README.md), GeoJSON. Main record and explicit roadClosed records grouped by situation. Only certain, continuous reports. |
+| `copenhagen` · [Københavns Kommune](https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1243) | CC BY 4.0 | Daily [DATEX II 3](https://kbhkort.kk.dk/media/datex2/trafikmelding.xml), published around 14:00 local. Pair the works or event with the measure on the same line and dates. GML EPSG:4258 is latitude first. Only mandatory roadClosed gives a closure. |
+| `pch` · Administration des ponts et chaussées, [current](https://data.public.lu/en/datasets/pch-les-chantiers-actuels/) and [future](https://data.public.lu/en/datasets/pch-les-futurs-chantiers/) | CC0 1.0 | Daily DATEX II 2, N and CR roads. Take roadBlocked from impact. TPEG often says direction unknown, exceptions include school buses and residents. Draw a trace only when the road number and endpoints agree, otherwise the first point. CITA covers motorways. |
+| `paris` · [Ville de Paris](https://opendata.paris.fr/explore/dataset/circulation_evenement/) | [Licence Ouverte 1.0](https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf), credit and update time on each report | Every 15 min, Paris Data's full JSON export. Keep the CIFS line in the order given, distinguish ONE_DIRECTION and preserve explicit UTC offsets. Some summer dates give +01:00 and one-way ramp closures run for months. |
+| `dortmund` · Stadt Dortmund, [current](https://open-data.dortmund.de/explore/dataset/fb66-baustellen-tagesaktuell/) and [planned](https://open-data.dortmund.de/explore/dataset/fb66-baustellen-geplant/) | dl-de/zero-2-0 | Daily JSON exports. Use the city's points and inclusive local dates. Construction polygons can also cover the road above an underpass. |
+| `bologna` · [Comune di Bologna, Settore Mobilità](https://opendata.comune.bologna.it/explore/dataset/lavori-pubblici/) | CC BY 4.0 | Daily JSON export. Only dated works marked in progress with a street, point and traffic impact. Most records have no end. |
+| `south-tyrol` · [Autonome Provinz Bozen via Open Data Hub](https://tourism.api.opendatahub.com/v1/Announcement?source=PROVINCE_BZ&pagesize=1) | CC0 checked on each record | Every 30 min. Single points with the road-work tag. The separate closure tag includes cycle paths and timed restrictions. |
+| `salzburg` · [Stadt Salzburg](https://www.data.gv.at/datasets/468dc562-d99c-4ec1-9edd-8fead87c355e) | [CC BY 3.0 AT](https://creativecommons.org/licenses/by/3.0/at/) | Daily WFS ogdsbg:baustelle, active permits with dates and impact only. Prefer a line to the same permit's intersection. |
+| `zurich` · [Tiefbauamt Kanton Zürich, layer 28.2](https://geolion.zh.ch/geodatensatz/1724) | OGD, free use and redistribution | Daily WFS baustellen-detailansicht requested in WGS84. One point on the construction area. The dates are project dates, including intermittent night works. |
+| `madrid-works` · [Ayuntamiento de Madrid](https://datos.madrid.es/dataset/208252-0-incidencias-viapublica-mapa) | CC BY 4.0 | Every 5 min, PTINFO KML. Read the plain Nombre value and point. Require both dates. For repeated tunnel maintenance, show the current or next shift in Madrid time. |
+| `wales` · [Traffic Wales © Crown copyright](https://traffic.wales/developers) | [OGL 3.0](https://traffic.wales/copyright-statement) | Every 5 min, [roadworks RSS](https://traffic.wales/feeds/roadworks/rss.xml), Welsh Government items with GeoRSS points and local dates. Overnight hours must agree with the date range. No third-party maps or diversion routes. |
+
+On 27 December 2026 the full Norwegian feed gave a useful cross-check. Its nested
+GML uses projected metres. The smaller public view gives longitude and latitude and
+a publication timestamp in epoch seconds. Its ACTIVE flag is zero even on continuous
+works in force. With subperiods the smaller view lacks the actual windows, so those
+reports are omitted. Vehicle dimensions are missing too. A roadClosed record applied
+only over 15 metres. We require an unqualified closure message as well as a closure
+code. Norwegian descriptions are never translated. The apps localise the category.
+
+In Copenhagen 44 current records with zero lanes lacked a roadClosed code, while
+five explicit closures did not say zero. In Luxembourg the same record id can
+refer to several stretches. With the local graph 66 of 85 notices had a confirmed
+road shape. Neither publication establishes which lanes an ordinary car may use.
 
 ## How locations are mapped onto OSM
 
@@ -1243,8 +1356,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | DE | Düsseldorf, Munich, NRW, Hessen, Bavaria | — | No open live flow found on GovData (2026-12-06): yearly counts only (Düsseldorf, BAYSIS DAUZ) |
 | ES | DGT | Closures, queues, works | ✅ written, needs its licence confirmed (`dgt`) |
 | ES | Ajuntament de Barcelona | Traffic state of the main streets | ✅ live (`barcelona-flow`) |
+| ES | Ayuntamiento de Madrid | Detector speeds on the M-30 | ✅ live (`madrid-flow`) |
 | ES (Catalonia) | Servei Català de Trànsit | Queues, closures, works | ✅ live (`sct`) |
-| ES (Basque Country) | Trafikoa | Its own reports: not in the DGT's feed | Not looked at |
+| ES (Basque Country) | Trafikoa | Reports outside DGT's area | [Euskadi lists CC BY 4.0](../research/2026-12-licences-traffic.md#spain). REST includes history without reliable expiry, live XML timed out |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
 | FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
@@ -1255,21 +1369,24 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ live (`digitraffic`, `digitraffic-tms`) |
 | LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ live (`eismoinfo`, `eismoinfo-flow`) |
+| GR | Attiki Odos | Motorway detector speeds around Athens | ✅ live (`attiki-odos`) |
 | IS | Vegagerðin | Road conditions, incidents | ✅ live (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
 | IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ live (`a22`) |
 | IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
-| IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
+| IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | Roadwork notices only (`south-tyrol`) |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
-| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | No registration, OGL, credit asked; 1 incident and 1 roadwork on 2026-12-23: display at best |
+| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | Roadwork notices only (`wales`) |
 | UK (Northern Ireland) | TrafficwatchNI RSS (`rss.trafficwatchni.com`) | 1,610 roadworks, incidents as text (2026-12-23) | No registration, OGL; **no coordinates**, not usable |
 | SK, RO | National access points | — | No open live feed found (2026-12-23). The EU's monitoring page has Slovakia's with "no operations running" |
+| NO | Statens vegvesen | Travel times on selected main roads | ✅ live (`vegvesen-flow`) |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
 
 The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.
 
-**Not usable:** TomTom/HERE/INRIX free tiers (terms forbid storing or building databases),
-Waze for Cities (partner-only, no public redistribution).
+[Commercial feeds](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic)
+remain out. We have no verified grant to build and republish traffic data from TomTom, HERE,
+INRIX or Waze for Cities.
 
 ## Long term: our own probe data
 

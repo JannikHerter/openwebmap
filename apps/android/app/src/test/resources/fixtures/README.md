@@ -6,7 +6,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 
 | File | Request |
 |---|---|
-| `route/zuerich-bregenz.json` | OpenWebMap gateway, 2026-12-20, Zürich HB → Bregenz Bahnhof by car with `admin_crossings: true`. Austria has a blank country code. Shape simplified to 500 m, turns and canton changes trimmed and indices adjusted for the preview. |
+| `route/zuerich-bregenz.json` | OpenWebMap gateway, 2026-12-20, Zürich HB → Bregenz Bahnhof by car with `admin_crossings: true`. Austria has a blank country code. Shape simplified to 500 m, turns and canton changes trimmed and indices adjusted for the preview. The motorway's time is made up (2100 s), for its fuel estimate. |
 | `route/koeln-car.json` | `POST /api/route/route`, car, Köln-Ehrenfeld (6.9183, 50.9512) → Koelnmesse, Deutz (6.9805, 50.9423), live traffic, English. The route of the navigation scenarios. The request without live traffic gave the same answer. |
 | `route/koeln-car-reroute.json` | the same destination from where the simulated car is after leaving that route (6.921276, 50.952444) |
 | `route/koeln-car-via-innenstadt.json` | the same trip from 30 m along the route through the city centre (a `through` point at 6.9620, 50.9360): another way to the same destination |
@@ -68,8 +68,24 @@ built with `geocoder build --out <dir> < hn-city.jsonl`, cut with `geocoder offl
 <dir> --bbox 6.09,49.72,6.19,49.75 --region hn-city` and stored with 4 KB pages (57 KB).
 
 `offline/country.search.sqlite` is made the same way from `offline/country.jsonl` (the places of the
-geocoder's test `the_nearest_in_the_country`), with `--bbox 8,35,25,55 --region country`.
+geocoder's test `the_nearest_in_the_country`), with `--bbox 3,35,25,55 --region country`.
 
 `offline/other-town.search.sqlite` is made the same way from `offline/other-town.jsonl` (the dump of
 the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen and a village of its
 district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7).
+
+`offline/canton-letters.search.sqlite` is made the same way from `offline/canton-letters.jsonl` (the dump of
+the geocoder's test `letters_of_the_canton_behind_a_town`: streets of Swiss towns, Mauren and a made-up
+German town, numbers made up; box 7,47,12,49).
+
+`offline/street-names.search.sqlite` is made the same way from `offline/street-names.jsonl` (the same file as
+`apps/geocoder/testdata/street-names.jsonl` of the geocoder's test `streets_by_their_names_abroad`: streets of
+Tbilisi and Athens and places on them, simplified, and one of Malta for its abbreviations; box -4,35,46,43).
+
+`offline/sights-and-stops.search.sqlite` is made the same way from `offline/sights-and-stops.jsonl` (the same file
+as `apps/geocoder/testdata/sights-and-stops.jsonl` of the geocoder's test `a_sight_before_its_stops_in_the_town_typed`:
+a sight, its stops, and made-up shops and streets in Berlin; box 13,52,14,53).
+
+`offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
+and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
+name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).

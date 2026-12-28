@@ -53,6 +53,19 @@ test("a connection shows its lines and stops, on the map only while the tab is o
   await waitFor(() => expect(drawn()).toEqual([false, false]));
 });
 
+test("a trip to an airport says which terminal it goes to", async () => {
+  const walk = (name: string) => async () => {
+    const app = await openPlan((plan) => {
+      const legs = plan.itineraries[0]?.legs;
+      Object.assign(leg(legs, -1), { mode: "WALK", to: { name, lat: 51.2199, lon: 6.7942 } });
+    });
+    return app.$$(".legs .walk-leg").at(-1)?.textContent;
+  };
+  expect(await walk("Terminal 2")()).toMatch(/^Walk .*Terminal 2$/);
+  // MOTIS' own name for the destination says nothing
+  expect(await walk("END")()).not.toContain("END");
+});
+
 test("dates separate the days when a connection leaves on another day than searched for", async () => {
   const dates = (app: App) => app.$$(".route-date").map((el) => el.textContent);
   // the recorded connections all leave on the day searched for: the time field has the date
