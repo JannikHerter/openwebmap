@@ -1292,6 +1292,8 @@ export function reducer(state: AppState, action: Action): AppState {
       // (not the same train of a search with another time, or one with the option off)
       const isAsked = ({ chances }: TransitItinerary) =>
         !!chances && "asked" in chances && chances.asked === action.asked;
+      // (what is known live goes by the trips' objects: those with nothing new stay the same ones)
+      if (!state.itineraries.some(isAsked)) return state;
       const itineraries = state.itineraries.map((it) => {
         if (!isAsked(it)) return it;
         const { chances: _asked, recommended: before, ...trip } = it;
@@ -1304,18 +1306,21 @@ export function reducer(state: AppState, action: Action): AppState {
       });
       // the list with shared vehicles comes later and leaves the first one's suggestion alone
       const isOther = (it: TransitItinerary) => !!state.sharing && usesSharing(it);
+      const first = state.itineraries.filter((it) => !isOther(it));
+      const answered = itineraries.filter((it) => !isOther(it));
       const next = {
         ...state,
         itineraries: [
-          ...suggestInTime(itineraries.filter((it) => !isOther(it))),
+          ...(first.some(isAsked) ? suggestInTime(answered) : answered),
           ...itineraries.filter(isOther),
         ],
       };
       // the selection follows to the trip suggested now, but not from one somebody has chosen, or
-      // may be reading by the time of a second page
-      const first = state.itineraries.filter((it) => !isOther(it));
+      // may be reading by the time of a second page, nor from or to one with a shared vehicle
       const isFirst = first.some(isAsked) && !first.some(knownChances);
-      return isFirst && !state.isRouteChosen ? selectTransitDefault(next) : next;
+      const selected = state.itineraries[state.selectedRoute];
+      const follows = isFirst && !state.isRouteChosen && !(selected && isOther(selected));
+      return follows ? selectTransitDefault(next, true) : next;
     }
     case "sharingLoaded": {
       const { plan } = action;
@@ -1503,12 +1508,12 @@ function byTransfers({ transitTime, transitRequestedAt }: AppState) {
     (transitTime.arriveBy ? j - i : i - j);
 }
 
-function selectTransitDefault(state: AppState): AppState {
+function selectTransitDefault(state: AppState, onlyFirst = false): AppState {
   const all = transitOrder(state);
   // From the first list, unless only trips with shared vehicles use a preferred mode.
   const rows = state.sharing ? all.filter(([, it]) => !usesSharing(it)) : all;
   const prefers = ([, it]: (typeof all)[number]) => usesPreferredMode(it, state);
-  const preferred = rows.some(prefers) ? rows.filter(prefers) : all.filter(prefers);
+  const preferred = (onlyFirst || rows.some(prefers) ? rows : all).filter(prefers);
   const choices = preferred.length ? preferred : rows;
   // The one the service suggests. Else (an older one) "arrive by" selects the last connection.
   // With "fewer transfers" on, the latest of the equally simple trips is already at the top.
@@ -1545,9 +1550,12 @@ function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
   const [top] = sure.length
     ? sure.sort((a, b) => b.start - a.start)
     : all.toSorted((a, b) => chance(b) - chance(a) || b.start - a.start);
-  return all.map(({ recommended: _before, ...it }) =>
-    it.id === top?.id ? { ...it, recommended: true } : it,
-  );
+  return all.map((it) => {
+    const isTop = it.id === top?.id;
+    if (isTop === !!it.recommended) return it;
+    const { recommended: _before, ...trip } = it;
+    return isTop ? { ...trip, recommended: true } : trip;
+  });
 }
 
 /** One page less to be looked at for shared vehicles. */

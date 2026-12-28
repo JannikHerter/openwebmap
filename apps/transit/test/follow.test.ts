@@ -86,6 +86,7 @@ async function on(
     known?: object[] | undefined;
     steps?: boolean;
     rental?: PlanDeps["rental"];
+    rentalOpen?: PlanDeps["rentalOpen"];
     /** A stop besides the stations: "N". */
     stop?: typeof A;
     maxDirectS?: number;
@@ -121,6 +122,7 @@ async function on(
     motis: fake.asMotis(),
     valhalla,
     ...(o.rental ? { rental: o.rental } : {}),
+    ...(o.rentalOpen ? { rentalOpen: o.rentalOpen } : {}),
     maxPrePostS: 900,
     maxDirectS: o.maxDirectS ?? 1800,
     now: () => new Date(T0 + now * 60_000),
@@ -228,6 +230,28 @@ describe("following a trip", () => {
     const known = (await on(50, [one(), { ...two(), cancelled: true }])).known;
     expect(await ids(known)).toEqual(["5"]);
     expect(await ids(undefined)).toContain("2");
+  });
+
+  it("their trip stays the first where shared bikes of another way are closed", async () => {
+    const walk = (min: number) => ({ ...two(), tripId: undefined, mode: "WALK", startTime: at(min), endTime: at(min + 5) }) as unknown as MotisLeg; // biome-ignore format: a row
+    const way = (id: string, from: number, to: number): MotisItinerary => {
+      const ride = vehicle(id, [["C", from], ["D", to]]); // biome-ignore format: a row
+      const legs = [ride, walk(to)];
+      return { startTime: at(from), endTime: at(to + 5), duration: (to + 5 - from) * 60, transfers: 0, legs }; // biome-ignore format: a row
+    };
+    // one leaves before theirs, one after the page of an hour that MOTIS has looked at
+    const found = [way("closed", 72, 95), way("earlier", 67, 104), way("later", 140, 160)];
+    const isOpen = (it: MotisItinerary) => it.legs[0]?.tripId !== "closed";
+    const said = { ride: 1, aboard: false };
+    const { own, plan, of } = await on(66, [one(), two()], { found, rentalOpen: isOpen, said });
+    const ids = plan?.itineraries.map((it) => it.legs.find((l) => l.tripId)?.tripId);
+    expect([own, ids?.[0]]).toEqual([true, "2"]);
+    expect(ids).toEqual(expect.arrayContaining(["earlier", "later"]));
+    // and what is asked about them is in their order
+    expect(of?.own).toBe(true);
+    expect(of?.trips.map((t) => t.leaves)).toEqual(
+      plan?.itineraries.map((it) => Date.parse(it.startTime)),
+    );
   });
 
   it("nobody misses a train because only its arrival is known to be late", async () => {
