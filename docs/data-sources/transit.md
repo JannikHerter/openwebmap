@@ -1388,6 +1388,16 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
+- **Trip ids of another export** (`renumbered`: Chamonix, Léo in Auxerre, Semo, Zest in Menton). The live feed has the
+  timetable's stops, but not its trip ids ("VNO3567195" is "3567195-CHAMX_…"), so MOTIS finds no trip. Among the trips
+  of the day that call at all the reported stops in their order, take the one whose id has the same number of five or more
+  digits, if only one has it. Else take the only trip planned at the reported times less their delay. The checks above
+  then apply, but for the route. Cancellations (nothing to check them by) and all trips from 22:00 to 4:00 UTC are left out. On
+  28 December 2026 at 10:48 this found all 42 trips of Semo and half of Léo's 32 (the other half has other
+  stop ids). Of Chamonix' 30 trips reported in the last five minutes it found 29, of Zest's 23 it found 19.
+- **Live feeds not used, as nothing in them fits the timetable** (28 December 2026): RTCA in Carcassonne and Transvilles in
+  Valenciennes (other ids for trips, routes and stops), and Artis in Arras (its urban feed has other trip ids and no
+  delays, its other address doesn't answer). We looked for a newer timetable file with these ids and found none.
 - [Autolinee Toscane](https://dati.toscana.it/dataset/rt-oraritr) publishes trip updates
   and alerts separately under CC BY 4.0. Match the bus trips as above. In the 27 December
   2026 sample MOTIS matched all 610 retained trips and all 1,192 route references.

@@ -194,8 +194,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 357",
-      "prepare 448",
+      "merged 360",
+      "prepare 451",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

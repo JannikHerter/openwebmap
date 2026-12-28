@@ -68,7 +68,7 @@ def build(root, first):
                         db.execute("INSERT INTO versions VALUES (?, ?)", (tag, info["feed_version"]))
                     elif adapter in ("pid", "avl"):
                         lines(db, tag, source, adapter)
-                    elif adapter in ("calls", "renfe"):
+                    elif adapter in ("calls", "renfe", "renumbered"):
                         trips(db, tag, source, {p.name for p in folder.iterdir()}, first)
             except (OSError, KeyError, ValueError, StopIteration, IndexError, csv.Error, sqlite3.Error) as e:
                 print(f"    {tag}: no realtime index: {e}", file=sys.stderr)
