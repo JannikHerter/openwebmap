@@ -49,16 +49,16 @@ MODE="${MODE:-import}"
 check_urls() {
   source "$ROOT/scripts/data/transit-feeds.sh"
   # (a region can have no realtime feed: then no "rt" line, not an empty one)
-  { [[ ${#TRANSIT_RT_FEEDS[@]} == 0 ]] || printf '%s\n' "${TRANSIT_RT_FEEDS[@]}"; } | cut -d'|' -f1,2 |
+  { [[ ${#TRANSIT_RT_FEEDS[@]} == 0 ]] || printf '%s\n' "${TRANSIT_RT_FEEDS[@]}"; } | cut -d'|' -f1,2,4 |
     python3 -I -c '
 import json, re, sys
 d, relay = sys.argv[1], re.escape(sys.argv[2])
 # (id, url) of each feed, the ids as import-transit.sh writes them ("<feed>-<n>" for realtime)
 allowed, count = set(), {}
 for line in sys.stdin:
-    name, url = line.rstrip("\n").split("|")
+    name, url, *adapter = line.rstrip("\n").split("|")
     count[name] = count.get(name, 0) + 1
-    allowed.add((f"{name}-{count[name]}", url))
+    allowed.add((f"{name}-{count[name]}", url, *adapter))
 def relay_ok(u):
     return re.fullmatch(relay + r"/internal/gtfs-rt/[a-z0-9]+(-[a-z0-9]+)*-[0-9]+", u)
 for n, line in enumerate(open(f"{d}/config.yml", encoding="utf-8"), 1):
@@ -74,7 +74,8 @@ feeds = json.load(open(f"{d}/{name}", encoding="utf-8"))
 if not isinstance(feeds, list):
     sys.exit(f"{name}: not a list")
 for f in feeds:
-    if not isinstance(f, dict) or set(f) != {"id", "url"} or (f["id"], f["url"]) not in allowed:
+    if (not isinstance(f, dict) or set(f) not in ({"id", "url"}, {"id", "url", "adapter"})
+            or tuple(f[k] for k in ("id", "url", "adapter") if k in f) not in allowed):
         sys.exit(f"{name}: {json.dumps(f)} is not a feed this box lists")
 if len({f["id"] for f in feeds}) != len(feeds):
     sys.exit(f"{name}: an id twice")

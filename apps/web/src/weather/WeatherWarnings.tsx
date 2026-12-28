@@ -10,6 +10,10 @@ import { LicensedText } from "../ui/LicensedText.tsx";
 
 const GROUPS: Record<string, MessageKey> = {
   WIND: "wxWind",
+  ROAD: "wxRoad",
+  PEDESTRIAN: "wxPedestrian",
+  DUST: "wxDust",
+  MELT: "wxMelt",
   RAIN: "wxRain",
   SLIPPERINESS: "wxIce",
   FROST: "wxFrost",
@@ -69,6 +73,10 @@ const SOURCES: Record<WeatherWarning["source"], MessageKey> = {
   geosphere: "wxSourceGeosphere",
   meteolux: "wxSourceMeteolux",
   meteoalarm: "wxSourceMeteoalarm",
+  dhmz: "wxSourceDhmz",
+  aemet: "wxSourceAemet",
+  fmi: "wxSourceFmi",
+  anm: "wxSourceAnm",
 };
 
 /** The publishers this app can credit, as the service takes them: it leaves out the others. */
@@ -119,7 +127,7 @@ export function SourceCredits({
 }) {
   const known = [...new Set(sources)].filter(sourceLine);
   const lines = known.map((source) => sourceLine(source) + note(source));
-  if (known.includes("meteoalarm")) lines.push(METEOALARM_DISCLAIMER);
+  if (known.includes("meteoalarm") || known.includes("dhmz")) lines.push(METEOALARM_DISCLAIMER);
   return lines.map((line) => (
     <p
       key={line}
@@ -224,6 +232,9 @@ export function WarningDetails({
   );
 }
 
+export const showOriginal = (w: WeatherWarning) =>
+  ["meteoalarm", "dhmz", "aemet", "fmi", "anm"].includes(w.source);
+
 /**
  * The publisher's texts, in the UI language if it has them. MeteoAlarm's (whose terms ask for the
  * original next to our translated type) else in English, or in the service's own language.
@@ -231,10 +242,9 @@ export function WarningDetails({
 export function WarningText({ warning: w }: { warning: WeatherWarning }) {
   const own = w.lang ?? "de";
   const textIn = (lang: string) => (lang === own ? w : w.translations?.[lang]);
-  const lang =
-    w.source === "meteoalarm"
-      ? ([language, "en"].find((l) => textIn(l)?.headline) ?? own)
-      : language;
+  const lang = showOriginal(w)
+    ? ([language, "en"].find((l) => textIn(l)?.headline) ?? own)
+    : language;
   const text = textIn(lang);
   if (!text?.headline) return null;
   return (

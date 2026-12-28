@@ -5,6 +5,7 @@ import { t } from "../lib/i18n.ts";
 import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { IMAGERY_FROM, IMAGERY_SOURCES } from "../map/style.ts";
+import { hasSignChecks } from "../signs/available.ts";
 import { useSky } from "../sky/table.ts";
 import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
@@ -66,6 +67,17 @@ export function LayersPanel({
     };
   }, []);
 
+  const [signs, setSigns] = useState(layers.speedSigns);
+  useEffect(() => {
+    let open = true;
+    void hasSignChecks().then((has) => {
+      if (open && has) setSigns(true);
+    });
+    return () => {
+      open = false;
+    };
+  }, []);
+
   const satellite = layers.base === "satellite";
   const toggles = [
     {
@@ -107,6 +119,14 @@ export function LayersPanel({
       on: layers.warnings,
       toggle: () => setLayers({ warnings: !layers.warnings }),
     },
+    // (one at a time: each colours the whole map)
+    ...(["temperature", "wind"] as const).map((field) => ({
+      id: field,
+      icon: field === "wind" ? ("wind" as const) : ("thermometer" as const),
+      label: t(field === "wind" ? "layerWind" : "layerTemperature"),
+      on: layers[field],
+      toggle: () => setLayers({ temperature: false, wind: false, [field]: !layers[field] }),
+    })),
     {
       id: "contours",
       icon: "contours",
@@ -164,6 +184,17 @@ export function LayersPanel({
       on: layers.globe,
       toggle: () => setLayers({ globe: !layers.globe }),
     },
+    ...(signs
+      ? [
+          {
+            id: "speed-signs",
+            icon: "speed-sign",
+            label: t("layerSpeedSigns"),
+            on: layers.speedSigns,
+            toggle: () => setLayers({ speedSigns: !layers.speedSigns }),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -197,7 +228,7 @@ export function LayersPanel({
           </button>
         ))}
       </div>
-      {satellite ? <p className="layers-note">{t("imageryNote")}</p> : null}
+      {satellite ? <p className="layers-note">{t("imageryZoomLevels")}</p> : null}
       {satellite ? (
         <label className="select-row layers-year">
           {t("imageryYear")}

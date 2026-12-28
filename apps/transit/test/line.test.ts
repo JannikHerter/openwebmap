@@ -95,6 +95,38 @@ describe("Line", () => {
     (await next)();
     expect(line.status()).toEqual({ active: 0, waiting: 0 });
   });
+
+  it("lets a client have so many: a new one takes the place of its oldest waiting", async () => {
+    const line = new Line(1, 1, 3);
+    const ask = (client: string, kind = "area") =>
+      line.enter("near", NEVER, undefined, { client, kind, most: 2 });
+    const working = await ask("a");
+    const oldest = ask("a");
+    const others = [ask("b"), ask("a", "hike")]; // (each kind is counted by itself)
+    const newest = ask("a"); // (there is no fourth place to wait: it gets the oldest's)
+    await expect(oldest).rejects.toMatchObject({ status: 503, message: "busy" });
+    expect(line.status()).toEqual({ active: 1, waiting: 3 });
+    working();
+    for (const next of [...others, newest]) (await next)();
+    expect(line.status()).toEqual({ active: 0, waiting: 0 });
+  });
+
+  it("lets another client's go first when a client's work is done", async () => {
+    const line = new Line(1, 1);
+    const seen: string[] = [];
+    const ask = (client: string, name: string) =>
+      line.enter("near", NEVER, undefined, { client }).then((leave) => {
+        seen.push(name);
+        return leave;
+      });
+    const waiting = ["a1", "a2", "a3", "b1", "b2", "c1"].map((n) => ask(n.charAt(0), n));
+    for (const [i, name] of ["a1", "b1", "a2", "b2", "a3", "c1"].entries()) {
+      await settled();
+      expect(seen[i]).toBe(name);
+      (await waiting[["a1", "a2", "a3", "b1", "b2", "c1"].indexOf(name)])?.();
+    }
+    expect(line.status()).toEqual({ active: 0, waiting: 0 });
+  });
 });
 
 /** The real client, and a MOTIS that answers a search when the test says so. */

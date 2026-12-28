@@ -38,6 +38,7 @@ fn options(dir: &TempDir) -> build::Options {
         extra_tags: Vec::new(),
         max_bad_ratio: 0.001,
         names: None,
+        facilities: None,
     }
 }
 
@@ -121,6 +122,8 @@ fn builds_and_answers_queries() {
     // "Müller Straßenbahn" for "Müllerstraße Karlsruhe"
     assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe+Karlsruhe"), vec![302]);
     assert_eq!(ids("q=M%C3%BCllerstr.+Karlsruhe"), vec![302]);
+    // it has no house numbers
+    assert_eq!(ids("q=M%C3%BCllerstra%C3%9Fe+10+Karlsruhe"), vec![302]);
     // a comma in the query doesn't put the name written apart before the same name as typed
     assert_eq!(ids("q=rastatterstra%C3%9Fe,")[..2], [301, 300]);
     // written apart, the one-word name isn't found (that would be the reverse split)
@@ -713,6 +716,40 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// Houses that OSM has only as a line from one number to another came with the line's id: the apps took 5 and 7
+/// of "Tondelierlaan" in Gent for one place, and who had saved one had saved both.
+#[test]
+fn houses_along_a_line_have_no_id_of_their_own() {
+    let house = |id: u64, hn: &str, lon: f64| {
+        format!(r#"{{"object_type":"W","object_id":{id},"osm_key":"place","osm_value":"house","address_type":"house","housenumber":"{hn}","address":{{"street":"Tondelierlaan","city":"Gent"}},"country_code":"be","centroid":[{lon},51.0662]}}"#)
+    };
+    let line = |houses: &[String]| format!(r#"{{"type":"Place","content":[{}]}}"#, houses.join(","));
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"be","name":{"name":"Belgique"}}]}"#.to_string(),
+        line(&[house(10, "5", 3.7158), house(10, "7", 3.7160)]),
+        // one building with two numbers
+        line(&[house(20, "9", 3.7162), house(20, "11", 3.7162)]),
+        // a line with a single house, as our own records have it
+        line(&[house(30, "13", 3.7164).replace(r#""country_code""#, r#""on_line":true,"country_code""#)]),
+        // a register has a house of the line too: it is OSM's
+        line(&[house(0, "7", 3.7161).replace(r#""object_type":"W","object_id":0,"#, "")]),
+    ];
+    let (_dir, e) = index_of("on-line", dump.to_vec());
+    for (hn, id) in [("5", None), ("7", None), ("9", Some(20)), ("11", Some(20)), ("13", None)] {
+        let found = features(&e, &format!("q=Tondelierlaan+{hn}+Gent"), false);
+        let found: Vec<_> = found.iter().filter(|f| f["properties"]["housenumber"] == hn).collect();
+        assert_eq!(found.len(), 1, "{hn}: {found:?}");
+        assert_eq!(found[0]["properties"]["osm_id"].as_u64(), id, "{hn}");
+        assert_eq!(found[0]["properties"]["osm_type"].is_null(), id.is_none());
+    }
+    let seven = first_of(&e, "q=Tondelierlaan+7+Gent&limit=1");
+    assert_eq!(seven["housenumber"], "7");
+    let here = features(&e, "lat=51.0662&lon=3.7160", true);
+    assert_eq!(here[0]["properties"]["housenumber"], "7", "found on the map as well");
+    assert_eq!(here[0]["geometry"]["coordinates"][0], 3.716, "where OSM has it");
+}
+
 /// What `countries.json` adds, on one index of four countries: another script, a flat, a street
 /// word written apart, an abbreviation, the country in a language only towns have names in.
 #[test]
@@ -724,6 +761,9 @@ fn addresses_written_other_ways() {
         let house = format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"12","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}""#);
         let street = format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}""#);
         place(cc, id, &street) + "\n" + &place(cc, id + 1, &house)
+    };
+    let hotel = |id: u64, name: &str, importance: f64| {
+        place("de", id, &format!(r#""osm_key":"tourism","osm_value":"hotel","categories":["osm.tourism.hotel"],"address_type":"other","importance":{importance},"name":{{"name":"{name}"}}"#))
     };
     let dump = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
@@ -745,6 +785,8 @@ fn addresses_written_other_ways() {
         street("es", 120, "Carrer de Mercedes", "Barcelona", "08024").replace(r#""12""#, r#""16-14""#),
         street("es", 130, "Carrer de Mercedes Targa", "Barcelona", "08024").replace(r#""12""#, r#""16""#),
         street("es", 140, "Avinguda de Pedralbes", "Barcelona", "08034"),
+        hotel(170, "Hotel Rose", 0.0).replace("14.42,50.08", "11.6,50.08"),
+        hotel(180, "Hotel Tulpe", 0.4).replace("14.42,50.08", "7.0,50.08"),
     ]
     .join("\n")
         + "\n";
@@ -776,6 +818,8 @@ fn addresses_written_other_ways() {
     assert_eq!(first(&e, "q=Avenida+de+Pedralbes+12,+Barcelona", false)["street"], "Avinguda de Pedralbes");
     // a street called after a country, not one there
     assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
+    // a kind of place in a country asked for isn't too far away
+    assert_eq!(first(&e, "q=Hotel,+Alemania&lat=50.08&lon=14.42&zoom=14", false)["name"], "Hotel Tulpe");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }
@@ -1076,6 +1120,119 @@ fn a_street_without_the_number_in_the_town_typed() {
     }
     // the village's house is still there, as the next result
     assert_eq!(ids(&e, "q=Gartenstraße+17+Tübingen")[..2], [10, 21]);
+}
+
+/// "Reinach AG": the canton's letters behind a town, where only the town of the houses has them.
+/// Without the house, the street in that town comes, not nothing or a street elsewhere.
+#[test]
+fn letters_of_the_canton_behind_a_town() {
+    let place = |cc: &str, id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}"}}]}}"#)
+    };
+    // country, address, postcode, position
+    let aargau = ("ch", r#""city":"Reinach","county":"Bezirk Kulm","state":"Aargau""#, "5734", (8.18, 47.25));
+    let aargau_post = ("ch", r#""city":"Reinach AG","county":"Bezirk Kulm","state":"Aargau""#, "5734", (8.18, 47.25));
+    let basel = ("ch", r#""city":"Reinach","county":"Bezirk Arlesheim","state":"Basel-Landschaft""#, "4153", (7.59, 47.49));
+    let basel_stadt = ("ch", r#""city":"Basel","state":"Basel-Stadt""#, "4051", (7.59, 47.56));
+    let brugg = ("ch", r#""city":"Brugg","county":"Bezirk Brugg","state":"Aargau""#, "5200", (8.20, 47.48));
+    let brugg_post = ("ch", r#""city":"Brugg AG","county":"Bezirk Brugg","state":"Aargau""#, "5200", (8.20, 47.48));
+    let windisch = ("ch", r#""city":"Windisch","county":"Bezirk Brugg","state":"Aargau""#, "5210", (8.22, 47.48));
+    let mauren = ("li", r#""city":"Mauren","county":"Unterland""#, "9493", (9.54, 47.22));
+    let germany = ("de", r#""city":"Reinach","state":"Bayern""#, "80331", (11.5, 48.1));
+    type At<'a> = (&'a str, &'a str, &'a str, (f64, f64));
+    let street = |id: u64, name: &str, importance: f64, (cc, address, pc, (lon, lat)): At| {
+        place(cc, id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":{importance},"name":{{"name":"{name}"}},"address":{{{address}}},"postcode":"{pc}","centroid":[{lon},{lat}]"#))
+    };
+    let house = |id: u64, name: &str, hn: &str, (cc, address, pc, (lon, lat)): At| {
+        place(cc, id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{name}",{address}}},"postcode":"{pc}","centroid":[{lon},{lat}]"#))
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"ch","name":{"name":"Schweiz/Suisse/Svizzera/Svizra"}},{"country_code":"li","name":{"name":"Liechtenstein"}},{"country_code":"de","name":{"name":"Deutschland"}}]}"#.to_string(),
+        street(1, "Hauptstrasse", 0.05, aargau),
+        house(10, "Hauptstrasse", "11", aargau_post),
+        street(2, "Hauptstrasse", 0.06, basel),
+        house(20, "Hauptstrasse", "12", basel),
+        street(3, "Hauptstrasse", 0.07, germany),
+        house(30, "Hauptstrasse", "13", germany),
+        street(4, "Bahnhofstrasse", 0.05, brugg),
+        house(40, "Bahnhofstrasse", "1", brugg_post),
+        street(5, "Bahnhofstrasse", 0.06, windisch),
+        house(50, "Bahnhofstrasse", "1", windisch),
+        street(6, "Oxnerweg", 0.05, mauren),
+        street(7, "Hauptstrasse", 0.05, basel_stadt),
+        place("ch", 8, format!(r#""osm_key":"place","osm_value":"hamlet","categories":["osm.place.hamlet"],"address_type":"district","importance":0.05,"name":{{"name":"Wyssbach"}},"address":{{{}}},"postcode":"5734","centroid":[8.19,47.26]"#, aargau.1)),
+        street(9, "Wyssbachstrasse", 0.05, aargau),
+        street(70, "Strasse 89", 0.07, aargau),
+        street(71, "Strasse 7", 0.05, aargau),
+        house(60, "Oxnerweg", "15", mauren),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("letters");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, id) in [
+        ("Hauptstrasse 11 Reinach AG", 10),
+        ("Hauptstrasse Reinach AG", 1),
+        ("Hauptstrasse 10 Reinach AG", 1),
+        // the houses are in "Reinach AG", the street in Reinach has none: also with the canton's name
+        ("Hauptstrasse 10 Reinach Aargau", 1),
+        ("Hauptstr. 10 Reinach AG", 1),
+        // the hamlet, not Wyssbachstrasse
+        ("Wyssbach 997 Reinach", 8),
+        ("Hauptstrasse 10, 5734 Reinach AG", 1),
+        ("Hauptstrasse 9999 Reinach (AG)", 1),
+        ("Hauptstrasse 10 Reinach BL", 2),
+        ("Hauptstrasse 12 Reinach BL", 20),
+        // (not the 12 in Basel-Landschaft)
+        ("Hauptstrasse 12 Basel BS", 7),
+        ("Bahnhofstrasse 999 Brugg AG", 4),
+        ("Oxnerweg 15 Mauren FL", 60),
+        ("Oxnerweg 99 Mauren FL", 6),
+    ] {
+        assert_eq!(ids(&e, &format!("q={}", q.replace(' ', "+"))).first(), Some(&id), "{q}");
+    }
+    // (7/12 may be the house number, but the street isn't Strasse 89)
+    assert_eq!(ids(&e, "q=Strasse+7+12+Reinach"), [71]);
+}
+
+/// A street by part of its name in another language than the one shown, and by a word for "street"
+/// that its name on the map lacks. The phone's port is checked with the same places
+/// (OfflineSearchTest, fixtures/README.md).
+#[test]
+fn streets_by_their_names_abroad() {
+    let dir = TempDir::new("street-names");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/street-names.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let ask = |q: &str, lang: &str| {
+        let near = if q.contains("Rustaveli") { "lat=41.7&lon=44.8" } else { "lat=37.977&lon=23.726" };
+        ids(&e, &format!("q={}&{near}&zoom=14&lang={lang}", q.replace(' ', "+")))
+    };
+    for lang in ["en", "de", "default"] {
+        // before the theatre and the café on it
+        for q in ["Rustaveli Avenue", "Rustaveli Avenue, Tbilisi", "Shota Rustaveli Avenue"] {
+            assert_eq!(ask(q, lang).first(), Some(&1), "{q}, {lang}");
+        }
+        assert_eq!(ask("Kifisias Avenue", lang).first(), Some(&8), "{lang}");
+        // it is only called Αδριανού; a café on it is "Street Coffee". A station's entrance and a bus
+        // stop next to the map (highway=bus_stop, no street) have just the name typed, a street 9 km
+        // away has "Street" in a longer name: they don't end the search
+        let found = ask("Adrianou Street", lang);
+        assert_eq!(found.iter().find(|id| ![7, 12, 14].contains(*id)), Some(&5), "{lang}: {found:?}");
+        assert!(found.contains(&6) && found.contains(&12), "{lang}: {found:?}");
+        // and of the streets both, though Malta's "St." for "Street" finds the far one a second time
+        assert_eq!(ask("Adrianou Street&layer=street", lang), [5, 14], "{lang}");
+        // without "Street" the search also finds a restaurant, a longer name and one 55 km away
+        let without = ask("Adrianou", lang);
+        assert!([5, 9, 10, 11].iter().all(|id| without.contains(id)), "{lang}: {without:?}");
+        assert!(![9, 10, 11].iter().any(|id| found.contains(id)), "{lang}: {found:?}");
+        assert_eq!(ask("Street Coffee", lang).first(), Some(&6), "{lang}");
+        // the start of "Coffee", though "C" is short for "Calle" in Spain
+        assert_eq!(ask("Adrianou C", lang).first(), Some(&6), "{lang}");
+    }
 }
 
 /// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.
@@ -1447,6 +1604,29 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
+/// branches and its head office, and of streets, whatever their class, the nearest is first.
+#[test]
+fn a_sight_before_its_stops_in_the_town_typed() {
+    let dir = TempDir::new("sights-and-stops");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sights-and-stops.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let first = |q: &str, at: &str| ids(&e, &format!("q={}{at}", q.replace(' ', "+")))[0];
+    let near = "&lon=13.388&lat=52.517&zoom=12&location_bias_scale=0.3";
+    for at in ["", near] {
+        for q in ["Brandenburger Tor", "Brandenburger Tor Berlin", "Brandenburger Tor, Berlin", "Brandenburg Gate Berlin&lang=en"] {
+            assert_eq!(first(q, at), 1, "{q} {at}");
+        }
+    }
+    // the station before its entrance, which is nearer
+    let found = ids(&e, &format!("q=Brandenburger+Tor+Berlin{near}"));
+    let at = |id: u64| found.iter().position(|&i| i == id).unwrap();
+    assert!(at(2) < at(9), "{found:?}");
+    assert_eq!(first("Aldi Berlin", near), 4);
+    assert_eq!(first("Hauptstraße Berlin", near), 6);
+}
+
 /// A place is found by its abbreviation and its official name, and shown with its name.
 #[test]
 fn short_and_official_names_find_a_place() {
@@ -1561,6 +1741,7 @@ fn the_nearest_in_the_country() {
         [
             dumped("sk", 100 + i, "place=village", 0.49, &format!("Hnojné {i}"), (20.0 + east, 48.7)),
             dumped("de", 200 + i, "amenity=doctors", 0.1, "HNO", (12.0 + east, 52.5)),
+            dumped("cz", 400 + i, "place=village", 0.45, &format!("Hnojnice {i}"), (13.0 + east, 50.4)),
         ]
     }));
     // a named city's own, and one 50 km away whose street only begins so
@@ -1573,6 +1754,19 @@ fn the_nearest_in_the_country() {
     // a village of two words, also called by one of them, and a stop in it
     places.push(dumped("mt", 303, "place=village", 0.3, "Il-Marsa", (14.49, 35.88)));
     places.push(with(dumped("mt", 304, "highway=bus_stop", 0.0, "Il-Marsa - Baċir", (14.5, 35.88)), r#"{"city":"Il-Marsa","city:en":"Marsa"}"#));
+    // cinemas around the map, and what is called just "Kino" far away: a sight and a suburb
+    places.push(dumped("de", 500, "amenity=cinema", 0.0, "Kino Saulgau", (9.5, 48.017)));
+    places.push(dumped("de", 501, "amenity=cinema", 0.0, "Central-Center Kino Ehingen", (9.726, 48.283)));
+    places.push(dumped("de", 502, "historic=memorial", 0.1, "Kino", (14.18, 51.12)));
+    places.push(dumped("sk", 503, "place=suburb", 0.2, "Kino", (17.11, 48.15)));
+    // a town called like a kind of place, farther than one of the kind, and a well-known one of a kind
+    places.push(dumped("cz", 504, "place=town", 0.3, "Radnice", (13.61, 49.86)));
+    places.push(dumped("de", 505, "amenity=townhall", 0.0, "Radnice", (8.4, 49.0)));
+    places.push(dumped("pl", 506, "amenity=library", 0.7, "Biblioteka Narodowa", (21.0, 52.21)));
+    places.push(dumped("de", 507, "amenity=library", 0.0, "Biblioteka Ulm", (9.99, 48.4)));
+    // a well-known town whose name begins so
+    places.push(dumped("be", 508, "place=city", 0.6, "Bergen", (3.95, 50.45)));
+    places.push(dumped("de", 509, "tourism=hotel", 0.0, "Berge Hotel", (8.0, 49.0)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -1584,6 +1778,26 @@ fn the_nearest_in_the_country() {
         assert_eq!(ids(&e, &format!("q=Hnojné+3{at}"))[0], 103);
         assert_eq!(ids(&e, &format!("q=aok+kiel{at}"))[..2], [302, 300]);
         assert_eq!(ids(&e, &format!("q=il-marsa{at}"))[0], 303);
+        // the word for a kind of place asks for one around the map
+        let mut cinemas = ids(&e, &format!("q=kino{at}"));
+        cinemas[..2].sort_unstable();
+        assert_eq!(cinemas[..2], [500, 501], "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=biblioteka{at}"))[0], 507, "zoom {zoom}");
+        // unless a town is called so
+        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 504, "zoom {zoom}");
+        // … or may still be being typed
+        assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
+    }
+    // the apps are told that it is a kind of place, in any spelling the ranking knows
+    let told = |q: &str| {
+        let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();
+        serde_json::from_str::<Value>(&answer).unwrap()["kind_word"].clone()
+    };
+    for q in ["kino", "Kino.", "biblioteka", "Baeckerei"] {
+        assert_eq!(told(q), Value::Bool(true), "{q}");
+    }
+    for q in ["kin", "Kino Saulgau", "hno", "Berge Sigmaringen"] {
+        assert_eq!(told(q), Value::Null, "{q}");
     }
 }
 
@@ -1722,6 +1936,75 @@ fn address_with_a_typo_or_not() {
     // the fewer letters to correct, the better
     let found = ids(&e, "q=Bachstrase+4+K%C3%B6ln");
     assert!(found.first() == Some(&3006) && found.contains(&3007), "{found:?}");
+}
+
+/// `layer=house`: the houses of a street hang on its document, which the layer leaves out.
+#[test]
+fn only_houses_asked_for() {
+    // a street of the town, and one of the same name with the same number in each of the villages of
+    // its district, all better known: more than the first questions let in
+    let on = |street: &str, id: usize, city: &str, at: (f64, f64), number: Option<&str>| {
+        let mut c = serde_json::json!({
+            "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway", "osm_value": "residential",
+            "categories": ["osm.highway.residential"], "address_type": "street", "country_code": "de",
+            "importance": if id == 5000 { 0.01 } else { 0.1 }, "centroid": [at.0, at.1],
+            "address": { "city": city, "county": "Landkreis Tübingen" },
+        });
+        match number {
+            Some(n) => {
+                c["osm_key"] = "building".into();
+                c["address_type"] = "house".into();
+                c["housenumber"] = n.into();
+                c["address"]["street"] = street.into();
+            }
+            None => c["name"] = serde_json::json!({ "name": street }),
+        }
+        c
+    };
+    let line = |c: Value| format!(r#"{{"type":"Place","content":[{c}]}}"#);
+    let place = |id: usize, city: &str, at: (f64, f64), number: Option<&str>| {
+        line(on("Lindenweg", id, city, at, number))
+    };
+    let town = (9.05, 48.52);
+    let mut places = vec![
+        dumped("de", 4999, "place=town", 0.5, "Tübingen", town),
+        place(5000, "Tübingen", town, None),
+        place(5001, "Tübingen", town, Some("5")),
+        line(on("Landstraße 1", 5010, "Tübingen", town, None)),
+        line(on("Landstraße 1", 5011, "Tübingen", town, Some("7"))),
+    ];
+    // a shop on that street, without a number
+    let mut shop = on("Kiosk", 5012, "Tübingen", town, None);
+    (shop["osm_key"], shop["osm_value"], shop["address_type"]) = ("shop".into(), "kiosk".into(), "house".into());
+    shop["address"]["street"] = "Landstraße 1".into();
+    places.push(line(shop));
+    for i in 0..40 {
+        let at = (8.0 + i as f64 * 0.01, 48.1);
+        places.push(place(6000 + i, &format!("Dorf{i}"), at, None));
+        places.push(place(7000 + i, &format!("Dorf{i}"), at, Some("5")));
+    }
+    let (_dir, e) = index_of("only-houses", places);
+    for (q, id) in [
+        ("Hauptstra%C3%9Fe+3+K%C3%B6ln", 1002),
+        // a named place at the address
+        ("Hauptstra%C3%9Fe+5+K%C3%B6ln", 42),
+        // written apart, and in other words
+        ("Rastatterstra%C3%9Fe+7", 3001),
+        ("Rastatterstr.+7", 3001),
+        // with a typo
+        ("Hautpstra%C3%9Fe+3+Berlin", 2001),
+        ("Lindenweg+5+T%C3%BCbingen", 5001),
+    ] {
+        for layers in ["", "&layer=house", "&layer=house&layer=street"] {
+            assert_eq!(ids(&e, &format!("q={q}{layers}")).first(), Some(&id), "{q}{layers}");
+        }
+        let houses = features(&e, &format!("q={q}&layer=house"), false);
+        assert!(houses.iter().all(|f| f["properties"]["housenumber"].is_string()), "{q}: {houses:?}");
+        let streets = features(&e, &format!("q={q}&layer=street"), false);
+        assert!(streets.iter().all(|f| f["properties"]["housenumber"].is_null()), "{q}: {streets:?}");
+    }
+    // a street with the number in its name isn't shown, so it doesn't end the search for what is on it
+    assert_eq!(ids(&e, "q=Landstra%C3%9Fe+1+T%C3%BCbingen&layer=house"), [5012]);
 }
 
 /// The typo search compares a short last word with the names the other words found, and goes back
@@ -1864,4 +2147,94 @@ fn out_of_time_between_two_rounds() {
     let filter = Filter::default();
     let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
     ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
+}
+
+#[test]
+fn nearby_facilities_without_names() {
+    use std::io::Read;
+    let dir = TempDir::new("facilities");
+    fs::create_dir_all(&dir.0).unwrap();
+    let file = dir.0.join("facilities.jsonl");
+    let osm = |osm: &str, value: &str, tags: Value| {
+        let key = if value == "playground" { "leisure" } else { "amenity" };
+        serde_json::json!({"osm":osm,"key":key,"value":value,"tags":tags,"lon":9.001,"lat":48}).to_string()
+    };
+    let water =
+        osm("N1", "drinking_water", serde_json::json!({"fee":"no","opening_hours":"24/7","secret":"omit"}));
+    fs::write(
+        &file,
+        [
+            water.clone(),
+            water,
+            osm("W1", "drinking_water", serde_json::json!({"access":"yes"})),
+            osm("R2", "playground", serde_json::json!({})),
+            osm("N3", "toilets", serde_json::json!({"access":"private"})),
+            osm("N4", "toilets", serde_json::json!({"access":"customers"})),
+            osm("N5", "atm", serde_json::json!({})),
+            osm("N6", "toilets", serde_json::json!({})),
+            osm("N7", "toilets", serde_json::json!({})),
+        ]
+        .join("\n"),
+    )
+    .unwrap();
+    let at = (9., 48.);
+    let atm = dumped("de", 5, "amenity=atm", 0.1, "Town Bank", at);
+    let dump = [
+        dumped("de", 4, "amenity=toilets", 0.2, "Staff Restrooms", at),
+        atm.clone(),
+        atm,
+        dumped("de", 6, "amenity=toilets", 0.1, "", at)
+            .replace("\"importance\"", "\"housenumber\":\"5\",\"importance\""),
+        dumped("de", 7, "amenity=toilets", 0.1, "", at)
+            .replace("\"importance\"", "\"extra\":{\"access\":\"no\"},\"importance\""),
+        dumped("de", 8, "amenity=toilets", 0.1, "", (9.002, 48.)),
+        dumped("de", 9, "amenity=cafe", 0.1, "", at),
+    ]
+    .join("\n");
+    let opts = build::Options {
+        facilities: Some(file),
+        extra_tags: vec!["fee".into(), "opening_hours".into()],
+        ..options(&dir)
+    };
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let near = |tag: &str| features(&e, &format!("lon=9&lat=48&radius=1&limit=50&osm_tag={tag}"), true);
+    let water = near("amenity:drinking_water");
+    assert_eq!(water.len(), 2);
+    let node = &water.iter().find(|f| f["properties"]["osm_type"] == "N").unwrap()["properties"];
+    assert!(node.get("name").is_none());
+    assert_eq!(node["extra"], serde_json::json!({"fee":"no","opening_hours":"24/7"}));
+    assert_eq!(near("amenity:drinking_water&osm_extra=fee:no").len(), 1);
+    assert_eq!(near("leisure:playground")[0]["properties"]["osm_type"], "R");
+    assert_eq!(near("amenity:atm").len(), 1);
+    assert_eq!(near("amenity:atm")[0]["properties"]["name"], "Town Bank");
+    assert!(near("amenity:cafe").is_empty());
+    let toilets = near("amenity:toilets");
+    assert_eq!(toilets.len(), 2);
+    assert_eq!(toilets[0]["properties"]["housenumber"], "5");
+    assert_eq!(toilets[1]["properties"]["osm_id"], 8);
+    assert_eq!(ids(&e, "q=Staff+Restrooms"), [4]);
+    assert!(ids(&e, "q=drinking+water").is_empty());
+    assert!(features(&e, "lon=9.001&lat=48&radius=0.01", true).is_empty());
+    let line = encoded(&[at, (9.003, 48.)]);
+    let along: Value = serde_json::from_str(
+        &server::handle_along(&e, &format!("line={line}&osm_tag=amenity:toilets")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(along["total"], 2);
+
+    let file = dir.0.join("offline.sqlite");
+    crate::offline::write(
+        &e,
+        &file,
+        &crate::offline::Options { bbox: [8.9, 47.9, 9.1, 48.1], region: "test".into() },
+    )
+    .unwrap();
+    let db = rusqlite::Connection::open(file).unwrap();
+    let z: Vec<u8> = db.query_row("SELECT z FROM rec WHERE i=0", [], |r| r.get(0)).unwrap();
+    let mut records = Vec::new();
+    flate2::read::ZlibDecoder::new(&z[..]).read_to_end(&mut records).unwrap();
+    let flags = |mask| records.chunks_exact(crate::offline::REC_SIZE).filter(|r| r[15] & mask != 0).count();
+    assert_eq!(flags(crate::store::F_NO_NEARBY), 3);
+    assert_eq!(flags(crate::store::F_CATEGORY_ONLY), 5);
 }

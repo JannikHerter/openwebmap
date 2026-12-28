@@ -30,7 +30,7 @@ CREATE TABLE generic AS SELECT unnest(string_split(
 -- overture.ts, Overture.kt). A new source's places are left out, with a warning, until its
 -- licence is checked and it is listed here.
 CREATE TABLE licensed AS SELECT unnest(['meta', 'BrightQuery', 'Microsoft', 'Foursquare',
-  'Uberall', 'AllThePlaces', 'Krick', 'PinMeTo', 'DAC', 'OpenTravel']) AS dataset;
+  'Uberall', 'AllThePlaces', 'Krick', 'PinMeTo', 'DAC', 'OpenTravel', 'RenderSEO', 'Birdeye']) AS dataset;
 
 CREATE TABLE categories AS
 SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = true);

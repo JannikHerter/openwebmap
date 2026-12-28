@@ -146,6 +146,21 @@ export class OcpdbSites extends PackedLocations {
     return this.byKey?.get(key);
   }
 
+  /** A partially reported group has no count. Its individual reports still rule out
+   * an older, conflicting city count. */
+  conflicts(id: string, row: number, free: boolean, at: number): boolean {
+    const p = this.point(id);
+    if (p === undefined || this.siteOf.array[p] !== row) return true;
+    const status = this.statuses.array[p];
+    return (
+      !!status && (status === FREE) !== free && (this.times.array[p] ?? 0) >= Math.floor(at / 1000)
+    );
+  }
+
+  override evseIdsOf(row: number): string[] {
+    return this.pointsOf(row).map((p) => this.ids.get(p));
+  }
+
   override rowOfEvse(id: string): number | undefined {
     const p = this.byId?.get(id);
     return p === undefined ? undefined : this.siteOf.array[p];

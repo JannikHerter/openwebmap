@@ -1,0 +1,47 @@
+{
+  "TotalResults": 1,
+  "Items": [
+    {
+      "Id": "urn:announcements:provincebz:d0a62b13-5c24-5a3f-b906-c360edafb048",
+      "Geo": {
+        "position": {
+          "Default": true,
+          "Gpstype": null,
+          "Altitude": null,
+          "Geometry": "POINT (11.284105 46.479336)",
+          "Latitude": 46.4793359824227,
+          "Longitude": 11.2841050411353,
+          "AltitudeUnitofMeasure": null
+        }
+      },
+      "Detail": {
+        "de": {
+          "Title": "Allgemeine Verkehrsbehinderung Baustelle",
+          "BaseText": "Zwischen Sigmundskron und Pillhof (km 239,000 – km 240,500) zeitweilige Einengung der Fahrbahn und kurze Unterbrechungen von maximal 5 Minuten wegen Bauarbeiten zur Errichtung von zwei Kreisverkehren (auch am Wochenende). ",
+          "Language": null
+        },
+        "it": {
+          "Title": "Intralcio Viabilità Generale Cantiere Stradale",
+          "BaseText": "Tra Ponte Adige e Pillhof (km 239,000 – km 240,500) temporaneo restringimento della carreggiate e brevi interruzioni di massimo 5 minuti per lavori per la realizzazione di due rotatorie (anche nel fine settimana). ",
+          "Language": null
+        }
+      },
+      "Active": true,
+      "Source": "PROVINCE_BZ",
+      "LicenseInfo": {
+        "Author": null,
+        "License": "CC0",
+        "ClosedData": false,
+        "LicenseHolder": null
+      },
+      "TagIds": [
+        "announcement:traffic-event",
+        "traffic-event:hindrance",
+        "traffic-event:road-work"
+      ],
+      "StartTime": "2026-11-29T23:00:00Z",
+      "EndTime": "2027-03-09T00:00:00Z",
+      "LastChange": "2026-12-05T05:20:00.4220658+00:00"
+    }
+  ]
+}
