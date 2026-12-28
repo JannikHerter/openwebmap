@@ -38,6 +38,8 @@ distance matrix, place search and autocomplete (the classes from before 2025).
   suggestion lists show them themselves.
 - Our script asks Google for nothing. Your page may: web fonts, pictures an old clusterer names, tiles of your own. Look at the network panel of your browser.
 - Newer parts that are there: `Place`, `AutocompleteSuggestion`, `gmp-place-autocomplete` (without opening hours, photos, ratings), `gmp-map` and `gmp-advanced-marker`.
+- Names and addresses never contain `<`, `>`, quotes or `\`, but characters that look like them (`‹ › ” ’ /`): anybody can write on
+  OpenStreetMap, and many pages show `place.name` as HTML. A `website` is always `http(s)`.
 - A route has at most eight stops between its start and end.
 - Not yet: the new `routes.*` classes and the other web components (`gmp-place-details` …).
 - The page's console says it once when a page asks for something we don't have.
