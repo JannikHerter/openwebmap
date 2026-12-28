@@ -40,7 +40,7 @@ function angleDiff(a: number, b: number): number {
  * Whether the route drives along a closed road (`closedRoads`), in its direction. Follows the
  * route, not the road: a route can use the same road there and back.
  */
-function drivesAlong(route: LngLat[], road: LngLat[]): boolean {
+export function drivesAlong(route: LngLat[], road: LngLat[]): boolean {
   const near = snapWithin(road, SAME_ROAD_M);
   const needed = Math.min(SHARED_M, lineLength(road) / 2);
   const [w, s, e, n] = bboxOf(road);

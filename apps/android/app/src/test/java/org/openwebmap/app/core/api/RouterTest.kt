@@ -2356,6 +2356,41 @@ class RouterTest {
         assertTrue(routes.all { it.passesClosure && !it.timeRestricted })
     }
 
+    @Test
+    fun `one unavoidable closure still leaves the other closed after no path or a moved stop`() = runTest {
+        val start = LngLat(7.0, 51.0)
+        val end = LngLat(7.2, 51.0)
+        val direct = listOf(start, end)
+        val detour = listOf(start, LngLat(7.05, 51.0), LngLat(7.19, 51.01), end)
+        fun answer(points: List<LngLat>) = ok("""{"trip":{"summary":{"length":14,"time":900},
+            "legs":[{"shape":${JsonPrimitive(encodePolyline(points, 6))}}]}}""")
+        val road = JsonPrimitive(encodePolyline(listOf(LngLat(7.19, 51.0), LngLat(7.192, 51.0)), 6))
+        http.on("/api/traffic/v1/events/along") {
+            ok("""{"features":[{"properties":{"id":"b","kind":"closure","active":true,"blocking":true,"closedRoads":[$road]},
+                "geometry":{"type":"LineString","coordinates":[[7.192,51],[7.19,51]]}},
+                {"properties":{"id":"a","kind":"closure","active":true,"blocking":true},
+                "geometry":{"type":"Point","coordinates":[7.02,51]}}]}""")
+        }
+        for (moved in listOf(false, true)) {
+            http.requests.clear()
+            http.on("/api/route/route") { r ->
+                val spots = r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["lon"]!!.jsonPrimitive.double }
+                when {
+                    !r.timed -> answer(direct)
+                    (!r.through || 7.02 in spots) && moved -> answer(listOf(LngLat(7.04, 51.0), end))
+                    !r.through || 7.02 in spots -> error(442)
+                    spots.isNotEmpty() && spots.all { it > 7.19 && it < 7.192 } -> answer(detour)
+                    else -> answer(direct)
+                }
+            }
+            val route = trafficRouter.liveRoute(direct, TravelMode.CAR, RouteOptions(), "live-1")
+            assertEquals(detour, route.shape)
+            assertTrue(route.passesClosure)
+            assertFalse(route.timeRestricted)
+            assertEquals(if (moved) 4 else 5, routeRequests().size)
+        }
+    }
+
     /**
      * The router moves the stops of a trip north by `live` metres, and by `through` when closures
      * are ignored (null: no answer). The requests that ignored them.

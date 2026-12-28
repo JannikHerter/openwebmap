@@ -151,11 +151,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   finds a way without the time (it ignores live closures then, too), it is asked again with
   `ignore_closures` (timed, so the jams count). A route it gives is taken before the one
   without the time, and marked `passesClosure`. It is handled like the above, with its
-  own warning ("There is no way round a road closure"). The first answer had no path, so
-  the route passes at least one closure. With closures ignored it may also cross one that a
-  detour would have avoided (as the try without the time always could). The same when the router
-  moves the start, a stop or the destination to the far side of the closure instead of finding no
-  path ([architecture.md](architecture.md), "Cut off by a closure").
+  own warning ("There is no way round a road closure").
+  The same applies when the router moves a stop past a closure
+  ([architecture.md](architecture.md), "Cut off by a closure").
+  Valhalla lifts all closures at once. If the route crosses several, both apps try to
+  allow just one and exclude the others. They try the two reports nearest a stop in turn,
+  with five seconds in total for the lookup and detours. They check that the new line
+  still reaches the stops and avoids the other closures reported within 100 m of the
+  original line. A detour can meet a closure farther away. If the lookup or both attempts
+  fail, the original route through the closures keeps its warning.
 - **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
   high): without a way even without the time, the router may put the stop on another road
   within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
@@ -1778,8 +1782,11 @@ every ten minutes while online). Offline, a closure or roadworks still hold unti
 time (at most a day after they were heard of); a jam's report and the busy stretches of the
 route line for a quarter of an hour, then they are hidden: they are not of now. The phone's
 router avoids the closures known of on a route by a motor vehicle (the 40 nearest its start,
-as `exclude_locations`; long ones too, which the server only avoids where it can); if that
-leaves no way, as for a destination behind one, it gives the way through. Offline,
+as `exclude_locations`, including long ones which the server only avoids where it can).
+If that leaves no way, the phone checks which reports lie along the route without the
+cached exclusions. It tries lifting just one of these, nearest a stop first, up to twice
+before settling for the way through. It keeps the request's own exclusions
+and marks the route `passesClosure` when it had to lift a report. Offline,
 navigation looks for another way only round a closure ahead it knows of, never a "faster"
 one. Navigation reroutes the same way, so a trip that began online goes on in a dead zone.
 The map's traffic layer (phone and car) is still empty while offline. When the map centre falls outside the downloaded regions
