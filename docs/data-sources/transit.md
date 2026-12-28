@@ -574,7 +574,9 @@ downloaded daily, and the import's report calls for a look when most of its trip
   region's page didn't answer.
 - **Transfers between two trips** (`trip_transfers`). Prague's and Brno's files say for single pairs of
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
-  at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows (6,207 and 91,966).
+  at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows. Those between
+  two stops stay, after everybody's: they only keep a change possible that the publisher allows these trips
+  ([why](../../scripts/data/transit-motis/README.md#a-publishers-time-to-change)).
   The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
 - **Some trains are there twice.** At Praha hl.n. it was 30 of 508 departures on 2026-12-28: 29 of DELFI's line "CD 070" (to
   Všetaty, Turnov and Mladá Boleslav), which Prague's file has as S3, R21 and R43, mostly further than DELFI's, and railjet 172.
@@ -1142,8 +1144,8 @@ backported. It sizes the two bitmaps before recording unavailable trips and stop
 still runs when its trip or either endpoint excludes ticketing, but MOTIS omits the purchase
 link for that ride. Clearing the flags would incorrectly offer tickets.
 
-The timetable format is unchanged. The two bitmaps take one bit per trip and one per
-location, rounded up to whole 64-bit words. Existing 2.11.4 servers can read the result.
+This patch doesn't change the timetable's format. The two bitmaps take one bit per trip and one per
+location, rounded up to whole 64-bit words. A server needs no new image for it.
 For **local imports** of feeds with these flags, run `scripts/data/build-transit-motis.sh`
 (also for an older `-mmap` build) and select it with
 `MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap`. The workflow tests its image before

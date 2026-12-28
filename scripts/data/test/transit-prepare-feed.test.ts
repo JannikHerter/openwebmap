@@ -146,7 +146,7 @@ describe("transit-prepare-feed.py", () => {
       expect(out(f)).toBe(FILES[f as keyof typeof FILES]);
   });
 
-  it("leaves out transfers between two trips, which MOTIS would take for all trips", () => {
+  it("leaves out transfers between two trips at one stop, and puts those after everybody's time", () => {
     const head =
       "from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_trip_id,to_trip_id\n";
     const kept =
@@ -157,12 +157,13 @@ describe("transit-prepare-feed.py", () => {
       "s1,s3,4,,t1,t2\ns1,s3,3,,,\ns1,s3,2,0,t1,t2\n"; // neither of the first two is a way to change
     const zip = feed({
       ...FILES,
-      "transfers.txt": `${head}s1,s1,2,0,t1,t2\n${kept}s1,s2,2,0,t1,\ns2,s2,1,,t1,t2\ns2,s2,5,,t1,t2\n`,
+      "transfers.txt": `${head}s1,s1,2,0,t1,t2\ns1,s2,2,0,t1,\n${kept}s2,s2,1,,t1,t2\ns2,s2,5,,t1,t2`,
     });
     expect(run(zip, "--trip-transfers", "drop")).toContain(
-      "4 transfers between two trips left out",
+      "3 transfers between two trips left out: MOTIS would take them for all trips. 1 between two stops come last",
     );
-    expect(out("transfers.txt")).toBe(head + kept);
+    // (MOTIS makes the way from s1 to s2 from the first row)
+    expect(out("transfers.txt")).toBe(`${head}${kept}s1,s2,2,0,t1,\n`);
   });
 
   it("never joins lines at a quote: every row is kept or dropped by its own trip", () => {

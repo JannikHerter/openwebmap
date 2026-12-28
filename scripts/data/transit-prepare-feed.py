@@ -83,8 +83,10 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    transit-feeds.jsonl): "bus 401 waits for train S4" is a transfer row that names both trips,
    often with 0 minutes. MOTIS reads it as the time to change between those stops for everybody:
    0 minutes at 365 stops of Brno's file and 231 of Prague's. Rows for the change within one stop
-   are left out, and those between two stops that have a time for all trips. The other rows stay,
-   for the link: between two stops MOTIS takes at least 2 minutes and the walk.
+   are left out. Those between two stops that have a time for all trips come last: MOTIS makes the
+   way from the first row, and our patch (nigiri-transfers.patch) takes from the others only that
+   some may change faster. The other rows stay, for the link: between two stops MOTIS takes at least
+   2 minutes and the walk.
 7. **White lines.** White is what GTFS means by no colour, but some publishers write it out (all
    of Zagreb's lines). An app would draw a white line on the map and a white badge on white. Those
    lines' two colour columns are emptied, and the apps take their own colours.
@@ -338,8 +340,9 @@ def filter_seated(src, dst, drop):
 
 
 def filter_trip_transfers(src, dst):
-    """Copies transfers.txt without the rows that name trips but no way of their own (6. above),
-    byte for byte. `src` is read twice. Returns how many it left out."""
+    """Copies transfers.txt without the rows that name trips at one stop, and with those last that
+    name trips but no way of their own (6. above), byte for byte. `src` is read twice. Returns how
+    many it left out, and how many it put last."""
     first = src.readline()
     dst.write(first)
     head = header(first)
@@ -358,15 +361,20 @@ def filter_trip_transfers(src, dst):
     general = {(r.get("from_stop_id"), r.get("to_stop_id")) for r in map(row, src)
                if not names_trips(r) and trim(r.get("transfer_type", "")) not in ("3", "4")}
     src.seek(start)
-    left = 0
+    left, last = 0, []
     for line in src:
         r = row(line)
         stops = r.get("from_stop_id"), r.get("to_stop_id")
-        if names_trips(r) and (stops[0] == stops[1] or stops in general):
+        if not line.endswith(b"\n"):
+            line += b"\n"
+        if names_trips(r) and stops[0] == stops[1]:
             left += 1
-            continue
-        dst.write(line)
-    return left
+        elif names_trips(r) and stops in general:
+            last.append(line)
+        else:
+            dst.write(line)
+    dst.writelines(last)
+    return left, len(last)
 
 
 def service_days(z, names, lo, hi):
@@ -1384,9 +1392,10 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             if name == "transfers.txt" and trip_transfers == "drop":
                 os.rename(path, path + ".all")
                 with open(path + ".all", "rb") as src, open(path, "wb") as dst:
-                    left = filter_trip_transfers(src, dst)
+                    left, last = filter_trip_transfers(src, dst)
                 os.remove(path + ".all")
-                print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
+                print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips."
+                      f" {last} between two stops come last")
         if shorten:
             n = shorten_fillers(os.path.join(part, "transfers.txt"), z, filler, not_bus)
             print(f"    {n} changes between buses take {BUS_CHANGE_S} s instead of the filler {filler}")
