@@ -7,7 +7,7 @@ import { zoneAt } from "@openwebmap/shared/zone-at";
 import { feedOf, VDL_DATASET } from "./feeds.ts";
 import type { OccupancyHistory } from "./occupancy-history.ts";
 import { cities } from "./parking/cities.ts";
-import { fintraffic, utrecht } from "./parking/directories.ts";
+import { fintraffic, ulm, utrecht } from "./parking/directories.ts";
 import { ParkingPoll } from "./parking/poll.ts";
 
 /**
@@ -307,7 +307,7 @@ const newestReport = (sites: ParkingSite[]) =>
   sites.reduce((max, s) => Math.max(max, Date.parse(s.updated ?? "") || 0), 0) || undefined;
 
 export class ParkingStore {
-  readonly polls = [...cities, fintraffic(), utrecht()].map((source) => new ParkingPoll(source));
+  readonly polls: ParkingPoll[];
   private readonly status = {
     de: feedOf("mobidata-bw"),
     nl: feedOf("rdw"),
@@ -333,7 +333,11 @@ export class ParkingStore {
     fetchImpl: typeof fetch = fetch,
     cacheDir?: string,
     history?: OccupancyHistory,
+    geocoderUrl?: string,
   ) {
+    const sources = [...cities, fintraffic(), utrecht()];
+    if (geocoderUrl) sources.push(ulm(geocoderUrl));
+    this.polls = sources.map((source) => new ParkingPoll(source));
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.cacheDir = cacheDir;

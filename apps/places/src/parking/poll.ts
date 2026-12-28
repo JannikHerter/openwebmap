@@ -28,10 +28,15 @@ export class ParkingPoll {
   refresh(fetchImpl: typeof fetch, userAgent: string, history?: OccupancyHistory) {
     return this.feed.watch(async () => {
       const signal = AbortSignal.timeout(45_000);
-      const text = async (url: string) => {
+      const text = async (url: string, post?: object) => {
         const headers: Record<string, string> = { "user-agent": userAgent };
         if (this.source.id === "fintraffic") headers["Digitraffic-User"] = "OpenWebMap/1.0";
-        const res = await fetchImpl(url, { headers, signal });
+        if (post) headers["content-type"] = "application/json";
+        const res = await fetchImpl(url, {
+          headers,
+          signal,
+          ...(post && { method: "POST", body: JSON.stringify(post) }),
+        });
         if (!res.ok || !res.body) throw new Error(`${url}: HTTP ${res.status}`);
         const chunks: Uint8Array[] = [];
         let size = 0;
@@ -44,7 +49,7 @@ export class ParkingPoll {
       };
       const rows = await this.source.load({
         text,
-        json: async (url) => JSON.parse(await text(url)),
+        json: async (url, post) => JSON.parse(await text(url, post)),
       });
       const next = counts(this.source, rows, Date.now());
       // A successful bulletin also withdraws counters, for instance at closing time.
@@ -55,8 +60,13 @@ export class ParkingPoll {
         const at = Date.parse(site.updated ?? "");
         newest = Math.max(newest, at);
         const share = shareTaken(site);
-        // Keep Nantes's ODbL database separate and available in full. No derived history.
-        if (history && share !== undefined && this.source.id !== "nantes")
+        // Keep the Nantes and VRN databases separate. No derived history.
+        if (
+          history &&
+          share !== undefined &&
+          this.source.id !== "nantes" &&
+          this.source.id !== "vrn"
+        )
           history.recordCount(site.id, share, at, zoneAt(site.lngLat));
       }
       this.feed.ok(next.length, { dataAt: newest });

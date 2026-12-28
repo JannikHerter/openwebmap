@@ -96,7 +96,13 @@ if (process.env.PLACES_FACILITIES !== "0") {
 // are counted every 15 minutes for them; PLACES_PARKING_COUNT_NL=0 turns that off (Dutch car
 // parks then learn nothing new; charts already learnt stay)
 const parkingHistory = new OccupancyHistory(join(config.cacheDir, "parking-history.json"));
-const parking = new ParkingStore(config.userAgent, fetch, config.cacheDir, parkingHistory);
+const parking = new ParkingStore(
+  config.userAgent,
+  fetch,
+  config.cacheDir,
+  parkingHistory,
+  config.preview.geocoderUrl,
+);
 if (process.env.PLACES_PARKING !== "0") {
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   parkingHistory.start(log);

@@ -4,6 +4,19 @@ import { licenseParts, licenseUrl } from "./licenses.ts";
 const BY4 = "https://creativecommons.org/licenses/by/4.0/";
 
 describe("licenseParts", () => {
+  it("links both the parking dataset and the terms in list credits", () => {
+    expect(licenseParts("P+R-Parkplätze mit VRN-Parksensorik (ODC-By 1.0), modified")).toEqual([
+      {
+        text: "P+R-Parkplätze mit VRN-Parksensorik",
+        url: "https://opendata.vrn.de/datasets/pr-parkplaetze-mit-vrn-parksensorik",
+      },
+      " (",
+      { text: "ODC-By 1.0", url: "https://opendatacommons.org/licenses/by/1.0/" },
+      "), modified",
+    ]);
+    expect(licenseUrl("Ulmer Parkbetriebs-GmbH")).toBe("https://parken-in-ulm.de/parkdaten/");
+  });
+
   it("links the licence in an attribution line", () => {
     expect(licenseParts("Bundesnetzagentur (CC BY 4.0)")).toEqual([
       "Bundesnetzagentur (",

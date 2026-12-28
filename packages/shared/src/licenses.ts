@@ -62,6 +62,22 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     re: /\bApache[ -](?:License[ ,]+(?:Version )?)?2\.0\b/gi,
     url: (m) => ({ text: m[0], url: "https://www.apache.org/licenses/LICENSE-2.0" }),
   },
+  // Link the datasets in the parking list as well as on the operator cards.
+  {
+    re: /\bODC-By 1\.0\b/g,
+    url: (m) => ({ text: m[0], url: "https://opendatacommons.org/licenses/by/1.0/" }),
+  },
+  {
+    re: /P\+R-Parkplätze mit VRN-Parksensorik\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.vrn.de/datasets/pr-parkplaetze-mit-vrn-parksensorik",
+    }),
+  },
+  {
+    re: /\bUlmer Parkbetriebs-GmbH\b/g,
+    url: (m) => ({ text: m[0], url: "https://parken-in-ulm.de/parkdaten/" }),
+  },
   {
     // (a sentence may end after it: "under the ODbL.")
     re: /\bODbL(?: ?1\.0)?(?!\w|\.\d)/g,

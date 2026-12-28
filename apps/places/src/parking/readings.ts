@@ -1,4 +1,5 @@
 import type { ParkingSite } from "@openwebmap/shared";
+import { licenseUrl } from "@openwebmap/shared/licenses";
 import { weekHour } from "@openwebmap/shared/week";
 
 /** An operator's public car spaces. Closed, restricted and faulty counters stay out. */
@@ -15,7 +16,7 @@ export interface Reading {
 }
 
 export interface Reader {
-  json<T>(url: string): Promise<T>;
+  json<T>(url: string, post?: object): Promise<T>;
   text(url: string): Promise<string>;
 }
 
@@ -112,6 +113,7 @@ export function counts(feed: ParkingFeed, rows: Reading[], now: number): Count[]
       free: r.free,
       updated,
       url: feed.homepage,
+      licenseUrl: licenseUrl(feed.license),
       publisher: `${r.credit ?? feed.publisher} (${feed.license}), modified · ${updated.slice(0, 10)}`,
     };
     // Two counters with the same key cannot safely share one history.

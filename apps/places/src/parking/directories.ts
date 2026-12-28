@@ -186,3 +186,93 @@ export function utrecht(): ParkingFeed {
     },
   };
 }
+
+interface UlmGarage {
+  id: number;
+  name: string;
+  last_update: string;
+  total_parking_spaces: number;
+  vacant_parking_spaces: number;
+}
+
+interface ParkingResult {
+  geometry: { coordinates: [number, number] };
+  properties: { city: string; name?: string; extra?: { access?: string } };
+}
+
+const garageName = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/^parkhaus | ?(?:parkhaus|garage)$/g, "")
+    .trim();
+
+/** The operator gives no positions. Resolve unique public car parks by name in our own index. */
+export function ulm(geocoderUrl: string): ParkingFeed {
+  const directory = daily<Map<string, ParkingResult>>();
+  const bounds: ParkingFeed["bounds"] = [9.95, 48.38, 10.03, 48.43];
+  return {
+    id: "ulm",
+    country: "DE",
+    publisher: "Ulmer Parkbetriebs-GmbH",
+    license: "dl-de/by-2-0",
+    homepage: "https://parken-in-ulm.de/parkdaten/",
+    bounds,
+    maxAgeMinutes: 10,
+    async load(read) {
+      const data = await read.json<{ result: { facilities: UlmGarage[] } }>(
+        "https://parken-in-ulm.de/get_parking_data",
+        {},
+      );
+      const rows = data.result.facilities;
+      // Bound the daily searches even if the operator changes the feed's scope.
+      if (!rows.length || rows.length > 30) throw new Error("Unexpected Ulm garage list");
+      const byName = await directory(async () => {
+        const points = new Map<string, ParkingResult>();
+        for (const { name } of rows) {
+          if (typeof name !== "string" || !name.trim() || name.length > 120) continue;
+          const query = new URLSearchParams({
+            q: name,
+            osm_tag: "amenity:parking",
+            bbox: bounds.join(","),
+            limit: "10",
+          });
+          const { features } = await read.json<{ features: ParkingResult[] }>(
+            `${geocoderUrl}/api?${query}`,
+          );
+          const matches = features.filter(
+            ({ properties: p }) =>
+              p.city === "Ulm" &&
+              p.extra?.access === "yes" &&
+              p.name &&
+              garageName(p.name) === garageName(name),
+          );
+          if (matches.length === 1 && matches[0]) points.set(name, matches[0]);
+        }
+        if (!points.size) throw new Error("No matching Ulm garages");
+        return points;
+      });
+      const out: Reading[] = [];
+      for (const r of rows) {
+        const point = byName.get(r.name);
+        // Zero also means closed for renovation or outside public hours.
+        if (
+          !point?.properties.name ||
+          r.vacant_parking_spaces <= 0 ||
+          typeof r.last_update !== "string"
+        )
+          continue;
+        out.push({
+          id: r.id,
+          // Keep the full OSM name so both clients match suffixes like "Westgarage".
+          name: point.properties.name,
+          lon: point.geometry.coordinates[0],
+          lat: point.geometry.coordinates[1],
+          capacity: r.total_parking_spaces,
+          free: r.vacant_parking_spaces,
+          at: instant(`${r.last_update.replace(" ", "T")}Z`),
+        });
+      }
+      return out;
+    },
+  };
+}
