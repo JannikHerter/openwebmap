@@ -1247,6 +1247,11 @@ def out_of_reach(calls, at, kmh, fixed_start):
     region = [i for i in found if min(km_between(known[i][1], known[k][1]) for k in kept) <= END_KM]
     if any(km_between(known[region[0]][1], known[i][1]) > 1 for i in region[1:]):
         found = [i for i in found if i not in region]
+    # What stays isn't only the kept ones: a call that one next to it can be reached from or gets to stays with it
+    while stay := [i for i in found if any(possible(*sorted((i, k))) for k in (
+            max((k for k in range(i) if k not in found), default=None),
+            min((k for k in range(i + 1, n) if k not in found), default=None)) if k is not None)]:
+        found = [i for i in found if i not in stay]
     return [*nowhere, *(known[i][0] for i in found)]
 
 
