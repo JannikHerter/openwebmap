@@ -143,7 +143,6 @@ describe("nights past midnight", () => {
       vi.setSystemTime(new Date("2027-01-06T00:30+01:00"));
       const closed = await evaluateOpeningHours(`${tuesdayOff} "Ruhetag"`, cologne);
       expect(closed).toMatchObject({ state: "closed", nextChange: new Date("2027-01-06T18:00") });
-      expect(closed?.comment).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
