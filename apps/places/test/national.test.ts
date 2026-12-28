@@ -520,9 +520,136 @@ it("takes only DLI's documented stations and components and keeps the combined l
     ],
   });
 
-  clock = Date.parse("2027-07-01T08:30Z");
+  // Nicosia Traffic, matched to CY0004A at 07:00 UTC in the July E2a export.
+  clock = Date.parse("2026-07-14T07:30Z");
+  station.pollutants.date_time = "2026-07-14 10:00:00";
+  station.pollutants.pollutant_5.value = "39.95364000";
+  station.pollutants.pollutant_7.value = "106.22940000";
   await national.refresh("CY");
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(national.feeds().some((f) => f.status.country === "CY")).toBe(false);
-  expect(national.recent()).toEqual(eea.recent());
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(national.feeds().some((f) => f.status.country === "CY")).toBe(true);
+  expect(national.recent()).toMatchObject([
+    {
+      id: "air-cy:1",
+      measuredAt: "2026-07-14T07:00:00.000Z",
+      components: [
+        { code: "PM10", value: 40 },
+        { code: "O3", value: 106.2 },
+      ],
+    },
+  ]);
+
+  for (const date of ["2026-10-25", "2027-03-28"]) {
+    clock = Date.parse(`${date}T02:30Z`);
+    station.pollutants.date_time = `${date} 03:00:00`;
+    await expect(national.refresh("CY")).rejects.toThrow("no current observations");
+    expect(national.recent()).toEqual(eea.recent());
+  }
+});
+
+it("reads valid Upper Austrian hourly ends, converts mg and ignores half-hour, invalid and unknown data", async () => {
+  const request = vi.fn<typeof fetch>(async (url) => {
+    if (String(url).endsWith("stationen/json"))
+      return Response.json({
+        stationen: [
+          { code: "S416", langname: "Linz-Neue Welt", geoLaenge: 14.31481, geoBreite: 48.2733 },
+        ],
+      });
+    return new Response(
+      [
+        ">04S416NO2       01HMW     mg/m3",
+        "202612271000130.3",
+        ">04S416NO2       01MW1     mg/m3",
+        "202612271000130.010329",
+        ">04S416O3        01MW1     ug/m3",
+        "2026122710001345.94",
+        ">04S416PM10kont  01MW1     mg/m3",
+        "202612271000120.2",
+        ">04S416PM25kont  01MW1     mg/m3",
+        "202612271000140.3",
+        ">04S417PM10kont  01MW1     mg/m3",
+        "202612271000130.2",
+      ].join("\r\n"),
+    );
+  });
+  const network = new NationalAir({ recent: () => [] }, "test", request, () => now);
+  await network.refresh("AT");
+  expect(network.recent()).toMatchObject([
+    {
+      id: "air-at:AT4S416",
+      measuredAt: "2026-12-27T09:00:00.000Z",
+      source: "Datenquelle: Land Oberösterreich - data.ooe.gv.at",
+      components: [
+        { code: "NO2", value: 10.3 },
+        { code: "O3", value: 45.9 },
+      ],
+    },
+  ]);
+  expect(request.mock.calls[1]?.[0]).toContain(
+    "datvon=2026-12-27%2006:00&datbis=2026-12-27%2011:00",
+  );
+});
+
+it("checks Basel dataset rights, uses the UTC field and replaces only the matching EEA site", async () => {
+  const dataset = {
+    dataset_id: "100049",
+    title: "Luftqualität Station St. Johannplatz",
+    publisher: "Amt für Umwelt und Energie",
+    license: "CC BY 4.0",
+  };
+  const request = vi.fn<typeof fetch>(async (url) => {
+    if (String(url).includes("datasets?"))
+      return Response.json({
+        results: [
+          dataset,
+          { ...dataset, dataset_id: "100050", license: "CC BY-ND 4.0" },
+          { ...dataset, dataset_id: "100048", publisher: "Other" },
+          { ...dataset, dataset_id: "100051" },
+        ],
+      });
+    return Response.json({
+      results: [
+        {
+          datum_zeit: "2026-12-27T08:00:00+00:00",
+          timestamp_text: "2026-12-27 09:00:00",
+          geo_point_2d: { lat: 47.56594, lon: 7.58192 },
+          no2_stundenmittelwerte_ug_m3: 3.91,
+          o3_stundenmittelwerte_ug_m3: 63.676,
+          pm10_stundenmittelwerte_ug_m3: null,
+        },
+      ],
+    });
+  });
+  const station = {
+    id: "eea:CH0017A",
+    name: "Basel-St-Johann",
+    lat: 47.5659,
+    lon: 7.58208,
+    measuredAt: "2026-12-27T07:00:00.000Z",
+    components: [],
+    source: "EEA",
+    license: "CC BY 4.0",
+    index: 0,
+  };
+  const network = new NationalAir(
+    { recent: () => [station, { ...station, id: "eea:CH0029A" }] },
+    "test",
+    request,
+    () => now,
+  );
+  await network.refresh("CH");
+  expect(network.recent()).toMatchObject([
+    {
+      id: "air-ch:CH0017A",
+      name: "St. Johannplatz",
+      measuredAt: "2026-12-27T08:00:00.000Z",
+      components: [
+        { code: "NO2", value: 3.9 },
+        { code: "O3", value: 63.7 },
+      ],
+    },
+    { id: "eea:CH0029A" },
+  ]);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1]?.[0]).toContain("/100049/records?");
 });

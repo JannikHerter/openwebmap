@@ -175,19 +175,6 @@ export function emiliaRomagna(metadata: string, json: string, add: Add) {
   }
 }
 
-// Winter samples confirm UTC+2. The API does not say whether it advances in summer.
-// While those two clocks disagree, use EEA and do not request the national feed.
-const nicosia = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Asia/Nicosia",
-  hour: "2-digit",
-  hourCycle: "h23",
-});
-export function cyprusStandardTime(t: number) {
-  return (
-    Number.isFinite(t) && Number(nicosia.format(t)) === new Date(t + 2 * POLL_MS).getUTCHours()
-  );
-}
-
 interface DliStation {
   name_en: string;
   latitude: string;
@@ -196,7 +183,8 @@ interface DliStation {
 }
 
 /** The DLI catalogue names the supported station and pollutant IDs and warns that
- * other IDs in the response are unchecked. Concentrations are hourly µg/m³. */
+ * other IDs in the response are unchecked. Concentrations are hourly µg/m³.
+ * July and December comparisons with E2a confirm Nicosia civil hour ends. */
 export function cyprus(json: string, add: Add) {
   const hour = localHour("Asia/Nicosia");
   const { data } = JSON.parse(json) as { data: Record<string, DliStation> };
@@ -205,7 +193,7 @@ export function cyprus(json: string, add: Add) {
     const p = station.pollutants;
     if (!id || !p || !/^\d{4}-\d\d-\d\d \d\d:00:00$/.test(p.date_time)) continue;
     const end = hour(p.date_time.slice(0, 16));
-    if (!cyprusStandardTime(end) || !cyprusStandardTime(end - POLL_MS)) continue;
+    if (!Number.isFinite(end)) continue;
     const site = {
       id,
       name: station.name_en,

@@ -5,16 +5,10 @@ import { type Bounds, inBounds, region, servedCountries } from "../region.ts";
 import { bosnia, serbia } from "./balkans.ts";
 import { france } from "./france.ts";
 import { MAX_AGE_MS, nearestAir, PHENOMENA, POLL_MS } from "./hourly.ts";
-import {
-  cyprus,
-  cyprusStandardTime,
-  czechia,
-  emiliaRomagna,
-  madrid,
-  slovenia,
-} from "./networks.ts";
+import { cyprus, czechia, emiliaRomagna, madrid, slovenia } from "./networks.ts";
 import { finland, norway, sweden } from "./nordic.ts";
 import { type Add, observations } from "./observations.ts";
+import { basel, upperAustria } from "./regional.ts";
 
 interface Network {
   country: string;
@@ -46,6 +40,22 @@ const arpae =
 const sepa = "https://opendata.kosava.cloud/api/v1/";
 
 export const NETWORKS: Network[] = [
+  {
+    country: "AT",
+    publisher: "Datenquelle: Land Oberösterreich - data.ooe.gv.at",
+    license: CC,
+    homepage: "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29",
+    bounds: bounds(12.7, 47.4, 15.1, 48.9),
+    read: upperAustria,
+  },
+  {
+    country: "CH",
+    publisher: "Amt für Umwelt und Energie Basel-Stadt",
+    license: CC,
+    homepage: "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station",
+    bounds: bounds(7.5, 47.5, 7.8, 47.7),
+    read: basel,
+  },
   {
     country: "NO",
     publisher: "Miljødirektoratet",
@@ -209,9 +219,7 @@ export const NETWORKS: Network[] = [
 ];
 
 const prefix = (n: Network) => `air-${n.country.toLowerCase()}`;
-const enabled = (country: string, now: number) =>
-  servedCountries().includes(country.toLowerCase()) &&
-  (country !== "CY" || cyprusStandardTime(now));
+const enabled = (country: string) => servedCountries().includes(country.toLowerCase());
 
 /** One poll per network, never from a map or place request. An outage only ages its own data. */
 export class NationalAir {
@@ -252,12 +260,12 @@ export class NationalAir {
   }
 
   feeds() {
-    return this.sources.filter((s) => enabled(s.network.country, this.now())).map((s) => s.feed);
+    return this.sources.filter((s) => enabled(s.network.country)).map((s) => s.feed);
   }
 
   async refresh(country: string) {
     const source = this.sources.find((s) => s.network.country === country);
-    if (!source || !enabled(country, this.now()) || this.active.has(country)) return;
+    if (!source || !enabled(country) || this.active.has(country)) return;
     this.active.add(country);
     const { network, feed } = source;
     try {
@@ -345,7 +353,7 @@ export class NationalAir {
     const stations = new Map<string, AirStation>();
     const primary = new Set<string>();
     for (const [country, list] of this.snapshots) {
-      if (!enabled(country, now)) continue;
+      if (!enabled(country)) continue;
       for (const s of list) {
         const age = now - Date.parse(s.measuredAt);
         if (age < 0 || age > MAX_AGE_MS || !inBounds(bounds, s.lat, s.lon)) continue;

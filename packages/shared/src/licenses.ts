@@ -264,6 +264,17 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    re: /Datenquelle: Land Oberösterreich - data\.ooe\.gv\.at/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29",
+    }),
+  },
+  {
+    re: /Amt für Umwelt und Energie Basel-Stadt/g,
+    url: (m) => ({ text: m[0], url: "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station" }),
+  },
+  {
     re: /Miljødirektoratet/g,
     url: (m) => ({
       text: m[0],

@@ -61,6 +61,13 @@ describe("licenseParts", () => {
   it("knows the spellings the feeds and Commons use", () => {
     const urls = (text: string) =>
       licenseParts(text).flatMap((p) => (typeof p === "string" ? [] : [[p.text, p.url]]));
+    const austria = "Datenquelle: Land Oberösterreich - data.ooe.gv.at";
+    const basel = "Amt für Umwelt und Energie Basel-Stadt";
+    expect(urls(`${austria}, ${basel} (CC BY 4.0)`)).toEqual([
+      [austria, "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29"],
+      [basel, "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station"],
+      ["CC BY 4.0", BY4],
+    ]);
     expect(urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons")).toEqual([
       ["CC BY-SA 3.0 de", "https://creativecommons.org/licenses/by-sa/3.0/de/"],
     ]);
