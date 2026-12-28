@@ -1942,6 +1942,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://helyi.morikozlekedes.hu/fejlesztoknek.html",
   },
   {
+    name: "Roma Capitale, Roma Servizi per la Mobilità",
+    licence: "CC BY-SA 4.0",
+    url: "https://dati.comune.roma.it/catalog/dataset/c_h501-d-9000",
+  },
+  {
     name: "Regione Toscana, Autolinee Toscane S.p.A.",
     licence: "CC BY 4.0",
     url: "https://dati.toscana.it/dataset/rt-oraritr",

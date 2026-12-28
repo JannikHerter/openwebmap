@@ -5,8 +5,6 @@ import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { field, fields, int32 } from "./gtfs-rt.ts";
 
-/** The adapters that check each trip against the timetable. */
-export type Checked = "calls" | "renfe" | "renumbered";
 type Call = [sequence: number, id: string, arrival: number, departure: number];
 type Trip = { route: string; days: Record<string, number>; calls: Call[] };
 export interface RtIndex {
@@ -128,6 +126,12 @@ function renumbered(trips: Map<string, Trip>, id: string, date: string, updates:
   return timed.length === 1 ? timed[0] : undefined;
 }
 
+/**
+ * How the calls are checked. "running": the feed has only trips that are on their way or
+ * leave soon. "renumbered": its trip ids come from another export of the timetable.
+ */
+export type CallsMode = "calls" | "renfe" | "running" | "renumbered";
+
 /** One scheduled trip or cancellation, on a day it actually runs. */
 function checkedTrip(
   buf: Uint8Array,
@@ -136,9 +140,9 @@ function checkedTrip(
   at: number,
   feed: string,
   index: RtIndex,
-  adapter: Checked,
+  mode: CallsMode,
 ) {
-  const renfe = adapter === "renfe";
+  const renfe = mode === "renfe";
   let id = "",
     route = "",
     date = "",
@@ -161,13 +165,13 @@ function checkedTrip(
   // No guessing the service day at night (including undated cancellations). Some
   // publishers give a bus after midnight the next day's date: with another id
   // nothing else would show it.
-  if (!date || adapter === "renumbered") {
+  if (!date || mode === "renumbered") {
     const time = new Date(at * 1000);
     if (time.getUTCHours() < 4 || time.getUTCHours() >= 22) return;
     date ||= time.toISOString().slice(0, 10).replaceAll("-", "");
   }
   if (!id || !/^\d{8}$/.test(date) || (relation !== 0 && relation !== 3)) return;
-  if (adapter === "renumbered") {
+  if (mode === "renumbered") {
     const own = renumbered(index.running(feed, date), id, date, updates);
     // A cancellation has no times to check the found trip by.
     if (!own || relation === 3) return;
@@ -177,6 +181,10 @@ function checkedTrip(
   const trip = index.trip(feed, id);
   const midnight = trip?.days[date];
   if (!trip || !midnight || (route && route !== trip.route)) return;
+  // Rome names the calendar day for some buses of the service day before, and
+  // may move their predictions by a day too. Then only the start gives them away:
+  // nearly a day ahead, for a bus that is on the road.
+  if (mode === "running" && midnight + (trip.calls[0]?.[3] ?? 0) > at + 3 * 3600) return;
   const parts = [
     field(1, [field(1, id), field(3, date), field(4, relation), field(5, trip.route)]),
   ];
@@ -231,7 +239,7 @@ export function checkedCalls(
   at: number,
   feed: string,
   index: RtIndex,
-  adapter: Checked,
+  mode: CallsMode,
 ) {
   const out: Uint8Array[] = [];
   fields(buf, 0, buf.length, (n, w, a, b) => {
@@ -242,7 +250,7 @@ export function checkedCalls(
     fields(buf, a, b, (key, wire, v, end) => {
       if (wire !== 2) return;
       if (key === 1) id = buf.subarray(v, end);
-      if (key === 3) update = checkedTrip(buf, v, end, at, feed, index, adapter);
+      if (key === 3) update = checkedTrip(buf, v, end, at, feed, index, mode);
     });
     if (id && update) out.push(field(2, [field(1, id), update]));
   });

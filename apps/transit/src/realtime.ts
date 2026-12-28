@@ -52,6 +52,7 @@ const adapters = [
   "calls",
   "renfe",
   "renumbered",
+  "running",
   "delfi",
   "entur",
   "entur-alerts",
@@ -371,7 +372,12 @@ export function prepareRt(cfg: RtFeed, raw: Uint8Array, now: number, index?: RtI
   if (trips && (!timestamp || at < now - 300000 || at > now + 60000))
     throw new Error("stale or missing prediction timestamp");
   let body: Uint8Array;
-  if (adapter === "calls" || adapter === "renfe" || adapter === "renumbered") {
+  if (
+    adapter === "calls" ||
+    adapter === "renfe" ||
+    adapter === "running" ||
+    adapter === "renumbered"
+  ) {
     if (!index) throw new Error("no realtime index");
     body = checkedCalls(raw, at / 1000, feed, index, adapter);
   } else {
