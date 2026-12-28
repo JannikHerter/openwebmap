@@ -15,7 +15,7 @@ export const STOP_REACHED_M = 40;
 /** The next position may lie this far behind the last one (GPS jitter) … */
 const SNAP_BACK_M = 100;
 /** … or this far ahead (a gap between fixes at motorway speed). */
-const SNAP_AHEAD_M = 2000;
+export const SNAP_AHEAD_M = 2000;
 /** Metres of distance from the line one metre along the route is worth: prefer the spot
  * the driver is most likely at when two parts of the route are both close. */
 const ALONG_WEIGHT = 0.02;
@@ -43,8 +43,9 @@ const rad = Math.PI / 180;
  * well (within the position's error) it is the first one: a route asked from where the car is
  * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
  * first one the car drives along, and `unsure` as long as there is none (standing, or still
- * turning into the road): ask again with the next position. The Android app's `firstSnap` does
- * the same.
+ * turning into the road): ask again with the next position. After a gap in the positions
+ * (`snapAhead`) the same goes for the parts from `fromM` on, before those behind it. The
+ * Android app's `firstSnap` does the same.
  */
 export function firstSnap(
   shape: LngLat[],
@@ -52,6 +53,7 @@ export function firstSnap(
   maxDistanceM: number,
   accuracyM = 0,
   headingDeg?: number,
+  fromM = 0,
 ): { snap: Snap; unsure: boolean } | undefined {
   const nearest = snapToLine(shape, p);
   if (!nearest) return undefined;
@@ -74,6 +76,7 @@ export function firstSnap(
       pass = undefined;
     }
   }
+  passes.sort((a, b) => Number(a.alongM < fromM) - Number(b.alongM < fromM));
   const first = passes[0] ?? nearest;
   if (passes.length < 2 || first.alongM <= maxDistanceM) return { snap: first, unsure: false };
   const driven = passes.find(({ index }) => {
@@ -87,7 +90,9 @@ export function firstSnap(
 /**
  * Where the position is on the route, looking only near the last known spot along it, so a
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
- * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
+ * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap): to
+ * the first part ahead, or the one the car drives along. More than `SNAP_AHEAD_M` on without a
+ * direction it is a guess: ask again from the same last spot with the next position.
  */
 export function snapAhead(
   shape: LngLat[],
@@ -108,6 +113,7 @@ export function snapAhead(
   cum?: number[],
   /** How many of these stops are reached: the way back from them may be the car's. */
   reached = 0,
+  accuracyM = 0,
   /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
   limitM = Number.POSITIVE_INFINITY,
 ): Snap | undefined {
@@ -191,7 +197,7 @@ export function snapAhead(
     // nothing near in the window: the whole line, but near a stop not beyond the next one's
     // reach (a car turned round early, after a gap, is off the route then, not past a stop it
     // never got to)
-    const anywhere = snapToLine(shape, p);
+    const anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.snap;
     if (!anywhere || anywhere.alongM <= untilM || !best) best = anywhere;
   }
   if (!best || near || Number.isFinite(limitM)) return best;
@@ -208,6 +214,7 @@ export function snapAhead(
     turnsAlongM,
     cum,
     reached,
+    accuracyM,
     limit,
   );
 }

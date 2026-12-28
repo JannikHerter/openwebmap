@@ -342,6 +342,23 @@ class ProgressTest {
     }
 
     @Test
+    fun `after a gap of kilometres it is not beyond a stop still ahead, unless the car drives back`() {
+        // 12 km out to the stop and back on the same road, the way back 3 m beside the way out
+        val road = listOf(onRoad(0.0), onRoad(12_000.0), onRoad(12_000.0, 3.0), onRoad(0.0, 3.0))
+        fun after(p: LngLat, heading: Double? = null, last: Double = 7000.0, reached: Int = 0) =
+            snapAhead(road, p, last, 50.0, heading, listOf(12_000.0), reached = reached, accuracyM = 8.0)!!.alongM
+        // no position for 3 km; GPS puts the car nearer to the way back
+        assertEquals(10_000.0, after(onRoad(10_000.0, 4.0)), 5.0)
+        assertEquals(10_000.0, after(onRoad(10_000.0, 4.0), 90.0), 5.0)
+        // it was at the stop meanwhile
+        assertEquals(14_003.0, after(onRoad(10_000.0, -1.0), 270.0), 5.0)
+        // on the way back from the stop it goes on there, though the way out is nearer
+        assertEquals(18_003.0, after(onRoad(6000.0, -1.0), last = 14_003.0, reached = 1), 5.0)
+        // turned back before the stop, past where the signal was lost: not beyond the stop
+        assertTrue(after(onRoad(4000.0, 4.0), 270.0) < 12_000)
+    }
+
+    @Test
     fun `searches the whole route when nothing near the last spot fits`() {
         assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
     }

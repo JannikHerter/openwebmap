@@ -347,6 +347,22 @@ describe("snapAhead", () => {
     const on = snapAhead([at(0), at(1000)], at(300), 100, 50, 90, [200]);
     expect(on?.alongM).toBeCloseTo(300, -1);
   });
+  it("is not beyond a stop still ahead after a gap of kilometres, unless the car drives back", () => {
+    // 12 km out to the stop and back on the same road, the way back 3 m beside the way out
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_460, 52 + side / 111_195];
+    const road = [at(0), at(12_000), at(12_000, 3), at(0, 3)];
+    const after = (p: LngLat, heading?: number, last = 7000, reached = 0) =>
+      snapAhead(road, p, last, 50, heading, [12_000], undefined, reached, 8)?.alongM ?? 0;
+    // no position for 3 km; GPS puts the car nearer to the way back
+    expect(Math.abs(after(at(10_000, 4)) - 10_000)).toBeLessThan(5);
+    expect(Math.abs(after(at(10_000, 4), 90) - 10_000)).toBeLessThan(5);
+    // it was at the stop meanwhile
+    expect(Math.abs(after(at(10_000, -1), 270) - 14_003)).toBeLessThan(5);
+    // on the way back from the stop it goes on there, though the way out is nearer
+    expect(Math.abs(after(at(6000, -1), undefined, 14_003, 1) - 18_003)).toBeLessThan(5);
+    // turned back before the stop, past where the signal was lost: not beyond the stop
+    expect(after(at(4000, 4), 270)).toBeLessThan(12_000);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
   });
