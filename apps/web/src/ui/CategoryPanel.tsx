@@ -732,12 +732,14 @@ export function CategoryPanel() {
 
   const scroll = useRef(saved);
   const returnRow = useRef<HTMLLIElement>(null);
+  // A chain's stores arrive before their hours. Until then the filter hides even the tapped row.
+  const waitingForHours = openOnly && results.length > 0 && openStates === NO_STATES;
   useLayoutEffect(() => {
     const panel = section.current;
     const body = panel?.closest(".panel-body");
     if (!panel || !body || !scroll.current) return;
     const { scrollTop, scrollRow } = scroll.current;
-    if (status === "ready" && (!scrollRow || !returnRow.current)) {
+    if (status === "ready" && !waitingForHours && (!scrollRow || !returnRow.current)) {
       // A pin, or a place no longer listed.
       body.scrollTo(0, scrollTop);
       scroll.current = undefined;
@@ -767,7 +769,7 @@ export function CategoryPanel() {
     for (const event of ["pointerdown", "wheel", "keydown"])
       window.addEventListener(event, moved, { capture: true, passive: true, signal: input.signal });
     return stop;
-  }, [status]);
+  }, [status, waitingForHours]);
 
   // The card moved the map. Resume this search around its original centre.
   useEffect(() => {
