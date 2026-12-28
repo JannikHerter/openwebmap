@@ -182,7 +182,7 @@ describe("transit-feeds.jsonl", () => {
       ..."pt-tamega-e-sousa ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(
         " ",
       ),
-      ..."si-nap sk-bratislava sk-zsr".split(" "),
+      ..."si-nap sk-bratislava sk-dpmp sk-zsr".split(" "),
       // realtime
       ..."de de nl nl nl lu at-wiener-linien bg-sofia bg-sofia bg-sofia".split(" "),
       ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
@@ -194,8 +194,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 359",
-      "prepare 450",
+      "merged 360",
+      "prepare 451",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

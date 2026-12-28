@@ -5,7 +5,8 @@ use std::io::{self, Write};
 
 use crate::bytes::put_varint;
 use crate::crc::crc32;
-use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
+use crate::pack::{Codec, Kind, Link, MAX_BLOCK, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
+use crate::patch;
 
 /// Directories up to this size are read together with the root.
 const INLINE_DIR: usize = 16 << 10;
@@ -77,6 +78,7 @@ impl<W: Write> PackWriter<W> {
     /// Starts the next section; the blocks that follow belong to it.
     pub fn section(&mut self, name: &str, version: u16, kind: Kind, codec: Codec) {
         assert!(self.sections.iter().all(|s| s.name != name), "section {name} twice");
+        assert!(codec != Codec::Patch || matches!(kind, Kind::Dense | Kind::Keyed), "patches need keys");
         self.sections.push(Open {
             name: name.into(),
             version,
@@ -121,6 +123,7 @@ impl<W: Write> PackWriter<W> {
         Ok(match s.codec {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
+            Codec::Patch => self.tagged(&[patch::WHOLE], data).into(),
         })
     }
 
@@ -172,6 +175,25 @@ impl<W: Write> PackWriter<W> {
         self.out.write_all(rest)?;
         self.at += 4 + rest.len() as u64;
         Ok(())
+    }
+
+    /// The same in a `Codec::Patch` section for a block that replaces `old` of the lowest pack, whose
+    /// [`Store::block_crc`](crate::Store::block_crc) is `crc`: as a patch if that is smaller.
+    pub fn block_against(&mut self, key: u64, data: &[u8], old: &[u8], crc: u32) -> io::Result<()> {
+        let codec = self.sections.last().expect("a section").codec;
+        if codec != Codec::Patch || data.len() > MAX_BLOCK || old.len() > MAX_BLOCK {
+            return self.block(key, data);
+        }
+        let whole = self.tagged(&[patch::WHOLE], data);
+        let [a, b, c, d] = crc.to_le_bytes();
+        // with little in common a patch is longer than the block: readers take no more than `MAX_BLOCK`
+        let patch = Some(patch::make(old, data)).filter(|p| p.len() <= MAX_BLOCK);
+        let patched = patch.map(|p| self.tagged(&[patch::PATCHED, a, b, c, d], &p));
+        self.stored(key, patched.as_ref().filter(|p| p.len() < whole.len()).unwrap_or(&whole))
+    }
+
+    fn tagged(&self, tag: &[u8], data: &[u8]) -> Vec<u8> {
+        [tag, &miniz_oxide::deflate::compress_to_vec(data, self.level)].concat()
     }
 
     /// Says that a key has no block (any more): hides the one of the packs below.
