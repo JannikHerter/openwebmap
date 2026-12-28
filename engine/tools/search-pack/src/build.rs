@@ -2252,7 +2252,7 @@ mod tests {
             let e = open(t.memory - 1).round(&ask).unwrap_err();
             assert!(e.to_string().ends_with("the pack is damaged"), "{ask:?}: {e}");
         }
-        // the nearest areas' lists of a tag first, and only so many bytes of them and of what leads to them
+        // the lists of a tag, those of the nearest areas first, and only so many bytes of them and the headers
         let near = |tagged: usize| {
             let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
             let mut host = Host::open(file, 1 << 24, Limits { tagged, ..Limits::default() }).unwrap();
