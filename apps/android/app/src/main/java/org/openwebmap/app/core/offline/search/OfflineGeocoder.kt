@@ -165,7 +165,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         val typo = !near && begun.values.none { it.strong }
         // … and a doctor in one puts off the far villages of another that only begin so
         val calledNear = begun.values.any { it.calledNear }
-        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo, foundStreet, calledNear, near) }
+        return answer(begun.keys.toList(), sp.limit, lang, kindWord = isKind(normPhrase(sp.q))) { begun.getValue(it).finish(typo, foundStreet, calledNear, near) }
     }
 
     /**
@@ -304,7 +304,15 @@ class OfflineGeocoder(private val regions: SearchEngines) {
      * its guard. A region that fails there is left out and the merge done again without it;
      * all regions that answered failing is no answer.
      */
-    private fun answer(engines: List<OfflineSearch>, limit: Int, lang: String, byKind: Boolean = false, hits: (OfflineSearch) -> List<Hit>): String {
+    private fun answer(
+        engines: List<OfflineSearch>,
+        limit: Int,
+        lang: String,
+        byKind: Boolean = false,
+        /** The whole query is the word for a kind of place: said in the answer, as the server does. */
+        kindWord: Boolean = false,
+        hits: (OfflineSearch) -> List<Hit>,
+    ): String {
         val (found, answered) = candidates(engines, byKind, hits)
         var left = found
         val healthy = HashSet(answered)
@@ -318,6 +326,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
                 return buildJsonObject {
                     put("type", "FeatureCollection")
                     put("features", JsonArray(best.mapNotNull { features[it] }))
+                    if (kindWord) put("kind_word", JsonPrimitive(true))
                 }.toString()
             }
             for ((e, r) in gone) regions.failed(e, r.exceptionOrNull()!!)

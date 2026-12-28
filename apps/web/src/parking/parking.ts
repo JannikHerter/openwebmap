@@ -63,8 +63,21 @@ export function sameCarPark(a: string | undefined, b: string | undefined): boole
   return x.length >= 3 && x === bare(b);
 }
 
+/** City live counts and the Nearby list must agree on which garage an entrance belongs to.
+ * In Luxembourg, distinct garages can be 45 m apart, but a second entrance to the same
+ * one can be 185 m away. Allow the longer reach only with a matching name. */
+export function matchesParkingSite(
+  name: string | undefined,
+  site: ParkingSite,
+  d: number,
+): boolean {
+  if (site.source === "vdl")
+    return d < 20 || (d < 200 && sameCarPark(name?.replace(/^parking\s+/i, ""), site.name));
+  return d < 120 || (d < 300 && sameCarPark(name, site.name));
+}
+
 /**
- * Feed sites for a list of OSM car parks, each site to at most one car park, within `maxM`
+ * Feed sites for a list of OSM car parks, each site to at most one car park, normally within 120 m
  * (RDW locates a facility by its entrance, OSM by the car park's middle, ~100 m apart). In a cluster
  * (Hoog Catharijne's P2–P5 within 100 m) the nearest-per-car-park match gave one garage its
  * neighbour's count. Pairs with the same P-number first, then the closest pairs.
@@ -72,13 +85,13 @@ export function sameCarPark(a: string | undefined, b: string | undefined): boole
 export function assignSites(
   parks: Array<{ id: string; name?: string; lngLat: LngLat }>,
   sites: ParkingSite[],
-  maxM = 120,
 ): Map<string, ParkingSite> {
   const pairs: Array<{ park: string; site: ParkingSite; score: number }> = [];
   for (const park of parks)
     for (const site of sites) {
       const d = distanceM(site.lngLat, park.lngLat);
-      if (d > maxM) continue;
+      if (park.id.startsWith("vdl:") && park.id !== site.id) continue;
+      if (site.source === "vdl" ? !matchesParkingSite(park.name, site, d) : d > 120) continue;
       const p = pNumber(park.name);
       const q = pNumber(site.name);
       // a different P-number is another car park, whatever the distance
@@ -106,7 +119,12 @@ export const PARKING_SOURCES: Record<ParkingSite["source"], string> = {
   "mobidata-bw": "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
   rdw: "RDW (CC0)",
   gent: "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
+  vdl: "data.public.lu",
 };
+
+export function parkingCredit(site: ParkingSite): string {
+  return [site.publisher, PARKING_SOURCES[site.source]].filter(Boolean).join(", ");
+}
 
 /** How full a car park usually is (learnt by the places service from the live counts). */
 export async function fetchTypical(

@@ -107,6 +107,14 @@ export function LayersPanel({
       on: layers.warnings,
       toggle: () => setLayers({ warnings: !layers.warnings }),
     },
+    // (one at a time: each colours the whole map)
+    ...(["temperature", "wind"] as const).map((field) => ({
+      id: field,
+      icon: field === "wind" ? ("wind" as const) : ("thermometer" as const),
+      label: t(field === "wind" ? "layerWind" : "layerTemperature"),
+      on: layers[field],
+      toggle: () => setLayers({ temperature: false, wind: false, [field]: !layers[field] }),
+    })),
     {
       id: "contours",
       icon: "contours",
@@ -197,7 +205,7 @@ export function LayersPanel({
           </button>
         ))}
       </div>
-      {satellite ? <p className="layers-note">{t("imageryNote")}</p> : null}
+      {satellite ? <p className="layers-note">{t("imageryZoomLevels")}</p> : null}
       {satellite ? (
         <label className="select-row layers-year">
           {t("imageryYear")}
