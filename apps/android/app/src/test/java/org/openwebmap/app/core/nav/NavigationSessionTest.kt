@@ -2300,11 +2300,11 @@ class NavigationSessionTest {
     fun `a stop visited without a position counts once the car drives back`() = navTest {
         startOutAndBack(this, bakeryM = 12_000.0)
         for (m in listOf(0.0, 20.0, 40.0, 9000.0)) session.onFix(fix(street(m), accuracyM = 8.0))
-        // it may still be on the way out
-        assertEquals(15_010.0, state.progress!!.remainingM, 5.0)
+        // it may still be on the way out (`street` is some 10 m off after so many kilometres)
+        assertEquals(15_010.0, state.progress!!.remainingM, 20.0)
         assertEquals(emptyList<String>(), voice.texts.filter { it.startsWith("Stop reached") })
         for (m in listOf(8980.0, 8960.0)) session.onFix(fix(street(m), accuracyM = 8.0))
-        assertEquals(8970.0, state.progress!!.remainingM, 5.0)
+        assertEquals(8970.0, state.progress!!.remainingM, 20.0)
         assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
     }
 
