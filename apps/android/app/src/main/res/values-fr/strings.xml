@@ -84,6 +84,7 @@
     <string name="addStop">Ajouter une étape</string>
     <string name="arriveAtStop">Arrivée à l\'étape %1$s</string>
     <string name="arriveBy">Arrivée avant %1$s</string>
+    <string name="routeEnd">Fin de l’itinéraire</string>
     <string name="arrived">Vous êtes arrivé</string>
     <string name="arriveLabel">Arrivée avant…</string>
     <string name="atm">Distributeurs</string>
@@ -647,6 +648,7 @@
     <string name="speedAuto">Automatique</string>
     <string name="motorwaySpeedHint">Ajuste uniquement la durée estimée. Les données de circulation mesurées sont prioritaires.</string>
     <string name="ecoRoute">Économe en carburant (100 km/h au maximum)</string>
+    <string name="truckDimensionsInvalid">Vérifiez les dimensions du poids lourd dans les options.</string>
     <string name="truckHeight">Hauteur (m)</string>
     <string name="truckWeight">Poids (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>

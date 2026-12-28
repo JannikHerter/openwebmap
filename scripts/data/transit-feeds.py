@@ -157,6 +157,7 @@ LICENCES = {
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
     "OGL-ROU-1.0": ("OGL-ROU-1.0", "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
+    "IODL-2.0": ("IODL 2.0", "https://www.dati.gov.it/content/italian-open-data-license-v20"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
@@ -165,6 +166,8 @@ LICENCES = {
     "MZK-Pabianice-open-data": ("MZK-Pabianice open data", "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"),
     "ZIM-Slupsk-open-data": ("ZIM Słupsk open data", "https://zimslupsk.pl/otwarte-dane.html"),
     "MZK-Zielona-Gora-open-data": ("MZK Zielona Góra open data", "https://www.mzk.zgora.pl/dla-deweloperow"),
+    "AMB-open-data": ("AMB open data", "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html"),
+    "Catalunya-open-data": ("Llicència oberta d'ús d'informació - Catalunya", "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies"),
     "POLREGIO-open-data": ("POLREGIO open data", "https://polregio.pl/pl/bip/rozklad-jazdy/"),
     # the city's transport authority allows every use, changes and showing it to others included
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
@@ -897,7 +900,12 @@ def join_days(url, part, alone, checks, end):
 
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
 # source is downloaded again, including in the trial import.
-PASSENGER_FILTERS = {"lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1}
+PASSENGER_FILTERS = {
+    "lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1,
+    "fr-hdf-aisne": 1, "fr-hdf-nord-1": 1, "fr-hdf-nord-2": 1, "fr-hdf-nord-3a": 1,
+    "fr-hdf-nord-4": 1, "pt-metro-transportes-do-sul": 1,
+    "es-amb": 1, "es-catalonia-intercity-bus": 1,
+}
 
 
 def polregio_trips(z, files):
@@ -946,6 +954,32 @@ def polregio_trips(z, files):
 
 def passenger_trips(z, files, fid):
     """Trips we can show as scheduled public transport, and optionally only their stops."""
+    if fid in ("es-amb", "es-catalonia-intercity-bus"):
+        # A booking can apply to just one stop. Don't suggest the trip as a walk-up service.
+        # AMB also lists some trips with no calls.
+        calls, omit = collections.Counter(), set()
+        for r in rows(z, files["stop_times.txt"]):
+            calls[r["trip_id"]] += 1
+            if r.get("pickup_type") in ("2", "3") or r.get("drop_off_type") in ("2", "3"):
+                omit.add(r["trip_id"])
+        demand = set()
+        if fid == "es-catalonia-intercity-bus":
+            # Some trips look regular even though the separate notes require a reservation,
+            # or restrict the days in ways the calendar doesn't express.
+            # Unlike the GTFS tables, a quoted note can span several lines.
+            with z.open(files["nota.txt"]) as raw:
+                omit.update(r["trip_id"] for r in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig")))
+            demand = {r["route_id"] for r in rows(z, files["routes.txt"])
+                      if re.search(r"\bTAD\b|demanda|clic\.cat", r["route_long_name"], re.I)}
+        return {r["trip_id"] for r in rows(z, files["trips.txt"])
+                if calls[r["trip_id"]] >= 2 and r["trip_id"] not in omit and r["route_id"] not in demand}, None
+    if fid.startswith("fr-hdf-"):
+        # Nord publishes the school circuits (901S etc.) alongside public lines (904, 904E).
+        # Aisne has reservation-only variants even though all their calls allow boarding.
+        pattern = r"5[0-9]{2}" if fid == "fr-hdf-aisne" else r"[89][0-9]{2}E?"
+        regular = {r["route_id"] for r in rows(z, files["routes.txt"])
+                   if re.fullmatch(pattern, r["route_short_name"].strip())}
+        return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["route_id"] in regular}, None
     if fid == "pl-polregio":
         return polregio_trips(z, files)
     if fid == "lv-riga":
@@ -968,15 +1002,37 @@ def passenger_trips(z, files, fid):
     return keep, {stop for stop, regular in scheduled.items() if regular}
 
 
+def calendar_rows(lines, header, name, fid, validity):
+    """Keep the published days of service for MTS and AMB."""
+    if fid == "pt-metro-transportes-do-sul":
+        # MTS misspells its winter service in the exceptions for moveable holidays.
+        # Otherwise both Sunday and weekday trams would run on Good Friday.
+        service = header.index("service_id")
+        for row in lines:
+            if row and row[service] == "DS_inveno":
+                row[service] = "DS_inverno"
+            yield row
+    elif name == "calendar_dates.txt":
+        date = header.index("date")
+        yield from (r for r in lines if r and validity[0] <= r[date] <= validity[1])
+    else:
+        start, end = header.index("start_date"), header.index("end_date")
+        for row in lines:
+            if row and row[start] <= validity[1] and row[end] >= validity[0]:
+                row[start], row[end] = max(row[start], validity[0]), min(row[end], validity[1])
+                yield row
+
+
 def filter_passengers(path, fid):
     """Filter before checking and storing the file so the counts, MOTIS and the fallback import
     straight from the zip agree. Rīga puts its tables in a single folder whose name changes."""
     flat = path + ".flat"
     try:
         with zipfile.ZipFile(path) as src, zipfile.ZipFile(flat, "w") as dst:
+            mts = fid == "pt-metro-transportes-do-sul"
             files, folders = {}, set()
             for info in src.infolist():
-                if info.is_dir():
+                if info.is_dir() or (mts and info.filename.startswith("__MACOSX/._")):
                     continue
                 folder, _, name = info.filename.rpartition("/")
                 folders.add(folder)
@@ -984,12 +1040,19 @@ def filter_passengers(path, fid):
                         or "\\" in info.filename or ".." in (folder, name)):
                     raise Refused("file: expected one set of GTFS tables")
                 files[name] = info
-            trips, stops = passenger_trips(src, files, fid)
+            validity = None
+            if fid == "es-amb":
+                # AMB only confirms a few days of a multi-year calendar. Limit exceptions too.
+                info = next(rows(src, files["feed_info.txt"]))
+                validity = info["feed_start_date"], info["feed_end_date"]
+            trips, stops = (None, None) if mts else passenger_trips(src, files, fid)
             for name, info in files.items():
                 out = zipfile.ZipInfo(name, info.date_time)
                 out.compress_type = zipfile.ZIP_DEFLATED
                 with src.open(info) as raw, dst.open(out, "w") as target:
-                    if name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
+                    if (mts and name == "calendar_dates.txt") or (validity and name in ("calendar.txt", "calendar_dates.txt")):
+                        key = None
+                    elif trips is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
                         key, keep = "trip_id", trips
                     elif name == "stops.txt" and stops is not None:
                         key, keep = "stop_id", stops
@@ -1001,6 +1064,9 @@ def filter_passengers(path, fid):
                         writer = csv.writer(text)
                         header = next(lines)
                         writer.writerow(header)
+                        if key is None:
+                            writer.writerows(calendar_rows(lines, header, name, fid, validity))
+                            continue
                         col = header.index(key)
                         stop = header.index("stop_id") if stops is not None and name == "stop_times.txt" else None
                         writer.writerows(r for r in lines if r and r[col] in keep and (stop is None or r[stop] in stops))

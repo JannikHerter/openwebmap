@@ -98,6 +98,7 @@
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>
     <string name="arriveBy">Arrive by %1$s</string>
+    <string name="routeEnd">End of route</string>
     <string name="arrived">You have arrived</string>
     <string name="arriveLabel">Arrive by…</string>
     <string name="atm">Cash machines</string>
@@ -661,6 +662,7 @@
     <string name="speedAuto">Automatic</string>
     <string name="motorwaySpeedHint">Only adjusts the estimated time. Measured traffic takes priority.</string>
     <string name="ecoRoute">Fuel-saving (at most 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Check the truck dimensions in Options.</string>
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>

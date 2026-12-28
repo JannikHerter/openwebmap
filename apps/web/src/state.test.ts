@@ -840,6 +840,39 @@ describe("preferred transit modes", () => {
     );
   const order = (state: AppState) => transitOrder(state).map(([index]) => index);
 
+  it.each(["depart at", "leave now"])(
+    "respects the original minute after paging earlier (%s)",
+    (when) => {
+      const at = Date.parse("2026-11-20T10:00:45Z");
+      const early = { ...bus, id: "early", start: Date.parse("2026-11-20T09:55Z") };
+      const onTime = { ...bus, id: "on time", start: Date.parse("2026-11-20T10:05Z") };
+      const train = { ...direct, start: onTime.start + 60_000 };
+      const loaded = reducer(
+        {
+          ...initialState,
+          mode: "transit",
+          transitTime: when === "leave now" ? { arriveBy: false } : { arriveBy: false, time: at },
+        },
+        {
+          type: "itinerariesLoaded",
+          requestedAt: when === "leave now" ? onTime.start + 45_000 : early.start,
+          itineraries: [train, onTime],
+          cursors: { earlier: "before" },
+        },
+      );
+      const paged = reducer(loaded, {
+        type: "itinerariesLoaded",
+        page: "earlier",
+        itineraries: [early],
+      });
+      const chosen = prefer(paged);
+      expect(chosen.itineraries[chosen.selectedRoute]?.id).toBe(onTime.id);
+      expect(order(chosen)).toEqual([1, 0, 2]);
+      const manual = reducer(chosen, { type: "selectRoute", index: 0 });
+      expect(manual.itineraries[manual.selectedRoute]).toBe(early);
+    },
+  );
+
   it("puts mixed trips with any selected mode first, not cancelled or late ones", () => {
     const depart = prefer({});
     expect(order(depart)).toEqual([2, 3, 0, 1]);

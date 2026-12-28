@@ -132,6 +132,7 @@
   "inDistance": "{distance} sonra {text}",
   "spokenMetres": "{n} metre",
   "spokenUnder": "{distance}ten az",
+  "routeEnd": "Rota sonu",
   "arrived": "Varış noktasına ulaştınız",
   "directionsFromHere": "Buradan yol tarifi",
   "directionsToHere": "Buraya yol tarifi",

@@ -131,6 +131,8 @@ it("shows the operators' notices with the timetables that require them", () => {
   expect(imported).toContain("haftet nicht");
   for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
     const page = creditsPage(feeds, lang);
+    expect(page).toContain("Sadrži informacije tijela javne vlasti u skladu s Otvorenom dozvolom");
+    expect(page).toContain('href="https://www.dati.gov.it/iodl/2.0/"');
     expect(page).toMatch(/<p>[^<]*HŽ Passenger Transport Ltd\.[^<]*OpenWebMap[^<]*<\/p>/);
     expect(page).toMatch(/<p>[^<]*POLREGIO S\.A\.[^<]*GTFS[^<]*<\/p>/);
     expect(creditsPage(FEEDS, lang)).not.toMatch(/HŽ Passenger Transport|POLREGIO/);

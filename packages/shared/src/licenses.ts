@@ -149,6 +149,17 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    re: /\bEspoon ortokartta 2024\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.espoo.fi/fi/paikkatiedon-avoin-data" }),
+  },
+  {
+    re: /\bTurun ilmakuva 2026 True ortho\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu",
+    }),
+  },
+  {
     // Croatia asks for a link to the published data as well as its open licence.
     re: /\bDOF5 2025\/26\b/g,
     url: (m) => ({ text: m[0], url: "https://geoportal.dgu.hr/cms/podaci-i-servisi/" }),
@@ -189,6 +200,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     re: /\bMZK Zielona Góra open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.mzk.zgora.pl/dla-deweloperow" }),
+  },
+  {
+    // Barcelona's metropolitan authority's (its timetables)
+    re: /\bAMB open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html",
+    }),
   },
   {
     re: /\bPOLREGIO open data\b/g,

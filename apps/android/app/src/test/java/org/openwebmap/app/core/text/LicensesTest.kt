@@ -152,6 +152,18 @@ class LicensesTest {
     }
 
     @Test
+    fun `links the Finnish city surveys and their licence`() {
+        assertEquals(
+            listOf("Espoon ortokartta 2024" to "https://www.espoo.fi/fi/paikkatiedon-avoin-data", "CC BY 4.0" to by4),
+            urls("Espoon ortokartta 2024 (tiled, CC BY 4.0)"),
+        )
+        assertEquals(
+            listOf("Turun ilmakuva 2026 True ortho" to "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu", "CC BY 4.0" to by4),
+            urls("Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0)"),
+        )
+    }
+
+    @Test
     fun `links both the Croatian survey and its licence`() {
         assertEquals(
             listOf(
@@ -178,6 +190,7 @@ class LicensesTest {
         assertEquals(listOf("MZK-Pabianice open data" to "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"), urls("MZK-Pabianice open data"))
         assertEquals(listOf("ZIM Słupsk open data" to "https://zimslupsk.pl/otwarte-dane.html"), urls("ZIM Słupsk open data"))
         assertEquals(listOf("MZK Zielona Góra open data" to "https://www.mzk.zgora.pl/dla-deweloperow"), urls("MZK Zielona Góra open data"))
+        assertEquals(listOf("AMB open data" to "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html"), urls("AMB (AMB open data)"))
         assertEquals(listOf("POLREGIO open data" to "https://polregio.pl/pl/bip/rozklad-jazdy/"), urls("POLREGIO open data"))
         assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
         assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))

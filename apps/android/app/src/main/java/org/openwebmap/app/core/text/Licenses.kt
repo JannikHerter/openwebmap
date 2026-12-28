@@ -75,6 +75,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bFøroyakort terms\b""", I) to { m ->
         LicensePart.Licence(m.value, "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english")
     },
+    Regex("""\bEspoon ortokartta 2024\b""") to { m -> LicensePart.Licence(m.value, "https://www.espoo.fi/fi/paikkatiedon-avoin-data") },
+    Regex("""\bTurun ilmakuva 2026 True ortho\b""") to { m -> LicensePart.Licence(m.value, "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu") },
     // Croatia asks for a link to the published data as well as its open licence.
     Regex("""\bDOF5 2025/26\b""") to { m -> LicensePart.Licence(m.value, "https://geoportal.dgu.hr/cms/podaci-i-servisi/") },
     // Croatia's address register and orthophotos
@@ -87,6 +89,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bMZK-Pabianice open data\b""") to { m -> LicensePart.Licence(m.value, "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/") },
     Regex("""\bZIM Słupsk open data\b""") to { m -> LicensePart.Licence(m.value, "https://zimslupsk.pl/otwarte-dane.html") },
     Regex("""\bMZK Zielona Góra open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.mzk.zgora.pl/dla-deweloperow") },
+    Regex("""\bAMB open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html") },
     Regex("""\bPOLREGIO open data\b""") to { m -> LicensePart.Licence(m.value, "https://polregio.pl/pl/bip/rozklad-jazdy/") },
     // Warsaw's (its timetables)
     Regex("""\bZTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/") },

@@ -84,6 +84,7 @@
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>
+    <string name="routeEnd">Einde van de route</string>
     <string name="arrived">U bent aangekomen</string>
     <string name="arriveLabel">Aankomst voor…</string>
     <string name="atm">Pinautomaten</string>
@@ -647,6 +648,7 @@
     <string name="speedAuto">Automatisch</string>
     <string name="motorwaySpeedHint">Past alleen de geschatte reistijd aan. Gemeten verkeersgegevens hebben voorrang.</string>
     <string name="ecoRoute">Zuinig (maximaal 100 km/u)</string>
+    <string name="truckDimensionsInvalid">Controleer de afmetingen van de vrachtwagen bij Opties.</string>
     <string name="truckHeight">Hoogte (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>

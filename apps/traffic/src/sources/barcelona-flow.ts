@@ -267,9 +267,9 @@ export function createBarcelonaFlowSource(): TrafficSource {
       id: "barcelona-flow",
       name: "Barcelona – estat del trànsit",
       country: "ES",
-      publisher: "Ajuntament de Barcelona",
-      license: "CC BY 4.0",
-      // (the wording the terms ask for; km/h and directions are ours)
+      // Both apps show publisher and license. Keep the city's required wording there too.
+      publisher: "Source of the data: Barcelona City Council",
+      license: "CC BY 4.0 · modified by OpenWebMap",
       attribution: "Source of the data: Barcelona City Council (CC BY 4.0), modified",
       homepage: "https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams",
       provides: ["flow"],

@@ -84,6 +84,7 @@
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
+    <string name="routeEnd">Ende der Route</string>
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="arriveLabel">Ankunft bis…</string>
     <string name="atm">Geldautomaten</string>
@@ -631,7 +632,7 @@
     <string name="sacPartT3">T3 oder schwerer</string>
     <string name="hardestPath">Schwierigster Weg: %1$s</string>
     <string name="noGradedPaths">Keine bewerteten Bergwege</string>
-    <string name="routeEndsShort">Die Route endet %1$s vor dem Ziel.</string>
+    <string name="routeEndsShort">Die Route endet mit %1$s Abstand zum Ziel.</string>
     <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
     <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>
     <string name="routeGapNotInTime">Dieses Stück ist in der Zeit nicht enthalten.</string>
@@ -647,6 +648,7 @@
     <string name="speedAuto">Automatisch</string>
     <string name="motorwaySpeedHint">Ändert nur die geschätzte Fahrzeit. Gemessene Verkehrsdaten haben Vorrang.</string>
     <string name="ecoRoute">Spritsparend (höchstens 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Prüfe die Lkw-Maße unter „Optionen“.</string>
     <string name="truckHeight">Höhe (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>

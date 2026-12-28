@@ -101,8 +101,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
   that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
   directions say how far, and that the time doesn't include it, and the map dots the rest in a
-  straight line, also during navigation and on Android Auto (`missedStops`). A round trip's
-  points are left out: they are points on a circle, any way near them will do.
+  straight line, also during navigation and on Android Auto (`missedStops`). When the gap is
+  at the destination, guidance ends at the last routable point. The screen and voice say how
+  far away the destination is, and the apps skip the rating question. A round trip's points
+  are left out: they are points on a circle, any way near them will do.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
@@ -303,7 +305,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   go on: a late page is cached for the next visit, and a map that turns out to be newer
   (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
   server while a saved map is shown and says so). Ranges after the header come from an area
-  with the same ETag, also on a good connection: they are the same bytes.
+  with the same ETag, also on a good connection: they are the same bytes. If a tile still
+  hasn't arrived after a second, the map looks for a whole tile in the saved areas too.
+  A miss leaves the live request running. After using another area's tile the map reopens
+  the archive on recovery even if the server still has the same header. To avoid restarting
+  the same slow downloads every ten seconds, requests started in the first ten seconds
+  after a swap try saved tiles only on failure. Later requests get the one-second fallback again.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.
@@ -775,8 +782,12 @@ same name in the named city share their importance, so the nearest branch of a c
 its head office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
 map). Sights, stops and roads share it only with their own kind (`sort_of`), so that a sight
 stays better known than the stops named after it. A place whose name is the typed address
-comes before the bare house. (The Android app's offline files don't have the municipality:
-there it finds nothing and counts for nothing.) Address results carry the house's own locality and
+comes before the bare house. When no address has every word, the last part may be a village
+that only the registers and the post write ("Hendolfstraat 15 Steenhuffel" is in Londerzeel for OSM): the
+house on the street of exactly that name nearest to the village, at most 10 km away (`near_village`;
+not when a street with every word is there and only lacks the number). A house in the village's own
+municipality comes before one in the next, and of villages with one name the one near the map and in its
+country counts first. Address results carry the house's own locality and
 district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 

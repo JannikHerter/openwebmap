@@ -140,6 +140,7 @@
   "inDistance": "بعد {distance}، {text}",
   "spokenMetres": "{n} متر",
   "spokenUnder": "أقل من {distance}",
+  "routeEnd": "نهاية المسار",
   "arrived": "لقد وصلت",
   "directionsFromHere": "الاتجاهات من هنا",
   "directionsToHere": "الاتجاهات إلى هنا",
