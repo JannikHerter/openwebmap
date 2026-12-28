@@ -295,6 +295,7 @@ fn near_line(
             }
             for id in matches(*row) {
                 let Some(d) = e.doc(id) else { continue };
+                if d.flags & model::F_NO_NEARBY != 0 { continue; }
                 let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
                 let Some((along, off)) = corridor.nearest(lon, lat) else { continue };
                 let Some(rank) = rank(id, &d) else { continue };

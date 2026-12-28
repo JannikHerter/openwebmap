@@ -559,6 +559,9 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             if !cc.is_empty() {
                 cw.insert(cc);
             }
+            if d.flags & store::F_CATEGORY_ONLY != 0 {
+                cw.clear();
+            }
             let mut cpx: BTreeSet<&str> = BTreeSet::new();
             for w in &cw {
                 ctx.add(w, id);
@@ -573,7 +576,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             }
             // reverse points (map cells the app computes from the records: their tiles)
             let (lon, lat) = (store::dec_coord(plon), store::dec_coord(plat));
-            if d.flags & store::F_HIDDEN == 0 && !anchored {
+            if d.flags & (store::F_HIDDEN | store::F_CATEGORY_ONLY) == 0 && !anchored {
                 let pts = pts.iter().map(|p| (p[0] as f64, p[1] as f64));
                 for (plon, plat) in std::iter::once((lon, lat)).chain(pts) {
                     let (x, y) = store::tile(plon, plat, store::REV_ZOOM);
