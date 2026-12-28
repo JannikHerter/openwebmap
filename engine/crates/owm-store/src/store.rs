@@ -1,11 +1,13 @@
 //! The blocks in memory, and the list of those still to load.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::crc::crc32;
+use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
+use crate::patch;
+use crate::sort::sort;
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -53,11 +55,16 @@ enum What {
     Page(usize, usize),
     /// how it is packed, its CRC, bytes at most after unpacking
     Stored(Codec, u32, usize),
-    Sheet(Codec, u32),
+    /// how it is packed, bytes at most after unpacking; starts with its CRC (`own_crc`)
+    Own(Codec, usize),
 }
 
 struct Kept {
     data: Block,
+    /// came as a patch: the CRC of the stored block that it belongs to
+    against: Option<u32>,
+    /// `data` is the new block, not the patch any more
+    applied: bool,
     /// `Store.clock` when it was used last
     used: u64,
 }
@@ -71,14 +78,14 @@ pub struct Store {
     budget: usize,
     /// jobs begun so far
     clock: Cell<u64>,
-    /// the jobs that aren't over
-    running: RefCell<BTreeSet<u64>>,
-    /// missing since the last `take_wants`
-    wants: RefCell<BTreeSet<Range>>,
+    /// the jobs that aren't over, ascending
+    running: RefCell<Vec<u64>>,
+    /// missing since the last `take_wants`, ascending. (No sets: their code is large, the lists are short)
+    wants: RefCell<Vec<Range>>,
     /// asked for and not provided yet
     asked: RefCell<HashMap<Range, What>>,
     /// loaded, but not what their checksum says
-    damaged: RefCell<BTreeSet<Range>>,
+    damaged: RefCell<Vec<Range>>,
 }
 
 impl Store {
@@ -108,14 +115,14 @@ impl Store {
     /// damaged may be loaded again.
     pub fn begin(&self) -> u64 {
         self.clock.set(self.clock.get() + 1);
-        self.running.borrow_mut().insert(self.clock.get());
+        self.running.borrow_mut().push(self.clock.get());
         self.damaged.borrow_mut().clear();
         self.clock.get()
     }
 
     /// The job of this `begin` is over.
     pub fn end(&self, job: u64) {
-        self.running.borrow_mut().remove(&job);
+        self.running.borrow_mut().retain(|j| *j != job);
         self.shrink();
     }
 
@@ -127,7 +134,7 @@ impl Store {
     /// The ranges missed since the last call, in the order of the file. One may be on its way
     /// for another job: the host loads it once.
     pub fn take_wants(&self) -> Vec<Range> {
-        self.wants.take().into_iter().collect()
+        self.wants.take()
     }
 
     /// Takes loaded bytes of a pack: a wanted range or a larger one that covers several.
@@ -140,12 +147,13 @@ impl Store {
             self.asked.borrow_mut().remove(&r);
             let at = (r.offset - offset) as usize;
             if self.take_in(r, what, &bytes[at..at + r.len]).is_none() {
-                self.damaged.borrow_mut().insert(r);
+                self.damaged.borrow_mut().push(r);
             }
         }
     }
 
     fn take_in(&self, r: Range, what: What, bytes: &[u8]) -> Option<()> {
+        let mut against = None;
         let data: Block = match what {
             What::Root => {
                 let root = Root::parse(bytes)?;
@@ -168,18 +176,29 @@ impl Store {
                 let s = &root.sections[section];
                 (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
             }
-            What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
-            What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
-            What::Sheet(codec, number) => {
+            What::Own(codec, most) => {
                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
-                if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
+                if own_crc(rest, r.offset) != u32::from_le_bytes(*crc) {
                     return None;
                 }
-                unpack_to(codec, rest, Kind::Sheets.most())?
+                unpack_to(codec, rest, most)?
             }
+            What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
+            What::Stored(Codec::Patch, _, most) => match bytes.split_first()? {
+                (&patch::WHOLE, whole) => unpack_to(Codec::Deflate, whole, most)?,
+                (&patch::PATCHED, rest) => {
+                    let (crc, rest) = rest.split_first_chunk()?;
+                    against = Some(u32::from_le_bytes(*crc));
+                    unpack_to(Codec::Deflate, rest, most)?
+                }
+                _ => return None,
+            },
+            What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
         };
         self.bytes.set(self.bytes.get() + data.len());
-        self.kept.borrow_mut().insert((r.pack, r.offset), Kept { data, used: self.clock.get() });
+        self.kept
+            .borrow_mut()
+            .insert((r.pack, r.offset), Kept { data, against, applied: false, used: self.clock.get() });
         self.shrink();
         Some(())
     }
@@ -192,7 +211,7 @@ impl Store {
         let now = self.running.borrow().first().copied().unwrap_or(u64::MAX);
         let mut old: Vec<(u64, (PackId, u64))> =
             kept.iter().filter(|(_, k)| k.used < now).map(|(id, k)| (k.used, *id)).collect();
-        old.sort_unstable();
+        sort(&mut old);
         // a bit more than needed, so that this doesn't run for every block
         let goal = self.budget - self.budget / 8;
         for (_, id) in old {
@@ -212,7 +231,10 @@ impl Store {
         if !inside || self.damaged.borrow().contains(&range) {
             return Stop::Damaged;
         }
-        self.wants.borrow_mut().insert(range);
+        let mut wants = self.wants.borrow_mut();
+        if let Err(at) = wants.binary_search(&range) {
+            wants.insert(at, range);
+        }
         self.asked.borrow_mut().insert(range, what);
         Stop::Miss
     }
@@ -264,11 +286,11 @@ impl Store {
                     return if missing { Err(Stop::Miss) } else { Ok(None) };
                 }
                 Ok(Some((codec, e))) => {
-                    return match self.cached(id, e.offset) {
-                        Some(b) if !missing => Ok(Some(b)),
-                        Some(_) => Err(Stop::Miss),
-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK))),
+                    let found = match codec {
+                        Codec::Patch => self.patched(data, section, key, (id, e)),
+                        _ => self.stored(id, codec, e),
                     };
+                    return if missing && found.is_ok() { Err(Stop::Miss) } else { found.map(Some) };
                 }
             }
         }
@@ -282,7 +304,7 @@ impl Store {
         if link.len as usize > MAX_STORED {
             return Err(Stop::Damaged);
         }
-        let what = What::Stored(s.codec, link.crc, s.kind.most());
+        let what = What::Own(s.codec, s.kind.most());
         self.at(id, s.start.checked_add(link.at), link.len as usize, what)
     }
 
@@ -302,7 +324,7 @@ impl Store {
             return Ok(None);
         }
         let offset = s.start.checked_add(number as u64 * SHEET as u64);
-        self.at(id, offset, SHEET, What::Sheet(s.codec, number)).map(Some)
+        self.at(id, offset, SHEET, What::Own(s.codec, s.kind.most())).map(Some)
     }
 
     fn at(&self, id: PackId, offset: Option<u64>, len: usize, what: What) -> Result<Block, Stop> {
@@ -311,7 +333,53 @@ impl Store {
         self.cached(id, offset).ok_or_else(|| self.want(id, offset, len, what))
     }
 
-    /// The CRC of a key's block without loading it: the version a live layer names.
+    fn stored(&self, id: PackId, codec: Codec, e: Entry) -> Result<Block, Stop> {
+        let want = || self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK));
+        self.cached(id, e.offset).ok_or_else(want)
+    }
+
+    /// A block of a `Codec::Patch` section. It isn't known before it is there whether it is a patch, so the old
+    /// block is asked for with it: one round trip. Without the old block in `data` a patch is damage, also when the
+    /// new block is in memory because of another version of the data.
+    fn patched(
+        &self,
+        data: &Dataset,
+        section: &str,
+        key: u64,
+        (id, e): (PackId, Entry),
+    ) -> Result<Block, Stop> {
+        let base = *data.0.last().filter(|b| **b != id).ok_or(Stop::Damaged)?;
+        let mine = self.stored(id, Codec::Patch, e);
+        let state = self.kept.borrow().get(&(id, e.offset)).map(|k| (k.against, k.applied));
+        if let Some((None, _)) = state {
+            return mine;
+        }
+        let applied = matches!(state, Some((_, true)));
+        let old = self.root(base).and_then(|root| {
+            let s = root.section(section).filter(|s| s.codec != Codec::Patch).ok_or(Stop::Damaged)?;
+            let old = self.entry(base, s, key)?.filter(|old| old.len > 0).ok_or(Stop::Damaged)?;
+            let block = if applied { None } else { Some(self.stored(base, s.codec, old)?) };
+            Ok((block, old.crc))
+        });
+        // a new block that is whole has no old one, and that is no damage
+        let patch = mine?;
+        let (old, crc) = old?;
+        if state.and_then(|s| s.0) != Some(crc) {
+            return Err(Stop::Damaged);
+        }
+        let Some(old) = old else { return Ok(patch) };
+        let new: Block = patch::apply(&old, &patch).ok_or(Stop::Damaged)?.into();
+        if let Some(k) = self.kept.borrow_mut().get_mut(&(id, e.offset)) {
+            self.bytes.set(self.bytes.get() - k.data.len() + new.len());
+            (k.data, k.applied) = (new.clone(), true);
+        }
+        self.shrink();
+        Ok(new)
+    }
+
+    /// The CRC of a key's block without loading it: the version a live layer names. A block of a `Codec::Patch`
+    /// section has the CRC of what is stored there (its kind and the patch or the whole block), not that of the same
+    /// block in another pack.
     pub fn block_crc(&self, data: &Dataset, section: &str, key: u64) -> Result<Option<u32>, Stop> {
         for &id in &data.0 {
             let root = self.root(id)?;
@@ -341,6 +409,8 @@ fn unpack_to(codec: Codec, bytes: &[u8], most: usize) -> Option<Block> {
     Some(match codec {
         Codec::Raw => Some(bytes).filter(|b| b.len() <= most)?.into(),
         Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, most).ok()?.into(),
+        // (needs the old block)
+        Codec::Patch => return None,
     })
 }
 

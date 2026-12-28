@@ -100,6 +100,81 @@ fn same_blocks_same_bytes() {
     assert_eq!(built.len, file.len() as u64);
     assert_eq!(Trailer::parse(&file).unwrap().root, built.root);
     assert_ne!(built.id, delta().1.id);
+    // also of blocks whose CRC isn't in the root
+    let (a, b) = (two_linked([b"abc", b"abd"]), two_linked([b"abc", b"abe"]));
+    assert_eq!((a.1.len, a.1.root), (b.1.len, b.1.root));
+    assert_ne!(a.1.id, b.1.id);
+    // also of sheets, whose CRC isn't in the root
+    let sheet = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("sheets", 1, Kind::Sheets, Codec::Raw);
+        w.sheet(data).unwrap();
+        w.finish().unwrap()
+    };
+    let (a, b) = (sheet(b"abc"), sheet(b"abd"));
+    assert_eq!((a.len, a.root), (b.len, b.root));
+    assert_ne!(a.id, b.id);
+}
+
+fn two_linked(blocks: [&[u8]; 2]) -> (Vec<u8>, Built, [Link; 2]) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("nodes", 1, Kind::Linked, Codec::Raw);
+    let links = blocks.map(|b| w.linked(b).unwrap());
+    let built = w.finish().unwrap();
+    (file, built, links)
+}
+
+#[test]
+fn another_good_block_is_not_the_one_asked_for() {
+    let (file, built, links) = two_linked([b"abc", b"abd"]);
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let ask = |shift: u64| {
+        let read = |r: Range| {
+            let from = (r.offset + if r.offset < built.root { shift } else { 0 }) as usize;
+            Some(file[from..from + r.len].to_vec())
+        };
+        drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", links[0])), 0, read).map(|a| a.0.to_vec())
+    };
+    assert_eq!(ask(links[1].at), None);
+    assert_eq!(ask(0), Some(b"abc".to_vec()));
+}
+
+#[test]
+fn a_block_of_another_section_is_not_the_one_asked_for() {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    let mut links = Vec::new();
+    for (name, data) in [("a", b"abc"), ("b", b"abd")] {
+        w.section(name, 1, Kind::Linked, Codec::Raw);
+        links.push(w.linked(data).unwrap());
+    }
+    for (name, data) in [("c", b"abc"), ("d", b"abd")] {
+        w.section(name, 1, Kind::Sheets, Codec::Raw);
+        assert_eq!(w.sheet(data).unwrap(), Some(0));
+    }
+    let built = w.finish().unwrap();
+    // the first blocks of both sections have the same link, the first sheets the same number
+    assert_eq!(links[0], links[1]);
+    let len = links[0].len as usize;
+    assert_eq!(built.root as usize, 2 * (len + SHEET));
+    let mut swapped = file.clone();
+    swapped[..2 * len].rotate_left(len);
+    swapped[2 * len..built.root as usize].rotate_left(SHEET);
+    assert_ne!(swapped, file);
+    for (bytes, good) in [(&file, true), (&swapped, false)] {
+        let read = |r: Range| Some(bytes[r.offset as usize..r.offset as usize + r.len].to_vec());
+        for name in ["a", "b", "c", "d"] {
+            let store = Store::new(1 << 20);
+            let id = store.open(built.len, built.root);
+            let block = |s: &Store| match name {
+                "a" | "b" => s.linked(id, name, links[0]).map(Some),
+                _ => s.sheet(id, name, 0),
+            };
+            assert_eq!(drive(&store, &mut retry(block), 0, read).is_some(), good, "{name}");
+        }
+    }
 }
 
 #[test]
@@ -245,7 +320,7 @@ fn links_and_sheets_need_no_directory() {
     // the root, then both
     assert_eq!(t.round_trips, 2);
 
-    // a link that points elsewhere, a sheet with a wrong byte
+    // a link that points elsewhere, a block and a sheet with a wrong byte
     let wrong = Link { at: links[7].at + 1, ..links[7] };
     assert!(
         drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
@@ -262,4 +337,128 @@ fn links_and_sheets_need_no_directory() {
         Some(b)
     };
     assert!(drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 3)), 0, &mut hurt).is_none());
+    assert!(drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", links[7])), 0, &mut hurt).is_none());
+}
+
+#[test]
+fn columns_get_their_own_tables_of_codes() {
+    // names, numbers, names: no text is there twice
+    let mut seed = 1u32;
+    let mut next = |of: &[u8]| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        of[(seed >> 16) as usize % of.len()]
+    };
+    let mut data: Vec<u8> = (0..9000).map(|_| next(b"aeinrst")).collect();
+    data.extend((0..9000).map(|_| next(&[200, 201, 202, 203, 204, 205, 206])));
+    data.extend((0..9000).map(|_| next(b"AEINRST")));
+
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("nodes", 1, Kind::Linked, Codec::Deflate);
+    let whole = w.packed(&data).unwrap().into_owned();
+    let borders: [&[usize]; 4] = [&[], &[9000, 18000], &[0, 9000, 9000, 18000, 27000], &[1, 2, 3, 4]];
+    let packed = borders.map(|b| w.packed_columns(&data, b).unwrap().into_owned());
+    assert!(packed.iter().all(|p| p.len() <= whole.len()));
+    assert!(packed[1].len() * 100 < whole.len() * 99, "{} of {}", packed[1].len(), whole.len());
+    assert_eq!(w.packed_columns(&[], &[0]).unwrap(), w.packed(&[]).unwrap());
+    let links = packed.map(|p| w.linked_packed(&p).unwrap());
+    let built = w.finish().unwrap();
+
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    for link in links {
+        let mut job = retry(|s: &Store| s.linked(id, "nodes", link));
+        let read = |r: Range| Some(file[r.offset as usize..r.offset as usize + r.len].to_vec());
+        assert_eq!(drive(&store, &mut job, 0, read).unwrap().0[..], data[..]);
+    }
+}
+
+/// The second delta on `base`: blocks that differ a little, one that is new, one that is gone.
+fn patches() -> (Vec<u8>, Built) {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    let ((old, built), data) = (base(), Dataset(vec![PackId(0)]));
+    let store = Store::new(1 << 20);
+    store.open(built.len, built.root);
+    let files = Files(vec![old]);
+    let patch = |w: &mut PackWriter<_>, section: &'static str, key, new: &[u8]| {
+        let mut job =
+            retry(|s: &Store| Ok((s.block(&data, section, key)?, s.block_crc(&data, section, key)?)));
+        let ((old, crc), _) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+        w.block_against(key, new, &old.unwrap(), crc.unwrap()).unwrap();
+    };
+    w.section("cells", 1, Kind::Keyed, Codec::Patch);
+    patch(&mut w, "cells", 4, &changed(2));
+    w.block(5, b"five").unwrap();
+    w.removed(6).unwrap();
+    patch(&mut w, "cells", 8, b"nothing of the old one");
+    w.section("dense", 3, Kind::Keyed, Codec::Patch);
+    patch(&mut w, "dense", 700, &changed(700));
+    let built = w.finish().unwrap();
+    (file, built)
+}
+
+fn changed(i: u64) -> Vec<u8> {
+    let old = block(i);
+    [&old[..300], b"put in", &old[300..600], &old[640..]].concat()
+}
+
+#[test]
+fn a_patched_block_comes_with_its_old_one() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let files = Files(vec![old, delta().0, new]);
+    let open = || {
+        let store = Store::new(1 << 20);
+        let ids = [a, delta().1, b].map(|p| store.open(p.len, p.root));
+        (store, ids)
+    };
+    let keys = [("cells", 4), ("dense", 700)];
+    let (store, [bottom, middle, top]) = open();
+    let data = Dataset(vec![top, middle, bottom]);
+    let mut job = retry(|s: &Store| {
+        keys.iter().for_each(|(section, key)| s.prefetch(&data, section, [*key]));
+        keys.iter().map(|(section, key)| s.block(&data, section, *key)).collect::<Result<Vec<_>, _>>()
+    });
+    // the roots, the old blocks' directory pages (and the patches), the old blocks
+    let (got, t) = drive(&store, &mut job, 0, |r| files.read(r)).unwrap();
+    assert_eq!(t.round_trips, 3);
+    let got: Vec<_> = got.into_iter().map(|b| b.unwrap().to_vec()).collect();
+    assert_eq!(got, [changed(2), changed(700)]);
+    assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().1.round_trips, 0);
+    let get = |key| {
+        let mut job = retry(|s: &Store| s.block(&data, "cells", key));
+        drive(&store, &mut job, 0, |r| files.read(r)).map(|(b, _)| b.map(|b| b.to_vec()))
+    };
+    assert_eq!(get(5), Some(Some(b"five".to_vec())));
+    assert_eq!(get(6), Some(None));
+    assert_eq!(get(8), Some(Some(b"nothing of the old one".to_vec())));
+    assert_eq!(get(10), Some(Some(block(5))));
+
+    // without the pack it belongs to, or on another one: also when the new block is in memory already
+    for wrong in [vec![top], vec![top, middle]] {
+        let data = Dataset(wrong);
+        for store in [&store, &open().0] {
+            let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+            assert!(drive(store, &mut job, 0, |r| files.read(r)).is_none());
+            assert_eq!(store.block(&data, "cells", 4), Err(Stop::Damaged));
+        }
+    }
+    assert_eq!(get(4), Some(Some(changed(2))));
+}
+
+#[test]
+fn a_damaged_patch_never_panics() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let mut files = Files(vec![old, new]);
+    for at in 0..files.0[1].len() {
+        files.0[1][at] ^= 0xFF;
+        let store = Store::new(1 << 20);
+        let ids = [a, b].map(|p| store.open(p.len, p.root));
+        let data = Dataset(vec![ids[1], ids[0]]);
+        let mut job = retry(|s: &Store| s.block(&data, "cells", 4));
+        if let Some((got, _)) = drive(&store, &mut job, 0, |r| files.read(r)) {
+            assert_eq!(got.unwrap().to_vec(), changed(2));
+        }
+        files.0[1][at] ^= 0xFF;
+    }
 }

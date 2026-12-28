@@ -4,9 +4,9 @@
 //!
 //! An area's places stand in blocks by the words of their names, each block with the words of
 //! one range: three letters typed need one or two of them, and the letters after that none.
-//! A place is in one block per word, with all of its details. A word that very many of the
-//! area's places have ("strasse") only lists the best known ones: a query always has a better
-//! one, or that is all it has.
+//! A place is in one block per word, with all but its longest tags (`details.rs`). A word that
+//! very many of the area's places have ("strasse") only lists the best known ones: a query always
+//! has a better one, or that is all it has.
 //!
 //! What a place is, is a word too ([`tag_word`]): "the restaurants around here".
 
@@ -21,8 +21,40 @@ pub fn tag_word(kv: &str) -> String {
     format!("\u{1}{kv}")
 }
 
+/// The keys whose places an area lists, for "what is around here": those of the kinds that the apps
+/// ask for (packages/shared/src/place-kinds.json; a test of the search-pack tool compares them).
+const LISTED: [&str; 17] = [
+    "aeroway",
+    "amenity",
+    "craft",
+    "emergency",
+    "healthcare",
+    "highway",
+    "historic",
+    "landuse",
+    "leisure",
+    "man_made",
+    "natural",
+    "office",
+    "public_transport",
+    "railway",
+    "shop",
+    "tourism",
+    "waterway",
+];
+/// `highway` is mostly streets: of it only these.
+const STOPS: [&str; 2] = ["bus_stop", "rest_area"];
+
+/// Whether an area lists the places with this key and value (None: with any value).
+pub fn listed(key: &str, value: Option<&str>) -> bool {
+    LISTED.contains(&key) && (key != "highway" || value.is_some_and(|v| STOPS.contains(&v)))
+}
+
 /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
 const STEP: i64 = 1000;
+/// What the list of areas has of each: its places, country and `border`, the bytes of its header, of
+/// its best known places and of its other blocks, `reach`.
+const COLUMNS: usize = 9;
 /// Steps of `Area::reach`: 0.001°, some 100 m.
 pub const REACH: i32 = 10_000;
 
@@ -64,15 +96,15 @@ impl Area {
     }
 }
 
-/// The areas in the order of their ids. They stand as the tree of lines that cut the map into
-/// them: 0 for an area, else the line's axis and its distance to the middle of what it cuts.
+/// The areas in the order of their ids. First stands the tree of lines that cut the map into
+/// them: 0 for an area, else the line's axis and its distance to the middle of what it cuts. Then
+/// each of [`COLUMNS`] for all areas: numbers of one kind next to each other pack better.
 pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
     let mut all = [0; 4];
     for v in &mut all {
         *v = i32::try_from(r.signed()?.checked_mul(STEP)?).ok()?;
     }
-    let (mut id, mut at) = (0u32, 0u64);
-    let mut out = Vec::new();
+    let mut boxes = Vec::new();
     let mut open = if r.count()? == 0 { Vec::new() } else { vec![all] };
     while let Some(bounds) = open.pop() {
         let cut = r.varint()?;
@@ -89,21 +121,24 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
             }
             open.push(b);
             open.push(a);
-            continue;
+        } else {
+            boxes.push(bounds);
         }
-        let places = r.varint()?.try_into().ok()?;
-        let country = r.varint()?;
-        let mut reach = [0; 4];
-        for v in &mut reach {
-            *v = r.varint()?.try_into().ok()?;
-        }
-        let header = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
-        let top_at = at.checked_add(header.len as u64)?;
-        let top = Link { at: top_at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+    }
+    let n = boxes.len();
+    let columns: Vec<u32> = (0..n * COLUMNS).map(|_| r.varint()?.try_into().ok()).collect::<Option<_>>()?;
+    let (mut id, mut at) = (0u32, 0u64);
+    let mut out = Vec::new();
+    for (i, bounds) in boxes.into_iter().enumerate() {
+        let column = |c: usize| columns[c * n + i];
+        let [places, country, header, top, more] = [0, 1, 2, 3, 4].map(column);
+        let header = Link { at, len: header };
+        let top = Link { at: at.checked_add(header.len as u64)?, len: top };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
+        let reach = [5, 6, 7, 8].map(column);
         out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
         id = id.checked_add(places)?;
-        at = at.checked_add(r.varint()?)?;
+        at = top.at.checked_add(top.len as u64)?.checked_add(more as u64)?;
     }
     Some(out)
 }
@@ -114,7 +149,7 @@ pub struct Bucket {
     /// its first word
     pub from: String,
     pub link: Link,
-    /// the id of the first place that has its details looked up here (`Place::primary`)
+    /// the id of the first place that is looked up here (`Place::primary`)
     pub first_id: u32,
 }
 
@@ -129,6 +164,8 @@ pub struct Header {
     pub words: Link,
     /// what the streets in the sheets begin with ([`Starts`])
     pub starts: Link,
+    /// where the places' further tags are (`details::link`)
+    pub details: Link,
     /// the sheets with the area's houses, and the box of each
     pub sheets: Vec<(u32, [i32; 4])>,
     /// words that too many places have: only the best known of them are listed
@@ -143,7 +180,7 @@ impl Header {
         // the blocks follow the best known places
         let mut at = area.top.at.checked_add(area.top.len as u64)?;
         let mut link = |r: &mut Reader| -> Option<Link> {
-            let l = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+            let l = Link { at, len: r.varint()?.try_into().ok()? };
             at = at.checked_add(l.len as u64)?;
             Some(l)
         };
@@ -159,6 +196,7 @@ impl Header {
             buckets.push(Bucket { from, link, first_id });
             first_id = first_id.checked_add(r.varint()?.try_into().ok()?)?;
         }
+        let details = link(&mut r)?;
         let mut sheets = Vec::new();
         let first_sheet: u32 = r.varint()?.try_into().ok()?;
         let from_corner = |r: &mut Reader, k: usize| -> Option<i32> {
@@ -186,6 +224,7 @@ impl Header {
             points,
             words,
             starts,
+            details,
             sheets,
             common,
             countries,
@@ -211,7 +250,7 @@ impl Header {
         self.common.iter().any(|c| c == word) || prefix && self.with_word(word, true).len() > most
     }
 
-    /// The block that has a place's details by its id.
+    /// The block that has a place by its id.
     pub fn with_id(&self, id: u32) -> Option<&Bucket> {
         self.buckets.get(self.buckets.partition_point(|b| b.first_id <= id).checked_sub(1)?)
     }
@@ -327,12 +366,30 @@ pub mod write {
     use super::super::place::write::{Table, put_after, put_string};
     use super::*;
 
-    /// The box of all areas, and whether there are any.
-    pub fn put_all(out: &mut Vec<u8>, bounds: [i32; 4], any: bool) {
-        for v in bounds {
-            put_varint(out, zigzag(v as i64 / STEP));
+    /// The box of all areas, then of each the lines before it ([`put_line`]), itself, and the bytes of
+    /// all its blocks. Also returns where the columns begin.
+    pub fn areas(all: [i32; 4], list: &[(&[u8], Area, u64)]) -> (Vec<u8>, Vec<usize>) {
+        let mut out = Vec::new();
+        for v in all {
+            put_varint(&mut out, zigzag(v as i64 / STEP));
         }
-        put_varint(out, any as u64);
+        put_varint(&mut out, !list.is_empty() as u64);
+        for (lines, ..) in list {
+            out.extend_from_slice(lines);
+            out.push(0);
+        }
+        let columns = |(_, a, bytes): &(&[u8], Area, u64)| -> [u64; COLUMNS] {
+            let [w, s, e, n] = a.reach.map(u64::from);
+            let (header, top) = (a.header.len as u64, a.top.len as u64);
+            let country = (a.country as u64) << 1 | a.border as u64;
+            [a.places as u64, country, header, top, bytes - header - top, w, s, e, n]
+        };
+        let mut borders = Vec::new();
+        for c in 0..COLUMNS {
+            borders.push(out.len());
+            list.iter().for_each(|a| put_varint(&mut out, columns(a)[c]));
+        }
+        (out, borders)
     }
 
     /// The nearest line there can be to a point's coordinate, at it or after it.
@@ -346,18 +403,6 @@ pub mod write {
         put_varint(out, (zigzag(line as i64 / STEP - middle) << 1 | axis as u64) + 1);
     }
 
-    pub fn put_area(out: &mut Vec<u8>, a: &Area, bytes: u64) {
-        out.push(0);
-        let [w, s, e, n] = a.reach;
-        for v in [a.places, (a.country as u32) << 1 | a.border as u32, w, s, e, n, a.header.len] {
-            put_varint(out, v as u64);
-        }
-        out.extend_from_slice(&a.header.crc.to_le_bytes());
-        put_varint(out, a.top.len as u64);
-        out.extend_from_slice(&a.top.crc.to_le_bytes());
-        put_varint(out, bytes);
-    }
-
     /// A header's content; the links' places follow from their lengths.
     pub struct Parts<'a> {
         pub points: Link,
@@ -365,6 +410,8 @@ pub mod write {
         pub starts: Link,
         /// first word, block, primary places
         pub buckets: &'a [(String, Link, u32)],
+        /// after the last of these blocks
+        pub details: Link,
         pub first_sheet: u32,
         /// west, south, east, north
         pub sheets: &'a [[i32; 4]],
@@ -376,10 +423,7 @@ pub mod write {
 
     pub fn header(area: &Area, p: &Parts, shared: &Shared) -> Vec<u8> {
         let mut out = Vec::new();
-        let link = |out: &mut Vec<u8>, l: &Link| {
-            put_varint(out, l.len as u64);
-            out.extend_from_slice(&l.crc.to_le_bytes());
-        };
+        let link = |out: &mut Vec<u8>, l: &Link| put_varint(out, l.len as u64);
         link(&mut out, &p.points);
         link(&mut out, &p.words);
         link(&mut out, &p.starts);
@@ -391,6 +435,7 @@ pub mod write {
             put_varint(&mut out, *primary as u64);
             last = from;
         }
+        link(&mut out, &p.details);
         put_varint(&mut out, p.first_sheet as u64);
         put_varint(&mut out, p.sheets.len() as u64);
         let from_corner = |v: i32, k: usize| v as i64 - area.bounds[k % 2] as i64;

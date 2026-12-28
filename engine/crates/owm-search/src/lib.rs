@@ -14,15 +14,17 @@ pub mod countries;
 pub mod format;
 pub mod index;
 mod json;
+mod kinds;
 pub mod model;
 pub mod pack;
 pub mod rerank;
 pub mod search;
-mod sort;
 pub mod text;
+mod town;
 pub mod translit;
 mod unicode;
 pub mod weights;
 
 pub use index::{Answer, Index};
 pub use owm_store::Stop;
+use owm_store::sort;

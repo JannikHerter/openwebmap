@@ -615,6 +615,7 @@ name = "openwebmap-geocoder"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "memchr",
  "memmap2",
  "owm-search",
@@ -622,6 +623,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tantivy",
+ "tantivy-fst",
  "zstd",
 ]
 

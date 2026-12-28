@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use owm_search::model::{self, Doc, House, Info, Names, dec_coord};
 use owm_search::pack::area::{self, Area, Header, Starts};
+use owm_search::pack::details::{self, IN_BLOCK};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
@@ -27,7 +28,8 @@ fn shared() -> Shared {
     let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Shared {
         name_keys: list(&["default", "de", "fr"]),
-        extra_keys: list(&["cuisine"]),
+        extra_keys: list(&["cuisine", "website", "phone"]),
+        own_keys: 1,
         kv: list(&["highway=residential", "amenity=cafe"]),
         rare: Rare::default(),
         countries: list(&["lu", "de"]),
@@ -79,7 +81,7 @@ fn sources() -> Vec<Source> {
                 n: names(&[("default", "Café Süd")]),
                 s: Some(names(&[("default", "Grand-Rue")])),
                 hn: Some("12a".into()),
-                x: names(&[("cuisine", "coffee_shop")]),
+                x: names(&[("cuisine", "coffee_shop"), ("website", "https://cafe.example")]),
                 e: Some([-6.1001, 49.601, -6.0999, 49.599]),
                 ..Info::default()
             },
@@ -115,7 +117,10 @@ fn places_come_back_as_they_were() {
         assert_eq!(p.doc, s.doc);
         let info = p.info(&shared, &mut parts).unwrap();
         assert_eq!((&info.n, &info.s, &info.hn), (&s.info.n, &s.info.s, &s.info.hn));
-        assert_eq!((&info.o, &info.x, info.h, &info.pts), (&s.info.o, &s.info.x, s.info.h, &s.info.pts));
+        assert_eq!((&info.o, info.h, &info.pts), (&s.info.o, s.info.h, &s.info.pts));
+        // (its website stands elsewhere)
+        let own = [Names::new(), names(&[("cuisine", "coffee_shop")])];
+        assert_eq!((&info.x, p.has_details), (&own[i], i == 1));
         assert_eq!(info.pc, s.address.postcode);
         assert_eq!(info.cc, "LU");
         // (the second one's kind isn't in the shared table)
@@ -138,6 +143,52 @@ fn places_come_back_as_they_were() {
     assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
     // ("ue" is folded to "u", as in "Muenchen")
     assert!(back[1].addressed("grandru", false) && !back[1].named("grandru", true));
+}
+
+#[test]
+fn further_tags_are_found_by_a_places_number() {
+    let shared = shared();
+    let tags = |i: u32| {
+        names(&[
+            ("cuisine", "coffee_shop"),
+            ("phone", &format!("+352 {i}")),
+            ("website", "https://cafe.example"),
+        ])
+    };
+    // three blocks, the middle one empty
+    let places = [3, 31, 64, 70].map(|i| (i, tags(i)));
+    let block = |k: u32| {
+        let own: Vec<(u32, &Names)> =
+            places.iter().filter(|p| p.0 / IN_BLOCK == k).map(|p| (p.0, &p.1)).collect();
+        if own.is_empty() { Vec::new() } else { details::write::block(&own, &shared) }
+    };
+    let blocks = [0, 1, 2].map(block);
+    let sizes = [0, 1, 2].map(|i| blocks[i].len() as u32);
+    let list = details::write::list(&sizes);
+    let link = |number| details::link(&list, Link { at: 1000, len: 50 }, number);
+    let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
+    assert_eq!(link(31), Some(Link { at: 1050, len: first }));
+    assert_eq!((link(32), link(96)), (None, None));
+    assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last }));
+    for (number, tags) in &places {
+        let block = &blocks[(number / IN_BLOCK) as usize];
+        let mut found = details::tags(block, *number, &shared).unwrap();
+        assert_eq!(found.len(), 2);
+        found.insert("cuisine".into(), "coffee_shop".into());
+        assert_eq!(&found, tags);
+        assert_eq!(details::tags(block, number + 1, &shared), None);
+    }
+    for block in [&blocks[0], &list] {
+        for i in 0..block.len() {
+            for v in [0, 1, 0x7F, 0x80, 0xFF] {
+                let mut b = block.clone();
+                b[i] = v;
+                for b in [&b[..], &b[..i]] {
+                    let _ = (details::tags(b, 31, &shared), details::link(b, Link::default(), 70));
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -214,7 +265,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     let (sources, own) = (sources(), [house(8), house(9)]);
     let street = |id, place| SourceStreet { id, place, houses: &own, before: 0, all: 2 };
     let starts = [(vec!["rue".to_string(), "gare".to_string()], 40)];
-    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0, crc: 7 } };
+    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0 } };
     let entries = [
         entry("ha", tree::Kind::Node { pairs: 9, exact: 1, bytes: 9, small: true }),
         entry("hab\0", tree::Kind::Leaf { to: "habe".into(), pairs: 9 }),
@@ -223,11 +274,9 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     let page = Page { above: entries[..1].to_vec(), entries: entries[1..].to_vec() };
     let mut pages = Vec::new();
     Pages(vec![("ha".into(), Link::default()), ("haupt".into(), Link::default())]).write(&mut pages);
-    let mut all = Vec::new();
-    area::write::put_all(&mut all, [0, 0, 2000, 1000], true);
-    area::write::put_line(&mut all, [0, 0, 2000, 1000], 0, 1000);
-    area::write::put_area(&mut all, &small, 1000);
-    area::write::put_area(&mut all, &small, 1000);
+    let mut line = Vec::new();
+    area::write::put_line(&mut line, [0, 0, 2000, 1000], 0, 1000);
+    let all = area::write::areas([0, 0, 2000, 1000], &[(&line, small, 1000), (&[], small, 1000)]).0;
     let mut table = Table::default();
     table.add(&sources[0].address);
     let header = area::write::header(
@@ -236,6 +285,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
             points: Link::default(),
             words: Link::default(),
             starts: Link::default(),
+            details: Link::default(),
             buckets: &[("a".into(), Link::default(), 5), ("ab".into(), Link::default(), 4)],
             first_sheet: 3,
             sheets: &[[0, 0, 1000, 1000]],
@@ -254,6 +304,16 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         ("areas", all, Box::new(|b| area::areas(&mut Reader(b)).is_some())),
         ("header", header, Box::new(|b| Header::parse(b, &small, &shared).is_some())),
         ("starts", area::write::starts(&[starts.to_vec()]), Box::new(|b| Starts::parse(b, 1).is_some())),
+        (
+            "details",
+            details::write::block(&[(5, &sources[1].info.x)], &shared),
+            Box::new(|b| details::tags(b, 5, &shared).is_some()),
+        ),
+        (
+            "links of details",
+            details::write::list(&[9, 0]),
+            Box::new(|b| details::link(b, Link::default(), 5).is_some()),
+        ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
         ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),
         ("places", block(&shared, &sources), Box::new(|b| places_of(b).is_some())),
@@ -372,10 +432,8 @@ fn houses_come_back_as_they_were() {
 
 #[test]
 fn areas_are_what_the_lines_cut() {
-    let mut out = Vec::new();
     let all = [-20_000, 0, 60_000, 100_000];
-    area::write::put_all(&mut out, all, true);
-    let link = |len| Link { at: 0, len, crc: 7 };
+    let link = |len| Link { at: 0, len };
     let one = Area {
         bounds: [-20_000, 0, 11_000, 100_000],
         places: 5,
@@ -395,11 +453,13 @@ fn areas_are_what_the_lines_cut() {
     };
     let three =
         Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
-    area::write::put_line(&mut out, all, 0, 11_000);
-    area::write::put_area(&mut out, &one, 1000);
-    area::write::put_line(&mut out, [11_000, 0, 60_000, 100_000], 1, 4_000);
-    area::write::put_area(&mut out, &two, 50);
-    area::write::put_area(&mut out, &three, 60);
+    let mut lines = [Vec::new(), Vec::new()];
+    area::write::put_line(&mut lines[0], all, 0, 11_000);
+    area::write::put_line(&mut lines[1], [11_000, 0, 60_000, 100_000], 1, 4_000);
+    let list = [(&lines[0][..], one, 1000), (&lines[1][..], two, 50), (&[][..], three, 60)];
+    let (out, _) = area::write::areas(all, &list);
+    let none = area::write::areas(all, &[]).0;
+    assert_eq!(area::areas(&mut Reader(&none)), Some(Vec::new()));
     let back = area::areas(&mut Reader(&out)).unwrap();
     let at = |a: Area, at| {
         let top = Link { at: at + a.header.len as u64, ..a.top };
@@ -513,7 +573,7 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         for i in (0..b.entries.len()).rev() {
             below_of.insert(at, below(&b.entries, &ends, i, at));
             let len = 1000 + i as u32 * 37 % 3000;
-            link(&mut b.entries, &ends, i, Link { at, len, crc: 0 });
+            link(&mut b.entries, &ends, i, Link { at, len });
             block_at.insert(at, i);
             at += len as u64;
         }
@@ -534,6 +594,9 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         }
         asked.insert("zzz");
         asked.insert("hauptx");
+        // (words that aren't there, some between two pages)
+        let others: Vec<String> = words.iter().flat_map(|w| [format!("{w}a"), format!("{w}z")]).collect();
+        asked.extend(others.iter().map(String::as_str));
         let (mut by_nodes, mut large, mut cells) = (0, 0, 0);
         for word in asked {
             for prefix in [false, true] {
@@ -608,7 +671,7 @@ fn a_node_isnt_below_itself() {
     let node = |key: &str, at, len| Entry {
         key: key.into(),
         kind: tree::Kind::Node { pairs: 1, exact: 1, bytes: 0, small: false },
-        link: Link { at, len, crc: 0 },
+        link: Link { at, len },
     };
     let list = |key: &str, len: u32| {
         let mut out = Vec::new();

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
-/// ("alt", "int", "loc", "old", "reg", "housename").
+/// ("alt", "int", "loc", "old", "reg", "housename"), or one of ours that are never shown ("short",
+/// "official", "latn", "iata", "icao", "joined").
 pub type Names = BTreeMap<String, String>;
 
 /// What is known about a document without reading its details.
@@ -30,6 +31,10 @@ pub const F_STREET: u8 = 1;
 pub const F_HIDDEN: u8 = 2;
 pub const F_POSTCODE: u8 = 4;
 pub const F_HAS_HN: u8 = 8;
+/// A restricted or duplicate facility: keep its name and address, omit from category lists.
+pub const F_NO_NEARBY: u8 = 16;
+/// An unnamed facility without an address: no words or reverse address point.
+pub const F_CATEGORY_ONLY: u8 = 32;
 
 pub const KINDS: [&str; 9] =
     ["house", "street", "locality", "district", "city", "county", "state", "country", "other"];
