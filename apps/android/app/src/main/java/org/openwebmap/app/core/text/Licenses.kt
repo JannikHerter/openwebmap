@@ -89,6 +89,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bMZK-Pabianice open data\b""") to { m -> LicensePart.Licence(m.value, "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/") },
     Regex("""\bZIM Słupsk open data\b""") to { m -> LicensePart.Licence(m.value, "https://zimslupsk.pl/otwarte-dane.html") },
     Regex("""\bMZK Zielona Góra open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.mzk.zgora.pl/dla-deweloperow") },
+    Regex("""\bAMB open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html") },
     Regex("""\bPOLREGIO open data\b""") to { m -> LicensePart.Licence(m.value, "https://polregio.pl/pl/bip/rozklad-jazdy/") },
     // Warsaw's (its timetables)
     Regex("""\bZTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/") },

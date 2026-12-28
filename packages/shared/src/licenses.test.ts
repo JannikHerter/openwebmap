@@ -186,6 +186,9 @@ describe("licenseParts", () => {
     expect(licenseUrl("MZK Zielona Góra open data")).toBe(
       "https://www.mzk.zgora.pl/dla-deweloperow",
     );
+    expect(licenseUrl("AMB open data")).toBe(
+      "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html",
+    );
     expect(licenseUrl("POLREGIO open data")).toBe("https://polregio.pl/pl/bip/rozklad-jazdy/");
     expect(licenseUrl("ZTM open data")).toBe(
       "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
