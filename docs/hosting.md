@@ -1035,8 +1035,8 @@ visitors one by one: if one embed draws a lot of traffic, a CDN in front of the 
 
 ### The engine's packs
 
-The files that search and routes on the user's own device read ([ADR 0026](decisions/0026-engine-on-the-device.md)). Nothing makes them
-on the server yet, and the apps don't ask for them. They are below `data/tiles/.engine`, and the gateway serves them as `/data/…`:
+The files that search and routes on the user's own device read ([ADR 0026](decisions/0026-engine-on-the-device.md)). The apps
+don't ask for them yet, so the monthly update leaves them out ([how to get them](#files-for-the-engine-on-the-device)). They are below `data/tiles/.engine`, and the gateway serves them as `/data/…`:
 `current.json` names the release in service, a release names its packs, and a file's content never changes under its name.
 
 ```bash
@@ -1133,10 +1133,11 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
                                             ├─► region-osm ─► graph ─► routing   (all from one day's OSM data; "routing": the lower bounds)
+                                            │                       └► packs     (only when asked for)
                                             └─► search (with "places" and the job "registers")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
-     search → layers → terrain → graph → (you look at it) → basemap → offline regions
+     search → layers → terrain → graph → (you look at it) → basemap → offline regions → packs
 ```
 
 - **One generation.** The job `plan` picks the newest day of which Geofabrik has every
@@ -1200,6 +1201,21 @@ files aren't there, or belong to another search index than the live one.
   the links missing. Those come with a later dump.
 - **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
   a `data-…`.
+
+##### Files for the engine on the device
+
+The part `packs` has the roads and the routes by car for [the engine on the device](#the-engines-packs). No app reads them yet, so
+a release only has them when somebody asks for them. For all of Europe that is 4.6 GB, about three and a half hours of a runner next to the
+others, and 10 GB of its memory. A release of this part alone goes into service without the rest of an update:
+
+```bash
+gh workflow run region-data.yml -f generation=data-<name> -f parts=packs
+GENERATION=data-<name> scripts/data/region-update.sh wait packs    # on the box, once it is published
+rm data/jobs/region-update/current                                 # the next update starts anew
+```
+
+Not while an update is under way: the second line would forget that one. The release counts as one of the newest three. To have the files in every monthly update, put
+`REGION_UPDATE_PARTS="layers routing search packs"` into `region-update.env`.
 
 **Setup** (once, as `owm` on the box):
 
