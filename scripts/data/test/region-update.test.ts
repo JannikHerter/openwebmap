@@ -502,14 +502,15 @@ if not os.path.exists("${root}/cut"):
     sys.exit("cut")`,
   );
   expect((await run(["wait", "packs"], { GENERATION })).code).not.toBe(0);
-  const r = await run(["packs"], { GENERATION });
+  // (as the service starts it again: a release of nothing else needs none of the other steps)
+  const r = await run();
   expect(r.code, r.out).toBe(0);
   expect(r.out).toContain(
     `['${data("tiles/.engine")}', 'publish', 'europe'] [('graph', 'roads'), ('hierarchy.car', 'routes')]`,
   );
   expect(existsSync(data(`jobs/region-update/${GENERATION}/packs`))).toBe(false);
-  // (the other steps are still to come)
-  expect(existsSync(data("jobs/region-update/current"))).toBe(true);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  expect(read("tiles/basemap.pmtiles")).toBe("old basemap");
 });
 
 it("forgets a run that failed for good: the next call starts another", async () => {

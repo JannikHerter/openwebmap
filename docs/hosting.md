@@ -1211,10 +1211,9 @@ others, and 10 GB of its memory. A release of this part alone goes into service 
 ```bash
 gh workflow run region-data.yml -f generation=data-<name> -f parts=packs
 GENERATION=data-<name> scripts/data/region-update.sh wait packs    # on the box, once it is published
-rm data/jobs/region-update/current                                 # the next update starts anew
 ```
 
-Not while an update is under way: the second line would forget that one. The release counts as one of the newest three. To have the files in every monthly update, put
+Not while an update is under way: the second line would forget that one. Interrupted? Run it again without a step. The release counts as one of the newest three. To have the files in every monthly update, put
 `REGION_UPDATE_PARTS="layers routing search packs"` into `region-update.env`. After the stop for the new graph the steps are then `basemap offline packs`.
 
 **Setup** (once, as `owm` on the box):

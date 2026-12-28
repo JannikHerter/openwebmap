@@ -521,6 +521,16 @@ packs() {
   rm -rf "${RUN:?}/packs"
 }
 
+# Steps that count as done: "packs" for a release without them (most), all the others for one that has nothing else
+nothing_to_do() {
+  [[ -s $RUN/generation.json ]] || return 0
+  if ! has_part packs; then
+    touch "$RUN/packs.done"
+  elif ! has_part search && ! has_part layers && ! has_part routing; then
+    touch "$RUN"/{search,layers,terrain,graph,basemap,offline}.done
+  fi
+}
+
 disk() {
   local part old packing=()
   [[ -s $RUN/generation.json ]] || fail "no published generation under way (GENERATION=data-… for one)"
@@ -546,6 +556,7 @@ if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(cut -d' ' -f1 "$WENT_BACK"
 fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do
+  nothing_to_do
   if [[ -n $generation && -f $RUN/$step.done && $# == 0 ]]; then continue; fi
   if [[ $step == basemap && $# == 0 && -d $PREVIOUS && ${DROP_PREVIOUS_GRAPH:-0} != 1 ]]; then
     log "The new routing graph is live. Look at it for some hours, then:"
@@ -566,7 +577,7 @@ for step in "${steps[@]}"; do
       REGION_BBOX="$(field bbox)"
       export REGION_BBOX
       # A map that needs a newer web app than the one that runs: said before any part goes live
-      if [[ $step != offline && $step != graph-back ]]; then
+      if [[ $step != offline && $step != graph-back && $step != packs ]]; then
         (source "$SCRIPTS/regions.sh" && coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}") ||
           fail "nothing of the step $step was changed"
       fi
@@ -580,8 +591,6 @@ for step in "${steps[@]}"; do
   esac
   touch "$RUN/$step.done"
 done
-# (most releases have no packs: then nobody has to name that step)
-[[ ! -s $RUN/generation.json ]] || has_part packs || touch "$RUN/packs.done"
 for s in "${STEPS[@]}"; do [[ -f $RUN/$s.done ]] || exit 0; done
 log "$generation is in service"
 # (its notes stay until the next one's)
