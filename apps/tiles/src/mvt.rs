@@ -19,15 +19,7 @@ impl<'a> Proto<'a> {
     }
 
     pub fn varint(&mut self) -> Result<u64> {
-        let mut v = 0u64;
-        for (i, &b) in self.buf.iter().enumerate().take(10) {
-            v |= u64::from(b & 0x7f) << (7 * i);
-            if b < 0x80 {
-                self.buf = &self.buf[i + 1..];
-                return Ok(v);
-            }
-        }
-        Err("cut-off or overlong varint".into())
+        crate::varint::take(&mut self.buf).ok_or_else(|| "cut-off or overlong varint".into())
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
@@ -173,21 +165,13 @@ pub fn bounds(geometry: &[u8]) -> Result<Option<[i64; 4]>> {
     Ok(b)
 }
 
-pub fn put_varint(out: &mut Vec<u8>, mut v: u64) {
-    while v > 0x7f {
-        out.push(v as u8 | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
 pub fn put_bytes(out: &mut Vec<u8>, field: u64, bytes: &[u8]) {
-    put_varint(out, field << 3 | 2);
-    put_varint(out, bytes.len() as u64);
+    crate::varint::put(out, field << 3 | 2);
+    crate::varint::put(out, bytes.len() as u64);
     out.extend_from_slice(bytes);
 }
 
 pub fn put_number(out: &mut Vec<u8>, field: u64, v: u64) {
-    put_varint(out, field << 3);
-    put_varint(out, v);
+    crate::varint::put(out, field << 3);
+    crate::varint::put(out, v);
 }

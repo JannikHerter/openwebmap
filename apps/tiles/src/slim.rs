@@ -45,6 +45,7 @@ struct KeepRule {
 struct Ids {
     zooms: (u8, u8),
     filter: Expr,
+    by_zoom: bool,
     /// Only of features that touch one of these. None: every id is.
     near: Option<Expr>,
 }
@@ -63,7 +64,6 @@ struct Rule {
 
 #[derive(Default)]
 struct LayerRules {
-    names: Vec<String>,
     index: HashMap<String, usize>,
     rules: Vec<Rule>,
     ids: Vec<Ids>,
@@ -77,9 +77,9 @@ impl LayerRules {
         if let Some(&i) = self.index.get(name) {
             return i;
         }
-        self.names.push(name.to_owned());
-        self.index.insert(name.to_owned(), self.names.len() - 1);
-        self.names.len() - 1
+        let n = self.index.len();
+        self.index.insert(name.to_owned(), n);
+        n
     }
 }
 
@@ -165,13 +165,6 @@ const LEVEL: i32 = 12;
 pub struct Memory {
     seen: HashMap<Vec<u8>, Option<Attrs>>,
     key: Vec<u8>,
-    pub stats: Stats,
-}
-
-#[derive(Default, Clone, Copy)]
-pub struct Stats {
-    pub features: u64,
-    pub kept: u64,
 }
 
 /// `get` and `has` anywhere in a filter, also where `parse` gave up.
@@ -184,6 +177,12 @@ fn reads(e: &serde_json::Value, found: &mut dyn FnMut(&str, bool)) {
         _ => {}
     }
     list.iter().for_each(|e| reads(e, found));
+}
+
+fn uses_zoom(expression: &serde_json::Value) -> bool {
+    expression
+        .as_array()
+        .is_some_and(|args| matches!(args.as_slice(), [name] if name == "zoom") || args.iter().any(uses_zoom))
 }
 
 impl Slimmer {
@@ -210,17 +209,18 @@ impl Slimmer {
             }
             l.presence = (l.presence | (filter_reads & !l.asked)) & !values;
             l.asked |= filter_reads;
-            let by_zoom = r.filter.to_string().contains(r#"["zoom"]"#);
+            let by_zoom = uses_zoom(&r.filter);
             l.rules.push(Rule { zooms: r.zooms, filter, by_zoom, filter_reads, reads: read });
         }
         for k in &keep.ids {
             let l = layers.entry(k.layer.clone()).or_default();
             let filter = parse(&k.filter, &mut |n| l.attr(n))?;
             let near = k.near.as_ref().map(|e| parse(e, &mut |n| l.attr(n))).transpose()?;
-            l.ids.push(Ids { zooms: k.zooms, filter, near });
+            let by_zoom = uses_zoom(&k.filter) || k.near.as_ref().is_some_and(uses_zoom);
+            l.ids.push(Ids { zooms: k.zooms, filter, by_zoom, near });
         }
         for l in layers.values() {
-            for (i, _) in l.names.iter().enumerate() {
+            for i in 0..l.index.len() {
                 bit(i)?;
             }
         }
@@ -235,9 +235,9 @@ impl Slimmer {
             let rules = |l: &serde_json::Value| self.layers.get(l["id"].as_str().unwrap_or(""));
             layers.retain(|l| rules(l).is_some());
             for l in layers {
-                let names = rules(l).map(|r| &r.names).cloned().unwrap_or_default();
+                let names = rules(l).map(|r| &r.index);
                 if let Some(fields) = l.get_mut("fields").and_then(|f| f.as_object_mut()) {
-                    fields.retain(|name, _| names.contains(name));
+                    fields.retain(|name, _| names.is_some_and(|keys| keys.contains_key(name)));
                 }
             }
         }
@@ -255,8 +255,6 @@ impl Slimmer {
             if let Some(rules) = self.layers.get(layer.name) {
                 self.slim_layer(z, &layer, rules, memory, &mut out)
                     .map_err(|e| format!("layer {}: {e}", layer.name))?;
-            } else {
-                memory.stats.features += layer.features.len() as u64;
             }
         }
         Ok(out)
@@ -272,7 +270,7 @@ impl Slimmer {
     ) -> Result<()> {
         let keys: Vec<Option<usize>> = layer.keys.iter().map(|k| rules.index.get(*k).copied()).collect();
         let values = layer.values.iter().map(|v| mvt::value(v)).collect::<Result<Vec<_>>>()?;
-        let mut attrs: Vec<Option<Value>> = vec![None; rules.names.len()];
+        let mut attrs: Vec<Option<Value>> = vec![None; rules.index.len()];
         let mut tags: Vec<(usize, usize)> = Vec::new();
         // what stays: the features, their tags one after the other, and how often each is used
         let mut kept: Vec<(&mvt::Feature, usize)> = Vec::new();
@@ -280,7 +278,6 @@ impl Slimmer {
         let mut kept_tags: Vec<(usize, usize)> = Vec::new();
         let (mut key_uses, mut value_uses) = (vec![0u32; keys.len()], vec![0u32; values.len()]);
         for f in &layer.features {
-            memory.stats.features += 1;
             attrs.fill(None);
             tags.clear();
             let mut p = Proto::new(f.tags);
@@ -297,7 +294,6 @@ impl Slimmer {
             let Some(stay) = self.remembered(z, layer.name, rules, f.kind, &attrs, memory) else {
                 continue;
             };
-            memory.stats.kept += 1;
             for &(k, v) in &tags {
                 if keys[k].is_some_and(|attr| stay >> attr & 1 == 1) {
                     kept_tags.push((k, v));
@@ -329,8 +325,8 @@ impl Slimmer {
             let own = &mut kept_tags[from..to];
             own.sort_unstable_by_key(|&(k, _)| key_at[k]);
             for &mut (k, v) in own {
-                mvt::put_varint(&mut packed, key_at[k] as u64);
-                mvt::put_varint(&mut packed, value_at[v] as u64);
+                crate::varint::put(&mut packed, key_at[k] as u64);
+                crate::varint::put(&mut packed, value_at[v] as u64);
             }
             if !packed.is_empty() {
                 mvt::put_bytes(&mut feature, 2, &packed);
@@ -351,7 +347,7 @@ impl Slimmer {
         let Some(id) = f.id else { return Id::None };
         let mut answer = Id::None;
         for ids in &rules.ids {
-            for zoom in ids.zooms.0.max(z)..ids.zooms.1.min(self.drawn_to(z)) {
+            for zoom in self.zooms(z, ids.zooms, ids.by_zoom) {
                 let subject = Subject { zoom: f64::from(zoom), kind: f.kind, attrs };
                 if ids.filter.takes(&subject) != Some(false) {
                     match &ids.near {
@@ -364,9 +360,10 @@ impl Slimmer {
         answer
     }
 
-    /// The zoom from which on a tile of zoom `z` isn't drawn any more.
-    fn drawn_to(&self, z: u8) -> u8 {
-        if self.deepest.contains(&z) { LAST_ZOOM } else { z + 1 }
+    /// Deeper zooms can use the same tile. A filter that ignores zoom only needs one evaluation.
+    fn zooms(&self, z: u8, (from, to): (u8, u8), by_zoom: bool) -> impl Iterator<Item = u8> {
+        let end = if self.deepest.contains(&z) { LAST_ZOOM } else { z + 1 };
+        (from.max(z)..to.min(end)).take(if by_zoom { usize::MAX } else { 1 })
     }
 
     fn remembered(
@@ -415,8 +412,7 @@ impl Slimmer {
         let mut asked = Vec::new();
         let (mut stay, mut taken) = (0, false);
         for r in &rules.rules {
-            let zooms = r.zooms.0.max(z)..r.zooms.1.min(self.drawn_to(z));
-            for zoom in zooms.take(if r.by_zoom { usize::MAX } else { 1 }) {
+            for zoom in self.zooms(z, r.zooms, r.by_zoom) {
                 let zoom = f64::from(zoom);
                 let answer = r.filter.takes(&Subject { zoom, kind, attrs });
                 if answer != Some(false) {
@@ -506,7 +502,7 @@ fn by_use(uses: &[u32]) -> (Vec<usize>, Vec<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mvt::{put_bytes, put_number, put_varint};
+    use crate::mvt::{put_bytes, put_number};
     use serde_json::json;
 
     const POINT: u64 = 1;
@@ -516,7 +512,7 @@ mod tests {
     fn square(x: i64, y: i64) -> Vec<u8> {
         let mut g = Vec::new();
         for v in [9, zigzag(x), zigzag(y), 3 << 3 | 2, 20, 0, 0, 20, 19, 0, 15] {
-            put_varint(&mut g, v);
+            crate::varint::put(&mut g, v);
         }
         g
     }
@@ -540,7 +536,7 @@ mod tests {
                         table.push(text);
                         table.len() - 1
                     });
-                    put_varint(&mut tags, at as u64);
+                    crate::varint::put(&mut tags, at as u64);
                 }
             }
             put_number(&mut f, 1, *id);
@@ -665,6 +661,16 @@ mod tests {
         };
         assert_eq!(ids(14), [Some(1), Some(2), None, Some(4), Some(5), None]);
         assert_eq!(ids(13), [None; 6]);
+
+        // A deeper display zoom can change either the filter or the proximity rule.
+        for rule in ["filter", "near"] {
+            let mut overzoom = keep.clone();
+            overzoom["deepest"] = json!([14]);
+            overzoom["ids"][0]["near"] = json!(true);
+            overzoom["ids"][0][rule] = json!([">=", ["zoom"], 16]);
+            let bytes = slim(overzoom, 14, &tile);
+            assert_eq!(mvt::read(&bytes).unwrap()[0].features[2].id, Some(3));
+        }
     }
 
     /// An operator `filter.rs` doesn't know makes the tool keep more than it should.

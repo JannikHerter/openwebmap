@@ -13,3 +13,4 @@ mod remote;
 mod remote;
 pub mod slim;
 pub mod terrain;
+mod varint;
