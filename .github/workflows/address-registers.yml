@@ -11,7 +11,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - { slot: 0, cc: nl, extract: europe/netherlands-261226, md5: 5520c6529f4a5d352189d6aee356dc88 }
-          - { slot: 0, cc: fr, extract: europe/france-261226, md5: 844d391e006f28682e60a54918c087a8 }
+          # (28 December: only the Netherlands again, France is still running) - { slot: 0, cc: fr, extract: europe/france-261226, md5: 844d391e006f28682e60a54918c087a8 }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 240
