@@ -43,10 +43,11 @@ jobs:
           sed -i 's/^UA = .*/UA = "timetable-data-scripts"/' scripts/data/transit-feeds.py; sed -i 's/-A OpenWebMap-data-scripts/-A timetable-data-scripts/' scripts/data/import-transit.sh; grep -c timetable-data-scripts scripts/data/transit-feeds.py scripts/data/import-transit.sh
           # not Northern Ireland: its file has no licence
           python3 -I - <<'P'
-          import json
+          import json, os
           p = "scripts/data/transit-feeds.jsonl"; L = [json.loads(l) for l in open(p) if l.strip()]
           for f in L:
-              if f["id"] == "gb-northern-ireland": f["off"] = "trial"
+              # (nor feeds newer than the daily import: only Great Britain's publisher is asked for anything)
+              if f["id"] == "gb-northern-ireland" or f["country"] != "gb" and not os.path.exists(f"data/transit/feeds/{f['id']}.gtfs.zip"): f.setdefault("off", "trial")
           open(p, "w").write("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in L))
           P
           c="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"')"; [[ $SET != gb ]] || c+=" gb"
