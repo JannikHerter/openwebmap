@@ -298,6 +298,21 @@ class NavigationBannerTest {
     }
 
     @Test
+    fun whenTheRouteEndsShortItShowsTheDistanceInsteadOfAskingForARating() {
+        val summit = goal.copy(lngLat = LngLat(10.9853, 47.4211))
+        state = driving.copy(
+            route = route.copy(shape = listOf(LngLat(11.0447, 47.4577), LngLat(11.0, 47.43))),
+            waypoints = listOf(driving.waypoints.first(), summit),
+            arrived = true,
+            progress = null,
+        )
+        show { ArrivalRating(summit.name, onPublish = { true }, onTurnOff = {}) }
+        val distance = formatDistance(1500.0, Locale.forLanguageTag(container.strings.locale))
+        compose.onNodeWithText(app.getString(R.string.routeEndsShort, distance)).assertIsDisplayed()
+        assertEquals(0, shown("arrivalRating"))
+    }
+
+    @Test
     fun onArrivalAStarOnlyPicksTheRatingAndPublishingTakesASecondTap() {
         val published = ArrayList<Int>()
         var turnedOff = false
