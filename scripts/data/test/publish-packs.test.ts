@@ -113,6 +113,14 @@ it("replaces only the datasets given, and a release that says nothing new isn't 
   expect(publish({ transit: "transit" })).toBe("");
   expect(current()).toBe(now);
   expect(existsSync(join(root, "transit"))).toBe(false);
+
+  // the same one also mends a pack that is damaged on the disk
+  const file = join(root, "data", files().transit ?? "");
+  const good = readFileSync(file);
+  writeFileSync(file, "damaged");
+  writeFileSync(join(root, "transit"), good);
+  expect(publish({ transit: "transit" })).toBe("");
+  expect(readFileSync(file)).toEqual(good);
 });
 
 it("refuses a damaged pack and a hierarchy of another graph, and changes nothing", () => {
