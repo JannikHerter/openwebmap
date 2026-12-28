@@ -92,6 +92,9 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""Drone imagery from Náttúrufræðistofnun – Hólmavík""") to { m ->
         LicensePart.Licence(m.value, "https://gatt.natt.is/geonetwork/srv/api/records/e0b4e0b0-7a03-4a52-a336-5f562b725210?language=eng")
     },
+    Regex("""Dikeveien, 19 Jul 2026""") to { m ->
+        LicensePart.Licence(m.value, "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028")
+    },
     // Croatia asks for a link to the published data as well as its open licence.
     Regex("""\bDOF5 2025/26\b""") to { m -> LicensePart.Licence(m.value, "https://geoportal.dgu.hr/cms/podaci-i-servisi/") },
     // Croatia's address register and orthophotos

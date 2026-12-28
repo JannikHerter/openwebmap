@@ -1,9 +1,9 @@
 # Aerial imagery ("Satellite" layer)
 
-The satellite layer shows **official orthophotos** of the national and state mapping
-agencies — open data, no Esri/Google/Bing. The browser never contacts them: it loads
+The satellite layer shows **open orthophotos** from mapping agencies and individually
+reviewed drone surveys. The browser never contacts them: it loads
 `/api/places/v1/imagery/{z}/{x}/{y}` from our places service (ADR 0008), which picks the
-publisher whose area contains the tile, fetches it from their WMTS/WMS and caches it.
+publisher whose area contains the tile, fetches it from their WMTS, WMS or XYZ service and caches it.
 
 Code: `apps/places/src/imagery.ts` (source list, tile → source, URL building),
 `apps/places/src/imagery-cache.ts` (disk cache), `apps/places/src/imagery-queue.ts` (the queue
@@ -122,6 +122,7 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `is-aku-2021` | Akureyri, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/663a49426049ef00013b842a) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/f2fd04a5-e4f6-4a98-802b-b3b9077dde43?language=eng) | Drone imagery from Náttúrufræðistofnun – Akureyri, 10–30 Aug 2021, Svarmi · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | 15 cm |
 | `is-bud-2022` | Búðardalur, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/6633bbde6049ef00013b8250) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/1f72f031-d911-4514-be4f-43522aa1677d?language=eng) | Drone imagery from Náttúrufræðistofnun – Búðardalur, 1 Jun 2022 · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | 3 cm |
 | `is-hol-2022` | Hólmavík, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/663426676049ef00013b827c) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/e0b4e0b0-7a03-4a52-a336-5f562b725210?language=eng) | Drone imagery from Náttúrufræðistofnun – Hólmavík, 6 Jul 2022 · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | ~3 cm |
+| `no-dik-2026` | Dikeveien, Fredrikstad, Norway | Johannes Andersen | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Dikeveien, 19 Jul 2026 · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0) | 1.22 m served |
 | `hr-2025` | Eastern and southern Croatia | Državna geodetska uprava | [DOF5 WMS](https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities), `OI.OrthoimageCoverage` | [Otvorena dozvola](https://data.gov.hr/otvorena-dozvola) | Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola) | DOF5, 1:5,000 |
 | `md-2021` | Southern Moldova | AGCC | WMS `geodata.gov.md/geoserver/ows`, `orthophoto:2021_ortofoto_moldova_sud` | No conditions on access and use (see below) | Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled) | 20 cm |
 | `s2-2021` | Türkiye overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
@@ -264,13 +265,28 @@ The maps credit the survey year even when a newer edition is on sale elsewhere.
   Before changing a raster, recheck both records, dates and grants, retrace and change its cache id.
 
   Run `python3 scripts/data/imagery-coverage-wms.py --drones <directory>` with rasterio and
-  shapely 2. A fresh directory saves the metadata and nine z12 tiles. The masks include two
+  shapely 2. For Iceland a fresh directory saves the metadata and nine z12 tiles. The masks include two
   overview pixels of margin clipped to the rotated raster footprints. Even inside the bounding
   box a corner can return 404 (Búðardalur 19/230465/136038). Trace edges in the native
   projection before transforming to WGS84 (Akureyri 19/235797/134215). Skip the usual 550 m
   extension. The tiles themselves supply the exact edges, including
   holes. At 17/57642/33495 in Hólmavík the PNG had 2,548 transparent pixels. In Akureyri
   17/58949/33515 was a full JPEG and 14/7364/4194 was entirely transparent.
+- **Norway** (checked 2026-12-28). The [Dikeveien record](https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028)
+  names Johannes Andersen as both contributor and provider. It records a DJI Matrice 4E
+  flight on 19 July 2026 and upload that evening. [OpenAerialMap’s terms](https://openaerialmap.org/legal/)
+  authorise CC BY 4.0 licensing with Open Imagery Network credit. This covers commercial
+  redistribution, processing and print. The [NSM map](https://registrering.sensor.nsm.cloudgis.no/)
+  showed no restriction intersecting the raster. [Road works](https://bypakkenedreglomma.no/arbeid-i-dikeveien/)
+  were under way that summer.
+
+  Only the reviewed XYZ raster is enabled. Cap requests at z16 (about 1.22 m per pixel here)
+  and cut those tiles for z17–19. The original is 2.74 cm. No faces or plates were readable
+  in the z16 tiles. The `--drones` script above checks the z12 outline against z16 alpha
+  and keeps only z19 crops with photos. The 57 upstream tiles across z12–16 share Iceland’s
+  request budget. Respect the one-hour public cache lifetime including CDN age, disk and
+  client time. Refetch on expiry and never serve stale. Repeat the rights, privacy and mask
+  checks and change the cache id before replacing the survey.
 - **Croatia**. The [agency](https://geoportal.dgu.hr/cms/podaci-i-servisi/) lists a separate
   anonymous service. Its capabilities explicitly apply the [open licence](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html)
   to both data and service. It allows commercial redistribution and changes. The credit links the
@@ -416,7 +432,7 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
   | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
   | Slovakia | The [WMS](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html) is CC BY 4.0. Back after maintenance, but 7 of 14 tile requests timed out on 28 December. Retest with `IMAGERY_ENABLE=sk-2025`. |
-  | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
+  | Norway outside the Dikeveien survey | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
   | Sweden outside Gothenburg | The [national view service](https://geotorget.lantmateriet.se/geodataprodukter/ortofoto-visning-api) requires ordering. No open proxy rights verified. |
   | Ireland | [Tailte Éireann](https://tailte.ie/map-shop/map-licences-and-copyright/) requires permission. OPW publishes separate coastal archives. |
   | United Kingdom | No open photos of the whole country; the Environment Agency's are patches, without a mosaic service |

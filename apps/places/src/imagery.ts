@@ -1,9 +1,9 @@
 import type { ImagerySourceInfo } from "@openwebmap/shared";
 
 /**
- * Aerial imagery ("Satellite" layer) from open government orthophotos. The browser loads
+ * Aerial imagery ("Satellite" layer) from open orthophotos and reviewed drone surveys. The browser loads
  * `/v1/imagery/{z}/{x}/{y}` from us; we pick the publisher whose area contains the tile and
- * fetch the tile from its WMTS/WMS (only from the whitelisted services below, so this is
+ * fetch the tile from its WMTS/WMS/XYZ service (only from the whitelisted services below, so this is
  * not an open proxy). Licences and sources: docs/data-sources/imagery.md.
  */
 
@@ -33,6 +33,8 @@ type Upstream =
   | {
       kind: "wmts";
       template: string;
+      /** Keep only public responses fresh for at least this long, net of their age. Never serve stale. */
+      maxAgeS?: number;
       contentType: "image/jpeg" | "image/png" | "image/jpgpng";
       /** Padding to clear at borders, even in a JPEG (see WMS below). */
       collar?: "white" | "black";
@@ -106,8 +108,8 @@ const agea = (year: number, record: string, regions: string[]): ImagerySource =>
   maxZoom: 18,
 });
 
-// Even through the mirror the four surveys share one request budget.
-const icelandLimits = { concurrency: 3, ratePerSecond: 4, group: "gis.natt.is" };
+// One budget for OpenAerialMap, including Iceland’s other service from the same publisher.
+const openAerialLimits = { concurrency: 3, ratePerSecond: 4, group: "tiles.openaerialmap.org" };
 
 // The drone WMS mixes flights. Use only the individual rasters linked by the publisher.
 const droneSurvey = (
@@ -130,7 +132,7 @@ const droneSurvey = (
     contentType: "image/jpgpng",
   },
   strictCoverage: true,
-  limits: icelandLimits,
+  limits: openAerialLimits,
 });
 
 /**
@@ -565,7 +567,28 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       format: "image/png",
     },
     maxZoom: 18,
-    limits: icelandLimits,
+    limits: openAerialLimits,
+  },
+  {
+    id: "no-dik-2026",
+    regions: ["NO-DIK-2026"],
+    name: "Johannes Andersen",
+    attribution:
+      "Dikeveien, 19 Jul 2026 · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://tiles.openaerialmap.org/6a5d4382ac94857a6f4ac8a8/0/6a5d4382ac94857a6f4ac8a9/{z}/{x}/{y}",
+      contentType: "image/jpgpng",
+      maxAgeS: 3600,
+    },
+    // The reviewed product is ~1.22 m here. Never request the original 2.74 cm detail.
+    maxZoom: 16,
+    strictCoverage: true,
+    limits: openAerialLimits,
   },
   droneSurvey(
     "is-aku-2021",

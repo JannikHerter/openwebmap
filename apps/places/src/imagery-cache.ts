@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { opendir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { opendir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   HISTORIC_SOURCES,
@@ -53,7 +53,7 @@ export interface ImageryTile {
 
 export type FetchResult =
   /** `stale`: an outdated copy, as the publisher failed. */
-  | { status: "ok"; tile: ImageryTile; cached: boolean; stale?: boolean }
+  | { status: "ok"; tile: ImageryTile; cached: boolean; stale?: boolean; expiresAt?: number }
   | { status: "busy" }
   | { status: "error" };
 
@@ -122,6 +122,23 @@ const HOUR_MS = 3_600_000;
 /** After an image we couldn't cut, a publisher is asked for single tiles for this long. */
 const SINGLE_TILES_MS = 10 * 60_000;
 
+// Only opt in for simple public XYZ responses. Unknown directives or a shorter
+// lifetime mean no storage. Count time already spent in the publisher's CDN.
+function originTime(headers: Headers, requested: number, maxAgeS: number): number {
+  const match = /^public,\s*max-age=(\d+)$/i.exec(headers.get("cache-control") ?? "");
+  const age = Number(headers.get("age") ?? 0);
+  const date = Date.parse(headers.get("date") ?? "");
+  if (
+    !match ||
+    Number(match[1]) < maxAgeS ||
+    !Number.isSafeInteger(age) ||
+    age < 0 ||
+    !Number.isFinite(date)
+  )
+    return 0;
+  return Math.min(date, requested - age * 1000);
+}
+
 const hostOf = ({ upstream }: ImagerySource) =>
   new URL(upstream.kind === "wms" ? upstream.url : upstream.template).host;
 
@@ -186,16 +203,23 @@ export class TileCache {
     }
     const clear = transparent && (source.upstream.kind === "wms" || !!source.upstream.collar);
     const key = `${source.id}/${clear ? "t" : ""}${z}-${x}-${y}`;
+    const maxAgeS = source.upstream.kind === "wmts" ? source.upstream.maxAgeS : undefined;
     const cached = await this.read(key);
-    if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
-      return { status: "ok", tile: cached.tile, cached: true };
+    const ttl = Math.min(this.opts.ttlMs, (maxAgeS ?? Infinity) * 1000);
+    if (cached && this.opts.now() - cached.mtimeMs < ttl) {
+      return {
+        status: "ok",
+        tile: cached.tile,
+        cached: true,
+        expiresAt: maxAgeS === undefined ? undefined : cached.mtimeMs + ttl,
+      };
     }
     const result = await this.tiles.join(key, signal, () =>
       this.want({ source, z, x, y, clear, key }),
     );
     if (!result) return { status: "busy" };
     // the publisher is busy or down: an outdated tile is better than none
-    if (result.status !== "ok" && cached)
+    if (maxAgeS === undefined && result.status !== "ok" && cached)
       return { status: "ok", tile: cached.tile, cached: true, stale: true };
     return result;
   }
@@ -215,7 +239,11 @@ export class TileCache {
   ): Promise<StackedResult> {
     const ids = layers.map((l) => l.source.id).reverse();
     const key = `stacked/${ids.join("+")}-${z}-${x}-${y}`;
-    const cached = await this.read(key);
+    // A composite must never outlive a part with its own expiry.
+    const ephemeral = layers.some(
+      ({ source }) => source.upstream.kind === "wmts" && source.upstream.maxAgeS !== undefined,
+    );
+    const cached = ephemeral ? undefined : await this.read(key);
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs)
       return { status: "ok", tile: cached.tile, drawn: ids, complete: true };
     const result = await this.stacks.join(key, signal, () => {
@@ -224,7 +252,10 @@ export class TileCache {
         gone.abort();
         return true;
       };
-      return { result: this.stack(key, layers, z, x, y, gone.signal), leave };
+      return {
+        result: this.stack(ephemeral ? undefined : key, layers, z, x, y, gone.signal),
+        leave,
+      };
     });
     if (!result) return { status: "busy" };
     // outdated: served, but asked for again soon (as incomplete)
@@ -234,7 +265,7 @@ export class TileCache {
   }
 
   private async stack(
-    key: string,
+    key: string | undefined,
     layers: TileLayer[],
     z: number,
     x: number,
@@ -280,7 +311,7 @@ export class TileCache {
     const complete =
       drawn.length === layers.length && results.every((r) => r.status === "ok" && !r.stale);
     const tile = tiles.length === 1 && tiles[0] ? tiles[0] : stacked(images);
-    if (complete) await this.store(key, EXT[tile.contentType] ?? "", tile.body);
+    if (complete && key) await this.store(key, EXT[tile.contentType] ?? "", tile.body);
     return { status: "ok", tile, drawn, complete };
   }
 
@@ -349,7 +380,18 @@ export class TileCache {
     const [{ x, y }] = tiles as [WantedTile];
     let ok = false;
     try {
-      let image = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
+      const maxAgeS = source.upstream.kind === "wmts" ? source.upstream.maxAgeS : undefined;
+      const requested = this.opts.now();
+      const response = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
+      let image = response?.tile;
+      const since =
+        maxAgeS !== undefined && response
+          ? originTime(response.headers, requested, maxAgeS)
+          : undefined;
+      const expiresAt =
+        maxAgeS === undefined
+          ? undefined
+          : (since ?? 0) + Math.min(this.opts.ttlMs, maxAgeS * 1000);
       if (image) image = trimTile(source, image, clear);
       ok = image !== undefined;
       const images = tiles.length === 1 ? [image] : this.cut(source, image, cols, rows);
@@ -360,9 +402,12 @@ export class TileCache {
           if (!part && tiles.length > 1) return void this.waitAndFetch(t);
           if (!part) return t.answer({ status: "error" });
           // one that further zooms couldn't be cut from isn't kept: the next may be right again
-          if (z !== source.maxZoom || canBeCut(source, part))
-            await this.store(t.key, EXT[part.contentType] ?? "", part.body);
-          t.answer({ status: "ok", tile: part, cached: false });
+          if (
+            (expiresAt === undefined || expiresAt > this.opts.now()) &&
+            (z !== source.maxZoom || canBeCut(source, part))
+          )
+            await this.store(t.key, EXT[part.contentType] ?? "", part.body, since);
+          t.answer({ status: "ok", tile: part, cached: false, expiresAt });
         }),
       );
     } catch {
@@ -408,7 +453,9 @@ export class TileCache {
     }
   }
 
-  private async download(url: string): Promise<ImageryTile | undefined> {
+  private async download(
+    url: string,
+  ): Promise<{ tile: ImageryTile; headers: Headers } | undefined> {
     try {
       const res = await this.opts.fetch(url, {
         headers: { "user-agent": this.opts.userAgent },
@@ -420,14 +467,14 @@ export class TileCache {
       if (body.length === 0 || body.length > 4 * 1024 * 1024) return undefined;
       // Poland's WMTS labels even its transparent coastal PNGs as JPEG. Keep their alpha
       // when stacking and choose the right extension for subsequent cache hits.
-      if (contentType === "image/jpeg" && isPng(body)) return { body, contentType: "image/png" };
-      return { body, contentType };
+      const type = contentType === "image/jpeg" && isPng(body) ? "image/png" : contentType;
+      return { tile: { body, contentType: type }, headers: res.headers };
     } catch {
       return undefined;
     }
   }
 
-  private async store(key: string, ext: string, body: Buffer): Promise<void> {
+  private async store(key: string, ext: string, body: Buffer, since?: number): Promise<void> {
     const file = join(this.opts.dir, `${key}.${ext}`);
     mkdirSync(join(file, ".."), { recursive: true });
     const write = ++this.writes;
@@ -435,6 +482,7 @@ export class TileCache {
     const tmp = `${file}.${process.pid}.${write}.tmp`;
     try {
       await writeFile(tmp, body);
+      if (since !== undefined) await utimes(tmp, new Date(since), new Date(since));
       await rename(tmp, file);
       this.used += onDisk(body.length);
       // a tile stored before in another format would shadow this one

@@ -1167,9 +1167,20 @@ export function createApp(
           c.header("retry-after", "5");
           return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
         }
+        const remaining =
+          result.expiresAt === undefined
+            ? undefined
+            : Math.floor((result.expiresAt - Date.now()) / 1000);
         return c.body(new Uint8Array(result.tile.body), 200, {
           "content-type": result.tile.contentType,
-          "cache-control": history ? "public, max-age=2592000" : "public, max-age=604800",
+          "cache-control":
+            remaining !== undefined
+              ? remaining > 0
+                ? `public, max-age=${remaining}`
+                : "no-store"
+              : history
+                ? "public, max-age=2592000"
+                : "public, max-age=604800",
           "x-imagery-source": first.source.id,
         });
       }
@@ -1181,7 +1192,11 @@ export function createApp(
       return c.body(new Uint8Array(stacked.tile.body), 200, {
         "content-type": stacked.tile.contentType,
         // a publisher's photos are missing: the whole tile again soon
-        "cache-control": `public, max-age=${stacked.complete ? 604800 : 300}`,
+        "cache-control": layers.some(
+          ({ source }) => source.upstream.kind === "wmts" && source.upstream.maxAgeS !== undefined,
+        )
+          ? "no-store"
+          : `public, max-age=${stacked.complete ? 604800 : 300}`,
         "x-imagery-source": stacked.drawn.join(","),
       });
     };

@@ -984,7 +984,7 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
 
 ### Map layers: aerial imagery and terrain
 
-- **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
+- **Satellite**: open orthophotos from mapping agencies and reviewed drone surveys, fetched and cached
   by the places service (`/v1/imagery/{z}/{x}/{y}`, ADR 0008, `data-sources/imagery.md`).
   The web app draws them under translucent roads and light labels (hybrid style).
 - **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.9 GB):
