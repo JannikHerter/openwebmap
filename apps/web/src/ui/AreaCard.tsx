@@ -16,6 +16,7 @@ import { useTraffic } from "../traffic/shown.ts";
 import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast.tsx";
 import {
   fetchWarnings,
+  showOriginal,
   WarningCredits,
   WarningIssuer,
   WarningNotes,
@@ -367,7 +368,7 @@ function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZo
             <WarningIssuer warning={w} timeZone={timeZone} />
           </p>
           {/* (its terms: our translated type only together with the original) */}
-          {w.source === "meteoalarm" ? <WarningText warning={w} /> : null}
+          {showOriginal(w) ? <WarningText warning={w} /> : null}
           <WarningNotes warning={w} />
         </Fragment>
       ))}

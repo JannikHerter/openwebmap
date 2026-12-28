@@ -100,7 +100,7 @@ esac
 [[ $1 == run ]] || exit 0
 case "$*" in
   # like the real one: the usage text, exit code 2
-  *--help*) echo "usage:"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
+  *--help*) [[ -z $STUB_NO_FACILITIES ]] && echo "usage: --facilities"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
   *download-addresses.sh*)
     # STUB_ADDRESSES=missing: a register failed and has no previous conversion (exit 1
     # unless ADDRESSES_ALLOW_MISSING=1 came through)
@@ -110,7 +110,7 @@ case "$*" in
     fi ;;
   *"geocoder build"*)
     if [[ $STUB_PLACES == 1 ]]; then
-      echo "search saw $(cat "$(mount /overture.jsonl)" "$(mount /names.jsonl)" | xargs)" >>"${log}"
+      echo "search saw $(cat "$(mount /overture.jsonl)" "$(mount /names.jsonl)" "$(mount /facilities.jsonl)" | xargs)" >>"${log}"
     fi
     [[ $STUB_BUILD == fail ]] && { echo "build failed" >&2; exit 1; }
     g=$(mount /data); out=$(echo "$*" | sed -n 's/.*--out \\/data\\/\\([a-z]*\\).*/\\1/p')
@@ -342,14 +342,19 @@ cp "$source" "\${dest#*:}"`,
   function placesFixture() {
     const scripts = join(root, "build/scripts/data");
     mkdirSync(scripts, { recursive: true });
-    for (const file of ["overture/search/places.jsonl", "worship/names/names.jsonl"]) {
+    for (const file of [
+      "overture/search/places.jsonl",
+      "worship/names/names.jsonl",
+      "facilities/places.jsonl",
+    ]) {
       mkdirSync(join(serveData(), file, ".."), { recursive: true });
       writeFileSync(join(serveData(), file), "old\n");
     }
     stub(
       join(scripts, "update-region.sh"),
       `set -eu
-mkdir -p data/overture/search data/worship/names
+mkdir -p data/overture/search data/worship/names data/facilities
+echo facilities >data/facilities/places.jsonl
 echo new >data/overture/search/places.jsonl
 echo names >data/worship/names/names.jsonl
 echo "built $STEPS" >>"${root}/calls.log"`,
@@ -363,18 +368,18 @@ file=\${source#${root}/build/data/}
 echo "uploaded $file" >>"${root}/calls.log"
 if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$source" "\${dest#*:}"; fi`,
     );
-    return { STEPS: "overture worship search", UPDATE_SERIAL: "1", STUB_PLACES: "1" };
+    return { STEPS: "overture worship facilities search", UPDATE_SERIAL: "1", STUB_PLACES: "1" };
   }
 
-  it("uses the same extra places and church names in search as on the map in the first serial update", async () => {
+  it("uses the fresh places, names and facilities for search in the first serial update", async () => {
     const env = placesFixture();
     const result = await remoteBuild(env, []);
     expect(result.code, result.out).toBe(0);
-    expect(calls()).toContain("search saw new names");
+    expect(calls()).toContain("search saw new names facilities");
     expect(build("index")).toBe("new");
     const again = await remoteBuild(env, ["places", "swap"]);
     expect(again.code, again.out).toBe(0);
-    expect(calls().match(/uploaded/g)).toHaveLength(2);
+    expect(calls().match(/uploaded/g)).toHaveLength(3);
     expect(calls().match(/search saw new/g)).toHaveLength(1);
   });
 
@@ -396,7 +401,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
         execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
         const env = {
           ...placesFixture(),
-          STEPS: "overture worship search tiles",
+          STEPS: "overture worship facilities search tiles",
           STUB_HEALTH: problem === "unhealthy" ? "fail" : "ok",
         };
         job = remoteBuild(env, ["build", "places", "search", "swap"]);
@@ -428,7 +433,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     },
   );
 
-  it.each(["overture/search/places.jsonl", "worship/names/names.jsonl"])(
+  it.each(["overture/search/places.jsonl", "worship/names/names.jsonl", "facilities/places.jsonl"])(
     "stops a serial update before import if an upload left last month's %s in place",
     async (file) => {
       const result = await remoteBuild({ ...placesFixture(), STUB_STALE: file }, []);
@@ -442,7 +447,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
   it("only sends places before the import and leaves heavy transfers until after search", async () => {
     const result = await remoteBuild(
       {
-        STEPS: "download tiles terrain overture worship search routing overlays",
+        STEPS: "download tiles terrain overture worship facilities search routing overlays",
         UPDATE_SERIAL: "1",
         DRY_RUN: "1",
       },
@@ -541,6 +546,15 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     const r = await search;
     expect(r.code, r.out).toBe(0);
     expect(build("index.next")).toBe("new");
+  });
+
+  it("rejects a geocoder without facilities before downloading dumps or registers", async () => {
+    placesFixture();
+    const r = await remoteBuild({ STUB_NO_FACILITIES: "1" }, ["search"]);
+    expect(r.out).toContain("lacks geocoder build --facilities");
+    expect(r.code).not.toBe(0);
+    expect(calls()).not.toContain("download-addresses.sh");
+    expect(calls()).not.toContain("curl ");
   });
 
   it("refuses to build when the served geocoder can't add the registers", async () => {
@@ -708,7 +722,8 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
   });
 
   it("a swap run again doesn't import again when the last import is live", async () => {
-    expect((await remoteBuild({})).code).toBe(0);
+    const first = await remoteBuild({});
+    expect(first.code, first.out).toBe(0);
     writeFileSync(join(root, "calls.log"), "");
     const r = await remoteBuild({}, ["swap"]);
     expect(r.code, r.out).toBe(0);

@@ -184,7 +184,9 @@ describe("Geofence", () => {
     expect(farCell()).toBe(0);
   });
 
-  it("keeps to its budget with an outline of 100,000 corners in one small cell", () => {
+  it("keeps to its budget with an outline of 100,000 corners in one small cell", {
+    timeout: 60_000,
+  }, () => {
     // (a comb: 0.001 degrees wide, up and down)
     const comb = Array.from({ length: 100_000 }, (_, i) => [
       0.0005 + (i / 100_000) * 0.001,

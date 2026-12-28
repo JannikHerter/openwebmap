@@ -42,6 +42,8 @@ data class Place(
     @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Dated register details stay with the nearby list and card only. */
+    @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
     @Transient val visit: Visit? = null,
 ) {
@@ -250,6 +252,8 @@ data class Route(
     val crossesBorder: Boolean = false,
     /** The countries it goes through ("de"); empty when the router doesn't say. */
     val countries: Set<String> = emptySet(),
+    /** On a route through several: where its roads with names in other alphabets are. */
+    val roadCountries: Map<String, String> = emptyMap(),
     /** Where the signs say miles per hour: stretches of the shape's segments. */
     val mph: List<IntRange> = emptyList(),
     /** The most important street names along the route, for "via ..." labels. */
