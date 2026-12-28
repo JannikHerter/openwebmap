@@ -866,7 +866,7 @@ Rules (`src/sources/eismoinfo.ts`, `src/sources/eismoinfo-flow.ts`):
 publishes a minute of loop readings as XML and a table of 590 detectors (CKAN, refreshed daily).
 The readings, the table and the matched data are under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 As for Rennes above, the API identifies the matched data by source, the apps credit and link
-the licence, and the conversion is public in `src/sources/attiki-odos.ts` and `src/projections.ts`.
+the licence, and the conversion is public in `src/sources/attiki-odos.ts` and `packages/shared/src/projections.ts`.
 
 - Join `unitID` to `Device ID`. The table’s X/Y are consistent with Greek Grid (EPSG:2100),
   including the datum shift. The direction comes from adjacent kilometre posts in the same

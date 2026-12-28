@@ -79,6 +79,20 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://maps.amsterdam.nl/open_geodata/terms.php" }),
   },
   {
+    re: /\bFuentes de agua para beber\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://datos.madrid.es/dataset/300051-0-fuentes/information",
+    }),
+  },
+  {
+    re: /\bAseos públicos fijos con publicidad\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://datos.madrid.es/dataset/300103-0-aseos-publicos-operativos/information",
+    }),
+  },
+  {
     re: /Öffentliche WC-Anlagen Graz\b/g,
     url: (m) => ({
       text: m[0],
@@ -200,6 +214,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     re: /\bMZK Zielona Góra open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.mzk.zgora.pl/dla-deweloperow" }),
+  },
+  {
+    // Barcelona's metropolitan authority's (its timetables)
+    re: /\bAMB open data\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html",
+    }),
   },
   {
     re: /\bPOLREGIO open data\b/g,

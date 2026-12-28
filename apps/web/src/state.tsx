@@ -18,7 +18,12 @@ import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary, TransitPlan, VehicleKind } from "./transit/motis.ts";
-import { storedModes, usesPreferredMode, usesSharing } from "./transit/preferences.ts";
+import {
+  storedModes,
+  usesPreferredMode,
+  usesSharing,
+  withinTransitTime,
+} from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
 export type CategoryId =
@@ -1408,18 +1413,14 @@ export function transitOrder(state: AppState) {
 }
 
 /** Prefer usable public transport within the requested minute before counting transfers. */
-function byTransfers({ transitTime, transitRequestedAt }: AppState) {
-  const minute = (ms: number) => Math.floor(ms / 60_000);
-  const at = minute(transitTime.time ?? transitRequestedAt);
-  const outside = (it: TransitItinerary) =>
-    transitTime.arriveBy ? minute(it.end) > at : minute(it.start) < at;
+function byTransfers(state: AppState) {
   const transit = (it: TransitItinerary) => it.legs.some((leg) => leg.kind === "transit");
   return ([i, a]: [number, TransitItinerary], [j, b]: [number, TransitItinerary]) =>
     Number(a.cancelled) - Number(b.cancelled) ||
-    Number(outside(a)) - Number(outside(b)) ||
+    Number(withinTransitTime(b, state)) - Number(withinTransitTime(a, state)) ||
     Number(transit(b)) - Number(transit(a)) ||
     a.transfers - b.transfers ||
-    (transitTime.arriveBy ? j - i : i - j);
+    (state.transitTime.arriveBy ? j - i : i - j);
 }
 
 function selectTransitDefault(state: AppState): AppState {

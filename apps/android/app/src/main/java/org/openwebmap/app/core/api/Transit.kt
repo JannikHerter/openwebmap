@@ -818,20 +818,22 @@ data class TransitSearch(
 
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
+    private fun withinTime(trip: TransitItinerary) =
+        if (arriveBy) minute(trip.end) <= minute(time) else minute(trip.start) >= minute(time)
 
     // Earlier/later pages can include trips outside the requested time. A rental for the
     // whole way also has zero transfers, but isn't a direct public transport connection.
     private fun ordered(plan: TransitPlan) = if (!fewerTransfers) plan else plan.copy(
         itineraries = plan.itineraries.sortedWith(compareBy(
             { it.cancelled },
-            { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
+            { !withinTime(it) },
             { it.legs.none { leg -> leg.kind == LegKind.TRANSIT } },
             { it.transfers },
         )),
     )
 
-    private fun usesPreferredMode(trip: TransitItinerary) = !trip.cancelled &&
-        (!arriveBy || minute(trip.end) <= minute(time)) && trip.legs.any { it.vehicle in preferredModes }
+    private fun usesPreferredMode(trip: TransitItinerary) = !trip.cancelled && withinTime(trip) &&
+        trip.legs.any { it.vehicle in preferredModes }
 
     // Trips using a preferred mode come first, in the order above. A transitModes filter in
     // the request would lose mixed trips and alternatives.
@@ -851,7 +853,10 @@ data class TransitSearch(
      */
     val suggested = plan.itineraries.firstOrNull { it.recommended && !it.cancelled }?.takeIf { trip ->
         !fewerTransfers && (usesPreferredMode(trip) || plan.itineraries.none(::usesPreferredMode))
-    }
+    } ?: if (!arriveBy && results.itineraries.firstOrNull()?.let(::withinTime) == false) {
+        // Keep earlier alternatives at the top of the timetable, but off the map until chosen.
+        results.itineraries.firstOrNull { !it.cancelled && withinTime(it) }
+    } else null
 
     /** Only alternatives were found. */
     val preferredModesMissing = preferredModes.isNotEmpty() && plan.itineraries.isNotEmpty() && plan.itineraries.none(::usesPreferredMode)

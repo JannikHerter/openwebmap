@@ -107,7 +107,8 @@ test("trips using a preferred mode come first, also after a reload", async () =>
   const metroTrip = (plan: typeof connections) => {
     Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "SUBWAY", displayName: "U5" });
   };
-  const first = await openPlan(metroTrip);
+  const url = `${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`;
+  const first = await openPlan(metroTrip, url);
   const line = (n: number) => first.row(n).querySelector(".line-chip")?.textContent;
   expect(line(0)).toBe("RB 48");
   const before = first.asked(PLAN).length;
@@ -127,7 +128,7 @@ test("trips using a preferred mode come first, also after a reload", async () =>
 
   const plan = structuredClone(connections);
   metroTrip(plan);
-  const again = await openApp(KOELN_DUESSELDORF, {
+  const again = await openApp(url, {
     keepStorage: true,
     routes: { ...driveRoutes, [PLAN]: plan },
   });

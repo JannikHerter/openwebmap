@@ -258,20 +258,13 @@ class GeocoderTest {
             mergeResults(listOf(own), emptyList(), "petrol", 8, view, brand = chain, kind = kind).map { it.id }
         assertEquals(listOf("km50", "own", "km120"), petrol(true))
         assertEquals(listOf("km50", "km120", "own"), petrol(false))
-        // a well-known one around still comes before what is only named after it
-        val tavern = at("tavern", "Airport Tavern", 9.6, 48.2, "amenity=pub")
-        val stuttgart = at("stuttgart", "Stuttgart Airport", 9.22, 48.69, "aeroway=aerodrome", "Q1")
-        assertEquals(listOf("stuttgart", "tavern"), ids("airport", listOf(tavern, stuttgart), emptyList()))
-        // … also when only the search for airports has it, but after a nearer one
-        val only = listOf(stuttgart)
-        assertEquals(listOf("stuttgart", "tavern"), ids("airport", listOf(tavern), only, airports = only))
-        val laupheim = at("laupheim", "Laupheim Airport", 9.91, 48.22, "aeroway=aerodrome", "Q1")
-        val two = ids("airport", listOf(tavern, laupheim), only, airports = only)
-        assertEquals(listOf("laupheim", "stuttgart", "tavern"), two)
-        // (not one that only has a short word in its name)
-        val park = at("park", "Riverside Park", 9.48, 48.15, "leisure=park")
-        val airPark = listOf(at("airPark", "Air Park", 9.91, 48.22, "aeroway=aerodrome", "Q1"))
-        assertEquals(listOf("park"), ids("park", listOf(park), emptyList(), airports = airPark))
+        // the geocoder's order stays: it knows which ones are of the kind, whatever they are called
+        val churches = listOf(
+            at("lukas", "Lukaskirche", 9.6, 48.2, "amenity=place_of_worship"),
+            at("busStop", "Kirche", 9.48, 48.15, "highway=bus_stop"),
+        )
+        assertEquals(listOf("lukas", "busStop"), ids("kirche", churches, emptyList()))
+        assertEquals(listOf("busStop", "lukas"), ids("kirche", churches, emptyList(), kind = false))
 
         // an airport is one of them as well: the search for airports knows no position
         val heathrow = at("heathrow", "Flughafen Heathrow", -0.45, 51.47, "aeroway=aerodrome", "Q1")
@@ -297,6 +290,16 @@ class GeocoderTest {
         assertEquals(listOf("town", "fountain"), ids("çeşme", listOf(known, fountain), emptyList()))
         val both = listOf(at("spring", "Çeşme", 9.79, 48.1, "amenity=fountain"), known)
         assertEquals(listOf("town", "spring"), ids("çeşme", both, emptyList(), native = both))
+        // … but not one the geocoder has after others (the one in Germany, for a map of France)
+        val stade = at("stade", "Stade", 26.31, 38.32, "place=town", kind = "city")
+        val stadium = listOf(at("stadium", "Stade Lucien Desprats", 9.48, 48.2, "leisure=stadium"))
+        val france = at("france", "Stade de France", 2.36, 48.92, "leisure=stadium", "Q1")
+        assertEquals(listOf("stadium", "stade"), ids("stade", stadium, listOf(france, stade)))
+        assertEquals(listOf("stade", "stadium"), ids("stade", stadium, listOf(stade, france)))
+        // … nor one in another country
+        fun lead(country: String) =
+            ids("stade", stadium.map { it.copy(country = country) }, listOf(stade.copy(country = "de")))[0]
+        assertEquals(listOf("stadium", "stade"), listOf(lead("fr"), lead("de")))
         val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
         val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
         assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))
@@ -776,6 +779,8 @@ class GeocoderTest {
         assertEquals("city", place.kind)
         assertEquals("nl", place.country)
         assertEquals(listOf(4.7287776, 52.2781742, 5.0791622, 52.4310638), place.bbox)
+        // (at sea the geocoder says "": unknown, as on the web)
+        assertNull(placeFromPhoton(amsterdam.copy(properties = amsterdam.properties.copy(countrycode = "")), "de")!!.country)
     }
 
     private fun feature(properties: PhotonProperties, lon: Double = 6.95, lat: Double = 50.94) =
