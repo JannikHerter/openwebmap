@@ -47,7 +47,8 @@ walks from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 
 `offline/route.pmtiles.base64` combines excerpts from OpenWebMap's
 `/tiles/offline/corridor/20499b179c1f53b7/` files `h1xa.pmtiles` and `hasy.pmtiles`.
-It keeps the geometry, kind and name of München and Frankfurt am Main at zoom 9,
+It keeps the geometry, kind and name of München and Frankfurt am Main at zoom 9
+(including München's `name:en` and `name:it` from basemap tile 9/272/177),
 their main stations, Marienplatz and a hotel by Frankfurt station at zoom 14.
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).

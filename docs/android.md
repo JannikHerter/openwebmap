@@ -1871,8 +1871,9 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
 **Finding places by name.** With no connection, the phone also looks in these areas'
 existing map files. It reads town labels at zoom 9 along the route, then named points in
 the 5 × 5 zoom-14 tiles around the search position and a town named in the query. So
-“Marienplatz München” works even with the map on Nürnberg. Only points in the downloaded
-cells count. Use the local spelling of the town name. The phone keeps recently read
+“Marienplatz München” works even with the map on Nürnberg. Towns also match translations
+in the saved map, so “Marienplatz Munich” works too. Other places need the local name.
+Only points in the downloaded cells count. The phone keeps recently read
 labels in memory and needs no extra download,
 including for areas already saved. Try moving the map closer or including the town name.
 This is limited to map labels. Addresses, reverse lookup and category search still need a
