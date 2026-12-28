@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -16,18 +15,21 @@ export function useRefreshRoute(): { refresh: () => Promise<void>; locating: boo
   const [locating, setLocating] = useState(false);
   const refresh = async () => {
     if (locating) return;
-    let here: LngLat | undefined;
-    if (waypoints.some((w) => w?.isMyLocation)) {
-      setLocating(true);
-      // a position of now, not one the browser has from earlier (in a car, half a minute is
-      // several hundred metres). None (switched off, timed out): the trip from the old one
-      here = await myLocationPlace().then(
-        (p) => p.lngLat,
-        () => undefined,
-      );
-      setLocating(false);
+    if (!waypoints.some((w) => w?.isMyLocation)) {
+      dispatch({ type: "retryRoutes" });
+      return;
     }
-    dispatch({ type: "retryRoutes", ...(here ? { here } : {}) });
+    setLocating(true);
+    const position = await myLocationPlace().then(
+      (p) => ({ here: p.lngLat }),
+      // The accuracy deadline throws an ordinary Error, without a geolocation code.
+      (error: GeolocationPositionError | Error) => {
+        const denied = "code" in error && error.code === error.PERMISSION_DENIED;
+        return { locationError: denied ? "denied" : "unavailable" } as const;
+      },
+    );
+    setLocating(false);
+    dispatch({ type: "retryRoutes", ...position });
   };
   return { refresh, locating };
 }
@@ -38,16 +40,27 @@ export function RefreshRoute() {
   const { refresh, locating } = useRefreshRoute();
   if (waypoints.length < 2 || waypoints.some((w) => w === null)) return null;
   const busy = locating || (rentals?.status ?? routeStatus) === "loading";
+  const error = waypoints.find((w) => w?.locationRefreshError)?.locationRefreshError;
   return (
-    <button
-      type="button"
-      className={`icon-button refresh-route${busy ? " busy" : ""}`}
-      aria-label={t("refreshRoute")}
-      title={t("refreshRoute")}
-      aria-busy={busy}
-      onClick={refresh}
-    >
-      <Icon name="refresh" />
-    </button>
+    <>
+      <button
+        type="button"
+        className={`icon-button refresh-route${busy ? " busy" : ""}`}
+        aria-label={t("refreshRoute")}
+        title={t("refreshRoute")}
+        aria-busy={busy}
+        onClick={refresh}
+      >
+        <Icon name="refresh" />
+      </button>
+      {error ? (
+        <div className="location-fallback small" role="alert">
+          {t(error === "denied" ? "routeLocationDenied" : "routeLocationUnavailable")}{" "}
+          <button type="button" className="link-button" onClick={refresh}>
+            {t("retryLocation")}
+          </button>
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -129,7 +129,7 @@ test("a wheelchair walk from a hike's link can still be switched off", async () 
   expect(screen.getByLabelText<HTMLSelectElement>("Hardest paths").value).toBe("3");
 });
 
-test("refresh asks for the route again from where the user is now", async () => {
+async function routeFromHere() {
   const app = await openApp("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto", {
     routes,
     position: [6.9603, 50.9375],
@@ -137,6 +137,11 @@ test("refresh asks for the route again from where the user is now", async () => 
   await click(box("Start"));
   await click(await option("Your location"));
   await planned(app);
+  return app;
+}
+
+test("refresh asks for the route again from where the user is now", async () => {
+  const app = await routeFromHere();
   const starts = async () => (await askedRouter(app)).map((b) => b.locations[0].lon);
   expect(new Set(await starts())).toEqual(new Set([6.9603]));
   // from here already: nothing to say about where navigation starts
@@ -149,6 +154,32 @@ test("refresh asks for the route again from where the user is now", async () => 
   await planned(app);
   expect(box("Start").value).toBe("Your location");
 });
+
+test.each(["denied", "timeout"] as const)(
+  "refresh explains the previous position after a GPS error (%s) and lets me retry",
+  async (error) => {
+    const app = await routeFromHere();
+    const starts = async () =>
+      (await askedRouter(app))
+        .filter((b) => b.costing === "auto" && b.alternates)
+        .map((b) => b.locations[0].lon);
+    const before = (await starts()).length;
+    await app.device.move(error);
+    await click(button("Refresh route"));
+    await waitFor(async () => expect((await starts()).length).toBeGreaterThan(before));
+    expect(new Set(await starts())).toEqual(new Set([6.9603]));
+    const notice = screen.getByText(/uses your previous position/);
+    expect(notice.textContent).toContain(
+      error === "denied" ? "Location access is off" : "Couldn't update your location",
+    );
+
+    await app.device.move([6.9, 51]);
+    await click(button("Retry location"));
+    await waitFor(async () => expect(await starts()).toContain(6.9));
+    expect(screen.queryByText(/uses your previous position/)).toBeNull();
+    await planned(app);
+  },
+);
 
 test("optimise stop order takes the order the router found", async () => {
   // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
