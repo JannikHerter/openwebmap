@@ -2052,7 +2052,8 @@ mod tests {
         let mut add = |id: u32, what: &str, address: &str, lon: f64| {
             let at = format!(r#""country_code":"be","centroid":[{lon},50.6]"#);
             let id = format!(r#""place_id":{id},"object_type":"R","object_id":{id}"#);
-            places += &format!(r#"{{"type":"Place","content":[{{{id},{what},"address":{{{address}}},{at}}}]}}"#);
+            places +=
+                &format!(r#"{{"type":"Place","content":[{{{id},{what},"address":{{{address}}},{at}}}]}}"#);
             places += "\n";
         };
         let towns = [
