@@ -22,14 +22,14 @@ export const MAX_GAP_M = 1_000;
  * Splits a shape into pieces of at most CHUNK_M (sharing their end/start vertex), for the
  * trace_* requests. `start` is the index of a piece's first point in `shape`; its `points` have
  * points added where the shape's are more than MAX_GAP_M apart (on the line, so the length
- * stays the same).
+ * stays the same). Keep the cumulative distances of the original shape to position each piece.
  */
 export function chunkShape(
   shape: LngLat[],
   maxM = CHUNK_M,
   /** Shape indices a chunk must end at (the stops: a turnaround matched as one confuses the match). */
   breaks: number[] = [],
-): Array<{ start: number; points: LngLat[] }> {
+) {
   const cum = cumulative(shape);
   const chunks: Array<{ start: number; points: LngLat[] }> = [];
   let start = 0;
@@ -41,7 +41,7 @@ export function chunkShape(
     chunks.push({ start, points: densify(shape.slice(start, end + 1), MAX_GAP_M) });
     start = end;
   }
-  return chunks;
+  return { cum, chunks };
 }
 
 /** Valhalla's "exact route match failed" (edge walk) error. */

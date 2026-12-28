@@ -36,7 +36,7 @@ export async function adjustMotorwayTime(
   if (!trip.summary.has_highway) return;
   const legs = trip.legs.map((leg) => ({
     leg,
-    parts: chunkShape(decodePolyline(leg.shape, 6)).map(({ points }) => ({
+    parts: chunkShape(decodePolyline(leg.shape, 6)).chunks.map(({ points }) => ({
       points,
       edges: [] as Edge[],
     })),

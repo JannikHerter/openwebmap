@@ -771,7 +771,6 @@ function AvoidedClosure({ event }: { event: TrafficEvent }) {
 }
 
 function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
-  const covered = useTrafficCountries();
   if (route.trafficIncomplete)
     return (
       <p className="fact warn">
@@ -779,33 +778,28 @@ function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
         <span>{t("routeTrafficIncomplete")}</span>
       </p>
     );
-  const uncovered = covered && route.countries?.some((c) => !covered.has(c));
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
-  // Without knowing which feeds work (traffic service down) "no delays" would be a guess.
-  // Feeds don't cover every road either (in Germany only motorways), so the text says what
-  // it rests on: no delays *known*.
-  if (delayMin < 1 && !(covered && route.countries)) return null;
-  // "no delays" only where we'd know: without a feed for part of the route we can't say
-  if (delayMin < 1 && uncovered)
-    return (
-      <p className="fact traffic-summary">
-        <Icon name="traffic" size={16} />
-        <span>{t("trafficPartlyUnknown")}</span>
-      </p>
-    );
-  if (delayMin < 1 && detour) return null;
   if (delayMin < 1)
-    return (
-      <p className="fact traffic-summary ok">
-        <Icon name="traffic" size={16} />
-        <span>{t("noTrafficDelay")}</span>
-      </p>
-    );
+    return route.countries ? <TrafficCoverage countries={route.countries} detour={detour} /> : null;
   return (
     <p className={`fact traffic-summary ${delayMin >= 10 ? "bad" : "warn"}`}>
       <Icon name="traffic" size={16} />
       <span>{t("trafficDelay", { min: delayMin })}</span>
+    </p>
+  );
+}
+
+// Only a route without a measured delay needs to ask which feeds work.
+function TrafficCoverage({ countries, detour }: { countries: string[]; detour: boolean }) {
+  const covered = useTrafficCountries();
+  if (!covered) return null;
+  const uncovered = countries.some((c) => !covered.has(c));
+  if (!uncovered && detour) return null;
+  return (
+    <p className={uncovered ? "fact traffic-summary" : "fact traffic-summary ok"}>
+      <Icon name="traffic" size={16} />
+      <span>{uncovered ? t("trafficPartlyUnknown") : t("noTrafficDelay")}</span>
     </p>
   );
 }

@@ -18,13 +18,13 @@ describe("chunkShape", () => {
   const line: LngLat[] = Array.from({ length: 101 }, (_, i) => [7, 50 + i * 0.001]);
 
   it("keeps short shapes in one piece", () => {
-    const chunks = chunkShape(line, 50_000);
+    const { chunks } = chunkShape(line, 50_000);
     expect(chunks).toHaveLength(1);
     expect(chunks[0]?.points).toHaveLength(101);
   });
 
   it("splits long shapes into connected pieces below the limit", () => {
-    const chunks = chunkShape(line, 2_000);
+    const { chunks } = chunkShape(line, 2_000);
     expect(chunks.length).toBeGreaterThan(4);
     for (const [i, c] of chunks.entries()) {
       const len = cumulative(c.points).at(-1) ?? 0;
@@ -37,7 +37,7 @@ describe("chunkShape", () => {
   });
 
   it("ends a piece at every stop it is given", () => {
-    const chunks = chunkShape(line, 50_000, [40, 70]);
+    const { chunks } = chunkShape(line, 50_000, [40, 70]);
     expect(chunks.map((c) => [c.start, c.start + c.points.length - 1])).toEqual([
       [0, 40],
       [40, 70],
@@ -53,7 +53,9 @@ describe("chunkShape", () => {
       [4.009, 51.081],
       [4.009, 51.082],
     ];
-    const [chunk, ...rest] = chunkShape(shape);
+    const {
+      chunks: [chunk, ...rest],
+    } = chunkShape(shape);
     expect(rest).toHaveLength(0);
     expect(chunk?.start).toBe(0);
     const points = chunk?.points ?? [];
@@ -84,7 +86,7 @@ describe("chunkShape", () => {
       [7, 50],
       ...Array.from({ length: 10 }, (_, i): LngLat => [7, 50.001 + i * 0.001]),
     ];
-    const chunks = chunkShape(shape, 100_000);
+    const { chunks } = chunkShape(shape, 100_000);
     expect(chunks.map((c) => c.start)).toEqual([0, 1]);
     expect(chunks[1]?.points).toEqual(shape.slice(1));
   });
@@ -131,6 +133,7 @@ describe("fetchRouteDetails", () => {
       fail = () => resolve(new Response(null, { status: 503 }));
     });
     const requests: string[] = [];
+    const shapes: string[] = [];
     const answers = [
       first,
       Response.json({ edges: [{ speed_limit: 50, length: 110 }] }),
@@ -138,7 +141,9 @@ describe("fetchRouteDetails", () => {
       Response.json({ edges: [{ speed_limit: "unlimited", length: 1 }] }),
     ];
     vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-      requests.push(`${url} ${JSON.parse(String(init.body)).costing}`);
+      const body = JSON.parse(String(init.body));
+      requests.push(`${url} ${body.costing}`);
+      shapes.push(body.encoded_polyline);
       return url.endsWith("trace_attributes") ? answers.shift() : Response.json({ matchings: [] });
     });
     const updates: SpeedLimitSpan[][] = [];
@@ -150,6 +155,8 @@ describe("fetchRouteDetails", () => {
       ...Array(4).fill("/api/route/trace_attributes truck"),
       ...Array(4).fill("/api/route/trace_route truck"),
     ]);
+    expect(new Set(shapes.slice(0, 4)).size).toBe(4);
+    expect(shapes.slice(4)).toEqual(shapes.slice(0, 4));
     // The second piece has answered already. The first one's match extends into it.
     release(Response.json({ edges: [{ speed_limit: 80, length: 112 }] }));
     const { speedLimits } = await done;

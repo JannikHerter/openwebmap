@@ -272,18 +272,22 @@ test.each([
   });
   // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request, as the test reads it
   const live = (body: any) => body.costing_options?.auto?.speed_types.includes("current");
-  const { $, $$ } = await openApp("/?dir=7,51;7.2,51&names=Origin|Destination&mode=auto", {
-    routes: {
-      ...straightRoutes((body) =>
-        body.exclude_locations ? way(51.03, 1200) : way(51, live(body) ? 1300 : 1080),
-      ),
-      "/api/route/trace_route": async (request) =>
-        live(await bodyOf(request)) === false
-          ? { trip: { summary: { time: usualS } } }
-          : { matchings: [] },
+  const { $, $$, requests } = await openApp(
+    "/?dir=7,51;7.2,51&names=Origin|Destination&mode=auto",
+    {
+      routes: {
+        ...straightRoutes((body) =>
+          body.exclude_locations ? way(51.03, 1200) : way(51, live(body) ? 1300 : 1080),
+        ),
+        "/api/route/trace_route": async (request) =>
+          live(await bodyOf(request)) === false
+            ? { trip: { summary: { time: usualS } } }
+            : { matchings: [] },
+      },
     },
-  });
+  );
   await waitFor(() => expect($(".traffic-summary")?.textContent).toBe(says));
+  expect(requests.some((r) => r.url.endsWith("/api/traffic/v1/sources"))).toBe(false);
   expect($('.route-option[aria-pressed="true"]')?.textContent).toContain("Fastest");
   expect($$(".route-option")[0]?.getAttribute("aria-pressed")).toBe("false");
 });
