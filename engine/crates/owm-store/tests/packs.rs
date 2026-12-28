@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use owm_store::{
     Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, TRAILER, Trailer,
     crc32, drive, merge, put_varint, retry,
@@ -293,6 +295,19 @@ fn memory_stays_in_its_budget() {
         (0..100).map(|i| s.block(&data, "dense", i)).collect::<Result<Vec<_>, _>>()
     });
     assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.len(), 100);
+    // … but not without an end
+    let store = Store::new(20_000).at_most(60_000);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    let most = Cell::new(0);
+    let mut job = retry(|s: &Store| {
+        most.set(most.get().max(s.held()));
+        (0..100).map(|i| s.block(&data, "dense", i)).collect::<Result<Vec<_>, _>>()
+    });
+    assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+    assert!((40_000..=60_000).contains(&most.get()), "{} bytes", most.get());
+    // the next job isn't concerned
+    let mut job = retry(|s: &Store| s.block(&data, "dense", 99));
+    assert!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.is_some());
 }
 
 #[test]
