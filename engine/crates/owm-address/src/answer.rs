@@ -194,6 +194,8 @@ struct Case<'a> {
     country: String,
     custom: Town,
     is_road: bool,
+    /// The country's border. Without it, the state or province that says the country is all that is surely in it.
+    land: Option<&'a Area>,
     municipality: Option<&'a Area>,
     /// The smallest part of it with a border.
     section: Option<&'a Area>,
@@ -229,6 +231,7 @@ impl Evidence {
         let metres = metres_per_unit(at);
         let parts = self.parts(&country, &around);
         let last = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
+        let country_border = parts.iter().map(|(_, a)| *a).find(|a| a.level == 2);
         let mut case = Case {
             e: self,
             rules,
@@ -238,6 +241,7 @@ impl Evidence {
             custom: country::town(&country),
             country,
             is_road,
+            land: country_border.or_else(|| parts.iter().map(|(_, a)| *a).find(|a| a.state_of.is_some())),
             municipality: last(Role::Municipality),
             section: last(Role::Section),
             near: Default::default(),
@@ -545,9 +549,9 @@ impl<'a> Case<'a> {
     }
 
     /// Whether a point is in the same municipality, and in the same section of it. On a border street the houses across
-    /// the road have another town.
+    /// the road have another town. Where neither has a border here, at least in the same country.
     fn is_here(&self, p: Spot) -> bool {
-        self.section.or(self.municipality).is_none_or(|a| self.e.is_in(p, a))
+        self.section.or(self.municipality).or(self.land).is_none_or(|a| self.e.is_in(p, a))
     }
 
     /// What most houses say about a fact, of those that are `asked`: as many as there are to ask, from as near as they can be
@@ -664,11 +668,7 @@ impl<'a> Case<'a> {
             let silent = |w: &Witness| w.postcode.is_none();
             let (on, names) = (on(street), |w: &Witness| !w.village_only);
             // (the post doesn't care for municipalities: who has the same postcode has the same town, but not country)
-            // Without the country's border, the province that says the country is all that is surely in it.
-            let mut large = borders.iter().map(|(_, a)| *a);
-            let country =
-                large.clone().find(|a| a.level == 2).or_else(|| large.find(|a| a.state_of.is_some()));
-            let of_the_post = |p: Spot| country.is_none_or(|a| self.e.is_in(p, a));
+            let of_the_post = |p: Spot| self.land.is_none_or(|a| self.e.is_in(p, a));
             let here = |p: Spot| self.is_here(p);
             let (all, one): (&dyn Fn(Spot) -> bool, &dyn Fn(Spot) -> bool) = (&of_the_post, &here);
             let first = if postcode.is_some() { all } else { one };

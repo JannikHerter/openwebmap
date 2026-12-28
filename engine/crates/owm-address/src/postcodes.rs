@@ -145,13 +145,16 @@ fn first<T: Ord>(all: impl Iterator<Item = (T, u64)>) -> Option<T> {
     counts.into_iter().map(|(what, n)| (n, Reverse(what))).max().map(|(_, what)| what.0)
 }
 
-/// The postcode that an object with an address has by its answer, or that an area has as its own, and where it is: an area counts as much
-/// as one house. (A road's `postal_code` isn't one house's.) Not only what houses say themselves: where areas say the postcode few
-/// do, and then a single wrong one moves the middle by kilometres.
+/// The postcode that an object with an address states or has from an area around it, or that an area has as its own, and where
+/// it is: an area counts as much as one house. (A road's `postal_code` isn't one house's.) Not only what houses state: where
+/// areas say the postcode few do, and then a single wrong one moves the middle by kilometres. Nor what an answer has from its
+/// neighbours: then a wrong one counts as often as it has silent houses around it.
 pub fn counted(thing: &Thing, answer: &Answer) -> Option<(String, Spot)> {
     let area = area_postcode(&thing.tags).filter(|_| matches!(thing.shape, Shape::Area(_)));
-    let own = || answer.postcode.as_ref().filter(|_| uses(&thing.tags).witness).map(|p| p.0.clone());
-    let code = area.map_or_else(own, |code| country::postcode(&answer.country, code.trim()))?;
+    let sure = |why| matches!(why, "own" | "postcode area");
+    let its =
+        || answer.postcode.as_ref().filter(|p| sure(p.1) && uses(&thing.tags).witness).map(|p| p.0.clone());
+    let code = area.map_or_else(its, |code| country::postcode(&answer.country, code.trim()))?;
     Some((code, middle(&thing.shape)?))
 }
 
@@ -234,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn a_house_that_says_no_postcode_counts_with_its_answers() {
+    fn a_house_that_says_no_postcode_counts_with_that_of_an_area() {
         let tags = Tags::new([("addr:housenumber", "3")]);
         let silent = Thing { id: Id::Node(1), tags, shape: Shape::Point(Spot { x: 30, y: 10 }) };
         let home = within("lu", text("Esch"), 1);
@@ -242,6 +245,10 @@ mod tests {
         add(&mut all, "4790", &home);
         all.add(&silent, &Answer { postcode: Some(("4790".into(), "postcode area")), ..home.clone() });
         all.add(&silent, &home);
+        // (that of a neighbour may be a typo)
+        for why in ["same street", "road", "neighbours"] {
+            all.add(&silent, &Answer { postcode: Some(("4970".into(), why)), ..home.clone() });
+        }
         assert_eq!(list(&all), [("4790".to_string(), 20)]);
     }
 

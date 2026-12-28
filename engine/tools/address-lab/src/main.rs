@@ -390,6 +390,13 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
     let register = Register::read(open(register)?)?;
     let kinds = ["both right", "only where most are", "only at the middle", "both wrong", "not in the list"];
     let mut counts = [[0; 5]; 2];
+    // (typos, but also what is true and beyond the end of the register or missing in it)
+    let known: BTreeSet<&str> = register.list.iter().map(|t| &*t.postcode).collect();
+    let mut ours = [[0; 2]; 2];
+    for (code, (at, _)) in &list {
+        let [all, unknown] = &mut ours[usize::from(held_back(*at))];
+        (*all, *unknown) = (*all + 1, *unknown + u32::from(!known.contains(&**code)));
+    }
     let mut far = [Vec::new(), Vec::new()];
     for (code, (at, right)) in register.postcode_towns() {
         if let Some((ours, _)) = list.get(code) {
@@ -408,11 +415,17 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
             writeln!(out, "{code}\t{}\t{towns}{}", kinds[kind], right.join("|"))?;
         }
     }
-    for ((name, counts), mut far) in ["seen", "held back"].iter().zip(counts).zip(far) {
+    for (((name, counts), mut far), [all, unknown]) in
+        ["seen", "held back"].iter().zip(counts).zip(far).zip(ours)
+    {
         let counts: Vec<String> = kinds.iter().zip(counts).map(|(kind, n)| format!("{kind} {n}")).collect();
         writeln!(out, "{name}: {}", counts.join(", "))?;
+        writeln!(out, "  {unknown} of the list's {all} are no address's in the register")?;
         far.sort_by(f64::total_cmp);
-        let share = |part: usize| far.get(far.len() * part / 100).copied().unwrap_or_default();
+        if far.is_empty() {
+            continue;
+        }
+        let share = |part: usize| far[(far.len() * part).div_ceil(100) - 1];
         let over = |km: f64| far.iter().filter(|f| **f > km).count();
         let (half, most) = (share(50), share(90));
         let (two, five) = (over(2.0), over(5.0));
