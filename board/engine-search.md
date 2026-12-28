@@ -534,9 +534,14 @@ The owner said yes to the test in Firefox (Chrome is switched off on this phone)
 
 `go.sh` takes the browser as its third argument now, finds a locked phone reliably, and logs what the phone asks for. The page asks today's server first, then reloads itself isolated: Firefox's clock steps 0.03 ms there, 2.3 ms otherwise. Firefox 162 on the PC, with much other load: 146 ms for a pasted address (Chrome 70), 31 ms a letter (15), the same 99 answers.
 
-## main of 28 December (9b3053fd4, then 68e735b82)
+## main of 28 December (22a1a0e3f, then 3918c3cdf)
 
-- **#884** (head 6bd7c176f): the owner said yes; passed on to the coordinating thread to merge. Run 52289069616: 0 of 67,663 answers differ, 51 countries, main's new rules asked too.
-- **The rest of the stack has to follow.** Merged locally up to #1139 without conflicts, not pushed and not compiled. Then main got `owm-store` changes (#821 and the living map: patches, directories): conflicts in `lib.rs`, `pack.rs`, `store.rs`, `write.rs`, `tests/packs.rs`.
-- **`kinds.txt` (words for a kind of place, main's "kino" rule) is 34 kB compressed**: the module would be about 255 kB, the limit is 220. The web app has the same words (`packages/shared/src/place-kinds.json`): idea, the module is built without them and the app says with the question that it is such a word. Check first that both find the same words (`normalize` in the app, `text::norm_phrase` in the ranking).
-- **New in the index:** unnamed facilities (`F_NO_NEARBY`, `F_CATEGORY_ONLY`, access tags). The pack's writer and `/reverse` with tags must keep to them; needs an index built after 28 December.
+- **#884 is merged.** #901 to #1139 contain main (3918c3cdf). GitHub's "stack" link between them is dissolved, so that a merge doesn't rewrite the branches above: carry a merge up by hand.
+- **#1282** (`t3/search-marks`, on #1139): format 8. What main's new rules need:
+  - a place's flags are six bits now (four fitted: private toilets would have been "nearby");
+  - facilities without a name (`F_CATEGORY_ONLY`) stand once, in the blocks of their kind; no word of their address finds them, `Index::points` leaves them out (`PlacePoints`: two lists), `/reverse?layer=other` has them, as on the server;
+  - the words for a kind of place are in the pack, 32 pages of about 1.4 kB in `pages`, asked for at the start of `search` (`Index::is_kind`): no extra round trip;
+  - `angle.rs` instead of the standard library's sine and tangent: 8 kB less code. The module is 217,927 B with Brotli (limit 220).
+- Server before (main 22a1a0e3f) and with the whole stack, run 52299644083: **0 of 67,663 answers differ**. The index has no unnamed facilities (data release of 26 December): only the tool's test covers them, against the server on a small index.
+- `Store::keys` (new in main) panicked on sections without a directory (`Linked`, `Sheets`): fixed in #901.
+- Next: a Europe pack of format 8 from a data release after 28 December (with facilities), compared strictly.
