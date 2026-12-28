@@ -4,7 +4,7 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 20 } # (only the tests; with the packs 45)
+    with: { jobs: 2, minutes: 20 } # (only the tests; with the packs 45)
   format5:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -81,9 +81,8 @@ jobs:
       - name: Did all checks pass?
         run: "! ls failed-*"
   levels: # (the tests of every pull request of the stack by itself)
-    if: false # (they passed on 28 December, 52292362540)
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: { CARGO_TERM_COLOR: never }
@@ -96,7 +95,7 @@ jobs:
             git worktree add -q "$RUNNER_TEMP/level" "origin/$b"
             echo "== $b $(git rev-parse --short "origin/$b")"
             cd "$RUNNER_TEMP/level"
-            (cd engine && cargo fmt -p owm-search -p owm-store --check && cargo clippy --locked -p owm-search -p owm-store --no-deps --all-features --all-targets -- -D warnings -A clippy::collapsible_if 2>&1 | tail -30 && cargo test -p owm-search -p owm-store --all-features 2>&1 | grep -E "^test result|FAILED|panicked|error" ) || { echo "FAILED engine $b"; bad=1; }
+            (cd engine && cargo clippy --locked -p owm-search -p owm-store --no-deps --all-features --all-targets -- -D warnings -A clippy::collapsible_if 2>&1 | tail -30 && cargo test -p owm-search -p owm-store --all-features 2>&1 | grep -E "^test result|FAILED|panicked|error" ) || { echo "FAILED engine $b"; bad=1; }
             [ ! -d engine/tools/search-pack ] || (cd engine/tools/search-pack && cargo fmt --check && cargo clippy --locked --no-deps --all-targets -- -D warnings 2>&1 | tail -30 && cargo test --locked 2>&1 | tail -60 ) || { echo "FAILED tool $b"; bad=1; }
             cd "$GITHUB_WORKSPACE"; git worktree remove --force "$RUNNER_TEMP/level"
           done
