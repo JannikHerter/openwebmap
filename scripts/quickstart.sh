@@ -85,7 +85,7 @@ for d in "$DATA" "$DATA"/{osm,photon,tiles,geocoder,valhalla,valhalla-elevation}
 done
 if [[ -s $DATA/tiles/region.json ]] && ! grep -qF "\"countries\":[\"$country\"]" "$DATA/tiles/region.json"; then
   problems+=("data/ holds the map of other countries ($(sed 's/.*"countries":\[\([^]]*\)\].*/\1/; s/"//g' "$DATA/tiles/region.json")): move data/ away, or use a clone of its own")
-elif [[ -s $DATA/valhalla/region.inputs && $(<"$DATA/valhalla/region.inputs") != "${GEOFABRIK_EXTRACTS[0]##*/}-latest.osm.pbf" ]]; then
+elif [[ -s $DATA/valhalla/region.inputs && $(<"$DATA/valhalla/region.inputs") != "$(printf '%s-latest.osm.pbf\n' "${GEOFABRIK_EXTRACTS[@]##*/}" | paste -sd ' ')" ]]; then
   problems+=("data/ holds the roads of other countries ($(<"$DATA/valhalla/region.inputs")): move data/ away, or use a clone of its own")
 fi
 mine=0
@@ -161,15 +161,19 @@ remote_size() {
 gb() { awk -v b="$1" 'BEGIN { printf (b < 1e8 ? "%.2f" : "%.1f"), b / 1e9 }'; }
 row() { printf '  %-42s %6s GB\n' "$1" "$(gb "$2")"; }
 
-extract=${GEOFABRIK_EXTRACTS[0]} dump=${PHOTON_COUNTRIES[0]}
+dump=${PHOTON_COUNTRIES[0]}
 if ((ready)); then
   osm="$(stat -c %s "$osm_file")"
 else
   log "sizes for ${country^^}"
   scripts/data/download.sh pmtiles
-  osm="$(remote_size "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
-    remote_size "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf")" ||
-    die "neither download.geofabrik.de nor its mirror answers: try again later"
+  osm=0
+  for extract in "${GEOFABRIK_EXTRACTS[@]}"; do # (Spain has the Canaries in one of its own)
+    size="$(remote_size "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
+      remote_size "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf")" ||
+      die "neither download.geofabrik.de nor its mirror answers: try again later"
+    osm=$((osm + size))
+  done
   photon="$(remote_size "https://download1.graphhopper.com/public/$dump/photon-dump-${dump##*/}-1.0-latest.jsonl.zst")" ||
     die "download1.graphhopper.com doesn't answer: try again later"
   area="$(tiles_area)"
@@ -182,16 +186,18 @@ else
   basemap="$(si_bytes "$basemap")" world="$(si_bytes "$world")" terrain="$(si_bytes "$terrain")"
   # Heights for the router: 26 MB per degree tile, less than half of that to download, wherever its
   # file has roads. That is more than the country when the file is a neighbour's too (Gibraltar: Spain's)
-  elevation="$(awk -v extract="${extract##*/}" -v size=25934402 '
+  elevation="$(awk -v extracts=" ${GEOFABRIK_EXTRACTS[*]##*/} " -v size=25934402 '
   function floor(x) { return x < int(x) ? int(x) - 1 : int(x) }
-  BEGIN { w = s = 999; e = n = -999 }
-  { sub(".*/", "", $3) } # (asia/armenia)
-  NF == 5 && $3 == extract {
-    split($5, box, ",")
-    if (box[1] + 0 < w) w = box[1] + 0; if (box[2] + 0 < s) s = box[2] + 0
-    if (box[3] + 0 > e) e = box[3] + 0; if (box[4] + 0 > n) n = box[4] + 0
+  { many = split($3, names, ","); sub(".*/", "", names[1]) } # (asia/armenia)
+  NF == 5 && index(extracts, " " names[1] " ") {
+    # (without the islands for Gibraltar: it only takes the first file of Spain)
+    for (i = many < split(extracts, all, " ") + 1 ? split($5, boxes, ";") : split($5, boxes, ";") > 0; i; i--) {
+      split(boxes[i], box, ",")
+      for (x = floor(box[1]); x <= floor(box[3]); x++)
+        for (y = floor(box[2]); y <= floor(box[4]); y++) tiles[x, y]
+    }
   }
-  END { print (floor(e) - floor(w) + 1) * (floor(n) - floor(s) + 1) * size }' <<<"$EUROPE_TABLE")"
+  END { for (t in tiles) n++; print n * size }' <<<"$EUROPE_TABLE")"
   images=$GB # (about, compressed)
   row "roads and places (OpenStreetMap)" "$osm"
   row "addresses for the search" "$photon"

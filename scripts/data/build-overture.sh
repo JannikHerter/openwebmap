@@ -88,7 +88,6 @@ log "Overture's places (DuckDB)"
 rm -rf "$WORK/out" "$WORK/work.duckdb" "$WORK/work.duckdb.wal" "$WORK/tmp"
 mkdir -p "$WORK/out"
 countries="$(printf "'%s'," "${OVERTURE_COUNTRIES[@]}")"
-IFS=, read -r west south east north <<<"$TILES_BBOX"
 sql() { printf '%s\n' "$@"; }
 {
   if [[ $OVERTURE_PLACES == s3://* ]]; then
@@ -100,7 +99,7 @@ sql() { printf '%s\n' "$@"; }
     "SET VARIABLE osm = '$WORK/osm-places.jsonl';" \
     "SET VARIABLE categories = '$WORK/categories.csv';" \
     "SET VARIABLE countries = [${countries%,}];" \
-    "SET VARIABLE bbox = [$west, $south, $east, $north];" \
+    "SET VARIABLE boxes = [[${TILES_BOXES//;/],[}]];" \
     "SET VARIABLE out = '$WORK/out';"
   cat "$ROOT/scripts/data/overture-places.sql"
 } | "$DUCKDB" -no-agent -bail "$WORK/work.duckdb"

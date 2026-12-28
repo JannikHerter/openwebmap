@@ -29,7 +29,7 @@ URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
 OUT="${TILES_OUT:-$DATA/tiles}/terrain.pmtiles"
 # the extract as downloaded, until it is converted: named by its settings, so that a run with
 # others doesn't take it
-RAW="${OUT%/*}/terrain-raw-$(cksum <<<"$URL $MAXZOOM $TILES_BBOX $TILES_REGION" | cut -d' ' -f1).pmtiles"
+RAW="${OUT%/*}/terrain-raw-$(cksum <<<"$URL $MAXZOOM $TILES_BOXES $TILES_REGION" | cut -d' ' -f1).pmtiles"
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
 # all that a run which was cut short leaves: extracts, and the converter's output so far
 leftovers() { find "${OUT%/*}" -maxdepth 1 \( -name 'terrain-raw-*' -o -name 'terrain.pmtiles.tmp*' \) "$@"; }
@@ -37,9 +37,9 @@ leftovers() { find "${OUT%/*}" -maxdepth 1 \( -name 'terrain-raw-*' -o -name 'te
 # A recent extract can still have last month's smaller region. Check the
 # PMTiles v3 header and declared tile data before reusing or publishing it.
 check_terrain() {
-  python3 -I - "$1" "$TILES_BBOX" "$MAXZOOM" "$COARSE_OUTSIDE" <<'PY'
+  python3 -I - "$1" "$TILES_BOXES" "$MAXZOOM" "$COARSE_OUTSIDE" <<'PY'
 import gzip, json, os, struct, sys
-path, bbox, zoom, coarse = sys.argv[1:]
+path, boxes, zoom, coarse = sys.argv[1:]
 with open(path, "rb") as f:
     h = f.read(127)
     size = os.fstat(f.fileno()).st_size
@@ -52,15 +52,18 @@ if not length or offset < 127 or offset + length > size:
     sys.exit(f"{path}: missing or truncated tile data")
 if h[100] != 0 or h[101] < int(zoom) or h[118] > h[101]:
     sys.exit(f"{path}: expected terrain through zoom {zoom}")
-w, s, e, n = struct.unpack_from("<4i", h, 102)
-west, south, east, north = [round(float(c) * 1e7) for c in bbox.split(",")]
-if w > west + 1 or s > south + 1 or e < east - 1 or n < north - 1:
-    sys.exit(f"{path}: terrain does not cover {bbox}")
+def corners(text): return [[round(float(c) * 1e7) for c in box.split(",")] for box in text.split(";") if box]
+# (with room for rounding)
+def holds(a, b): return a[0] <= b[0] + 1 and a[1] <= b[1] + 1 and a[2] >= b[2] - 1 and a[3] >= b[3] - 1
+wanted = corners(boxes)
+# (the header has only the box around the region and its islands)
+if not all(holds(struct.unpack_from("<4i", h, 102), box) for box in wanted):
+    sys.exit(f"{path}: terrain does not cover {boxes}")
 # (a country may have come into the area where tiles were left out. Back to fewer countries is fine:
 # what they need is whole)
 left_out = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}").get("owm:coarser_tiles")
-areas = [[round(float(c) * 1e7) for c in a.split(",")] for a in (left_out or ":").split(":")[1].split(";") if a]
-whole = any(aw <= west and as_ <= south and ae >= east and an >= north for aw, as_, ae, an in areas)
+areas = corners((left_out or ":").split(":")[1])
+whole = all(any(holds(a, box) for a in areas) for box in wanted)
 if left_out and left_out != coarse and not whole:
     sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
 PY
@@ -113,7 +116,7 @@ if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_
 else
   leftovers -delete
   area="$(tiles_area)"
-  echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
+  echo "==> Terrain extract from $URL ($(tiles_area_name), z0–$MAXZOOM)"
   # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
   # resume; on failure just run again. The old file keeps serving until the new one is done.
   EXTRACT_COPY_PERCENT=$copy extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"

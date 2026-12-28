@@ -5,7 +5,7 @@
 #
 #   scripts/data/convert-tiles.sh slim <in.pmtiles> <out.pmtiles>   # the basemap without what no app
 #                                             # reads, by apps/tiles/keep.json (docs/map-style.md#slim-tiles)
-#   scripts/data/convert-tiles.sh slim <url> <out.pmtiles> <west,south,east,north>
+#   scripts/data/convert-tiles.sh slim <url> <out.pmtiles> <west,south,east,north>[;…]
 #                                             # the same, read from a server while it is rewritten
 #   scripts/data/convert-tiles.sh terrain <in.pmtiles> <out.pmtiles>   # coarser height steps at z12
 #                                             # (docs/data-sources/terrain.md#coarser-height-steps)

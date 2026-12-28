@@ -1,12 +1,12 @@
 //! `owm-tiles`: rewrites a downloaded PMTiles archive tile by tile into a smaller one.
 //! One subcommand per archive; the reading, writing and resuming is shared (`convert.rs`).
 
-use openwebmap_tiles::pmtiles::Reader;
+use openwebmap_tiles::pmtiles::{Reader, parse_areas};
 use openwebmap_tiles::{convert, leave_out, slim, terrain};
 use std::path::Path;
 
 const USAGE: &str = "usage: owm-tiles slim <in.pmtiles> <out.pmtiles> <threads> <keep.json>
-       owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>
+       owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>[;…]
        owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads]
 Before the command, --coarse-outside=<zoom>:<west,south,east,north>[;…] leaves the deeper tiles out
 that touch none of these areas.";
@@ -32,11 +32,7 @@ fn run() -> convert::Result<()> {
         ["slim", input, output, ref n, keep, ref area @ ..] => {
             let reader = match area {
                 [] => Reader::open(Path::new(input))?,
-                [area] => {
-                    let area: Vec<f64> = area.split(',').map(str::parse).collect::<Result<_, _>>()?;
-                    let area = area.try_into().map_err(|_| USAGE)?;
-                    Reader::open_remote(input, area)?
-                }
+                [areas] => Reader::open_remote(input, &parse_areas(areas).map_err(|_| USAGE)?)?,
                 _ => return Err(USAGE.into()),
             };
             slim::run(&reader, Path::new(output), threads(Some(n))?, Path::new(keep), rule)

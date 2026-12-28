@@ -1,7 +1,7 @@
 import { CLOSED_BOXES } from "@openwebmap/shared/closed-boxes";
 import type { countryAt as CountryLookup } from "@openwebmap/shared/countries";
+import { inRegion } from "@openwebmap/shared/served-region";
 import { useEffect, useState } from "react";
-import { regionBounds } from "../config.ts";
 import type { LngLat } from "./geo.ts";
 import { servedRegion } from "./servedRegion.ts";
 
@@ -44,10 +44,9 @@ export function useCountryAt(needed: boolean): CountryAt | undefined {
   return loaded;
 }
 
-/** The map box also contains some places across the border without a routable road. */
+/** The map's boxes also contain some places across the border without a routable road. */
 export function inCountries([lon, lat]: LngLat): boolean {
-  const [[w, s], [e, n]] = regionBounds();
-  return lon >= w && lon <= e && lat >= s && lat <= n;
+  return inRegion(servedRegion(), lon, lat);
 }
 
 /** The first country at these points that OpenWebMap has no roads of. */

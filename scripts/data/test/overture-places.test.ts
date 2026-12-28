@@ -344,13 +344,13 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     execFileSync(DUCKDB, ["-no-agent", "-bail"], { input: fixtures });
     writeFileSync(join(dir, "osm.jsonl"), `${OSM.map((o) => JSON.stringify(o)).join("\n")}\n`);
     writeFileSync(join(dir, "categories.csv"), categoriesCsv());
-    const query = (folder: string, countries: string, bounds: string) => {
+    const query = (folder: string, countries: string, ...boxes: string[]) => {
       const vars = [
         `SET VARIABLE places = '${parquet}';`,
         `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
         `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
         `SET VARIABLE countries = [${countries}];`,
-        `SET VARIABLE bbox = [${bounds}];`,
+        `SET VARIABLE boxes = [[${boxes.join("],[")}]];`,
         `SET VARIABLE out = '${folder}';`,
       ].join("\n");
       return execFileSync(DUCKDB, ["-no-agent", "-bail"], {
@@ -359,7 +359,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
       });
     };
     warnings = query(out(), "'DE','NL'", "2.5,45.8,17.2,55.1");
-    query(more(), "'DE','NL','DK','RS'", "-7.0,41.2,24.2,58.1");
+    query(more(), "'DE','NL','DK','RS'", "-7.0,41.2,24.2,55.1", "8.0,55.2,15.3,58.1");
   });
   afterAll(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -381,7 +381,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     ]);
   });
 
-  it("finds the same place up to 200 m away at the north of a larger region", () => {
+  it("finds the same place up to 200 m away at the north of a larger region, in a box of its own", () => {
     const danish = lines("places.jsonl", more()).filter(
       (line) => line.content[0].country_code === "dk",
     );

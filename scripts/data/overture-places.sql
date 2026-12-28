@@ -6,7 +6,7 @@
 --               (overture-osm.ts)
 --   categories  CSV category,key,value,detail,search_only (overture-categories.ts)
 --   countries   the region's country codes ['DE', …]
---   bbox        [west, south, east, north]
+--   boxes       [[west, south, east, north], …]: the region and its islands
 --   out         the folder for places.geojsonl (tippecanoe), places.jsonl (geocoder) and stats.csv
 SET preserve_insertion_order = false;
 
@@ -38,6 +38,11 @@ SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = t
 -- 1. The region's places Overture is sure of and that are open. Below 0.8 OSM confirms the
 --    fewest, and all of Foursquare's have 0.77
 --    (docs/data-sources/overture-places.md#the-confidence-limit)
+-- (the box around all of them first: DuckDB skips the parts of the files outside it)
+SET VARIABLE bbox = [list_min(list_transform(getvariable('boxes'), lambda b: b[1])),
+                     list_min(list_transform(getvariable('boxes'), lambda b: b[2])),
+                     list_max(list_transform(getvariable('boxes'), lambda b: b[3])),
+                     list_max(list_transform(getvariable('boxes'), lambda b: b[4]))];
 CREATE TABLE candidates AS
 SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
        bbox.xmin AS lon, bbox.ymin AS lat, taxonomy.hierarchy AS hierarchy, confidence,
@@ -53,6 +58,8 @@ SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
 FROM read_parquet(getvariable('places'))
 WHERE bbox.xmin BETWEEN getvariable('bbox')[1] AND getvariable('bbox')[3]
   AND bbox.ymin BETWEEN getvariable('bbox')[2] AND getvariable('bbox')[4]
+  AND len(list_filter(getvariable('boxes'), lambda b:
+        bbox.xmin BETWEEN b[1] AND b[3] AND bbox.ymin BETWEEN b[2] AND b[4])) > 0
   AND list_contains(getvariable('countries'), addresses[1].country)
   AND confidence >= 0.8
   AND coalesce(operating_status, 'open') = 'open'
@@ -106,9 +113,10 @@ CREATE MACRO kept_words(tbl) AS TABLE
   WHERE w NOT IN (SELECT w FROM generic) GROUP BY id;
 -- Compare each place with its cell and the eight around it. A 0.0033° longitude
 -- cell covers 210 m at 55° N but only 194 m at 58° N. Use the same haversine
--- bound as below at the most poleward latitude, including an extra row for
--- OSM neighbours just outside the box. Keep the existing width where it fits.
-SET VARIABLE max_lat = greatest(abs(getvariable('bbox')[2]), abs(getvariable('bbox')[4])) + 0.002;
+-- bound as below at the most poleward place (not the box's edge: Svalbard's is
+-- far north of its last shop, and wider cells compare more in all of Europe),
+-- including an extra row for its OSM neighbours. Keep the existing width where it fits.
+SET VARIABLE max_lat = (SELECT coalesce(max(abs(lat)), 0) FROM ov) + 0.002;
 SET VARIABLE cell_width = CASE WHEN getvariable('max_lat') >= 90 THEN 360.0 ELSE greatest(
   0.0033, degrees(2 * asin(least(1.0, sin(100.0 / 6371000) / cos(radians(getvariable('max_lat'))))))
 ) END;

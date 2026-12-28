@@ -655,6 +655,37 @@ pass it on. A licence of the converter, or one that only Transitous' list names,
 
 What would change it: a stated licence or a written permission from Georgian Railway, the city of Tbilisi or Armenia's railway. Nobody has asked them yet.
 
+### Remote islands
+
+The Canary Islands, the Azores, Madeira (with the Selvagens) and Svalbard (with Bjørnøya) belong to countries we serve, but lie far outside
+the map's box. One box around everything would add half an ocean, the Sahara and Arctic Russia. So a row of `EUROPE_TABLE` can have more
+boxes after a semicolon, and more than one Geofabrik extract. `regions.sh` gives them as `TILES_ISLANDS`, and all boxes together as
+`TILES_BOXES`. Jan Mayen already lies in the large box.
+
+What Protomaps and Mapterhorn have for them, before slimming (`pmtiles extract --dry-run`, 2026-12-28, boxes about 0.1° larger):
+
+| | Basemap | Terrain, z0–12 |
+|---|---|---|
+| Canary Islands | 64 MB | 21 MB |
+| Azores | 24 MB | 6 MB |
+| Madeira | 13 MB | 3 MB |
+| Svalbard | 67 MB | 831 MB |
+| **all of them** | **167 MB** | **860 MB** |
+| one box around everything instead | 1.6 GB | 8.3 GB |
+
+- **Roads and places:** Geofabrik's extracts of Portugal and Norway have their islands. The Canaries are an extract of their own
+  (`africa/canary-islands`, 61 MB). The search dumps have all of them.
+- **`region.json`** has the boxes in a field of its own, `islands`. `bounds` stays the large box, so apps from before it work as they did. An old
+  Android app also shows the islands' detailed tiles, only with the world overview's coarse outlines drawn with them.
+- **Another `REGION_BBOX`** than the countries' own is taken alone, without islands.
+- **Offline regions** for the islands are rows made by hand in `offline-regions.tsv`; a test fails for an island without one.
+- **Not there:** aerial photos (the overview mosaic is of the mainland, `imagery-coverage-land.ts`), weather warnings' outlines for Madeira and
+  the western Azores ([weather.md](data-sources/weather.md)), and timetables except Madeira's buses.
+
+**To put them live**, deploy first, then update the data: `region-update.sh` as every month. Until the data is there, the server's
+`region.json` has no `islands` and nothing changes for anybody. The terrain is downloaded again although it is new, because its box is a wider
+one: that step needs the most room. Nothing has to be undone to go back: the previous data has no `islands` either.
+
 ### Timetables
 
 A country gets its map, search and routing without its timetables: `TIMETABLES` in `scripts/data/regions.sh` lists the countries

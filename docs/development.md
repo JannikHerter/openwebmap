@@ -755,7 +755,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
 ```
 
 Each country gets up to 96 names, their five-character prefixes where possible,
-and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+and up to 96 street addresses inside `TILES_BOXES`. The output shows the actual
 sample counts and fails if a country has no usable samples. Alternate queries
 in each group use a map location 2 km away. Check recall at 1 and 5 for each
 country and category and inspect any losses. Keep the four-country suite above

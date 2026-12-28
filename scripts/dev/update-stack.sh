@@ -393,21 +393,24 @@ done < <(OWM_IMAGES=$OWM_IMAGES OWM_VERSION=$target docker compose -p "$STACK_PR
   need recommended "the terrain (data/tiles/terrain.pmtiles: hillshade, heights)" "scripts/data/download.sh terrain"
 # The basemap and the terrain are cut to the region's box (regions.sh): files from before a
 # country was added still exist, but the map lacks its streets or hills.
-# tiles_lack <file>: prints the file's box when it doesn't cover the region's. Both are
-# west,south,east,north; a PMTiles v3 header has its own as four int32 (degrees × 10^7) at byte
+# tiles_lack <file>: prints the file's box when it doesn't cover the region's (several with a
+# semicolon between them: islands). They are west,south,east,north; a PMTiles v3 header has its own as four int32 (degrees × 10^7) at byte
 # 102. Anything else (no such file, another format) prints nothing: the checks above are for that.
 # With TILES_REGION the files follow an outline, not the box: not checked.
 region_box=$(
   # shellcheck source=/dev/null
-  source "$main/scripts/data/regions.sh" 2>/dev/null && [[ -z ${TILES_REGION:-} ]] && echo "${TILES_BBOX:-}"
+  source "$main/scripts/data/regions.sh" 2>/dev/null && [[ -z ${TILES_REGION:-} ]] && echo "${TILES_BOXES:-${TILES_BBOX:-}}"
 ) || region_box=""
 tiles_lack() {
   [[ -n $region_box && -s $1 && $(head -c 8 "$1" | od -An -t x1 | tr -d ' \n') == 504d54696c657303 ]] || return 0
   od -An -v -t d4 -j 102 -N 16 "$1" | LC_ALL=C awk -v box="$region_box" '
-    { split(box, r, ","); e = 0.001 # (rounding)
+    { e = 0.001 # (rounding)
       for (i = 1; i <= 4; i++) b[i] = $i / 1e7
-      if (b[1] > r[1] + e || b[2] > r[2] + e || b[3] < r[3] - e || b[4] < r[4] - e)
-        printf "%g,%g,%g,%g", b[1], b[2], b[3], b[4] }'
+      for (many = split(box, boxes, ";"); many; many--) {
+        split(boxes[many], r, ",")
+        if (b[1] > r[1] + e || b[2] > r[2] + e || b[3] < r[3] - e || b[4] < r[4] - e) lacks = 1
+      }
+      if (lacks) printf "%g,%g,%g,%g", b[1], b[2], b[3], b[4] }'
 }
 box=$(tiles_lack "$DATA/tiles/basemap.pmtiles")
 [[ -z $box ]] ||

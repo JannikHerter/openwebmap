@@ -7,7 +7,7 @@ import type {
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { feedOf } from "./feeds.ts";
-import { type Bounds, inBounds, regionWithMargin } from "./region.ts";
+import { type Bounds, inBounds, inRegion, regionWithMargin } from "./region.ts";
 
 /**
  * Open reviews from Mangrove (mangrove.reviews). Reviews of places use `geo:`
@@ -253,7 +253,8 @@ export function summarise(r: ReviewsResponse): ReviewSummary | null {
 // --- A copy of the region's reviews ----------------------------------------------------------
 
 /** Where we keep reviews and accept new ones: the map's region with a margin. */
-const reviewBounds = () => regionWithMargin(0.2);
+const MARGIN_DEG = 0.2;
+const reviewBounds = () => regionWithMargin(MARGIN_DEG);
 const sameBounds = (a: Bounds, b: Bounds) =>
   a.west === b.west && a.south === b.south && a.east === b.east && a.north === b.north;
 const PAGE = 1000;
@@ -311,7 +312,7 @@ export class ReviewMirror {
   }
 
   covers(lat: number, lon: number): boolean {
-    return this.ready && inBounds(this.bounds, lat, lon);
+    return this.ready && inBounds(this.bounds, lat, lon) && inRegion(lat, lon, MARGIN_DEG);
   }
 
   private url(b: Bounds, extra: Record<string, string>): string {
@@ -424,6 +425,8 @@ export class ReviewMirror {
     const sub = subjectOf(r);
     const at = sub ? geoSubject(sub) : undefined;
     if (!r.signature || !at || !inBounds(bounds, at.lat, at.lon)) return 0;
+    // (the box around the islands too has Morocco in it)
+    if (!inRegion(at.lat, at.lon, MARGIN_DEG)) return 0;
     const id = idOf(r) ?? "";
     if (this.deleted.has(id)) return 0;
     const edit = this.edits.get(id);
@@ -704,7 +707,7 @@ export function validateReviewJwt(jwt: unknown, now = Date.now()): SignedReview 
   if (action === undefined) {
     const at = geoSubject(payload.sub);
     if (!at) return "geo subject required";
-    if (!inBounds(reviewBounds(), at.lat, at.lon)) return "place outside the map";
+    if (!inRegion(at.lat, at.lon, MARGIN_DEG)) return "place outside the map";
     const name = new URL(payload.sub).searchParams.get("q")?.trim() ?? "";
     if (!name || name.length > 200) return "place name required";
     about = { action: "create", sub: payload.sub, lat: at.lat, lon: at.lon, name };

@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import {
+  aroundRegion,
   BUILT_IN_REGION,
+  inRegion as isIn,
   parseRegion,
+  regionBoxes,
   type ServedRegion,
   sameRegion,
 } from "@openwebmap/shared/served-region";
@@ -21,7 +24,7 @@ export function onRegionChange(changed: () => void): void {
   listeners.push(changed);
 }
 
-/** Where our detailed map is. Elsewhere isn't ours to proxy, keep or pass on. */
+/** The large box of our detailed map, without the islands far from it (`inRegion` has them). */
 export function region(): Bounds {
   const [west, south, east, north] = served.bounds;
   return { west, south, east, north };
@@ -30,9 +33,24 @@ export function region(): Bounds {
 /** ISO codes in lower case: the countries with roads, places and addresses. */
 export const servedCountries = (): readonly string[] => served.countries;
 
-/** The region with `margin` degrees around it (places just across the box's edge). */
+/**
+ * Whether our detailed map is at a point, or at most `margin` degrees away (places just across a
+ * box's edge). Elsewhere isn't ours to proxy, keep or pass on.
+ */
+export const inRegion = (lat: number, lon: number, margin = 0): boolean =>
+  isIn(served, lon, lat, margin);
+
+/** Whether an area touches our detailed map. */
+export const touchesRegion = (b: Bounds): boolean =>
+  regionBoxes(served).some(
+    ([west, south, east, north]) =>
+      b.east > west && b.west < east && b.south < north && b.north > south,
+  );
+
+/** One box around the region and its islands with `margin` degrees more. Most of what the islands
+ * add is sea: what comes from it still has to pass `inRegion`. */
 export function regionWithMargin(margin: number): Bounds {
-  const { west, south, east, north } = region();
+  const [west, south, east, north] = aroundRegion(served);
   // in hundredths: the box goes into URLs (45.6, not 45.599999999999994)
   const r = (v: number) => Math.round(v * 100) / 100;
   return {
@@ -73,7 +91,7 @@ export function watchRegion(file: string, log: (msg: string) => void): void {
     }
     if (sameRegion(next, served)) return;
     setRegion(next);
-    log(`region: ${served.countries.join(" ")}, ${served.bounds.join(",")}`);
+    log(`region: ${served.countries.join(" ")}, ${regionBoxes(served).join("; ")}`);
   };
   read();
   setInterval(read, 600_000).unref();
