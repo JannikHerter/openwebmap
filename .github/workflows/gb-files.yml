@@ -27,17 +27,17 @@ jobs:
           mkdir -p out "$RUNNER_TEMP/base"; git archive HEAD scripts/data | tar -x -C "$RUNNER_TEMP/base"
           python3 -I "$RUNNER_TEMP/base/scripts/data/transit-store.py" restore; mkdir -p data/transit; mv -T "$RUNNER_TEMP/base/data/transit/feeds" data/transit/feeds
           rm -f data/transit/feeds/gb-*.gtfs.zip; ls data/transit/feeds/*.gtfs.zip | wc -l
-      # once each, one after another
+      # (not on this run: their server was asked today; the next trial import scans its files)
       - name: Great Britain's files
+        if: ${{ vars.NEVER }}
         run: |
           sed -i 's/^UA = .*/UA = "timetable-data-scripts"/' scripts/data/transit-feeds.py
           TRANSIT_COUNTRIES="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"') gb"; export TRANSIT_COUNTRIES
           f=$(grep -o '"id": "gb-[a-z-]*"' scripts/data/transit-feeds.jsonl | cut -d'"' -f4 | grep -v 'flixbus\|northern-ireland'); python3 -I scripts/data/transit-feeds.py download $f || true
           for n in 1 2; do m=(); for x in $f; do [[ -s data/transit/feeds/$x.gtfs.zip ]] || m+=("$x"); done; ((${#m[@]})) || break; echo "missing: ${m[*]}, again in 10 minutes"; sleep 600; python3 -I scripts/data/transit-feeds.py download "${m[@]}" || true; done
           ls -l data/transit/feeds/gb-*
-      - run: python3 -I trial/gbdays.py data/transit/feeds 2>&1 | tee out/gbdays.txt
       - if: always()
-        run: python3 -I trial/far-stops.py data/transit/feeds 2>&1 | tee out/far-stops.txt
+        run: python3 -I trial/far-stops.py data/transit/feeds out/far-stops.jsonl 2>&1 | tee out/far-stops.txt
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: files, path: out, retention-days: 7 }
