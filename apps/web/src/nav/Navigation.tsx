@@ -758,9 +758,14 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     };
   }, [map, cameraMode]);
 
+  // The stops of the route that is driven: a trip asked for anew has fewer, but until its route
+  // is there, the old one goes on with its own (as on Android).
+  const planned = useRef(waypoints);
+  if (routeStatus === "ready") planned.current = waypoints;
+  const plannedTrip = planned.current;
   const stops = useMemo(
-    () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
-    [route, waypoints],
+    () => (route && plannedTrip.length > 2 ? stopPositions(route, plannedTrip) : []),
+    [route, plannedTrip],
   );
   const progress = useMemo(() => {
     if (!route || !fix) return undefined;

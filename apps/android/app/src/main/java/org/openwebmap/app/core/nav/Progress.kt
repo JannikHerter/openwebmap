@@ -219,10 +219,12 @@ fun snapAhead(
     if (best == null || best.distanceM > maxDistanceM) {
         // nothing near in the window: the whole line, but near a stop not beyond the next one when
         // the route comes back from it (a car turned round early, after a gap, is off the route
-        // then, not past a stop it never got to)
+        // then, not past a stop it never got to); nor before a stop it has reached: on a street the
+        // route used on the way there, the car is off the route
+        val reachedM = turnsAlongM.take(reached).lastOrNull { it != null } ?: 0.0
         val anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.let { it.snap.copy(unsure = it.unsure) }
-        if (anywhere == null || best == null || anywhere.alongM <= untilM ||
-            (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere, headingDeg))
+        if (anywhere == null || best == null || (anywhere.alongM >= reachedM && (anywhere.alongM <= untilM ||
+                (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere, headingDeg))))
         ) best = anywhere
     }
     if (best == null || near || limitM.isFinite()) return best

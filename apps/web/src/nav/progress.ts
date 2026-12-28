@@ -198,15 +198,18 @@ export function snapAhead(
   if (!best || best.distanceM > maxDistanceM) {
     // nothing near in the window: the whole line, but near a stop not beyond the next one when
     // the route comes back from it (a car turned round early, after a gap, is off the route
-    // then, not past a stop it never got to)
+    // then, not past a stop it never got to); nor before a stop it has reached: on a street the
+    // route used on the way there, the car is off the route
+    const reachedM = turnsAlongM.slice(0, reached).findLast((t) => t !== undefined) ?? 0;
     const first = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM);
     const anywhere = first && { ...first.snap, unsure: first.unsure };
     if (
       !anywhere ||
       !best ||
-      anywhere.alongM <= untilM ||
-      (next !== undefined &&
-        !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere, headingDeg))
+      (anywhere.alongM >= reachedM &&
+        (anywhere.alongM <= untilM ||
+          (next !== undefined &&
+            !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere, headingDeg))))
     )
       best = anywhere;
   }
