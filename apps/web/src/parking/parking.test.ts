@@ -31,6 +31,33 @@ describe("parking", () => {
 });
 
 describe("assignSites", () => {
+  it("never switches an expired city pin to a neighbouring garage", () => {
+    const other = {
+      ...site("city:basel.a", [7.59, 47.55], 8),
+      source: "city" as const,
+      name: "Central",
+    };
+    expect(
+      assignSites([{ id: "city:basel.b", name: "East", lngLat: [7.59, 47.55] }], [other]).size,
+    ).toBe(0);
+    expect(assignSites([{ id: "osm", name: "East", lngLat: [7.5901, 47.55] }], [other]).size).toBe(
+      0,
+    );
+  });
+  it("matches the city garage by name or by its pin even after tidying its label", () => {
+    const garage = {
+      ...site("city:basel.a", [7.59, 47.55], 8),
+      source: "city" as const,
+      name: "Parkhaus Central",
+    };
+    expect(
+      assignSites([{ id: "osm", name: "Céntral", lngLat: [7.591, 47.55] }], [garage]).size,
+    ).toBe(1);
+    expect(assignSites([{ id: garage.id, name: "P", lngLat: garage.lngLat }], [garage]).size).toBe(
+      1,
+    );
+  });
+
   it("matches Luxembourg's other entrance by name but not the garage next door", () => {
     const sites = [
       {

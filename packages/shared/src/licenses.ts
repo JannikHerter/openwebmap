@@ -177,6 +177,11 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/" }),
   },
   {
+    // the French transport authorities' (Paris' timetables)
+    re: /\bLicence Mobilités(?!\w)/g,
+    url: (m) => ({ text: m[0], url: "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx" }),
+  },
+  {
     re: /\bStrætó open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.straeto.is/en/open-data" }),
   },
@@ -259,6 +264,17 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    re: /Datenquelle: Land Oberösterreich - data\.ooe\.gv\.at/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29",
+    }),
+  },
+  {
+    re: /Amt für Umwelt und Energie Basel-Stadt/g,
+    url: (m) => ({ text: m[0], url: "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station" }),
+  },
+  {
     re: /Miljødirektoratet/g,
     url: (m) => ({
       text: m[0],
@@ -278,6 +294,13 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({
       text: m[0],
       url: "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40",
+    }),
+  },
+  {
+    re: /\bINDIGO Group\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#indigo",
     }),
   },
   {

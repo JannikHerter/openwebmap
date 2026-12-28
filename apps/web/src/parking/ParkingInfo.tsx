@@ -15,6 +15,7 @@ export function isCarPark(place: Place): boolean {
     place.id.startsWith("rdw:") ||
     place.id.startsWith("gent:") ||
     place.id.startsWith("vdl:") ||
+    place.id.startsWith("city:") ||
     place.id.startsWith("mobidata-bw:")
   );
 }

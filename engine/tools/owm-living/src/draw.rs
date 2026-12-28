@@ -78,7 +78,7 @@ pub type Apart = Vec<(ObjId, u32, Bounds, Rc<Drawing>)>;
 
 /// What was read, by where it was. When it is more than `most` bytes all of it is thrown away, so that a long run
 /// doesn't fill the memory: each thread that draws has several of these. (Keeping what was used last was no faster.)
-struct Cache<K, V> {
+pub(crate) struct Cache<K, V> {
     map: HashMap<K, Rc<V>>,
     size: usize,
     most: usize,
@@ -90,12 +90,12 @@ const MOST: usize = 128 << 20;
 const MOST_LISTED: usize = 256 << 20;
 
 impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
-    fn new(most: usize) -> Cache<K, V> {
+    pub(crate) fn new(most: usize) -> Cache<K, V> {
         Cache { map: HashMap::new(), size: 0, most }
     }
 
     /// `size`: about how many bytes a value takes in memory.
-    fn get(
+    pub(crate) fn get(
         &mut self,
         key: K,
         read: impl FnOnce() -> io::Result<V>,
@@ -105,7 +105,8 @@ impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
             return Ok(v.clone());
         }
         let v = Rc::new(read()?);
-        let size = size(&v);
+        // an empty one takes its place in the map too, and most of the planet's changes are about blocks we don't have
+        let size = size(&v) + 100;
         if self.size + size > self.most {
             self.map.clear();
             self.size = 0;
@@ -121,12 +122,12 @@ fn size_of_tags(tags: &Tags) -> usize {
     tags.len() * 100
 }
 
-fn size_of_objects(o: &Objects) -> usize {
+pub(crate) fn size_of_objects(o: &Objects) -> usize {
     let nodes = o.nodes.values().map(|n| 80 + size_of_tags(&n.tags));
     nodes.chain(o.ways.values().map(|w| 100 + size_of_tags(&w.tags) + 24 * w.nodes.len())).sum()
 }
 
-fn size_of_index(index: &Index) -> usize {
+pub(crate) fn size_of_index(index: &Index) -> usize {
     index.values().map(|list| 60 + 8 * list.len()).sum()
 }
 

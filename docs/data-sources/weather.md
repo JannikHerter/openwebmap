@@ -1,5 +1,8 @@
 # Weather warnings, forecasts and air quality
 
+See the [28 December licence review](../research/2026-12-licences-weather.md)
+for sources still missing, the evidence for each decision and the remaining coverage gaps.
+
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
@@ -12,8 +15,8 @@ samples along a route). A map layer shows all of them as areas ([below](#on-the-
 | DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
 | AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
 | LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
-| CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (it has no warnings API of its own, 2026-12-11) | terms equivalent to CC BY 4.0, with conditions | ✅ |
-| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) (its own data isn't open) | same | ✅ for provinces, with [OSM's outlines](#outlines-from-openstreetmap) (no real warning seen yet), ⏸ for the coast |
+| CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (no warnings API on its [roadmap](https://opendatadocs.meteoswiss.ch/general/roadmap), 2026-12-28) | terms equivalent to CC BY 4.0, with conditions | ✅ |
+| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) | same for MeteoAlarm. The separate [RMI archive](https://opendata.meteo.be/geonetwork/srv/eng/catalog.search#/metadata/RMI_DATASET_WARNINGS) is CC BY 4.0 | ◐ [OSM outlines](#outlines-from-openstreetmap) for provinces. Brabant and the coast unresolved |
 | ES | [AEMET](#national-publications) national CAP archive | [AEMET reuse terms](https://www.aemet.es/es/nota_legal), Fuente: AEMET and issue date | ✅ |
 | FI | [Finnish Meteorological Institute](#national-publications), embedded CAP | CC BY 4.0 | ✅ |
 | RO | [ANM](#national-publications) nowcasts alongside MeteoAlarm | CC BY 4.0 | ◐ only corroborated polygons |
@@ -98,7 +101,7 @@ a new country in `regions.sh` is polled without a change here).
   remains partial. The others name an area code (`EMMA_ID`, `NUTS2`, `NUTS3`, …). Where that is
   an ordinary administrative area, it gets [OSM's outline](#outlines-from-openstreetmap). The codes' own
   outlines are a file of EUMETNET's whose use the terms don't grant, so the other warnings are
-  **left out** (and counted in the log: "without an outline: spain 33"). `PLACES_METEOALARM_AREAS=1` places them too:
+  **left out** (and counted in the log). `PLACES_METEOALARM_AREAS=1` places them too:
   the service then reads the file from the publisher at start and weekly, keeps the region's
   outlines in memory (simplified to 200 m) and never passes them on. Only with permission.
 - **At borders:** a place in a country with a feed of its own keeps to it, also where a
@@ -120,7 +123,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
 | At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
-| The disclaimer about delays | in the source lines, word for word and so in English in every language ([asked](licence-requests.md#meteoalarms-area-outlines) whether we may translate it) |
+| The disclaimer about delays | The source lines keep the exact English text in every language. The [unsent draft](licence-requests.md#meteoalarms-area-outlines) asks whether we may translate it. |
 
 **Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
 34 countries without a feed of their own: 69 warnings, 135 ms of CPU for the 39 feeds and 174 ms for 631 files. A
@@ -141,7 +144,7 @@ without an outline, and the map hatches the country, unless it is surely the sea
 
 | | Codes | Area in OSM | Found by | Warnings placed, before → after |
 |---|---|---|---|---|
-| BE | `BE0nn`, `NUTS2` | 10 provinces and Brussels | name | none recorded |
+| BE | `BE0nn`, `NUTS2` | 10 provinces and Brussels | name | 0 → 7 of 8 (RMI archive, 20 December) |
 | BG | `NUTS3` | 28 oblasti | `ref:nuts:3` | 0 → 4 of 4 |
 | CY | `CY001` | Cyprus island | name | 0 → 1 |
 | CZ | `CISORP`, `CZ0nnnn` | 206 districts of municipalities with extended powers | CISORP number, by the statistical office's list of names | 0 → 1 of 1 |
@@ -164,6 +167,10 @@ without an outline, and the map hatches the country, unless it is surely the sea
 (Files recorded on 2026-12-23, ended ones too, and for HU and SK on 2026-12-25. A file can have several
 warnings or areas.)
 
+- **Belgium.** [Replaying the national CAP files](../research/2026-12-licences-weather.md#countries-with-code-only-or-partial-warnings)
+  on 28 December confirmed seven NUTS2 name matches. The eighth, BE004, names
+  Brabant without saying which modern areas it covers. No additional geometry
+  from the archive, so we keep a single live feed.
 - **Samples of 27 December 2026.** Cyprus, Crete and the central and eastern
   [Azores groups](https://jo.azores.gov.pt/pdf/jornais/I-2024-061-S0.pdf#page=12)
   use OSM island outlines, excluding the sea between islands. Only the City of
@@ -343,7 +350,7 @@ shows is `warningsMap.ts` and its port `core/model/WarningsMap.kt`, tested with 
 | MeteoLux | CC0 | credited all the same |
 | MeteoAlarm, areas in the warnings | [§5](https://meteoalarm.org/en/live/page/terms-and-conditions) lets everyone redistribute the "Information". Modified, it "must be redistributed along with the same Information without any material change" | the simplified area only together with the exact one and the text, one tap away, with service, time of issue, link and disclaimer |
 | MeteoAlarm, areas named by a code, outline from OSM | the warning as above; the outline is ours to give, under the ODbL | the service's text and its own words for the area, with a note that the outline comes from OpenStreetMap, and that not all areas are drawn where one is missing |
-| MeteoAlarm, EUMETNET's outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | **never sent**, also not with `PLACES_METEOALARM_AREAS=1`: the country is a gap (`areas`). [Asked](licence-requests.md#meteoalarms-area-outlines) |
+| MeteoAlarm, EUMETNET's outlines of the area codes | "Content" of EUMETNET (§4), no licence to pass it on | We **never send the outlines to clients**, even with `PLACES_METEOALARM_AREAS=1`. The country remains a gap (`areas`). The [permission request](licence-requests.md#meteoalarms-area-outlines) is still an unsent draft. |
 
 MeteoAlarm's "at most ten minutes, five on average" holds: 4 minutes for our poll, 30 s for the
 kept answer, `max-age=30`, 4 minutes until an open map asks again.
@@ -814,6 +821,9 @@ done
 
 ### National and local air measurements
 
+See the [28 December licensing review](../research/2026-12-licences-air.md)
+for publisher terms, excluded feeds and the evidence for Cyprus's summer clock.
+
 The [poller](../../apps/places/src/air/national.ts) requests hourly station observations
 only in served countries. Check `air-no`, `air-si`, etc. in `/api/places/v1/sources`.
 `PLACES_AIR_NATIONAL=0` disables the group. Station registers stay in memory for 24 hours.
@@ -824,6 +834,18 @@ For the same European station code use the newer hour. At the same hour prefer m
 components, then the direct source. Cyprus, Finland and Slovenia use different identifiers and locations can differ by over
 a kilometre. There the entire country falls back to E2a once no direct readings remain.
 
+- [Land Oberösterreich](https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29)
+  (CC BY 4.0). Join network 04 to `stationen/json` by S-code. Prefix with AT4 for
+  the European station ID. Request `messwerte/dat` for the four-hour window
+  including both possible Vienna offsets. ODV gives interval ends, control stage
+  and validity. Keep channel 01, MW1, validity 3, convert mg/m³ to µg/m³.
+  Linz Neue Welt's July ODV ends matched the JSON offsets (+02:00).
+- [Amt für Umwelt und Energie Basel-Stadt](https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station)
+  (CC BY 4.0). Use `datum_zeit` in UTC. Ignore `timestamp_text`, an hour ahead
+  even in summer. The 14 July 2026 E2a export matched 40 readings for datasets
+  100049 and 100050 to CH0017A and CH0029A within 0.001 µg/m³. Keep 100048
+  under its own ID. The 28 December replay returned three sites with eight
+  components in Basel and 18 sites with 61 components in Upper Austria.
 - [Miljødirektoratet](https://data.norge.no/nb/data-services/839dd201-bf3f-3275-8845-ca9de645d008/luftkvalitetsmalinger-i-norge-api)
   ([NLOD 2.0](https://data.norge.no/nlod/en/2.0)). Norway's `public/obs/utd` has the
   European code, coordinates, explicit offsets and validity with each observation.
@@ -837,9 +859,10 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
 - [Department of Labour Inspection (Cyprus)](https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api)
   (CC BY-SA 4.0). Only the nine documented stations and listed pollutant IDs. The
   Nicosia traffic observation at 09:00 on 2026-12-27 matched E2a for 07:00 UTC
-  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). The API does not specify whether clocks
-  advance in summer. Use it only when Nicosia civil time agrees with UTC+2 throughout
-  the hour. During daylight saving time skip the poll and use E2a instead. As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
+  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). The July archive matched all 24 comparable
+  measurements at UTC+3. Use Nicosia civil time and skip ambiguous or missing
+  local hours, falling back to E2a if there are no usable DLI readings.
+  As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
   when these observations are included, OpenWebMap's rights in the combined station
   database are under CC BY-SA 4.0 (`databaseLicense`). Each station's own licence remains.
 - [ČHMÚ](https://geoportal.gov.cz/php/micka/record/basic/673f1475-1bac-46d7-baea-10aa96c0a8017c)

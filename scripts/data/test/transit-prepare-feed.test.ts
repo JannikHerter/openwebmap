@@ -622,6 +622,26 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("shows a train's last stop instead of a code in capitals, but keeps a place's name", () => {
+    const trips = (code: string) =>
+      "route_id,service_id,trip_id,trip_headsign\n" +
+      `r1,now,t1,${code}\nr1,now,t2,EVRY\nr2,now,t3,UZAR\nr1,now,t4,Uzar\n`;
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\nr1,A,D,,2\nr2,A,7,,3\n",
+      "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\na,Évry - Centre,48,2\nb,Rue Uzar,48,2.1\n",
+      "trips.txt": trips("UZAR"),
+      // the stop with that word in its name is only the bus's
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        "t1,08:00:00,08:00:00,a,1\nt2,08:00:00,08:00:00,a,1\nt3,08:00:00,08:00:00,b,1\n",
+    });
+    const log = run(zip);
+    expect(out("trips.txt")).toBe(trips(""));
+    expect(log).toContain("1 trips have a code as headsign (UZAR)");
+  });
+
   it("gives the trams of a file of buses their class", () => {
     const routes = (types: number[]) =>
       "route_id,route_short_name,route_type\n" +
@@ -1538,6 +1558,7 @@ describe("transit-prepare-feed.py", () => {
 
   it("leaves out headsigns that are codes, and MOTIS shows the last stop", () => {
     const codes = ["5802", "R462-03-R", "S1-1 7h49 13", "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"];
+    codes.push("Aller", "RETOUR");
     const places = [
       "Lyon",
       "7h05 NIORT - LA ROCHELLE",
@@ -1546,6 +1567,7 @@ describe("transit-prepare-feed.py", () => {
       "Eu",
       "HÍ",
       "Place Darche Mercy-E1S",
+      "Allerheiligen",
       "100 Vjetori",
       "ZI SUD_4TILLEULS",
       "Gare Quai A1",
@@ -1554,7 +1576,7 @@ describe("transit-prepare-feed.py", () => {
       "",
     ];
     const trips = (signs: string[]) =>
-      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r1,now,t${i},${s},b\n`).join("")}`;
+      `route_id,service_id,trip_id,trip_headsign,block_id\n${signs.map((s, i) => `r3,now,t${i},${s},b\n`).join("")}`;
     const zip = feed({ ...FILES, "trips.txt": trips([...codes, ...places]) });
     const log = run(zip);
     expect(out("trips.txt")).toBe(trips([...codes.map(() => ""), ...places]));

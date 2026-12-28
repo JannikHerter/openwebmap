@@ -73,8 +73,8 @@ data class ChargeLocation(
     /**
      * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
      * bnetza: the German register (no live state); bfe: Switzerland's charge points with their
-     * live state (Swiss Federal Office of Energy); ecomovement: Belgium's charge points
-     * (Eco-Movement, no live state).
+     * live state (Swiss Federal Office of Energy); ecomovement and indigo: Belgian charge points
+     * (no live state).
      */
     val source: String = "bnetza",
     /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
@@ -165,7 +165,7 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
  */
 val CHARGING_SOURCE_IDS = listOf(
     "ndw", "chargy", "ocpdb", "bnetza", "bfe", "ecomovement", "irve", "fintraffic", "vialietuva", "tii", "yme",
-    "hamburg", "belib", "letel", "greenmobility", "evolt", "chargyuk",
+    "hamburg", "belib", "letel", "greenmobility", "evolt", "chargyuk", "indigo",
 )
 
 private fun number(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()

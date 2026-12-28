@@ -66,6 +66,7 @@ on:
       - scripts/data/transit-hosts.json
       - scripts/data/transit-lock.sh
       - scripts/data/transit-motis/*.patch
+      - scripts/data/transit-join-days.py
       - scripts/data/transit-prepare-feed.py
       - scripts/data/transit-occupancy.py
       - scripts/data/transit-ro-gtfs.py

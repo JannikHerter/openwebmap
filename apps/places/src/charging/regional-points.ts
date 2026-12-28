@@ -7,14 +7,15 @@ import {
   isIn,
   MAX_AC_KW,
   type Plug,
+  type Point,
   SiteCollector,
   type Station,
 } from "./site-collector.ts";
 
-type Network = "letel" | "greenmobility" | "evolt" | "chargyuk";
-const countries = { letel: "dk", greenmobility: "it", evolt: "gb", chargyuk: "gb" };
+type Network = "indigo" | "letel" | "greenmobility" | "evolt" | "chargyuk";
+const countries = { indigo: "be", letel: "dk", greenmobility: "it", evolt: "gb", chargyuk: "gb" };
 
-/** Each of these files has both the plugs and their states. Drop ambiguous ids across sites. */
+/** An operator's plugs and optional states. Drop ambiguous ids across sites. */
 export class NetworkPoints {
   private readonly source: Network;
   private readonly stations: Station[] = [];
@@ -46,7 +47,7 @@ export class NetworkPoints {
       collector.add({ ...site, points: site.points.filter((p) => !this.duplicates.has(p.id)) });
     const sites = collector.finish();
     if (!sites.added) throw new Error("empty charging inventory");
-    if (this.source !== "chargyuk") {
+    if (this.source !== "chargyuk" && this.source !== "indigo") {
       if (now - this.newest > 3600_000) throw new Error("no recent charge point reports");
       applyStates(sites, this.states, now, 1);
     }
@@ -57,6 +58,79 @@ export class NetworkPoints {
 const child = (node: XmlNode | undefined, name: string) =>
   node?.children.find((n) => n.name === name);
 const nodes = (node: XmlNode | undefined, name: string) => (node ? childrenOf(node, name) : []);
+
+/** INDIGO Group, Belgian DATEX II inventory. A repeated socket on one point
+ * still charges one car. No occupancy, even at sites open around the clock. */
+export function indigo(xml: string, now: number) {
+  const payload = child(parseXml(xml), "payload");
+  const creator = child(payload, "publicationCreator");
+  const at = Date.parse(payload ? (textOf(payload, "publicationTime") ?? "") : "");
+  if (
+    payload?.attrs.type !== "egi:EnergyInfrastructureTablePublication" ||
+    !creator ||
+    textOf(creator, "country") !== "BE" ||
+    textOf(creator, "nationalIdentifier") !== "INDIGO Group" ||
+    !(at <= now && now - at <= 90 * 86_400_000)
+  )
+    throw new Error("unexpected or stale INDIGO inventory");
+  const network = new NetworkPoints("indigo");
+  network.newest = at;
+  const table = child(payload, "energyInfrastructureTable");
+  for (const site of nodes(table, "energyInfrastructureSite")) {
+    const location = child(site, "locationReference");
+    const coords = child(child(location, "pointByCoordinates"), "pointCoordinates");
+    const address = child(
+      child(child(location, "_pointLocationExtension"), "facilityLocation"),
+      "address",
+    );
+    const owner = site.attrs.id;
+    if (
+      !owner ||
+      !/^INDIGO-[A-Z0-9]+$/.test(owner) ||
+      !coords ||
+      !address ||
+      textOf(address, "countryCode") !== "BE" ||
+      child(site, "operatingHours")?.attrs.type !== "fac:OpenAllHours"
+    )
+      continue;
+    const points: Point[] = [];
+    for (const station of nodes(site, "energyInfrastructureStation")) {
+      const rows = nodes(station, "refillPoint");
+      if (Number(textOf(station, "numberOfRefillPoints")) !== rows.length)
+        throw new Error("incomplete INDIGO station");
+      for (const row of rows) {
+        const id = textOf(row, "externalIdentifier");
+        if (!id || !/^BEPKGE[0-9]+$/.test(id) || row.attrs.type !== "egi:ElectricChargingPoint")
+          continue;
+        const plugs: Plug[] = [];
+        for (const c of nodes(row, "connector")) {
+          const powerKw = Number(textOf(c, "maxPowerAtSocket")) / 1000;
+          if (
+            textOf(c, "connectorType") === "iec62196T2" &&
+            textOf(c, "chargingMode") === "mode3AC3p" &&
+            powerKw >= 1 &&
+            powerKw <= MAX_AC_KW
+          )
+            plugs.push({ plug: "type2", dc: false, powerKw });
+        }
+        if (plugs.length) points.push({ id, plugs });
+      }
+    }
+    const street = child(address, "addressLine");
+    network.add({
+      // Two different car parks in the inventory are less than 25 m apart.
+      owner,
+      operator: "INDIGO Group",
+      name: clean(child(child(child(site, "name"), "values"), "value")?.text),
+      address: clean(
+        [street && textOf(street, "text"), textOf(address, "city")].filter(Boolean).join(", "),
+      ),
+      lngLat: [Number(textOf(coords, "longitude")), Number(textOf(coords, "latitude"))],
+      points,
+    });
+  }
+  return network;
+}
 
 function publication(xml: string, kind: string) {
   const payload = child(parseXml(xml), "payload");

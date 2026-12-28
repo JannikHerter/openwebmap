@@ -67,12 +67,12 @@ answer about navigation](2026-12-mapillary.md) still rules out its API.
 - Global [EOX Cloudless](https://cloudless.eox.at/documentation/faq) offers 2016 under
   CC BY 4.0. Later editions have non-commercial or paid terms. The older data offers
   no close-up detail. Prefer the already credited [BKG mosaic](../data-sources/imagery.md#further-out-sentinel-2-zoom-510).
-- National [Slovak WMS](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html) terms are
-  now clear. Test coverage, transparent borders and response success when service resumes.
-- City scale matters where national access requires a key. Helsinki's
-  [open WMS](https://kartta.hel.fi/ws/geoserver/avoindata/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)
-  lists `Ortoilmakuva_2026_5cm`, but its [linked record](https://kartta.hel.fi/paikkatietohakemisto/metadata/?id=690)
-  restricts public access. Clarify reuse of that layer. [HSY's 25 cm regional files](https://www.hsy.fi/en/environmental-information/open-data/avoin-data---sivut/orthophotos-of-the-helsinki-metropolitan-area-/)
+- [The 28 December review](2026-12-licences-imagery.md#slovenia-and-slovakia)
+  found the Slovak WMS back up but unreliable. Slovenia's recovered.
+  [Poland's standard WMTS](2026-12-licences-imagery.md#poland) permits reuse.
+- [Helsinki's open WMS](../data-sources/imagery.md#partial-surveys) lists
+  `Ortoilmakuva_2026_5cm` under CC BY 4.0, separately from custom orders.
+  [HSY's 25 cm regional files](https://www.hsy.fi/en/environmental-information/open-data/avoin-data---sivut/orthophotos-of-the-helsinki-metropolitan-area-/)
   are a different product, distributed in local projection by sheet.
 
 ## Initial EEA sample

@@ -78,22 +78,27 @@ test("a station's price without a contract is on its card, with the operator as 
   expect($(".charging-price")?.textContent).toMatch(/^Without a contract.*€0\.79\/kWh$/);
 });
 
-test("a feed without live state shows plugs and power, no counts", async () => {
+test.each([
+  ["ecomovement", "Eco-Movement (CC BY 4.0)"],
+  ["indigo", "INDIGO Group (ODbL 1.0), modified"],
+] as const)("%s shows plugs, power and credit without live counts", async (source, credit) => {
   const { $ } = await openList(
     location({
-      source: "ecomovement",
+      source,
       connectors: [{ plug: "type2", powerKw: 22, dc: false, total: 2 }],
     }),
   );
-  await waitFor(() =>
-    expect($(".category .charging-source")?.textContent).toContain("Eco-Movement (CC BY 4.0)"),
-  );
+  await waitFor(() => expect($(".category .charging-source")?.textContent).toContain(credit));
   expect($(".category .charging-badge")).toBeNull();
   await click($(".category .list-item"));
   // "Charge points", not the live "Charging points"
   const card = await screen.findByRole("region", { name: "Charge points" });
   expect(card.textContent).toContain("22 kW2 ×");
-  expect(card.textContent).toContain("Eco-Movement (CC BY 4.0)");
+  expect(card.textContent).toContain(credit);
+  if (source === "indigo") {
+    expect(card.querySelector('a[href$="charging.md#indigo"]')?.textContent).toBe("INDIGO Group");
+    expect(card.querySelector('a[href$="/odbl/1-0/"]')?.textContent).toBe("ODbL 1.0");
+  }
 });
 
 test("the charging list filters by plug", async () => {

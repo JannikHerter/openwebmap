@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ChargeConnectors, ChargePrice, PlugType } from "@openwebmap/shared";
 import { feedOf } from "../feeds.ts";
 import { PackedLocations } from "./packed.ts";
-import type { FeedLocation } from "./parse.ts";
+import { evseKey, type FeedLocation } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
 
 /**
@@ -62,6 +62,10 @@ interface RawChargingPoint {
   availableChargingPower?: number[];
   connector?: Array<{
     connectorType?: { value?: string };
+    externalIdentifier?: Array<{
+      identifier?: string;
+      typeOfIdentifier?: { extendedValueG?: string };
+    }>;
     maxPowerAtSocket?: number;
   }>;
   energyProduct?: Array<{ aegiElectricEnergy?: { energyRate?: RawRate[] } }>;
@@ -201,6 +205,7 @@ function parseSite(site: RawSite): FeedLocation | undefined {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon)) return undefined;
   const address = entrance?.locLocationExtensionG?.FacilityLocation?.address;
   if (address?.countryCode && address.countryCode !== "BE") return undefined;
+  const indigo = new Set<string>();
   const groups: Array<ChargeConnectors & { key: string }> = [];
   for (const station of site.energyInfrastructureStation ?? [])
     for (const refill of station.refillPoint ?? []) {
@@ -217,6 +222,18 @@ function parseSite(site: RawSite): FeedLocation | undefined {
       for (const c of connectors) {
         const plug = PLUGS[c.connectorType?.value ?? ""] ?? "other";
         if (plug === "other" && hasPlug) continue;
+        // Keep only identifiers that can overlap the Belgian INDIGO inventory.
+        if (plug === "type2" && !dc) {
+          for (const ref of c.externalIdentifier ?? []) {
+            if (
+              ref.typeOfIdentifier?.extendedValueG !== "evseId" ||
+              typeof ref.identifier !== "string"
+            )
+              continue;
+            const key = evseKey(ref.identifier);
+            if (/^BEPKGE[0-9]+$/.test(key)) indigo.add(key);
+          }
+        }
         const watts = c.maxPowerAtSocket ?? Math.max(0, ...(cp.availableChargingPower ?? []));
         const powerKw = Math.round(watts / 100) / 10;
         const key = `${plug}:${powerKw}:${dc}:${price ? JSON.stringify(price) : ""}`;
@@ -240,6 +257,7 @@ function parseSite(site: RawSite): FeedLocation | undefined {
     // the credit line, "Eco-Movement (CC BY 4.0)", is the clients' for the source
     source: "ecomovement",
   };
+  if (indigo.size) loc.evseIds = [...indigo].join(",");
   const operator =
     text(site.operator?.afacAnOrganisation?.name) ??
     text(site.energyDistributor?.afacAnOrganisation?.name);
@@ -373,7 +391,11 @@ export class EcoMovementFeed {
     if (!f) return;
     // the cache is a convenience: a read-only or full disk mustn't cost the fresh data
     try {
-      const texts = Array.from(locations.order, (row) => locations.json(row));
+      const texts = Array.from(locations.order, (row) => {
+        const text = locations.json(row);
+        const ids = locations.evseIdsOf(row);
+        return ids ? JSON.stringify({ ...JSON.parse(text), evseIds: ids.join(",") }) : text;
+      });
       writeFileSync(`${f}.part`, `[${texts.join(",")}]`);
       utimesSync(`${f}.part`, new Date(at), new Date(at));
       renameSync(`${f}.part`, f);

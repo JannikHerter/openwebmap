@@ -1479,8 +1479,9 @@ install it from the track's opt-in link on the phone.
   language. Test voice speaks a fixed example even when directions are muted. The choice
   stays on this phone. If it disappears or the language changes, Automatic picks a
   compatible offline voice, preferring the app's region and then voice quality. Without
-  one, the navigation banner and car screen warn that directions are silent. Network
-  voices would send street names to their maker, so the app never selects them.
+  one, the navigation banner and car screen warn that directions are silent, and the app
+  asks the engine again every 5 seconds: a new phone may still be downloading its voice.
+  Network voices would send street names to their maker, so the app never selects them.
 - Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
   adding search selections and navigation destinations to Recent, including on Android Auto.
   Earlier entries stay until cleared. Saving places and recording a timeline work independently.
