@@ -41,13 +41,13 @@ jobs:
               for d in c["timetable"]["datasets"].values(): d.pop("rt", None)
               yaml.safe_dump(c, open(f, "w"), sort_keys=False)
           P
-          { cat trial/q*.txt | sort -u | python3 -I trial/far.py; grep -m 12 '^later' trial/q-hard.txt; } | python3 -I trial/dates.py >q; cut -d' ' -f1 q | sort | uniq -c
+          { head -300 trial/q600.txt; cat trial/q40slow.txt; } | python3 -I trial/dates.py >q; cut -d' ' -f1 q | sort | uniq -c
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; args=()
           serve() { docker run -d --name "$1" --cpus 3 --memory 4500m --memory-swap 4500m -v "$W/$2:/data" -w /data -p "127.0.0.1:$3:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$1"
             args+=("$1=$3=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
           serve t-now now 18201; serve t-gb gb 18202; serve t-now2 now2 18203
-          REPLAY=1 python3 -I trial/europe.py "$W/logs" q 60 "${args[@]}" 2>&1 | tee "$W/logs/replay.txt"; free -m
+          WORK=1 python3 -I trial/europe.py "$W/logs" q 100 "${args[@]}" 2>&1 | tee "$W/logs/replay.txt"; free -m
           python3 -I trial/lines.py "$W/logs" "$W/motis" | tee "$W/logs/lines.txt"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

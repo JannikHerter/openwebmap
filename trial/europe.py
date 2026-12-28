@@ -86,6 +86,31 @@ if os.environ.get("REASK"):   # only these, again and again: does each server gi
         print("==", k)
         for (h, trips, live), who in v.items(): print("  ", h, "live legs", live, "|", trips, "|", " ".join(who))
     sys.exit()
+if os.environ.get("WORK"):   # every question on its own: how much the search did (its own counters) and the CPU, the least of 5 turns; then perf's samples of the short ones
+    import collections, subprocess
+    order = list(qs); W = {}
+    for turn in range(6):
+        for k in order:
+            for s in (servers[turn % len(servers):] + servers[:turn % len(servers)]):
+                c = used(s[2]); r = ask(*req[s[0], k], k.split("-")[0]); c = (used(s[2]) - c) * 1000
+                e = W.setdefault(k, {}).setdefault(s[0], {"cpu": []})
+                if turn: e["cpu"].append(round(c, 2))
+                else:
+                    try: e["stats"] = {a: b for a, b in json.loads(r[2]).get("debugOutput", {}).items() if b}
+                    except (ValueError, AttributeError): e["stats"] = {}
+        print("turn", turn, flush=True)
+    json.dump(W, open(out + "/work.json", "w"))
+    short = sorted(order, key=lambda k: min(W[k][servers[0][0]]["cpu"]))[:len(order) // 3]
+    for turn in range(4):
+        for s in servers[::-1] if turn % 2 else servers:
+            f = f"{out}/short.{s[0]}.{turn}"; pid = subprocess.run(["docker", "inspect", "-f", "{{.State.Pid}}", s[0]], capture_output=True, text=True).stdout.strip()
+            perf = subprocess.Popen(["sudo", "perf", "record", "-q", "-F", "1999", "-e", "cpu-clock", "-p", pid, "-o", f + ".data"], stderr=subprocess.DEVNULL); time.sleep(1); c = used(s[2])
+            for _ in range(3):
+                for k in short: ask(*req[s[0], k], k.split("-")[0])
+            c = used(s[2]) - c; subprocess.run(["sudo", "pkill", "-INT", "-x", "perf"]); perf.wait()
+            subprocess.run(f"sudo perf script -i {f}.data -F ip,sym 2>/dev/null | sed 's/^ *//' | sort | uniq -c | sort -rn >{f}.ips; sudo rm {f}.data", shell=True)
+            print(f"short turn {turn} {s[0]:8} {len(short)} questions, CPU {c * 1000:.0f} ms", flush=True)
+    sys.exit()
 if os.environ.get("REPLAY"):   # where does the time go? perf's samples of every server for the same questions, asked one at a time: OUT/<set>.<server>.<turn>.ips
     import collections, signal, subprocess
     group = lambda k: "later" if k.startswith("later") else "far"
