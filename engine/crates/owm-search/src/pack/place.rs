@@ -79,7 +79,19 @@ struct Address {
 /// Names by the number of their key in `Shared`.
 type Keyed = Vec<(u32, String)>;
 
+/// Bytes that names take in memory, about, with their words when somebody asks for those: each has a
+/// string, and most are longer than the space that is left for one letter here.
+fn names_memory(names: &Keyed) -> usize {
+    names.iter().map(|(_, n)| size_of::<(u32, String)>() + 8 * n.len()).sum()
+}
+
 impl Addresses {
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        let parts = self.parts.iter().map(|p| size_of::<PartOf>() + names_memory(&p.names));
+        parts.chain(self.list.iter().map(|a| size_of::<Address>() + 8 * a.postcode.len())).sum()
+    }
+
     fn part(&self, i: u32) -> Option<&PartOf> {
         self.parts.get((i as usize).checked_sub(1)?)
     }
@@ -188,6 +200,20 @@ struct Words {
 }
 
 impl Place {
+    /// Bytes it takes in memory, about, without its addresses.
+    pub fn memory(&self) -> usize {
+        size_of::<Place>()
+            + names_memory(&self.names)
+            + self.street.as_ref().map_or(0, names_memory)
+            + names_memory(&self.extra)
+            + self.points.len() * size_of::<[f32; 2]>()
+    }
+
+    /// … and its addresses.
+    pub fn addresses_memory(&self) -> usize {
+        self.table.memory()
+    }
+
     fn words(&self) -> &Words {
         self.words.get_or_init(|| Words {
             name: words_of(&self.names),

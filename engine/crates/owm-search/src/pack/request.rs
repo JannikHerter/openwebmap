@@ -44,6 +44,11 @@ impl Request {
         self.work
     }
 
+    /// Bytes of memory that its blocks take, about (`Limits::memory`).
+    pub fn memory(&self) -> usize {
+        self.session.memory
+    }
+
     fn answer(&mut self, store: &Store) -> Result<(u16, String), Stop> {
         let pack = match self.pack.pack.get() {
             Some(p) => p,

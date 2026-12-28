@@ -34,10 +34,15 @@ pub struct Shelf {
 
 impl Shelf {
     pub fn get<T: 'static>(&self, section: &'static str, at: u64) -> Option<Rc<T>> {
+        self.with_size(section, at).map(|k| k.0)
+    }
+
+    /// … and the bytes of its block.
+    pub fn with_size<T: 'static>(&self, section: &'static str, at: u64) -> Option<(Rc<T>, usize)> {
         let mut kept = self.kept.borrow_mut();
         let k = kept.get_mut(&(section, at, TypeId::of::<T>()))?;
         k.used = self.clock.get();
-        k.what.clone().downcast().ok()
+        Some((k.what.clone().downcast().ok()?, k.bytes))
     }
 
     pub fn put<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, bytes: usize) {

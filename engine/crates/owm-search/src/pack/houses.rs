@@ -100,6 +100,13 @@ impl Sheet {
         Some((Sheet { streets: whole, houses, numbers, own, parts }, found))
     }
 
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        let texts = |h: &House| 2 * h.number.len() + h.postcode.as_ref().map_or(0, String::len);
+        let one = size_of::<House>() + size_of::<String>();
+        self.houses.iter().map(|h| one + texts(h)).sum()
+    }
+
     /// A house's own locality and district.
     pub fn parts(&self, i: usize) -> (Option<Names>, Option<Names>) {
         let part = |k: usize| self.parts.get((self.own.get(i)?[k] as usize).checked_sub(1)?).cloned();
