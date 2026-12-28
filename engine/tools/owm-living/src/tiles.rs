@@ -41,6 +41,7 @@ pub fn pack(tile: &[u8]) -> Vec<u8> {
     let mut out = vec![0; packer.gzip_compress_bound(tile.len())];
     let size = packer.gzip_compress(tile, &mut out).unwrap_or_default();
     out.truncate(size);
+    out.shrink_to_fit();
     out
 }
 

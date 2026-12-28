@@ -13,6 +13,7 @@ use owm_living::far;
 use owm_living::kv::{Key, Section};
 use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
 use owm_living::osc::Change;
+use owm_living::parts::parts;
 use owm_living::pbf::Header;
 use owm_living::places;
 use owm_living::region::{Picked, Region};
@@ -331,8 +332,10 @@ fn a_region_takes_minutes_one_by_one_or_all_together() {
                 together.iter().for_each(|minute| picked.add(minute.clone()).unwrap());
                 let changes = picked.finish();
                 (taken, all) = (taken + changes.len(), all + together.iter().map(Vec::len).sum::<usize>());
-                let delta = apply(store, changes).unwrap();
-                places::update(store, &delta).unwrap();
+                for part in parts(store, changes, LITTLE).unwrap() {
+                    let delta = apply(store, part).unwrap();
+                    places::update(store, &delta).unwrap();
+                }
                 store.kv.commit().unwrap();
             }
         }
