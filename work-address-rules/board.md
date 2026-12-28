@@ -77,7 +77,7 @@ Moonshot 22, all twelve countries in one file (run 52178931871): fr 19.8 million
 Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against the registers, houses in both: ours better in postcode and town in all three regions.
 
 ## Next
-1. #1234 (a postcode is in the middle of all houses that have it) isn't in the 26 regions' run; it changes only the list of postcodes, not addresses.
+1. #1234 (aa8d4f692) isn't in the 26 regions' run. It changes the list of postcodes (houses that state one or are in an area with one), and since Astra's review one address rule: where no municipality has a border, only houses in the same country speak. Scores of Tirol, Namur, Cottbus and Vysocina are the same. To be in the next full run. Known: likely typos in the list (Prague: 61 of 63 unknown codes stated by 4 objects or fewer), `gaps.py`.
 2. Search eval: Moonshot 22 runs it (scores and rows only). Asked with registers' addresses (records with 23ff7d60d), ours is ahead of the dump in
    Brussels, Flanders and for "postcode + town"; behind only in Wallonia with the municipality typed (88.3 against 88.9), which is the order of
    the results, theirs. The eval made from the dump's own rows measures likeness to the dump. Belgium again with #1062 (run 51819196918):
