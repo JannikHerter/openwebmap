@@ -1678,6 +1678,7 @@ describe("transit-prepare-feed.py", () => {
       near: "51.58,0", // 8 km from b
       town: "52.20,0", // 78 km from a
       town2: "52.25,0",
+      townend: "52.204,0", // 400 m from town
       far: "56.00,0", // 500 km from a
       nowhere: ",",
     };
@@ -1899,6 +1900,33 @@ describe("transit-prepare-feed.py", () => {
           ["b", ""],
           ["c", ""],
           ["wrong", "08:20:00"],
+        ],
+      ],
+      [
+        "two stops far off with time to come back from the second",
+        "3",
+        [
+          ["a", "08:00:00"],
+          ["b", "08:01:00"],
+          ["c", "08:02:00"],
+          ["town", "08:03:00"],
+          ["townend", "08:04:00"],
+          ["d", "08:40:00"],
+          ["a", "08:41:00"],
+          ["b", "08:42:00"],
+          ["c", "08:43:00"],
+        ],
+      ],
+      [
+        "two stops far off at the start with time to leave the second",
+        "3",
+        [
+          ["wrong", "08:00:00"],
+          ["wrong", "08:01:00"],
+          ["a", "18:00:00"],
+          ["b", "18:01:00"],
+          ["c", "18:02:00"],
+          ["d", "18:03:00"],
         ],
       ],
       [
