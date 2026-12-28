@@ -3,14 +3,23 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import {
   bboxOf,
   bearingDeg,
+  cumulative,
   densify,
   distanceM,
   type LngLat,
   lineLength,
+  pointAlong,
+  type Snap,
   snapWithin,
 } from "../lib/geo.ts";
 
 const MAX_DISTANCE_M = 40;
+
+/**
+ * Where the route turns into a reported road, the road before the turn is as near to the line's
+ * first point. This far along the line, only the road after it is.
+ */
+const PAST_TURN_M = 100;
 
 /**
  * A route on a closed road has the same shape there, from the same road network. Other roads run
@@ -70,12 +79,27 @@ function drivesAlong(route: LngLat[], road: LngLat[]): boolean {
  * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
  * points on the route, in driving order. That alone can't tell the closed road from an open one
  * beside it, so where the traffic service names the road (`closedRoads`) the route has to drive
- * along it.
+ * along it. That proves the direction too.
  */
 export function routeEventMatcher(route: LngLat[]) {
   // Build once per batch, only if there are reports to check.
   let near: Near | undefined;
-  const nearLine = ({ geometry }: Pick<TrafficEvent, "geometry">): boolean => {
+  const sameDirection = (from: LngLat, to: LngLat, { index }: Snap): boolean =>
+    angleDiff(
+      bearingDeg(from, to),
+      bearingDeg(route[index] as LngLat, route[index + 1] as LngLat),
+    ) < 60;
+  const sameDirectionPastTurn = (line: LngLat[], near: Near): boolean => {
+    const cum = cumulative(line);
+    if ((cum[cum.length - 1] as number) < PAST_TURN_M) return false;
+    const { point, index } = pointAlong(line, cum, PAST_TURN_M);
+    const snap = near(point);
+    return !!snap && sameDirection(line[index] as LngLat, line[index + 1] as LngLat, snap);
+  };
+  const nearLine = ({
+    geometry,
+    closedRoads,
+  }: Pick<TrafficEvent, "geometry" | "closedRoads">): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
     if (geometry.type === "Point") return !!near(geometry.coordinates);
     const coords = geometry.coordinates;
@@ -84,9 +108,12 @@ export function routeEventMatcher(route: LngLat[]) {
     for (let i = 0; i < coords.length - 1; i++) {
       const a = near(coords[i] as LngLat);
       if (!a) continue;
-      const eventBearing = bearingDeg(coords[i] as LngLat, coords[i + 1] as LngLat);
-      const routeBearing = bearingDeg(route[a.index] as LngLat, route[a.index + 1] as LngLat);
-      if (angleDiff(eventBearing, routeBearing) >= 60) return false;
+      if (
+        !closedRoads?.length &&
+        !sameDirection(coords[i] as LngLat, coords[i + 1] as LngLat, a) &&
+        !sameDirectionPastTurn(coords.slice(i), near)
+      )
+        return false;
       for (let j = coords.length - 1; j > i; j--) {
         const b = near(coords[j] as LngLat);
         if (b) return b.alongM > a.alongM;

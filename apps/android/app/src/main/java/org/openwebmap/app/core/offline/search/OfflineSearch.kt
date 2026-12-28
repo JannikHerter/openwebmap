@@ -516,6 +516,9 @@ internal object W {
     const val SHORT_FINAL = 0.0
     const val CITY = 0.15
     const val SEL_CITY = 4.0
+    /** only the municipality around its village */
+    const val CITY_AROUND = 0.05
+    const val SEL_CITY_AROUND = 3.0
     const val STREET_GROUP = 0.4
     const val IMP_PREFIX = 0.25
     const val PREFIX_LEN = 8
@@ -1253,6 +1256,15 @@ class OfflineSearch(val index: RegionIndex) {
 
     // ---- scoring -------------------------------------------------------------------------------
 
+    /** What the query names of a result's address. */
+    private enum class Named {
+        /** its locality, district or city */
+        TOWN,
+
+        /** the municipality its village belongs to */
+        AROUND,
+    }
+
     private class Cand(
         val target: Target,
         val lon: Double,
@@ -1265,7 +1277,7 @@ class OfflineSearch(val index: RegionIndex) {
         val all: Boolean,
         val other: Boolean,
         val group: Pair<String, String>?,
-        val city: Boolean,
+        val city: Named?,
         val key: String,
         /** km from the map's centre */
         val km: Double,
@@ -1468,21 +1480,25 @@ class OfflineSearch(val index: RegionIndex) {
         return listOf(lang, "default").mapNotNull { c[it] }.map(::normPhrase)
     }
 
-    private data class Address(val parts: List<Int>, val postcode: String?, val country: String)
+    private data class Address(val parts: List<Int>, val around: List<String>, val postcode: String?, val country: String) {
+        constructor(info: DocInfo) : this(info.parts.asList(), info.around, info.postcode, info.countryCode)
+    }
 
-    /** The rescoring terms (build.rs rescoring_terms): address parts, postcode, country. */
+    /**
+     * The rescoring terms, in the order they are taken out of the query (model.rs rescoring_terms, build.rs
+     * address_terms): postcode, address parts and country, then the municipality, which is there twice if it is
+     * called like its county.
+     */
     private fun terms(info: DocInfo): List<String> {
         val out = HashSet<String>()
         for (id in info.parts) index.part(id)?.values?.forEach { out += normPhrase(it) }
-        info.postcode?.let {
-            out += normPhrase(it)
-            out += normPostcode(it)
-        }
+        val postcode = info.postcode?.let { listOf(normPhrase(it), normPostcode(it)) }.orEmpty().filter { it.isNotEmpty() }.distinct()
         val cc = info.countryCode.lowercase()
         index.indexedCountryNames(cc).forEach { out += normPhrase(it) }
         out += cc
         out.remove("")
-        return out.sortedWith(::compareBytes)
+        out.removeAll(postcode.toSet())
+        return postcode + out.sortedWith(::compareBytes) + info.around.filter { it !in postcode }
     }
 
     private fun view(id: Int, info: DocInfo, lang: String, terms: List<String>, countries: List<String>): View {
@@ -1553,6 +1569,20 @@ class OfflineSearch(val index: RegionIndex) {
 
     /** Whether a town may be meant by the word for a kind of place: Çeşme ("fountain"), Bergen ("berge"). */
     private enum class Town { CALLED, BEGUN, NO }
+
+    /**
+     * The names typed of the municipality around an address's village, when no locality, district or city of the address
+     * is called so. None when all that is typed is a name of the address: then the town itself is meant.
+     */
+    private fun townsAround(info: DocInfo, terms: List<String>, q: RerankQuery, own: String): List<String> {
+        if (info.around.isEmpty() || ' ' !in q.norm || q.norm in terms) return emptyList()
+        val qq = " ${q.norm} "
+        val ownP = " $own "
+        val named = info.around.distinct().filter { " $it " in qq && " $it " !in ownP }
+        if (named.isEmpty()) return named
+        val parts = info.parts.take(3).filter { it != 0 }.flatMapTo(HashSet()) { index.part(it)?.values.orEmpty().map(::normPhrase) }
+        return named.filter { it !in parts }
+    }
 
     /**
      * Villages, mountains, rivers, stations and sights: whoever types their name often means one far
@@ -1795,7 +1825,7 @@ class OfflineSearch(val index: RegionIndex) {
         } else {
             val typed = readings.map { r -> r.third.filter { it !in postcodeWords } }
             TypedTown(index, typed, readings.map { it.second }, postcodes, ctx.same) { info ->
-                addresses.getOrPut(Address(info.parts.asList(), info.postcode, info.countryCode)) { terms(info) }
+                addresses.getOrPut(Address(info)) { terms(info) }
             }
         }
         for (pr in kept) {
@@ -1821,8 +1851,10 @@ class OfflineSearch(val index: RegionIndex) {
             }
             val nameWords = wordSet(info.names.values)
             val ctxWords = wordSet(info.street?.values.orEmpty())
-            val address = Address(info.parts.asList(), info.postcode, info.countryCode)
-            val terms = addresses.getOrPut(address) { terms(info) }
+            val terms = addresses.getOrPut(Address(info)) { terms(info) }
+            // each once: a municipality called like its county explains one "Utrecht" of "Dorpsstraat 5, Utrecht,
+            // Utrecht", as in the town itself
+            val once = if (info.around.isEmpty()) terms else terms.distinct()
             val country = countries.getOrPut(info.countryCode) { countryNames(info.countryCode, p.lang) }
             for (t in terms) if (' ' in t) ctxWords.addAll(t.split(' ')) else ctxWords += t
             // in other words ("st" for "saint") the names on the map decide when they have them all:
@@ -1892,7 +1924,7 @@ class OfflineSearch(val index: RegionIndex) {
                     val shown = View(
                         housenumber = latinNumber ?: normPhrase(h.text),
                         street = localized(info.names, p.lang, true)?.let(::normPhrase),
-                        terms = if (pc == null) terms else terms + listOf(normPhrase(pc), normPostcode(pc)),
+                        terms = if (pc == null) once else once + listOf(normPhrase(pc), normPostcode(pc)),
                         countryCode = info.countryCode.lowercase(),
                         countryNames = country,
                         importance = imp,
@@ -1901,8 +1933,16 @@ class OfflineSearch(val index: RegionIndex) {
                     val streetName = vw.street.orEmpty()
                     val hkey = "$streetName ${vw.housenumber.orEmpty()}"
                     val own = listOfNotNull(index.part(h.locality), index.part(h.district))
-                    val hcity = cityNamed(info, q, streetName) || own.any { namesInQuery(it.values, q, streetName) }
-                    inTown?.house(Target(id, i), h, reading, info, wholeStreet, own)
+                    val around = townsAround(info, terms, q, streetName)
+                    val hcity = when {
+                        cityNamed(info, q, streetName) || own.any { namesInQuery(it.values, q, streetName) } -> Named.TOWN
+                        around.isEmpty() -> null
+                        // a street called like its village, and the municipality: the whole address
+                        // ("Kremsbrücke 2 Krems in Kärnten")
+                        wholeStreet && cityNamed(info, q, "") -> Named.TOWN
+                        else -> Named.AROUND
+                    }
+                    inTown?.house(Target(id, i), h, reading, info, wholeStreet, own, around)
                     val himp = W.HN_IMP * imp
                     val tx = idf.nameWord.take(max(ctx.words.size - ctx.typing, 0)).sum()
                     val away = km(h.lon, h.lat)
@@ -1911,7 +1951,7 @@ class OfflineSearch(val index: RegionIndex) {
                         sel(allWords, rr, himp, h.lon, h.lat, false) + W.ADDR * W.SEL_FACTOR + streetSel - W.SEL_RERANK * less -
                             W.SEL_FACTOR * border(away, abroad(info), h.lon, h.lat, himp),
                         all = true, other = false, group = null, city = hcity, key = hkey, km = away, abroad = abroad(info),
-                        less = less + farTyped(away, Town.NO, true, hcity, rr, himp),
+                        less = less + farTyped(away, Town.NO, true, hcity != null, rr, himp),
                     )
                 }
             }
@@ -1933,7 +1973,7 @@ class OfflineSearch(val index: RegionIndex) {
                 }
             }
             val other = index.kind(id) == 8
-            val vw = view(id, info, p.lang, terms, country)
+            val vw = view(id, info, p.lang, once, country)
             val pcHit = flags and F_POSTCODE != 0 && info.names["default"]?.let { n ->
                 val pc = normPostcode(n)
                 ctx.words.any { it == pc } || pc in postcodes || normPostcode(ctx.words.joinToString("")).startsWith(pc)
@@ -1955,7 +1995,7 @@ class OfflineSearch(val index: RegionIndex) {
             // then a village or a sight whose name only begins so is as far away as a shop would be
             val begins = !fuzzy && m.lastOrNull() == Match.NAME_PREFIX
             // (the city also when it is in its own name: "IHK Ulm")
-            val there = cityNamed(info, q, "")
+            val there = cityNamed(info, q, "") || townsAround(info, terms, q, "").isNotEmpty()
             // (not one a typo leads to, "parks" to Paris, nor by a name that isn't shown: Tübingen is a
             // "Universitätsstadt")
             val town = when {
@@ -1972,7 +2012,11 @@ class OfflineSearch(val index: RegionIndex) {
                     W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
                 all = all && !forHouses, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
-                city = cityNamed(info, q, nameN),
+                city = when {
+                    cityNamed(info, q, nameN) -> Named.TOWN
+                    townsAround(info, terms, q, nameN).isNotEmpty() -> Named.AROUND
+                    else -> null
+                },
                 key = nameN,
                 km = away,
                 abroad = abroad(info),
@@ -1984,7 +2028,13 @@ class OfflineSearch(val index: RegionIndex) {
                 what = if (KINDS.getOrNull(index.kind(id)) == "street") "street" else sortOf(k, v),
             )
         }
-        for (c in cands) if (c.city) c.sel += W.SEL_CITY
+        for (c in cands) {
+            c.sel += when (c.city) {
+                Named.TOWN -> W.SEL_CITY
+                Named.AROUND -> W.SEL_CITY_AROUND
+                null -> 0.0
+            }
+        }
         // houses of other towns, whose district has the name of the town typed, after the street there
         val bestFirst = compareByDescending<Cand> { it.sel }.thenBy { it.target }
         val (before, look) = inTown?.before(cands.filter { it.target.isHn }.minWithOrNull(bestFirst)?.target) ?: (Before() to null)
@@ -2022,8 +2072,8 @@ class OfflineSearch(val index: RegionIndex) {
         // same name and sort in the named city: proximity decides
         run {
             val best = HashMap<Pair<String, String>, Double>()
-            for (c in cands) if (c.city && !c.target.isHn && c.key.isNotEmpty()) best.merge(c.key to c.what, c.imp, ::max)
-            for (c in cands) if (c.city && !c.target.isHn) best[c.key to c.what]?.let { c.imp = it }
+            for (c in cands) if (c.city != null && !c.target.isHn && c.key.isNotEmpty()) best.merge(c.key to c.what, c.imp, ::max)
+            for (c in cands) if (c.city != null && !c.target.isHn) best[c.key to c.what]?.let { c.imp = it }
         }
         // a named place whose name is the address before the bare house at that address
         val shadowed = HashSet<Int>()
@@ -2046,7 +2096,11 @@ class OfflineSearch(val index: RegionIndex) {
                 rank in shadowed -> -0.05
                 else -> W.ADDR
             }
-            val city = if (c.city) W.CITY else 0.0
+            val city = when (c.city) {
+                Named.TOWN -> W.CITY
+                Named.AROUND -> W.CITY_AROUND
+                null -> 0.0
+            }
             val imp = if (c.rr >= 0.95) c.imp else c.imp * impFactor
             val kind = if (short && !c.other) W.SHORT_FINAL else 0.0
             val away = border(c.km, c.abroad, c.lon, c.lat, c.imp) + c.less

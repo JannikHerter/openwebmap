@@ -26,6 +26,31 @@ describe("matching traffic reports to the route", () => {
     expect(line([7.02, 51], [7.02, 51.002], [7.08, 51])).toBe(false);
   });
 
+  it("accepts a stretch that begins where the route turns into it", () => {
+    const turn: LngLat = [7.02, 51];
+    const onTurn = routeEventMatcher([[7.02, 50.99], turn, [7.1, 51]]);
+    const at = (coordinates: LngLat[], ...roads: LngLat[][]) =>
+      onTurn({
+        kind: "closure",
+        geometry: { type: "LineString", coordinates },
+        closedRoads: roads.map((r) => encodePolyline(r, 6)),
+      });
+    const after: LngLat[] = [turn, [7.03, 51]];
+    expect(at(after)).toBe(true);
+    // too short to look past the turn: the road the service names tells
+    const short: LngLat[] = [turn, [7.0205, 51]];
+    expect(at(short, short)).toBe(true);
+    // the other carriageway, up to the turn
+    const other: LngLat[] = [
+      [7.03, 51.0002],
+      [7.02, 51.0002],
+    ];
+    expect(at(other)).toBe(false);
+    expect(at(after, other)).toBe(false);
+    // the road opposite, which ends at the turn
+    expect(at([[7.01, 51], [7.0197, 51], turn])).toBe(false);
+  });
+
   it("tells the closed road from an open one beside it by the road the service names", () => {
     // a lane 20 m beside the route, joined to it at both ends (the A1's reversible one)
     const lane: LngLat[] = [
