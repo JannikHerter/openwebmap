@@ -214,7 +214,6 @@ abstract class AppTest {
     protected fun searchAndChoose(query: String, result: Int = 1, fromHome: Boolean = true) {
         if (fromHome) compose.onNodeWithTag("searchBar").performClick()
         enterText("searchField", query)
-        waitForText(query)
         compose.waitUntil(20_000) {
             compose.onAllNodesWithText(query, substring = true).fetchSemanticsNodes().size > result
         }
