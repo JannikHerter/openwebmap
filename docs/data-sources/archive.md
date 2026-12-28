@@ -21,7 +21,9 @@ switches it off without any effect on the other services.
 ## What is in it
 
 `data/archive/<stream>/<year-month>/<start of the file>.ndjson.zst`, times in UTC. Read it with `zstdcat` or `linesOf`
-(`apps/archive/src/reader.ts`). A file is readable while it grows. A new one starts every day and with every start of the service.
+(`apps/archive/src/reader.ts`).
+`linesOf` needs Node 24.22 or newer and throws on an older one: those stop after a file's first round.
+A file is readable while it grows. A new one starts every day and with every start of the service.
 
 | Stream | One line is | Type |
 |---|---|---|
@@ -61,7 +63,7 @@ the source's section in [traffic.md](traffic.md) or [transit.md](transit.md) nam
 | **Not recorded** `bw-incidents` | the file refers to "conditions of the RVWD" that we couldn't find |
 | **Not recorded** `dgt` | CC BY on one page, a ban on reuse on another |
 | **Not recorded** `barcelona-flow` | the city publishes its own archive since 2017 |
-| **Not recorded yet** `berlin`, `charente-maritime`, `zagreb`, `sct`, `saxony`, `brandenburg`, `schleswig-holstein` | newer than this list: nobody has read yet whether their licences let us keep the data |
+| **Not recorded yet** `berlin`, `charente-maritime`, `zagreb`, `sct`, `saxony`, `brandenburg`, `schleswig-holstein`, `attiki-odos`, `vegvesen-flow`, `madrid-flow`, `bologna`, `copenhagen`, `dortmund`, `madrid-works`, `paris`, `pch`, `salzburg`, `south-tyrol`, `vegvesen`, `wales`, `zurich` | newer than this list: nobody has read yet whether their licences let us keep the data |
 
 The questions to the publishers are in [licence-requests.md](licence-requests.md#feed-archive).
 

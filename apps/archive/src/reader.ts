@@ -22,7 +22,8 @@ export async function* linesOf(file: string): AsyncGenerator<unknown> {
   // (e_flush: a frame that isn't complete is no error, and nothing read before it gets lost)
   const unzstd = createZstdDecompress({ finishFlush: constants.ZSTD_e_flush });
   // (an error of either stream reaches the loop below through the one it reads)
-  const unpacked = pipeline(createReadStream(file), unzstd, () => {});
+  const packed = createReadStream(file);
+  const unpacked = pipeline(packed, unzstd, () => {});
   const utf8 = new TextDecoder();
   let rest = "";
   for await (const chunk of unpacked) {
@@ -30,4 +31,7 @@ export async function* linesOf(file: string): AsyncGenerator<unknown> {
     rest = lines.pop() ?? "";
     for (const line of lines) yield JSON.parse(line);
   }
+  // (Node 24.18 ends quietly after the first frame)
+  if (unzstd.bytesWritten < packed.bytesRead)
+    throw new Error(`Node ${process.version} can't read all of ${file}: use 24.22 or newer`);
 }
