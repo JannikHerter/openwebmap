@@ -1,125 +1,184 @@
 name: Development routing build
-# Disposable runner, no deployment credentials, never swaps a live graph.
+# A measuring branch: the files of our own routing engine for all of Europe from the newest map release, and the same
+# trips asked of them and of our Valhalla with the same roads. Disposable runner, no deployment credentials.
 on:
   workflow_dispatch:
     inputs:
-      country:
-        # Hosted runners sometimes can't reach Geofabrik. Offer only countries
-        # also available on download.sh's openstreetmap.fr mirror.
-        description: Single country extract
+      release:
+        description: "Map release with the routing graph"
+        type: string
+        default: data-europe51-20261226
+      box:
+        description: "west,south,east,north, for the manifest"
+        type: string
+        default: "-25,34,47,72"
+      vehicle:
+        type: string
+        default: car
+      fast:
+        description: "States below a fast road (route-build --fast)"
+        type: string
+        default: "262144"
+      minutes:
+        description: "How long it takes, roughly"
+        type: number
+        default: 300
+      night:
+        description: "start: wait here until 23:00 and start then. test: only try that starting works. Empty: build"
         type: choice
-        options: [luxembourg, belgium, netherlands, austria, switzerland]
-  # (once it has the `ready-to-merge` label, before that by hand)
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    paths:
-      - .github/workflows/dev-routing.yml
-      - scripts/data/build-routing-valhalla.sh
-      - scripts/data/valhalla-build/**
-      - infra/valhalla/**
-      - scripts/ci/router-work.ts
+        options: ["", start, test, nothing]
+        default: ""
 permissions:
   contents: read
   actions: read
 
-concurrency:
-  # A pull request's run that skips its jobs (the `if:` of the first one, keep the two alike) has a
-  # group of its own, as in web-e2e.yml: it must not cancel one that builds.
-  group: >-
-    dev-routing-${{ (github.event_name != 'pull_request'
-    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
-    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
-    && (github.event_name == 'pull_request' && github.ref || github.run_id) || github.run_id }}
-  cancel-in-progress: true
-
 jobs:
-  # a run by hand is an experiment (docs/development.md#experiments-on-githubs-runners)
   slots:
-    if: github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/experiment-slots.yml
-    with: { minutes: 25 }
+    if: ${{ inputs.night != 'nothing' }}
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with:
+      jobs: 1
+      minutes: ${{ inputs.night == 'test' && 5 || inputs.night && 100 || fromJSON(inputs.minutes) }}
 
-  routing:
+  # The computer that starts the trials is off at night, and long ones only start after 23:00.
+  night:
     needs: slots
-    if: >-
-      !cancelled() && needs.slots.result != 'failure' && (
-      github.event_name != 'pull_request' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
-      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
-    concurrency:
-      group: ${{ needs.slots.outputs.slots && fromJSON(needs.slots.outputs.slots)[0] || format('routing-{0}', github.run_id) }}
-      queue: max
+    if: ${{ inputs.night == 'start' || inputs.night == 'test' }}
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
+    permissions:
+      actions: write
     env:
-      COUNTRY: ${{ inputs.country || 'luxembourg' }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      VEHICLE: ${{ inputs.vehicle }}
+      TZ: Europe/Berlin
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: ${{ inputs.night == 'test' }}
+        run: gh workflow run dev-routing.yml --ref "$REF" -f night=nothing
+      - if: ${{ inputs.night == 'start' }}
+        run: |
+          hour=$((10#$(date +%H)))
+          if ((hour >= 7 && hour < 23)); then
+            seconds=$(($(date -d 23:02 +%s) - $(date +%s)))
+            ((seconds < 9000)) || { echo "too early: start this after 20:35" >&2; exit 1; }
+            sleep "$seconds"
+          fi
+          gh workflow run dev-routing.yml --ref "$REF" -f vehicle="$VEHICLE"
+
+  europe:
+    needs: slots
+    if: ${{ !inputs.night }}
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Compiling our Valhalla for builds takes ~6 min: keep the image.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Compile
+        run: (cd engine && cargo build --release --locked -p graph-pack -p route-build)
+      - name: Room, and Valhalla's image
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker pull -q ghcr.io/jannikherter/openwebmap/valhalla:6e4e548c5f25f384c9cec84457b3fd3d16402f76
+          nproc; free -g; df -h /
+      - name: Fetch the routing graph of the release
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -o pipefail
+          [[ $RELEASE =~ ^data-[a-z0-9-]+$ ]] || { echo "not a release: $RELEASE" >&2; exit 1; }
+          at="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE"
+          curl -fsSL "$at/generation.json" -o generation.json
+          mkdir -p tiles
+          jq -r '.parts.routing.chunks[].name' generation.json | while read -r name; do
+            curl -fsSL --retry 5 --retry-all-errors "$at/$name" -o chunk </dev/null
+            cat chunk
+          done | zstd -dqc | tar -x -C tiles --strip-components=1 --exclude='*/lower-bounds/*'
+          rm chunk
+          ls -l tiles; df -h /
+          test "$(stat -c %s tiles/valhalla_tiles.tar)" = "$(jq '.parts.routing.files[] | select(.path | endswith("/valhalla_tiles.tar")).size' generation.json)"
+      - name: Road graph
+        env:
+          RUST_BACKTRACE: 1
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -o pipefail
+          scripts/ci/measure.sh "graph-pack" engine/target/release/graph-pack-all tiles/valhalla_tiles.tar europe.pack \
+            --name "$RELEASE" 2>&1 | tee pack.txt
+          ls -l europe.pack; df -h /
+      - name: Build
+        env:
+          RUST_BACKTRACE: 1
+          THREADS: 4
+          BOX: ${{ inputs.box }}
+          FAST: ${{ inputs.fast }}
+          VEHICLE: ${{ inputs.vehicle }}
+        run: |
+          set -o pipefail
+          [[ $BOX =~ ^-?[0-9.]+(,-?[0-9.]+){3}$ && $FAST =~ ^[0-9]+$ && $VEHICLE =~ ^[a-z-]+$ ]] || exit 1
+          mkdir -p out
+          (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/ {m=$3} /Swap/ {print "used " m " MB, swap " $3 " MB"}')"; done >>memory.txt) &
+          scripts/ci/measure.sh "route-build" timeout 285m engine/target/release/route-build europe.pack "$BOX" out \
+            --fast "$FAST" --part 1000000 --vehicle "$VEHICLE" --tiles tiles/valhalla_tiles.tar 2>&1 | tee build.txt
+          kill %1
+          ls -l out | tee -a build.txt; cat out/manifest.json; df -h /
+          echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@v7
         with:
-          path: valhalla-build.tar.zst
-          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
-      - name: Load or compile Valhalla
-        run: |
-          if [[ -s valhalla-build.tar.zst ]]; then
-            zstd -dc valhalla-build.tar.zst | docker load
-          else
-            image=$(scripts/data/build-routing-valhalla.sh)
-            docker save "$image" | zstd -T0 -3 >valhalla-build.tar.zst
-          fi
-      - name: Build a single-country graph in the disposable checkout
-        run: |
-          # regions.sh's row of the country: the extract, input filename, ISO code
-          # and boundary relation all describe the same single-country build.
-          region=scripts/data/regions.sh
-          export OWM_COUNTRIES="$(awk -v name="$COUNTRY" 'NF == 5 && $3 == name { print $1; exit }' "$region")"
-          source "$region"
-          [[ ${#GEOFABRIK_EXTRACTS[@]} == 1 && ${GEOFABRIK_EXTRACTS[0]} == "europe/$COUNTRY" ]]
-          [[ ${#COUNTRY_CODES[@]} == 1 && ${#COUNTRY_RELATIONS[@]} == 1 ]]
-          scripts/data/download.sh osm
-          SWAP=0 BUILD_ELEVATION=0 VALHALLA_BUILD_MEMORY=7g scripts/data/build-routing.sh
-          cd data/valhalla-next
-          du -h valhalla_tiles.tar traffic.tar
-          for file in valhalla.json admins.sqlite timezones.sqlite; do test -s "$file"; done
-          ls -l lower-bounds
-          test "$(ls lower-bounds/*.bounds | wc -l)" = 5
-      - name: Compare the lower bounds with the graph (ADR 0023)
-        run: |
-          mkdir check
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/valhalla-next:/custom_files:ro" -v "$PWD/check:/check" \
-            --entrypoint valhalla_build_lower_bounds "$(docker compose -f infra/docker-compose.yml config --images valhalla)" \
-            --check /custom_files/valhalla.json /check 4 road bicycle-city
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: routing-${{ env.COUNTRY }}
+          name: kept
+          compression-level: 1
           path: |
-            data/valhalla-next/valhalla_tiles.tar
-            data/valhalla-next/traffic.tar
-            data/valhalla-next/valhalla.json
-            data/valhalla-next/admins.sqlite
-            data/valhalla-next/timezones.sqlite
-            data/valhalla-next/lower-bounds
-          retention-days: 1
-          if-no-files-found: error
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: env.COUNTRY == 'luxembourg'
+            out/order-*
+            out/split-*
+            !out/*.tmp
+          retention-days: 14
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
         with:
-          node-version: 24
-      - name: A trip that can't end doesn't look at the whole country
-        if: env.COUNTRY == 'luxembourg'
+          name: files
+          compression-level: 0
+          path: |
+            out
+            !out/order-*
+            !out/split-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: What routes load
+        if: ${{ !cancelled() }}
+        env:
+          VEHICLE: ${{ inputs.vehicle }}
         run: |
-          # (Luxembourg has fewer roads than the limit for whole countries)
-          python3 -I - data/valhalla-next/valhalla.json <<'PY'
-          import json, sys
-          c = json.load(open(sys.argv[1]))
-          c["thor"]["one_way_patience"] = 20000
-          json.dump(c, open(sys.argv[1], "w"))
-          PY
-          docker run -d --name router --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla-next:/custom_files" \
+          for km in 5 20 50 200 500 1500; do
+            echo "=== about $km km" | tee -a routes.txt
+            timeout 600 engine/target/release/route-ask out --routes 100 --km "$km" --vehicle "$VEHICLE" 2>&1 | tee -a routes.txt || true
+          done
+      - name: The same trips from Valhalla
+        if: ${{ !cancelled() }}
+        env:
+          VEHICLE: ${{ inputs.vehicle }}
+        run: |
+          docker run -d --name router --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/tiles:/custom_files" \
             -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
-            "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
-          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
-          node scripts/ci/router-work.ts http://127.0.0.1:8002 49.6116,6.1319 49.6095,5.99
+            -e VALHALLA_WARM_UP=0 ghcr.io/jannikherter/openwebmap/valhalla:6e4e548c5f25f384c9cec84457b3fd3d16402f76
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 600 || { docker logs router | tail -50; exit 1; }
+          for km in 5 50 300; do
+            echo "=== about $km km" | tee -a server.txt
+            timeout 900 engine/target/release/route-ask out --routes 300 --km "$km" --vehicle "$VEHICLE" --valhalla 127.0.0.1:8002 2>&1 | tee -a server.txt || true
+          done
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: |
+            pack.txt
+            build.txt
+            memory.txt
+            routes.txt
+            server.txt
+          if-no-files-found: error
+          retention-days: 14

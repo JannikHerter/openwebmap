@@ -84,7 +84,7 @@ impl Hierarchy {
                 .collect();
             meet.sort_unstable();
             meet.dedup();
-            let r = crate::dissect::nested_dissection(names.len(), meet, &position, 2, 4);
+            let r = crate::dissect::nested_dissection(names.len(), meet, &position, crate::util::threads(), 4);
             write_vec(cache, &r);
             println!("order kept as {cache}");
             r

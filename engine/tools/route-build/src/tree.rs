@@ -878,7 +878,15 @@ pub fn write(folder: &str, o: &Options) {
     let start = Instant::now();
     let mut files = Files::of(folder, &o.vehicle);
     let keys = files.keys();
-    let split = split(&mut files, &keys, o.vehicle.mode(), o.part, 2);
+    // only for this trial: a run that goes on after another one takes its parts
+    let kept = format!("{folder}/split-{}-{}", o.vehicle.name(), o.part);
+    let split = if crate::util::exists(&kept) {
+        crate::split::Split::kept(&kept)
+    } else {
+        let s = split(&mut files, &keys, o.vehicle.mode(), o.part, 2);
+        s.keep(&kept);
+        s
+    };
     let mut blocks: Vec<Vec<u32>> = vec![Vec::new(); split.parts];
     for (b, x) in (0..).zip(split.nodes.windows(2)) {
         let parts: BTreeSet<u16> = split.part[x[0] as usize..x[1] as usize].iter().copied().collect();

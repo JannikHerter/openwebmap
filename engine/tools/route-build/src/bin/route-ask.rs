@@ -277,7 +277,7 @@ fn main() {
         let b = match near {
             None => keys[rng.below(keys.len())],
             Some(p) => {
-                let (x, y) = cell::mercator(p.0, p.1);
+                let (x, y) = cell::mercator(p.0 * 10, p.1 * 10);
                 let code = cell::morton(x, y);
                 keys[keys.partition_point(|&k| k < code).min(keys.len() - 1)]
             }
@@ -295,8 +295,8 @@ fn main() {
     let mut turn = Rng(13);
     let mut far = |from: Point, km: f64| {
         let angle = turn.below(360) as f64 * std::f64::consts::PI / 180.0;
-        let north = km * 1000.0 / 111_320.0 * 1e7;
-        let east = north / (f64::from(from.1) * 1e-7).to_radians().cos();
+        let north = km * 1000.0 / 111_320.0 * 1e6;
+        let east = north / (f64::from(from.1) * 1e-6).to_radians().cos();
         ((f64::from(from.0) + east * angle.cos()) as i32, (f64::from(from.1) + north * angle.sin()) as i32)
     };
     let mut asked: Vec<(Point, Point)> = Vec::new();
@@ -387,6 +387,9 @@ fn main() {
     let (mut slower, mut longer, mut dearer, mut same) = (vec![], vec![], vec![], vec![]);
     let (mut hours, mut agreed, mut better, mut worse, mut unpriced) = (0, 0, 0, 0, 0);
     let (mut only_ours, mut only_theirs, mut neither, mut outside, mut elsewhere) = (0, 0, 0, 0, 0);
+    let mut sections: BTreeMap<String, [usize; 12]> = BTreeMap::new();
+    // what this tool itself has read
+    owm_store::store::LOG.with(|l| l.take());
     for &(a, b) in &asked {
         if !has("--warm") {
             files = Files::of(&args[1], &vehicle);
@@ -399,6 +402,18 @@ fn main() {
             continue;
         };
         ms.push(cpu() - from);
+        let log = owm_store::store::LOG.with(|l| l.take());
+        owm_store::store::ROUND.with(|r| r.set(0));
+        let mut sum = 0;
+        // noted in the last step = never loaded
+        for (name, len, round) in log.values().filter(|x| x.2 < t.round_trips) {
+            let e = sections.entry(name.clone()).or_insert([0usize; 12]);
+            e[0] += 1;
+            e[1] += len;
+            e[2 + (*round).min(8)] += len;
+            sum += len;
+        }
+        sections.entry("between (joined requests)".into()).or_insert([0; 12])[1] += t.bytes.saturating_sub(sum);
         trips.push(t.round_trips as f64);
         requests.push(t.requests as f64);
         kb.push(t.bytes as f64 / 1024.0);
@@ -492,6 +507,11 @@ fn main() {
         }
     }
     println!("{n} routes, {none} without a way, {again} again");
+    println!("{:28} {:>7} {:>8}   KB by round trip", "section", "blocks", "KB");
+    for (k, v) in &sections {
+        let kb = |x: usize| x as f64 / 1024.0 / n as f64;
+        println!("{k:28} {:7.1} {:8.1}   {}", v[0] as f64 / n as f64, kb(v[1]), v[2..9].iter().map(|&x| format!("{:7.1}", kb(x))).collect::<String>());
+    }
     show("round trips", &trips);
     show("requests", &requests);
     show("KB", &kb);

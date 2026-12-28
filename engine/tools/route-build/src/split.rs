@@ -22,6 +22,39 @@ pub struct Split {
     pub cuts: Vec<Pairs>,
 }
 
+impl Split {
+    pub fn keep(&self, path: &str) {
+        let mut v: Vec<u32> = vec![self.parts as u32, self.nodes.len() as u32, self.part.len() as u32, self.cuts.len() as u32];
+        v.extend(&self.nodes);
+        v.extend(self.part.iter().map(|&p| u32::from(p)));
+        for c in &self.cuts {
+            v.push(c.len() as u32);
+            v.extend(c.iter().flat_map(|p| [p.0, p.1]));
+        }
+        crate::util::write_vec(path, &v);
+        println!("parts kept as {path}");
+    }
+    pub fn kept(path: &str) -> Self {
+        let v: Vec<u32> = crate::util::read_vec(path);
+        let (parts, mut rest) = (v[0] as usize, &v[4..]);
+        let mut take = |n: usize| {
+            let (a, b) = rest.split_at(n);
+            rest = b;
+            a
+        };
+        let nodes = take(v[1] as usize).to_vec();
+        let part = take(v[2] as usize).iter().map(|&p| p as u16).collect();
+        let cuts = (0..v[3])
+            .map(|_| {
+                let n = take(1)[0] as usize;
+                take(2 * n).chunks(2).map(|p| (p[0], p[1])).collect()
+            })
+            .collect();
+        println!("{parts} parts taken from {path}");
+        Split { nodes, part, parts, cuts }
+    }
+}
+
 /// The junctions and which of them have an open road between them, each pair once.
 fn junctions(files: &mut Files, keys: &[BlockKey], mode: Mode) -> (Vec<u32>, Pairs, Vec<(i32, i32)>) {
     let (mut nodes, mut pairs, mut position) = (vec![0u32], Vec::new(), Vec::new());
