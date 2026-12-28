@@ -527,3 +527,16 @@ The phone (Galaxy A52s, on the PC) is not measured yet: it needs the owner's go.
 | memory of the module after two searches | 47 / 76 MB |
 
 The later letters load 684 / 869 kB (first / second search), 574 / 783 with the first Europe pack (run 51708025098), same questions: 11 to 19 % more, probably #1070's areas. The cost of a pasted question is unpacking what is loaded for the first time.
+
+### 28 December: two tries, nothing measured yet
+
+The owner said yes to the test in Firefox (Chrome is switched off on this phone). Firefox opened twice by `am start`, but never asked for the page; why isn't known. The cable's forward works (checked with a plain server and `nc`). Another thread (Phone UI on Opel car screen) ran its own tests on the phone in the same minutes: **ask for the phone first, one test at a time.** Waiting for the owner's "phone is free". Then `trial/phone/go.sh RZCT30T817K "" hand` on the PC keeps the page ready for two hours, and the owner opens `localhost:8471`. The artifacts with Europe's pack end on 2 January.
+
+`go.sh` takes the browser as its third argument now, finds a locked phone reliably, and logs what the phone asks for. The page asks today's server first, then reloads itself isolated: Firefox's clock steps 0.03 ms there, 2.3 ms otherwise. Firefox 162 on the PC, with much other load: 146 ms for a pasted address (Chrome 70), 31 ms a letter (15), the same 99 answers.
+
+## main of 28 December (9b3053fd4, then 68e735b82)
+
+- **#884** (head 6bd7c176f): the owner said yes; passed on to the coordinating thread to merge. Run 52289069616: 0 of 67,663 answers differ, 51 countries, main's new rules asked too.
+- **The rest of the stack has to follow.** Merged locally up to #1139 without conflicts, not pushed and not compiled. Then main got `owm-store` changes (#821 and the living map: patches, directories): conflicts in `lib.rs`, `pack.rs`, `store.rs`, `write.rs`, `tests/packs.rs`.
+- **`kinds.txt` (words for a kind of place, main's "kino" rule) is 34 kB compressed**: the module would be about 255 kB, the limit is 220. The web app has the same words (`packages/shared/src/place-kinds.json`): idea, the module is built without them and the app says with the question that it is such a word. Check first that both find the same words (`normalize` in the app, `text::norm_phrase` in the ranking).
+- **New in the index:** unnamed facilities (`F_NO_NEARBY`, `F_CATEGORY_ONLY`, access tags). The pack's writer and `/reverse` with tags must keep to them; needs an index built after 28 December.
