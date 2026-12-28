@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { licenseParts } from "@openwebmap/shared/licenses";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   type Coverage,
@@ -27,6 +28,7 @@ import {
   tileLayers,
   upstreamUrl,
   validTile,
+  WORLDCOVER,
 } from "../src/imagery.ts";
 import { TileCache } from "../src/imagery-cache.ts";
 import { SharedWork } from "../src/imagery-queue.ts";
@@ -48,11 +50,11 @@ it("the page the apps link to when they can't say whose photos show credits ever
   );
   // | id | Area | Publisher | Service | Licence | Attribution | Resolution |
   const rows = page.split("\n").map((line) => line.split("|").map((cell) => cell.trim()));
-  const incomplete = sources.filter(({ source: { id, attribution } }) => {
+  const incomplete = [...sources.map((s) => s.source), WORLDCOVER].filter(({ id, attribution }) => {
     const row = rows.find((cells) => cells[1] === `\`${id}\``);
     return !row?.[3] || !row[5] || !row[6]?.includes(attribution);
   });
-  expect(incomplete.map(({ source }) => source.id)).toEqual([]);
+  expect(incomplete.map((source) => source.id)).toEqual([]);
   expect(page).toContain("European Union, contains modified Copernicus Sentinel data");
 });
 
@@ -71,6 +73,7 @@ const pick = (lon: number, lat: number, z = 16) =>
 describe("tile → source", () => {
   it("picks the publisher of the area", () => {
     expect(pick(4.9, 52.37)).toBe("nl"); // Amsterdam
+    expect(pick(6.996, 49.234)).toBe("de-sl"); // Saarbrücken
     expect(pick(6.958, 50.941)).toBe("de-nw"); // Köln
     expect(pick(4.4, 51.22)).toBe("be-vlg"); // Antwerpen
     expect(pick(4.352, 50.846)).toBe("be-vlg"); // Brussels (Flemish mosaic covers it)
@@ -102,6 +105,27 @@ describe("tile → source", () => {
     expect(pick(22.49, 58.25)).toBe("ee"); // Kuressaare, on Saaremaa
   });
 
+  it("uses only the surveyed parts of the new areas", () => {
+    expect(pick(12.447, 43.936, 19)).toBe("it-2023"); // San Marino
+    expect(pick(-5.353, 36.14, 18)).toBe("es"); // northern Gibraltar
+    expect(pick(24.943, 60.17)).toBe("fi-hel-2026");
+    expect(pick(11.968, 57.706)).toBe("se-gbg-2025");
+    expect(pick(-14.01, 65.26)).toBe("is-2025"); // East Fjords
+    expect(pick(-16.2, 64.04)).toBe("is-2025"); // separate Öræfi block
+    expect(pick(18.693, 45.555)).toBe("hr-2025"); // Osijek
+    expect(pick(16.44, 43.51)).toBe("hr-2025"); // Split
+    expect(pick(28.196, 45.9)).toBe("md-2021"); // Cahul
+    for (const [lon, lat] of [
+      [-5.353, 36.125], // southern Gibraltar
+      [24.66, 60.2], // Espoo
+      [11.62, 57.65], // outside the photographed archipelago
+      [-21.9, 64.1], // Reykjavík
+      [15.98, 45.81], // Zagreb
+      [28.833, 47.02], // Chișinău
+    ] as const)
+      expect(tileLayers(sources, ...tileAt(lon, lat, 18))).toEqual([]);
+  });
+
   it("prefers city states over the state around them", () => {
     expect(pick(13.405, 52.52)).toBe("de-be"); // Berlin, inside Brandenburg's outline
     expect(pick(13.064, 52.396)).toBe("de-bb"); // Potsdam
@@ -111,9 +135,7 @@ describe("tile → source", () => {
   });
 
   it("has no imagery where no open source exists, outside the region or zoomed out", () => {
-    expect(pick(6.996, 49.234)).toBeUndefined(); // Saarbrücken (disabled source)
     expect(pick(-0.12, 51.5)).toBeUndefined(); // London
-    expect(pick(12.447, 43.936)).toBeUndefined(); // San Marino
     expect(pick(1.52, 42.51)).toBeUndefined(); // Andorra, between two that have it
     expect(pick(-16.25, 28.47)).toBeUndefined(); // Tenerife: the overview has no island there
     // the sea off a country's coast, inside its border: no white JPEG
@@ -131,12 +153,18 @@ describe("tile → source", () => {
     expect(pick(4.9, 52.37, 12)).toBe("nl");
     expect(pick(5.0, 47.3, 11)).toBe("eu-s2"); // Dijon
     expect(pick(-0.12, 51.5, 8)).toBe("eu-s2"); // London: in the box, without photos of its own
-    expect(pick(-21.9, 64.1, 8)).toBeUndefined(); // Reykjavík
+    expect(pick(-21.9, 64.1, 8)).toBe("eu-s2"); // Reykjavík
+    expect(pick(25.78, 71.16, 11)).toBe("eu-s2"); // North Cape
+    expect(pick(33.38, 35.17, 10)).toBe("eu-s2"); // Nicosia
+    expect(pick(32.86, 39.93, 10)).toBe("s2-2021"); // Ankara
+    expect(pick(-74, 40.7, 6)).toBeUndefined();
+    expect(tileLayers(sources, ...tileAt(33.38, 35.17, 6))[0]?.transparent).toBe(true);
+    expect(tileLayers(sources, ...tileAt(10.18, 36.81, 9))[0]?.transparent).toBe(true); // Tunis
+    expect(tileLayers(sources, ...tileAt(-21.9, 64.1, 8))[0]?.transparent).toBe(false);
   });
 
   it("can enable a source that is off by default", () => {
-    const more = resolveSources(IMAGERY_SOURCES, coverage, ["de-sl", "si"]);
-    expect(selectSource(more, ...tileAt(6.996, 49.234, 16))?.id).toBe("de-sl");
+    const more = resolveSources(IMAGERY_SOURCES, coverage, ["si"]);
     expect(pick(14.506, 46.051)).toBeUndefined(); // Ljubljana
     expect(selectSource(more, ...tileAt(14.506, 46.051, 16))?.id).toBe("si");
   });
@@ -154,6 +182,30 @@ describe("tile → layers", () => {
     tileLayers(sources, ...tileAt(lon, lat, z)).map(
       (l) => `${l.source.id}${l.transparent ? " (transparent)" : ""}`,
     );
+
+  it("keeps the edges of partial surveys transparent", () => {
+    expect(layers(24.82, 60.17, 12)).toEqual(["fi-hel-2026 (transparent)"]);
+    expect(layers(11.77, 57.65, 12)).toEqual(["se-gbg-2025 (transparent)"]);
+    expect(layers(-5.353, 36.1344, 17)).toEqual(["es (transparent)"]);
+  });
+
+  it("uses the dated RGB mosaic under BKG in Türkiye, only at supported overview zooms", () => {
+    for (const z of [8, 11]) expect(layers(43.37, 38.5, z)).toEqual(["s2-2021 (transparent)"]);
+    for (const z of [7, 12]) expect(layers(43.37, 38.5, z)).toEqual([]);
+    expect(layers(32.86, 39.93, 7)).toEqual(["eu-s2 (transparent)"]); // Ankara, no BKG pixels
+    expect(layers(27.17, 38.42, 10)).toEqual(["s2-2021 (transparent)", "eu-s2 (transparent)"]);
+    const p = new URL(upstreamUrl(WORLDCOVER, 11, 1270, 786)).searchParams;
+    expect(p.get("LAYER")).toBe("esa-worldcover-s2rgbnir-10m-2021-v2_tcc");
+    expect(p.get("TIME")).toBe("2021-01-01");
+    expect(p.get("TILECOL")).toBe("1270");
+    expect(p.get("TILEROW")).toBe("786");
+    expect(sourcesInView(sources, [27.16, 38.41, 27.18, 38.43], 9)).toEqual([
+      OVERVIEW_SOURCE,
+      WORLDCOVER,
+    ]);
+    expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14, true)).toEqual([WORLDCOVER]);
+    expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14)).toEqual([]);
+  });
 
   it("inside one publisher's area: its tile as it is", () => {
     expect(layers(9.182, 48.776)).toEqual(["de-bw"]); // Stuttgart
@@ -287,7 +339,7 @@ describe("upstream URLs", () => {
   });
 
   it("only ever talks to whitelisted publishers over https", () => {
-    for (const s of [...IMAGERY_SOURCES, OVERVIEW_SOURCE]) {
+    for (const s of [...IMAGERY_SOURCES, OVERVIEW_SOURCE, WORLDCOVER]) {
       const url = new URL(upstreamUrl(s, 16, 33035, 21880));
       expect(url.protocol).toBe("https:");
     }
@@ -295,6 +347,14 @@ describe("upstream URLs", () => {
 });
 
 describe("attribution in view", () => {
+  it("links the Croatian survey and licence in the credit the apps get", () => {
+    const [hr] = sourcesInView(sources, [18.68, 45.55, 18.7, 45.56], 16);
+    expect(licenseParts(hr?.attribution ?? "").filter((p) => typeof p !== "string")).toEqual([
+      { text: "DOF5 2025/26", url: hr?.url },
+      { text: "Otvorena dozvola", url: hr?.licenseUrl },
+    ]);
+  });
+
   it("lists the publishers visible in a view", () => {
     // Aachen: NRW, Netherlands (Vaals) and Belgium (Wallonia) meet here
     const ids = sourcesInView(sources, [5.95, 50.72, 6.15, 50.82], 13).map((s) => s.id);
@@ -345,11 +405,11 @@ describe("attribution in view", () => {
       sourcesInView(sources, [5.95, 50.72, 6.15, 50.82], zoom, true).map((s) => s.id);
     expect(tilted(15).at(-1)).toBe("eu-s2");
     expect(tilted(9)).toEqual(expect.arrayContaining(["de-nw", "eu-s2"]));
-    // no photos here (Saarland, flat): nothing, so the app can say so
-    expect(sourcesInView(sources, [6.98, 49.225, 7.01, 49.24], 14)).toEqual([]);
-    expect(sourcesInView(sources, [-22.2, 64, -21.7, 64.3], 7)).toEqual([]); // Reykjavík
+    // Reykjavík has only the overview, no photos close up.
+    expect(sourcesInView(sources, [-22.2, 64, -21.7, 64.3], 14)).toEqual([]);
+    expect(sourcesInView(sources, [-22.2, 64, -21.7, 64.3], 7)).toEqual([OVERVIEW_SOURCE]);
     // a phone view west of the box whose tiles reach into it
-    expect(sourcesInView(sources, [-21.6, 47.5, -13, 52.5], 5).map((s) => s.id)).toEqual(["eu-s2"]);
+    expect(sourcesInView(sources, [-29, 63, -26.1, 65], 5)).toEqual([OVERVIEW_SOURCE]);
   });
 
   it("fills in the year", () => {
@@ -776,6 +836,8 @@ describe("imagery HTTP API", () => {
     const [bz, bx, by] = tileAt(13.4, 52.52, 10);
     const berlin = await app.request(`/v1/imagery/history/2018/${bz}/${bx}/${by}`);
     expect(berlin.headers.get("x-imagery-source")).toBe("eu-s2");
+    const van = await app.request("/v1/imagery/history/2018/11/1270/786");
+    expect(van.headers.get("x-imagery-source")).toBe("s2-2021");
     const [hz, hx, hy] = tileAt(4.9, 52.37, 14);
     const photo = await app.request(`/v1/imagery/history/2018/${hz}/${hx}/${hy}`);
     expect(photo.headers.get("x-imagery-source")).toBe("nl-2018");
@@ -920,7 +982,7 @@ describe("imagery HTTP API", () => {
       sources: Array<{ id: string; attribution: string }>;
       minZoom: number;
     };
-    expect(all.sources.length).toBe(sources.length + 1);
+    expect(all.sources.length).toBe(sources.length + 2);
     expect(all.sources[0]?.id).toBe("eu-s2");
     expect(all.minZoom).toBe(5); // the map's zoom
     const view = (await (

@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { rename, writeFile } from "node:fs/promises";
+import { gunzipSync, gzipSync } from "node:zlib";
 import type {
   Position,
   WarningAreasResponse,
@@ -10,7 +13,7 @@ import { type Feed, feedOf } from "../feeds.ts";
 import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
 import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
 import { type DrawnWarning, type MapFeed, WarningsMap } from "./map.ts";
-import type { MeteoAlarm } from "./meteoalarm.ts";
+import type { MeteoAlarm, Warned } from "./meteoalarm.ts";
 import {
   METEOLUX_LANGS,
   METEOLUX_POINTS,
@@ -19,6 +22,7 @@ import {
   parseMeteolux,
   type Vigilance,
 } from "./meteolux.ts";
+import type { NationalWarnings } from "./national.ts";
 import { inShape, type Shape } from "./shapes.ts";
 
 /**
@@ -87,6 +91,10 @@ export const WARNING_SOURCES: ReadonlyArray<WeatherWarning["source"]> = [
   "geosphere",
   "meteolux",
   "meteoalarm",
+  "dhmz",
+  "aemet",
+  "fmi",
+  "anm",
 ];
 
 const ORDER: Record<WarningSeverity, number> = { extreme: 0, severe: 1, moderate: 2 };
@@ -133,6 +141,39 @@ interface KnmiWarning {
   }>;
 }
 
+interface KnmiAnswer {
+  warnings: KnmiWarning[];
+}
+
+const isObject = (value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isRing = (ring: unknown) =>
+  Array.isArray(ring) &&
+  ring.length >= 4 &&
+  ring.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+
+/** Whether GeoJSON's coordinates are at least one polygon, each with an outer ring. */
+const arePolygons = (polygons: unknown) =>
+  Array.isArray(polygons) &&
+  polygons.length > 0 &&
+  polygons.every((rings) => Array.isArray(rings) && rings.length > 0 && rings.every(isRing));
+
+/** Anything else than a list of warnings is a mistake, not a day without warnings. */
+function knmiAnswer(json: unknown): KnmiAnswer {
+  const answer = json as KnmiAnswer | null;
+  if (!Array.isArray(answer?.warnings)) throw new Error("KNMI warnings: no list");
+  // (`parseKnmi` passes over what isn't an actual warning: that has to be said, not missing)
+  const read = (w: KnmiWarning) =>
+    isObject(w) &&
+    typeof w.operational_status === "string" &&
+    typeof w.warning_type === "string" &&
+    Array.isArray(w.parts) &&
+    w.parts.every(isObject);
+  if (!answer.warnings.every(read)) throw new Error("KNMI warnings: not a warning");
+  return answer;
+}
+
 /**
  * One warning for a chain of them: GeoSphere issues its automatic thunderstorm warnings an
  * hour at a time, back to back over the same place, and three "Thunderstorm" rows would push
@@ -158,6 +199,9 @@ export function mergeChains(
       // (MeteoAlarm's are shown with their time of issue)
       w.issuer ?? "",
       w.issued ?? "",
+      // (nor are two areas in the service's words one)
+      w.osmArea ?? null,
+      w.areasMissing ?? false,
       where(w),
     ]);
   const start = (w: WeatherWarning) => (w.onset ? Date.parse(w.onset) : Number.NEGATIVE_INFINITY);
@@ -181,9 +225,9 @@ export function mergeChains(
 }
 
 /** Warnings in force (code yellow and up), one area per part. "Potentially dangerous" is left out. */
-export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
+export function parseKnmi(json: KnmiAnswer): Area[] {
   const out: Area[] = [];
-  for (const w of json.warnings ?? []) {
+  for (const w of json.warnings) {
     if (w.operational_status !== "Actual" || w.warning_type !== "warning") continue;
     if (w.status === "expired" || w.status === "cancelled") continue;
     const nl = w.texts?.nl;
@@ -217,8 +261,10 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
       }
       if (w.onset) warning.onset = w.onset;
       if (w.expires) warning.expires = w.expires;
-      const area = areaOf(warning, polygons);
-      if (area) out.push(area);
+      const area = arePolygons(polygons) ? areaOf(warning, polygons) : undefined;
+      // (passed over, it would look like a day without this warning)
+      if (!area) throw new Error("KNMI warnings: one without its area");
+      out.push(area);
     }
   }
   return out;
@@ -232,6 +278,7 @@ export function parseKnmi(json: { warnings?: KnmiWarning[] }): Area[] {
  */
 export interface Neighbours {
   store: MeteoAlarm;
+  national?: NationalWarnings;
   own: Shape[];
   asked: Shape[];
 }
@@ -270,6 +317,10 @@ export class WarningStore {
   private meteoluxUnknown = 0;
   /** The KNMI file the warnings came from: a newer one is fetched, the same one isn't. */
   private knmiFile: string | undefined;
+  /** That file as it came, for `saveKnmi`. */
+  private knmiAnswer: KnmiAnswer | undefined;
+  /** Where it is kept over a restart; undefined: nowhere. */
+  private readonly knmiCopy: string | undefined;
   /** Polls to skip after a 429 (the anonymous key's quota is shared by everyone). */
   private knmiPause = 0;
   private knmiBackoff = 1;
@@ -290,7 +341,9 @@ export class WarningStore {
     fetchImpl: typeof fetch = fetch,
     luxembourg: Ring[] = [],
     neighbours?: Neighbours,
+    knmiCopy?: string,
   ) {
+    this.knmiCopy = knmiCopy;
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.luxembourg = luxembourg;
@@ -300,6 +353,12 @@ export class WarningStore {
   set(areas: Area[], at = new Date()): void {
     this.areas = areas;
     this.fetched = at.toISOString();
+  }
+
+  private *shapes(now: number): Generator<Warned> {
+    if (!this.neighbours) return;
+    yield* this.neighbours.store.warnings(now);
+    if (this.neighbours.national) yield* this.neighbours.national.warnings(now);
   }
 
   /** Warnings in force (not expired) at any of the points, most severe first. */
@@ -317,24 +376,26 @@ export class WarningStore {
       }
     }
     if (this.neighbours) {
-      const { store, own, asked } = this.neighbours;
+      const { own, asked } = this.neighbours;
       const within = (pt: [number, number], outlines: Shape[]) =>
         outlines.some((shape) => inShape(pt, shape));
       const open = points.map((pt) => !within(pt, own) || within(pt, asked));
       // most of a stormy Europe is nowhere near the points
-      const [w, s, e, n] = pointsBox(points.filter((_, i) => open[i]));
+      const [w, s, e, n] = pointsBox(points);
       const near = ({ bbox }: Shape) =>
         bbox[0] <= e && bbox[2] >= w && bbox[1] <= n && bbox[3] >= s;
-      if (open.includes(true))
-        for (const { warning, shapes } of store.warnings(now)) {
-          if (!shapes.some(near)) continue;
-          const cover = points
-            .map((pt, i) => (open[i] && shapes.some((s) => inShape(pt, s)) ? "1" : "0"))
-            .join("");
-          if (!cover.includes("1")) continue;
-          found.set(warning.id, warning);
-          covers.set(warning, cover);
-        }
+      for (const { warning, shapes } of this.shapes(now)) {
+        const neighbour = warning.source === "meteoalarm" || warning.source === "dhmz";
+        if (!shapes.some(near)) continue;
+        const cover = points
+          .map((pt, i) =>
+            (!neighbour || open[i]) && shapes.some((s) => inShape(pt, s)) ? "1" : "0",
+          )
+          .join("");
+        if (!cover.includes("1")) continue;
+        found.set(warning.id, warning);
+        covers.set(warning, cover);
+      }
     }
     const time = (iso: string | undefined, none: number) => (iso ? Date.parse(iso) : none);
     const warnings = mergeChains([...found.values()], (w) => covers.get(w) ?? "").sort(
@@ -349,13 +410,15 @@ export class WarningStore {
   private *drawn(now: number): Generator<DrawnWarning> {
     for (const area of [...this.areas, ...this.knmi, ...this.geosphere, ...this.meteolux])
       if (!area.warning.expires || Date.parse(area.warning.expires) >= now)
-        yield { warning: area.warning, area, polygons: () => area.polygons };
-    for (const { warning, shapes, coded } of this.neighbours?.store.warnings(now) ?? [])
+        yield { warning: area.warning, parts: [{ area, polygons: () => area.polygons }] };
+    for (const { warning, shapes, coded } of this.shapes(now))
       if (!coded)
         yield {
           warning,
-          area: shapes,
-          polygons: () => shapes.flatMap((s) => s.polygons.map((rings) => rings.map(positions))),
+          parts: shapes.map((shape) => ({
+            area: shape,
+            polygons: () => shape.polygons.map((rings) => rings.map(positions)),
+          })),
         };
   }
 
@@ -363,7 +426,7 @@ export class WarningStore {
   onMap(
     countries: readonly string[],
     credited: readonly string[],
-    now = Date.now(),
+    { now = Date.now(), coast = false }: { now?: number; coast?: boolean } = {},
   ): WarningsMapResponse {
     const own = (
       source: MapFeed["source"],
@@ -375,10 +438,11 @@ export class WarningStore {
       own("knmi", "nl"),
       own("geosphere", "at"),
       own("meteolux", "lu", this.meteoluxUnknown > 0),
-      ...(this.neighbours?.store.mapFeeds(now) ?? []),
+      ...(this.neighbours?.store.mapFeeds(now, credited.includes("dhmz")) ?? []),
+      ...(this.neighbours?.national?.mapFeeds(now) ?? []),
     ].filter((f) => credited.includes(f.source));
     const warnings = [...this.drawn(now)].filter((w) => credited.includes(w.warning.source));
-    return this.map.build({ warnings, feeds, countries }, now);
+    return this.map.build({ warnings, feeds, countries, coast }, now);
   }
 
   /** Some of the map's warnings with their texts, and their areas as published. */
@@ -386,11 +450,13 @@ export class WarningStore {
     // (DWD has several areas with one id)
     const found = [...this.drawn(now)].filter((w) => ids.includes(w.warning.id));
     const texts = new Map(found.map(({ warning }) => [warning.id, warning]));
+    // (many warnings can share an area: it is sent once)
+    const parts = new Map(found.flatMap((w) => w.parts.map((part) => [part.area, part])));
     return {
       warnings: mergeChains([...texts.values()]).sort(
         (a, b) => ORDER[a.severity] - ORDER[b.severity],
       ),
-      areas: found.map((w) => w.polygons()),
+      areas: [...parts.values()].map((part) => part.polygons()),
     };
   }
 
@@ -500,6 +566,7 @@ export class WarningStore {
     if (!newest) throw new Error("KNMI warnings: no file");
     if (newest.filename === this.knmiFile) {
       this.checked.nl = Date.now();
+      await this.saveKnmi();
       return this.status.nl.ok(this.knmi.length);
     }
     const link = await this.fetchImpl(
@@ -517,10 +584,53 @@ export class WarningStore {
       signal: AbortSignal.timeout(30_000),
     });
     if (!file.ok) throw new Error(`KNMI warnings file: HTTP ${file.status}`);
-    this.knmi = parseKnmi((await file.json()) as { warnings?: KnmiWarning[] });
+    const answer = knmiAnswer(await file.json());
+    this.knmi = parseKnmi(answer);
     this.knmiFile = newest.filename;
+    this.knmiAnswer = answer;
     this.checked.nl = Date.now();
+    await this.saveKnmi();
     this.status.nl.ok(this.knmi.length);
+  }
+
+  /**
+   * KNMI's last answer (a few kB) with the time it was checked: after a restart the anonymous
+   * key may answer 429 for hours, and the Netherlands would have no warnings till then.
+   */
+  private async saveKnmi(): Promise<void> {
+    if (!this.knmiCopy) return;
+    const copy = { file: this.knmiFile, checked: this.checked.nl, answer: this.knmiAnswer };
+    try {
+      await writeFile(`${this.knmiCopy}.part`, gzipSync(JSON.stringify(copy)));
+      await rename(`${this.knmiCopy}.part`, this.knmiCopy);
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} KNMI warnings not saved: ${String(err)}`);
+    }
+  }
+
+  /** What `saveKnmi` kept, as old as it is: the map says so from 35 minutes on. */
+  loadKnmi(now = Date.now()): void {
+    if (!this.knmiCopy || !existsSync(this.knmiCopy)) return;
+    try {
+      const copy = JSON.parse(gunzipSync(readFileSync(this.knmiCopy)).toString("utf8")) as {
+        file: unknown;
+        checked: unknown;
+        answer: unknown;
+      };
+      const { file, checked } = copy;
+      const answer = knmiAnswer(copy.answer);
+      if (typeof file !== "string" || typeof checked !== "number")
+        throw new Error("no file or time");
+      // (a clock that was ahead: its age isn't known)
+      if (!(checked <= now)) throw new Error("a time ahead of ours");
+      this.knmi = parseKnmi(answer);
+      this.knmiFile = file;
+      this.knmiAnswer = answer;
+      this.checked.nl = checked;
+      this.status.nl.ok(this.knmi.length, { at: checked });
+    } catch (err) {
+      console.warn(`${new Date().toISOString()} KNMI warnings' copy left out: ${String(err)}`);
+    }
   }
 
   feeds() {
@@ -553,6 +663,7 @@ export class WarningStore {
           console.warn(`${new Date().toISOString()} KNMI warnings failed: ${String(err)}`);
         });
     };
+    this.loadKnmi();
     void knmi();
     setInterval(knmi, 600_000).unref();
     const poll = (
@@ -594,10 +705,10 @@ export class WarningStore {
       this.status.de
         .watch(() => this.refresh())
         .then(() =>
-          console.log(`${new Date().toISOString()} weather warnings: ${this.areas.length} areas`),
+          console.log(`${new Date().toISOString()} DWD warnings: ${this.areas.length} areas`),
         )
         .catch((err: unknown) =>
-          console.warn(`${new Date().toISOString()} weather warnings failed: ${String(err)}`),
+          console.warn(`${new Date().toISOString()} DWD warnings failed: ${String(err)}`),
         );
     void run();
     setInterval(run, everyS * 1000).unref();

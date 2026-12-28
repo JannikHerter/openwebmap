@@ -74,9 +74,32 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
     }),
   },
+  {
+    re: /\bMaps Data Amsterdam\b/g,
+    url: (m) => ({ text: m[0], url: "https://maps.amsterdam.nl/open_geodata/terms.php" }),
+  },
+  {
+    re: /Öffentliche WC-Anlagen Graz\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gv.at/datasets/oeffentliche-wc-anlagen-graz",
+    }),
+  },
+  {
+    re: /\bMIT\b/g,
+    url: (m) => ({ text: m[0], url: "https://opensource.org/license/mit" }),
+  },
+  {
+    re: /\bCeCarburant\b/g,
+    url: (m) => ({ text: m[0], url: "https://cecarburant.ro" }),
+  },
+  {
+    re: /\bwww\.cyfuel\.online\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.cyfuel.online/data/prices.json" }),
+  },
   // the timetables' (scripts/data/transit-feeds.py): the UK's and Norway's
   {
-    re: /\bOGL 3\.0(?![\w.])/g,
+    re: /\b(?:OGL 3\.0(?![\w.])|Open Government Licence v3\.0\b)/g,
     url: (m) => ({
       text: m[0],
       url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
@@ -85,6 +108,14 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     re: /\bNLOD 2\.0(?![\w.])/g,
     url: (m) => ({ text: m[0], url: "https://data.norge.no/nlod/en/2.0" }),
+  },
+  {
+    // its first version (JCDecaux's bikes)
+    re: /\bLicence Ouverte (?:v(?:ersion )?)?1\.0(?![\w.])/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf",
+    }),
   },
   {
     // Romania's open licence (its train timetable)
@@ -117,7 +148,12 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
-    // Croatia's open licence: its address register
+    // Croatia asks for a link to the published data as well as its open licence.
+    re: /\bDOF5 2025\/26\b/g,
+    url: (m) => ({ text: m[0], url: "https://geoportal.dgu.hr/cms/podaci-i-servisi/" }),
+  },
+  {
+    // Croatia's address register and orthophotos
     re: /\bOtvorena dozvola\b/gi,
     url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
   },
@@ -130,6 +166,15 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     // Madrid's (its timetables)
     re: /\bCRTM open data\b/g,
     url: (m) => ({ text: m[0], url: "https://www.crtm.es/licencia-de-uso" }),
+  },
+  {
+    re: /\bPOLREGIO open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://polregio.pl/pl/bip/rozklad-jazdy/" }),
+  },
+  {
+    // Warsaw's (its timetables)
+    re: /\bZTM open data\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/" }),
   },
   {
     re: /\bStrætó open data\b/g,
@@ -155,12 +200,25 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://opendata.swiss/en/terms-of-use#terms_by_ask" }),
   },
   {
+    // "Open use. Must provide the source" (Switzerland's shared bikes and scooters, BFE)
+    re: /\bOpendata BY\b(?! ASK)/gi,
+    url: (m) => ({ text: m[0], url: "https://opendata.swiss/en/terms-of-use#terms_by" }),
+  },
+  {
     // not a licence: a dataset whose terms ask for its title linked (BFE's "author, title
     // and link to the dataset")
     re: /\bLadestationen für Elektroautos\b/g,
     url: (m) => ({
       text: m[0],
       url: "https://opendata.swiss/de/dataset/ladestationen-fuer-elektroautos",
+    }),
+  },
+  {
+    // the same for Switzerland's shared bikes and scooters
+    re: /\bLocations and availability of shared mobility services in real time\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
     }),
   },
   {
@@ -171,6 +229,70 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
   {
     re: /\bev\.vialietuva\.lt\b/g,
     url: (m) => ({ text: m[0], url: "https://ev.vialietuva.lt/en/data-provision" }),
+  },
+  // Weather publishers and the terms for their maps.
+  {
+    re: /\balerts\.fmi\.fi\b/g,
+    url: (m) => ({ text: m[0], url: "https://alerts.fmi.fi/cap/feed/atom_fi-FI.xml" }),
+  },
+  {
+    re: /\bDHMZ\b/g,
+    url: (m) => ({ text: m[0], url: "https://meteo.hr/upozorenja/Croatia_Sea_Regions.tar" }),
+  },
+  {
+    re: /\bopendata\.geo\.meteoromania\.ro\b/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://opendata.geo.meteoromania.ro/catalog/ro.anm.warnings/",
+    }),
+  },
+  {
+    re: /\bFuente: AEMET\b/g,
+    url: (m) => ({ text: m[0], url: "https://www.aemet.es/es/nota_legal" }),
+  },
+  // The air networks’ source links, including FMI’s list of licensors.
+  {
+    re: /Department of Labour Inspection \(Cyprus\)/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api",
+    }),
+  },
+  {
+    re: /Miljødirektoratet/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html",
+    }),
+  },
+  {
+    re: /FMI \/ mittausverkot/g,
+    url: (m) => ({ text: m[0], url: "https://www.ilmatieteenlaitos.fi/liite-2" }),
+  },
+  {
+    re: /zrak\.fhmzbih\.gov\.ba/g,
+    url: (m) => ({ text: m[0], url: "https://zrak.fhmzbih.gov.ba/" }),
+  },
+  {
+    re: /\bElektro Ladestandorte Hamburg/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40",
+    }),
+  },
+  {
+    re: /\bBelib’/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#belib",
+    }),
+  },
+  {
+    re: /\bLetEl/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314",
+    }),
   },
   {
     // not a licence either: MeteoAlarm's terms ask for this link with its warnings

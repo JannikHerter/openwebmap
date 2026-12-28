@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,6 +46,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.core.importer.GpxTrack
+import org.openwebmap.app.core.importer.MAX_TRACK_FILE_BYTES
+import org.openwebmap.app.core.importer.parseTracks
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.formatDuration
@@ -50,9 +56,6 @@ import java.util.Locale
 import org.openwebmap.app.core.trip.isLoop
 import org.openwebmap.app.core.trip.loopLengthsKm
 import org.openwebmap.app.data.Prefs
-
-/** GPX files bigger than this are no track to follow (web: the same 10 MB). */
-private const val MAX_TRACK_FILE_BYTES = 10_000_000
 
 /**
  * Round trips, a trip by junction numbers, a fair place to meet and following a GPX file, for
@@ -231,8 +234,7 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
-    val limit = displayDistance(MAX_TRACK_M, Locale.forLanguageTag(vm.strings.locale))
+    var choices by remember { mutableStateOf<List<GpxTrack>?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -244,11 +246,11 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
                     }
                 }.getOrNull().orEmpty()
             }
-            error = when (vm.followTrack(text, resources.getString(R.string.trackStart), resources.getString(R.string.trackEnd))) {
-                TrackResult.OK -> null
-                TrackResult.INVALID -> resources.getString(R.string.trackInvalid)
-                TrackResult.TOO_LONG -> resources.getString(R.string.trackTooLong, limit)
-            }
+            val tracks = withContext(Dispatchers.Default) { parseTracks(text) }
+            val only = tracks.singleOrNull()
+            if (only != null && only.distanceM <= MAX_TRACK_M) {
+                vm.followTrack(only, resources.getString(R.string.trackStart), resources.getString(R.string.trackEnd))
+            } else choices = tracks
         }
     }
     Column {
@@ -265,13 +267,65 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
             }
         } else {
             // GPX files come with all sorts of types (often application/octet-stream)
-            OutlinedButton(onClick = { runCatching { open.launch(arrayOf("*/*")) } }, Modifier.padding(horizontal = 16.dp).testTag("trackChoose")) {
+            OutlinedButton(
+                onClick = { runCatching { open.launch(arrayOf("*/*")) }.onFailure { choices = emptyList() } },
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("trackChoose"),
+            ) {
                 OwmIcon(R.drawable.ic_download, null, size = 16.dp)
                 Text(stringResource(R.string.trackChoose), Modifier.padding(start = 6.dp))
             }
         }
-        error?.let { Hint(it, error = true, tag = "trackError") }
+        choices?.let { TrackDialog(vm, it, fromSettings = false, onClose = { choices = null }) }
     }
+}
+
+/** Show the choice or error even when the file button was at the bottom of the sheet. */
+@Composable
+internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings: Boolean, onClose: () -> Unit) {
+    val locale = Locale.forLanguageTag(vm.strings.locale)
+    val choose = tracks.any { it.distanceM <= MAX_TRACK_M }
+    var mode by rememberSaveable { mutableStateOf(vm.prefs.value.mode) }
+    val start = stringResource(R.string.trackStart)
+    val end = stringResource(R.string.trackEnd)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(if (choose) R.string.trackPick else R.string.trackFollow)) },
+        text = {
+            Column {
+                if (fromSettings && choose) {
+                    Text(stringResource(R.string.importTracks))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (option in TravelMode.entries) {
+                            FilterChip(mode == option, { mode = option }, { Text(stringResource(option.label)) })
+                        }
+                    }
+                }
+                if (tracks.isEmpty()) Text(stringResource(R.string.trackInvalid), Modifier.testTag("trackError"))
+                if (tracks.any { it.distanceM > MAX_TRACK_M }) {
+                    Text(stringResource(R.string.trackTooLong, displayDistance(MAX_TRACK_M, locale)), Modifier.testTag("trackError"))
+                }
+                if (choose) LazyColumn {
+                    itemsIndexed(tracks) { i, track ->
+                        TextButton(
+                            onClick = {
+                                onClose()
+                                vm.followTrack(track, start, end, mode.takeIf { fromSettings })
+                            },
+                            enabled = track.distanceM <= MAX_TRACK_M,
+                            modifier = Modifier.fillMaxWidth().testTag("trackChoice$i"),
+                        ) {
+                            val name = track.name.ifEmpty { stringResource(R.string.trackFollow) }
+                            Text("${i + 1}. $name", Modifier.weight(1f).padding(end = 8.dp))
+                            Text(displayDistance(track.distanceM, locale))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text(stringResource(if (choose) R.string.cancel else R.string.close)) }
+        },
+    )
 }
 
 /** Up to `limit` bytes of a stream (InputStream.readNBytes needs API 33). */

@@ -5,6 +5,7 @@ import fixture from "../../../../packages/shared/src/fixtures/warnings-map.json"
 };
 import type { LngLat } from "../lib/geo.ts";
 import {
+  gapsGeoJson,
   hatch,
   lookAt,
   oldSince,
@@ -33,6 +34,7 @@ it.each(fixture.views)("says what a view shows: $name", (v) => {
   );
   expect(seen.state ?? null).toBe(v.state);
   expect(seen.gaps.map((g) => g.country)).toEqual(v.gaps);
+  expect(seen.coast.map((g) => g.country)).toEqual(v.coast ?? []);
 });
 
 it.each(fixture.taps)("finds the warnings at $at, $span", (tap) => {
@@ -71,6 +73,10 @@ it("gives the map the areas in the order they are drawn, with the time each hold
   expect(features[0]?.geometry.coordinates[0]).toHaveLength(2);
   // a warning whose area the answer lacks is left out, not a crash
   expect(readWarnings({ ...answer, shapes: [] }).warnings).toEqual([]);
+});
+
+it("hatches no country where only warnings for the coast are missing", () => {
+  expect(gapsGeoJson(data).features.map((f) => f.properties.country)).toEqual(["be"]);
 });
 
 it("hatches without a seam where the pattern repeats", () => {

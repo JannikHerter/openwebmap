@@ -43,6 +43,12 @@ class ChargingTest {
         val at = LngLat(10.53, 52.27)
         val a = loc("ocpdb:1", at).copy(source = "ocpdb")
         val b = loc("ocpdb:2", at).copy(source = "ocpdb")
+        val register = loc("bnetza:2", at).copy(source = "bnetza")
+        val city = register.copy(source = "hamburg")
+        val saved = placeFromLocation(city, "Station")
+        assertEquals(placeFromLocation(register, "Station").id, saved.id)
+        assertEquals(register, locationFor(listOf(a, register), saved))
+        assertEquals(city, locationFor(listOf(a, city), saved))
         assertEquals("ocpdb:2", locationFor(listOf(a, b), Place("charging:ocpdb:ocpdb:2", "B", at))?.id)
         assertEquals("ocpdb:1", locationFor(listOf(a, b), Place("osm:node:1", "Station", at))?.id)
     }
@@ -82,7 +88,7 @@ class ChargingTest {
         assertEquals(listOf("in"), inner.locations.map { it.id })
         assertEquals("4.80000,52.30000,5.00000,52.40000", http.to("/api/places/v1/charging").single().param("bbox"))
         // only the publishers this build credits (the service leaves the others out)
-        assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement,irve,fintraffic,vialietuva,tii,yme", http.to("/api/places/v1/charging").single().param("sources"))
+        assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement,irve,fintraffic,vialietuva,tii,yme,hamburg,belib,letel,greenmobility,evolt,chargyuk", http.to("/api/places/v1/charging").single().param("sources"))
         // a minute later the counts are old
         now = 61_000
         api.inBox(org.openwebmap.app.core.geo.BBox(4.89, 52.36, 4.91, 52.38))

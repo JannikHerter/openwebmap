@@ -1,8 +1,10 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { type Credit, namedCredits } from "@openwebmap/shared/transit-attribution";
 import type { RouteOptions } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
+import { inClosedArea } from "../lib/region.ts";
 import type { Place } from "../search/photon.ts";
 import { keepTransitCredits } from "./sources.ts";
 
@@ -136,6 +138,8 @@ export interface MotisLeg {
     toStationName?: string;
     rentalUriWeb?: string;
     url?: string;
+    /** Whose data says where it stands. */
+    credit?: unknown;
   };
 }
 
@@ -226,6 +230,8 @@ export interface TransitLeg {
     electric?: boolean;
     /** The operator's page for this vehicle or station (opened by the user). */
     url?: string;
+    /** Whom to name for its data, if the server says. */
+    credit?: Credit;
   };
   vehicle?: VehicleKind;
   /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
@@ -545,6 +551,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));
+    const [credit] = namedCredits([r.credit]);
     out.rental = {
       system: r.systemName ?? "",
       ...(r.formFactor ? { formFactor: r.formFactor } : {}),
@@ -554,6 +561,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
         ? { electric: true }
         : {}),
       ...(url ? { url } : {}),
+      ...(credit ? { credit } : {}),
     };
   }
   if (!street) {
@@ -851,10 +859,11 @@ const LONG_WALK = "long:";
 
 const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
+/** Shared bikes and scooters are no option in a wheelchair, nor with a bike of one's own. */
+const asksForSharing = (q: TransitQuery) => !!q.sharing && !q.wheelchair && !q.bike;
+
 export function planUrl(query: TransitQuery): string {
-  // shared bikes and scooters are no option in a wheelchair
-  // (nor with a bike of one's own)
-  const q = query.wheelchair || query.bike ? { ...query, sharing: false } : query;
+  const q = { ...query, sharing: asksForSharing(query) };
   const long = q.longWalk || q.cursor?.startsWith(LONG_WALK);
   const walk = long ? "2700" : "900";
   const params = new URLSearchParams({
@@ -878,6 +887,8 @@ export function planUrl(query: TransitQuery): string {
   if (q.time !== undefined) params.set("time", new Date(q.time).toISOString());
   if (q.cursor) params.set("pageCursor", q.cursor.replace(LONG_WALK, ""));
   if (q.sharing) {
+    // we name the publisher on each rental leg (without this only those old apps name come)
+    params.set("credits", "1");
     params.set("preTransitModes", "WALK,RENTAL");
     params.set("postTransitModes", "WALK,RENTAL");
   }
@@ -891,7 +902,11 @@ export function planUrl(query: TransitQuery): string {
   return `${BASE}/v6/plan?${params}`;
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+export async function getJson<T>(
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs?: number,
+): Promise<T> {
   const res = await fetch(url, { signal: withTimeout(signal, timeoutMs) });
   // (the service's "too many plans, try later")
   checkShare(res);
@@ -937,8 +952,14 @@ export async function hikersCarParks(
     }));
 }
 
+/** The service would still answer with a walk or ride between two stops in the same closed area. */
+async function refuseClosed(from: LngLat, to: LngLat): Promise<void> {
+  if (await inClosedArea([from, to])) throw new TransitError("a stop is in a closed area", true);
+}
+
 /** Empty access modes skip timetable routing. The service still routes both walks. */
 export async function directRentals(from: LngLat, to: LngLat, signal: AbortSignal) {
+  await refuseClosed(from, to);
   const params = new URLSearchParams({
     fromPlace: latLon(from),
     toPlace: latLon(to),
@@ -946,6 +967,7 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
     postTransitModes: "",
     directModes: "RENTAL",
     maxDirectTime: "3600",
+    credits: "1",
   });
   const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
   const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);
@@ -956,6 +978,7 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
 
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+  await refuseClosed(q.from, q.to);
   // shared bikes and scooters make MOTIS search many more ways: give it longer
   return parsePlan(
     await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
@@ -1009,6 +1032,47 @@ export async function planTransit(
     ...(earlierCursor ? { earlierCursor } : {}),
     ...(laterCursor ? { laterCursor } : {}),
   };
+}
+
+/** So long the search without shared vehicles has the server to itself. Most take 0.5 s. */
+const HEAD_START_MS = 700;
+
+/**
+ * `planTransit` for a list. Finding shared vehicles takes the service seconds, so the trips
+ * without them are asked for too and go to `onFirst`, if there are any, before the whole plan is
+ * there. That plan starts a little later: both at once would wait for the same Valhalla, and the
+ * first list with them (docs/data-sources/transit.md#trips-in-two-steps). When the first answer has
+ * only the walk, that is what is left if the whole plan fails or has none (it looks for shorter ones).
+ */
+export async function planInSteps(
+  q: TransitQuery,
+  signal: AbortSignal,
+  onFirst: (plan: TransitPlan) => void,
+): Promise<TransitPlan> {
+  if (!asksForSharing(q)) return planTransit(q, signal);
+  let late = false;
+  let onFoot: TransitPlan | undefined;
+  const first = planOnce({ ...q, sharing: false }, signal).then(
+    (plan) => {
+      if (late || signal.aborted) return;
+      if (plan.itineraries.length) onFirst(plan);
+      else if (plan.walk) onFoot = plan;
+    },
+    () => {}, // (the whole plan says what is wrong)
+  );
+  await Promise.race([first, new Promise((resolve) => setTimeout(resolve, HEAD_START_MS))]);
+  // (another trip meanwhile: the service isn't asked at all)
+  signal.throwIfAborted();
+  try {
+    const plan = await planTransit(q, signal);
+    late = true;
+    return onFoot?.walk ? { walk: onFoot.walk, ...plan } : plan;
+  } catch (err) {
+    await first;
+    signal.throwIfAborted();
+    if (onFoot) return onFoot;
+    throw err;
+  }
 }
 
 /** The MOTIS modes `vehicleKind` makes each kind of. */
