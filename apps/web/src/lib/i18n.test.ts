@@ -11,7 +11,7 @@ const files = readdirSync(dir)
   .filter((f) => f.endsWith(".json"))
   .map((f) => f.replace(/\.json$/, ""));
 
-/** The texts whose {date} is a day and short month (`formatDay` in fuel/FuelInfo.tsx). */
+/** The texts whose {date} is a day and short month (`formatDay` in fuel/fuel.ts). */
 const SHORT_DATE_KEYS = ["fuelMaxNote"];
 const CATEGORIES = ["zero", "one", "two", "few", "many", "other"];
 const pluralBase = (key: string) => {
@@ -187,6 +187,13 @@ describe("t, tn", () => {
 
   it("speaks in the narration language", () => {
     expect(tSpeech("arrived")).toBe("You have arrived");
+  });
+
+  it("isolates Latin names in Arabic sentences, or a bracket at their end jumps to the other side", () => {
+    // (U+2068 and U+2069 show nothing, so a new translation easily loses them)
+    const ar = read("ar");
+    expect(ar.wxOsmArea).toContain("\u2068{area}\u2069");
+    expect(ar.forecastSource).toContain("\u2068{station}\u2069");
   });
 
   it("covers every Arabic form in the Arabic dictionary", () => {

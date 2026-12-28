@@ -12,10 +12,10 @@ import org.junit.Test
 import java.io.File
 
 class TextTest {
-    /** The geocoder's own outputs (apps/geocoder/src/text.rs writes them): the same here. */
+    /** The geocoder's own outputs (engine/crates/owm-search/src/text.rs writes them): the same here. */
     @Test
     fun `folds and splits like the geocoder`() {
-        val file = File("../../geocoder/testdata/text-vectors.json")
+        val file = File("../../../engine/crates/owm-search/testdata/text-vectors.json")
         val vectors = Json.parseToJsonElement(file.readText()) as JsonArray
         assert(vectors.size > 50)
         for (v in vectors) {

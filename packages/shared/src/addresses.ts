@@ -2,7 +2,7 @@
  * The order an address is written in, by country: "12 rue de la Paix, 75002 Paris", "Calle Mayor
  * 1, 28013 Madrid", "10 Downing Street, London SW1A 2AA". n is the house number, s the street,
  * z the postcode, c the city. Only the countries that differ from `USUAL`; the geocoder's
- * apps/geocoder/src/countries.json has all of them, and addresses.test.ts compares the two.
+ * engine/crates/owm-search/src/countries.json has all of them, and addresses.test.ts compares the two.
  * The Android app has a port (core/text/AddressOrder.kt).
  */
 const USUAL = "s n, z c";

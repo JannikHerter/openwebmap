@@ -191,6 +191,10 @@ private fun ownFare(leg: TransitLeg, country: String) = OWN_FARES.any { o ->
         (o.agency?.containsMatchIn(leg.agency.orEmpty()) == true || o.line?.containsMatchIn(leg.line.orEmpty()) == true)
 }
 
+/** All of it on local transport in Germany, as far as known. */
+fun deutschlandticketCovers(it: TransitItinerary): Boolean =
+    itineraryFare(it).let { fare -> fare is Fare.Deutschlandticket || fare is Fare.Single }
+
 fun itineraryFare(it: TransitItinerary): Fare? {
     // a shared bike or scooter costs money of its own: no "free"
     if (it.legs.any { l -> l.kind == LegKind.RENTAL }) return null

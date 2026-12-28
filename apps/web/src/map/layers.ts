@@ -9,8 +9,15 @@ export interface MapLayers {
   contours: boolean;
   /** Rain radar overlay (DWD). */
   radar: boolean;
-  /** Air quality measured at stations (UBA, IRCEL-CELINE). */
+  /** Air quality measured at stations (national networks and EEA). */
   air: boolean;
+  /** Weather warnings as areas (the national services). */
+  warnings: boolean;
+  /** The next days from a weather model, one of the two at a time (both are colours everywhere). */
+  temperature: boolean;
+  wind: boolean;
+  /** Sun and shade on the streets (sky/SkyLayer.tsx), where the server has the tiles. */
+  sky: boolean;
   /** Waymarked hiking and cycling routes (OSM route relations). */
   hiking: boolean;
   cycling: boolean;
@@ -36,6 +43,10 @@ export const DEFAULT_LAYERS: MapLayers = {
   contours: false,
   radar: false,
   air: false,
+  warnings: false,
+  temperature: false,
+  wind: false,
+  sky: false,
   hiking: false,
   cycling: false,
   indoor: false,
@@ -52,6 +63,10 @@ function fromStored(stored: Partial<MapLayers>): MapLayers {
     contours: stored.contours === true,
     radar: stored.radar === true,
     air: stored.air === true,
+    warnings: stored.warnings === true,
+    temperature: stored.temperature === true,
+    wind: stored.wind === true,
+    sky: stored.sky === true,
     hiking: stored.hiking === true,
     cycling: stored.cycling === true,
     indoor: stored.indoor === true,

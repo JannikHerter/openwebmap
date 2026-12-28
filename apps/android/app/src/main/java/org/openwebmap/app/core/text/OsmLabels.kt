@@ -55,6 +55,7 @@ private val KINDS: Map<String, Map<String, String>> = mapOf(
     "stop_position" to mapOf("en" to "Stop", "de" to "Haltestelle", "nl" to "Halte", "fr" to "Arrêt"),
     "halt" to mapOf("en" to "Railway halt", "de" to "Haltepunkt", "nl" to "Stopplaats", "fr" to "Halte ferroviaire"),
     "subway_entrance" to mapOf("en" to "Metro entrance", "de" to "U-Bahn-Eingang", "nl" to "Metro-ingang", "fr" to "Entrée de métro"),
+    "drinking_water" to mapOf("en" to "Drinking water", "de" to "Trinkwasser", "nl" to "Drinkwater", "fr" to "Eau potable"),
     "atm" to mapOf("en" to "Cash machine", "de" to "Geldautomat", "nl" to "Pinautomaat", "fr" to "Distributeur"),
     "toilets" to mapOf("en" to "Toilets", "de" to "Toiletten", "nl" to "Toiletten", "fr" to "Toilettes"),
     "post_office" to mapOf("en" to "Post office", "de" to "Postfiliale", "nl" to "Postkantoor", "fr" to "Bureau de poste"),

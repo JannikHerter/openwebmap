@@ -1,0 +1,51 @@
+{
+  "last_updated": "2026-12-25T09:19:57.9294407+01:00",
+  "ttl": 300,
+  "version": "3.1",
+  "data": {
+    "stations": [
+      {
+        "station_id": "1569",
+        "name": [
+          {
+            "text": "Liberté",
+            "language": "fr"
+          }
+        ],
+        "lat": 48.10719847,
+        "lon": -1.674557443,
+        "parking_type": "street_parking",
+        "capacity": 3,
+        "is_virtual_station": false
+      },
+      {
+        "station_id": "1585",
+        "name": [
+          {
+            "text": "Puits Mauger",
+            "language": "fr"
+          }
+        ],
+        "lat": 48.1055846,
+        "lon": -1.683548045,
+        "parking_type": "street_parking",
+        "capacity": 4,
+        "is_virtual_station": false
+      },
+      {
+        "station_id": "1572",
+        "name": [
+          {
+            "text": "Colombier",
+            "language": "fr"
+          }
+        ],
+        "lat": 48.104881,
+        "lon": -1.680479,
+        "parking_type": "underground_parking",
+        "capacity": 6,
+        "is_virtual_station": false
+      }
+    ]
+  }
+}
