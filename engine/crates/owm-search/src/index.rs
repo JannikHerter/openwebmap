@@ -199,8 +199,9 @@ pub trait Index {
     fn postcodes(&self, words: &[String], country: Option<&str>, k: usize) -> Answer<Vec<u32>>;
     /// the documents of all pools
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>>;
-    /// whether this phrase (`text::norm_phrase`) is the word for a kind of place (`kinds.rs`)
-    fn is_kind(&self, norm: &str) -> Answer<bool>;
+    /// the tags of the kind of place that this phrase (`text::norm_phrase`) is the word for, if it is
+    /// one (`kinds::of`)
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>>;
     /// in how many documents a word (or prefix) is
     fn frequency(&self, field: Field, word: &str) -> Answer<f64>;
 

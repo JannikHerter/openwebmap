@@ -128,15 +128,18 @@ enum class WalkType { WALK, HIKE }
 val SAC_LEVELS = 1..6
 const val DEFAULT_HIKE_DIFFICULTY = 3
 
+val TRUCK_HEIGHT = 1.5..5.0
+val TRUCK_WEIGHT = 2.0..60.0
+
 @Serializable
 data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
     val vehicle: Vehicle = Vehicle.CAR,
-    /** Truck dimensions (only for `Vehicle.TRUCK`). */
-    val truckHeightM: Double = 4.0,
-    val truckWeightT: Double = 18.0,
+    /** Truck dimensions. Null means a shared trip needs a correction. */
+    val truckHeightM: Double? = 4.0,
+    val truckWeightT: Double? = 18.0,
     val bikeType: BikeType = BikeType.CITY,
     val walkType: WalkType = WalkType.WALK,
     /** Hike only: the hardest SAC level allowed (`SAC_LEVELS`). */
@@ -179,6 +182,10 @@ data class RouteOptions(
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
 ) {
+    val invalidTruck: Boolean
+        get() = vehicle == Vehicle.TRUCK &&
+            (truckHeightM == null || truckHeightM !in TRUCK_HEIGHT || truckWeightT == null || truckWeightT !in TRUCK_WEIGHT)
+
     fun speedRange(mode: TravelMode): IntRange? = when (mode) {
         TravelMode.CAR -> if (vehicle == Vehicle.CAR && !eco) 60..250 else null
         TravelMode.BIKE -> 5..60

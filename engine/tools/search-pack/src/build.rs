@@ -1,6 +1,6 @@
 //! Writes a pack from a finished index (`owm_search::pack` has the layout).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -836,18 +836,19 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     sections.push(("words of addresses", raw, stored));
 
     // the words for a kind of place: a search asks for one of the pages, whatever is typed
-    let words_of_kinds: BTreeSet<String> = owm_search::kinds::words().collect();
-    let words_of_kinds: Vec<&str> = words_of_kinds.iter().map(String::as_str).collect();
+    let words_of_kinds: Vec<(&String, String)> =
+        owm_search::kinds::words().iter().map(|(w, tags)| (w, format!("{w}\t{tags}"))).collect();
     let mut kind_pages = Pages::default();
     let mut last = "";
     let (mut stored, mut raw) = (0, 0);
     for page in words_of_kinds.chunks(o.kinds) {
-        let bytes = area_write::vocabulary(page);
+        let lines: Vec<&str> = page.iter().map(|(_, line)| line.as_str()).collect();
+        let bytes = area_write::vocabulary(&lines);
         raw += bytes.len() as u64;
         let l = w.linked(&bytes)?;
         stored += l.len as u64;
-        kind_pages.0.push((after(last, page[0]), l));
-        last = page[page.len() - 1];
+        kind_pages.0.push((after(last, page[0].0), l));
+        last = page[page.len() - 1].0;
     }
     sections.push(("words for a kind", raw, stored));
 
@@ -1370,6 +1371,7 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> (Vec<u8>, Vec<u
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::sync::Arc;
 
     use super::*;
@@ -2270,8 +2272,7 @@ mod tests {
             Host::open(Arc::new(std::fs::File::open(dir.join("pack")).unwrap()), 1 << 24, Limits::default())
                 .unwrap();
         let kind = |answer: &str| serde_json::from_str::<Value>(answer).unwrap()["kind_word"] == true;
-        let all: BTreeSet<String> = owm_search::kinds::words().collect();
-        let all: Vec<String> = all.into_iter().collect();
+        let all: Vec<String> = owm_search::kinds::words().keys().cloned().collect();
         assert!(all.len() > 7000);
         let some = all.iter().step_by(37).cloned();
         let others =
@@ -2299,10 +2300,10 @@ mod tests {
         let mut loaded = 0;
         for page in all.chunks(Options::default().kinds) {
             let last = &page[page.len() - 1];
-            for (word, is) in [(&page[0], true), (last, true), (&format!("{last}\u{1}"), false)] {
-                let mut job = retry(|s| Searcher::new(&pack, s).is_kind(word));
+            for word in page.iter().chain([&format!("{last}\u{1}")]) {
+                let mut job = retry(|s| Searcher::new(&pack, s).kind_of(word));
                 let (said, traffic) = drive(&store, &mut job, 0, read).unwrap();
-                assert_eq!(said, is, "{word}");
+                assert_eq!(said, owm_search::kinds::of(word), "{word}");
                 assert!(traffic.round_trips <= 1 && traffic.requests <= 1, "{word}: {traffic:?}");
                 loaded += traffic.requests;
             }

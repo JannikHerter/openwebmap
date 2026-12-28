@@ -855,8 +855,8 @@ fn gather(
 /// `Err(Stop::Miss)`: some of the index has to be loaded first, then call again.
 /// The whole query is the word for a kind of place ("kino"), so the ones around come first. The apps
 /// are told (`kind_word`): they put the best-known place anywhere before other answers.
-pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Answer<bool> {
-    Ok(e.weights().far_kind > 0.0 && e.is_kind(&text::norm_phrase(&p.q))?)
+pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Answer<Option<String>> {
+    if e.weights().far_kind > 0.0 { e.kind_of(&text::norm_phrase(&p.q)) } else { Ok(None) }
 }
 
 pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
@@ -1628,6 +1628,8 @@ fn score(
         /// taken off the final score: for being far away (`far_typed`), and the typos in a house's
         /// address
         less: f64,
+        /// `rr`, or 1 for one of the kind of place asked for
+        called: f64,
         /// every query word matched (word or prefix)
         all: bool,
         /// `rr` as far as it says that the place searched for is found (`rerank_shown`)
@@ -1665,11 +1667,13 @@ fn score(
     let home_cc = ctx.home;
     // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
     // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
-    let kind = asks_for_kind(e, p)?;
+    let kind_tags = asks_for_kind(e, p)?;
     // km from the map's centre, and whether it is in another country (nothing if we don't know
     // ours, at sea: only a kind of place is one around there too)
     let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {
-        let Some((blon, blat)) = p.bias.filter(|_| kind || home_cc.is_some()) else { return (0.0, false) };
+        let Some((blon, blat)) = p.bias.filter(|_| kind_tags.is_some() || home_cc.is_some()) else {
+            return (0.0, false);
+        };
         (dist_km(blon, blat, lon, lat), home_cc.is_some_and(|home| e.country(d) != home))
     };
     // what a place abroad loses of its score
@@ -1693,7 +1697,7 @@ fn score(
     // query names its city ("aok hof")
     let far_typed = |km: f64, town: Town, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
         let unknown = 1.0 - ramp(imp, w.known, w.known_by);
-        if kind {
+        if kind_tags.is_some() {
             // (the national library is one of the kind, however well known)
             let (from, less) = match town {
                 Town::Called => (w.far_km, unknown),
@@ -1720,6 +1724,14 @@ fn score(
             s += w.short;
         }
         s
+    };
+    // … and for not being of the kind asked for: a pub called "Airport Tavern"
+    let other_kind = |(k, v): (&str, &str), imp: f64| -> f64 {
+        let less = if (k, v) == ("building", "yes") { w.some_building } else { w.other_kind };
+        match &kind_tags {
+            Some(tags) if !kinds::is_one(tags, k, v) => less * (1.0 - ramp(imp, w.known, w.known_by)),
+            _ => 0.0,
+        }
     };
     // Pre-selection without the documents' details (which query found it, importance, location):
     // those are the largest part of an index and rarely in memory.
@@ -1755,6 +1767,9 @@ fn score(
                 s += w.sel_factor * (1.0 - wimp) * decay(b, lon, lat);
             }
             s -= w.sel_factor * border(place(&d, lon, lat), lon, lat, e.importance(&d));
+            if !matches!(e.kv(&d), ("place", "city" | "town")) {
+                s -= w.sel_factor * other_kind(e.kv(&d), e.importance(&d));
+            }
             if pc_query && d.flags & model::F_POSTCODE != 0 {
                 s += 50.0;
             }
@@ -2003,6 +2018,7 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
+                            called: rr,
                             less: less
                                 + far_typed(
                                     place(&d, hlon, hlat).0,
@@ -2100,7 +2116,17 @@ fn score(
             }
             _ => Town::No,
         };
-        let far = far_typed(away.0, town, geo, there, rr, imp);
+        // (a town shown by that name isn't too much either: a larger one at home, a small one near)
+        let named = matches!(town, Town::Called) && v != "village" && vw.name.as_ref() == Some(&q.norm);
+        let unlike = match away {
+            (_, false) if named && imp >= w.kind_town => 0.0,
+            (km, _) if named => other_kind((k, v), imp) * ramp(km, 50.0, 50.0),
+            _ => other_kind((k, v), imp),
+        };
+        // one of the kind counts as called just that, whatever its name
+        let alike = w.kind_name > 0.0 && !fuzzy && kind_tags.as_ref().is_some_and(|tags| kinds::is_one(tags, k, v));
+        let called = if alike { 1.0 } else { rr };
+        let far = far_typed(away.0, town, geo, there, rr, imp) + unlike;
         let city = if city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)? {
             Some(Named::Town)
         } else {
@@ -2115,11 +2141,12 @@ fn score(
             cov,
             tx: text_done,
             rr,
-            sel: sel(text_sel, rr, imp, lon, lat, other)
-                + if starts { w.sel_start } else { 0.0 }
-                + if rr >= 0.95 { w.sel_exact } else { 0.0 }
+            sel: sel(text_sel, called, imp, lon, lat, other)
+                + if starts || alike { w.sel_start } else { 0.0 }
+                + if called >= 0.95 { w.sel_exact } else { 0.0 }
                 - w.sel_factor * (border(away, lon, lat, imp) + far),
             less: far,
+            called,
             all: all && !for_houses,
             sure,
             // (F_STREET is also a bus stop's: everything OSM has as highway=*)
@@ -2279,7 +2306,7 @@ fn score(
             // Photon's whole-name match (field.name.full) weighs a lot in its text score
             let text = w.text * c.cov / max_cov
                 + w.text_idf * c.tx / max_tx
-                + if c.rr >= 0.95 && c.target != Target::Hn(0) { w.text_exact } else { 0.0 };
+                + if c.called >= 0.95 && c.target != Target::Hn(0) { w.text_exact } else { 0.0 };
             let loc = bias.map(|b| b.score(c.lon, c.lat)).unwrap_or(0.0);
             let addr = if !matches!(c.target, Target::Hn(_)) {
                 0.0
@@ -2294,13 +2321,13 @@ fn score(
                 None => 0.0,
             };
             // … unless the name is exactly what was typed ("Kall" the town)
-            let imp = if c.rr >= 0.95 { c.imp } else { c.imp * imp_factor };
+            let imp = if c.called >= 0.95 { c.imp } else { c.imp * imp_factor };
             // Photon's short queries demote objects of type "other" (POIs, land use …)
             let kind = if short && !c.other { w.short_final } else { 0.0 };
             let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
-            let s = text + c.rr + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
+            let s = text + c.called + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
             let debug = p.debug.then(|| {
-                let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.rr, imp, loc, addr, away, c.sel].map(thousandths);
+                let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.called, imp, loc, addr, away, c.sel].map(thousandths);
                 let home = home_cc.unwrap_or("");
                 format!("score {s} = text {text} + rerank {rr} + importance {imp} + location {loc} + address {addr} - away {away}; home {home}; selection {sel}")
             });

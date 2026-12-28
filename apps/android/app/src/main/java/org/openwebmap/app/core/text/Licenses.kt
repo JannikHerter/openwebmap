@@ -39,6 +39,12 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
         LicensePart.Licence(m.value, "https://www.govdata.de/dl-de/zero-2-0")
     },
     Regex("""\bMaps Data Amsterdam\b""") to { m -> LicensePart.Licence(m.value, "https://maps.amsterdam.nl/open_geodata/terms.php") },
+    Regex("""\bFuentes de agua para beber\b""") to { m ->
+        LicensePart.Licence(m.value, "https://datos.madrid.es/dataset/300051-0-fuentes/information")
+    },
+    Regex("""\bAseos públicos fijos con publicidad\b""") to { m ->
+        LicensePart.Licence(m.value, "https://datos.madrid.es/dataset/300103-0-aseos-publicos-operativos/information")
+    },
     Regex("""Öffentliche WC-Anlagen Graz\b""") to { m -> LicensePart.Licence(m.value, "https://www.data.gv.at/datasets/oeffentliche-wc-anlagen-graz") },
     // the Overture Maps places: Overture's own licence, Foursquare's and the database we derive
     // from OSM's
@@ -89,6 +95,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bMZK-Pabianice open data\b""") to { m -> LicensePart.Licence(m.value, "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/") },
     Regex("""\bZIM Słupsk open data\b""") to { m -> LicensePart.Licence(m.value, "https://zimslupsk.pl/otwarte-dane.html") },
     Regex("""\bMZK Zielona Góra open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.mzk.zgora.pl/dla-deweloperow") },
+    Regex("""\bAMB open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html") },
     Regex("""\bPOLREGIO open data\b""") to { m -> LicensePart.Licence(m.value, "https://polregio.pl/pl/bip/rozklad-jazdy/") },
     // Warsaw's (its timetables)
     Regex("""\bZTM open data\b""") to { m -> LicensePart.Licence(m.value, "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/") },

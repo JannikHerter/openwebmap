@@ -1156,6 +1156,6 @@ export interface Facility {
   credit: string;
   /** Suppress a second pin within this many metres. Default 45. */
   duplicateM?: number;
-  /** Paris only. Date of the register, not a live check or a promise of access. */
+  /** Date of the register, not a live check or a promise of access. */
   report?: { date: string; working: boolean };
 }

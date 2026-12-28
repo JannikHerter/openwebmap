@@ -167,7 +167,7 @@ pub struct Pack {
     top: Rc<Vec<Entry>>,
     pages: Pages,
     words: Pages,
-    /// the words for a kind of place (`kinds.rs`)
+    /// the words for a kind of place with its tags (`kinds.rs`): "kino", a tab, "amenity=cinema"
     kinds: Pages,
     pub limits: Limits,
 }
@@ -365,8 +365,8 @@ struct Session {
     held: Shelf,
     /// … and the bytes they take in memory, about (`Limits::memory`)
     memory: usize,
-    /// whether a phrase is the word for a kind of place
-    kind: Option<(String, bool)>,
+    /// the tags of the kind of place that a phrase is the word for
+    kind: Option<(String, Option<String>)>,
     /// whether an address of an area has a word (or one that starts like it); for `usize::MAX`: whether
     /// no place at all has it
     in_address: HashMap<(usize, String, bool), bool>,
@@ -1905,16 +1905,18 @@ impl Index for Searcher<'_> {
         Ok(out)
     }
 
-    fn is_kind(&self, norm: &str) -> Answer<bool> {
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>> {
         let kinds = &self.pack.kinds;
-        let Some(page) = kinds.page_of(norm) else { return Ok(false) };
-        if let Some((_, is)) = self.session.borrow().kind.as_ref().filter(|k| k.0 == norm) {
-            return Ok(*is);
+        let Some(page) = kinds.page_of(norm) else { return Ok(None) };
+        if let Some((_, tags)) = self.session.borrow().kind.as_ref().filter(|k| k.0 == norm) {
+            return Ok(tags.clone());
         }
         let list = self.unpacked("pages", kinds.0[page].1, area::vocabulary)?;
-        let is = list.binary_search_by(|w| w.as_str().cmp(norm)).is_ok();
-        self.session.borrow_mut().kind = Some((norm.to_string(), is));
-        Ok(is)
+        let at = list.partition_point(|line| line.split('\t').next() < Some(norm));
+        let line = list.get(at).and_then(|line| line.split_once('\t'));
+        let tags = line.filter(|(word, _)| *word == norm).map(|(_, tags)| tags.to_string());
+        self.session.borrow_mut().kind = Some((norm.to_string(), tags.clone()));
+        Ok(tags)
     }
 
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {

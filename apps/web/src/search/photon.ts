@@ -546,13 +546,30 @@ export function mergeResults(
   /**
    * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
    * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-   * exactly that name still leads.
+   * exactly that name in the same country still leads, if the geocoder has it first.
    */
   kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  // (of a kind of place only a town of exactly that name leads from far away: Çeşme, "fountain")
-  const mayLead = (p: Place) => !kind || (MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q);
+  const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
+  const around = (p: Place) =>
+    near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
+  // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
+  // means it and it is in our country, that of the nearest place found: Çeşme, "fountain", in Turkey,
+  // but in Spain "piscina" is no village in Italy)
+  const home =
+    kind && view
+      ? biased
+          .filter((p) => p.country && around(p))
+          .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
+          .sort((a, b) => a.m - b.m)[0]?.country
+      : undefined;
+  const mayLead = (p: Place) =>
+    !kind ||
+    (MAJOR_KINDS.has(p.kind ?? "") &&
+      normalize(p.name) === q &&
+      (around(p) ||
+        ((!global[0] || p.id === global[0].id) && (!home || !p.country || p.country === home))));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
@@ -561,6 +578,7 @@ export function mergeResults(
       (p) =>
         MAJOR_KINDS.has(p.kind ?? "") &&
         normalize(p.name) === q &&
+        mayLead(p) &&
         (accents(p.name) || !accents(query.trim())),
     )
     .slice(0, 2);
@@ -584,7 +602,6 @@ export function mergeResults(
     ) ||
       (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
-  const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
   // the station itself and everything else with that name
   const aboutParking = /park|halte|stop|bus/i.test(q);
@@ -603,26 +620,22 @@ export function mergeResults(
     PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
       ? 1
       : 0;
-  // within a group, places near the view before far ones (Photon's bias can still put Halle's
-  // Hauptbahnhof before Cologne's), then Photon's order
-  const around = (p: Place) =>
-    near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
   // A well-known place far away stays behind those around the map the geocoder ranked before it:
   // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
   const firstAround = biased.findIndex((p) => hasWord(p) && !isStreet(p) && around(p));
   const wellKnownHere = (p: Place, i: number) =>
     wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
   const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
-  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
-  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
-  const airportNamed = (p: Place) => hasWord(p) && (q.length >= 5 || exact.length > 0);
-  // an airport around but outside the view, of the search without a position, is one of them:
-  // from the middle of London "airport" is Heathrow too
-  const beyondView = kind ? airports.filter((p) => airportNamed(p) && !near(p) && around(p)) : [];
-  const ranked = [...biased, ...beyondView.slice(0, 1)]
-    .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
-    .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
-    .map(({ p }) => p);
+  // within a group, places near the view before far ones (Photon's bias can still put Halle's
+  // Hauptbahnhof before Cologne's), then Photon's order
+  // (of a kind of place the geocoder's order stays: it knows which ones are of the kind, whatever
+  // they are called: "Lukaskirche" before the bus stop "Kirche")
+  const ranked = kind
+    ? biased
+    : biased
+        .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
+        .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
+        .map(({ p }) => p);
   const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
   // Photon's own best unbiased guess, when it is a well-known place: it matches every
   // language's name, so it finds "Kölner Dom" in an English UI (shown as "Cologne
@@ -694,8 +707,12 @@ export function mergeResults(
     );
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
+  // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
+  // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
   const airport = airports
-    .filter((p) => byCode(p) || (airportNamed(p) && (!kind || near(p))))
+    .filter(
+      (p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || near(p))),
+    )
     .slice(0, 1);
   const codeFirst = airport.some(byCode);
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)

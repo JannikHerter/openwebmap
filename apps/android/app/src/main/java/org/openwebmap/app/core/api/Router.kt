@@ -502,8 +502,9 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                     // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
                     if (options.eco && options.vehicle.supportsEco) put("top_speed", 100)
                     if (options.vehicle == Vehicle.TRUCK) {
-                        put("height", options.truckHeightM.coerceIn(1.5, 5.0))
-                        put("weight", options.truckWeightT.coerceIn(2.0, 60.0))
+                        if (options.invalidTruck) throw RoutingException("Invalid truck dimensions")
+                        put("height", options.truckHeightM)
+                        put("weight", options.truckWeightT)
                     }
                 }
                 TravelMode.BIKE -> {
