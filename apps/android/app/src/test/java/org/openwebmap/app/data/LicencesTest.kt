@@ -44,6 +44,28 @@ class LicencesTest {
         assertEquals(Regex("\"uniqueId\"").findAll(text).count(), libraries.toSet().size)
         assertTrue(libraries.toString(), "org.maplibre.gl:android-sdk" in libraries)
         assertTrue(libraries.toString(), "com.squareup.okhttp3:okhttp" in libraries)
-        for (group in groups) assertTrue("no text for ${group.id}", group.text.length > 500)
+        for (group in groups) {
+            assertTrue("no text for ${group.id}", group.text.length > 500)
+            if (group.id in setOf("MIT", "BSD-2-Clause", "BSD-3-Clause")) {
+                assertTrue("template for ${group.id}", "<year>" !in group.text)
+                for (library in group.libraries) {
+                    val heading = "${library.id} ${library.version}"
+                    assertTrue("check the upstream notice for $heading", heading in group.text.lines())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the screen includes the upstream notices of code bundled inside the libraries`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val texts = readLicences(context.resources).associate { it.id to it.text }
+        fun check(id: String, vararg notices: String) {
+            for (notice in notices) assertTrue("missing $notice in $id", notice in texts.getValue(id))
+        }
+        check("BSD-2-Clause", "MapTiler.com", "Almer Thie", "libmaplibre.so", "HarfBuzz", "Vulkan Memory Allocator")
+        check("BSD-2-Clause", "1991-2018 Unicode, Inc.", "MapLibre Tile Specification (C++ decoder)")
+        check("BSD-3-Clause", "Stadia Maps", "Evan Wallace", "maplibre-gl-worker.mjs", "Gary Court")
+        check("MIT", "Adventure Consortium", "Brotli Authors", "Checker Framework developers", "libvalhalla-wrapper.so", "Yann Collet")
     }
 }

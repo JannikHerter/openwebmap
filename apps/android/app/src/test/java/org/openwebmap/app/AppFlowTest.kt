@@ -235,8 +235,10 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("licencesList").performScrollToNode(hasText("iD Tagging Schema", substring = true))
         compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceToggle:BSD-2-Clause"))
         compose.onNodeWithTag("licenceToggle:BSD-2-Clause").performClick()
-        waitForTag("licenceText:BSD-2-Clause")
-        compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasTestTag("licenceText:BSD-2-Clause:0"))
+        compose.onNodeWithTag("licenceText:BSD-2-Clause:0").assertTextContains("Copyright (c) 2018-2021 MapTiler.com", substring = true)
+        saveScreen("maplibre-licence")
+        compose.onNodeWithTag("licencesList").performScrollToNode(hasText("libmaplibre.so", substring = true))
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
     }

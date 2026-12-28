@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,17 +23,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.data.LicenceGroup
-import org.openwebmap.app.data.parseLicences
+import org.openwebmap.app.data.readLicences
 
 /** The libraries in the app and their licences, which their licences ask to ship with it. */
 @Composable
 fun LicencesPanel(vm: AppViewModel) {
     val resources = LocalResources.current
     val groups by produceState<List<LicenceGroup>?>(null, resources) {
-        value = withContext(Dispatchers.IO) {
-            resources.openRawResource(R.raw.aboutlibraries).bufferedReader().use { parseLicences(it.readText()) }
-        }
+        value = withContext(Dispatchers.IO) { readLicences(resources) }
     }
+    var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
     Column(Modifier.testTag("licencesPanel")) {
         PanelHeader(stringResource(R.string.openSourceLicences), onBack = { vm.back() })
         LazyColumn(Modifier.testTag("licencesList")) {
@@ -54,26 +54,27 @@ fun LicencesPanel(vm: AppViewModel) {
                         }
                     }
                 }
-                item(key = "text:${group.id}") { LicenceText(group) }
+                val open = group.id in expanded
+                item(key = "toggle:${group.id}") {
+                    TextButton(
+                        onClick = { expanded = if (open) expanded - group.id else expanded + group.id },
+                        Modifier.padding(horizontal = 4.dp).testTag("licenceToggle:${group.id}"),
+                    ) {
+                        Text(stringResource(if (open) R.string.licenceHideText else R.string.licenceShowText))
+                    }
+                }
+                // A native library's notices can run to thousands of lines. Lay out only what fits on screen.
+                if (open) {
+                    itemsIndexed(group.text.lines().chunked(32), key = { index, _ -> "text:${group.id}:$index" }) { index, lines ->
+                        Text(
+                            lines.joinToString("\n"),
+                            Modifier.padding(horizontal = 16.dp).testTag("licenceText:${group.id}:$index"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
             item { Gap(24.dp) }
-        }
-    }
-}
-
-@Composable
-private fun LicenceText(group: LicenceGroup) {
-    var open by rememberSaveable(group.id) { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal = 4.dp)) {
-        TextButton(onClick = { open = !open }, Modifier.testTag("licenceToggle:${group.id}")) {
-            Text(stringResource(if (open) R.string.licenceHideText else R.string.licenceShowText))
-        }
-        if (open) {
-            Text(
-                group.text,
-                Modifier.padding(horizontal = 12.dp).testTag("licenceText:${group.id}"),
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
 }
