@@ -49,7 +49,7 @@ function ride(
     intermediateStops: [],
     shape: [from.lngLat, to.lngLat],
     cancelled: false,
-    alerts: [],
+    notices: [],
     ...opts,
   };
 }

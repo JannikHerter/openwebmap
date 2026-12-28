@@ -54,7 +54,9 @@ internal fun localDateTime(context: Context, at: Long, flags: Int, zone: ZoneId?
  * place: `from` at the start, `to` at the end.
  */
 internal fun clockSpan(context: Context, start: Long, from: ZoneId, end: Long? = null, to: ZoneId = from, now: Long = System.currentTimeMillis()): String {
-    val times = clockTime(context, start, from) + (end?.let { " – ${clockTime(context, it, to)}" } ?: "")
+    // Keep a 12-hour clock's AM/PM with its time when the heading wraps.
+    fun time(at: Long, zone: ZoneId) = clockTime(context, at, zone).replace(' ', '\u00a0')
+    val times = time(start, from) + (end?.let { " – ${time(it, to)}" } ?: "")
     val span = marked(context, times, isElsewhere(start, from) || (end != null && isElsewhere(end, to)))
     fun day(at: Long) = Instant.ofEpochMilli(at).atZone(from).toLocalDate()
     if (day(start) == day(now)) return span

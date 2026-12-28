@@ -1,0 +1,24 @@
+{
+  "last_updated": 1798186965,
+  "ttl": 15,
+  "version": "2.3",
+  "data": {
+    "system_id": "oslobysykkel",
+    "language": "nb",
+    "name": "Oslo Bysykkel",
+    "operator": "UIP Bauer Media Outdoor Norge AS",
+    "timezone": "Europe/Oslo",
+    "phone_number": "+4791589700",
+    "email": "post@oslobysykkel.no",
+    "rental_apps": {
+      "android": {
+        "discovery_uri": "oslobysykkel://",
+        "store_uri": "https://play.google.com/store/apps/details?id=no.urbaninfrastructure.bysykkel&hl=no"
+      },
+      "ios": {
+        "discovery_uri": "oslobysykkel://",
+        "store_uri": "https://itunes.apple.com/us/app/oslo-bysykkel/id1092618048?ls=1&mt=8"
+      }
+    }
+  }
+}

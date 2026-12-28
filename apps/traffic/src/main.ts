@@ -1,74 +1,22 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { describeError } from "@openwebmap/shared/errors";
 import { config } from "./config.ts";
+import { waitForSlowHosts } from "./connect.ts";
 import { enabledSources } from "./enabled.ts";
 import { LiveTrafficThread } from "./live-thread.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
-import { createA22Source } from "./sources/a22.ts";
-import { createAutobahnSource } from "./sources/autobahn.ts";
-import { createBarcelonaFlowSource } from "./sources/barcelona-flow.ts";
-import { createBisonFuteSource } from "./sources/bison-fute.ts";
-import { createBisonFuteFlowSource } from "./sources/bison-fute-flow.ts";
-import { createBwIncidentsSource } from "./sources/bw-incidents.ts";
-import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
-import { createCitaSource } from "./sources/cita.ts";
-import { createCitaFlowSource } from "./sources/cita-flow.ts";
-import { createDgtSource } from "./sources/dgt.ts";
-import { createDigitrafficSource } from "./sources/digitraffic.ts";
-import { createDigitrafficTmsSource } from "./sources/digitraffic-tms.ts";
-import { createEismoinfoSource } from "./sources/eismoinfo.ts";
-import { createEismoinfoFlowSource } from "./sources/eismoinfo-flow.ts";
-import {
-  createBordeauxFlowSource,
-  createRennesFlowSource,
-  createStrasbourgFlowSource,
-} from "./sources/french-cities-flow.ts";
-import { createGipodSource } from "./sources/gipod.ts";
-import { createHamburgSource } from "./sources/hamburg.ts";
-import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
-import { createMivSource } from "./sources/miv.ts";
-import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
-import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
-import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
+import { createSources } from "./sources/all.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
-import { createVegagerdinSource } from "./sources/vegagerdin.ts";
-import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
-const allSources: TrafficSource[] = [
-  createAutobahnSource(),
-  createNdwSpeedSource(),
-  createNdwTravelTimeSource(),
-  createNdwClosuresSource(),
-  createNdwBridgesSource(),
-  createCitaSource(),
-  createVerkeerscentrumSource(),
-  createGipodSource(),
-  createBwRoadworksSource(),
-  createBwIncidentsSource(),
-  createHamburgSource(),
-  createHamburgFlowSource(),
-  createMivSource(),
-  createCitaFlowSource(),
-  createDgtSource(),
-  createBisonFuteSource(),
-  createBisonFuteFlowSource(),
-  createBordeauxFlowSource(),
-  createRennesFlowSource(),
-  createStrasbourgFlowSource(),
-  createDigitrafficSource(),
-  createDigitrafficTmsSource(),
-  createEismoinfoSource(),
-  createEismoinfoFlowSource(),
-  createVegagerdinSource(),
-  createA22Source(),
-  createBarcelonaFlowSource(),
-];
-const enabled = enabledSources(allSources, config.sources, config.countries);
+waitForSlowHosts();
+
+const enabled = enabledSources(createSources(), config.sources, config.countries);
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
 const live = new LiveTrafficThread(
@@ -189,17 +137,20 @@ function repoll(source: TrafficSource) {
   void runSource(source);
 }
 
-async function runSource(source: TrafficSource) {
+async function runSource(source: TrafficSource, retryS = 3600) {
   running.add(source.info.id);
   const started = Date.now();
   const generation = graphGeneration;
   state.markAttempt(source.info.id, started);
-  let stale = false;
+  let delayS = source.info.pollIntervalS;
+  let nextRetryS: number | undefined;
   try {
     const snapshot = await source.poll(ctx);
     // matched against a graph that was replaced meanwhile: keep the events, not the edges
-    stale = generation !== graphGeneration;
-    if (stale) snapshot.edgeSpeeds = new Map();
+    if (generation !== graphGeneration) {
+      snapshot.edgeSpeeds = new Map();
+      delayS = 5;
+    }
     state.update(source.info.id, snapshot, Date.now());
     live.set(source.info.id, snapshot.edgeSpeeds);
     log(
@@ -208,12 +159,20 @@ async function runSource(source: TrafficSource) {
     );
     scheduleLiveWrite();
   } catch (err) {
-    state.markError(source.info.id, err as Error);
-    log(`${source.info.id}: poll failed: ${(err as Error).message}`);
+    // A transient failure at startup would hide a daily bulletin for a whole day.
+    // Retry after an hour, then back off to the normal interval.
+    if (source.timedNotices && source.info.pollIntervalS > 3600) {
+      delayS = Math.min(retryS, source.info.pollIntervalS);
+      nextRetryS = delayS * 2;
+    }
+    state.markError(source.info.id, err);
+    log(`${source.info.id}: poll failed: ${describeError(err)}`);
   } finally {
     running.delete(source.info.id);
-    const delayS = stale ? 5 : source.info.pollIntervalS;
-    timers.set(source.info.id, setTimeout(() => void runSource(source), delayS * 1000).unref());
+    timers.set(
+      source.info.id,
+      setTimeout(() => void runSource(source, nextRetryS), delayS * 1000).unref(),
+    );
   }
 }
 

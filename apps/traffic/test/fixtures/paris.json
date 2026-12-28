@@ -1,0 +1,24 @@
+[
+  {
+    "id": "20261119T093414_5512_52",
+    "starttime": "2026-11-19T09:34:14+01:00",
+    "endtime": "2027-08-31T13:31:00+01:00",
+    "description": "Travaux:Autoroute-A13-A13:sens Paris Province",
+    "type": "ROAD_CLOSED",
+    "subtype": "ROAD_CLOSED_CONSTRUCTION",
+    "street": "SI_A13_bretelle_6",
+    "polyline": "48.8468826698989531 2.2547719072647778 48.8475166730557007 2.2544431493756836 48.8481902532886281 2.2538586328789694 48.8486365505164457 2.2534627994487098",
+    "direction": "ONE_DIRECTION"
+  },
+  {
+    "id": "20260413T020000_4848_2256",
+    "starttime": "2026-04-13T02:00:00+01:00",
+    "endtime": "2027-09-20T02:00:00+01:00",
+    "description": "Travaux sur la ventilation RATP. Circulation restreinte, une voie dans chaques sens de la circulation.",
+    "type": "CONSTRUCTION",
+    "subtype": null,
+    "street": "Av_Jean_Jaures",
+    "polyline": "48.8866710024017195 2.3846956545675928 48.8859945335529602 2.3820715095670679",
+    "direction": "ONE_DIRECTION"
+  }
+]
