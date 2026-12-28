@@ -88,18 +88,19 @@ if os.environ.get("REASK"):   # only these, again and again: does each server gi
     sys.exit()
 if os.environ.get("WORK"):   # every question on its own: how much the search did (its own counters) and the CPU, the least of 5 turns; then perf's samples of the short ones
     import collections, subprocess
-    order = list(qs); W = {}
-    for turn in range(6):
+    order = list(qs); W = {}; answers = {}
+    for turn in range(int(os.environ.get("TURNS", "6"))):
         for k in order:
             for s in (servers[turn % len(servers):] + servers[:turn % len(servers)]):
                 c = used(s[2]); r = ask(*req[s[0], k], k.split("-")[0]); c = (used(s[2]) - c) * 1000
                 e = W.setdefault(k, {}).setdefault(s[0], {"cpu": []})
                 if turn: e["cpu"].append(round(c, 2))
                 else:
-                    try: e["stats"] = {a: b for a, b in json.loads(r[2]).get("debugOutput", {}).items() if b}
+                    try: j = json.loads(r[2]); e["stats"] = {a: b for a, b in (j.pop("debugOutput", None) or {}).items() if b}; answers[f"{s[0]} {k}"] = j
                     except (ValueError, AttributeError): e["stats"] = {}
         print("turn", turn, flush=True)
-    json.dump(W, open(out + "/work.json", "w"))
+    json.dump(W, open(out + "/work.json", "w")); json.dump(answers, open(out + "/answers.json", "w"))
+    if os.environ.get("PERF") == "0": sys.exit()
     short = sorted(order, key=lambda k: min(W[k][servers[0][0]]["cpu"]))[:len(order) // 3]
     for turn in range(4):
         for s in servers[::-1] if turn % 2 else servers:

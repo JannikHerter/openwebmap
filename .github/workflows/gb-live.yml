@@ -37,6 +37,7 @@ jobs:
           w = sys.argv[1]
           for t in ("now", "gb"):
               f = f"{w}/{t}/config.yml"; c = yaml.safe_load(open(f)); c.pop("gbfs", None); n = 0; os.makedirs(f"{w}/{t}/dump_rt", exist_ok=True)
+              c["timetable"]["datasets"] = {("no" if k is False else k): v for k, v in c["timetable"]["datasets"].items()}   # (YAML reads Norway as false)
               for name, d in c["timetable"]["datasets"].items():
                   d["rt"] = [x for x in d.get("rt") or [] if os.path.exists(f"{w}/rt/" + x["url"].rsplit("/", 1)[1])]
                   if not d["rt"]: d.pop("rt")
