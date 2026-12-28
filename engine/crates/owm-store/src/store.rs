@@ -48,7 +48,7 @@ struct Pack {
 }
 
 /// What a wanted range is.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum What {
     Root,
     /// a directory page: which one of which section
@@ -61,6 +61,8 @@ enum What {
 
 struct Kept {
     data: Block,
+    /// what it was read as
+    what: What,
     /// came as a patch: the CRC of the stored block that it belongs to
     against: Option<u32>,
     /// `data` is the new block, not the patch any more
@@ -198,7 +200,7 @@ impl Store {
         self.bytes.set(self.bytes.get() + data.len());
         self.kept
             .borrow_mut()
-            .insert((r.pack, r.offset), Kept { data, against, applied: false, used: self.clock.get() });
+            .insert((r.pack, r.offset), Kept { data, what, against, applied: false, used: self.clock.get() });
         self.shrink();
         Some(())
     }
@@ -239,11 +241,21 @@ impl Store {
         Stop::Miss
     }
 
-    fn cached(&self, pack: PackId, offset: u64) -> Option<Block> {
+    /// A loaded range. Two that begin at the same byte and aren't the same thing (a sheet and a
+    /// page of a directory) are in no sound pack.
+    fn cached(&self, pack: PackId, offset: u64, what: What) -> Result<Option<Block>, Stop> {
         let mut kept = self.kept.borrow_mut();
-        let k = kept.get_mut(&(pack, offset))?;
+        let Some(k) = kept.get_mut(&(pack, offset)) else { return Ok(None) };
+        if k.what != what {
+            return Err(Stop::Damaged);
+        }
         k.used = self.clock.get();
-        Some(k.data.clone())
+        Ok(Some(k.data.clone()))
+    }
+
+    /// … which is asked for if it isn't there.
+    fn read(&self, pack: PackId, offset: u64, len: usize, what: What) -> Result<Block, Stop> {
+        self.cached(pack, offset, what)?.ok_or_else(|| self.want(pack, offset, len, what))
     }
 
     /// A pack's section table.
@@ -272,10 +284,11 @@ impl Store {
     ) -> Result<T, Stop> {
         let at = s.pages[page];
         let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
-        match near.or_else(|| self.cached(id, at.offset)) {
-            Some(bytes) => Ok(read(&bytes)),
-            None => Err(self.want(id, at.offset, at.len, What::Page(s.number, page))),
-        }
+        let bytes = match near {
+            Some(bytes) => bytes,
+            None => self.read(id, at.offset, at.len, What::Page(s.number, page))?,
+        };
+        Ok(read(&bytes))
     }
 
     /// The keys of all blocks, ascending. Reads the whole directory: for builders and checks, not for apps.
@@ -359,7 +372,8 @@ impl Store {
     pub fn loaded(&self, id: PackId, section: &str, link: Link) -> Option<Block> {
         let root = self.root(id).ok()?;
         let s = root.section(section).filter(|s| s.kind == Kind::Linked)?;
-        self.cached(id, s.start.checked_add(link.at)?)
+        let what = What::Own(s.codec, s.kind.most());
+        self.cached(id, s.start.checked_add(link.at)?, what).ok()?
     }
 
     /// A sheet by its number (`Kind::Sheets`); `Ok(None)` past the last one.
@@ -376,12 +390,11 @@ impl Store {
     fn at(&self, id: PackId, offset: Option<u64>, len: usize, what: What) -> Result<Block, Stop> {
         let end = self.packs.borrow().get(id.0 as usize).ok_or(Stop::Damaged)?.root_at;
         let offset = offset.filter(|o| o.saturating_add(len as u64) <= end).ok_or(Stop::Damaged)?;
-        self.cached(id, offset).ok_or_else(|| self.want(id, offset, len, what))
+        self.read(id, offset, len, what)
     }
 
     fn stored(&self, id: PackId, codec: Codec, e: Entry) -> Result<Block, Stop> {
-        let want = || self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK));
-        self.cached(id, e.offset).ok_or_else(want)
+        self.read(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK))
     }
 
     /// A block of a `Codec::Patch` section. It isn't known before it is there whether it is a patch, so the old
