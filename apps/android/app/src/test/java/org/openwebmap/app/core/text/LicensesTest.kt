@@ -14,13 +14,15 @@ class LicensesTest {
     fun `links air network credits and their licences`() {
         assertEquals(
             listOf(
+                "Datenquelle: Land Oberösterreich - data.ooe.gv.at" to "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29",
+                "Amt für Umwelt und Energie Basel-Stadt" to "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station",
                 "Miljødirektoratet" to "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html",
                 "NLOD 2.0" to "https://data.norge.no/nlod/en/2.0",
                 "FMI / mittausverkot" to "https://www.ilmatieteenlaitos.fi/liite-2",
                 "CC BY 4.0" to by4,
                 "zrak.fhmzbih.gov.ba" to "https://zrak.fhmzbih.gov.ba/",
             ),
-            urls("Miljødirektoratet (NLOD 2.0), FMI / mittausverkot (CC BY 4.0), FHMZ (zrak.fhmzbih.gov.ba)"),
+            urls("Datenquelle: Land Oberösterreich - data.ooe.gv.at, Amt für Umwelt und Energie Basel-Stadt, Miljødirektoratet (NLOD 2.0), FMI / mittausverkot (CC BY 4.0), FHMZ (zrak.fhmzbih.gov.ba)"),
         )
     }
 

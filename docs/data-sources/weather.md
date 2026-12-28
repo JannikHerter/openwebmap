@@ -814,6 +814,9 @@ done
 
 ### National and local air measurements
 
+See the [28 December licensing review](../research/2026-12-licences-air.md)
+for publisher terms, excluded feeds and the evidence for Cyprus's summer clock.
+
 The [poller](../../apps/places/src/air/national.ts) requests hourly station observations
 only in served countries. Check `air-no`, `air-si`, etc. in `/api/places/v1/sources`.
 `PLACES_AIR_NATIONAL=0` disables the group. Station registers stay in memory for 24 hours.
@@ -824,6 +827,18 @@ For the same European station code use the newer hour. At the same hour prefer m
 components, then the direct source. Cyprus, Finland and Slovenia use different identifiers and locations can differ by over
 a kilometre. There the entire country falls back to E2a once no direct readings remain.
 
+- [Land Oberösterreich](https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29)
+  (CC BY 4.0). Join network 04 to `stationen/json` by S-code. Prefix with AT4 for
+  the European station ID. Request `messwerte/dat` for the four-hour window
+  including both possible Vienna offsets. ODV gives interval ends, control stage
+  and validity. Keep channel 01, MW1, validity 3, convert mg/m³ to µg/m³.
+  Linz Neue Welt's July ODV ends matched the JSON offsets (+02:00).
+- [Amt für Umwelt und Energie Basel-Stadt](https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station)
+  (CC BY 4.0). Use `datum_zeit` in UTC. Ignore `timestamp_text`, an hour ahead
+  even in summer. The 14 July 2026 E2a export matched 40 readings for datasets
+  100049 and 100050 to CH0017A and CH0029A within 0.001 µg/m³. Keep 100048
+  under its own ID. The 28 December replay returned three sites with eight
+  components in Basel and 18 sites with 61 components in Upper Austria.
 - [Miljødirektoratet](https://data.norge.no/nb/data-services/839dd201-bf3f-3275-8845-ca9de645d008/luftkvalitetsmalinger-i-norge-api)
   ([NLOD 2.0](https://data.norge.no/nlod/en/2.0)). Norway's `public/obs/utd` has the
   European code, coordinates, explicit offsets and validity with each observation.
@@ -837,9 +852,10 @@ a kilometre. There the entire country falls back to E2a once no direct readings 
 - [Department of Labour Inspection (Cyprus)](https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api)
   (CC BY-SA 4.0). Only the nine documented stations and listed pollutant IDs. The
   Nicosia traffic observation at 09:00 on 2026-12-27 matched E2a for 07:00 UTC
-  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). The API does not specify whether clocks
-  advance in summer. Use it only when Nicosia civil time agrees with UTC+2 throughout
-  the hour. During daylight saving time skip the poll and use E2a instead. As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
+  (PM10 26.1, O₃ 47.3, NO₂ 15.4 after rounding). The July archive matched all 24 comparable
+  measurements at UTC+3. Use Nicosia civil time and skip ambiguous or missing
+  local hours, falling back to E2a if there are no usable DLI readings.
+  As for [timetables](transit-timetable.md#what-cc-by-sa-asks),
   when these observations are included, OpenWebMap's rights in the combined station
   database are under CC BY-SA 4.0 (`databaseLicense`). Each station's own licence remains.
 - [ČHMÚ](https://geoportal.gov.cz/php/micka/record/basic/673f1475-1bac-46d7-baea-10aa96c0a8017c)

@@ -103,6 +103,8 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bLocations and availability of shared mobility services in real time\b""") to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten") },
     // not licences: the air and charging networks that ask for a link to the source
     Regex("""Department of Labour Inspection \(Cyprus\)""") to { m -> LicensePart.Licence(m.value, "https://www.data.gov.cy/index.php/el/dataset/trehoyses-metriseis-atmosfairikon-rypon-api") },
+    Regex("""Datenquelle: Land Oberösterreich - data\.ooe\.gv\.at""") to { m -> LicensePart.Licence(m.value, "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29") },
+    Regex("""Amt für Umwelt und Energie Basel-Stadt""") to { m -> LicensePart.Licence(m.value, "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station") },
     Regex("""Miljødirektoratet""") to { m -> LicensePart.Licence(m.value, "https://api-luftmalinger.miljodirektoratet.no/swagger/index.html") },
     Regex("""FMI / mittausverkot""") to { m -> LicensePart.Licence(m.value, "https://www.ilmatieteenlaitos.fi/liite-2") },
     Regex("""zrak\.fhmzbih\.gov\.ba""") to { m -> LicensePart.Licence(m.value, "https://zrak.fhmzbih.gov.ba/") },
