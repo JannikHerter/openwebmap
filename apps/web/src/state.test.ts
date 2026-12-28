@@ -986,13 +986,14 @@ describe("how sure the arrivals are", () => {
     expect(reducer(again, chances).selectedRoute).toBe(1);
   });
 
+  const bikes = itineraries.map((it) => ({
+    ...it,
+    id: `${it.id} by bike`,
+    chances: { asked: "with bikes" },
+    legs: it.legs.map((l) => (l.kind === "walk" ? { ...l, kind: "rental" as const } : l)),
+  }));
+
   it("a list with shared vehicles gets its own answer and leaves the first one's suggestion", () => {
-    const bikes = itineraries.map((it) => ({
-      ...it,
-      id: `${it.id} by bike`,
-      chances: { asked: "with bikes" },
-      legs: it.legs.map((l) => (l.kind === "walk" ? { ...l, kind: "rental" as const } : l)),
-    }));
     const answered = answer("with bikes", []);
     const later = { likely: 0, inTime: 0.99, guessed: false };
     for (const { id } of bikes) answered.trips.set(id, { chances: later });
@@ -1011,6 +1012,50 @@ describe("how sure the arrivals are", () => {
       expect(state.selectedRoute).toBe(1);
       expect(state.itineraries.slice(3).map((it) => it.chances)).toEqual([later, later, later]);
     }
+  });
+
+  it("the selection stays in the first list where only a shared one has a preferred mode", () => {
+    const boats = bikes.map((it) => ({
+      ...it,
+      legs: it.legs.map((l) => (l.kind === "transit" ? { ...l, vehicle: "ferry" as const } : l)),
+    }));
+    const preferring = { ...initialState, preferredModes: ["ferry" as const] };
+    const first = reducer(preferring, {
+      type: "itinerariesLoaded",
+      itineraries,
+      sharing: "loading",
+    });
+    const both = reducer(first, { type: "sharingLoaded", plan: { itineraries: boats } });
+    const chances = answer(chancesId, [0.5, 0.97, 0.4]);
+    expect(reducer(both, chances).selectedRoute).toBe(1);
+    // (one the preference moved it to is left alone too)
+    const asked = reducer(both, { type: "setPreferredModes", modes: ["ferry"] });
+    expect(asked.selectedRoute).toBeGreaterThanOrEqual(itineraries.length);
+    expect(reducer(asked, chances).selectedRoute).toBe(asked.selectedRoute);
+  });
+
+  it("an answer leaves the trips it says nothing new about as they are, with what is live", () => {
+    const first = reducer(search, answer(chancesId, [0.97, 0.99, 0.4]));
+    expect(reducer(first, answer("of an older search", [0.5]))).toBe(first);
+    const both = reducer(
+      { ...first, sharing: { status: "loading" } },
+      { type: "sharingLoaded", plan: { itineraries: bikes } },
+    );
+    const now = reducer(both, answer("with bikes", []));
+    for (const [i, it] of first.itineraries.entries()) expect(now.itineraries[i]).toBe(it);
+    // another page: only the one suggested before and the one suggested now change
+    const next = itineraries.map((it) => ({
+      ...it,
+      id: `${it.id} next`,
+      start: it.start + 1,
+      chances: { asked: "next page" },
+    }));
+    const paged = { ...first, itineraries: [...first.itineraries, ...next] };
+    const sure = { chances: { likely: 0, inTime: 0.99, guessed: false } };
+    const later = { ...answer("next page", []), trips: new Map([[next[1]?.id ?? "", sure]]) };
+    const after = reducer(paged, later).itineraries;
+    const same = first.itineraries.map((it, i) => after[i] === it);
+    expect(same).toEqual(first.itineraries.map((it) => !it.recommended));
   });
 
   it("another page keeps what is known", () => {
