@@ -1,6 +1,7 @@
 // @vitest-environment page
 import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
+import { formatTimeAt } from "../lib/format.ts";
 import { act, button, click, openApp, press, screen, waitFor } from "../test/app.tsx";
 
 const station = (
@@ -139,4 +140,54 @@ test("a national reading links the publisher and licence, and the map links the 
   expect($(".air-popup a")?.getAttribute("href")).toBe(
     "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
   );
+});
+
+test("an indicative PM2.5 sensor has its own key, hourly value and contributor, never an index", async () => {
+  const sensor = {
+    id: "airgradient:42",
+    monitorId: 42,
+    name: "Test monitor",
+    lon: 43.85, // Gyumri, where the time-zone grid alone guesses the wrong clock
+    lat: 40.79,
+    measuredAt: new Date().toISOString(),
+    source: "AirGradient",
+    license: "CC BY-SA 4.0",
+    contributor: "<img src=x>",
+    components: [{ code: "PM2.5", value: 12.8, unit: "µg/m³" }],
+  } as const;
+  const { map, $, asked } = await openApp("/#map=12/40.79/43.85", {
+    routes: { "/api/places/v1/air/stations": { stations: [], sensors: [sensor] } },
+  });
+  await click(button("Map layers"));
+  await click(button("Air quality"));
+  await waitFor(() => expect(map.data("owm-air")).toHaveLength(1));
+  expect(asked("/api/places/v1/air/stations")[0]?.searchParams.get("sensors")).toBe("1");
+  const dot = map.data("owm-air")[0];
+  expect(dot.properties).not.toHaveProperty("index");
+  expect(dot.properties.color).toBe("#805ad5");
+  const legend = screen.getByRole("region", { name: "Air quality" });
+  expect(legend.textContent).toContain("Indicative PM2.5 sensor");
+  expect(legend.textContent).not.toContain("Very good");
+  await press("Escape");
+  map.features = [{ ...dot, layer: { id: "owm-air-stations" } }];
+  await act(async () => map.pointer("click", [sensor.lon, sensor.lat]));
+  const popup = $(".air-popup");
+  for (const label of [
+    "Indicative PM2.5 sensor",
+    "Hour ending",
+    "PM2.5 12.8 µg/m³",
+    "AirGradient",
+    "<img src=x>",
+    "Filtered by OpenWebMap",
+  ])
+    expect(popup?.textContent).toContain(label);
+  const clock = formatTimeAt(Date.parse(sensor.measuredAt), "Asia/Yerevan");
+  expect(popup?.textContent).toContain(`Hour ending at ${clock}`);
+  expect(legend.textContent).toContain(`Latest reading ${clock}`);
+  expect(popup?.querySelector("img")).toBeNull();
+  expect(popup?.querySelector("a")?.href).toBe("https://www.airgradient.com/map/locations/42");
+  expect(popup?.querySelector("a[rel~=license]")?.getAttribute("href")).toBe(
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
+  expect(popup?.textContent).not.toContain("calculates the index");
 });

@@ -17,6 +17,7 @@ import {
   run,
   SCRIPTS,
   state,
+  zipPath,
 } from "./transit-fixture.ts";
 
 describe("transit-feeds.jsonl", () => {
@@ -83,6 +84,15 @@ describe("transit-feeds.jsonl", () => {
     expect(only).toHaveLength(4);
     for (const name of only) expect(name).toMatch(/Transporte/);
     expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
+  });
+
+  it("compares individual Montélibus trips with Drôme instead of dropping seven lines", async () => {
+    list(...feeds.filter((f) => ["fr-montelibus", "fr-drome-26"].includes(f.id)));
+    const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "fr" });
+    expect(out).toContain(`prepare fr-montelibus|--not-in|${zipPath("fr-drome-26")}`);
+    expect(out).toContain("prepare fr-montelibus|--not-in-m|100");
+    expect(out.match(/^prepare fr-montelibus\|--not-in-bus-line\|/gm)).toHaveLength(7);
+    expect(out).not.toContain("prepare fr-montelibus|--drop-line|");
   });
 
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
@@ -162,7 +172,7 @@ describe("transit-feeds.jsonl", () => {
       ),
       "pt-carris-metropolitana",
       "merged 386",
-      "prepare 477",
+      "prepare 479",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

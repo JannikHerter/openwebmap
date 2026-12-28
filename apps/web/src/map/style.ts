@@ -606,11 +606,12 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
       // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
       // v3: at state borders the neighbours' photos stacked in, where the tiles were white;
       // v4: Portugal's photos of 2025 instead of 2018, the Faroes; v5: Italy; v7 and history v4: partial surveys and WorldCover;
-      // v8 and history v5: Saarland and a wider Sentinel-2 overview)
+      // v8 and history v5: Saarland and a wider Sentinel-2 overview,
+      // v11 and history v6: WorldCover in Armenia and Georgia)
       tiles: [
         options.imageryYear
-          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=5`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=10`,
+          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=6`
+          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11`,
       ],
       tileSize: 256,
       // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's

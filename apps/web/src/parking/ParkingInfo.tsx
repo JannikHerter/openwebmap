@@ -52,6 +52,9 @@ export function ParkingInfo({ place }: { place: Place }) {
             ? tn("parkingFreeOf", label.free, { total: label.total })
             : tn("parkingFree", label.free)
           : t("parkingFull")}
+        {site.standardSpacesFor
+          ? ` · ${t("parkingRiders", { network: site.standardSpacesFor })}`
+          : ""}
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>
       <p className="muted small">

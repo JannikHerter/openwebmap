@@ -100,8 +100,8 @@ private fun timeMs(iso: String): Long? = runCatching { OffsetDateTime.parse(iso)
  * them. In both directions: a report's line is drawn one way whichever side is closed (the
  * server matches its directions onto the roads, the phone has only the line).
  */
-fun phoneExclusions(closures: List<TrafficEvent>, from: LngLat, max: Int = PHONE_AVOIDED_CLOSURES): List<ExcludedSpot> =
+fun phoneExclusions(closures: List<TrafficEvent>, from: LngLat, max: Int = PHONE_AVOIDED_CLOSURES): List<List<ExcludedSpot>> =
     closures
         .sortedBy { e -> e.geometry.points.minOfOrNull { distanceM(it, from) } ?: Double.MAX_VALUE }
         .take(max)
-        .flatMap { e -> closureSpots(e.geometry).map { it.copy(heading = null, headingTolerance = null) } }
+        .map { e -> closureSpots(e.geometry).map { it.copy(heading = null, headingTolerance = null) } }

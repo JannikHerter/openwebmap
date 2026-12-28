@@ -464,7 +464,8 @@ export interface HistorySnapshot {
   outing?: AppState["outing"];
   /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
   beforeTour?: AppState["beforeTour"];
-  addPlace?: AppState["addPlace"];
+  /** Only the key: a draft is private and a request may finish after we leave this entry. */
+  addPlaceForm?: { page: number; form: number };
   atSharing?: number;
 }
 
@@ -499,9 +500,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.atSharing !== undefined) snap.atSharing = state.atSharing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
-    // a note on its way: back here later, its answer went to the page of then
-    const { sending: _sending, ...addPlace } = state.addPlace;
-    snap.addPlace = addPlace;
+    snap.addPlaceForm = { page: performance.timeOrigin, form: state.addPlace.form };
   }
   return snap;
 }
