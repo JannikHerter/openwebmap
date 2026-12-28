@@ -1666,12 +1666,17 @@ Read on 2026-12-25 where nothing else is said; for the families by a script in e
 
 Three operators' feeds name terms of their own:
 
-- Bolt (through MobiData BW): the licence of 15 minutes, quoted under [On demand](#on-demand).
-- Lime (through MobiData BW): <https://www.li.me/gbfs-terms>, a page a program can't read. Nobody has
-  read it for us yet.
+- Bolt (through MobiData BW) limits data age to [15 minutes](#on-demand). Its direct
+  terms also require written permission for the trade name.
+- Lime (through MobiData BW) links its [public GBFS terms](https://www.li.me/legal/public-gbfs-terms).
+  They restrict public display and aggregation, require at least minutely refresh for permitted
+  display and limit retention to ten minutes.
 - Hopp (through MobiData BW): <https://hopp.bike/privacy-policy/>, which says nothing about data.
 
 The apps show operators' names as text only, without logos or brand colours.
+The [28 December review](../research/2026-12-licences-sharing.md#operators-and-national-access-points)
+could not reconcile those operator terms with the bundle licence. Clarify the rights
+for existing systems separately before extending coverage.
 
 **ODbL.** We take only French systems that transport.data.gouv.fr lists under its
 [conditions for the ODbL](https://doc.transport.data.gouv.fr/le-point-d-acces-national/cadre-juridique/conditions-dutilisation-des-donnees/licence-odbl):
@@ -1908,8 +1913,10 @@ and cars and cargo bikes that go back to where they were taken are of no use to 
 - **NS OV-fiets** (OpenOV, CC BY-SA 3.0 NL). Returning elsewhere costs extra and is forbidden for electric bikes.
 - **Poppy** (Belgium) publishes available cars but the feed lacks usable return areas. **FlexO**
   (Orléans) gives neither a status timestamp on the JSON export nor a reliable match to the marked stands.
-- **De Lijn's Blue-bike**, **Lime** (own terms) and **Getaround**; **Dott**, **Zeus**, **Voi**, **Bird** and others
-  outside of Baden-Württemberg, Norway and Switzerland: no licence stated.
+- **Blue-bike** has no confirmed GBFS grant and the feed misses return restrictions.
+  **Getaround** cars were empty or round-trip in the samples. For **Lime**, **Bolt**,
+  **Dott**, **ZEUS**, **Voi**, **Bird** and the other candidates, see the
+  [publisher checks and exclusions](../research/2026-12-licences-sharing.md).
 - **French systems whose licence isn't clear:** the feed says ODbL and the record
   Licence Ouverte 2.0 (Épinal, Annecy, Grand Est, Brest, Avignon, Pau, Pompey, Auray, Sens, Vichy,
   Auxerre, Saint-Étienne), or the record says none (Caen, Metz).
