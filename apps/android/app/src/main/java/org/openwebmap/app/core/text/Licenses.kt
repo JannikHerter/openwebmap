@@ -108,6 +108,7 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""zrak\.fhmzbih\.gov\.ba""") to { m -> LicensePart.Licence(m.value, "https://zrak.fhmzbih.gov.ba/") },
     Regex("""\bdigitraffic\.fi\b""") to { m -> LicensePart.Licence(m.value, "https://www.digitraffic.fi/en/") },
     Regex("""\bElektro Ladestandorte Hamburg""") to { m -> LicensePart.Licence(m.value, "https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40") },
+    Regex("""\bINDIGO Group\b""") to { m -> LicensePart.Licence(m.value, "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#indigo") },
     Regex("""\bBelib’""") to { m -> LicensePart.Licence(m.value, "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/charging.md#belib") },
     Regex("""\bLetEl""") to { m -> LicensePart.Licence(m.value, "https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314") },
     Regex("""\bev\.vialietuva\.lt\b""") to { m -> LicensePart.Licence(m.value, "https://ev.vialietuva.lt/en/data-provision") },
