@@ -404,6 +404,12 @@ class ProgressTest {
         assertTrue(wrong(1).alongM > stop - 100)
         // (without a stop in between it is a way back like any other)
         assertEquals(700.0, wrong(0).alongM, 1.0)
+        // nor little by little: turned round after it, and back the way it came
+        var snap = snapAhead(route, xy(1000, 520), stop, 50.0, 0.0, listOf(stop), reached = 1)!!
+        for (x in 1020..1200 step 20) snap = snapAhead(route, xy(x, 500), snap.alongM, 50.0, 90.0, listOf(stop), reached = 1)!!
+        assertEquals(200.0, snap.distanceM, 1.0)
+        // (at the stop, but on the way on from it: what comes next isn't the stop)
+        assertEquals(3, snap.index)
     }
 
     @Test

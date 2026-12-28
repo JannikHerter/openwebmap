@@ -142,8 +142,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   reached. Until its direction shows which one, that is a guess, and the next position is
   matched from the last spot before the gap again. The same in the web app.
 - **A street the route used before a stop the car has reached** is not on the route any more: a
-  wrong turn onto it after the stop gets a new route, not the way to that stop again. The same
-  in the web app.
+  wrong turn onto it after the stop, or turning round and driving back on it, gets a new route,
+  not the way to that stop again. The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to

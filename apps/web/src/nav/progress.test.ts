@@ -406,6 +406,13 @@ describe("snapAhead", () => {
     expect(wrong(1)?.alongM).toBeGreaterThan(stop - 100);
     // (without a stop in between it is a way back like any other)
     expect(wrong(0)?.alongM).toBeCloseTo(700, 0);
+    // nor little by little: turned round after it, and back the way it came
+    let snap = snapAhead(route, xy(1000, 520), stop, 50, 0, [stop], cum, 1);
+    for (let x = 1020; x <= 1200; x += 20)
+      snap = snapAhead(route, xy(x, 500), snap?.alongM, 50, 90, [stop], cum, 1);
+    expect(snap?.distanceM).toBeCloseTo(200, 0);
+    // (at the stop, but on the way on from it: what comes next isn't the stop)
+    expect(snap?.index).toBe(3);
   });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
