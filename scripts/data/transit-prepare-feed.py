@@ -57,7 +57,7 @@ what it changed. Ten reasons (docs/data-sources/transit.md#import-memory):
    theirs with --bus-lines (`bus_lines`): Lisbon's trams and funiculars are buses in its file. And where the
    headsigns are codes ("NCE" for Nice), --headsigns none (`headsigns`) gives that column and the
    stops' own headsigns a name MOTIS doesn't read, and it shows the last stop. In every file, a trip whose headsign is a code by
-   its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) loses it, for the same reason. So does a train whose headsign is
+   its shape ("5802", "R462-03-R", "310_1-4_Retour": is_code) or only says "Aller" or "Retour" loses it, for the same reason. So does a train whose headsign is
    one word in capitals that no station of its line has in its name ("UZAR", a code on the RER in Paris, or "CIVIS", a kind of train near
    Madrid: train_codes). Only trains: a bus may well end in a village after which no stop is named.
    **DELFI codes the long-distance trains of small operators as regional rail** (106), all on a
@@ -747,13 +747,15 @@ def csv_line(row, like):
 WORD = re.compile(r"[^\W\d_]{3}")
 # A code with words in it: "310_1-4_Retour", "HLP_L6_S_FDS_ALLER_1"
 WORDY_CODE = re.compile(r"\S*_\S*")
+# "Outbound" and "return", what 13 French files and Paris' have for some of their lines
+SENSE = re.compile(r"aller|retour", re.I)
 
 
 def is_code(headsign):
-    """Whether a headsign is the operator's code for the run ("5802", "R462-03-R", "L7 13h08")
+    """Whether a headsign is the operator's code for the run ("5802", "R462-03-R", "L7 13h08", "Aller")
     and not a destination. One that names places stays, however odd ("7h05 NIORT - LA ROCHELLE"):
     the last stop may be just "Gare routière"."""
-    return bool(re.search(r"\d", headsign)) and (
+    return bool(SENSE.fullmatch(headsign.strip())) or bool(re.search(r"\d", headsign)) and (
         not WORD.search(headsign) or bool(WORDY_CODE.fullmatch(headsign.strip()))
     )
 
