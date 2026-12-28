@@ -64,7 +64,7 @@ beforeEach(() => {
     write(join(root, "scripts", name), `${note(name)}cd "${root}/data" || exit 1\n${body}`);
   data(
     "data/download.sh",
-    `[[ $OWM_COUNTRIES == lu ]] || exit 9
+    `[[ $OWM_COUNTRIES == @(lu|am) ]] || exit 9
 case $1 in
   pmtiles) mkdir -p bin; printf '#!/bin/bash\\necho "for an archive size of 100 MB"\\n' >bin/pmtiles; chmod +x bin/pmtiles ;;
   basemap-build) echo 20261225.pmtiles ;;
@@ -75,6 +75,7 @@ case $1 in
   lez) exit 1 ;;
 esac`,
   );
+  data("data/build-facilities.sh", "mkdir -p facilities; echo places >facilities/places.jsonl");
   data("data/download-terrain.sh", "echo terrain >tiles/terrain.pmtiles");
   data(
     "data/import-geocoder.sh",
@@ -94,7 +95,7 @@ esac`,
   write(
     join(bin, "docker"),
     `${note("docker")}case "$*" in
-  info*) echo "\${DOCKER_ROOT:-/}" ;;
+  info*) echo "\${DOCKER_ROOT:-$HOME}" ;;
   "ps -a"*) cat "${tmp}/stacks" 2>/dev/null ;;
   "image inspect"*) [[ -e "${tmp}/images" && "$*" != *--format* ]] ;;
   "manifest inspect"*) [[ -e "${tmp}/registry" ]] || { cat "${tmp}/registry-error" 2>/dev/null || echo "manifest unknown"; exit 1; } >&2 ;;
@@ -168,10 +169,43 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(calls()).not.toContain("docker pull");
   });
 
+  it("knows how much a country takes whose files aren't in the servers' europe/ folder", () => {
+    alone();
+    write(join(tmp, "registry"), "");
+    const { text } = quickstart(["am", "--yes", "--force", "--dry-run"]);
+    expect(text).toMatch(/heights for the router\s+0\.2 GB/);
+  });
+
+  it("pulls CI's images when Docker can fetch the OCI manifest but can't inspect it", () => {
+    alone();
+    write(
+      join(tmp, "registry-error"),
+      "unsupported manifest format: &{{{2 application/vnd.oci.image.manifest.v1+json} ...\n",
+    );
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim();
+    const tiles = `ghcr.io/jannikherter/openwebmap/tiles:${commit}`;
+    const dry = quickstart([...FORCE, "--dry-run"]);
+    expect(dry.code, dry.text).toBe(0);
+    expect(dry.text).toMatch(/disk for .*programs.* [34]\.0 GB/);
+    expect(calls()).not.toContain("docker pull");
+
+    const { code, text } = quickstart(FORCE);
+    expect(code, text).toBe(0);
+    expect(calls()).toContain(`docker manifest inspect ${tiles}`);
+    expect(calls()).toContain(`docker pull -q ${tiles}`);
+    expect(calls()).not.toContain(" build geocoder");
+  });
+
   it("doesn't compile them because the registry is down", () => {
     alone();
     write(join(tmp, "registry-error"), "503 Service Unavailable\n");
-    expect(quickstart(FORCE).text).toContain("can't ask for CI's images: 503 Service Unavailable");
+    const { code, text } = quickstart(FORCE);
+    expect(code).toBe(1);
+    expect(text).toContain("can't ask for CI's images: 503 Service Unavailable");
+    expect(calls()).not.toContain("docker pull");
     expect(calls()).not.toContain("build geocoder");
   });
 
@@ -198,7 +232,7 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     write(join(tmp, "calls"), "");
     // without asking for sizes
     const again = quickstart(FORCE).text;
-    expect(again.match(/done already/g)).toHaveLength(8);
+    expect(again.match(/done already/g)).toHaveLength(9);
     expect(again).not.toContain("to download");
     // nor compiling what was changed since
     write(join(tmp, "images"), "");
@@ -255,7 +289,8 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     });
 
     it("another checkout's stack", () => {
-      write(join(tmp, "stacks"), "/elsewhere/infra\n");
+      // Include our own containers too, so the script doesn't probe the host's real ports.
+      write(join(tmp, "stacks"), `${root}/infra\n/elsewhere/infra\n`);
       refuses("another checkout's stack is on this machine (/elsewhere/infra)");
     });
   });

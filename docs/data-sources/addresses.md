@@ -225,7 +225,7 @@ from OSM's house in the middle, 95 % within 60 m.
 
 ### Germany's other states
 
-The theme has fifteen of the sixteen states (Bavaria publishes no addresses). Five we read
+The theme has fifteen of the sixteen states (Bavaria sells HK-BY). Five we read
 ourselves (above); `ov-de` has the other ten (`OVERTURE_STATES`), in use since Germany is in
 `regions.sh`. Measured on 2026-12-23 with 1,000 addresses per state, on an index of Germany's
 Photon dump and the registers of our own before, the ten states added after:
@@ -313,11 +313,14 @@ Overture, look for a status in its register first.
 
 ### Left out
 
+[Publisher terms checked on 2026-12-28](../research/2026-12-licences-geo.md#address-registers),
+including Bavaria and the Dutch BAG.
+
 | Country | Covered by OSM alone | Why |
 |---|---|---|
 | Faroe Islands | 100.0 % | 7 of 26,487 addresses were new |
 | Latvia | 99.9 % | 135 of 323,683 were new |
-| Denmark | 99.7 % | 2,881 of 2.6 M were new; its terms also ask for the agency's name on the front page of a service that names other sources there |
+| Denmark | 99.7 % | 2,881 of 2.6 M were new; current DAR attribution terms unconfirmed |
 | Norway | 99.5 % | 7,168 of 2.6 M were new |
 | Serbia | 96.7 % | 76,852 of 2.5 M were new |
 | Czechia | 87.9 % | a village numbers its houses and its holiday cottages apart ("45", "ev. 45"), and Overture's rows don't say which: of 121 addresses that seemed to be missing, a third of those looked at stand in OSM as "ev. 45", and 48 of 2,697 houses OSM has got another first answer, most of them an address of the same number 1–3 km away |
@@ -411,8 +414,8 @@ France (Base Adresse Nationale). The others have terms of their own:
   - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
     (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
     geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
-    A use whose note isn't next to the data, like ours, must be reported to them (no. 7.2: "ist
-    die Nutzung der Geodaten dem LGLN anzuzeigen"): the operator has to, not done yet.
+    We credit LGLN in the legal notice and Android's About screen, away from the search results.
+    No. 7.2 calls for the operator to [notify LGLN of this use](licence-requests.md#lgln-address-notice).
   - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
   - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
     postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).
@@ -511,8 +514,6 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
 - Netherlands: OSM has the BAG imported (95 % covered in the sample, misses are mostly
   BAG's suffixes "4-G1", "32-rwzi" that nobody types); importing the 3.7 GB extract is not
   worth it now.
-- Bremen, Thüringen, Hessen, Schleswig-Holstein, Niedersachsen: same pipeline, need their
-  readers (shapefile, GeoPackage) or a retry (Thüringen's portal).
 
 ## Interpolation (not built)
 

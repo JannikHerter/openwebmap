@@ -92,12 +92,17 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   So when a drive misses its start, a stop or its destination by 500 m or more, the app asks
   once more with `ignore_closures`. If that comes at least twice as near, the closure is why: the
   route goes through it and says that there is no way round, as after "no path"
-  (`passesClosure`). Otherwise the route stays, without a note: the rest is a walk. Why 500 m: of
+  (`passesClosure`). Otherwise the route stays: the rest is a walk, and the apps say so (below). Why 500 m: of
   1,500 trips to random spots within 2 km of a real closure (2026-12-24), 167 ended 200 m or
   more away and 21 ended 500 m or more away. Those that a closure had moved by 200 to 500 m
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
+  that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
+  directions say how far, and that the time doesn't include it, and the map dots the rest in a
+  straight line, also during navigation and on Android Auto (`missedStops`). A round trip's
+  points are left out: they are points on a circle, any way near them will do.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
@@ -259,7 +264,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track (`trace_route`). Trips planned ahead list and optionally avoid
+  GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
+  one by name and distance, so gaps between tracks never count towards the 195 km limit.
+  Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
   scheduled closures (`/v1/events?at=`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
@@ -274,8 +281,23 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   lacks from another one, with that version's own index (`savedTiles.ts`).
   Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
-  connection. A change that disallows the download cancels the save and removes its
-  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  connection. A change that disallows the download pauses the save.
+  Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  A save survives closing the page (`unfinished.ts`): what is there stays in the cache, and the
+  next visit goes on by itself, like after a lost connection. On connections the browser calls mobile,
+  metered or data saving it waits for a tap on Continue. Settings says how much is missing. First
+  it reads both archives' headers from the server. If an archive has another ETag than the
+  interrupted save, all its pieces are deleted and downloaded anew, so two versions of the map
+  never mix. Otherwise each piece's length and ETag are checked, and only missing or damaged ones are
+  downloaded. The cache is called `owm-area-update-…`, which the map and the service worker leave
+  alone until its `/__owm/complete` mark is there. A Web Lock lets one tab download, the others
+  show its progress and take over when it closes. Cancel, or a full disk, deletes the cache.
+  (Chromium writes localStorage to the disk after some seconds. A save that a crash made it forget
+  before that is deleted when Settings opens.)
+  Nothing downloads while the page is closed. Only Chromium has Background Fetch, wants to remove it
+  ([intent](https://groups.google.com/a/chromium.org/g/blink-dev/c/CpXXaJh5Rq8), November 2025),
+  and a site can't keep it off mobile data. An interrupted automatic update isn't resumed: it
+  starts over, and the old map stays usable meanwhile.
   A connection can also be up but stuck. With a saved area, the page and the header of an
   archive wait one second for the server, together, then the saved ones open. The requests
   go on: a late page is cached for the next visit, and a map that turns out to be newer
@@ -311,8 +333,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Importing places** (`src/importer`): Settings → "Import places" reads a Google Takeout ZIP or
   its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
   not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
-  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader. The readers only turn
-  text into places, and count the lines and areas they leave out. Everything in a file is text to
+  ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader.
+  When the user picks a single GPX with tracks or routes and no places, the import offers
+  to follow one in Directions. The file stays local and only the selected track goes to the
+  router. A GPX with waypoints goes to the places review as usual. Everything in a file is text to
   show, HTML in a description included. Nothing is saved before the review
   (`ImportDialog.tsx`), which sorts the places into three groups:
   - *ready*: the file has the coordinates;
@@ -510,14 +534,19 @@ are Nominatim's:
   words of all names (default, de/nl/en/fr, alt/old/…; more languages below) and of the address (street for POIs,
   district, city, county, state, postcode, country), tags (`kv:amenity=cafe`, type, flags)
   and map cells at z4/7/10/12/14. Unnamed shops, ATMs … with an address are documents too.
+- Nearby also finds unnamed drinking water, toilets, playgrounds and ATMs without an address.
+  `scripts/data/build-facilities.sh` extracts their points and access tags from OSM.
+  `geocoder build --facilities` joins them to Photon by object type, id and category. The new
+  documents have tag and map cell entries only. The apps show a translated label for their kind.
+  [Access rules, rebuild and measurements](research/2026-12-nearby-facilities.md).
 - Names in more languages: every place has its local name and `LANGUAGES` (de, nl, en, fr), plus
   the other languages spoken in its country (`languages` in `countries.json`: Swedish in
-  Finland, Catalan in Spain). Towns, regions, countries and well-known places (importance from
-  0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of Europe and of the
-  apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in Polish. A country's
-  names in those languages aren't in its places' addresses (they would make the index a sixth bigger):
-  the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
-  Greek, Cyrillic or Georgian letters get a Latin spelling (`translit.rs`, name key `latn`,
+  Finland, Catalan in Spain). Towns, villages, regions, countries and well-known places
+  (importance from 0.3) also have `PLACE_LANGUAGES` (`import-geocoder.sh`), the languages of
+  Europe and of the apps: people look up "Kopenhaga" and "Viyana", but not a Danish bakery in
+  Polish. A country's names in those languages aren't in its places' addresses (they would make the
+  index a sixth bigger): the search takes "Yunanistan" off the end of a query and looks in Greece. Names in
+  Greek, Cyrillic, Georgian or Armenian letters get a Latin spelling (`translit.rs`, name key `latn`,
   never shown), so "Ermou" finds "Ερμού".
 - Abbreviations and official names (OSM's `short_name` and `official_name`, which Photon's dump
   has among a place's extra tags, not its names) are names to search by, name keys `short` and
@@ -551,7 +580,11 @@ are Nominatim's:
   difference to the one before: ~11 bytes a house; their streets in `hnstreets.bin`),
   `rev.bin` (8-byte points sorted by z16 cell, coordinates relative to their cell's, for
   reverse geocoding; the cells in `revcells.bin`), interned address parts and the
-  rescoring terms of an address (`terms.*`, shared by every place with that address).
+  rescoring terms of an address (`terms.*`, shared by every place with that address): its parts, and
+  the municipality of a village, which a dump names only in `other` (`other` has regions' codes, other
+  streets' names and larger areas too: only the name of a boundary with the `admin_level` of the country's
+  municipalities, `countries.json`, and only if the address's city isn't a municipality of its county
+  itself). One called like its county or state (Antwerpen) is there twice, else it is only the county.
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.
@@ -600,7 +633,10 @@ the other words in their name are a pool of their own, so that "Rue de Strassen 
 lost among the town of Strassen's numbers 14, and so are streets with the words before the
 number in their name and those after it in name or address: "Rue de Luxembourg 187,
 Rollingen" finds a house whose address city isn't its street's, on a hidden street of its own
-that would be cut as the least important of the town's streets). Each number typed that a street has is a
+that would be cut as the least important of the town's streets). When none of them has the house, the
+streets without any number in the index are asked for too, if their whole name was typed ("Wyssbach 9"
+isn't in Wyssbachstrasse): the houses of "Reinach AG" are on a hidden street of that town, the street
+shown is in "Reinach". Each number typed that a street has is a
 candidate of its own ("Rue du 9 mai 1944 50B"); of one number, only its first reading the
 street has ("12 a": 12a, not 12 too). A query
 whose global matches are fewer than asked for skips its per-cell variants (they can't add
@@ -623,7 +659,7 @@ An address counts with whichever of its street's names explains the query best: 
 ("Gediminas-Prospekt"). A former name doesn't count. The answer has the street's other names
 (`street_names`): the apps put the address that was typed first, and compare it with them too.
 
-An index of many countries needs four more rules, none of them about single places or countries:
+An index of many countries needs five more rules, none of them about single places or countries:
 
 - **Importance is levelled between countries.** It comes from Wikipedia, and the median village has
   0.56 in France, 0.52 in Spain, 0.23 in Germany, because bots wrote articles about every French
@@ -637,9 +673,23 @@ An index of many countries needs four more rules, none of them about single plac
   letters, one whose name begins so ("hno", Hnojné in Slovakia). What is in every town (a doctor, an office,
   a shop, a street: `geographic` says which isn't) loses it from 30 km on, also when its name only begins
   with the word: "aok" in the country is the next town's, not the one called just that in Berlin. At street
-  zoom the location score alone can't say so, it is almost nothing from about 50 km on. On a map wider than 30 km
+  zoom the location score alone can't say so, it is almost nothing from about 50 km on. A village, a sight
+  or anything else `geographic` whose name only begins with the word loses it from 30 km on too when a shop, a doctor
+  or the like within 75 km is called so (not a street or a hamlet): with an "HNO" in the next towns, Hnojice in
+  Czechia comes after all of them. The price: with three to six letters typed on a map zoomed in, 2 % of the far
+  villages and towns listed before no longer are (146 of 7,838); their full names find them as before. On a map wider than 30 km
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
+- **The word for a kind of place asks for one around the map.** When the whole search is one ("kino", "hastane":
+  `kinds.txt`, [the apps' table](development.md#the-kinds-of-place-the-search-knows)), whatever is far away loses up
+  to 1.0, from 30 km (on a wider map its radius, 600 km at most) and in full 300 km further, however well known it is.
+  With less, being called just "Kino" outweighs the distance: a memorial 477 km away came before the cinemas. A town of
+  exactly that name (Çeşme, "fountain"; also a village from importance 0.4) loses it from 600 km on, and a well-known town
+  whose shown name begins so (Bergen, "berge") nothing. On 4,644 such searches in 13 languages the first place is
+  within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
+  often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey. It
+  looks at names and distance, not at the kind: "krankenhaus" may begin with Krankenhausweg. The apps offer the kind
+  itself first ("Hospitals nearby").
 - **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
   from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
   always ranked, from importance 0.5 on, however many streets around the map are called so.
@@ -653,6 +703,9 @@ The apps put its best-known answer first only when nothing near the map is calle
 100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt"). The same
 when the word is one of several in its name and it is something every town has ("kino" → Kino International
 in Berlin), if one within 100 km leads the biased answer then; a sight keeps its place ("eiffel" → the Eiffel Tower).
+When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
+Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
+without a position ("airport" → Heathrow). Only what is in the view, or a town of exactly that name (Çeşme), leads.
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,
@@ -687,14 +740,23 @@ languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street word
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
 ("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201"), streets that have a number for a name
 (`numbered`: in "1974. Sokak No:22" 1974 is no house number), the word after a quarter's name (`quarters`: "Kızıltoprak Mah." only says
-which "1974. Sokak" of a town is meant, so it is searched without it too) and the order of the parts. Only the rows of
+which "1974. Sokak" of a town is meant, so it is searched without it too), the letters of a canton or the
+country behind a town (`letters`: the AG of "Reinach AG" is Aargau, the FL of "Mauren FL" Liechtenstein,
+never the other way round) and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
-no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the
+no house was found for a house number (or a street word was typed, see below), is it searched in other words (`Rules::rewrites`): in Latin letters, without the
 flat ("Długa 5 m. 3", "Vesterbrogade 12, 2. tv"; "21/9" and "16-14" are tried as one house's number before
 number 21 and 16), "no." and "s/n" and with either way to write
 an abbreviation, without the generic street word, and with the street word joined to the name;
-these results rank 0.2 below the same match as typed. An offline region's file has the rows of its
+these results rank 0.2 below the same match as typed.
+Streets are often asked for by their English name, and OSM has it only partly: Tbilisi's avenue is
+"Shota Rustaveli Avenue" there, Athens' Ermou Street just Ερμού with the Latin letters "Ermou". So part
+of a name in a language that isn't shown counts too, a tenth less than the same part of the name shown
+(for the order only: it doesn't end the search, as a good match of the name shown does), and "Street" is a street word of Georgia, Armenia, Greece, Bulgaria and their neighbours in the Balkans (`omit`). If such a word was typed, the query is searched without it even when something matched well (a
+"Street Coffee" in the street, or a street of the next town that does have its English name); from that search
+only streets near the map count whose whole name was typed. A name OSM has in no language ("King Milan Street" for Краља
+Милана) is not found. An offline region's file has the rows of its
 countries, so the Android port has no table of its own
 (`engine/crates/owm-search/testdata/address-vectors.json` compares the two).
 While a word is being typed (no trailing space) it counts as a prefix even where it is a
@@ -707,10 +769,18 @@ areas of one feature (same name and class — street, waterway, railway, place/b
 use, water …) within 1 km of each other or of the other's extent are shown once; further
 candidates in selection order fill the freed places. A street merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
-district (not just its county or state) gives it a bonus, and results of the same name in
-the named city share their importance, so the nearest wins (likewise, from zoom 13 on, the
-streets named exactly what was typed that are near the map); a place whose name is the
-typed address comes before the bare house. Address results carry the house's own locality and
+district, or the municipality of its village (not just its county or state), gives it a bonus
+(for the municipality a smaller one: the house in the town itself comes first), and results of the
+same name in the named city share their importance, so the nearest branch of a chain wins, also over
+its head office (likewise, from zoom 13 on, the streets named exactly what was typed that are near the
+map). Sights, stops and roads share it only with their own kind (`sort_of`), so that a sight
+stays better known than the stops named after it. A place whose name is the typed address
+comes before the bare house. When no address has every word, the last part may be a village
+that only the registers and the post write ("Hendolfstraat 15 Steenhuffel" is in Londerzeel for OSM): the
+house on the street of exactly that name nearest to the village, at most 10 km away (`near_village`;
+not when a street with every word is there and only lacks the number). A house in the village's own
+municipality comes before one in the next, and of villages with one name the one near the map and in its
+country counts first. Address results carry the house's own locality and
 district (`hnparts.*`), not the street's. Weights can be overridden for tuning:
 `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"`; add `debug=1` to see score parts.
 
@@ -898,16 +968,24 @@ It is in the geocoder's binary for its HTTP server, and a container of its own (
   places service (`/v1/radar/…`, `data-sources/weather.md`), with a time slider. In
   Switzerland, Liechtenstein and Austria the places service draws MeteoSwiss's radar and
   GeoSphere Austria's nowcast into DWD's frames (for clients that credit them). The rest of
-  Europe is EUMETNET OPERA's composite, in a second, coarser image around DWD's; it has no
-  forecast.
+  Europe uses EUMETNET OPERA's composite in a second, coarser image around DWD's. Radar-DPC
+  adds rain in gaps over Italy and Vatican City. Neither source supplies a forecast.
+- **Wind and temperature**: DWD's weather model ICON-EU for five days, read and drawn by the
+  places service (`/v1/weather-map/…`, `data-sources/weather.md`). The pictures' palette indices
+  are the values, so the apps read the numbers from what they draw.
 - The layer choice is kept in `localStorage`; the style is rebuilt from one options object
   (`map/style.ts`), and our overlays (traffic, routes, radar) are carried over.
 
 ### The region
 
-Which countries a server has is one list, `SERVED` in `scripts/data/regions.sh`. Its table has
-every European country's inputs and box; the downloads, the map's box
-and the offline regions follow from it. The apps learn it from the server:
+`SERVED` in [regions.sh](../scripts/data/regions.sh) sets the default countries for a build.
+`OWM_COUNTRIES` can select a different set. The build looks up their inputs and bounding
+boxes in `EUROPE_TABLE` to determine the downloads, map bounds and offline regions.
+[Timetables and local feeds](data-sources/coverage.md) have their own coverage.
+
+The apps read the region actually deployed on the server from
+[`/tiles/region.json`](https://openwebmap.org/tiles/region.json). A seven-country build
+might return the following JSON.
 
 ```json
 {"format":1,"version":"20261208","countries":["de","nl","be","lu","at","ch","li"],
@@ -931,14 +1009,15 @@ and the offline regions follow from it. The apps learn it from the server:
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
 
-**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS`
+**Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them
 (`inClosedArea`, `packages/shared/src/closed-areas.ts`, Android `core/geo/ClosedAreas.kt`): a stop there gets a sentence
-instead of a request to the router.
+instead of a request to the router. Armenia's main road M2 runs on through one enclave, so routes lead through there, and
+while navigating the driver's own position may be inside: only the stops ahead are checked (`underway`).
 
 **Which country a point is in** doesn't depend on the server: `countryAt`
-(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 52
-countries and territories in 69 kB of text (`borders.ts`, from OpenStreetMap by
+(`packages/shared/src/countries.ts`, `core/geo/Countries.kt` on Android) has the borders of 53
+countries and territories in 71 kB of text (`borders.ts`, from OpenStreetMap by
 `scripts/data/country-borders.ts`), territorial waters included. More than 500 m from a border it
 agreed with OpenStreetMap's exact lines at all 5,020 test points, between 300 and 500 m at all but
 one of 2,487. Outside these countries it answers nothing. The web app loads the borders only when
@@ -947,9 +1026,9 @@ router's `admins`, a stop's id.
 
 ### Basemap: Protomaps PMTiles
 
-A bbox extract of the daily Protomaps planet build (~9.4 GB for one box around DE, NL, BE and
-LU). One static file,
-cacheable by any CDN; no tile server process.
+The build extracts the [region](#the-region) from Protomaps' daily planet archive and
+[slims the tiles](map-style.md#slim-tiles). The result is one static file that a CDN can
+cache. [Storage requirements](rollout-europe.md#disk) depend on the region.
 
 #### Tile cache
 

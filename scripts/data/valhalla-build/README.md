@@ -10,6 +10,7 @@ graph and doesn't touch how one is built. `VALHALLA_BUILD_IMAGE=upstream` builds
 - `build.patch` makes large builds fast with little memory. It doesn't change the graph.
 - `border-control.patch` changes the graph: customs posts stay out of shortcuts (below).
 - `speed-limits.patch` changes the graph: driving times use the tagged speed limit (below).
+- `seasonal-limits.patch` changes the graph: in winter the lower limit the map has for it (below).
 - `learned-speeds.patch` changes the graph: Dutch main roads with a limit above 50 get a speed of their own (below).
 
 ## The problem
@@ -96,7 +97,7 @@ eco option (`top_speed` 100) avoids motorways the more, the faster they are in t
 **The offline regions of the Android app wait.** The phone routes with a Valhalla of its own. Apps from 0.10.0 on tell it not to avoid fast roads
 (`speed_penalty_factor`, `RoutingHttp.kt`), older ones can't, and all of them read the same list of regions. So `build-offline.sh` refuses
 a graph with these speeds (`owm_limit_speeds` in its `valhalla.json`), and the phones keep the regions of the graph before. Allow it
-with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days: apps from 0.6.0 on look for a new version every day.
+with `OFFLINE_LIMIT_SPEEDS=1` once 0.10.0 has been published for 30 days, on 25 January 2027: apps from 0.6.0 on look for a new version every day.
 Who still has an older app after that gets detours on eco trips without a connection, until they update. Until then the disk of the server also
 holds the basemap and the packed graph the old regions are cut from.
 
@@ -119,6 +120,32 @@ lights: against cameras they are 9 % too short in town. This table is from befor
 On 416 sections of German motorways (cars of 2019, 9-15 h) our time was 12 % too long; the formula makes
 that 0 %, computed from the old graph's edges, not from a built one.
 
+The formula was fitted in the Netherlands only. Elsewhere it was checked on roads with a tagged limit above 50 (December 2026):
+
+| | Measured by | Stretches | Typical miss, before | After |
+|---|---|---:|---:|---:|
+| Great Britain, main roads | detectors, 2 days in June | 751 | 36 % | 10 % |
+| Flanders | detectors | 421 | 14 % | 6 % |
+| Finland, October | detectors | 329 | 15 % | 6 % |
+| Lithuania | detectors | 269 | 22 % | 9 % |
+| Luxembourg | detectors | 315 | 19 % | 10 % |
+| France, national roads | detectors | 251 | 8 % | 6 % |
+| Thessaloniki | cars under way, 3 months | 392 | 46 % | 22 % |
+| 26 countries, mostly without detectors | public GPS tracks of OpenStreetMap | 2,185 | 30 % | 15 % |
+| of these the most winding third | | 729 | 32 % | 17 % |
+
+"Typical miss" is here the mean over the stretches. Only Lithuania was measured on a built graph, the others by the formula on the
+speeds of a graph without the patch; in Lithuania the two agree within 3 km/h on 95 % of the stretches. In Luxembourg and France 33 and 36
+stretches are left out, because another rule compared there had no value for them. What got worse:
+
+- **Roads with a lower limit in winter** need `seasonal-limits.patch` (below): with this patch alone Lithuania's motorways went from 5 to 12 %, Finland's fast roads from 7 to 13 %.
+- Motorways with a limit of 120 or 130 where cars drive 90 to 110: around Thessaloniki 17 to 25 % (24 stretches), in France 12 to 18 % (12).
+- Winding trunk roads with a limit of 90: 16 to 18 % (63).
+- The slowest roads: where the GPS tracks show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
+  52 %, at 40 to 50 km/h (72) 10 and 25 %.
+- For Sweden and Turkey the tracks are too few to show a gain. Where the map has no limit nothing changes: half to two thirds
+  of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
+
 It changes routes, not only times. Between the same two graphs 124 of 871 car trips take another way (less than 80 %
 shared), and **the new ways aren't shown to be faster**: with 15 s added per traffic light, 62 of the changed trips are faster by measured
 speeds and 72 slower, below 10 km 6 and 18. The router hardly counts the wait at lights, with or without the patch.
@@ -137,7 +164,8 @@ on the stretches of at least 100 m that are mostly ramp and have five good measu
   the limit there, and we don't plan faster than the limit.
 - Motorway ramps with a limit of 130 (105 stretches, 12 % too fast) and with traffic lights (89, 31 % too fast) keep the average, because the
   rule made them 21 % and 34 % too fast. The wait at lights isn't in the graph. For ramps with a light on primary and secondary roads the rule helps, on trunk roads it hardly matters.
-- These two exceptions were computed edge by edge from two graphs from the same map data, with and without the rule, not measured on a graph built with them.
+- "After" was computed edge by edge from two graphs from the same map data, with and without the rule. A graph built with the final patch
+  (26 December) gives the same time, within 0.4 %, on all 4,655 ramps.
 - German ramps weren't measured.
 
 **Whole trips** got better with both rules, for roads and ramps (graphs with and without them, before the two exceptions). 1,094 random car trips,
@@ -153,6 +181,34 @@ long: the router hardly counts the wait at lights. Rush hours weren't measured.
 
 The table's speeds are those of a quiet day. The rush hour is live traffic's job.
 
+## What seasonal-limits.patch does
+
+Finland, Lithuania and others lower the limit of their fast roads in winter, and the map says so: `maxspeed:conditional=100 @ winter` or
+`110 @ (Nov - Mar)`. Without it `speed-limits.patch` plans these roads with the summer's limit, further off than the averages before.
+The patch gives a road the lower limit of the season, if it has one, and the rules above do the rest.
+
+- `build-routing.sh` says for which day: in 15 days, the middle of the month the graph is used. `VALHALLA_SEASON=0` builds without, `VALHALLA_SEASON=1215` for 15 December.
+- Read are `winter` (counted as November to March) and ranges of months or days. Not: hours, weekdays, years, a road without a general limit, one with "no limit".
+- Only lower ones. A higher limit in summer (Estonia, Latvia) isn't used: nothing was measured there.
+- The limit that a route shows stays the general one.
+- Not a winter limit of 50 or less, nor any on ramps that have a speed above 100 without it: the rules above use the average up to 50 and on motorway ramps above 100, and
+  that can be faster. The other ramps above 100 are left out with them, to keep it simple.
+
+Two graphs from the same map and program, without and with it, at the road authorities' detectors on open road. "Miss" is the mean distance from the measured time:
+
+| Roads with a winter limit | Stretches | Averages only | speed-limits.patch | With the winter limit |
+|---|---:|---:|---:|---:|
+| Lithuania, motorways 130 (110 in winter), 24 to 28 December 2026 | 57 | 5.2 % | 11.8 % | 4.7 % |
+| Finland, motorways 120 (100), 1 December 2026, 9 to 15 h | 103 | 7.7 % | 12.6 % | 2.6 % |
+| Finland, trunk roads 100 (80), the same day | 106 | 3.7 % | 13.4 % | 4.2 % |
+| Finland, primary roads 100 (80), the same day | 27 | 13.7 % | 10.0 % | 5.3 % |
+
+27,776 of Finland's 9.4 million edges and 3,086 of Lithuania's 2.4 million are slower with it, none is faster, for trucks neither. With `VALHALLA_SEASON=0` every
+speed is the same as in a build without the patch. Car trips between
+detectors are planned 5 % longer in Finland and 3.5 % in Lithuania (299 each, medians), 37 and 35 of them take another way.
+On 3 December, checked by `apps/truth`'s thread with another matching, Finland's roads whose speed the winter limit changes went 6.6 → 12.1 → 4.2 % (153 directions), but the trunk roads with 100 are
+1.1 points worse than with the averages (3.8 → 4.9 %, 52 directions). **Not shown**: that the other ways are faster, and how good it is away from detectors.
+
 ## What learned-speeds.patch does
 
 An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
@@ -162,7 +218,7 @@ lights, junctions, bends, houses and shops around it: only what OpenStreetMap kn
 the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
 
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
-- Never above the limit that is tagged when the graph is built, in that direction: it may be newer than the file. Where
+- Never above the limit that is tagged when the graph is built, in that direction, in winter the lower one: it may be newer than the file. Where
   Valhalla knows an advisory or practical speed, it takes that for the limit. A truck never gets faster than before.
 - A road without a limit in a town (50 there) or with `maxspeed=none` keeps its speed too.
 - These are speeds of quiet hours, and estimates: the app must not show them as measured. The rush hour is live traffic's job.
@@ -246,7 +302,8 @@ git apply --3way <this folder>/build.patch     # fix conflicts, then:
 git diff HEAD >…/scripts/data/valhalla-build/build.patch
 git commit -am build && git apply --3way <this folder>/border-control.patch     # the same again
 git commit -am border && git apply --3way <this folder>/speed-limits.patch      # and again
-git commit -am limits && git apply --3way <this folder>/learned-speeds.patch    # and again
+git commit -am limits && git apply --3way <this folder>/seasonal-limits.patch    # and again
+git commit -am season && git apply --3way <this folder>/learned-speeds.patch    # and again
 ```
 
 Then check that the graph is still upstream's with build.patch alone: build a country with each

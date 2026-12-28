@@ -59,7 +59,11 @@ pub struct Weights {
     /// the query names the result's city: final and selection bonus
     pub city: f64,
     pub sel_city: f64,
-    /// 1: results of the same name in the named city share their highest importance
+    /// … only the municipality around its village: of two houses alike, the one in the town of that
+    /// name comes first
+    pub city_around: f64,
+    pub sel_city_around: f64,
+    /// 1: results of the same name and sort (`sort_of`) in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
     /// location score is at least this (0 = off)
@@ -106,8 +110,20 @@ pub struct Weights {
     /// … or this far for what is in every town (`geographic`): "HNO" typed in the country is the
     /// next doctor, not the one called just that in Berlin
     pub far_spot_km: f64,
-    /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
-    /// `known_by` above it
+    /// … and this far, too, for a village or a sight whose name only begins with the word, when a
+    /// shop, a doctor or the like no farther than `called_km` is called so: Hnojné isn't meant with
+    /// an "HNO" in the next towns
+    pub called_km: f64,
+    /// the word for a kind of place ("kino", "hastane"), typed alone, asks for one around the map:
+    /// whatever is called so loses this much (0 = off), in full `kind_by` km beyond `far_spot_km`.
+    /// More than `far_typed`, or being called just "Kino" would outweigh the distance
+    pub far_kind: f64,
+    pub kind_by: f64,
+    /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
+    /// important
+    pub kind_town: f64,
+    /// none of these for places as important as this (Kraków, Lisbon; after the word for a kind of
+    /// place only for towns), in part from `known` to `known_by` above it
     pub known: f64,
     pub known_by: f64,
     /// so many places of exactly that name are always ranked, the best known ones, from this
@@ -149,6 +165,8 @@ impl Default for Weights {
             group_imp: 0.0,
             city: 0.15,
             sel_city: 4.0,
+            city_around: 0.05,
+            sel_city_around: 3.0,
             city_group: 1.0,
             street_group: 0.4,
             imp_prefix: 0.25,
@@ -165,6 +183,10 @@ impl Default for Weights {
             far_typed: 0.5,
             far_km: 600.0,
             far_spot_km: 30.0,
+            called_km: 75.0,
+            far_kind: 1.0,
+            kind_by: 300.0,
+            kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
             best_known: 2,
@@ -208,7 +230,9 @@ impl Weights {
                     "short_final" => w.short_final = v,
                     "group_imp" => w.group_imp = v,
                     "city" => w.city = v,
+                    "city_around" => w.city_around = v,
                     "sel_city" => w.sel_city = v,
+                    "sel_city_around" => w.sel_city_around = v,
                     "city_group" => w.city_group = v,
                     "street_group" => w.street_group = v,
                     "imp_prefix" => w.imp_prefix = v,
@@ -225,6 +249,10 @@ impl Weights {
                     "far_typed" => w.far_typed = v,
                     "far_km" => w.far_km = v,
                     "far_spot_km" => w.far_spot_km = v,
+                    "called_km" => w.called_km = v,
+                    "far_kind" => w.far_kind = v,
+                    "kind_by" => w.kind_by = v,
+                    "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
                     "known_from" => w.known_from = v,
