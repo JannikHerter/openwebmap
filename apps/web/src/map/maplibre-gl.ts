@@ -7,6 +7,7 @@ export {
   getWorkerCount,
   Map,
   MapMouseEvent,
+  type MapOptions,
   Marker,
   NavigationControl,
   Popup,

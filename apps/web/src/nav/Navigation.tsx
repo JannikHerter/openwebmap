@@ -547,16 +547,34 @@ function JunctionSign({
   useEffect(() => {
     element.className = "junction-sign";
     element.setAttribute("aria-hidden", "true");
-    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -76] })
+    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -94] })
       .setLngLat(at)
       .addTo(map);
+    // Keep the post on the junction even when the name would cross an
+    // edge. Measure the viewport only on resize, never during the pan.
+    let width: number;
+    const position = () => {
+      const x = Math.round(map.project(at).x);
+      element.hidden = x < 0 || x > width;
+      element.style.setProperty("--sign-x", `${x}px`);
+      element.style.setProperty("--sign-space", `${width - x}px`);
+    };
+    const resize = () => {
+      width = map.getContainer().clientWidth;
+      position();
+    };
+    resize();
+    map.on("resize", resize);
+    map.on("move", position);
     return () => {
+      map.off("resize", resize);
+      map.off("move", position);
       sign.remove();
     };
   }, [map, at, element]);
   const name = turn.sign?.toward[0] ?? turn.streetNames[0];
   return createPortal(
-    <>
+    <div className="junction-face">
       {name ? (
         <div className="junction-name">
           <Icon name={maneuverIcon(turn)} size={20} />
@@ -564,7 +582,7 @@ function JunctionSign({
         </div>
       ) : null}
       {lanes ? <Lanes lanes={lanes} /> : null}
-    </>,
+    </div>,
     element,
   );
 }

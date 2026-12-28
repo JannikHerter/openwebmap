@@ -327,8 +327,13 @@ Above 10° the style switches while the camera tilts, so the newly visible tiles
 need laying out once. With Terrain selected it waits until the end of the animation,
 since changing the terrain would stop the camera. The flat map's building fill becomes
 a short ground shadow. A tap looks up the building itself. The full map draws opaque
-buildings in one pass. Driving and aerial views keep their translucent buildings, and
-the light map skips them.
+buildings in one pass. Aerial views keep their translucent buildings and the light map skips them.
+
+Tilted driving uses the same scene without requesting ground imagery. The route and
+lane markings draw in front of the buildings. The shader fades walls and trees near
+the vehicle using distance along the camera axis. The white turn arrow keeps its own
+depth ordering in front of a bridge or roof. Leaving guidance restores the usual
+labels, shadows and materials. See also [the native phone and car map](android.md#3d-buildings).
 
 **What is measured and what is guessed.** The basemap supplies outlines, parts,
 some heights and addresses. At zoom 14 it merges many neighbours. Draw only the

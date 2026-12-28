@@ -17,6 +17,8 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TurnGuide
+import org.openwebmap.app.core.nav.driveCamera
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.navigationPuck
@@ -43,6 +45,7 @@ interface CarMapRenderer {
 
     /** The part of the route `shape` driven already, up to `snap`, as in `MapController.setTraveled`. */
     fun setTraveled(shape: List<LngLat>?, snap: Snap?)
+    fun setTurn(points: List<LngLat>)
 
     /** Live traffic beyond the route: the speeds of the measured roads and the reports (as on the phone). */
     fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>)
@@ -54,6 +57,7 @@ interface CarMapRenderer {
     /** Room the templates take from the map, in pixels: the camera aims at what is left. */
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int)
     fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean)
+    fun stopFollowing()
     fun fit(box: BBox, animate: Boolean)
     fun zoomBy(delta: Double, focus: PointF?, animate: Boolean)
 
@@ -130,6 +134,8 @@ class CarMap(
     private var area = Rect()
 
     // what the renderer has now, so a fix every second doesn't send the whole route again
+    private val turns = TurnGuide()
+    private var drawnTurn: List<LngLat>? = null
     private var drawnRoutes: List<Route>? = null
     private var drawnSelected = 0
     private var drawnCongestion: List<CongestionSpan>? = null
@@ -166,6 +172,8 @@ class CarMap(
             navZoomDelta = 0.0
             applyPadding()
         }
+        // Arrival can leave the position unchanged. Restore street names and solid walls even then.
+        if (ready && state?.arrived == true && was?.arrived != true) renderer.stopFollowing()
         draw()
         // only when the position moved: a muted voice or a new notice must not restart the camera
         if (was?.position != state?.position || (was == null) != (state == null)) moveCamera(animate = true)
@@ -216,6 +224,7 @@ class CarMap(
     /** Back to the position (or to the whole of the offered routes). */
     fun recenter() {
         following = true
+        drawTurn()
         fittedRoutes = null
         moveCamera(animate = true)
     }
@@ -225,6 +234,7 @@ class CarMap(
 
     override fun onMapReady() {
         ready = true
+        drawnTurn = null
         drawnRoutes = null
         drawnCongestion = null
         traveledDrawn = false
@@ -256,6 +266,16 @@ class CarMap(
 
     override fun onMovedByUser() {
         following = false
+        drawTurn()
+    }
+
+    private fun drawTurn() {
+        if (!ready) return
+        val arrow = turns.arrow(shownNav.takeIf { following && !settings.prefs.value.navigationNorthUp })
+        if (arrow !== drawnTurn) {
+            drawnTurn = arrow
+            renderer.setTurn(arrow)
+        }
     }
 
     // The host sends incremental scale changes throughout a pinch, including when
@@ -321,6 +341,7 @@ class CarMap(
             renderer.setCongestion(congestion)
         }
         // the way driven in another colour than the way ahead, as on the phone
+        drawTurn()
         val traveled = nav?.route?.shape to nav?.progress?.takeIf { it.onRoute }?.snap
         if (!traveledDrawn || traveled.first !== drawnTraveled?.first || traveled.second != drawnTraveled?.second) {
             traveledDrawn = true
@@ -356,12 +377,10 @@ class CarMap(
             nav != null -> {
                 val at = nav.position ?: return false
                 if (!following || nav.arrived) return true
-                // further out at motorway speed: the next junction comes sooner
-                val fast = (nav.fix?.speedMps ?: 0.0) > 22
                 val northUp = settings.prefs.value.navigationNorthUp
                 val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0
-                val zoom = (if (fast) 15.5 else 17.0) + navZoomDelta
-                renderer.follow(at, bearing, zoom, if (northUp) 0.0 else 50.0, animate)
+                val camera = nav.driveCamera(!northUp)
+                renderer.follow(at, bearing, camera.zoom + navZoomDelta, camera.tilt, animate)
             }
             preview != null && preview.routes.isNotEmpty() -> {
                 // Road labels and the usual-time comparison can arrive after the line.

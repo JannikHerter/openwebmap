@@ -5,7 +5,7 @@ window.addEventListener("message", ({ data, ports: [port] }) => {
 }, { once: true });
 
 async function openMap(start, port) {
-  const { Map } = await import("./maplibre-gl.mjs");
+  const { Map, owmBuildings } = await import("./maplibre-gl.mjs");
   // The camera, then the served region: it can grow without an app release.
   const [lng, lat, zoom, bearing, pitch, w, s, e, n] = start.split(",").map(Number);
   const style = await (await fetch("/style.json")).json();
@@ -14,7 +14,18 @@ async function openMap(start, port) {
   }
   style.sources["owm-terrain"] = { ...style.sources["owm-dem"] };
   style.terrain = { source: "owm-terrain", exaggeration: 1.3 };
-  style.layers.find((layer) => layer.id === "owm-buildings-3d").layout.visibility = "visible";
+  const detailed = style.layers.some((l) => l.id === "owm-canopy");
+  const buildings = style.layers.find((l) => l.id === "owm-buildings-3d");
+  buildings.layout.visibility = "visible";
+  const ground = style.layers.find((l) => l.id === "owm-ground");
+  const above = style.layers[style.layers.indexOf(ground) + 1]?.id;
+  if (detailed) {
+    style.state = { owmTerrain: { default: true } };
+    style.layers = style.layers.filter((l) => l !== ground && !["buildings", "water_stream", "water_river"].includes(l.id));
+    for (const layer of style.layers) {
+      if (["owm-canopy", "owm-shadow", "owm-transport-3d", "owm-water_stream", "owm-water_river", "owm-shore"].includes(layer.id)) layer.layout.visibility = "visible";
+    }
+  }
   const backdrop = style.layers.filter((layer) => layer.id.startsWith("backdrop-"));
   let outside = false;
 
@@ -35,6 +46,11 @@ async function openMap(start, port) {
     pixelRatio: Math.min(devicePixelRatio, 2),
     attributionControl: false,
     validateStyle: false,
+  });
+  owmBuildings.trackBuildingParts(map, () => {
+    if (detailed && map.getZoom() >= 15 && map.getLayer("pois_extra")) {
+      owmBuildings.extraChurches(map, map.queryRenderedFeatures({ layers: ["pois_extra"] }));
+    }
   });
   // The settled camera for photo credits and the return to the native map.
   function report() {
@@ -69,6 +85,12 @@ async function openMap(start, port) {
   });
   map.on("webglcontextlost", () => port.postMessage("failed"));
   port.onmessage = ({ data }) => {
+    if (data === "ground" || data === "vector") {
+      if (!ground) return;
+      if (data === "ground" && !map.getLayer(ground.id)) map.addLayer({ ...ground, layout: {} }, above);
+      if (data === "vector" && map.getLayer(ground.id)) map.removeLayer(ground.id);
+      return;
+    }
     port.postMessage("moved");
     map.zoomTo(map.getZoom() + Number(data));
   };

@@ -18,7 +18,7 @@ export interface BasemapOptions {
   palette: Palette;
   dark: boolean;
   driving3d?: boolean;
-  /** Full-detail, tilted map outside navigation and aerial imagery. */
+  /** Full-detail, tilted vector map, including navigation. */
   detailed3d?: boolean;
   drapedTransport?: boolean;
   /** Road number shields: from tiles on the web, from expressions on Android. */
@@ -241,12 +241,12 @@ const PATHS: {
   { id: "bridle", details: ["bridleway"], color: "bridle", dash: [2, 1.2], width: 1.1 },
 ];
 
-function waterLayers({
+export function waterLayers({
   source,
   palette: p,
   dark,
   detailed3d,
-}: BasemapOptions): LayerSpecification[] {
+}: Pick<BasemapOptions, "source" | "dark" | "palette" | "detailed3d">): LayerSpecification[] {
   const water = dark ? "#113852" : "#489db6";
   const lakes: F = [
     "all",
@@ -856,7 +856,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     ...drivingRoads(
       "roads_bridges",
       ["has", "is_bridge"],
-      o.detailed3d
+      o.detailed3d && !o.driving3d
         ? [
             bridge("roads_bridges_casing", ROAD, p.road.bridgeCasing, roadWidth(2)),
             bridge("roads_bridges", MINOR, roadFill(p), roadWidth()),
@@ -908,6 +908,26 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
 }
 
 /** Buildings: above tunnels, below the streets. */
+// The 3D building covers its footprint. Move the fill a few metres east-southeast,
+// away from the sun, for a short ground shadow without a second mesh.
+export function buildingShadow(
+  dark: boolean,
+): Extract<LayerSpecification, { type: "fill" }>["paint"] {
+  return {
+    "fill-color": dark ? "rgba(0,0,12,.44)" : "rgba(35,51,78,.23)",
+    "fill-translate": [
+      "interpolate",
+      ["exponential", 2],
+      ["zoom"],
+      14,
+      ["literal", [1.14, 0.3]],
+      20,
+      ["literal", [73, 19]],
+    ],
+    "fill-antialias": false,
+  };
+}
+
 function buildingLayer(o: BasemapOptions): LayerSpecification {
   const { source, palette: p } = o;
   return {
@@ -917,22 +937,8 @@ function buildingLayer(o: BasemapOptions): LayerSpecification {
     "source-layer": "buildings",
     minzoom: o.detailed3d ? 14 : 13,
     filter: ["in", KIND, ["literal", ["building", "building_part"]]],
-    // The 3D building covers its footprint. Move the fill a few metres east-southeast,
-    // away from the sun, for a short ground shadow without a second layer or mesh.
     paint: o.detailed3d
-      ? {
-          "fill-color": o.dark ? "rgba(0,0,12,.44)" : "rgba(35,51,78,.23)",
-          "fill-translate": [
-            "interpolate",
-            ["exponential", 2],
-            ["zoom"],
-            14,
-            ["literal", [1.14, 0.3]],
-            20,
-            ["literal", [73, 19]],
-          ],
-          "fill-antialias": false,
-        }
+      ? buildingShadow(o.dark)
       : {
           "fill-color": p.building,
           "fill-opacity": linear(13, 0, 14, 1),
