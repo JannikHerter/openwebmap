@@ -1,6 +1,6 @@
 # Engine · OpenWebMap without a server (Moonshot 1, lead)
 
-Updated 2026-12-26 on the laptop. The search: see the last section of [engine-search.md](engine-search.md) (stack #884 … #1139, format 7, reviewed twice by GPT-6.3 Astra). Branch `t3/moonshot-engine`, first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.18.
+Updated 2026-12-28 on the laptop. The search: see the last section of [engine-search.md](engine-search.md) (#884 merged; stack #901 … #1139 and #1282, format 8, all on main 3918c3cdf). Older lines below that name format 7 or an open #884 are history. Branch `t3/moonshot-engine`, first PR on `t3/engine-foundation` (#803). Contract: [CONTRACT.md](CONTRACT.md) 0.19.
 
 ## What works
 

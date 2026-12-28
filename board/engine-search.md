@@ -544,4 +544,7 @@ The owner said yes to the test in Firefox (Chrome is switched off on this phone)
   - `angle.rs` instead of the standard library's sine and tangent: 8 kB less code. The module is 217,927 B with Brotli (limit 220).
 - Server before (main 22a1a0e3f) and with the whole stack, run 52299644083: **0 of 67,663 answers differ**. The index has no unnamed facilities (data release of 26 December): only the tool's test covers them, against the server on a small index.
 - `Store::keys` (new in main) panicked on sections without a directory (`Linked`, `Sheets`): fixed in #901.
+- GPT-6.3 Astra asked for changes on #1282 and on the merge in #901. Fixed the same day, second round to follow:
+  - in the store: a loaded block remembers what it was read as (another kind at the same byte is damage); an id covers linked blocks from #901 on; running jobs hold at most 256 MiB above the budget, then the block counts as damaged (`Store::at_most`);
+  - in the search: `nearest` and `points` stop when `Limits::work` is used up; street words of facilities without a name don't count; `dist_km` of opposite points.
 - Next: a Europe pack of format 8 from a data release after 28 December (with facilities), compared strictly.
