@@ -2391,6 +2391,20 @@ class Router(
     }
 
     /**
+     * A slower choice may just be a longer drive. Only the fastest choice also counts
+     * minutes lost because the usual way is jammed (web: RouteController).
+     */
+    suspend fun alternativeWithoutTrafficS(routes: List<Route>, index: Int, options: RouteOptions): Double? {
+        val best = routes.first().baselineTimeS ?: return null
+        val route = routes[index]
+        if (index == 0 || route.onPhone || route.speedIncomplete || route.trafficIncomplete) return null
+        // Trips with stops have no alternatives.
+        val own = routeDetail { liveTimeS(route.shape, route.mode, options, live = false) }
+            ?.takeIf { it.isFinite() && it > 0 } ?: return null
+        return if (index == routes.fastestRouteIndex()) minOf(best, own) else own
+    }
+
+    /**
      * How long a car takes now for the given shape (the rest of the route being driven), with
      * the traffic of now: trace_route with live speeds, per 150 km. Null if a piece can't be
      * timed, or was timed by the phone's own router (which knows no traffic): that is no time
@@ -2410,6 +2424,8 @@ class Router(
         nowMs: Long = System.currentTimeMillis(),
         /** Seconds spent at each of `stops`: the pieces after it depart that much later. */
         waitsS: List<Int> = emptyList(),
+        /** False for a preview's comparison on the same roads without live traffic. */
+        live: Boolean = true,
     ): Double? {
         // A turnaround matched across a stop can leave only the first leg in trip.summary.
         val ends = (listOf(0) + stops.filter { it in 1 until shape.lastIndex } + shape.lastIndex.coerceAtLeast(0)).distinct().sorted()
@@ -2424,7 +2440,7 @@ class Router(
                 put("encoded_polyline", encodePolyline(points, 6))
                 put("shape_match", "walk_or_snap")
                 put("costing", costingFor(mode, options))
-                put("costing_options", costingOptions(mode, options, live = true))
+                put("costing_options", costingOptions(mode, options, live))
                 put("date_time", departure(nowMs, total + waited, points.first()))
                 put("directions_type", "none")
             }
@@ -2437,7 +2453,7 @@ class Router(
             val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
             total += if (speed == null) time else {
                 val trip = lenientJson.decodeFromString<VResponse>(res.body).trip ?: return null
-                adjustMotorwayTime(trip, speed, live = true, serverOnly = true).takeUnless { it.speedIncomplete }?.summary?.time ?: return null
+                adjustMotorwayTime(trip, speed, live, serverOnly = true).takeUnless { it.speedIncomplete }?.summary?.time ?: return null
             }
         }
         return total

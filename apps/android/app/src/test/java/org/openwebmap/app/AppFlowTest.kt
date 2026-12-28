@@ -1305,6 +1305,11 @@ open class AppFlowTest : AppTest() {
             assertTrue(ready !== vm.ui.value.route)
             assertTrue(ready.shape === vm.ui.value.route?.shape)
             assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
+            // The chosen route takes 2698 s, its own trace without traffic 400 s.
+            waitForText(app.getString(R.string.trafficDelay, "38"))
+            compose.onNodeWithTag("route-1").assertTextContains(app.getString(R.string.trafficDelay, "38"), substring = true)
+            assertNotNull(vm.ui.value.route?.trafficDelayS)
+            assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
             compose.onNodeWithTag("startButton").assertIsEnabled()
         } finally {
             labels.complete(Unit)

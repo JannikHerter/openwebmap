@@ -156,10 +156,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   then router order. If the motorway speed adjustment failed on any stretch of a shown
   route, the first route stays selected and none is marked fastest. Distance alone decides
   the shortest route, with ties in router order. The list keeps the router's order. Its first
-  route is compared with the best route without traffic. If an alternative is fastest, the web app also
-  times that one's own roads without traffic (`trace_route`) and compares it with the quicker
-  of the two, so the preselected route has a traffic line as well. A later update to the road
-  labels leaves the driver's choice alone.
+  route is compared with the best route without traffic. Selecting an alternative times its own
+  roads without traffic (`trace_route`) once per preview. For the fastest alternative the
+  apps use the quicker of the two times, so a detour around a jam counts too. For any
+  other alternative they use only its own time, so a longer drive by itself adds no
+  traffic delay. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long

@@ -391,6 +391,7 @@ export type Action =
    */
   | { type: "retryRoutes"; here?: LngLat }
   | { type: "routesLoaded"; routes: Route[] }
+  | { type: "routeCompared"; shape: LngLat[]; baselineTimeS: number }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
@@ -1163,6 +1164,14 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
+    case "routeCompared":
+      // Cache it for this preview only. Even a refresh of the same drive has a new shape.
+      return {
+        ...state,
+        routes: state.routes.map((r) =>
+          r.shape === action.shape ? { ...r, baselineTimeS: action.baselineTimeS } : r,
+        ),
+      };
     case "routesEnriched":
       // only onto the routes they belong to (a newer request has replaced or cleared them
       // otherwise); the alternatives we found ourselves come after them

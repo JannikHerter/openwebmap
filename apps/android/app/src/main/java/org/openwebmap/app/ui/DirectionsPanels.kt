@@ -1263,6 +1263,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, use, enabled) {
             if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel, use) else null
         }
+        // A driver can choose before the primary comparison arrives.
+        val selected = ui.route
+        val server = ui.routeServer
+        if (enabled && ui.selectedRoute > 0 && server != null && selected != null &&
+            selected.baselineTimeS == null && ui.routes.first().baselineTimeS != null
+        ) {
+            LaunchedEffect(IdentityKey(selected.shape), server) { vm.compareAlternative(ui.routes, ui.selectedRoute, server) }
+        }
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)

@@ -96,6 +96,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val chargers: List<ChargingStop>,
             val server: String,
             val charging: List<Charging>,
+            val baselines: Map<Int, Double> = emptyMap(),
             val note: Int? = null,
             val noteFor: Route? = null,
             val final: Boolean = true,
@@ -111,6 +112,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
     private var destination: Place? = (target as? Target.Known)?.place
     private var selected = 0
     private var job: Job? = null
+    private var comparison: Job? = null
 
     init {
         lifecycle.addObserver(
@@ -120,6 +122,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         )
         onServerChanged(container) {
             job?.cancel()
+            comparison?.cancel()
             env.map.clearPreview()
             // Retry a spoken query from scratch, without reusing the old server's match.
             destination = (target as? Target.Known)?.place
@@ -138,6 +141,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val result = find(server)
             container.ensureServer(server)
             state = result
+            if (result is State.Ready) compareSelected(result)
             invalidate()
         }
         invalidate()
@@ -255,7 +259,9 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             fun failed(note: Int, final: Boolean = true) {
                 if (!isActive || container.settings.serverUrl != s.server) return
                 selected = kept
-                state = s.copy(note = note, noteFor = route, final = final)
+                val restored = s.copy(note = note, noteFor = route, final = final)
+                state = restored
+                compareSelected(restored)
                 invalidate()
             }
             val added = try {
@@ -293,6 +299,21 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         if (index !in s.routes.indices) return
         selected = index
         env.map.showPreview(s.routes, index, to, s.chargers.map { it.place }, s.from)
+        compareSelected(s)
+    }
+
+    private fun compareSelected(s: State.Ready) {
+        comparison?.cancel()
+        val index = selected
+        if (index == 0 || index in s.baselines || s.routes.first().baselineTimeS == null) return
+        comparison = lifecycleScope.launch {
+            val baseline = container.computeForServer(s.server) {
+                container.router.alternativeWithoutTrafficS(s.routes, index, s.options)
+            } ?: return@launch
+            if (state !== s) return@launch
+            state = s.copy(baselines = s.baselines + (index to baseline))
+            if (s.routes[index].copy(baselineTimeS = baseline).trafficDelayS != null) invalidate()
+        }
     }
 
     /** Starts the trip as the phone's "Start" does, so it is the same trip on both screens. */
@@ -368,7 +389,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val plan = s.charging.getOrNull(index)
         val chargingS = plan?.minutes.orEmpty().sum() * 60.0
         val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM, env.distanceUnits))
-        val delay = route.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
+        val compared = s.baselines[index]?.let { route.copy(baselineTimeS = it) } ?: route
+        val delay = compared.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
         val notes = buildList {
             // computed on the phone, and closed at this hour (which takes the second line):
             // both said, this one first (a line is cut at its end: long road names go)
