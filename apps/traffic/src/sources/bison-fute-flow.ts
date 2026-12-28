@@ -1,4 +1,5 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
 import { lambertConic } from "../projections.ts";
@@ -174,8 +175,8 @@ export function createBisonFuteFlowSource(): TrafficSource {
       ctx.log(`bison-fute-flow: ${found.length} stations with a stretch of road`);
     } catch (err) {
       // the stations rarely change: keep the ones we have and try again in an hour
-      if (!table) throw new Error(`station table: ${(err as Error).message}`);
-      ctx.log(`bison-fute-flow: keeping the old station table: ${(err as Error).message}`);
+      if (!table) throw new Error(`station table: ${describeError(err)}`);
+      ctx.log(`bison-fute-flow: keeping the old station table: ${describeError(err)}`);
       table.at = ctx.now() - TABLE_TTL_MS + 3600_000;
     }
     return table.sites;

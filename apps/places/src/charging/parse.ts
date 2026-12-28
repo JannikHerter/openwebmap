@@ -10,8 +10,8 @@ import { KeyIndex, Texts } from "./packed.ts";
  */
 
 /**
- * A location as the parsers hand it to the store. `evseIds`: the register's charge point ids
- * (normalised, comma-separated), so a register entry that a live feed also has can be left
+ * A location as the parsers hand it to the store. `evseIds`: charge point ids
+ * (normalised, comma-separated), so a duplicate listing in another feed can be left
  * out. Internal: the store doesn't send it.
  */
 export type FeedLocation = ChargeLocation & { evseIds?: string };
@@ -234,17 +234,6 @@ export class JsonArrayItems {
     if (!this.started || this.depth !== 0 || this.rest.length)
       throw new Error("JSON: incomplete document");
   }
-}
-
-/** `JsonArrayItems` for a document in one piece. */
-export function forEachJsonArrayItem(
-  json: Uint8Array,
-  key: string,
-  onItem: (text: string) => void,
-): void {
-  const items = new JsonArrayItems(key, onItem);
-  items.push(json);
-  items.end();
 }
 
 function xmlText(s: string): string {
@@ -654,7 +643,7 @@ export function mergeSameSite<T extends FeedLocation>(list: T[]): T[] {
 
 /** Words that mark a business, an authority or an association rather than a person. */
 const ORGANISATION =
-  /\b(gmbh|mbh|ag|kg|ohg|se|ug|gbr|e\.?\s?v|eg|ltd|b\.?v|inc|co|stadt|gemeinde|kreis|amt|verband|werke?|energie|strom|netz|service|tankstelle|hotel|pension|gasthof|autohaus|gruppe|group|holding|genossenschaft|stiftung|kirche|klinik|schule|bank|sparkasse|markt|zentrum|center)\b|&|\d/i;
+  /\b(gmbh|mbh|oyj?|uab|sas|sarl|ag|kg|ohg|se|ug|gbr|e\.?\s?v|eg|ltd|b\.?v|inc|co|stadt|gemeinde|kreis|amt|verband|werke?|energie|strom|netz|service|tankstelle|hotel|pension|gasthof|autohaus|gruppe|group|holding|genossenschaft|stiftung|kirche|klinik|schule|bank|sparkasse|markt|zentrum|center)\b|&|\d/i;
 
 /** "Thomas Decker", "Anna-Lena von Berg": two to four name words and nothing else. */
 /**

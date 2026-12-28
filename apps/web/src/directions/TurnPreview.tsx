@@ -116,7 +116,7 @@ export function TurnPreview({
         })}
       </header>
       <div className="turn-details">
-        <Icon name={maneuverIcon(step.type)} size={36} />
+        <Icon name={maneuverIcon(step)} size={36} />
         <div>
           <div aria-live="polite">
             <strong>

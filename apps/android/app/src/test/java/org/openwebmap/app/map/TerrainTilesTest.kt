@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.openwebmap.app.core.geo.COARSER_TILE
 import org.openwebmap.app.data.mapHttpClient
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -38,6 +39,7 @@ class TerrainTilesTest {
         override fun load() = emptyMap<String, String>()
         override fun save(archive: String, value: String) {}
     })
+    private var road = "roadpath"
     private val reads = AtomicInteger()
     private var onTile: () -> Unit = {}
     private var code = 206
@@ -45,7 +47,7 @@ class TerrainTilesTest {
     private var etag = "\"v1\""
     private val http = mapHttpClient({ server }, versions).newBuilder().addInterceptor { chain ->
         val request = chain.request()
-        val archive = header + (if (request.url.encodedPath.endsWith(terrain)) "hillpeak" else "roadpath").toByteArray()
+        val archive = header + (if (request.url.encodedPath.endsWith(terrain)) "hillpeak" else road).toByteArray()
         val range = request.header("Range")!!.removePrefix("bytes=")
         val start = range.substringBefore('-').toInt()
         val bytes = archive.copyOfRange(start, range.substringAfter('-').toInt() + 1)
@@ -128,6 +130,24 @@ class TerrainTilesTest {
             assertNull(fresh.tile(terrain, 1, 0, 0))
         }
         assertEquals(3, reads.get())
+    }
+
+    @Test
+    fun `only a tile left out on purpose is a 404 for a vector source`() = runBlocking {
+        assertArrayEquals("road".toByteArray(), viewer().answer(basemap, 1, 0, 0, false))
+        // no entry (the archive ends at zoom 1), then a server and a connection that fail
+        assertEquals(0, viewer().answer(basemap, 2, 0, 0, false)?.size)
+        code = 503
+        assertEquals(0, viewer().answer(basemap, 1, 0, 0, false)?.size)
+        assertNull(viewer().answer(terrain, 1, 0, 0, true))
+        code = 206
+        onTile = { throw IOException("no connection") }
+        assertEquals(0, viewer().answer(basemap, 1, 0, 0, false)?.size)
+        onTile = {}
+        root[5] = COARSER_TILE.size.toByte()
+        root.copyInto(header, 127)
+        road = "owm:coarserpath"
+        assertNull(viewer().answer(basemap, 1, 0, 0, false))
     }
 
     @Test

@@ -108,3 +108,29 @@ pub fn compare(a: &Store, b: &Store) -> io::Result<Difference> {
     }
     Ok(difference)
 }
+
+/// The objects in blocks that differ: what each of the two stores has instead. Not the ones that only are in
+/// another block.
+pub fn different_objects(a: &Store, b: &Store, blocks: &[Key]) -> io::Result<Vec<[Option<Object>; 2]>> {
+    let mut objects: BTreeMap<ObjId, [Option<Object>; 2]> = BTreeMap::new();
+    for (section, number) in blocks {
+        for (side, store) in [a, b].into_iter().enumerate() {
+            let mut add = |object: Object| {
+                let sides = objects.entry(object.id()).or_default();
+                sides[side] = Some(object);
+            };
+            match section {
+                Section::Objects => {
+                    let block = store.objects(Cell(*number))?;
+                    block.nodes.into_values().for_each(|n| add(Object::Node(n)));
+                    block.ways.into_values().for_each(|w| add(Object::Way(w)));
+                }
+                Section::Relations => {
+                    store.relations(*number)?.into_values().for_each(|r| add(Object::Relation(r)));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(objects.into_values().filter(|[a, b]| a != b).collect())
+}

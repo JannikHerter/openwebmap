@@ -1,4 +1,5 @@
 import type { ForecastHour, ForecastSky } from "@openwebmap/shared";
+import { feedOf } from "../feeds.ts";
 import { PublisherQueue } from "../imagery-queue.ts";
 import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
 
@@ -124,6 +125,7 @@ interface Cell {
 }
 
 export class MetnoForecasts {
+  readonly feed = feedOf("forecast-metno");
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
   /** Least recently used first. */
@@ -181,9 +183,13 @@ export class MetnoForecasts {
     const old = this.cells.get(query);
     let ok = false;
     try {
-      this.keep(query, await this.ask(query, old));
+      const cell = await this.ask(query, old);
+      this.keep(query, cell);
+      const issued = cell.forecast && Date.parse(unpackForecast(cell.forecast).issued);
+      this.feed.ok(1, { dataAt: issued });
       ok = true;
     } catch (err) {
+      this.feed.fail(err);
       console.warn(`${new Date().toISOString()} MET Norway: ${(err as Error).message}`);
       this.keep(query, { at: 0, ...old, until: Date.now() + FAILED_TTL_MS });
     } finally {
