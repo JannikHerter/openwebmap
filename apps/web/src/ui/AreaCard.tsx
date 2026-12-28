@@ -16,8 +16,10 @@ import { useTraffic } from "../traffic/shown.ts";
 import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast.tsx";
 import {
   fetchWarnings,
+  showOriginal,
   WarningCredits,
   WarningIssuer,
+  WarningNotes,
   WarningText,
   warningLabel,
   warningTime,
@@ -355,6 +357,7 @@ function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZo
         <p className="muted small">{warningTime(first, timeZone)}</p>
       ) : null}
       <WarningText warning={first} />
+      <WarningNotes warning={first} />
       {warnings.slice(1).map((w) => (
         <Fragment key={w.id}>
           <p>
@@ -365,7 +368,8 @@ function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZo
             <WarningIssuer warning={w} timeZone={timeZone} />
           </p>
           {/* (its terms: our translated type only together with the original) */}
-          {w.source === "meteoalarm" ? <WarningText warning={w} /> : null}
+          {showOriginal(w) ? <WarningText warning={w} /> : null}
+          <WarningNotes warning={w} />
         </Fragment>
       ))}
       {/* each publisher once: at a border the row has warnings of two */}

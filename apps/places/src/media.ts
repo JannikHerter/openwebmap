@@ -1,5 +1,4 @@
 import type {
-  PhotoVia,
   PlaceContact,
   PlaceDescription,
   PlaceMediaResponse,
@@ -8,6 +7,8 @@ import type {
 import { distanceM } from "@openwebmap/shared/geo";
 import { allowedSource, proxyUrl } from "./proxy.ts";
 import {
+  COMMONS_CREDIT_FIELDS,
+  type CommonsVia,
   commonsTitlesFromTags,
   fileKey,
   nameCanMatch,
@@ -366,8 +367,8 @@ async function loadMedia(
     ...(q.commons ? { commons: q.commons } : {}),
   });
   const files = [...tagged.files];
-  const viaOf = new Map<string, PhotoVia>(files.map((f) => [fileKey(f), "osm"]));
-  const addFiles = (titles: string[], via: PhotoVia) => {
+  const viaOf = new Map<string, CommonsVia>(files.map((f) => [fileKey(f), "osm"]));
+  const addFiles = (titles: string[], via: CommonsVia) => {
     for (const t of titles) {
       if (!viaOf.has(fileKey(t))) viaOf.set(fileKey(t), via);
       files.push(t);
@@ -479,6 +480,7 @@ async function loadMedia(
     : undefined;
   const item = await entity;
   let located = false;
+  let views: string[] = [];
   if (item) {
     const wd = parseWikidata(item as Parameters<typeof parseWikidata>[0], q.lang, tagArticle?.lang);
     addFiles(wd.images, "wikidata");
@@ -488,6 +490,7 @@ async function loadMedia(
       !!wd.coords &&
       hasPosition &&
       distanceM(wd.coords, [lon as number, lat as number]) < ITEM_NEAR_M;
+    if (located && !q.brief) views = wd.views;
     wikidataDescription = wd.description;
     // the item's article in the first language of textLanguages(): the user's, English, the
     // OSM tag's (often the local language). The tag's own article if it comes earlier or the
@@ -567,7 +570,7 @@ async function loadMedia(
                 prop: "imageinfo",
                 iiprop: "url|extmetadata|size",
                 iiurlwidth: "960",
-                iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|Credit",
+                iiextmetadatafilter: COMMONS_CREDIT_FIELDS,
                 titles: titles.join("|"),
               }),
             ) as Promise<ImageInfo>,
@@ -646,6 +649,9 @@ async function loadMedia(
       );
   }
 
+  // Fill the remaining slots. A view with unusable credits must neither prevent the
+  // nearby search nor replace an existing Commons hit with the same title.
+  addFiles(views, "view");
   const uniqueFiles = unique();
   // The search ended before the first batch did, but found more files: they take a second
   // request now, so the card gets what that split was for. Nothing found: one request, one answer.
@@ -683,11 +689,8 @@ async function loadMedia(
   const photos: PlacePhoto[] = raw.filter((p) => allowedSource(p.src)).map(signedPhoto);
 
   function signedPhoto(p: RawPhoto): PlacePhoto {
-    const { src, smallSrc, authorFromCredit, ...rest } = p;
+    const { src, smallSrc, ...rest } = p;
     const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
-    // a list row shows a photo only with its author's name ("© Own work" names nobody); the
-    // card's credit links to the file page and keeps it
-    if (q.brief && authorFromCredit) delete photo.author;
     // Commons thumbnails name their width: a phone-sized one for the card (about a third of
     // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
     // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).

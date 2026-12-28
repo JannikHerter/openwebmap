@@ -1,4 +1,5 @@
-//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand.
+//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand and
+//! GET /along.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -11,6 +12,7 @@ use owm_search::Stop;
 use owm_search::api::{self, Params};
 
 use crate::ahead;
+use crate::along;
 use crate::brand;
 use crate::deadline;
 use crate::engine::Engine;
@@ -93,6 +95,30 @@ pub fn handle_brand(e: &Engine, query: &str) -> Result<String, String> {
     format::collection(e, &brand::stores(e, &bp), &p.lang(e)).map_err(stopped)
 }
 
+/// `/along` (ours): the places along a route (along.rs). `line`: an encoded polyline with 5
+/// decimals; `within`: metres from it (default 1,500, at most 10,000); `osm_tag`, `osm_extra` as
+/// for /reverse; `q`: a chain or words of a name; `limit` (default 40, at most 100), `lang`. A
+/// Photon feature collection in the order the places come along the line, plus `total` (how many
+/// there are, `limit` of them spread over the line are answered) and `complete` (false: the time
+/// was up before the whole line was searched).
+pub fn handle_along(e: &Engine, query: &str) -> Result<String, String> {
+    let p = Params::new(query);
+    let line = along::decode_line(p.get("line").unwrap_or("")).ok_or("Invalid value for 'line' parameter.")?;
+    let ap = along::AlongParams {
+        line,
+        within_km: (p.float("within")?.unwrap_or(1500.0) / 1000.0).clamp(0.1, along::MAX_WITHIN_KM),
+        limit: p.num::<usize>("limit")?.unwrap_or(40).clamp(1, 100),
+        tags: p.tags()?,
+        extra: p.extra()?,
+        q: p.get("q").unwrap_or("").to_string(),
+    };
+    let found = along::along(e, &ap)?;
+    let mut answer = format::collection_value(e, &found.hits, &p.lang(e)).map_err(stopped)?;
+    answer["total"] = found.total.into();
+    answer["complete"] = found.complete.into();
+    Ok(answer.to_string())
+}
+
 /// Status, content type and body of a request (path and query string).
 pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
     let result = match path {
@@ -100,6 +126,7 @@ pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
         "/reverse" | "/reverse/" => Some(handle_reverse(engine, query)),
         "/inside" => Some(handle_inside(engine, query)),
         "/brand" => Some(handle_brand(engine, query)),
+        "/along" => Some(handle_along(engine, query)),
         "/status" => {
             Some(Ok(format!("{{\"status\":\"Ok\",\"import_date\":\"{}\"}}", engine.meta.data_timestamp)))
         }

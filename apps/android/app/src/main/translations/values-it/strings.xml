@@ -469,7 +469,6 @@
     <string name="alongAt">dopo %1$s</string>
     <string name="offRoute">a %1$s dal percorso</string>
     <string name="addAsStop">Aggiungi come tappa</string>
-    <string name="addListOrNote">Aggiungi un elenco o una nota</string>
     <string name="vehicleCar">Auto</string>
     <string name="vehicleMotorcycle">Moto</string>
     <string name="vehicleScooter">Ciclomotore / scooter (45 km/h)</string>
@@ -598,10 +597,7 @@
     <string name="airMeasuredAt">Misurata alle %1$s</string>
     <string name="airLatest">Ultima misurazione alle %1$s</string>
     <string name="airOld">Punti sbiaditi: misurazione di oltre 2 ore fa</string>
-    <string name="airUnavailable">La qualità dell\'aria non è disponibile al momento.</string>
     <string name="layerRadar">Radar pioggia</string>
-    <string name="radarUnavailable">Al momento non è possibile caricare il radar pioggia.</string>
-    <string name="radarFramesLoading">Caricamento del radar pioggia…</string>
     <string name="radarNow">Ora</string>
     <string name="radarForecast">previsione</string>
     <string name="radarForecastArea">solo Europa centrale</string>
@@ -713,8 +709,6 @@
     <string name="sharedListFull">I tuoi luoghi salvati sono al completo. Aggiunti: %1$s; senza spazio: %2$s.</string>
     <string name="sharedListInvalid">Impossibile aprire questo elenco condiviso: il link è incompleto o danneggiato. Fattelo inviare di nuovo oppure chiedi l\'elenco come file.</string>
     <string name="cancel">Annulla</string>
-    <string name="placeList">Elenco</string>
-    <string name="placeListNone">Luoghi salvati</string>
     <string name="placeNote">Nota</string>
     <string name="placeNoteHint">Solo su questo dispositivo</string>
     <string name="transferNone">Nessun nuovo luogo in questo link.</string>
@@ -956,8 +950,6 @@
     <string name="previousPhoto">Foto precedente</string>
     <string name="nextPhoto">Foto successiva</string>
     <string name="layerStreetPhotos">Foto stradali</string>
-    <string name="streetPhotosZoomIn">Aumenta lo zoom per vedere dove ci sono foto stradali.</string>
-    <string name="streetPhotosHint">Tocca una linea blu per le foto stradali. Aumenta lo zoom e tocca un punto per una foto o un anello per un panorama.</string>
     <string name="layerContours">Curve di livello</string>
     <string name="noTrafficDelay">Nessun ritardo noto dai dati sul traffico in tempo reale</string>
     <string name="avoidsAClosure">Evita una strada chiusa</string>

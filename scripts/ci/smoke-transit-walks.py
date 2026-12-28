@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as work:
     scripts = Path(work, "scripts/data")
     scripts.mkdir(parents=True)
     for name in ("import-transit.sh", "transit-lock.sh", "transit-prepare-feed.py", "transit-feeds.sh",
-                 "transit-feeds.py", "transit-hosts.json"):
+                 "transit-feeds.py", "transit-hosts.json", "sharing-feeds.py", "sharing-feeds.jsonl", "regions.sh"):
         shutil.copy(Path(__file__).resolve().parents[1] / "data" / name, scripts)
     # (required: a crash must stop this import, not leave the feed out)
     (scripts / "transit-feeds.jsonl").write_text(
@@ -95,4 +95,13 @@ with tempfile.TemporaryDirectory() as work:
         [],
     ], plans
     assert wanted == [], wanted
-    print("The walk between two stops is planned once it is known. None where there is no way.")
+
+    # The feed itself says 20 minutes from A to B: too long for the bus 6 minutes later. (With C the group is one of
+    # three stops, where MOTIS drops ways over 15 minutes, and then the known walk of 200 s comes in.)
+    with zipfile.ZipFile(transit / "feeds/test.gtfs.zip", "w") as z:
+        for name, text in {**files, "transfers.txt": "from_stop_id,to_stop_id,transfer_type,min_transfer_time\nA,B,2,1200\nB,C,2,120\n"}.items():
+            z.writestr(name, text)
+    plans, _ = run()
+    assert plans == [[], [], []], plans
+    print("The walk between two stops is planned once it is known. None where there is no way, "
+          "and none shorter than the time the feed gives.")

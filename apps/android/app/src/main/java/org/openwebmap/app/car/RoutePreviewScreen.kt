@@ -1,9 +1,13 @@
 package org.openwebmap.app.car
 
 import androidx.car.app.Screen
+import org.openwebmap.app.core.text.viaNames
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
-import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.coveredBy
+import org.openwebmap.app.core.api.tripUse
+import org.openwebmap.app.core.api.Use
+import org.openwebmap.app.core.api.warmthAlong
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.Battery
@@ -32,6 +36,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.location.awaitRecentFix
@@ -39,7 +44,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.OutsideRegion
 import org.openwebmap.app.core.geo.countryName
-import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -54,6 +58,9 @@ import kotlin.math.min
  * the extra requests take well under a second; a stalled one must not keep the driver waiting.
  */
 private const val MORE_ALTERNATIVES_WAIT_MS = 4_000L
+
+/** And for the weather on the way of an electric car: without it 10° are assumed. */
+private const val FORECAST_WAIT_MS = 2_000L
 
 /**
  * The ways to a destination from where the car is: up to three routes to choose from, drawn
@@ -170,19 +177,26 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
                         val visible = ready.take(limit)
-                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops)
+                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops, here)
                     }
                     // Back on the worker, before the router asks for the road names.
                     container.ensureServer(server)
                 }).take(limit)
                 // Measure each alternative once on the worker. The template, the charging
                 // action and Start all use the same leg ends, even after a failed retry.
-                val plans = if (options.electric) routes.map { charging(it, chargers, options.battery) } else emptyList()
+                val plans = if (options.electric && routes.isNotEmpty()) {
+                    // The weather of one is that of all. Without the heights: they take a request
+                    // to the router for each route (the phone has them from its chart's).
+                    val warmth = withTimeoutOrNull(FORECAST_WAIT_MS) {
+                        warmthAlong(routes.first(), System.currentTimeMillis(), container.placeInfo::forecast)
+                    }.orEmpty()
+                    routes.map { charging(it, tripUse(it, warmth = warmth), chargers, options.battery) }
+                } else emptyList()
                 State.Ready(routes, options, here, chargers, server, plans)
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
             selected = preview.routes.fastestRouteIndex()
-            env.map.showPreview(preview.routes, selected, to, stops)
+            env.map.showPreview(preview.routes, selected, to, stops, here)
             preview
         } catch (e: RoutingException) {
             // the router has no roads beyond the region: say so rather than "too far" (as the phone does)
@@ -204,11 +218,9 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         get() = waypoint(carContext.getString(R.string.charging))
 
     /** One alternative's charging stops, the minutes to show and start with, and any remaining gap. */
-    private data class Charging(val stops: List<ChargingStop>, val minutes: List<Int>, val needsMore: Boolean)
+    private class Charging(val use: Use, val stops: List<ChargingStop>, val minutes: List<Int>, val needsMore: Boolean)
 
-    private fun charging(route: Route, chargers: List<ChargingStop>, battery: Battery): Charging {
-        // Use the line's length as in the planner, which can differ from the route summary.
-        val total = if (route.shape.isEmpty()) route.lengthM else lineLength(route.shape)
+    private fun charging(route: Route, use: Use, chargers: List<ChargingStop>, battery: Battery): Charging {
         // The leg ends mark the exact stops. Fall back to the nearest point of the line.
         val stops = if (chargers.isEmpty()) emptyList() else {
             val reached = stopsAlong(route, chargers.size)
@@ -216,8 +228,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 c.copy(alongM = reached?.getOrNull(i) ?: alongOf(route.shape, c.location.at))
             }.sortedBy { it.alongM }
         }
-        val minutes = chargePlan(stops, total, battery).minutes
-        return Charging(stops, minutes, !rangeCovers(total, battery, stops.map { it.alongM }))
+        val minutes = chargePlan(stops, use, battery).minutes
+        return Charging(use, stops, minutes, !use.coveredBy(battery, stops.map { it.alongM }))
     }
 
     /**
@@ -235,7 +247,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         state = State.Loading
         job = lifecycleScope.launch {
             container.ensureServer(s.server)
-            val on = s.charging[index].stops
+            val charging = s.charging[index]
+            val on = charging.stops
             // nothing changes but the note: the route chosen stays the one Start drives
             // a server that can't be reached now says so, and the action stays to try again
             fun failed(note: Int, final: Boolean = true) {
@@ -246,7 +259,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             }
             val added = try {
                 container.computeForServer(s.server) {
-                    planChargingStops(container.charging, route.shape, s.options.battery, on.map { it.alongM }, s.server)
+                    planChargingStops(container.charging, route.shape, charging.use, s.options.battery, on.map { it.alongM }, s.server)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -278,7 +291,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val to = destination ?: return
         if (index !in s.routes.indices) return
         selected = index
-        env.map.showPreview(s.routes, index, to, s.chargers.map { it.place })
+        env.map.showPreview(s.routes, index, to, s.chargers.map { it.place }, s.from)
     }
 
     /** Starts the trip as the phone's "Start" does, so it is the same trip on both screens. */
@@ -373,7 +386,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 if (index == s.routes.fastestRouteIndex()) add(carContext.getString(R.string.fastest))
                 if (index == s.routes.shortestRouteIndex()) add(carContext.getString(R.string.shortest))
             }
-            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
+            if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${viaNames(route)}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
             if (s.chargers.isNotEmpty() && delay != null) add(delay)

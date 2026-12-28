@@ -97,20 +97,23 @@ export function PlaceReviews({ place }: { place: Place }) {
     setDone(undefined);
   }, [place]);
 
-  if (!data) return null;
-  const changed = (what: MessageKey) => {
-    setWriting(false);
-    setEditing(undefined);
-    setDone(what);
-    rememberRated(osmRef(place));
-    forgetSummary(place);
-    setReload((n) => n + 1);
-  };
   const said = done ? (
     <p className="muted review-source" role="status">
       {t(done)}
     </p>
   ) : null;
+  // after a change the message stands alone until the new list is there, also when it never comes
+  if (!data) return said;
+  const changed = (what: MessageKey) => {
+    setWriting(false);
+    setEditing(undefined);
+    setDone(what);
+    // never the review as it was next to the message that it changed
+    setData(undefined);
+    rememberRated(osmRef(place));
+    forgetSummary(place);
+    setReload((n) => n + 1);
+  };
   const write =
     writing && subject ? (
       <ReviewForm

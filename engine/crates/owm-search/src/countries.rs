@@ -22,6 +22,9 @@
 //!   ("1974. Sokak", "641/1 Sk."): that number is no house number and no postcode.
 //! - `quarters`: words behind the name of a quarter in an address ("Fener Mah."): a street through
 //!   several quarters has one of them in the index, so its houses are asked for theirs.
+//! - `letters`: the letters of a canton or the country that people and the post write behind a town, and the
+//!   word of the address they stand for ("ag aargau": "Reinach AG"). Only this way round: "Luzern" isn't
+//!   Luxembourg's LU. The word is one of the local name, which every index has.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
@@ -51,6 +54,8 @@ struct Country {
     flats: Vec<String>,
     numbered: Vec<String>,
     quarters: Vec<String>,
+    #[serde(default)]
+    letters: Vec<String>,
 }
 
 impl Country {
@@ -230,6 +235,7 @@ pub struct Rules {
     flats: Vec<String>,
     numbered: HashSet<String>,
     quarters: HashSet<String>,
+    letters: HashMap<String, Vec<String>>,
     /// `country_words`
     countries: BTreeMap<String, String>,
 }
@@ -245,6 +251,8 @@ pub struct Rewrite {
     pub whole: bool,
     /// left out of the words: only houses in this quarter
     pub quarter: Vec<String>,
+    /// the town is left out of the words: only houses with this postcode (in one word)
+    pub postcode: Option<String>,
 }
 
 impl Rules {
@@ -265,6 +273,9 @@ impl Rules {
             r.flats.extend(c.flats.iter().cloned());
             r.numbered.extend(c.numbered.iter().map(fold));
             r.quarters.extend(c.quarters.iter().map(fold));
+            for (letters, word) in c.letters.iter().filter_map(|l| l.split_once(' ')) {
+                r.letters.entry(text::fold(letters)).or_default().push(text::fold(word));
+            }
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
             for group in c.kinds.iter().chain(&c.same) {
@@ -375,6 +386,11 @@ impl Rules {
         out
     }
 
+    /// Whether a word only says that something is a street ("ulica", "Street"), and names may lack it.
+    pub fn is_street_word(&self, w: &str) -> bool {
+        self.omit.contains(w)
+    }
+
     /// "бл" of "бл. 62": part of the house number.
     pub fn is_block(&self, w: &str) -> bool {
         self.blocks.contains(w)
@@ -398,15 +414,20 @@ impl Rules {
     fn rewrites_in(&self, typed: &Words, q: &Words, country: Option<String>, out: &mut Vec<Rewrite>) {
         let same = |w: &Words| -> Vec<(String, Vec<String>)> {
             let mut out: Vec<(String, Vec<String>)> = Vec::new();
-            for x in &w.words {
-                if let Some(o) = self.same.get(x).filter(|_| !out.iter().any(|(y, _)| y == x)) {
-                    out.push((x.clone(), o.clone()));
+            for (i, x) in w.words.iter().enumerate() {
+                let mut others = self.same.get(x).cloned().unwrap_or_default();
+                // (behind a town: not "AG Weser" or "Hauptstrasse 10 ge")
+                if i > 0 && w.words[i - 1].chars().all(char::is_alphabetic) {
+                    others.extend(self.letters.get(x).into_iter().flatten().cloned());
+                }
+                if !others.is_empty() && !out.iter().any(|(y, _)| y == x) {
+                    out.push((x.clone(), others));
                 }
             }
             out
         };
-        let mut add = |w: Words, whole: bool, quarter: Vec<String>| {
-            let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole, quarter };
+        let mut add = |w: Words, whole: bool, quarter: Vec<String>, postcode: Option<String>| {
+            let r = Rewrite { same: same(&w), words: w, country: country.clone(), whole, quarter, postcode };
             let new = r.words.words != typed.words || !r.same.is_empty();
             if new
                 && !out
@@ -423,13 +444,14 @@ impl Rules {
             .any(|i| is_number_pair(q, i) && !pcs.iter().any(|&(a, n)| (a..a + n).contains(&i)));
         for whole in [true, false].into_iter().filter(|w| pair || !w) {
             let plain = self.without_extras(q, whole);
-            add(plain.clone(), whole, Vec::new());
+            add(plain.clone(), whole, Vec::new(), None);
             let mut short = Words::default();
             for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
                 short.push(w.clone(), *s);
             }
-            if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
-                add(short, whole, Vec::new());
+            let short = Some(short).filter(|s| has_name(&s.words));
+            if let Some(short) = &short {
+                add(short.clone(), whole, Vec::new(), None);
             }
             let mut glued = Words::default();
             for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
@@ -439,9 +461,14 @@ impl Rules {
                     _ => glued.push(w.clone(), *s),
                 }
             }
-            add(glued, whole, Vec::new());
+            add(glued, whole, Vec::new(), None);
             if let Some((rest, quarter)) = self.without_quarter(&plain) {
-                add(rest, whole, quarter);
+                add(rest, whole, quarter, None);
+            }
+            for q in [Some(plain), short].into_iter().flatten() {
+                if let Some((rest, postcode)) = self.without_town(&q) {
+                    add(rest, whole, Vec::new(), Some(postcode));
+                }
             }
         }
     }
@@ -463,6 +490,34 @@ impl Rules {
             rest.push(q.words[i].clone(), q.seps[i]);
         }
         (at < end && !rest.words.is_empty()).then(|| (rest, q.words[at..end].to_vec()))
+    }
+
+    /// "Hospitaalstraat 31, 9940 Sleidinge": the address without its town, and the postcode. The
+    /// post's town is often a village that the map only knows as part of a municipality.
+    fn without_town(&self, q: &Words) -> Option<(Words, String)> {
+        let digit = |i: &usize| q.words[*i].starts_with(|c: char| c.is_ascii_digit());
+        let &(at, n) = self.postcodes(q).last()?;
+        // behind the postcode, up to a comma or a number ("9940 Sleidinge, Hospitaalstraat 31")
+        let behind = at + n..(at + n..q.words.len()).find(|i| q.seps[*i] == ',' || digit(i)).unwrap_or(q.words.len());
+        // or before it, from the comma behind the house number, or right behind that if the street
+        // is before it ("31 High Street, Sleidinge 9940", "Hospitaalstraat 31 Sleidinge 9940")
+        let town = if behind.is_empty() {
+            let number = (0..at).rev().find(digit)?;
+            let comma = (number + 1..at).find(|i| q.seps[*i] == ',');
+            // (the "a" of "31 a" is the number's)
+            let word = (number + 1..at).find(|i| q.words[*i].chars().count() > 1);
+            comma.or(word.filter(|_| number > 0))?..at
+        } else {
+            behind
+        };
+        let mut rest = Words::default();
+        for i in (0..q.words.len()).filter(|i| !town.contains(i)) {
+            rest.push(q.words[i].clone(), q.seps[i]);
+        }
+        let street = (0..q.words.len()).filter(|i| !town.contains(i) && !(at..at + n).contains(i));
+        let street: Vec<String> = street.map(|i| q.words[i].clone()).collect();
+        let number = street.iter().any(|w| is_hn_word(w));
+        (!town.is_empty() && number && has_name(&street)).then(|| (rest, q.words[at..at + n].concat()))
     }
 
     /// Without what an address says besides street, house number, postcode and town; with
@@ -539,6 +594,11 @@ impl Rules {
         }
         out
     }
+}
+
+/// Whether one of the words may be a street's name: no number and no single letter.
+fn has_name(words: &[String]) -> bool {
+    words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic))
 }
 
 /// Whether word `i` is the second half of a number written with a slash or dash ("35/5", "94-90").
@@ -751,6 +811,26 @@ mod tests {
         assert_eq!(found(&["de"], "Damrak 1, 1012 LG Amsterdam"), Vec::<String>::new());
     }
 
+    #[test]
+    fn addresses_without_their_town() {
+        let without = |q: &str| Rules::of(&all()).without_town(&Words::new(q)).map(|(w, pc)| (w.words.join(" "), pc));
+        for (q, rest, pc) in [
+            ("Hospitaalstraat 31, 9940 Sleidinge", "hospitaalstraat 31 9940", "9940"),
+            ("Hospitaalstraat 31 9940 Sleidinge", "hospitaalstraat 31 9940", "9940"),
+            ("9940 Sleidinge, Hospitaalstraat 31", "9940 hospitaalstraat 31", "9940"),
+            ("Hospitaalstraat 31 a Sleidinge 9940", "hospitaalstraat 31 a 9940", "9940"),
+            ("12 Rue du 8 Mai 1945, 57100 Thionville", "12 ru du 8 mai 1945 57100", "57100"),
+            ("1 High Street, Horsforth, Leeds LS18 4AP", "1 high street ls18 4ap", "ls184ap"),
+            ("Marszałkowska 10, 00-950 Warszawa", "marszalkowska 10 00 950", "00950"),
+        ] {
+            assert_eq!(without(q), Some((rest.into(), pc.into())), "{q}");
+        }
+        // no town, no number, no street, or no telling where the town begins
+        for q in ["Hospitaalstraat 31, 9940", "1300 Wavre", "9940 Sleidinge 31", "1 High Street Leeds LS18 4AP", "Hospitaalstraat 31, Sleidinge"] {
+            assert_eq!(without(q), None, "{q}");
+        }
+    }
+
     fn rewritten(q: &str) -> Vec<String> {
         Rules::of(&all()).rewrites(&Words::new(q)).into_iter().map(|r| r.words.words.join(" ")).collect()
     }
@@ -788,6 +868,19 @@ mod tests {
             ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()])
         );
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
+    }
+
+    #[test]
+    fn letters_behind_a_town() {
+        let same = |q: &str| Rules::of(&["ch", "li", "lu"]).rewrites(&Words::new(q)).into_iter().next().map(|r| r.same);
+        let of = |letters: &str, word: &str| Some(vec![(letters.to_string(), vec![word.to_string()])]);
+        assert_eq!(same("Hauptstrasse 10 Reinach AG"), of("ag", "aargau"));
+        assert_eq!(same("Hauptstrasse 10, 5734 Reinach (AG)"), of("ag", "aargau"));
+        assert_eq!(same("Oxnerweg 15 Mauren FL"), of("fl", "liechtenstein"));
+        // at the start, behind a number, and the canton's name, which has no other way to write it
+        for q in ["AG Weser", "Hauptstrasse 10 ge", "Hauptstrasse 10 Luzern"] {
+            assert_eq!(same(q), None, "{q}");
+        }
     }
 
     #[test]

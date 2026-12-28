@@ -4,19 +4,41 @@ import { useDistances } from "../lib/DistanceSettings.tsx";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
-import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
+import { extraParams, parseQuery } from "../search/intent.ts";
+import type { AlongQuery } from "../search/photon.ts";
+import { type CategoryId, type ListedId, useAppState, useDispatch } from "../state.tsx";
+import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { type AlongPlace, MAX_WAYPOINTS, searchAlongRoute, withStop } from "./alongRoute.ts";
+import {
+  type AlongAnswer,
+  type AlongPlace,
+  MAX_WAYPOINTS,
+  searchAlongRoute,
+  withStop,
+} from "./alongRoute.ts";
+import { findDetours } from "./detours.ts";
 import type { Route, StreetMode } from "./valhalla.ts";
 
 const SOURCE = "owm-along";
 
 const BY_MODE: Record<StreetMode, CategoryId[]> = {
-  auto: ["fuel", "charging", "restaurant", "cafe", "parking"],
-  bicycle: ["cafe", "restaurant", "supermarket"],
-  pedestrian: ["cafe", "restaurant", "supermarket", "pharmacy"],
+  auto: [
+    ...(["fuel", "charging", "restaurant", "cafe", "parking", "toilets"] as const),
+    ...(["supermarket", "hotel", "pharmacy", "atm", "sights"] as const),
+  ],
+  bicycle: ["cafe", "restaurant", "supermarket", "toilets", "hotel", "pharmacy", "sights"],
+  pedestrian: ["cafe", "restaurant", "supermarket", "toilets", "pharmacy", "hotel", "sights"],
 };
+
+const tagsOf = (id: ListedId) => CATEGORIES.find((c) => c.id === id)?.osmTags ?? [];
+
+/** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name. */
+export function alongQuery(text: string): AlongQuery {
+  const { intent, searchText } = parseQuery(text);
+  if (!intent || intent.location) return { name: searchText };
+  return { osmTags: intent.categories.flatMap(tagsOf), extra: extraParams(intent) };
+}
 
 function useAlongLayer(places: AlongPlace[] | undefined) {
   const map = useMap();
@@ -82,39 +104,62 @@ function useAlongLayer(places: AlongPlace[] | undefined) {
   }, [map, places, dispatch]);
 }
 
-/** "Fuel / charging / food along the route", each result can be added as a stop. */
+function controllerOf() {
+  const controller = new AbortController();
+  return { signal: controller.signal, abort: () => controller.abort() };
+}
+
+/** "Fuel / charging / food along the route", a chain or a name. Each result can be a stop. */
 export function AlongRoute({ route }: { route: Route }) {
   const { formatDistance } = useDistances();
-  const { mode, waypoints } = useAppState();
+  const { mode, waypoints, options } = useAppState();
   const dispatch = useDispatch();
-  const [category, setCategory] = useState<CategoryId | undefined>();
-  const [places, setPlaces] = useState<AlongPlace[]>([]);
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | Failure>("idle");
-  useAlongLayer(category ? places : undefined);
+  const [text, setText] = useState("");
+  /** A chip, or what was typed and sent. */
+  const [asked, setAsked] = useState<{ category: CategoryId } | { text: string } | undefined>();
+  const [answer, setAnswer] = useState<AlongAnswer | "loading" | Failure>("loading");
+  const [detours, setDetours] = useState<ReadonlyMap<string, number | null>>(new Map());
+  const category = asked && "category" in asked ? asked.category : undefined;
+  const found = asked && typeof answer === "object" ? answer : undefined;
+  useAlongLayer(found?.places);
 
   // Keep the search when a faster route arrives. Only a new mode changes the categories.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on mode change
   useEffect(() => {
-    setCategory(undefined);
+    setAsked(undefined);
+    setText("");
   }, [mode]);
 
+  const { shape, maneuvers } = route;
+  const live = route.departAt === undefined;
   useEffect(() => {
-    setPlaces([]);
-    if (!category) return;
-    const def = CATEGORIES.find((c) => c.id === category);
-    if (!def) return;
-    const controller = new AbortController();
-    setStatus("loading");
-    searchAlongRoute(route.shape, def.osmTags, controller.signal)
-      .then((found) => {
-        setPlaces(found);
-        setStatus("ready");
-      })
-      .catch((err: unknown) => {
-        if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
-      });
-    return () => controller.abort();
-  }, [category, route.shape]);
+    if (!asked) return;
+    setAnswer("loading");
+    setDetours(new Map());
+    const { signal, abort } = controllerOf();
+    const query =
+      "category" in asked ? { osmTags: tagsOf(asked.category) } : alongQuery(asked.text);
+    searchAlongRoute(shape, query, signal).then(
+      (result) => {
+        if (signal.aborted) return;
+        setAnswer(result);
+        if (mode === "transit") return;
+        const tell = (id: string, seconds: number | null) =>
+          setDetours((known) => new Map(known).set(id, seconds));
+        void findDetours(
+          { shape, maneuvers },
+          result.places,
+          { mode, options, live },
+          tell,
+          signal,
+        );
+      },
+      (err: unknown) => {
+        if (!signal.aborted) setAnswer(failureOf(err));
+      },
+    );
+    return abort;
+  }, [asked, shape, maneuvers, mode, options, live]);
 
   const full = waypoints.length >= MAX_WAYPOINTS;
   const addStop = (p: AlongPlace) => {
@@ -125,10 +170,19 @@ export function AlongRoute({ route }: { route: Route }) {
     });
   };
 
+  /** What the stop costs. How far off the route it is only says little: an exit can be far away. */
+  const offRoute = (p: AlongPlace) => {
+    const seconds = detours.get(p.id);
+    if (typeof seconds === "number")
+      return ` · ${t("minutesShort", { n: `+${Math.round(seconds / 60)}` })}`;
+    if (p.offRouteM <= 150 || (seconds === undefined && mode !== "transit")) return "";
+    return ` · ${t("offRoute", { dist: formatDistance(p.offRouteM) })}`;
+  };
+
   return (
     <section className="along-route" aria-label={t("alongRoute")}>
       <h3>{t("alongRoute")}</h3>
-      <div className="chips along-chips">
+      <ScrollRow className="along-chips">
         {BY_MODE[mode === "transit" ? "pedestrian" : mode].map((id) => {
           const def = CATEGORIES.find((c) => c.id === id);
           if (!def) return null;
@@ -138,24 +192,62 @@ export function AlongRoute({ route }: { route: Route }) {
               type="button"
               className={`chip-button${category === id ? " active" : ""}`}
               aria-pressed={category === id}
-              onClick={() => setCategory(category === id ? undefined : id)}
+              onClick={() => {
+                setText("");
+                setAsked(category === id ? undefined : { category: id });
+              }}
             >
               <Icon name={def.icon} size={16} /> {t(def.label)}
             </button>
           );
         })}
+      </ScrollRow>
+      <form
+        className="along-search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setAsked(text.trim() ? { text: text.trim() } : undefined);
+        }}
+      >
+        <input
+          type="search"
+          enterKeyHint="search"
+          aria-label={t("alongName")}
+          placeholder={t("alongName")}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            // what is listed is no longer what the box says
+            setAsked(undefined);
+          }}
+        />
+        <button
+          type="submit"
+          className="icon-button"
+          aria-label={t("searchAlongDrive")}
+          title={t("searchAlongDrive")}
+          disabled={!text.trim()}
+        >
+          <Icon name="search" size={18} />
+        </button>
+      </form>
+      <div aria-live="polite">
+        {asked && answer === "loading" ? <p className="status">{t("searchingAlong")}</p> : null}
+        {asked && answer === "error" ? <p className="status error">{t("searchError")}</p> : null}
+        {asked && answer === "too-many" ? (
+          <p className="status error">{t("tooManyRequests")}</p>
+        ) : null}
+        {found && !found.places.length ? <p className="muted">{t("nothingAlong")}</p> : null}
+        {found && !found.complete ? <p className="muted">{t("alongPartial")}</p> : null}
+        {found?.complete && found.total > found.places.length && found.places.length ? (
+          <p className="muted">
+            {t("alongSome", { shown: found.places.length, total: found.total })}
+          </p>
+        ) : null}
       </div>
-      {category && status === "loading" ? <p className="status">{t("searchingAlong")}</p> : null}
-      {category && status === "error" ? <p className="status error">{t("searchError")}</p> : null}
-      {category && status === "too-many" ? (
-        <p className="status error">{t("tooManyRequests")}</p>
-      ) : null}
-      {category && status === "ready" && !places.length ? (
-        <p className="muted">{t("nothingAlong")}</p>
-      ) : null}
-      {category && status === "ready" && places.length ? (
+      {found?.places.length ? (
         <ul className="along-list">
-          {places.map((p) => (
+          {found.places.map((p) => (
             <li key={p.id}>
               <button
                 type="button"
@@ -166,9 +258,7 @@ export function AlongRoute({ route }: { route: Route }) {
                   <span className="result-name">{p.name}</span>
                   <span className="result-address">
                     {t("alongAt", { dist: formatDistance(p.alongM) })}
-                    {p.offRouteM > 150
-                      ? ` · ${t("offRoute", { dist: formatDistance(p.offRouteM) })}`
-                      : ""}
+                    {offRoute(p)}
                   </span>
                 </span>
               </button>

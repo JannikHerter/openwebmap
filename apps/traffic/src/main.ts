@@ -137,17 +137,20 @@ function repoll(source: TrafficSource) {
   void runSource(source);
 }
 
-async function runSource(source: TrafficSource) {
+async function runSource(source: TrafficSource, retryS = 3600) {
   running.add(source.info.id);
   const started = Date.now();
   const generation = graphGeneration;
   state.markAttempt(source.info.id, started);
-  let stale = false;
+  let delayS = source.info.pollIntervalS;
+  let nextRetryS: number | undefined;
   try {
     const snapshot = await source.poll(ctx);
     // matched against a graph that was replaced meanwhile: keep the events, not the edges
-    stale = generation !== graphGeneration;
-    if (stale) snapshot.edgeSpeeds = new Map();
+    if (generation !== graphGeneration) {
+      snapshot.edgeSpeeds = new Map();
+      delayS = 5;
+    }
     state.update(source.info.id, snapshot, Date.now());
     live.set(source.info.id, snapshot.edgeSpeeds);
     log(
@@ -156,12 +159,20 @@ async function runSource(source: TrafficSource) {
     );
     scheduleLiveWrite();
   } catch (err) {
+    // A transient failure at startup would hide a daily bulletin for a whole day.
+    // Retry after an hour, then back off to the normal interval.
+    if (source.timedNotices && source.info.pollIntervalS > 3600) {
+      delayS = Math.min(retryS, source.info.pollIntervalS);
+      nextRetryS = delayS * 2;
+    }
     state.markError(source.info.id, err);
     log(`${source.info.id}: poll failed: ${describeError(err)}`);
   } finally {
     running.delete(source.info.id);
-    const delayS = stale ? 5 : source.info.pollIntervalS;
-    timers.set(source.info.id, setTimeout(() => void runSource(source), delayS * 1000).unref());
+    timers.set(
+      source.info.id,
+      setTimeout(() => void runSource(source, nextRetryS), delayS * 1000).unref(),
+    );
   }
 }
 

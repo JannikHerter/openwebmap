@@ -1,7 +1,9 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { speechLocale } from "../lib/i18n.ts";
+import { speechLocale, t } from "../lib/i18n.ts";
 import { toMph } from "../lib/roadRules.ts";
+import type { Place } from "../search/photon.ts";
+import type { Height } from "./evUse.ts";
 import { chunkShape, MISSED_STOP_M, post } from "./trace.ts";
 import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
 
@@ -331,6 +333,8 @@ export interface RoadBreakdown {
   hardestSac: number;
   /** Traffic lights on the way, in metres along the route. */
   signals: number[];
+  /** Height of the road on the way (cars; for the use of an electric one). */
+  heights: Height[];
 }
 
 interface EdgeKinds {
@@ -344,6 +348,19 @@ interface EdgeKinds {
   /** A traffic light at the end of the edge, in the direction of travel. */
   traffic_signal?: boolean;
   end_node?: { traffic_signal?: boolean };
+  /** Metres above the sea; in a tunnel those of the mountain over it. */
+  mean_elevation?: number | null;
+  tunnel?: boolean;
+}
+
+/** The height in the middle of each edge (from `offsetM`), but not in tunnels. */
+export function heightsOf(edges: EdgeKinds[], offsetM: number): Height[] {
+  let along = offsetM;
+  return edges.flatMap(({ length = 0, mean_elevation: heightM, tunnel }) => {
+    const alongM = along + length * 500;
+    along += length * 1000;
+    return tunnel || typeof heightM !== "number" ? [] : [{ alongM, heightM }];
+  });
 }
 
 /** Signals this close together are one junction (e.g. both halves of a dual carriageway). */
@@ -368,16 +385,24 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
   return out;
 }
 
+/** A stop the route doesn't get to: its position in the trip (0: the start) and what is left. */
+export interface MissedStop {
+  index: number;
+  meters: number;
+  /** From where the route reaches it to the stop itself, in a straight line. */
+  line: [LngLat, LngLat];
+}
+
 /**
- * The stop the route misses most, when by `MISSED_STOP_M` or more. The router takes the nearest
- * way the trip may use, which can be far away: a hike limited to T1 turns round 2 km below the
- * Zugspitzplatt. `stops` are the trip's points (start first, destination last); a null one
- * isn't checked. `index` is the stop's position in that list.
+ * The stops the route misses by `MISSED_STOP_M` or more, the worst first. The router takes the
+ * nearest way the trip may use, which can be far away: a hike limited to T1 turns round 2 km
+ * below the Zugspitzplatt, a drive ends at the edge of a forest. `stops` are the trip's points
+ * (start first, destination last); a null one isn't checked.
  */
-export function missedStop(
+export function missedStops(
   route: Pick<Route, "shape" | "maneuvers">,
   stops: Array<LngLat | null>,
-): { index: number; meters: number } | undefined {
+): MissedStop[] {
   const reached: Array<[number, LngLat | undefined]> = [
     [0, route.shape[0]],
     ...route.maneuvers.flatMap(
@@ -386,14 +411,25 @@ export function missedStop(
     ),
     [stops.length - 1, route.shape.at(-1)],
   ];
-  let worst: { index: number; meters: number } | undefined;
-  for (const [index, at] of reached) {
-    const stop = stops[index];
-    if (!stop || !at) continue;
-    const meters = distanceM(at, stop);
-    if (meters >= MISSED_STOP_M && meters > (worst?.meters ?? 0)) worst = { index, meters };
-  }
-  return worst;
+  return reached
+    .flatMap(([index, at]): MissedStop[] => {
+      const stop = stops[index];
+      if (!stop || !at) return [];
+      const meters = distanceM(at, stop);
+      return meters >= MISSED_STOP_M ? [{ index, meters, line: [at, stop] }] : [];
+    })
+    .sort((a, b) => b.meters - a.meters);
+}
+
+/**
+ * The trip's points for `missedStops`. A round trip's are points on a circle: any way near
+ * them will do.
+ */
+export function stopsToReach(waypoints: Array<Place | null>): Array<LngLat | null> {
+  const roundTripPoint = t("roundTripPoint");
+  return waypoints.flatMap((w) =>
+    w ? [w.isPin && w.name === roundTripPoint ? null : w.lngLat] : [],
+  );
 }
 
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
@@ -480,6 +516,7 @@ export async function fetchRoadBreakdown(
   // (4 m of T4 on a T3 hike)
   const stops = stopShapeIndices(route.maneuvers);
   const chunks = chunkShape(route.shape, undefined, stops);
+  const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
   const parts = await Promise.all(
     chunks.map(({ points }) =>
       post<{ edges?: EdgeKinds[] }>(
@@ -501,6 +538,7 @@ export async function fetchRoadBreakdown(
               "edge.length",
               "edge.traffic_signal",
               "node.traffic_signal",
+              ...(motorised ? ["edge.mean_elevation", "edge.tunnel"] : []),
             ],
             action: "include",
           },
@@ -511,11 +549,13 @@ export async function fetchRoadBreakdown(
   );
   if (parts.some((p) => !p?.edges)) return undefined;
   const edges = parts.flatMap((p) => p?.edges ?? []);
-  const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
+  const pieces = parts.map((p, i) => ({
+    edges: p?.edges ?? [],
+    offsetM: cum[chunks[i]?.start ?? 0] ?? 0,
+  }));
   return {
-    signals: parts.flatMap((p, i) =>
-      signalPositions(p?.edges ?? [], cum[chunks[i]?.start ?? 0] ?? 0),
-    ),
+    signals: pieces.flatMap((p) => signalPositions(p.edges, p.offsetM)),
+    heights: pieces.flatMap((p) => heightsOf(p.edges, p.offsetM)),
     surface: breakdownOf(edges, (e) => surfaceClass(e.surface), SURFACE_KEYS),
     difficulty: breakdownOf(edges, sacPart, SAC_KEYS),
     hardestSac: hardestSac(edges),

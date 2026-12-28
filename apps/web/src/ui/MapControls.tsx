@@ -9,6 +9,7 @@ import { useMapLayers } from "../map/layers.ts";
 import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
+import { useMovingParked } from "../parking/parked.ts";
 import { lastPosition, notePosition } from "../search/pivot.ts";
 import { useAppState } from "../state.tsx";
 import { useTraffic } from "../traffic/shown.ts";
@@ -37,6 +38,9 @@ export function MapControls({
   const map = useMap();
   const { view, measure, picking } = useAppState();
   const traffic = useTraffic();
+  const movingParked = useMovingParked();
+  /** A tap on the map picks a spot: the dot must not take it. */
+  const selecting = measure || picking !== undefined || view === "addPlace" || movingParked;
   const navigating = !!navigation;
   const [accuracy, setAccuracy] = useState<number>();
   const [dot, setDot] = useState<HTMLElement | null>(null);
@@ -145,7 +149,7 @@ export function MapControls({
 
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
-      {dot && accuracy !== undefined && !measure && picking === undefined && view !== "addPlace"
+      {dot && accuracy !== undefined && !selecting
         ? createPortal(
             <button
               type="button"

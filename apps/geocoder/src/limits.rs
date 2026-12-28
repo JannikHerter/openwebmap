@@ -214,6 +214,8 @@ fn km(a: &Place, b: &Place) -> f64 {
 }
 
 const ROUTE: f64 = 5.0;
+/// All places along a whole route: 0.1 to 0.3 s of work across Europe the first time (along.rs).
+const ALONG: f64 = 50.0;
 /// A question that can't be read. Valhalla refuses most of those at once; one that it can read
 /// after all must not be a cheap way in.
 const UNREADABLE: f64 = 1000.0;
@@ -343,13 +345,14 @@ fn piece(range: &str) -> f64 {
     }
 }
 
-/// What a request of the gateway is about: `/route/<Valhalla's action>`, `/search`, `/archive` (a tile
+/// What a request of the gateway is about: `/route/<Valhalla's action>`, `/search`, `/along`, `/archive` (a tile
 /// archive or an offline region's file) and `/file` (the small ones next to them).
 fn cost(req: &Request) -> Option<(Kind, f64)> {
     let header = |name: &str| req.header(name).unwrap_or("");
     let path = req.target.to_ascii_lowercase();
     Some(match path.as_str() {
         "/search" => (Kind::Search, 1.0),
+        "/along" => (Kind::Search, ALONG),
         "/file" => (Kind::Tiles, 1.0),
         "/archive" => (Kind::Tiles, piece(header("x-range"))),
         // following a line that is known already: by the length of the line
@@ -567,6 +570,15 @@ mod tests {
         {
             assert_eq!(points("route", odd), UNREADABLE, "{odd}");
         }
+    }
+
+    #[test]
+    fn a_search_along_a_route_costs_more_than_others() {
+        let price = |target: &str| cost(&Request::of(target, &[])).unwrap();
+        assert_eq!(price("/search"), (Kind::Search, 1.0));
+        assert_eq!(price("/along"), (Kind::Search, ALONG));
+        // 20 people behind one address, each trying two kinds of place in the same second
+        assert!(40.0 * ALONG < AMOUNTS[Kind::Search as usize].burst);
     }
 
     #[test]

@@ -59,7 +59,7 @@ pub struct Weights {
     /// the query names the result's city: final and selection bonus
     pub city: f64,
     pub sel_city: f64,
-    /// 1: results of the same name in the named city share their highest importance
+    /// 1: results of the same name and sort (`sort_of`) in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
     /// location score is at least this (0 = off)
@@ -98,18 +98,36 @@ pub struct Weights {
     pub abroad: f64,
     /// … and this much when the map's position only says the country (zoom ≤ 4)
     pub abroad_weak: f64,
-    /// a short name that is all of the query so far ("Ton", a village in Italy) loses this much
-    /// when it is `far_km` away: more likely the start of something near ("Tongasse")
+    /// a village of just that name ("Ton" in Italy), or beginning so when only `short_len` letters
+    /// are typed, loses this much when it is `far_km` away: more likely the start of something
+    /// near ("Tongasse")
     pub far_typed: f64,
     pub far_km: f64,
-    /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
-    /// `known_by` above it
+    /// … or this far for what is in every town (`geographic`): "HNO" typed in the country is the
+    /// next doctor, not the one called just that in Berlin
+    pub far_spot_km: f64,
+    /// … and this far, too, for a village or a sight whose name only begins with the word, when a
+    /// shop, a doctor or the like no farther than `called_km` is called so: Hnojné isn't meant with
+    /// an "HNO" in the next towns
+    pub called_km: f64,
+    /// the word for a kind of place ("kino", "hastane"), typed alone, asks for one around the map:
+    /// whatever is called so loses this much (0 = off), in full `kind_by` km beyond `far_spot_km`.
+    /// More than `far_typed`, or being called just "Kino" would outweigh the distance
+    pub far_kind: f64,
+    pub kind_by: f64,
+    /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
+    /// important
+    pub kind_town: f64,
+    /// none of these for places as important as this (Kraków, Lisbon; after the word for a kind of
+    /// place only for towns), in part from `known` to `known_by` above it
     pub known: f64,
     pub known_by: f64,
     /// so many places of exactly that name are always ranked, the best known ones, from this
     /// importance on: streets and stops called "Krakau" around the map would crowd out the city
     pub best_known: usize,
     pub known_from: f64,
+    /// matches around the map to find before the search stops widening the area
+    pub near_wanted: usize,
 }
 
 impl Default for Weights {
@@ -158,10 +176,16 @@ impl Default for Weights {
             abroad_weak: 0.25,
             far_typed: 0.5,
             far_km: 600.0,
+            far_spot_km: 30.0,
+            called_km: 75.0,
+            far_kind: 1.0,
+            kind_by: 300.0,
+            kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
             best_known: 2,
             known_from: 0.5,
+            near_wanted: 8,
         }
     }
 }
@@ -216,9 +240,15 @@ impl Weights {
                     "abroad_weak" => w.abroad_weak = v,
                     "far_typed" => w.far_typed = v,
                     "far_km" => w.far_km = v,
+                    "far_spot_km" => w.far_spot_km = v,
+                    "called_km" => w.called_km = v,
+                    "far_kind" => w.far_kind = v,
+                    "kind_by" => w.kind_by = v,
+                    "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
                     "known_from" => w.known_from = v,
+                    "near_wanted" => w.near_wanted = v as usize,
                     "best_known" => w.best_known = v as usize,
                     "pre1" => w.pre[1] = v,
                     "pre2" => w.pre[2] = v,

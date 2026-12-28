@@ -8,11 +8,14 @@
 #   scripts/data/region-update.sh             start a run, or go on with the one under way
 #   scripts/data/region-update.sh <step …>    only these steps of the one under way
 #   scripts/data/region-update.sh disk        what each step needs, and what is free
+#   GENERATION=data-… scripts/data/region-update.sh wait <step …>
+#                                             these steps with that release, to go back to it
+#                                             for example. (Without steps: all but start)
 #
 # Steps, in this order. Each fetches right before its swap and frees the disk after it, so only
 # one part is there twice at any time:
-#   start    start the workflow on GitHub (GENERATION=data-…: take that release instead, to
-#            go back to it for example)
+#   start    start the workflow on GitHub. Refused with GENERATION=data-… (that one is built) and
+#            while there is an update under way
 #   wait     until its release is published; failed jobs are started again there, twice
 #   search   the search index (first: its health check must pass before the map changes)
 #   layers   our own map layers and the car park, route and zone lists
@@ -41,6 +44,9 @@
 #   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
+#      OFFLINE_SEARCH (where the offline regions' search files are; default: the release
+#      offline-<the live search index's generation> of offline-search.yml; empty: cut here, slow and at
+#      the live search's cost),
 #      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
 #      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
@@ -74,6 +80,10 @@ if [[ -z $repo ]]; then
   repo="${repo%.git}"
 fi
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "no repository (REGION_UPDATE_REPO=owner/repo in $CONF)"
+
+# (a build that nobody wants takes hours, and the place of a kept release)
+[[ -z ${GENERATION:-} || " $* " != *" start "* ]] ||
+  fail "$GENERATION is a release to take, there is nothing to start: name the steps from wait on (wait search …)"
 
 mkdir -p "$STATE"
 if [[ ${1:-} != disk ]]; then
@@ -182,6 +192,11 @@ swap() { env "$@"; }
 
 start() {
   local image inputs=() new
+  if [[ -n $generation ]]; then
+    [[ ! -s $RUN/state.json || -s $RUN/generation.json ]] ||
+      fail "GitHub still builds $generation: wait for it (the step wait), or cancel it there and forget it: rm $STATE/current"
+    fail "$generation is under way, not all of its steps are done: go on with it, or forget it: rm $STATE/current"
+  fi
   [[ -n ${REGION_UPDATE_TOKEN:-} ]] || fail "no REGION_UPDATE_TOKEN in $CONF (docs/hosting.md#region-data-from-github-actions)"
   new="data-$(date -u +%Y%m%d-%H%M)"
   image="$(serving_image)"
@@ -192,6 +207,7 @@ start() {
   mkdir -p "$STATE/$new"
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
   generation=$new RUN="$STATE/$new"
+  touch "$RUN/start.done" # (before the next line: a cut between them must not start another)
   echo "$generation" >"$STATE/current"
 }
 
@@ -204,8 +220,15 @@ wait_for_it() {
   return "$code"
 }
 
+# Which generation the live index is from, still known when the next one is staged and refused
+# (not one whose health check a cut left open: that one may go back out)
+note_live_search() {
+  if [[ ! -e $DATA/geocoder/index.swapping ]] && ours geocoder/index.next geocoder/index; then cp "$(note geocoder/index.next)" "$(note geocoder/index)"; fi
+}
+
 search() {
   has_part search || { log "search: not part of $generation"; return 0; }
+  note_live_search
   if ! live_already geocoder/index.next geocoder/index; then
     # (cut before its health check passed: swap-staged.sh takes the index back out and swaps
     # it again, there is nothing to download)
@@ -246,10 +269,21 @@ check_layers() {
   }
 }
 
+# stage_whole <folder>: every file its .done lists is still there, or already in data/tiles
+# (gone after somebody put back a copy of the files before)
+stage_whole() {
+  local name identity
+  [[ -s $1/.done ]] || return 1
+  while read -r name identity; do
+    [[ $(stat -c '%i %s' "$1/$name" 2>/dev/null || stat -c '%i %s' "$DATA/tiles/$name" 2>/dev/null) == "$identity" ]] || return 1
+  done <"$1/.done"
+}
+
 layers() {
   has_part layers || { log "layers: not part of $generation"; return 0; }
   local up="$DATA/tiles/.upload" f
-  if [[ $(cat "$up/.request" 2>/dev/null) != "$generation" || ! -s $up/.done ]]; then
+  # (the builder is in $RUN, which another GENERATION in between deleted)
+  if [[ $(cat "$up/.request" 2>/dev/null) != "$generation" || ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] || ! stage_whole "$up"; then
     # (cut after the rename below: from the start)
     [[ -d $RUN/layers/tiles ]] || rm -rf "${RUN:?}/layers"
     fetch_part layers
@@ -278,7 +312,7 @@ layers() {
   fi
   swap STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
   # inputs of a search index built here (import-geocoder.sh)
-  for f in geocoder/venues.geojsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
+  for f in geocoder/venues.geojsonl facilities/places.jsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
     [[ -s $RUN/layers/$f ]] || continue
     mkdir -p "$DATA/${f%/*}"
     mv -fT "$RUN/layers/$f" "$DATA/$f"
@@ -290,6 +324,9 @@ layers() {
 STAGE="$DATA/tiles/.next"
 # what the stage was made for (COARSE_AROUND: with or without the tiles around a country at the edge)
 stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}"; }
+# Is every file of the stage still there, or in service from it? (Not after going back with a copy
+# of the previous map: then they have to come again.)
+tiles_staged() { [[ $(cat "$STAGE/.request" 2>/dev/null) == "$(stage_request "$1")" ]] && stage_whole "$STAGE"; }
 tiles_stage() {
   local what=$1 files=(terrain.pmtiles) keep=() build
   local -x OWM_DATA="$DATA" TILES_OUT="$STAGE" EXTRACT_RESERVE_GB="${DISK_MARGIN_GB:-10}"
@@ -301,10 +338,12 @@ tiles_stage() {
   # a swap waits until the stage is complete
   exec 6>>"$DATA/.region-stage.lock"
   flock -s 6
-  if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$(stage_request "$what")" || ! -s $STAGE/.done ]]; then
+  if ! tiles_staged "$what"; then
     mkdir -p "$STAGE"
     # (download.sh goes on with a basemap cut short, if it is this build and area)
     [[ $what != basemap ]] || keep=(! -name 'basemap.slim.pmtiles*')
+    # (the road shields' tiles built from that basemap go with it)
+    [[ $what == basemap ]] || (source "$SCRIPTS/regions.sh"; drop_built_shields "$STAGE")
     find "$STAGE" -maxdepth 1 -type f "${keep[@]}" -delete
     if [[ $what == basemap ]]; then
       # (region.json last: the apps open the map as far as it says)
@@ -342,7 +381,7 @@ can_pack() { [[ ! -e $RUN/routing.plain ]] && "$SCRIPTS/packed-files.sh" can "$D
 PREVIOUS="$DATA/valhalla-previous"
 BACK="$STATE/graph-back"      # (going back is under way)
 FORGET="A new update instead: rm $STATE/current, then a run without a step"
-WENT_BACK="$STATE/went-back"  # (from which generation: a run without a step must not put it in again)
+WENT_BACK="$STATE/went-back"  # (the generation under way then, and the one of the graph left: a run without a step must not go on)
 # (between a swap's two renames Docker can make an empty one at a reboot, for the traffic container)
 no_empty_graph() { rmdir "$DATA/valhalla" 2>/dev/null || true; }
 graph() {
@@ -379,11 +418,13 @@ graph() {
 
 # Back to data/valhalla-previous. A cut one goes on: $BACK is there until the old graph answers.
 graph_back() {
+  local left=$generation
   if [[ ! -e $BACK ]]; then
     [[ -d $PREVIOUS ]] ||
       fail "no data/valhalla-previous (the step basemap deletes it). From its release: GENERATION=<the one before> $0 wait graph"
     clear_stage valhalla-next
-    echo "$generation" >"$WENT_BACK"
+    if ours valhalla-next valhalla; then left="$(cut -d' ' -f2 "$(note valhalla-next)")"; fi
+    echo "$generation $left" >"$WENT_BACK"
     touch "$BACK"
   fi
   no_empty_graph
@@ -396,9 +437,11 @@ graph_back() {
     [[ -z $(compose ps -q traffic) ]] || compose restart traffic
   fi
   rm -f "$RUN/graph.done"
+  # (not $generation when steps of another release ran in between)
+  if ours valhalla-next valhalla-next; then left="$(cut -d' ' -f2 "$(note valhalla-next)")"; fi
   bash "$SCRIPTS/swap-staged.sh" "$ROOT" check-routing || fail "the previous graph is back in data/valhalla, but Valhalla doesn't answer"
   rm -f "$BACK"
-  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): the step graph puts it in again. $FORGET"
+  log "the previous graph is live. The other one is in data/valhalla-next ($(gb "$(size "$DATA/valhalla-next")")): GENERATION=$left $0 wait graph puts it in again. $FORGET"
 }
 
 # The room that deleting it gives back: not that of files with another link (a copy in data/keep)
@@ -433,10 +476,27 @@ basemap() {
   drop_previous_graph # (still there if the basemap was staged before)
 }
 
+# The regions' search files are made on GitHub (offline-search.yml): cutting them here pushes the live
+# search out of memory. They belong to the search index that is live. It can be of another generation
+# than the map and the graph, and than the one under way: a release of the part "search" alone.
 offline() {
-  local site
+  local site from=$generation
   site="$(setting OWM_SITE)"
-  WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
+  [[ ! -e $DATA/geocoder/index.swapping ]] ||
+    fail "the search index's swap was cut before its health check: run the step search again first"
+  # (after a way back that failed, the generation under way can have fewer countries than what is live:
+  # their regions would go missing without a word)
+  python3 -I - "$DATA/tiles/region.json" "$COUNTRIES" <<'PY' || fail "the live map isn't of $generation: name the one it is from (GENERATION=data-… $0 wait offline), or finish the way back first"
+import json, os, sys
+path, wanted = sys.argv[1], set(sys.argv[2].split())
+live = set(json.load(open(path))["countries"]) if os.path.exists(path) else wanted
+if live != wanted:
+    sys.exit(f"the live map has other countries than this generation: {' '.join(sorted(live ^ wanted))}")
+PY
+  note_live_search
+  if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
+  OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \
+    WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
     OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
@@ -460,8 +520,9 @@ if [[ ${1:-} == disk ]]; then disk; exit; fi
 
 steps=("$@")
 ((${#steps[@]})) || steps=("${STEPS[@]}")
-if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(<"$WENT_BACK") == "$generation" ]]; then
-  fail "you went back to the graph before $generation. The newer one again: the step graph. $FORGET"
+if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(cut -d' ' -f1 "$WENT_BACK") == "$generation" ]]; then
+  left="$(cut -d' ' -f2 "$WENT_BACK")"
+  fail "you went back to the graph before $left. The newer one again: GENERATION=$left $0 wait graph. $FORGET"
 fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do

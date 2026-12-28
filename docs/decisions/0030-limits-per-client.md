@@ -36,14 +36,14 @@ Options looked at:
   | | at once | back per second | prices |
   |---|---|---|---|
   | routing | 3,000 | 100 | a route 5, 25 for 300 km by car, 19 for 100 km by bike and 370 for 440 km, 42 for 100 km on foot; an area 10 per 15 min; a matrix 10 per 25 trips, times the distance; following a line 5 per 32 KB |
-  | search | 2,400 | 80 | 1 |
+  | search | 2,400 | 80 | 1; all places along a route 50 |
   | tiles | 10,000 | 200 | a tile 1, larger pieces 1 per MB, a whole archive 50 |
 
   A point of routing is about 20 ms of one thread of the router. By bike and on foot the work grows with the
   area and not with the length, so the price does too ([measured](../research/2026-12-long-routes.md)). A ride that the router has no
   [lower bounds](0023-lower-bounds-for-long-routes.md) for costs up to five times as much as others: one much slower or faster than usual, or weighed another
   way. A question the service can't read costs 1,000, so that there is no cheap way round the price.
-- **Searches nobody waits for** (`X-Owm-Lane`: the times on the other tabs, other ways to ride) leave a third of the
+- **Searches nobody waits for** (`X-Owm-Lane`: the times on the other tabs, other ways to ride, the minutes that stops along the route cost) leave a third of the
   routing points for the ones somebody does. A long ride at a rider's own speed costs up to 670, and the app asks for up to
   five more in the background.
 - **Above that the answer is 429** with `Retry-After`, from the gateway, before the router hears of it. The

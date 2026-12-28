@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
-import { download, mergePlaces, parsePlaces, toGPX } from "../lib/exchange.ts";
+import { download, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import {
   LANGUAGES,
@@ -10,9 +10,9 @@ import {
   setLanguagePreference,
   speechLanguage,
   t,
-  tn,
   tSpeech,
 } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { legalPage } from "../lib/legal.ts";
 import { useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
@@ -23,44 +23,20 @@ import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import { ReviewKeySettings } from "../place/ReviewKeySettings.tsx";
 import { downloadBackup } from "../place/SavedNotice.tsx";
-import { MAX_SAVED } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import { Icon } from "./Icon.tsx";
 import { QrDialog } from "./QrDialog.tsx";
 
-/** Bigger files are no list of saved places: MAX_SAVED of them with long notes stay below. */
-const MAX_IMPORT_BYTES = 20_000_000;
+const ImportDialog = lazyNamed(() => import("../importer/ImportDialog.tsx"), "ImportDialog");
 
 /** Recent searches and backup/transfer of saved places in this browser. */
 function DataSettings() {
   const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
-  const [saved, setSaved] = useSaved();
+  const [saved] = useSaved();
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
-  const input = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>();
   const date = new Date().toISOString().slice(0, 10);
-
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    const imported = parsePlaces(file.size <= MAX_IMPORT_BYTES ? await file.text() : "");
-    let added = 0;
-    let skipped = 0;
-    const kept = setSaved((prev) => {
-      const merged = mergePlaces(prev, imported);
-      ({ added, skipped } = merged);
-      return added ? merged.saved : prev;
-    });
-    setMessage(
-      !kept
-        ? undefined
-        : skipped > 0
-          ? t("importFull", { n: added, skipped, max: MAX_SAVED })
-          : added > 0
-            ? tn("importedN", added)
-            : t("importNone"),
-    );
-    if (input.current) input.current.value = "";
-  };
 
   return (
     <fieldset className="settings-group">
@@ -106,13 +82,31 @@ function DataSettings() {
         <label className="link-button file-button">
           {t("importPlaces")}
           <input
-            ref={input}
             type="file"
-            accept=".geojson,.json,.gpx,.kml,application/geo+json,application/gpx+xml,application/vnd.google-earth.kml+xml"
-            onChange={(e) => void onFile(e.target.files?.[0])}
+            multiple
+            accept=".zip,.csv,.json,.geojson,.kml,.kmz,.gpx,application/zip,text/csv,application/geo+json,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"
+            aria-describedby="import-hint"
+            onChange={(e) => {
+              setMessage(undefined);
+              if (e.target.files?.length) setFiles([...e.target.files]);
+              // the same file can be picked again
+              e.target.value = "";
+            }}
           />
         </label>
       </div>
+      <p className="hint" id="import-hint">
+        {t("importHint")}
+      </p>
+      {files ? (
+        <ImportDialog
+          files={files}
+          onDone={(outcome) => {
+            setFiles(undefined);
+            setMessage(outcome);
+          }}
+        />
+      ) : null}
       {transfer ? <QrDialog url={transfer} onClose={() => setTransfer(undefined)} /> : null}
       {!saved.length ? <p className="muted">{t("noSavedPlaces")}</p> : null}
       {message ? (

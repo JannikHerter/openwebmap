@@ -223,7 +223,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and public transport (the transit
   service's plans, `core/api/Transit.kt`, a port of the web app's `transit/motis.ts`: leave
   now, at a time or arrive by one, step-free walks, local and regional transport only, earlier
-  and later connections). A walk of
+  and later connections; an open one follows its trains,
+  [An open connection](data-sources/transit.md#an-open-connection)). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
   as the server names them with the answer (`TransitCredits`) and link to its page with all of
@@ -319,6 +320,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   rides up to an hour including both walks (`directModes=RENTAL`, empty pre/post modes).
   It shows each operator returned by the gateway without changing the saved sharing option.
   The plan has no vehicle counts, remaining ranges or prices.
+  With shared vehicles on, a search has two steps as in the web app (`core/api/TransitSharing.kt`,
+  [Trips in two steps](data-sources/transit.md#trips-in-two-steps)): the trips without them show first, those with
+  them come into a list of their own below, and the line above the connections leads there. That list isn't a
+  `Panel`: `SharedTrips.from` says that somebody went to it, and Back clears it first (`AppViewModel.back`).
 - **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
   the traffic service polls, how fresh it is, how many reports it has and how many of them
   are on the road network, its publisher and licence, and how many road segments live speeds
@@ -331,8 +336,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   said after the turn prompt ("Near Aral."). Without a map drawn (no tiles loaded around the
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
-  fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. Android Auto offers these categories during guidance too.
+  eleven kinds of place, a chain or a name near the planned route, each with the minutes it adds
+  (`core/api/Detours.kt`); one picked is added as a stop where it comes on the way. One question
+  to the search server covers the whole route (docs/architecture.md, "Along a route"). An older
+  server, or the phone's own search without a connection, is asked around 14 points of it, and
+  the list says when that leaves gaps. Android Auto offers the first of these kinds during
+  guidance too, for the part still ahead.
   On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
   and search by name. Up to four places within 6 km of the remaining route show the change
   in driving time compared with the current ETA, excluding time spent at the new stop.
@@ -354,10 +363,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
-  dependency. And what our servers know: departures at stops
-  (asked again every minute while the card is on the screen, only those still to come, and
-  marked when they could not be updated; which places are stops follows the web app's
-  `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
+  dependency. And what our servers know: departures and arrivals at stops
+  (`ui/DepartureBoard.kt`, by time, kind and line as on the web,
+  [Stop boards](data-sources/transit.md#stop-boards); asked again every minute while the card is on the screen,
+  only those still to come, and marked when they could not be updated; which places are stops follows
+  the web app's `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
   `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
@@ -386,10 +396,23 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   image over the radar's area (an `ImageSource` under the labels) and one of Europe's rain
   around it, with a time bar to pick or play the frames; asked again every five minutes (web:
   `weather/RadarLayer.tsx`).
-- **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
-  Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
-  legend above the radar's bar, and a tap on a dot opens what was measured there. Asked again
+- **Air quality** (layers menu): a dot per measuring station in the index colour (UBA,
+  IRCEL, EEA and [other networks](data-sources/weather.md#national-and-local-air-measurements), `/api/places/v1/air/stations?eea=1&national=1`), faded where the reading is over two hours old, a
+  legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
+- **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
+  next two days, countries without areas hatched; a tap zoomed out shows what holds there.
+  Asked again every 4 minutes while the app is on the screen, not offline and not while
+  navigating (web: `weather/WarningsLayer.tsx`; `ui/WarningsLayer.kt`,
+  `core/model/WarningsMap.kt`, [weather.md](data-sources/weather.md#on-the-map)).
+- **Wind and temperature** (layers menu, one at a time): the forecast of the next five days as colours
+  under the roads and numbers under the names, with a time slider. Both come from the same picture
+  (`ui/ForecastLayer.kt`, `map/ForecastOverlay.kt`, `core/model/ForecastMap.kt`; web:
+  `weather/ForecastLayer.tsx`, [weather.md](data-sources/weather.md#wind-and-temperature-on-the-map)).
+- **Legends and states of the map layers** (`ui/LayerLegend.kt`, `ui/MapLegends.kt`,
+  `core/model/LayerState.kt`): a card for each layer that is on, with its colours and why the
+  map shows nothing of it, foldable to a button; the web app's parts, described in
+  [map-layers.md](data-sources/map-layers.md#legends-and-states).
 - **Map layers** (layers menu: a sheet from below on the phone and in tabletop, a menu at the
   button beside a side panel; `core/model/MapLayers.kt`, `map/StyleLayers.kt`; the web app's
   `map/layers.ts`): relief (hillshade), public transport lines over a dimmed map (web:
@@ -477,8 +500,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   transport the third chip is "Modes". The phone puts trips using any preferred mode
   (metro, tram, train or bus) first, keeping mixed trips and alternatives in the results.
   The choice stays on the phone and leaves the plan request unchanged.
-- **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
-  back from the snackbar.
+- **Undo**: removing a saved place, deleting a list, putting two lists together or clearing
+  the recent places can be taken back from the snackbar. It takes back only that change
+  (`withUndone`): what was saved since stays.
+- **Lists of saved places** (`ui/SavedUi.kt`, `core/model/Lists.kt`; the web app's
+  `place/SavedPanel.tsx`, [stored form](architecture.md)): the star in the search bar opens all
+  lists, and a list can be renamed, given an emoji, shared or deleted with or without its
+  places. The card puts a place on several lists and gives it the user's own label ("Mum"),
+  which the shortcuts, the search, the car's destinations and the timeline then use.
+  The eye beside a list takes its places off the map or puts them back
+  ([how they are drawn](architecture.md)); the map in the car doesn't show them.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
   card, a town's name the town, an empty spot (zoomed in from 9) a pin with its address; a
   long press drops a pin anywhere. While a route is planned the card opens over it: the
@@ -488,7 +519,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Reachable area and measuring** (the web app's `reach/` and `measure/`): every card has
   "Reachable within" (`Router.isochrone`, `core/api/Isochrone.kt`: the area reachable in 10,
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live
-  traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
+  traffic; by public transport `core/api/TransitArea.kt`, 30 to 90 minutes from a time one chooses, in three
+  labelled steps: [an estimate](data-sources/transit.md#where-one-gets-to-in-time)); a pin's card also has "Directions from here" and "Measure distance" (what the web
   app's map menu offers at a spot: the phone's long press opens that pin's card). While
   measuring, drag the map to preview the total distance to the target. "Add point" fixes
   that point on the dashed line. Tapping the map adds a point directly. Undo removes the
@@ -510,7 +542,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Apotheke") or a question for one ("pizza near me"; `parseQuery` in
   `core/model/QueryIntent.kt`, the web app's word lists) puts "Butchers nearby" first.
   Butchers, bakeries, hairdressers, doctors, banks, museums and bars are such search-only
-  categories (no chip). A category list with fewer than three places widens its
+  categories (no chip). Some 245 more kinds ("Spielplatz", "dentist") come from the table shared
+  with the web app (`core/model/KindData.kt`, generated; `PlaceKinds.kt`), and "Köln Apotheke" looks
+  around Köln (`core/api/TownGuess.kt`). A category list with fewer than three places widens its
   radius up to 25 km.
 - **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
   `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Countries.kt`; the web app's
@@ -542,7 +576,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
   ended within 300 m of its destination, remembers where the car is (on the phone and in the
-  car alike); a chip on the home screen opens it, its card forgets it.
+  car alike). "I parked here" sets it by hand: from the blue dot, a dropped pin or a car park's
+  card. A chip on the home screen and a blue "P" on the map open its card (`ui/ParkedUi.kt`, the
+  web app's `parking/`), which moves it, keeps a note and the end of the parking time, and leads
+  back on foot. The card asks the server nothing about the spot.
+  - The reminder (`parking/ParkingReminder.kt`) comes 10 minutes (5 to 30) plus the walk back
+    before the end. It is an alarm of Android's, so nothing runs until then. `ParkingReceiver`
+    sets it again after a restart or an update, without building the rest of the app.
+  - The walk back is estimated on the phone (one and a half times the straight line, at 4.5 km/h) from
+    where the app last saw it. The app doesn't ask for the location in the background for this,
+    and its card says so.
+  - Exact alarms need the user's permission from Android 14 on. Without it the card says that the
+    reminder can be late, and the alarm is set 10 minutes earlier.
+  - The web app has all of it but the reminder, and says so: a browser may stop a page, and Web
+    Push would need the parking time on a server.
 - **Tap the blue dot** to inspect the phone's latest fix (at most a minute old). The
   coordinates stay fixed while the dialog is open, even if the phone moves. Downloaded
   regions can supply a nearby address. Asking the server for one takes a separate tap.
@@ -562,18 +609,23 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   server only) and say so.
 - **Exchanging saved places** (`core/text/Exchange.kt`, `Transfer.kt`; the web app's
   `lib/exchange.ts` and `lib/transfer.ts`): Settings → "Your data" saves them as GeoJSON or GPX
-  through the system's file picker, imports GeoJSON, GPX and KML files (only names, coordinates
-  and the few fields the web app writes), and "Send to another device" shares a link with the
+  through the system's file picker, and "Send to another device" shares a link with the
   places in its `#import=` part (compressed, never sent to a server). A link of that kind, from
   the phone or a browser, asks "Add 3 places?" when the app opens it or it is shared to the app.
-  The web app's QR code for it is left out: the phone shares the link instead. A saved place
-  has a list ("Holiday 2027", the saved places are grouped by it) and a private note on its
-  card, which the files and links carry along. A full list takes no new place, and a full disk
+  The web app's QR code for it is left out: the phone shares the link instead. A saved place's
+  lists, label and private note go along in the files and links. A full list takes no new place, and a full disk
   is said too (`PlaceStore.notStored`); a `places.json` it can't read is kept as
   `places-unreadable.json`.
+- **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
+  fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
+  Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
+  A single GPX with tracks or routes and no places opens the same track picker as Trip tools
+  and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
+  end, since a file from the picker may have no other access. Reading one with many photos
+  takes a while and can be cancelled.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
-  `docs/research/2026-12-shared-lists.md`): the share button on a list in Saved places (the
-  general list's in the header) shares it read-only as a `#list=` link, compressed in the
+  `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
+  places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
   link's fragment and never stored on a server; home and work are left out, notes only with
   "Include my notes". A list link, from the phone or a browser, opens its own panel with the
   places as purple dots on the map; a dot or row opens the place (the user's own saved one, if
@@ -632,13 +684,18 @@ What to know before changing it:
 
 ### Car energy estimates
 
+[Own vehicles](data-sources/charging.md#own-vehicles) (`core/model/OwnVehicle.kt`) fill these options in.
 Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
 locally. Changing between fuels, or an electric car's range and charge, updates the estimates without requesting a new route,
 changing its speed cap or reordering alternatives. With several routes, `routeEnergy`
 (`core/api/RouteEnergy.kt`, web `directions/routeEnergy.ts`) compares them with the
 selected one and points out the one that uses least. Shared links still carry an electric
-range when set, and its charge at the start. Electric takes precedence over the stored fuel and uses the existing kWh
-estimate and charging planner.
+range when set, and its charge at the start. Electric takes precedence over the stored fuel. Its kWh and
+charging stops also count the climbs and the temperature on the selected route, as a range
+([what a trip uses](data-sources/charging.md#what-a-trip-uses), `core/api/EvUse.kt`). The heights are from the same
+answer as the road types (`AppViewModel.roadBreakdown` asks once for both).
+
+A car's litres or kWh are also shown as [money](data-sources/fuel.md#trip-cost) (`core/api/TripCost.kt`).
 
 Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
 distance and time to look up consumption at its average speed, then sum the amounts.
@@ -1170,7 +1227,8 @@ For a smaller local phone run `apps/android/scripts/light-avd.sh` from the repos
 It needs `ANDROID_HOME`, the SDK command-line tools and the API 30 Google APIs x86_64 image.
 It creates `OWM_Light_API_30` with a 720 × 1560 display at 300 dpi, two cores, 2 GiB,
 host GPU and Quick Boot snapshots. Existing profiles are left alone. In T3 use the Device
-panel to start it if free and shut it down when done. Use the usual wide device as well
+panel to start it if free and shut it down when done (T3 Code needs
+[the emulator arguments](development.md#shared-machine) in its environment). Use the usual wide device as well
 when testing responsive layouts.
 
 From a terminal, `apps/android/scripts/light-avd.sh emulator-5580` (choose a free even port)
@@ -1244,8 +1302,38 @@ Things that cost runs before:
   `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
-  rendering in software cause most of that load: start them with `-gpu host`, and run heavy
+  rendering in software cause most of that load: start them with `-gpu host` (and
+  [the switch against spikes](#spikes-from-the-3d-buildings-on-an-emulator)), and run heavy
   jobs through `scripts/dev/heavy-lock.sh` (docs/development.md#shared-machine).
+
+#### Spikes from the 3D buildings on an emulator
+
+Black, yellow or green spikes and faces over the tilted map, while labels and flat layers stay right:
+that is the emulator's fault, not the app's or MapLibre's. Seen with `-gpu host` on an NVIDIA card (emulator 37.3.10, driver 620.85, Intel CPU).
+
+MapLibre writes vertices into memory that Vulkan calls *host coherent*: what the CPU wrote, the GPU
+sees, without a flush. In this emulator some of it stays in the CPU's cache, and the GPU reads what an
+older buffer left there, e.g. a colour (61162) as the height of a building of 8 m. Probably because KVM
+on Intel caches the guest's memory as write-back whatever the driver asked for.
+
+Measured in December 2026 with a MapLibre that let the GPU copy each new vertex and index buffer back
+and compared it with what was written:
+
+| | buffers | wrong |
+| --- | --- | --- |
+| as it is | 177,222 | 1,360 |
+| the CPU's cache flushed after each write | 44,604 | 0 |
+| in the emulator's *cached* coherent memory | 26,288 | 0 |
+| emulator started with `-feature VulkanAllocateHostMemory` | 81,613 | 0 |
+
+In the same runs MapLibre bound no freed buffer, no outdated descriptor and nothing beyond a buffer's
+end. Vulkan requires a phone's driver to keep this memory coherent, so we don't expect it there, but
+didn't try one. In the same tests the emulator sometimes died with `VK_ERROR_DEVICE_LOST`
+(`journalctl -k | grep Xid`). Whether that has the same cause isn't known.
+
+So start emulators with `-gpu host -feature VulkanAllocateHostMemory`, as `light-avd.sh` and
+`emulator-test.sh` do. It still draws on the GPU. We saw no spikes with it: if you do, or see them on a
+phone, look into it.
 
 Driving the app by hand with agent-device (the device tool):
 
@@ -1293,6 +1381,8 @@ and offers more stops if a detour to a charger puts the next one out of reach. T
 duration includes charging. A short summary underneath shows the stop count and estimated
 charging time in place of road and station names to leave room for Start on small displays.
 The map still numbers the stops, and the estimate uses their positions along the new route.
+It counts the speed on each road and the forecast (waiting two seconds for it at most), but not the
+climbs: their heights would take a request to the router per route.
 
 To try it without a car, use the Desktop Head Unit (DHU) with a real phone (the emulator
 images only carry a stub of Android Auto):
@@ -1377,7 +1467,10 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn, and when a region starts downloading, for its progress. Both work without.
+  next turn, and when a region starts downloading, for its progress. Both work without. Also when
+  the end of a parking time is set, for its reminder, which can't come without.
+- Exact alarms (Android 12+): only for that reminder. Android 14+ grants them in its settings, where
+  the parked car's card leads.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -1386,8 +1479,9 @@ install it from the track's opt-in link on the phone.
   language. Test voice speaks a fixed example even when directions are muted. The choice
   stays on this phone. If it disappears or the language changes, Automatic picks a
   compatible offline voice, preferring the app's region and then voice quality. Without
-  one, the navigation banner and car screen warn that directions are silent. Network
-  voices would send street names to their maker, so the app never selects them.
+  one, the navigation banner and car screen warn that directions are silent, and the app
+  asks the engine again every 5 seconds: a new phone may still be downloading its voice.
+  Network voices would send street names to their maker, so the app never selects them.
 - Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
   adding search selections and navigation destinations to Recent, including on Android Auto.
   Earlier entries stay until cleared. Saving places and recording a timeline work independently.

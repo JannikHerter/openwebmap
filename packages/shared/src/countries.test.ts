@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync } from "node:zlib";
 import { expect, it } from "vitest";
-import { countryAt, countryBox, KNOWN_COUNTRIES } from "./countries.ts";
+import { countryAt, countryBox, countryRings, KNOWN_COUNTRIES } from "./countries.ts";
+import type { Position } from "./index.ts";
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8");
 
@@ -57,4 +58,23 @@ it("counts the territorial waters", () => {
 it("stays small: the web app loads it with the first public transport plan", () => {
   // over it: a larger tolerance in scripts/data/country-borders.ts
   expect(brotliCompressSync(read("./borders.ts")).length).toBeLessThan(45_000);
+});
+
+it("gives a country's borders as closed rings with its towns inside", () => {
+  for (const code of KNOWN_COUNTRIES) {
+    const rings = countryRings(code);
+    expect(rings.length, code).toBeGreaterThan(0);
+    for (const ring of rings) expect(ring.at(-1), code).toEqual(ring[0]);
+  }
+  const inside = ([x, y]: readonly [number, number], rings: Position[][]) =>
+    rings.reduce((odd, ring) => {
+      const crossed = ring.filter(([bx, by], i) => {
+        const [ax, ay] = ring[i - 1] ?? [bx, by];
+        return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax;
+      });
+      return crossed.length % 2 ? !odd : odd;
+    }, false);
+  expect(inside([4.35, 50.85], countryRings("be"))).toBe(true);
+  expect(inside([5.12, 52.09], countryRings("be"))).toBe(false);
+  expect(countryRings("??")).toEqual([]);
 });

@@ -27,6 +27,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
 import org.openwebmap.app.core.api.tooManyRequests
+import org.openwebmap.app.core.text.spokenNames
 
 @Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
 private fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
@@ -40,7 +41,7 @@ private fun placeRow(env: CarEnv, place: Place, @DrawableRes icon: Int, title: S
             env.carContext.getCarService(ScreenManager::class.java).push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
         }
     val detail = if (title == place.name) place.address else listOfNotNull(place.name, place.address).joinToString(", ")
-    detail?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
+    detail?.let { spokenNames(it, emptyList(), place.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
     return row.build()
 }
 
@@ -72,7 +73,10 @@ class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
             home?.let { add(placeRow(env, it, R.drawable.ic_home, carContext.getString(R.string.home))) }
             work?.let { add(placeRow(env, it, R.drawable.ic_work, carContext.getString(R.string.work))) }
             val listed = HashSet(listOfNotNull(home?.id, work?.id))
-            for (saved in places.saved.take(limit)) if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star))
+            // (those the user has a word of their own for first)
+            for (saved in places.saved.sortedBy { it.ownLabel == null }.take(limit)) {
+                if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star, saved.ownLabel ?: saved.place.name))
+            }
             for (recent in places.recent) if (listed.add(recent.id)) add(placeRow(env, recent, R.drawable.ic_history))
         }
         val list = ItemList.Builder()
@@ -172,7 +176,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
 
     private fun row(place: Place, from: LngLat): Row {
         // the distance as the crow flies, written by the host; the address after it
-        val address = place.address?.forCar().orEmpty()
+        val address = place.address?.let { spokenNames(it, emptyList(), place.country) }?.forCar().orEmpty()
         val detail = SpannableString(if (address.isEmpty()) " " else "  ·  $address")
         detail.setSpan(DistanceSpan.create(carDistance(distanceM(from, place.lngLat), env.distanceUnits)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return Row.Builder()

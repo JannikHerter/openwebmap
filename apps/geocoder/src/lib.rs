@@ -2,6 +2,7 @@
 //! looks like is in `owm_search` (engine/crates/owm-search), which the apps share.
 
 pub mod ahead;
+pub mod along;
 pub mod at_least;
 pub mod batches;
 pub mod brand;
@@ -13,6 +14,7 @@ pub mod dump;
 mod e2e_tests;
 pub mod engine;
 pub mod extsort;
+mod facilities;
 pub mod index;
 pub mod keep;
 pub mod limits;

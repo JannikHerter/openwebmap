@@ -27,11 +27,15 @@ credit line.
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, UTF-8 with BOM, older files Windows-1252, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
 | CH, LI | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OCPI 2.3.0 API (`api.emobility-prod.prometheon.bfe.admin.ch/ocpi/`) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point, and ad-hoc prices | See [Switzerland](#switzerland). 6,060 sites, 17,900 charge points (2026-12-25). |
 | BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
+| BE | INDIGO Group, DATEX II via transportdata.be | ODbL 1.0 | ❌ static | [89 car parks](#indigo), no key required. |
 | FR | "Base nationale des IRVE" (transport.data.gouv.fr): one CSV for the charge points, one for the states | Licence Ouverte 2.0 | ✅ per charge point | See [National access points](#national-access-points). 40,500 sites, 182,000 charge points, 48 % with a state. |
 | FI | Fintraffic's AFIR API (`afir.digitraffic.fi`) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 5,500 sites, 33,900 charge points. |
 | LT | Via Lietuva (`ev.vialietuva.lt`, OCPI 2.3.0) | CC BY 4.0 | ✅ per charge point, few prices | [National access points](#national-access-points). 1,760 sites, 5,800 charge points. |
 | IE | Transport Infrastructure Ireland's Data Exchange Platform (`dxp.tii.ie`, OCPI) | CC BY 4.0 | ✅ per charge point, few prices | [National access points](#national-access-points). 1,280 sites, 4,100 charge points. |
 | GR | Ministry of Infrastructure and Transport (`electrokinisi.yme.gov.gr`, OCPI in ZIP files) | CC BY 4.0 | ✅ per charge point, and ad-hoc prices | [National access points](#national-access-points). 4,270 sites, 10,200 charge points. |
+
+For the additional feeds in Hamburg, Paris, Denmark, northern Italy and the UK,
+see [City and operator feeds](#city-and-operator-feeds).
 
 Only "free" connectors count as available (Chargy: `AVAILABLE`; DOT-NL: `available`;
 OCPDB: `AVAILABLE`). Feed texts (names, addresses) are rendered as text, never as HTML.
@@ -231,13 +235,13 @@ the same reason the test fixtures are written by hand.
 
 ## Belgium
 
-Belgium's charge points come from **Eco-Movement's** API for transportdata.be, the Belgian
+Alongside [INDIGO](#indigo), we use **Eco-Movement's** API for transportdata.be, the Belgian
 access point under AFIR (`apps/places/src/charging/ecomovement.ts`, source `ecomovement`):
 
-- **Licence:** CC BY 4.0, free of charge (Eco-Movement's answer of 2026-12-14; transportdata.be
-  itself states none). Cards and lists credit "Eco-Movement (CC BY 4.0)".
+- **Licence:** CC BY 4.0, free of charge (Eco-Movement's answer of 2026-12-14 and
+  [both catalogue resources](../research/2026-12-licences-ev.md#belgium-ev-be)). Cards and lists credit "Eco-Movement (CC BY 4.0)".
 - **Access:** a bearer token by e-mail from `support@eco-movement.com`, kept in the server's
-  `.env` as `PLACES_ECOMOVEMENT_TOKEN` (empty: no Belgian chargers). The fixture
+  `.env` as `PLACES_ECOMOVEMENT_TOKEN` (empty: no Eco-Movement sites). The fixture
   `test/fixtures/ecomovement-locations.json` is trimmed from the real API.
 - **Paging:** `/datex2/v1/locations` sends 1000 sites a page with a `Link: rel="next"` header
   (`limit` above 1000 is ignored; the docs say the snapshot isn't paged). 18 pages, 1–14 MB
@@ -260,20 +264,33 @@ access point under AFIR (`apps/places/src/charging/ecomovement.ts`, source `ecom
   there is no bulk status: not used.
 - Some operators pad postcodes to five digits ("07012"): written with four.
 
-Other Belgian datasets on transportdata.be (checked 2026-12-06; none states a licence,
-`isopen: false`):
+For the [other Belgian operators](../research/2026-12-licences-ev.md#belgium-ev-be),
+Monta now specifies CC BY 4.0 for positions and availability but requires a registered
+app. Road's public file and Mobiflow's two files still lack explicit reuse terms.
 
-| Dataset | Who | Access | Live | Coverage |
-|---|---|---|---|---|
-| Road Public Charging Network (OCPI locations file) | Road (E-Flux) | open URL (`roaming.road.io/files/…/locations.json`, 5.5 MB), no licence | ✅ EVSE `status` in the file | 3,580 locations, 8,500 EVSEs (E-Flux, Pluq, Smart-E-Grid, …) |
-| Public charging infrastructure Monta | Monta | OAuth app in the Monta portal; no terms published | ✅ `/api/v1/afir/charge-points/status` with a change cursor | BE and DK |
-| Tesla-API | Tesla | OCPI credentials (401 without) | ✅ | Tesla |
-| EnergyVision (AFIR / DATEX II) | EnergyVision | "communicated via email" | ✅ | EnergyVision |
-| Indigo, Gireve EVCI | Indigo, Gireve | static / commercial | ❌ | — |
+### INDIGO
 
-Road's file would work technically (a 5-minute poll) but states no licence: ask first
-([licence-requests.md](licence-requests.md)). Open Charge Map (CC BY 4.0 for its own data) has
-no live states.
+[INDIGO Group, Belgian electric vehicle charging stations](https://transportdata.be/dataset/27f1357d-71ee-48cb-84a1-96f3f4f034b8/resource/d4bc8ddd-c80f-4330-98e5-d86e5b2147c3)
+([DATEX II XML](https://transportdata.be/dataset/27f1357d-71ee-48cb-84a1-96f3f4f034b8/resource/d4bc8ddd-c80f-4330-98e5-d86e5b2147c3/download/indigo-data-evcharging-static-datexii.xml)).
+The resource specifies the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The modified INDIGO database is available under that licence. To reproduce it under
+section 4.6, use the XML above with the complete transformation in
+[`indigo` and `NetworkPoints.finish`](../../apps/places/src/charging/regional-points.ts)
+and [`SiteCollector`](../../apps/places/src/charging/site-collector.ts).
+The clients link here from the credit line.
+
+We check daily while serving Belgium (`PLACES_CHARGING_INDIGO=0` disables it).
+On 28 December 2026 the file was dated 10 December despite a weekday update schedule.
+We accept inventories up to 90 days old, keep a successful fetch in memory for up to
+seven days on error and never infer occupancy. The 89 all-hours sites had 2,485
+distinct charge points with Type 2 AC at 7.4 or 22 kW. One repeated socket on one
+point counts once. Separate car parks can be within 25 m, so each keeps its site ID.
+
+The inventories stay separate. Ask for `sources=indigo` to see just these sites.
+When a client asks for both, [the service](../../apps/places/src/charging/store.ts)
+prefers Eco-Movement where it lists all the site's charge point IDs within 100 m.
+It keeps the INDIGO site if any IDs are missing. No prices or records are copied
+between the two databases.
 
 ## National access points
 
@@ -408,6 +425,121 @@ Switzerland is asked first and France, with its 133 MB, after it.
 - The tariffs are in the dynamic file, at each connector. nrg (2,000 connectors) and Protergia give prices
   that don't come to whole cents with their VAT rate, probably gross already: not shown.
 
+## City and operator feeds
+
+These are partial even where a file covers the whole of one operator. Each runs only
+while its country is served. Set `PLACES_CHARGING_<ID>=0` with the upper-case id to
+turn it off. See `regional-feeds.ts` for the requests, `city-states.ts` for matching and
+`regional-points.ts` for the operators. A failed poll, a truncated page or a drop to
+less than half as many records leaves the last snapshot for up to 15 minutes (25 for
+Evolt and Green Mobility). A city then falls back to the national data. The service
+never saves these live counts on disk.
+
+### Hamburg
+
+[Elektro Ladestandorte Hamburg](https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40),
+Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation
+([dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)). Every five minutes we ask
+SensorThings for the latest observation per datastream. Each stream describes a
+charge point on a public station. We check the Thing's asset id against the point
+name, take the time from `phenomenonTime` and count only `AVAILABLE` as free.
+`SUSPENDEDEV` still has a car connected. A Type 2 socket with Schuko is one point.
+
+Both Hamburg and Paris supplement a single group of identical plugs at a national
+site. Every point must have a unique matching id, the right connector and a report
+less than a day old within 50 m. The feed must have news within half an hour. Neither
+city adds pins, changes power nor replaces an existing count. Clients must ask for
+both sources. The original ids remain those of the national site.
+
+On 27 December 2026 Hamburg returned 2,606 streams. With the local Bundesnetzagentur
+register we could show 606 counts at sites with 1,472 points before the OCPDB
+duplicate filter. The OCPDB still takes precedence. Source ids are `hamburg` and
+`bnetza`.
+
+### Belib
+
+Ville de Paris, Direction de la Voirie et des Déplacements, with Total Marketing
+France. [Inventory](https://opendata.paris.fr/explore/dataset/belib-points-de-recharge-pour-vehicules-electriques-donnees-statiques/information/)
+daily, [availability](https://opendata.paris.fr/explore/dataset/belib-points-de-recharge-pour-vehicules-electriques-disponibilite-temps-reel/information/)
+every five minutes. A failed parse or a join without recent observations clears
+the inventory so the next poll can recover from a changed or malformed table.
+We use `last_updated` of the point. In-service, unrestricted
+Type 2 points for cars only. The local id must match the dynamic id exactly, and
+without stars it must match both the roaming id and the national IRVE point.
+`Disponible` means free. Charging, maintenance and reservations count as unavailable.
+An unknown state or a conflicting national observation as recent or newer keeps the
+city count off. In a replay on 27 December, 323 of 405 national sites with operator
+code FRV75 already had counts. The city filled 12 gaps.
+
+The modified Belib’ data are available under the
+[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The city reports stay separate. We combine them only when answering a request for
+`irve,belib`. Asking for `irve` alone gives the unchanged national data. To reproduce
+the changes under section 4.6, use the two exports above and the
+[national base](https://www.data.gouv.fr/datasets/685965d0ab901919e14a4a1b)
+(Licence Ouverte 2.0). The complete transformation is public in
+[the charging service](../../apps/places/src/charging/), in particular
+[`belib` and `CityStates.supplement`](../../apps/places/src/charging/city-states.ts)
+and the [IRVE parser](../../apps/places/src/charging/irve.ts). No city content
+enters the national cache or the other databases.
+
+### LetEl in Denmark
+
+[SoftControl A/S, LetEl](https://businessservice.dataudveksler.app.vd.dk/api/Dataset/1314),
+CC BY 4.0, `letel`. Every five minutes we read both DATEX II files and join
+the public chargers to their states by refill point reference and version. Power at
+the socket is in watts. The publisher timestamps the whole status snapshot
+(`publicationTime`, accepted for ten minutes). The separate price update time
+says nothing about occupancy. The two 11 kW points on 27 December had one
+`available` and one `unknown`.
+
+### Green Mobility in northern Italy
+
+[STA and NOI Open Data Hub](https://charge.greenmobility.bz.it/it/) publish the
+charging data under CC0. Every ten minutes `greenmobility` reads Route220's
+measurements for active stations and plugs. We use public 24/7 stations with a
+single outlet per point and matching plug, outlet and station ids. Only a
+measurement of 1 together with `AVAILABLE` is free. We require `mvalidtime`
+within two ten-minute periods. Other origins returned readings from 2021 or 2025.
+
+Route220 gives kW. We checked the same EVSE ids in the daily
+[GSE PUN municipal files](https://cruscotto-italia.dati.gov.it/openapi.json)
+for Trento, Rovereto and Moso in Passiria (22,000 and 175,000 W). The daily
+states can disagree with current observations and are never imported. On
+27 December we kept 11 points at seven sites, six with counts. We skipped a
+placeholder address (`Cambiami`).
+
+### UK operators
+
+The operators publish under the [Public Charge Point Regulations, section 10](https://www.legislation.gov.uk/uksi/2023/1168/regulation/10/made).
+The [Department for Transport guidance](https://www.gov.uk/government/publications/the-public-charge-point-regulations-2023-guidance/public-charge-point-regulations-2023-guidance)
+specifies the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+Contains public sector information licensed under the Open Government Licence v3.0.
+We filter to published UK locations, exclude private and restricted names, check
+postcodes and coordinates, group nearby stations and convert power to kW.
+We page sequentially with five seconds between Evolt requests and ten between
+char.gy requests. At five seconds char.gy refused page 63 (HTTP 403).
+
+- [Evolt Network](https://evoltnetwork.co.uk/faqs/), `evolt`, ten minutes
+  between walks. Six pages of up to 250 locations on 27 December. The nested
+  `evse_id` must agree with the point's `uid`. We never join on the outer
+  location number. Evolt embeds a single connector object with power in W.
+  Suspended sessions and connections starting or finishing still occupy a point.
+  The timestamp must include a zone. Keep points for up to 30 days and states
+  for a day, provided the network has reported in the last hour. The sample
+  included 47 Isle of Man locations marked GB, which we exclude. Of 502 UK
+  sites kept, 96 had counts, including sites in Scotland.
+- [char.gy](https://help.char.gy/support/solutions/articles/77000576948-public-charge-point-regulations-2023),
+  `chargyuk`, inventory only. `WORKING` can include a car charging. We use the
+  single-phase Type 2 socket's volts × amps and require an EVSE update within
+  30 days. The API caps pages at 50 locations.
+  We walk it daily and keep the last complete inventory for seven days, also
+  over a restart.
+- [ChargePlace Scotland](https://chargeplacescotland.org/transition-resource-hub/)
+  is migrating. Even the latest EVSE timestamps in the inspected snapshot were
+  around midnight, nine hours before retrieval. We could not date the changes
+  reliably and do not list this network alongside its successors.
+
 ## Charging stops on long drives
 
 With "Electric car" and a range in the route options (URL `ev=<km>`), the directions panel
@@ -419,19 +551,26 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
 - A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
   counts on charging to 80 %, because every car gets slow above that. Where there is no charger
-  on that stretch, it looks as far as a full battery goes, and then for an earlier one. The last
-  stop charges above 80 % too when that saves another stop.
+  on that stretch, it looks as far as a full battery goes, and then for an earlier one (for the
+  first stop the other way round: getting further then uses up the reserve). The last stop
+  charges above 80 % too when that saves another stop.
 - With less than twice the reserve at the start, up to half of the charge may be used to get to
-  the first charger, if there is none before. The plan says when the charge drops below the
+  the first charger, if there is none before. The plan says when the charge may drop below the
   reserve.
-- Each stop shows the charge on arrival and when driving on, in steps of 5 %: the plan knows the
-  range the driver typed, not the car. Charging takes what the next leg needs, at the charger's
+- What the car uses on the way is a range ([below](#what-a-trip-uses)). The stops are planned for
+  its upper end, so the reserve is kept on a drive that uses much too.
+- Each stop shows the charge on arrival as a range and the one to drive on with, in steps of 5 %,
+  and the time in steps of 5 minutes. Charging takes what the next leg needs, at the charger's
   power up to 150 kW, above 80 % at 50 kW at most.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
   within 1.5 km of the route, the most powerful first, then the nearest; ones the live
   feeds report as fully taken only as a last resort.
+- An [own electric car](#own-vehicles) changes three things. Only chargers with one of its plugs
+  count (a car with nothing but Type 2: from 11 kW). The size of its battery replaces the assumed
+  15.5 kWh per 100 km of range in the charging time and the kWh. And it charges at 70 % of its fastest charging, since
+  that is reached only for a while.
 - That endpoint has a per-client rate limit of its own (60 at once, then one a second), not
   shared with the place cards' lookups: browsing places doesn't stop a trip from being planned.
 - The suggested stops are drawn on the map, numbered as in the list.
@@ -442,5 +581,78 @@ Under **Car → Options → Engine**, web and Android show litres and tailpipe C
 petrol, diesel or a non-plug-in petrol hybrid. Electric uses the range in kilometres
 for charging stops and shows kWh. The fuel selection stays on the device. Both clients
 apply the [same assumptions](../android.md#car-energy-estimates) to the distance and
-duration of each manoeuvre. The separate fuel-saving option caps speed at 100 km/h
+duration of each manoeuvre, and for an electric car also the ones below. The separate fuel-saving option caps speed at 100 km/h
 (Valhalla `top_speed`).
+
+### What a trip uses
+
+`directions/evUse.ts` (Android `core/api/EvUse.kt`) works out how much of the range each stretch of
+the selected route takes, once for a drive that uses little and once for one that uses much:
+
+| What | From | Little | Much |
+| --- | --- | --- | --- |
+| The car | The range the driver typed. It is read as the maker's (WLTP), which fits a flat road at 90 km/h and 20 °C | | |
+| Speed | Length and time of each manoeuvre, on the [curve of a mid-size car](../android.md#car-energy-estimates) | | |
+| Climbs | Mean height of each road from the router. 1,000 m up take 6 kWh (2 t). Downhill gives back | 70 % | 45 % |
+| Cold | Forecast for the hour the car gets there. Below 20 °C 0.5 % more per degree for driving, and the heating per degree | 0.05 kW | 0.15 kW |
+| Heat | Above 25 °C the air conditioning per degree | 0.1 kW | 0.1 kW |
+| Load, wind, tyres, driver | Not known | −10 % | +10 % |
+
+- **Heights** are part of the answer the panel already asks for to show the road types
+  (`edge.mean_elevation`), so the router gets no more requests. In a tunnel that is the height of
+  the mountain above, so tunnels are left out: on Göschenen–Airolo that makes 96 m of climb of 312. Ups and
+  downs of less than 20 m are left out too: they are bumps in the height data more often than hills
+  (bridges, cuttings). A descent never charges the battery in the plan, since it may be full.
+- **Forecast** from `/api/places/v1/forecast` ([weather.md](weather.md#forecast-dwd-mosmix)): one place per 200 km, four at
+  most, rounded to 0.01 degrees. For later days it is the middle of the day's range. Where there is
+  none it counts with 10 °C, and the panel says so.
+- The panel names what it knew: the metres uphill, the temperatures and whose forecast they are
+  from, and that the range counts as the maker's figure. Until both have answered it says that it is
+  looking for chargers, and shows one plan rather than one that moves.
+- Only the selected route is worked out like this. The others in the list count with the same
+  climbs and weather, in whole kWh.
+- Android Auto knows the forecast but not the climbs, since they would need a request per route.
+- A ferry counts as driving at its speed.
+
+Checked in December 2026 against:
+
+- [ADAC, 31 January 2025](https://www.adac.de/rund-ums-fahrzeug/elektromobilitaet/elektroauto/e-auto-autobahn-reichweite-winter/):
+  18 cars at 0 °C on a simulated motorway drive with 111 km/h on average used about 50 % more than
+  their brochures say, from 10 % to over 80 %. The estimate for that is 25 to 65 % more.
+- [Geotab](https://www.geotab.com/blog/ev-heat-pump-range-efficiency/): at 0 °C 81 % of the range is
+  left with a heat pump and 71 % without. At 60 km/h the estimate has 82 % and 68 %.
+- The heights on openwebmap.org (metres up/down without tunnels): Göschenen–Airolo 96/86,
+  Munich–Innsbruck 420/358, Innsbruck–Bozen 954/1,266, Hamburg–Bremen 94/86, Kassel–Fulda 1,012/914,
+  Hannover–Magdeburg 126/136. No road was without a height.
+
+These say that the size is right, not that a single car's trip is. Single cars differ by more than
+the range shown, as the ADAC's do. Whoever knows their car better types the range it really has at
+90 km/h in mild weather.
+
+### Own vehicles
+
+"Add your vehicle" in the route options saves a car, motorcycle, moped or truck by name (web
+`directions/vehicles.ts`, Android `core/model/OwnVehicle.kt`): a car with its engine, an electric
+one also with its range, plugs, and if the driver knows them the usable battery and the fastest
+charging, a truck with its height and weight. Choosing it fills in the route options, so the rest
+of the app needs to know nothing about it. The list of charging stations offers a filter for its
+plugs. It isn't on from the start, because it hides stations whose plugs OSM doesn't say.
+
+Vehicles stay on the device (`localStorage`, Android's settings). A link has only what it had
+before, the range or a truck's size. Opening one with another range is about someone else's car:
+the plan then uses the usual plug and battery.
+
+### Why there is no list of car models
+
+A list to choose the car from would save typing, but only if its figures can be trusted. Checked
+in December 2026:
+
+- [open-ev-data](https://github.com/open-ev-data/open-ev-data-dataset) 1.24.0 has a fitting
+  licence (CDLA-Permissive-2.0) but not the coverage. Of its 1,189 vehicles 781 are marked as sold
+  in one of nine large European markets, of 151 models. There is no Kia and no Opel among them, and
+  707 have a WLTP range. It doesn't say where a single figure is from: 262 vehicles name nothing but
+  a manufacturer's home page. All its changes are by one author, from one week in December 2025.
+- The EEA's [monitoring of new cars' CO₂ emissions](https://www.eea.europa.eu/en/datahub/datahubitem-view/fa8b1229-3db6-495d-b18e-9c9b3267c02b)
+  (Regulation (EU) 2019/631) covers the cars really registered in the EU, and the EEA's legal
+  notice allows reuse with attribution. It was not reachable on 25 December 2026 (HTTP 503), so
+  what it says about consumption and range, and for how many models, is still to be measured.

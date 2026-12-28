@@ -61,6 +61,35 @@ describe("regions.sh", () => {
       expect(closed("gr cy tr", wrong)).toContain(`no pair of countries in "${wrong}"`);
   });
 
+  it("closes areas and borders of served countries only, and refuses what it can't read", () => {
+    const closed = (countries: string, env: Record<string, string> = {}) => {
+      const print = `source "$1"; echo "\${CLOSED_LINES[*]}|$CLOSED_STAMP"`;
+      const { CLOSED_AREAS: _a, CLOSED_BORDERS: _b, ...rest } = process.env;
+      const r = spawnSync("bash", ["-euc", print, "bash", REGIONS], {
+        encoding: "utf8",
+        env: { ...rest, OWM_COUNTRIES: countries, ...env },
+      });
+      return r.status === 0 ? r.stdout.trim() : r.stderr.trim();
+    };
+    expect(closed("gr cy")).toBe("|");
+    // today's countries: the ferries between Türkiye and Cyprus, and the lines of Georgia and Armenia
+    const lines = "ge:2 am-az:3:trunk:1 am-tr:0";
+    expect(closed("")).toBe(`${lines}|cy-tr ${lines}`);
+    expect(closed("cy tr ge")).toBe("ge:2|cy-tr ge:2");
+    expect(closed("cy tr ge", { CLOSED_AREAS: "" })).toBe("|cy-tr");
+    expect(closed("ge am")).toBe(`${lines}|${lines}`);
+    const borders = "tr-ge:0 ge-ru:0:trunk:0";
+    expect(closed("ge", { CLOSED_BORDERS: borders })).toBe(
+      "ge:2 ge-ru:0:trunk:0|ge:2 ge-ru:0:trunk:0",
+    );
+    for (const CLOSED_AREAS of ["ge", "ge:0", "ge-ru:0", "xx:1", "GE:2"])
+      expect(closed("ge", { CLOSED_AREAS })).toContain(`CLOSED_AREAS can't be "${CLOSED_AREAS}"`);
+    for (const CLOSED_BORDERS of ["ge-ru", "ge:1", "xx-ge:0"])
+      expect(closed("ge", { CLOSED_BORDERS })).toContain(
+        `CLOSED_BORDERS can't be "${CLOSED_BORDERS}"`,
+      );
+  });
+
   it("takes a country more from its line alone: inputs and box follow", () => {
     const more = region("de nl be lu at ch li fr mc cz");
     expect(more.box).toBe("-5.2,41.3,18.9,55.1");
@@ -76,7 +105,7 @@ describe("regions.sh", () => {
       (l) => l?.split(" ") ?? [],
     );
     for (const list of lists) expect(new Set(list).size).toBe(list.length);
-    expect(lists.map((l) => l.length)).toEqual([52, 52, 48, 41]);
+    expect(lists.map((l) => l.length)).toEqual([53, 53, 49, 42]);
     expect(all.box).toBe("-24.6,34.5,46.8,71.2");
   });
 
@@ -109,7 +138,7 @@ describe("regions.sh", () => {
         .replace(/ eu\b/, "");
     const today = timetables({}).split(" ");
     expect(region().codes?.split(" ")).toEqual(expect.arrayContaining(today));
-    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} mc` })).toBe(FIRST_SEVEN);
+    expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} tr` })).toBe(FIRST_SEVEN);
     expect(timetables({ OWM_COUNTRIES: "lu" })).toBe("lu");
     expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
   });
@@ -120,9 +149,17 @@ describe("regions.sh", () => {
         encoding: "utf8",
         env: { ...process.env, OWM_COUNTRIES: countries, ...env },
       }).trim();
-    // today's countries, alone, with others, and with others around it
-    for (const set of ["", FIRST_SEVEN, "tr", "all"]) expect(coarse(set), set).toBe("");
+    // today's countries: the box of the 48 before Türkiye stays whole
+    expect(coarse("")).toBe(
+      "10:-24.6,34.5,34.7,71.2;42.9,38.3,47.2,41.9;39.4,40.5,47.3,44.1;25.1,35.3,45.4,42.7",
+    );
+    // without it, alone, and with others around it
+    for (const set of [FIRST_SEVEN, "tr", "tr ge am"]) expect(coarse(set), set).toBe("");
     expect(coarse("de gr tr")).toBe("10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7");
+    // each country at the edge keeps its own box whole
+    expect(coarse("de gr tr ge am")).toBe(
+      "10:5.8,34.7,29.7,55.1;25.1,35.3,45.4,42.7;39.4,40.5,47.3,44.1;42.9,38.3,47.2,41.9",
+    );
     expect(coarse("tr gr de")).toBe(coarse("de gr tr"));
     // region-update.sh always names the box of the release: the countries' own
     expect(coarse("de tr", { REGION_BBOX: region("de tr").box ?? "" })).toMatch(/^10:/);
@@ -150,6 +187,8 @@ describe("regions.sh", () => {
 
   it("has plausible rows", () => {
     expect(table.map((c) => c.code)).toEqual(table.map((c) => c.code).toSorted());
+    // (Geofabrik's ids have no folder: offline-areas.ts looks for them in its index)
+    for (const { extract } of table) expect(extract).toMatch(/^[a-z-]+$/);
     for (const { code, box } of table) {
       const [w, s, e, n] = box;
       expect([code, w < e && s < n && holds([-25, 34, 47, 72], box)]).toEqual([code, true]);

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readStored, useStored, writeStored } from "../lib/storage.ts";
+import { withUndone } from "./lists.ts";
 import type { SavedPlace } from "./saved.ts";
 
 /*
@@ -15,18 +16,24 @@ export const readSaved = (): SavedPlace[] => readStored("saved", NONE);
 
 /** What `SavedNotice` says: no room, not stored, or that this browser may delete the places. */
 export type SavedNoticeKind = "full" | "failed" | "expires";
+/** … or what was just deleted, which can be taken back. */
+export interface Undoable {
+  text: string;
+  undo: () => void;
+}
+type Notice = SavedNoticeKind | Undoable;
 
-let notice: SavedNoticeKind | undefined;
+let notice: Notice | undefined;
 const listeners = new Set<() => void>();
 
-function setNotice(next: SavedNoticeKind | undefined) {
+function setNotice(next: Notice | undefined) {
   notice = next;
   for (const l of listeners) l();
 }
 
 export const closeSavedNotice = () => setNotice(undefined);
 
-export function useSavedNotice(): SavedNoticeKind | undefined {
+export function useSavedNotice(): Notice | undefined {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
@@ -49,9 +56,23 @@ export function changeSaved(change: (saved: SavedPlace[]) => SavedPlace[] | unde
     setNotice(next ? "failed" : "full");
     return false;
   }
-  if (notice !== "expires") closeSavedNotice();
+  // (an "Undo" stays: it takes back only its own change, whatever came after)
+  if (notice === "full" || notice === "failed") closeSavedNotice();
   if (next.length > before.length) protect(next.length);
   return true;
+}
+
+/** A change that takes something away: done at once, and `text` says so next to an "Undo". */
+export function changeWithUndo(text: string, change: (saved: SavedPlace[]) => SavedPlace[]) {
+  const before = readSaved();
+  if (!changeSaved(change)) return;
+  const after = readSaved();
+  if (after === before) return;
+  const undo = () => {
+    closeSavedNotice();
+    changeSaved((now) => withUndone(now, before, after));
+  };
+  setNotice({ text, undo });
 }
 
 export function useSaved(): [SavedPlace[], typeof changeSaved] {

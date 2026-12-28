@@ -6,23 +6,29 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useDark } from "../lib/theme.ts";
 import { useZoneAt } from "../lib/zone.ts";
+import { useDrawnState } from "../map/layerState.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState } from "../state.tsx";
 import { useTraffic } from "../traffic/shown.ts";
+import { LayerLegend, type LayerState } from "../ui/LayerLegend.tsx";
+import { LegendKey } from "../ui/LegendKey.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
+import "./skyLayer.css";
 import { askForSky, useSky } from "./table.ts";
 
 const SOURCE = "owm-sky";
 const MIDDLE = "owm-sky-middle";
 const SIDES = "owm-sky-sides";
+/** What says whether any street in view has a line. */
+const LINES = { source: SOURCE, layers: [MIDDLE, SIDES], from: SKY_ZOOM };
 const STEP_MS = 15 * 60_000;
 const STEPS = 48 * 4;
 
-/** Checked for colour blindness against both maps; the bar names each one next to its colour. */
+/** Checked for colour blindness against both maps; the legend names each one next to its colour. */
 const COLORS = {
   light: { sun: "#e08a00", tree: "#3f8f5f", shade: "#4a5fc1" },
   dark: { sun: "#c98a00", tree: "#1f7a4a", shade: "#7386ea" },
@@ -116,7 +122,7 @@ function addLayers(map: maplibregl.Map, tiles: string) {
 export function SkyLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
-  // (not while navigating: the turn and the warnings need the room of the bar)
+  // (not while navigating: the turn and the warnings need the room of the card)
   const { view: page } = useAppState();
   const on = layers.sky && page !== "navigating";
   const sky = useSky(on);
@@ -125,7 +131,6 @@ export function SkyLayer() {
   const [now, setNow] = useState(() => Math.floor(Date.now() / STEP_MS) * STEP_MS);
   const [step, setStep] = useState(0);
   const [view, setView] = useState<{ center: LngLat; zoom: number }>();
-  const [empty, setEmpty] = useState(false);
   const zoneAt = useZoneAt();
   const { hiddenBySky } = useTraffic();
   const time = now + step * STEP_MS;
@@ -184,28 +189,7 @@ export function SkyLayer() {
   }, [map, on, table, hidden, dark]);
 
   // whether any street here has a line: the bounds are a rectangle, with places the data leaves out
-  const drawn = Boolean(on && table && hidden);
-  useEffect(() => {
-    if (!map || !drawn) return;
-    setEmpty(false);
-    const look = () => {
-      if (map.getLayer(MIDDLE))
-        setEmpty(
-          map.getZoom() >= SKY_ZOOM &&
-            !map.queryRenderedFeatures({ layers: [MIDDLE, SIDES] }).length,
-        );
-    };
-    const wait = () => {
-      map.off("idle", look);
-      map.once("idle", look);
-    };
-    wait();
-    map.on("moveend", wait);
-    return () => {
-      map.off("moveend", wait);
-      map.off("idle", look);
-    };
-  }, [map, drawn]);
+  const [lines, retry] = useDrawnState(map, LINES, Boolean(on && table && hidden));
 
   useEffect(() => {
     if (!map || on) return;
@@ -214,68 +198,70 @@ export function SkyLayer() {
   }, [map, on]);
 
   if (!on) return null;
-  const className = `radar-bar sky-bar${layers.radar ? " above-radar" : ""}${layers.air ? " above-air" : ""}`;
-  if (sky === "failed" || sky === "none")
-    return (
-      <div className={className} role="alert">
-        <span>{t(sky === "none" ? "skyNoData" : "skyUnavailable")}</span>
-        {sky === "failed" ? (
-          <button type="button" className="link-button" onClick={askForSky}>
-            {t("tryAgain")}
-          </button>
-        ) : null}
-      </div>
-    );
-  if (!table || !view || !center) return null;
-  const [w, s, e, n] = table.bounds;
+  const [w, s, e, n] = table?.bounds ?? [-180, -90, 180, 90];
   const outside =
-    center[0] < w - 0.1 || center[0] > e + 0.1 || center[1] < s - 0.1 || center[1] > n + 0.1;
-  const label = step ? formatDateTimeAt(time, zoneAt(center)) : t("radarNow");
-  const hint = outside
-    ? t("skyNoData")
-    : view.zoom < SKY_ZOOM
-      ? t("skyZoomIn")
-      : !hidden
-        ? t("skyNight")
-        : empty
-          ? t("skyNoData")
-          : undefined;
+    center &&
+    (center[0] < w - 0.1 || center[0] > e + 0.1 || center[1] < s - 0.1 || center[1] > n + 0.1);
+  const state: LayerState | undefined =
+    sky === "failed"
+      ? "failed"
+      : sky === "none" || outside
+        ? "notHere"
+        : !table || !view
+          ? "loading"
+          : view.zoom < SKY_ZOOM
+            ? "zoom"
+            : !hidden
+              ? undefined // after sunset, which the card says itself
+              : lines === "empty"
+                ? "notHere"
+                : lines;
+  const label = step && center ? formatDateTimeAt(time, zoneAt(center)) : t("radarNow");
+  const colors = COLORS[dark ? "dark" : "light"];
+  // no `id`: folded it would hide the credit of the heights, and why the live traffic is gone
   return (
-    <section className={className} aria-label={t("layerSky")}>
-      <div className="sky-time">
-        <input
-          type="range"
-          min={0}
-          max={STEPS}
-          value={step}
-          aria-label={t("skyTime")}
-          aria-valuetext={label}
-          onChange={(event) => setStep(Number(event.target.value))}
-        />
-        <span className="radar-time">{label}</span>
-      </div>
-      {hint ? (
-        <p className="air-note" role="status">
-          {hint}
-        </p>
-      ) : (
-        <ul className="sky-legend">
-          {LEGEND.map(([state, name]) => (
-            <li key={state}>
-              <span
-                className="sky-swatch"
-                style={{ background: COLORS[dark ? "dark" : "light"][state] }}
-                aria-hidden
-              />
-              {t(name === "skyTree" && inLeaf(time) ? "skyTreeLeaf" : name)}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="air-note">
-        {hiddenBySky ? `${t("skyTraffic")} ` : null}
-        {t("skyNote")} <LicensedText text={table.credit} />
-      </p>
-    </section>
+    <LayerLegend
+      icon="sun"
+      title={t("layerSky")}
+      state={state}
+      onRetry={table ? retry : askForSky}
+      note={
+        table ? (
+          <p className="air-note">
+            {hiddenBySky ? `${t("skyTraffic")} ` : null}
+            {t("skyNote")} <LicensedText text={table.credit} />
+          </p>
+        ) : null
+      }
+    >
+      {table && view ? (
+        <>
+          <div className="sky-time">
+            <input
+              type="range"
+              min={0}
+              max={STEPS}
+              value={step}
+              aria-label={t("skyTime")}
+              aria-valuetext={label}
+              onChange={(event) => setStep(Number(event.target.value))}
+            />
+            <span className="radar-time">{label}</span>
+          </div>
+          {hidden ? (
+            <LegendKey
+              items={LEGEND.map(([kind, name]) => ({
+                label: name === "skyTree" && inLeaf(time) ? "skyTreeLeaf" : name,
+                swatch: { line: [colors[kind]], width: 5 },
+              }))}
+            />
+          ) : (
+            <p className="air-note" role="status">
+              {t("skyNight")}
+            </p>
+          )}
+        </>
+      ) : null}
+    </LayerLegend>
   );
 }

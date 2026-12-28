@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -33,7 +34,7 @@ beforeEach(() => {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   writeFileSync(
     join(root, "scripts/data/regions.sh"),
-    `GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nCLOSED_FERRY_PAIRS=(\${PAIRS:-})\nOVERTURE_COUNTRIES=(DE NL)\n`,
+    `GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nCLOSED_STAMP=\${PAIRS:-}\nOVERTURE_COUNTRIES=(DE NL)\n`,
   );
   writeFileSync(
     join(root, "scripts/data/download.sh"),
@@ -90,6 +91,12 @@ case "$1" in
       *"--entrypoint valhalla_build_lower_bounds"*)
         echo bounds >"$out/lower-bounds.building/road.bounds"
         exit "\${STUB_BOUNDS_EXIT:-0}" ;;
+      *"--entrypoint valhalla_pack_lower_bounds"*)
+        dir=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/bounds .*/\\1/p')
+        echo half >"$dir/road.bounds.part"
+        [ "\${STUB_PACK_EXIT:-0}" = 0 ] || exit "$STUB_PACK_EXIT"
+        echo packed >"$dir/road.bounds.part"
+        mv "$dir/road.bounds.part" "$dir/road.bounds" ;;
       *"--name owm-valhalla-build"*)
         cp "$out/valhalla.json" "$out/build.json"
         [ "$STUB_RESET_CACHE" != 1 ] || echo '{"mjolnir":{"max_cache_size":200000000}}' >"$out/valhalla.json"
@@ -176,8 +183,12 @@ describe("build-routing.sh", () => {
     const same = await buildRouting({ PAIRS: "cy-tr" });
     expect(same.code, same.out).toBe(0);
     expect(readFileSync(join(root, "data/valhalla-next", list), "utf8")).toBe("cy-tr\n");
-    // opened again
+    // opened again: neither a new build nor the one that is ready
     expect((await buildRouting()).code).toBe(1);
+    const swap = await buildRouting({}, "swap");
+    expect(swap.code).toBe(1);
+    expect(swap.out).toContain('was built with "cy-tr" closed, but regions.sh has ""');
+    expect(calls()).not.toContain("docker compose");
   });
 
   it("builds with the patched image, the bounds with the service's, the rest with upstream's", async () => {
@@ -212,6 +223,29 @@ describe("build-routing.sh", () => {
     const next = join(root, "data/valhalla-next");
     expect(readFileSync(join(next, "lower-bounds/road.bounds"), "utf8")).toBe("bounds\n");
     expect(existsSync(join(next, "lower-bounds.building"))).toBe(false);
+  });
+
+  it("packs the lower bounds only when told to, and keeps the plain ones if that fails", async () => {
+    const folder = join(root, "data/valhalla-next/lower-bounds");
+    expect((await buildRouting()).code).toBe(0);
+    expect(calls()).not.toContain("valhalla_pack_lower_bounds");
+    const failed = await buildRouting({ LOWER_BOUNDS_PACKED: "1", STUB_PACK_EXIT: "1" }, "bounds");
+    expect(failed.code, failed.out).toBe(0);
+    expect(failed.out).toContain("WARNING: road.bounds stays plain");
+    expect(readdirSync(folder)).toEqual(["road.bounds"]);
+    expect(readFileSync(join(folder, "road.bounds"), "utf8")).toBe("bounds\n");
+    // (3: the plain file is damaged. The ones in use stay.)
+    writeFileSync(join(folder, "road.bounds"), "good\n");
+    const damaged = await buildRouting({ LOWER_BOUNDS_PACKED: "1", STUB_PACK_EXIT: "3" }, "bounds");
+    expect(damaged.code).not.toBe(0);
+    expect(readFileSync(join(folder, "road.bounds"), "utf8")).toBe("good\n");
+    expect(existsSync(`${folder}.building`)).toBe(false);
+    const packed = await buildRouting({ LOWER_BOUNDS_PACKED: "1" }, "bounds");
+    expect(packed.code, packed.out).toBe(0);
+    expect(calls()).toContain(
+      "--entrypoint valhalla_pack_lower_bounds example/our-valhalla:1 /bounds/road.bounds /bounds/road.bounds",
+    );
+    expect(readFileSync(join(folder, "road.bounds"), "utf8")).toBe("packed\n");
   });
 
   it("still publishes the graph when the lower bounds fail, and can compute them later", async () => {

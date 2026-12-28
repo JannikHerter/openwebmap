@@ -60,6 +60,26 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
   (no 3a). Google places a pin for a number it doesn't know (interpolation along the street);
   open data can't make those exact. See "Interpolation" below.
 
+### With the postcode and the post's town (measured 2026-12-25)
+
+People and registers write the town of the post, often a village that OSM only knows as part of a
+municipality ("Hospitaalstraat 31, 9940 Sleidinge" is in Evergem). When no house has all the words,
+the search asks again without the town and takes only houses with the postcode typed
+(`without_town` in `countries.rs`). Postcodes alone come after such a house.
+
+R@1 of 300 addresses per register as "street number, postcode town of the post", in the index of 49 countries:
+
+| register | before → after | | register | before → after |
+|---|---|---|---|---|
+| Flanders | 66.7 → 98.0 | | Berlin | 93.7 → 99.3 |
+| Finland | 79.7 → 96.0 | | Sachsen | 94.0 → 97.7 |
+| Iceland | 84.3 → 98.7 | | Slovenia | 96.0 → 98.3 |
+| Liechtenstein | 89.7 → 99.0 | | Wallonia | 95.7 → 97.3 |
+
+The other registers with postcodes gain 0 to 2 points. **Without the postcode** nothing changed:
+"Hospitaalstraat 31, Sleidinge" is found for 71.3 % in Flanders (99.0 % with the municipality), as the
+index doesn't know the village of these houses.
+
 
 ### Austria, Switzerland, Liechtenstein (measured 2026-12-11)
 
@@ -205,7 +225,7 @@ from OSM's house in the middle, 95 % within 60 m.
 
 ### Germany's other states
 
-The theme has fifteen of the sixteen states (Bavaria publishes no addresses). Five we read
+The theme has fifteen of the sixteen states (Bavaria sells HK-BY). Five we read
 ourselves (above); `ov-de` has the other ten (`OVERTURE_STATES`), in use since Germany is in
 `regions.sh`. Measured on 2026-12-23 with 1,000 addresses per state, on an index of Germany's
 Photon dump and the registers of our own before, the ten states added after:
@@ -293,11 +313,14 @@ Overture, look for a status in its register first.
 
 ### Left out
 
+[Publisher terms checked on 2026-12-28](../research/2026-12-licences-geo.md#address-registers),
+including Bavaria and the Dutch BAG.
+
 | Country | Covered by OSM alone | Why |
 |---|---|---|
 | Faroe Islands | 100.0 % | 7 of 26,487 addresses were new |
 | Latvia | 99.9 % | 135 of 323,683 were new |
-| Denmark | 99.7 % | 2,881 of 2.6 M were new; its terms also ask for the agency's name on the front page of a service that names other sources there |
+| Denmark | 99.7 % | 2,881 of 2.6 M were new; current DAR attribution terms unconfirmed |
 | Norway | 99.5 % | 7,168 of 2.6 M were new |
 | Serbia | 96.7 % | 76,852 of 2.5 M were new |
 | Czechia | 87.9 % | a village numbers its houses and its holiday cottages apart ("45", "ev. 45"), and Overture's rows don't say which: of 121 addresses that seemed to be missing, a third of those looked at stand in OSM as "ev. 45", and 48 of 2,697 houses OSM has got another first answer, most of them an address of the same number 1–3 km away |
@@ -491,8 +514,6 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
 - Netherlands: OSM has the BAG imported (95 % covered in the sample, misses are mostly
   BAG's suffixes "4-G1", "32-rwzi" that nobody types); importing the 3.7 GB extract is not
   worth it now.
-- Bremen, Thüringen, Hessen, Schleswig-Holstein, Niedersachsen: same pipeline, need their
-  readers (shapefile, GeoPackage) or a retry (Thüringen's portal).
 
 ## Interpolation (not built)
 

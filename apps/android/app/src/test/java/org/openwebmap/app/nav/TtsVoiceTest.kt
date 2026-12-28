@@ -6,6 +6,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,7 @@ import org.openwebmap.app.data.Settings
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowTextToSpeech
+import java.time.Duration
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -44,6 +46,38 @@ class TtsVoiceTest {
         assertEquals(installed, engine.currentVoice)
         assertEquals("Next street", engine.lastSpokenText)
         speech.release()
+    }
+
+    /** The engine of a new phone still downloads its voice when the first drive starts, and the
+     * next instruction can be minutes away. */
+    @Test
+    fun `a voice installed between two instructions ends the warning`() {
+        val speech = TtsVoice(context, { "en-US" }) { null }
+        speech.speak("Head east", interrupt = true)
+        val engine = start()
+        assertTrue(speech.unavailable.value)
+        ShadowTextToSpeech.addVoice(Voice("cloud", Locale.US, 400, 200, true, emptySet()))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1))
+        assertTrue(speech.unavailable.value)
+        val installed = Voice("local", Locale.US, 300, 200, false, emptySet())
+        ShadowTextToSpeech.addVoice(installed)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1))
+        assertFalse(speech.unavailable.value)
+        assertEquals(listOf(installed), speech.choices.value)
+        // too old by now: only the next instruction is said
+        assertNull(engine.lastSpokenText)
+        assertEquals(Duration.ZERO, shadowOf(Looper.getMainLooper()).nextScheduledTaskTime)
+        speech.release()
+    }
+
+    @Test
+    fun `nothing asks the engine for a voice after the navigation`() {
+        val speech = TtsVoice(context, { "en-US" }) { null }
+        speech.prepare()
+        start()
+        assertTrue(speech.unavailable.value)
+        speech.release()
+        assertEquals(Duration.ZERO, shadowOf(Looper.getMainLooper()).nextScheduledTaskTime)
     }
 
     @Test

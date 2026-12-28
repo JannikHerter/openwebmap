@@ -121,6 +121,7 @@ try {
     ["lanes", () => post("trace_route"), "GET /route/trace_route  2"],
     ["a search, not for what", () => get("/api/search/api?q=secret"), "GET /search  0"],
     ["addresses nearby", () => get("/api/search/reverse?lat=1&lon=2"), "GET /search  0"],
+    ["places along a route", () => get("/api/search/along?line=abc&q=secret"), "GET /along  0"],
     [
       "a map tile",
       () => get("/tiles/basemap.pmtiles?r=0-9", { range: "bytes=0-9" }),

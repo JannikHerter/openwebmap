@@ -9,6 +9,7 @@ import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
+import { parkHere } from "../parking/parked.ts";
 import { cardLocalName, type Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
 import { SunOutside } from "../sky/SunOutside.tsx";
@@ -32,6 +33,7 @@ import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
+import { facilityLine } from "./facilities.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
@@ -42,8 +44,8 @@ import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
-import { withSaved } from "./saved.ts";
-import { useSaved } from "./savedStore.ts";
+import { type SavedPlace, withSaved } from "./saved.ts";
+import { changeWithUndo, useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
 import { VenueBusyness } from "./VenueBusyness.tsx";
 import { visitorAccess } from "./visitorAccess.ts";
@@ -316,17 +318,29 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             <span>{t("addPlaceHere")}</span>
           </button>
         ) : null}
+        {place.isPin || isCarPark(place) ? (
+          <button
+            type="button"
+            className="action"
+            onClick={() => dispatch({ type: "showPlace", place: parkHere(place.lngLat) })}
+          >
+            <Icon name="parking" />
+            <span>{t("parkedHere")}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className={`action${isSaved ? " active" : ""}`}
           aria-pressed={isSaved}
-          onClick={() =>
-            setSaved((prev) =>
-              prev.some((p) => p.id === place.id)
-                ? prev.filter((p) => p.id !== place.id)
-                : withSaved(prev, place),
-            )
-          }
+          onClick={() => {
+            const mine = saved.find((p) => p.id === place.id);
+            const remove = (prev: SavedPlace[]) => prev.filter((p) => p.id !== place.id);
+            if (!mine) setSaved((prev) => withSaved(prev, place));
+            // its lists, note and label go with it: more than the star can bring back
+            else if (mine.list || mine.note || mine.label || mine.ownLabel)
+              changeWithUndo(t("placeRemoved", { name: place.name }), remove);
+            else setSaved(remove);
+          }}
         >
           <Icon name="star" filled={isSaved} />
           <span>{isSaved ? t("saved") : t("save")}</span>
@@ -391,7 +405,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         />
       ) : null}
 
-      {isTransitStop(place) ? <Departures lngLat={place.lngLat} cardName={place.name} /> : null}
+      {isTransitStop(place) ? (
+        <Departures key={`board-${place.lngLat}`} lngLat={place.lngLat} cardName={place.name} />
+      ) : null}
 
       {/* (SavedDetails, its sibling, has the bare id as key) */}
       <PlaceAccessibility key={`access-${place.id}`} place={place} inside={inside} />
@@ -419,6 +435,22 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <Forecast lngLat={place.lngLat} />
       <AirQualityInfo lngLat={place.lngLat} />
       <SunOutside place={place} />
+      {place.facility ? (
+        <div className="place-facility">
+          <p>
+            {[
+              place.facility.kind === "drinking_water" ? t("facilityWater") : t("toilets"),
+              place.name !== place.facility.location && place.facility.location,
+              facilityLine(place.facility),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          <p className="muted small">
+            {t("facilityCheck")} · <LicensedText text={place.facility.credit} />
+          </p>
+        </div>
+      ) : null}
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {venue ? (
@@ -449,7 +481,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <li>
             <Icon name="pin" />
             <span className="detail-text">
-              <AddressText text={address.text} />
+              <AddressText text={address.text} country={place.country} />
               <ContactSource source={address.source} />
             </span>
             <CopyButton text={address.text} label={t("copyAddress")} />
@@ -500,7 +532,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <li>
             <Icon name="clock" />
             <div>
-              {opening ? (
+              {opening && place.facility?.report?.working !== false ? (
                 <>
                   <span className={`oh-state ${opening.state}`}>
                     {opening.state === "open"
@@ -611,7 +643,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
 
       {inside ? <AtThisPlace inside={inside} /> : null}
 
-      <PlaceReviews place={place} />
+      <PlaceReviews key={`reviews-${place.id}`} place={place} />
 
       {overture ? (
         <p className="place-source muted">

@@ -124,12 +124,15 @@ export async function fetchLiveTimeS(
   signal?: AbortSignal,
   now = Date.now(),
   live = true,
+  /** Seconds spent at each of `stops`: the pieces after it depart that much later. */
+  waitsS: number[] = [],
 ): Promise<number | undefined> {
   // A turnaround matched across a stop can leave only the first leg in trip.summary.
   const chunks = chunkShape(shape, undefined, stops);
   if (!chunks.length) return undefined;
   let total = 0;
-  for (const { points } of chunks) {
+  for (const { start, points } of chunks) {
+    const waited = stops.reduce((sum, at, i) => (at <= start ? sum + (waitsS[i] ?? 0) : sum), 0);
     const data = await post<{
       trip?: TimedTrip;
       alternates?: unknown[];
@@ -140,7 +143,7 @@ export async function fetchLiveTimeS(
         shape_match: "walk_or_snap",
         costing,
         costing_options: costingOptions("auto", options, live),
-        date_time: await departure(now, total, points[0] as LngLat),
+        date_time: await departure(now, total + waited, points[0] as LngLat),
         directions_type: "none",
       },
       signal,

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Departure, Motis, type MotisItinerary } from "../src/motis.ts";
 
 const at = (stopId: string) => [{ stopId, duration: 0, mode: "WALK" as const }];
@@ -42,7 +42,11 @@ function motis(answer: (asked: Asked) => unknown) {
 }
 
 describe("several departures to one destination", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("are one request, and those there was no time for aren't known", async () => {
+    // (the time MOTIS gets is what is left of the limit)
+    vi.useFakeTimers({ toFake: ["Date"] });
     const { asked, ask } = motis(() => ({
       itineraries: [trip("b1", 1), trip("b2", 1)],
       debugOutput: { n_departures: 2 },

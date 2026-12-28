@@ -132,10 +132,17 @@ impl Params {
         Ok(out)
     }
 
-    fn tags(&self) -> Result<Vec<TagFilter>, String> {
+    pub fn tags(&self) -> Result<Vec<TagFilter>, String> {
         self.all("osm_tag")
             .into_iter()
             .map(|t| TagFilter::parse(t).ok_or_else(|| "Invalid format for osm_tag parameter.".to_string()))
+            .collect()
+    }
+
+    pub fn extra(&self) -> Result<Vec<ExtraFilter>, String> {
+        self.all("osm_extra")
+            .into_iter()
+            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
             .collect()
     }
 }
@@ -187,7 +194,11 @@ pub fn search_params(e: &dyn Index, p: &Params) -> Result<SearchParams, String> 
 pub fn search(e: &dyn Index, query: &str) -> Result<String, Error> {
     let sp = search_params(e, &Params::new(query))?;
     let hits = search::search(e, &sp)?;
-    Ok(format::collection(e, &hits, &sp.lang)?)
+    let mut answer = format::collection_value(e, &hits, &sp.lang)?;
+    if search::asks_for_kind(e, &sp) {
+        answer["kind_word"] = true.into();
+    }
+    Ok(answer.to_string())
 }
 
 /// `/reverse`

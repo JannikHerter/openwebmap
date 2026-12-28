@@ -5,10 +5,12 @@ import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
 
 const RadarLayer = lazyNamed(() => import("./mapLayers.ts"), "RadarLayer");
 const AirQualityLayer = lazyNamed(() => import("./mapLayers.ts"), "AirQualityLayer");
+const WarningsLayer = lazyNamed(() => import("./mapLayers.ts"), "WarningsLayer");
+const ForecastLayer = lazyNamed(() => import("./mapLayers.ts"), "ForecastLayer");
 
-/** Rain radar and air quality: their code comes with the first use. */
+/** Rain radar, air quality, weather warnings, wind and temperature: their code comes with the first use. */
 export function WeatherLayers() {
-  const [{ radar, air }] = useMapLayers();
+  const [{ radar, air, warnings, temperature, wind }] = useMapLayers();
   return (
     <>
       <OnceUsed on={radar}>
@@ -16,6 +18,12 @@ export function WeatherLayers() {
       </OnceUsed>
       <OnceUsed on={air}>
         <AirQualityLayer />
+      </OnceUsed>
+      <OnceUsed on={warnings}>
+        <WarningsLayer />
+      </OnceUsed>
+      <OnceUsed on={temperature || wind}>
+        <ForecastLayer />
       </OnceUsed>
     </>
   );
@@ -39,4 +47,6 @@ function OnceUsed({ on, children }: { on: boolean; children: ReactNode }) {
 export function preloadWeatherLayers() {
   void RadarLayer.preload();
   void AirQualityLayer.preload();
+  void WarningsLayer.preload();
+  void ForecastLayer.preload();
 }

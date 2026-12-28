@@ -18,6 +18,9 @@
 # SHIELDS_THREADS: worker threads (default: the cores less two, at most 8). SHIELDS_MEMORY: the
 # container's memory cap (default 1 GB + 320 MB per thread). SHIELDS_BUNDLE: the bundled script
 # somewhere else. SHIELDS_LOCK: see below.
+#
+# A bundled run that was cut after its tiles were built (while packing them) goes on from there:
+# reading the 49 countries' basemap took 33 minutes, packing takes one.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
@@ -68,11 +71,26 @@ fi
 
 # next to the result (same file system: renamed in at the end); a dot folder, which the
 # gateway doesn't serve. One of a build that was killed goes first (~0.5 GB).
-rm -rf "$(dirname "$out")"/.shields.*
-work="$(mktemp -d "$(dirname "$out")/.shields.XXXXXX")"
+dir="$(dirname "$out")"
+# One build per folder: a second one would delete the first one's files (the lock is on the folder)
+exec 7<"$dir"
+flock -n 7 || { echo "another build of the road shields is running in $dir" >&2; exit 1; }
+# The finished tiles before they are packed, and in `from` what they were made of: this basemap file
+# and this builder. Only with the bundle, which is the whole builder in one file.
+built="$dir/.shields-built" from="" reused=0
+[[ $runner == native ]] || from="$(stat -c '%i %s %y' "$in") $(sha256sum <"$bundle")"
+rm -rf "$dir"/.shields.*
+if [[ -n $from && -s $built/shields.mbtiles && $(cat "$built/from" 2>/dev/null) == "$from" ]]; then
+  reused=1
+else
+  rm -rf "$built"
+fi
+work="$(mktemp -d "$dir/.shields.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
-if [[ $runner == native ]]; then
+if ((reused)); then
+  echo "==> road shields: the tiles of a run that was cut short (kept)"
+elif [[ $runner == native ]]; then
   node "$script" "$in" "$work/shields.mbtiles" --threads="$threads"
 else
   # named, so that a killed build stops it too; a low CPU weight and a memory cap: on the
@@ -84,7 +102,25 @@ else
     -v "$bundle:/owm/build-shield-tiles.mjs:ro" -v "$in:/in/basemap.pmtiles:ro" -v "$work:/out" \
     "$image" node /owm/build-shield-tiles.mjs /in/basemap.pmtiles /out/shields.mbtiles --threads="$threads"
 fi
-"$DATA/bin/pmtiles" convert "$work/shields.mbtiles" "$work/shields.pmtiles"
-"$DATA/bin/pmtiles" verify "$work/shields.pmtiles"
+tiles="$work/shields.mbtiles"
+if [[ -n $from ]]; then
+  if ((!reused)); then
+    mkdir "$built"
+    mv "$tiles" "$built/shields.mbtiles"
+    sync "$built/shields.mbtiles" # (`from` must not outlive a power cut that the tiles don't)
+    echo "$from" >"$built/from"
+  fi
+  tiles="$built/shields.mbtiles"
+fi
+# (after --check, which wants the caller's COARSE_OUTSIDE)
+source "$ROOT/scripts/data/regions.sh"
+code=0
+{ lean_pmtiles convert "$tiles" "$work/shields.pmtiles" && lean_pmtiles verify "$work/shields.pmtiles"; } || code=$?
+if ((code)); then
+  # killed (128 and more): the tiles are fine. Kept ones that fail otherwise are built again
+  ((code >= 128 || !reused)) || rm -rf "$built"
+  exit "$code"
+fi
 mv "$work/shields.pmtiles" "$out"
+rm -rf "$built"
 ls -la "$out"

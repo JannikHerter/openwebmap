@@ -14,19 +14,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AlongPlace
-import org.openwebmap.app.core.api.searchAlongRoute
+import org.openwebmap.app.core.api.AlongQuery
+import org.openwebmap.app.core.api.searchNextAlongRoute
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.ui.alongCategories
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
 import org.openwebmap.app.core.api.tooManyRequests
 
 /** The navigation screen's marker: the screens of a stop along the route go back to it. */
 const val NAVIGATION_MARKER = "navigation"
-
-/** What a driver looks for on the way (web: AlongRoute.tsx `BY_MODE.auto`). */
-private val ALONG_CATEGORIES = listOf(Category.FUEL, Category.CHARGING, Category.RESTAURANT, Category.CAFE, Category.PARKING)
 
 @Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
 private fun alongTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
@@ -43,7 +43,7 @@ class AlongRouteScreen(private val env: CarEnv) : Screen(env.carContext) {
 
     override fun onGetTemplate(): Template {
         val list = ItemList.Builder()
-        for (category in ALONG_CATEGORIES.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
+        for (category in alongCategories(TravelMode.CAR).take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
             list.addItem(
                 Row.Builder()
                     .setTitle(carContext.getString(category.label))
@@ -62,7 +62,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
     private sealed interface State {
         data object Loading : State
         /** `carAlongM`: where the car was on `route` when they were found. */
-        data class Found(val places: List<AlongPlace>, val route: Route, val carAlongM: Double) : State
+        data class Found(val places: List<AlongPlace>, val complete: Boolean, val route: Route, val carAlongM: Double) : State
         data class Failed(val message: Int) : State
 
         /** The stop is being added (a new route on its way). */
@@ -88,11 +88,11 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
             val carAlongM = nav.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
             state = try {
                 // only what is still ahead: a fuel station passed is no stop to add
-                val ahead = searchAlongRoute(
-                    env.container.geocoder, route.shape, category.osmTags, aheadOfM = carAlongM,
-                    carChargersOnly = category == Category.CHARGING,
+                val ahead = searchNextAlongRoute(
+                    env.container.geocoder, route.shape, AlongQuery(category.osmTags), aheadOfM = carAlongM,
+                    enough = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST), carChargersOnly = category == Category.CHARGING,
                 )
-                State.Found(ahead, route, carAlongM)
+                State.Found(ahead.places, ahead.complete, route, carAlongM)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -131,7 +131,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
             State.Loading, State.Adding -> template.setLoading(true)
             is State.Failed -> template.setSingleList(ItemList.Builder().setNoItemsMessage(carContext.getString(s.message)).build())
             is State.Found -> {
-                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(R.string.nothingAlong))
+                val list = ItemList.Builder().setNoItemsMessage(carContext.getString(if (s.complete) R.string.nothingAlong else R.string.alongPartial))
                 for (found in s.places.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
                     val row = Row.Builder()
                         .setTitle(found.place.name.forCar().ifEmpty { "?" })
