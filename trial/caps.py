@@ -15,6 +15,9 @@ for n in names:
         if gone: bad.append(f"      {k} {what}: gone {label(None, gone)} | instead {label(None, new or b)}")
     print(f"== {n} against {ref}: {dict(c)}"); print("     ", {k: dict(v) for k, v in by.items() if set(v) - {"same"}})
     for l in bad[:25]: print(l)
+    if n.split("-")[0] == ref.split("-")[0]:
+        same = lambda a: {f: v for f, v in (a or {}).items() if f != "requestParameters"}; odd = [k for k in keys if same(A[f"{ref} {k}"]) != same(A[f"{n} {k}"])]
+        print(f"      identical in every detail: {len(keys) - len(odd)} of {len(keys)}", odd[:20])
 cpu = collections.defaultdict(lambda: collections.Counter())
 for k in keys:
     if all(W[k][n]["cpu"] for n in names):

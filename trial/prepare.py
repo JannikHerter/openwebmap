@@ -121,10 +121,12 @@ what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
    even with a minute of rounding on both times. With several such stops in a trip the most calls that one vehicle can make one after
    the other are the right ones. Nothing is left out when that would be more than MISPLACED_SHARE of a trip, or calls in
    several places of the region (up to END_KM away): then its order or its times are wrong, or it's an on-demand line with
-   its stops in no order, and nobody can say which calls are right. The first and last call have only one neighbour, and
+   its stops in no order, and nobody can say which calls are right. Times that run backwards are wrong too. The first and last call have only one neighbour, and
    which of the two is wrong is less sure: they only go when they are more than END_KM away and no plane is that fast. The
    first call of a trip of frequencies.txt stays, because its times count from there. Calls at latitude 0, longitude 0
-   always go, unless fewer than two others are left. A file that would lose more than MISPLACED_FILE_SHARE of its calls
+   (an empty position is that for MOTIS) always go, but for this first call, and unless fewer than two others are left.
+   Nothing goes when the trip would then begin or end with a call without a time: MOTIS would drop it. (Two trips of a
+   block that change over at such a stop aren't one ride for MOTIS any more.) A file that would lose more than MISPLACED_FILE_SHARE of its calls
    stays as it is. The line this prints is for the publisher, in the day's report, which also says when there are many
    more than the day before (transit-feeds.py).
 
@@ -1178,13 +1180,23 @@ def misplaced(calls, at, kmh, fixed_start=False):
     """Which calls of a trip are at a stop its vehicle can't have been at (11. above): their places in `calls`,
     [(stop, arrival, departure)] in their order. `at`: stop → position. `kmh`: how fast it may be. `fixed_start`: the
     first call stays."""
+    wrong = {*out_of_reach(calls, at, kmh, fixed_start)}
+    left = [c for i, c in enumerate(calls) if i not in wrong]
+    # (MOTIS drops a trip whose first call has no departure or whose last one no arrival)
+    return sorted(wrong) if left and left[0][2] is not None and left[-1][1] is not None else []
+
+
+def out_of_reach(calls, at, kmh, fixed_start):
+    """misplaced() without a look at what is left of the trip."""
     known = [(i, at[stop], arrival, departure) for i, (stop, arrival, departure) in enumerate(calls) if stop in at]
     # Nobody waits at latitude 0, longitude 0: that is a position somebody never filled in
     nowhere = [i for i, place, *_ in known if km_between(place, (0, 0)) < 1 and (i or not fixed_start)]
     known = [c for c in known if km_between(c[1], (0, 0)) >= 1]
     if len(known) < 2:
         return []
-    if len(known) < 3:
+    times = [t for _, *both in calls for t in both if t is not None]
+    # (times that run backwards are wrong themselves)
+    if len(known) < 3 or any(a > b for a, b in zip(times, times[1:])):
         return nowhere
     # A stop without times has all the time between the timed ones around it
     left, there, time = [], [], None
@@ -1200,7 +1212,7 @@ def misplaced(calls, at, kmh, fixed_start=False):
     def possible(i, j, far=MISPLACED_KM, fastest_kmh=kmh):
         km = km_between(known[i][1], known[j][1])
         return km <= far or left[i] is None or there[j] is None or (
-            km * 3600 <= fastest_kmh * (max(0, there[j] - left[i]) + ROUNDED_S))
+            km * 3600 <= fastest_kmh * (there[j] - left[i] + ROUNDED_S))
 
     n = len(known)
     if all(possible(i, i + 1) for i in range(n - 1)):
@@ -1235,7 +1247,7 @@ def misplaced(calls, at, kmh, fixed_start=False):
     region = [i for i in found if min(km_between(known[i][1], known[k][1]) for k in kept) <= END_KM]
     if any(km_between(known[region[0]][1], known[i][1]) > 1 for i in region[1:]):
         found = [i for i in found if i not in region]
-    return sorted([*nowhere, *(known[i][0] for i in found)])
+    return [*nowhere, *(known[i][0] for i in found)]
 
 
 def leave_out_misplaced(folder):
@@ -1248,18 +1260,19 @@ def leave_out_misplaced(folder):
     at, number = {}, {}
     for r in read_rows(z, "stops.txt"):
         try:
-            lat, lon = float(r["stop_lat"]), float(r["stop_lon"])
+            # (MOTIS takes an empty position for 0, 0, and of two rows for a stop the last one)
+            lat, lon = float(trim(r["stop_lat"] or "") or 0), float(trim(r["stop_lon"] or "") or 0)
         except (KeyError, ValueError):
             continue  # (no position: nothing to say about it)
-        if r["stop_id"] not in at:
+        if abs(lat) <= 90 and abs(lon) <= 180:
             at[r["stop_id"]] = math.radians(lat), math.radians(lon)
-            number[r["stop_id"].encode()] = len(number)
+            number.setdefault(r["stop_id"].encode(), len(number))
     places, size = list(at.values()), len(at)
     distance = {}  # (each pair of stops is measured once: 0 up to MISPLACED_KM)
 
     def odd(stops):
-        """Whether a trip with these stops in their order is worth a closer look: a stop is far from both its
-        neighbours, or very far from one."""
+        """Whether a trip with these stops in their order is worth a closer look: it goes far twice (there and
+        back, maybe with stops in between), or very far once."""
         far = 0
         for pair in zip(stops, stops[1:]):
             km = distance.get(pair)
@@ -1268,7 +1281,7 @@ def leave_out_misplaced(folder):
                 km = distance[pair] = km if km > MISPLACED_KM else 0
             if km and (far or km > END_KM):
                 return True
-            far = km
+            far = far or km
         return False
 
     # Most files have a trip's rows one after the other, in their order. Those of the others are put in order first.
@@ -1387,7 +1400,7 @@ def misplaced_line(wrong, total, left_out, folder):
     """What leave_out_misplaced() found, as one line for the import's log and report. (The names are the publisher's:
     without the characters that mean something there)"""
     def plain(text):
-        return re.sub(r"[^\w .,:/()'-]|::", " ", text or "")[:80]
+        return re.sub(r"[^\w .,:/()'-]|::|//|www\.", " ", text or "")[:80]
 
     names = {r.get("stop_id"): plain(r.get("stop_name")) for r in read_rows(Folder(folder), "stops.txt")}
     worst = sorted(wrong.items(), key=lambda s: -s[1][1])
@@ -1792,7 +1805,7 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         wrong, *numbers = leave_out_misplaced(part)
         if wrong:
             print(misplaced_line(wrong, *numbers, part))
-    except (KeyError, ValueError, IndexError, csv.Error, MemoryError) as e:
+    except (KeyError, ValueError, IndexError, OverflowError, csv.Error, MemoryError) as e:
         print(f"    no stop's position is checked: {e!r}")
     if keep:
         # (only to make it smaller: whatever can't be read stays as it is)

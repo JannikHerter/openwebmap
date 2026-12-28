@@ -54,6 +54,11 @@ def ask(url, body, kind):   # "later": the list, then two pages in each directio
             p = json.loads(raw); pages.append(p)
     return t, 200, json.dumps(dict(itineraries=[i for p in pages for i in p["itineraries"]], cursors=[(p.get("nextPageCursor"), p.get("previousPageCursor")) for p in pages])).encode()
 req = {(s[0], k): request(s[1], q, k.split('-')[0]) for s in servers for k, q in qs.items()}
+if os.environ.get("MARKS"):   # the first search of each walking profile and direction computes something once: maybe minutes
+    first = {}
+    for k, q in qs.items(): first.setdefault((k.startswith("wheel"), q[3]), k)
+    for k in first.values():
+        for s in servers: t, st, raw = get(*req[s[0], k], timeout=900); print(f"first: {s[0]} {k} {t:.1f} s, status {st}", flush=True)
 if os.environ.get("PAGES"):   # instead: the first two pages against the search's direction ("earlier" for depart-at), each as a question of its own
     old, req, keys = req, {}, []
     for tt in dict.fromkeys(s[0].split("-")[0] for s in servers):
@@ -89,9 +94,6 @@ if os.environ.get("REASK"):   # only these, again and again: does each server gi
 if os.environ.get("WORK"):   # every question on its own: how much the search did (its own counters) and the CPU, the least of 5 turns; then perf's samples of the short ones
     import collections, subprocess
     order = list(qs); W = {}; answers = {}
-    if os.environ.get("MARKS"):   # the first search of each walking profile computes the landmarks: minutes
-        for k in ("city-01", "wheel-01"):
-            for s in servers: t, st, raw = get(*req[s[0], k], timeout=900); print(f"landmarks: {s[0]} {k} {t:.1f} s, status {st}", flush=True)
     for turn in range(int(os.environ.get("TURNS", "6"))):
         for k in order:
             for s in (servers[turn % len(servers):] + servers[:turn % len(servers)]):
