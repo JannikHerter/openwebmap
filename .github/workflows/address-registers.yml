@@ -11,24 +11,25 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 180 }
+    with: { jobs: 1, minutes: 330 }
   country:
     needs: slots
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - { slot: 0, cc: nl, extract: europe/netherlands-261226, md5: 5520c6529f4a5d352189d6aee356dc88 }
-          - { slot: 1, cc: fr, extract: europe/france-261226, md5: 844d391e006f28682e60a54918c087a8 }
+          - { slot: 0, cc: fr, extract: europe/france-261226, md5: 844d391e006f28682e60a54918c087a8 }
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 240
-    env: { CC: "${{ matrix.cc }}", EXTRACT: "${{ matrix.extract }}", MD5: "${{ matrix.md5 }}" }
+    env: { COUNTRY: "${{ matrix.cc }}", EXTRACT: "${{ matrix.extract }}", MD5: "${{ matrix.md5 }}" }
     steps:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; mkdir -p out
       - uses: actions/checkout@v7
@@ -51,7 +52,7 @@ jobs:
         if: steps.register.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
-          if [ "$CC" = nl ]; then
+          if [ "$COUNTRY" = nl ]; then
             source scripts/data/duckdb.sh; mkdir -p bin tmp; log() { echo "$*"; }; install_duckdb "$PWD/bin"
             cat > nl.sql <<'SQL'
           INSTALL httpfs; LOAD httpfs;
@@ -89,7 +90,7 @@ jobs:
         id: dump
         with: { path: data/photon, key: "registers-photon-${{ matrix.cc }}-2026-52" }
       - if: steps.dump.outputs.cache-hit != 'true'
-        run: OWM_COUNTRIES=$CC scripts/data/download.sh photon; ls -l data/photon
+        run: OWM_COUNTRIES=$COUNTRY scripts/data/download.sh photon; ls -l data/photon
       - uses: actions/cache/save@v6
         if: steps.dump.outputs.cache-hit != 'true'
         with: { path: data/photon, key: "registers-photon-${{ matrix.cc }}-2026-52" }
