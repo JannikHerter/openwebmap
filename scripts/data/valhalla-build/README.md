@@ -139,8 +139,8 @@ stretches are left out, because another rule compared there had no value for the
 - **Roads with a lower limit in winter**, which the build doesn't read yet: Lithuania's motorways 5 to 12 %, Finland's fast roads 7 to 13 %.
   Don't use a graph with this patch in winter without them.
 - Motorways with a limit of 120 or 130 where cars drive 90 to 110: around Thessaloniki 17 to 25 % (24 stretches), in France 12 to 18 % (12).
-- Winding trunk roads with a limit of 90: 16 to 18 % (63).
-- The slowest roads: where the GPS tracks show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
+- On the GPS tracks, here with the slower cars too (the table has those that reach 60 km/h): winding trunk roads with a limit of 90 16 to 18 % (63).
+- The slowest roads, on the same wider choice of tracks: where they show less than 40 km/h (45 stretches) the time was 42 % too short in the median and is now
   52 %, at 40 to 50 km/h (72) 10 and 25 %.
 - For Sweden and Turkey the tracks are too few to show a gain. The map has no limit for half to two thirds
   of the driving time on main roads in Spain, Portugal, Greece, Turkey, Serbia and Bosnia (random trips).
