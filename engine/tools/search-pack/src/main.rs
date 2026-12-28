@@ -62,6 +62,7 @@ fn limits(args: &[String]) -> Limits {
         nearest: number(args, "--nearest", d.nearest),
         nearest_of: number(args, "--nearest-of", d.nearest_of),
         work: number(args, "--work", d.work),
+        memory: number(args, "--memory", d.memory),
     }
 }
 

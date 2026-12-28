@@ -2184,6 +2184,8 @@ mod tests {
         }
         add(90_001, &village("Steenhuffel"), r#""city":"Londerzeel""#, [4.3, 51.0]);
         add(90_002, &village("Heilige Kruis"), r#""city":"Meise""#, [4.4, 51.0]);
+        // (longer than what the beginning of a word is compared with)
+        add(90_004, &village("Niederkleinmusterdorf"), r#""city":"Meise""#, [4.39, 50.99]);
         add(90_003, &village("Zandvoorde"), r#""city":"Oostende""#, [2.97, 51.2]);
         let dir = packed_of("near-village", &places, &[]);
         let e = Engine::open(&dir.join("index")).unwrap();
@@ -2195,6 +2197,7 @@ mod tests {
             ("Hendolfstraat 15 Steenhuffel", 90_011),
             ("Steenhuffel, Hendolfstraat 15", 90_011),
             ("15 Hendolfstraat Heilige Kruis", 90_021),
+            ("Hendolfstraat 15 Niederkleinmusterdorf", 90_021),
             ("Hendolfstraat 61-63 Steenhuffel", 90_013),
             ("Hendolfstraat 1840 Steenhuffel", 90_014),
             ("Kerkstraat 15 Steenhuffel", 90_051),
@@ -2214,6 +2217,19 @@ mod tests {
                 let (answers, _) = host.round(&[format!("/api?{ask}")]).unwrap();
                 assert_eq!((answers[0].0, first(&answers[0].1)), (200, Some(house)), "{ask}");
             }
+        }
+        // a pack with more places or houses than a search may hold is refused, whatever is asked for
+        for ask in [
+            "/api?q=Steenhuffel",
+            "/api?q=Kerkstraat%2015%20Steenhuffel&lon=4.31&lat=51.01&zoom=13",
+            "/reverse?lon=4.3&lat=51&radius=5&osm_tag=place:village",
+            "/reverse?lon=4.301&lat=51.001&radius=1",
+        ] {
+            assert_eq!(host.round(&[ask.to_string()]).unwrap().0[0].0, 200, "{ask}");
+            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+            let mut few = Host::open(file, 1 << 24, Limits { memory: 100, ..Limits::default() }).unwrap();
+            let e = few.round(&[ask.to_string()]).unwrap_err();
+            assert!(e.to_string().ends_with("the pack is damaged"), "{ask}: {e}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

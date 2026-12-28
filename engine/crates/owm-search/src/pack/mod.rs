@@ -113,6 +113,9 @@ pub struct Limits {
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
+    /// bytes of places and houses that a search may hold. No search on a sound pack comes near it: a
+    /// damaged one may have any number of them in small blocks, and is refused then.
+    pub memory: usize,
 }
 
 impl Default for Limits {
@@ -143,6 +146,7 @@ impl Default for Limits {
             nearest: 16_384,
             nearest_of: 96_000,
             work: 400_000,
+            memory: 256 << 20,
         }
     }
 }
@@ -355,6 +359,8 @@ struct Session {
     parts: Parts,
     /// the blocks taken apart that it uses: the shelf may drop them when another search begins
     held: Shelf,
+    /// … bytes of the places and houses in them, about (`Limits::memory`)
+    memory: usize,
     /// whether a phrase is the word for a kind of place
     kind: Option<(String, bool)>,
     /// whether an address of an area has a word (or one that starts like it); for `usize::MAX`: whether
@@ -554,6 +560,18 @@ impl<'a> Searcher<'a> {
         })
     }
 
+    /// Whether a search may hold, or list, that many places or houses of a size.
+    fn check_memory(&self, n: usize, size: usize) -> Answer<()> {
+        if n.saturating_mul(size) > self.pack.limits.memory { Err(Stop::Damaged) } else { Ok(()) }
+    }
+
+    /// More of them, for the rest of the search.
+    fn holds(&self, n: usize, size: usize) -> Answer<()> {
+        let mut session = self.session.borrow_mut();
+        session.memory += n * size;
+        self.check_memory(session.memory, 1)
+    }
+
     fn keep<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, bytes: usize) -> Rc<T> {
         self.shelf.put(section, at, what.clone(), bytes);
         self.session.borrow().held.put(section, at, what.clone(), 0);
@@ -603,7 +621,7 @@ impl<'a> Searcher<'a> {
             return Ok(p);
         }
         let places = self.unpacked("areas", link, |b| h.places(b, &self.pack.shared).map(place::counted))?;
-        Ok(self.known(&places, KNOWN_BUCKETS, link.at))
+        self.known(&places, KNOWN_BUCKETS, link.at)
     }
 
     /// The places of a block of the tree.
@@ -617,12 +635,13 @@ impl<'a> Searcher<'a> {
             let table = place::addresses(&mut r, shared)?;
             place::places(&mut r, shared, 0, &table).map(place::counted)
         })?;
-        Ok(self.known(&places, KNOWN_BLOCKS, link.at))
+        self.known(&places, KNOWN_BLOCKS, link.at)
     }
 
     /// Notes a block's places by their id, and holds the list as `kind`; a place that is known already
     /// stays the same.
-    fn known(&self, places: &[Rc<Place>], kind: &'static str, at: u64) -> Rc<Places> {
+    fn known(&self, places: &[Rc<Place>], kind: &'static str, at: u64) -> Answer<Rc<Places>> {
+        self.holds(places.len(), size_of::<Place>())?;
         let mut session = self.session.borrow_mut();
         let mut out = Vec::with_capacity(places.len());
         for p in places {
@@ -633,7 +652,7 @@ impl<'a> Searcher<'a> {
         }
         let out = Rc::new(out);
         session.held.put(kind, at, out.clone(), 0);
-        out
+        Ok(out)
     }
 
     fn place(&self, id: u32) -> Answer<Option<Rc<Place>>> {
@@ -870,7 +889,8 @@ impl<'a> Searcher<'a> {
             .iter()
             .enumerate()
             .flat_map(|(i, n)| {
-                let own = (i, text::prefix_term(n.word), n.part != Part::NameWord);
+                let prefix = n.part != Part::NameWord;
+                let own = (i, if prefix { text::prefix_term(n.word) } else { n.word }, prefix);
                 std::iter::once(own).chain(n.same.iter().map(move |s| (i, s.as_str(), false)))
             })
             .collect();
@@ -1594,7 +1614,7 @@ impl<'a> Searcher<'a> {
         };
         let areas: Vec<usize> = (0..self.pack.areas.len()).filter(|i| there(&self.pack.areas[*i])).collect();
         let pending = Pending::default();
-        let mut lists = Vec::new();
+        let (mut lists, mut listed) = (Vec::new(), 0);
         let wanted: Vec<&TagFilter> = tags.iter().filter(|t| t.kind != TagKind::Exclude).collect();
         if wanted.is_empty() {
             lists.push(Rc::new(self.nearest(&areas, cells)?));
@@ -1608,7 +1628,11 @@ impl<'a> Searcher<'a> {
                 };
                 let Some(h) = pending.now(self.header(i))? else { continue };
                 for b in h.with_word(&word, prefix) {
-                    lists.extend(pending.now(self.bucket(&h, b.link))?);
+                    let Some(list) = pending.now(self.bucket(&h, b.link))? else { continue };
+                    // (many areas of a damaged pack may name the same block)
+                    listed += list.len();
+                    self.check_memory(listed, size_of::<Rc<Place>>())?;
+                    lists.push(list);
                 }
             }
         }
@@ -1667,7 +1691,8 @@ impl<'a> Searcher<'a> {
                 b
             }
         };
-        self.known(&both.1, KNOWN_SHEETS, number as u64);
+        self.holds(both.0.houses.len(), size_of::<House>() + size_of::<String>())?;
+        self.known(&both.1, KNOWN_SHEETS, number as u64)?;
         self.session.borrow().held.put(KNOWN_SHEETS, number as u64, both.0.clone(), 0);
         Ok(both.0.clone())
     }
@@ -1928,6 +1953,7 @@ impl Index for Searcher<'_> {
                 }
                 let Some(sheet) = pending.now(self.sheet(*number))? else { continue };
                 self.worked_once((true, *number), sheet.houses.len());
+                self.check_memory(out.len(), size_of::<Point>())?;
                 // (a named place has its own point)
                 let own = |h: &House| h.osm != model::HN_DOC_UNLINKED && model::hn_doc(h.osm).is_none();
                 let here = sheet.houses.iter().enumerate().filter(|(_, h)| inside(h.lon, h.lat) && own(h));
