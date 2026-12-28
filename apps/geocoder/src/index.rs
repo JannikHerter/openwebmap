@@ -335,6 +335,10 @@ impl Index for Engine {
         Ok(out)
     }
 
+    fn is_kind(&self, norm: &str) -> Answer<bool> {
+        Ok(owm_search::kinds::is_kind(norm))
+    }
+
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {
         let f = &self.fields;
         let (field, word) = match field {

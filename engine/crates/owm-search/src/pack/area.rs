@@ -344,19 +344,39 @@ pub fn vocabulary(bytes: &[u8]) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Where the places of an area are (1e-7°), by id. A street of several ways has several points.
-pub fn points(bytes: &[u8], area: &Area) -> Option<Vec<(u32, i32, i32)>> {
-    let mut r = Reader(bytes);
-    let mut out = Vec::new();
-    let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
-    for _ in 0..r.count()? {
-        id = id.checked_add(r.varint()?.try_into().ok()?)?;
-        lon = lon.checked_add(r.signed()?)?;
-        lat = lat.checked_add(r.signed()?)?;
-        let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
-        out.push((id, v(lon)?, v(lat)?));
+/// Where the places of an area are.
+#[derive(Debug, Default, PartialEq)]
+pub struct PlacePoints {
+    /// id, lon and lat (1e-7°), by id. A street of several ways has several points. After the first
+    /// `shown` those of places without a name and an address (`F_CATEGORY_ONLY`), by id again: "what
+    /// is here" doesn't show them.
+    pub all: Vec<(u32, i32, i32)>,
+    shown: usize,
+}
+
+impl PlacePoints {
+    pub fn parse(bytes: &[u8], area: &Area) -> Option<PlacePoints> {
+        let mut r = Reader(bytes);
+        let mut out = PlacePoints::default();
+        for category_only in [false, true] {
+            if category_only {
+                out.shown = out.all.len();
+            }
+            let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
+            for _ in 0..r.count()? {
+                id = id.checked_add(r.varint()?.try_into().ok()?)?;
+                lon = lon.checked_add(r.signed()?)?;
+                lat = lat.checked_add(r.signed()?)?;
+                let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
+                out.all.push((id, v(lon)?, v(lat)?));
+            }
+        }
+        Some(out)
     }
-    Some(out)
+
+    pub fn shown(&self) -> &[(u32, i32, i32)] {
+        &self.all[..self.shown]
+    }
 }
 
 #[cfg(feature = "write")]
@@ -506,18 +526,16 @@ pub mod write {
         out
     }
 
-    /// (id after the area's first, lon, lat in 1e-7°), ascending by id.
-    pub fn points(list: &[(u32, i32, i32)]) -> Vec<u8> {
-        let mut out = Vec::new();
-        put_varint(&mut out, list.len() as u64);
+    /// (id after the area's first, lon, lat in 1e-7°), ascending by id. Two such lists: `PlacePoints`.
+    pub fn points(out: &mut Vec<u8>, list: &[(u32, i32, i32)]) {
+        put_varint(out, list.len() as u64);
         let (mut id, mut lon, mut lat) = (0, 0i64, 0i64);
         for p in list {
             let at = |v: i32| (v as f64 / 100.0).round() as i64;
-            put_varint(&mut out, (p.0 - id) as u64);
-            put_varint(&mut out, zigzag(at(p.1) - lon));
-            put_varint(&mut out, zigzag(at(p.2) - lat));
+            put_varint(out, (p.0 - id) as u64);
+            put_varint(out, zigzag(at(p.1) - lon));
+            put_varint(out, zigzag(at(p.2) - lat));
             (id, lon, lat) = (p.0, at(p.1), at(p.2));
         }
-        out
     }
 }

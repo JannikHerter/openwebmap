@@ -292,6 +292,11 @@ impl Pages {
         lengths
     }
 
+    /// Where the last page ends.
+    pub fn end(&self) -> u64 {
+        self.0.last().map_or(0, |(_, l)| l.at + l.len as u64)
+    }
+
     /// The page a key is on, if there is one that may have it.
     pub fn page_of(&self, key: &str) -> Option<usize> {
         self.0.partition_point(|p| p.0.as_str() <= key).checked_sub(1)

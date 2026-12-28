@@ -815,8 +815,8 @@ fn gather(
 /// `Err(Stop::Miss)`: some of the index has to be loaded first, then call again.
 /// The whole query is the word for a kind of place ("kino"), so the ones around come first. The apps
 /// are told (`kind_word`): they put the best-known place anywhere before other answers.
-pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> bool {
-    e.weights().far_kind > 0.0 && kinds::is_kind(&text::norm_phrase(&p.q))
+pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Answer<bool> {
+    Ok(e.weights().far_kind > 0.0 && e.is_kind(&text::norm_phrase(&p.q))?)
 }
 
 pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
@@ -844,6 +844,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     };
     let last_partial = !raw.ends_with(' ');
     let missing = Missing::default();
+    // (the ranking needs it: with the first blocks, not after the last)
+    missing.now(asks_for_kind(e, p))?;
     let home = match p.bias {
         Some((lon, lat)) => missing.now(e.country_at(lon, lat))?.flatten(),
         None => None,
@@ -1580,7 +1582,7 @@ fn score(
     let home_cc = ctx.home;
     // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
     // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
-    let kind = asks_for_kind(e, p);
+    let kind = asks_for_kind(e, p)?;
     // km from the map's centre, and whether it is in another country (nothing if we don't know
     // ours, at sea: only a kind of place is one around there too)
     let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {

@@ -50,7 +50,7 @@ use crate::text;
 use crate::translit;
 use crate::weights::Weights;
 
-use area::{Area, Bucket, Header, Starts};
+use area::{Area, Bucket, Header, PlacePoints, Starts};
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
 use shelf::Shelf;
@@ -58,7 +58,7 @@ use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
 
-pub const VERSION: u16 = 7;
+pub const VERSION: u16 = 8;
 
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]
@@ -154,6 +154,8 @@ pub struct Pack {
     top: Rc<Vec<Entry>>,
     pages: Pages,
     words: Pages,
+    /// the words for a kind of place (`kinds.rs`)
+    kinds: Pages,
     pub limits: Limits,
 }
 
@@ -245,14 +247,17 @@ impl Pack {
         let before = r.varint()?;
         let top = Rc::new(tree::read_entries(&mut r, before)?);
         let pages = Pages::parse(&mut r)?;
-        let mut words = Pages::parse(&mut r)?;
+        let (mut words, mut kinds) = (Pages::parse(&mut r)?, Pages::parse(&mut r)?);
         // (they follow the tree's pages in the same section)
-        let after = pages.0.last().map_or(0, |(_, l)| l.at + l.len as u64);
-        for (_, l) in &mut words.0 {
-            l.at = l.at.checked_add(after)?;
+        let mut end = pages.end();
+        for list in [&mut words, &mut kinds] {
+            for (_, l) in &mut list.0 {
+                l.at = l.at.checked_add(end)?;
+            }
+            end = end.max(list.end());
         }
         let (weights, limits) = (Weights::default(), Limits::default());
-        Some(Pack { id, meta, shared, rules, weights, areas, top, pages, words, limits })
+        Some(Pack { id, meta, shared, rules, weights, areas, top, pages, words, kinds, limits })
     }
 
     fn area_of(&self, id: u32) -> Option<usize> {
@@ -334,7 +339,6 @@ enum Typed {
 type Places = Vec<Rc<Place>>;
 
 /// Ids of places with their coordinates (1e-7°).
-type PlacePoints = Vec<(u32, i32, i32)>;
 
 /// What one search has unpacked so far.
 #[derive(Default)]
@@ -349,6 +353,8 @@ struct Session {
     below: HashMap<u64, Rc<Vec<Entry>>>,
     words: HashMap<u64, Rc<Vec<Rc<Word>>>>,
     vocabularies: HashMap<u64, Rc<Vec<String>>>,
+    /// whether a phrase is the word for a kind of place
+    kinds: HashMap<String, bool>,
     starts: HashMap<u64, Rc<Starts>>,
     /// whether no place has a word (or one that starts like it)
     nowhere: HashMap<(String, bool), bool>,
@@ -582,12 +588,12 @@ impl<'a> Searcher<'a> {
         let points = match known {
             Some(p) => p,
             None => {
-                let p = self.unpacked("areas", h.points, |b| area::points(b, &self.pack.areas[area]))?;
+                let p = self.unpacked("areas", h.points, |b| PlacePoints::parse(b, &self.pack.areas[area]))?;
                 self.session.borrow_mut().points.insert(area, p.clone());
                 p
             }
         };
-        self.worked_once((false, area as u32), points.len());
+        self.worked_once((false, area as u32), points.all.len());
         Ok(points)
     }
 
@@ -1553,7 +1559,7 @@ impl<'a> Searcher<'a> {
             places = places.saturating_add(self.pack.areas[i].places);
             let Some(h) = pending.now(self.header(i))? else { continue };
             let Some(points) = pending.now(self.points_of(i, &h))? else { continue };
-            let here = points.iter().filter(|p| {
+            let here = points.all.iter().filter(|p| {
                 let (x, y) = tile(model::dec_coord(p.1), model::dec_coord(p.2), cells.z);
                 (cells.x.0..=cells.x.1).contains(&x) && (cells.y.0..=cells.y.1).contains(&y)
             });
@@ -1858,6 +1864,18 @@ impl Index for Searcher<'_> {
         Ok(out)
     }
 
+    fn is_kind(&self, norm: &str) -> Answer<bool> {
+        let kinds = &self.pack.kinds;
+        let Some(page) = kinds.page_of(norm) else { return Ok(false) };
+        if let Some(is) = self.session.borrow().kinds.get(norm) {
+            return Ok(*is);
+        }
+        let list = self.unpacked("pages", kinds.0[page].1, area::vocabulary)?;
+        let is = list.binary_search_by(|w| w.as_str().cmp(norm)).is_ok();
+        self.session.borrow_mut().kinds.insert(norm.to_string(), is);
+        Ok(is)
+    }
+
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {
         let prefix = matches!(field, Field::NamePrefix | Field::AddressPrefix);
         let word = if prefix { text::prefix_term(word) } else { word };
@@ -1899,7 +1917,7 @@ impl Index for Searcher<'_> {
             }
             let Some(h) = pending.now(self.header(i))? else { continue };
             if let Some(points) = pending.now(self.points_of(i, &h))? {
-                let here = points.iter().filter(|p| inside(p.1, p.2));
+                let here = points.shown().iter().filter(|p| inside(p.1, p.2));
                 out.extend(here.map(|&(id, lon, lat)| Point { lon, lat, target: Target::Doc(id) }));
             }
             for (number, b) in &h.sheets {

@@ -91,6 +91,7 @@ fn main() -> std::io::Result<()> {
                 page: number(&args, "--page", d.page),
                 kind: number(&args, "--kind", d.kind),
                 letters: number(&args, "--letters", d.letters),
+                kinds: number(&args, "--kinds", d.kinds),
             };
             let index = PathBuf::from(arg(&args, "--index").expect("--index DIR"));
             let out = PathBuf::from(arg(&args, "--out").expect("--out FILE"));

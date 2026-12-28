@@ -14,7 +14,7 @@ pub mod countries;
 pub mod format;
 pub mod index;
 mod json;
-mod kinds;
+pub mod kinds;
 pub mod model;
 pub mod pack;
 pub mod rerank;

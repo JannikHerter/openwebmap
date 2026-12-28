@@ -210,12 +210,19 @@ impl Place {
 
     /// The word is within `max` edits a word of its address.
     pub fn addressed_about(&self, word: &str, max: u8) -> bool {
+        if self.doc.flags & model::F_CATEGORY_ONLY != 0 {
+            return false;
+        }
         let fits = |w: &String| about(word, w, max, false).is_some();
         self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
     }
 
-    /// A word of its address is this one, or starts with it.
+    /// A word of its address is this one, or starts with it. (One without a name and a number is shown
+    /// with its address, but no word finds it.)
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
+        if self.doc.flags & model::F_CATEGORY_ONLY != 0 {
+            return false;
+        }
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
         self.words().street.iter().any(fits) || self.table.is_in(self.address, word, prefix)
     }
@@ -451,6 +458,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     let has = r.take(n)?;
     let kinds = r.take(n)?;
+    let marks = r.take(n)?;
     let mut columns = |n: usize| -> Option<Vec<u32>> {
         (0..n).map(|_| r.varint().and_then(|v| v.try_into().ok())).collect()
     };
@@ -474,7 +482,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
             kv: kv[i],
             country,
             kind: kinds[i] & 15,
-            flags: kinds[i] >> 4,
+            flags: kinds[i] >> 4 | marks[i] << 4,
         };
         let id = first_id.checked_add(ids[i])?;
         let primary = has[i] & PRIMARY != 0;
@@ -685,7 +693,9 @@ pub mod write {
             }
             out.push(has);
         }
+        // (four of the flags stand with the kind, the rarer ones apart: that column packs to nothing)
         out.extend(all().map(|p| p.doc.kind | p.doc.flags << 4));
+        out.extend(all().map(|p| p.doc.flags >> 4));
         borders.push(out.len());
         for (id, ..) in places {
             put_varint(out, *id as u64);

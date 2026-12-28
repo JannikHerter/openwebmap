@@ -9,10 +9,16 @@ use std::sync::OnceLock;
 
 use crate::text;
 
-/// The whole query (`text::norm_phrase`) is the word for a kind of place.
+/// The words, as `text::norm_phrase` writes them.
+pub fn words() -> impl Iterator<Item = String> {
+    include_str!("kinds.txt").lines().map(text::norm_phrase)
+}
+
+/// The whole query (`text::norm_phrase`) is the word for a kind of place: what the server's index says
+/// (`Index::is_kind`). A pack has the words in blocks of its own, so that no device loads all of them.
 pub fn is_kind(norm: &str) -> bool {
     static WORDS: OnceLock<HashSet<String>> = OnceLock::new();
-    WORDS.get_or_init(|| include_str!("kinds.txt").lines().map(text::norm_phrase).collect()).contains(norm)
+    WORDS.get_or_init(|| words().collect()).contains(norm)
 }
 
 #[cfg(test)]

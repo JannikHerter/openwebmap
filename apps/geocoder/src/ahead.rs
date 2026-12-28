@@ -395,6 +395,10 @@ impl Index for Ahead<'_> {
         Ok(ids)
     }
 
+    fn is_kind(&self, norm: &str) -> Answer<bool> {
+        self.e.is_kind(norm)
+    }
+
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {
         self.e.frequency(field, word)
     }
