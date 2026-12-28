@@ -456,11 +456,6 @@ export class SharedTiles {
     // the archive's directory answers that without a request
     const size = tile.data?.byteLength ?? 0;
     if (size === 0 || size > this.maxBytes / 4) return;
-    const old = this.recent.get(key);
-    if (old) {
-      this.recent.delete(key);
-      this.bytes -= old.data?.byteLength ?? 0;
-    }
     this.recent.set(key, tile);
     this.bytes += size;
     for (const [oldest, value] of this.recent) {

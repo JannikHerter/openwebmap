@@ -103,7 +103,6 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
     await expect(canvas).toBeVisible({ timeout: 20_000 });
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     await expect(notice).toContainText("You're offline");
-    // the basemap and the road shields' own tiles (style.ts shieldsFromTiles)
     const status = await page.evaluate(async () =>
       Promise.all(
         ["basemap", "shields"].map(
