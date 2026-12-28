@@ -76,7 +76,9 @@ Clients that omit this parameter receive no rider-only counts. The
 report ordinary spaces separately (`jrdinfosoliste` of `capacitesoliste`). Never add EV,
 accessible or carpool spaces. On 28 December 2026 one carpool counter showed 19 free
 with a capacity of zero. The [portal terms](https://data.explore.star.fr/terms/terms-and-conditions/)
-refer reuse to the dataset licence.
+refer reuse to the dataset licence. On 28 December 2026 at 18:48 UTC the whole
+portal had reached its daily limit of 150,000 calls. When STAR sends HTTP 429
+with a daily `reset_time`, skip polls until then. Counts still expire after 15 minutes.
 
 **Nantes and STAR** are separate databases under ODbL 1.0. Servers running this version
 offer the entire adapted snapshot of each as JSON for free

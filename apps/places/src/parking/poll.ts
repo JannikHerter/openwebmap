@@ -1,13 +1,15 @@
 import { Feed } from "@openwebmap/shared/feeds";
 import { zoneAt } from "@openwebmap/shared/zone-at";
 import { type OccupancyHistory, shareTaken } from "../occupancy-history.ts";
-import { type Count, counts, expiresAt, type ParkingFeed } from "./readings.ts";
+import { readCapped } from "../proxy.ts";
+import { type Count, counts, expiresAt, instant, type ParkingFeed } from "./readings.ts";
 
 /** Each publisher has an independent timer and failure state. No per-user requests. */
 export class ParkingPoll {
   readonly feed: Feed;
   readonly source: ParkingFeed;
   current: Count[] = [];
+  private retryAt = 0;
 
   constructor(source: ParkingFeed) {
     this.source = source;
@@ -26,21 +28,28 @@ export class ParkingPoll {
   }
 
   refresh(fetchImpl: typeof fetch, userAgent: string, history?: OccupancyHistory) {
+    if (Date.now() < this.retryAt) return Promise.resolve();
     return this.feed.watch(async () => {
       const signal = AbortSignal.timeout(45_000);
       const text = async (url: string) => {
         const headers: Record<string, string> = { "user-agent": userAgent };
         if (this.source.id === "fintraffic") headers["Digitraffic-User"] = "OpenWebMap/1.0";
         const res = await fetchImpl(url, { headers, signal });
-        if (!res.ok || !res.body) throw new Error(`${url}: HTTP ${res.status}`);
-        const chunks: Uint8Array[] = [];
-        let size = 0;
-        for await (const chunk of res.body) {
-          size += chunk.length;
-          if (size > 4 * 1024 * 1024) throw new Error("Parking response too large");
-          chunks.push(chunk);
+        // STAR's domain-wide daily limit gives the reset time in JSON, without Retry-After.
+        if (this.source.id === "star" && res.status === 429) {
+          try {
+            const body = await readCapped(res, 4096);
+            const reset = body && instant(JSON.parse(body.toString())?.reset_time);
+            if (reset && reset > Date.now() && reset <= Date.now() + 86_400_000)
+              this.retryAt = reset;
+          } catch {
+            // Without a usable reset, report the 429 and keep the normal interval.
+          }
         }
-        return Buffer.concat(chunks).toString();
+        if (!res.ok || !res.body) throw new Error(`${url}: HTTP ${res.status}`);
+        const body = await readCapped(res, 4 * 1024 * 1024);
+        if (!body) throw new Error("Parking response too large");
+        return body.toString();
       };
       const rows = await this.source.load({
         text,
