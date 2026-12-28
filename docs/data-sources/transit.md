@@ -1658,9 +1658,9 @@ makes of it.
 | --- | ---: | --- |
 | nextbike | 136 | DE 41, HR 21, CZ 16, ES 11, AT 8, RO 6, SI 6, GR 4, SK 4, BA 3, FR 3, CH 2, IT 2, PL 2, SE 2, BE, CY, LV, PT, XK 1 each |
 | Donkey Republic | 37 | FI 11, CH 6, DE 6, NL 5, BE 3, DK 3, GB 2, FR 1 |
-| MobiData BW (Call a Bike, Dott, Bolt, Lime, Voi and others, cars) | 47 | DE |
-| Entur (Ryde, Voi, Bolt, Kolumbus; [off](#entur-norway)) | 36 | NO |
-| sharedmobility.ch (Velospot, Voi, Dott, Bolt, Pick-e-Bike, LIEmobil; [needs a contact address](#sharedmobilitych-switzerland)) | 13 | CH 12, LI 1 |
+| MobiData BW (Call a Bike, Dott, Lime, Voi and others, cars) | 44 | DE |
+| Entur (Ryde, Voi, Kolumbus; [needs a client name](#entur-norway)) | 28 | NO |
+| sharedmobility.ch (Velospot, Voi, Dott, Pick-e-Bike, LIEmobil; [needs a contact address](#sharedmobilitych-switzerland)) | 11 | CH 10, LI 1 |
 | Ecovelo | 27 | FR |
 | JCDecaux | 17 | FR 6, BE 2, ES 2, SI 2, IE, LT, LU, NO, SE 1 each |
 | Beryl | 16 | GB |
@@ -1671,7 +1671,7 @@ makes of it.
 | other French systems (Vélib', V'Lille, Le vélo TBM, VélôToulouse, STAR …) | 18 | FR |
 | esel.ac (Aachen) | 1 | DE |
 
-365 systems in 30 countries, 316 of them without Entur and sharedmobility.ch (2026-12-27). Donkey Republic's systems are
+352 systems in 30 countries, 313 of them without Entur and sharedmobility.ch (2026-12-28). Donkey Republic's systems are
 accounts, not places: several can list the same bikes, one of them with the stations (the Oxford one and eleven
 others). Check a new one against those we have by its vehicles.
 
@@ -1686,7 +1686,7 @@ Read on 2026-12-25 where nothing else is said; for the families by a script in e
 | --- | --- | --- |
 | nextbike (`gbfs.nextbike.net`) | CC0 | every feed: `license_id: CC0-1.0` |
 | Donkey Republic | CC0 | every feed: `license_id: CC0-1.0` |
-| MobiData BW (Call a Bike and the fleets of Baden-Württemberg) | DL-DE-BY 2.0 | the records of its catalogue, <https://mobidata-bw.de/dataset/bikesh>, [`escootch`](https://mobidata-bw.de/dataset/escootch), [`cargobike`](https://mobidata-bw.de/dataset/cargobike), [`carsharing`](https://mobidata-bw.de/dataset/carsharing): "Lizenz: Datenlizenz Deutschland Namensnennung 2.0". Half of the feeds say it too, 16 say nothing, 4 say CC0 (nextbike), and those of Bolt, Lime and Hopp name the operator's own terms |
+| MobiData BW (Call a Bike and the fleets of Baden-Württemberg) | DL-DE-BY 2.0 | the records of its catalogue, <https://mobidata-bw.de/dataset/bikesh>, [`escootch`](https://mobidata-bw.de/dataset/escootch), [`cargobike`](https://mobidata-bw.de/dataset/cargobike), [`carsharing`](https://mobidata-bw.de/dataset/carsharing): "Lizenz: Datenlizenz Deutschland Namensnennung 2.0". See the [scooter exceptions](#bundled-scooter-feeds) below |
 | Beryl | CDLA-Permissive 2.0 | every feed: `license_url: https://cdla.dev/permissive-2-0/` |
 | JCDecaux | Licence Ouverte 1.0 | every feed: `license_url: https://developer.jcdecaux.com/files/Open-Licence-fr.pdf`: "Mentionner la paternité de « l'Information » : sa source (a minima le nom du « Producteur ») et la date de sa dernière mise à jour" |
 | Oslo, Bergen, Trondheim (Urban Sharing) | NLOD 2.0 | <https://oslobysykkel.no/en/open-data>, <https://bergenbysykkel.no/en/open-data>, <https://trondheimbysykkel.no/en/open-data>: "The data is published under the Norwegian Licence for Open Government Data (NLOD) 2.0" |
@@ -1699,20 +1699,6 @@ Read on 2026-12-25 where nothing else is said; for the families by a script in e
 | sharedmobility.ch (Swiss Federal Office of Energy) | Opendata BY | <https://github.com/SFOE/sharedmobility/blob/main/Access%20the%20data.md>, read 2026-12-26: "Open use. Must provide the source. […] You may use this dataset for commercial purposes. You must provide the source (author, title and link to the dataset)." One licence for all operators' data; its open feed names none for a single one |
 | esel.ac | CC BY 4.0 | the feed: `license_id: CC-BY-4.0` |
 | the other French systems | Licence Ouverte 1.0 or 2.0, or ODbL | the record of each on transport.data.gouv.fr (`licence_at`) |
-
-Three operators' feeds name terms of their own:
-
-- Bolt (through MobiData BW) limits data age to [15 minutes](#on-demand). Its direct
-  terms also require written permission for the trade name.
-- Lime (through MobiData BW) links its [public GBFS terms](https://www.li.me/legal/public-gbfs-terms).
-  They restrict public display and aggregation, require at least minutely refresh for permitted
-  display and limit retention to ten minutes.
-- Hopp (through MobiData BW): <https://hopp.bike/privacy-policy/>, which says nothing about data.
-
-The apps show operators' names as text only, without logos or brand colours.
-The [28 December review](../research/2026-12-licences-sharing.md#operators-and-national-access-points)
-could not reconcile those operator terms with the bundle licence. Clarify the rights
-for existing systems separately before extending coverage.
 
 **ODbL.** We take only French systems that transport.data.gouv.fr lists under its
 [conditions for the ODbL](https://doc.transport.data.gouv.fr/le-point-d-acces-national/cadre-juridique/conditions-dutilisation-des-donnees/licence-odbl):
@@ -1739,6 +1725,35 @@ request without `credits=1` gets only vehicles of those five and of CC0 systems,
 credit (`forOldApps`, 237 of the 304 systems on 2026-12-25), and always all five in
 `credits.sharing`: Android 0.9 and those pages put the last answer's publishers under every trip on
 the screen. The list of the five must not grow: those apps name nobody else.
+
+#### Bundled scooter feeds
+
+Checked 2026-12-28. The apps show the operator's name in a trip, even without a logo.
+The [MobiData BW catalogue](https://mobidata-bw.de/dataset/escootch) lists live data for
+all three operators below and includes the GBFS 3.0 resource under
+[DL-DE-BY 2.0](https://www.govdata.de/dl-de/by-2-0).
+
+- **Bolt** is `off` in the catalogue for MobiData BW (3 systems), sharedmobility.ch (2) and Entur (8).
+  [Karlsruhe](https://api.mobidata-bw.de/sharing/gbfs/v3/bolt_karlsruhe/system_information),
+  [Stuttgart](https://api.mobidata-bw.de/sharing/gbfs/v3/bolt_stuttgart/system_information) and
+  [Reutlingen/Tübingen](https://api.mobidata-bw.de/sharing/gbfs/v3/bolt_reutlingen_tuebingen/system_information)
+  link [Bolt's agreement](https://bolt.eu/en/legal/micromobility/security-gbfs-license/).
+  It allows availability display subject to conditions including an authorised interface,
+  a 15-minute age limit and written permission to use the trade name (§2.i).
+  Neither the German nor the Swiss data grant above documents that permission.
+  [NLOD §3](https://data.norge.no/nlod/en/2.0) excludes trademarks with narrow exceptions
+  for embedded logos and attribution. Before re-enabling a bundle, confirm the right to
+  name Bolt in trips and the terms for that interface, including [plans left open](#on-demand).
+- **Lime BW** stays enabled pending the Europe coverage review on 31 December 2026.
+  The original coverage reviewer will follow up with the maintainer. Its
+  [metadata](https://api.mobidata-bw.de/sharing/gbfs/v3/lime_bw/system_information) points to
+  [Lime's terms](https://www.li.me/legal/public-gbfs-terms). These restrict public display
+  and aggregation. Permitted display requires a refresh at least once a minute and at most
+  ten minutes' retention. The catalogue does not resolve that conflict. Swiss Lime stays off.
+- **Hopp Konstanz** uses the MobiData BW grant above with MobiData BW credit.
+  Its [metadata](https://api.mobidata-bw.de/sharing/gbfs/v3/hopp_konstanz/system_information)
+  links a [privacy policy](https://hopp.bike/privacy-policy/) about personal data.
+  It sets no separate GBFS reuse terms. This applies only to the bundled feed.
 
 ### Bike systems checked on 2026-12-27
 
@@ -1823,11 +1838,8 @@ after, otherwise every 6 hours** (`src/gbfs/polling.ts`: `HOT_S`, `IDLE_INTERVAL
   feed to the disk, and there is no tool to save one. No cache of ours has vehicles in it: the
   gateway and the service worker don't cache `/api/transit`, and the service's own caches hold
   walks and the streets' geometry. A page that stays open shows the plan it has until it asks again.
-  Bolt's licence for its feeds requires it
-  ([bolt.eu](https://bolt.eu/en/legal/micromobility/security-gbfs-license/), read 2026-12-25): it
-  allows "to display the availability of Bolt's vehicles in your application or product" and forbids
-  "Caching, storing, retaining, displaying, or analysing Data that is older than 15 minutes from
-  the most recently available Data".
+  The server's 15-minute limit alone cannot ensure that a plan left open meets
+  [Bolt's display conditions](#bundled-scooter-feeds).
 - While a feed's station status is stale none of its stations take returns.
 - **Memory.** The poller, in a thread of its own, packs each parsed file (JSON, zstd), and the store
   keeps only those bytes with the 0.05° cells that have stations or vehicles
@@ -1880,24 +1892,25 @@ system of theirs can be missing for a minute.
 
 ### Entur (Norway)
 
-The scooters and bikes of 36 systems (Voi, Ryde, Bolt and Kolumbus' bikes) come from Entur, which asks every
+The scooters and bikes of 28 systems (Voi, Ryde and Kolumbus' bikes) come from Entur, which asks every
 client for a name in the header `ET-Client-Name`, as "company-application". They are in the list with
 `header`, come to the service in a file of their own (`gbfs-header-feeds.json`), and are **off until `TRANSIT_ENTUR_CLIENT_NAME` is set** in `infra/.env`: without it
-the sharing service sends Entur nothing. No request was made with a name so far, so look at `/health`
-after setting it, and at the return rules of its three car systems, which are `off`. Oslo, Bergen and Trondheim's city bikes come from Urban Sharing itself.
+the sharing service sends Entur nothing. On 2026-12-28 the [live service](https://openwebmap.org/api/transit/v1/sources)
+listed all 36 systems before the [Bolt pause](#bundled-scooter-feeds). The three car systems remain
+`off` pending a check of their return rules. Oslo, Bergen and Trondheim's city bikes come from Urban Sharing itself.
 
 ### sharedmobility.ch (Switzerland)
 
 The Swiss Federal Office of Energy publishes 46 systems (an operator can have several, Dott has five). It has two feeds:
 
 - **GBFS 2.3**, in which each of them is a normal system, which it recommends. Every client has to send a mail address in
-  the header `Authorization`, else it answers 401. The 13 systems we use are in the list with `header`, like Entur's, and
+  the header `Authorization`, else it answers 401. The 11 systems we use are in the list with `header`, like Entur's, and
   **off until `TRANSIT_SHAREDMOBILITY_CONTACT` is set** in `infra/.env`: without it the service sends nothing there.
   Give an address of the project there, no private one. One with a space or a line break in it counts as not set.
 - **GBFS 2.0** without a key, all operators in one system. It has no vehicle types and calls the scooters of Voi and Lime
   "E-Bike", so people would be sent to a bike where a scooter stands. Not used.
 
-The address was set on 2026-12-27, and all 13 systems load. **Their data is often too old to use.** On that day (a Sunday,
+On 2026-12-27 we set the address and loaded all 13 systems enabled at the time. **Their data is often too old to use.** On that day (a Sunday,
 40 samples from 08:42 to 17:03, `free_bike_status`):
 
 | System | Within 15 minutes | Age, middle | Oldest |
@@ -1933,9 +1946,10 @@ file was on another server. Pick-e-Bike's and LIEmobil's call themselves "Basel"
   the 2.0 feed are at `uvek-gis.admin.ch`.)
 - In the files themselves, asked for with the address: whether it has `vehicle_types`, and whether its
   `system_information` names a licence of its own. A status is deleted 15 minutes after its `last_updated`, also when newer
-  requests fail, as Bolt's licence wants it.
+  requests fail.
 
-The other 33 are `off` in the list: Donkey Republic and nextbike come from their own feeds, Lime has terms of its own,
+The other 35 are `off` in the list: Donkey Republic and nextbike come from their own feeds,
+[Bolt and Lime](#bundled-scooter-feeds) have terms of their own,
 and cars and cargo bikes that go back to where they were taken are of no use to a trip.
 
 **Size** (2.0 feed, 2026-12-26): 12,957 stations and 22,433 vehicles of all 46 take 0.9 MB packed. In the cache of
