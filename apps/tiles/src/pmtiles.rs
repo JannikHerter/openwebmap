@@ -283,7 +283,7 @@ fn any_wanted(wanted: &[Range<u64>], ids: Range<u64>) -> bool {
 }
 
 /// The ids of the tiles that touch an area, zoom by zoom.
-fn area_ids([w, s, e, n]: Area, min: u8, max: u8) -> Vec<Range<u64>> {
+pub fn area_ids([w, s, e, n]: Area, min: u8, max: u8) -> Vec<Range<u64>> {
     let column = |z: u8, lon: f64| ((lon / 360. + 0.5) * f64::from(1u32 << z)) as u32;
     let row = |z: u8, lat: f64| {
         let sin = lat.to_radians().sin();

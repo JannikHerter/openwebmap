@@ -91,10 +91,34 @@ How much data is there? The 50 nearest restaurants and fast-food places around K
 
 ## Gaps and next steps
 
-- **No ice cream, playground … categories**: only the app's nearby categories can be asked
-  for. Bars and pubs (`amenity=bar|pub|biergarten`, by words only, no chip) were added after
-  the first version; each further category needs labels in both apps.
-- **"pizza Köln"** without a preposition is left to the name search (could be "Pizza Hut").
+- ~~No ice cream, playground … categories~~: since 2026-12-25 some 245 more kinds, from one generated table
+  for both apps ([below](#more-kinds-of-place-2026-12-25)).
+- ~~"pizza Köln"~~ without a preposition: understood when the rest is a town.
+- **Places without a name** aren't in the search index (`place()` in `apps/geocoder/src/build.rs`), and most
+  playgrounds and toilets have none. Share with a name in OSM: playgrounds 9 %, drinking water 9 %,
+  recycling 7 %, defibrillators 10 %, toilets 5 %. Asking for these kinds works, but the lists are short.
+- **"near me" and "open now"** are understood in English, German, Dutch and French only.
 - **Opening hours at other times** ("open late", "open Sunday") need an opening-hours
   question at a time other than now.
 - Free phrasing → the LLM fallback (option 3), measured against this eval set first.
+
+## More kinds of place (2026-12-25)
+
+The apps knew 19 kinds in four languages. iD's schema has the names of all of them in every
+language we have, but option 2's worry holds: taken wholesale, its words turn names into
+kinds. What makes it work:
+
+- **A list of kinds picked by hand** (`scripts/data/place-kinds-list.ts`): what somebody looks for, with
+  places in the index. No bench, vending machine or information board.
+- **Names and aliases only**, not the schema's `terms`. Our own words fill the gaps.
+- **The categories' words come first.** The table is only asked about what they don't know, so
+  nothing understood before changes.
+- **The app's language first.** Words of the other twelve count too (someone in Poland types "apteka"
+  into an English app), except those under four letters or that are also a town's name.
+  Tried with the 18,215 European towns over 5,000 people in GeoNames: 7 to 16 of them, depending on the
+  language, are taken for a kind, nearly all of them real words of that language ("Strand").
+- **Town and kind side by side** ("Köln Apotheke") is only a guess until the geocoder says that Köln is
+  a town and has no place with that very name. A kind a town has one of ("Flughafen Köln",
+  "Zoo Berlin") stays a name.
+
+Size: 46 kB (Brotli) in a chunk that loads with the first use of the search field.

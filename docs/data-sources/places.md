@@ -5,7 +5,7 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 
 | What | Source | Licence | Notes |
 |---|---|---|---|
-| Photos | Wikimedia Commons: OSM `image` and `wikimedia_commons`, Wikidata P18; files that depict the item (structured data P180) taken within 1 km, if the item's coordinates are within 5 km (a chain's item has none, or its head office's); without any of these the Wikipedia articles' lead images (the picked article's, then the OSM tag's), the tagged Commons category, or a file taken within 100 m whose title names the place (labelled "Taken nearby"). Panoramax: the pictures of OSM's `panoramax` tag (and `panoramax:0`…`:3`, which MapComplete adds), and street-level pictures within 25 m that look at the place (±25°) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article. Commons searches run one at a time (CirrusSearch refuses parallel ones: "too busy"); their answers are kept 3 days. Coverage and precision per category: research/2026-12-place-photos.md |
+| Photos | Wikimedia Commons: OSM `image` and `wikimedia_commons`, Wikidata P18, then on cards [interior and night views](../research/2026-12-places-followup.md#more-photos-of-known-places) (P5775 and P3451, with artist and a linkable CC BY, CC BY-SA or CC0 licence) for items within 5 km, in the slots left after the usual Commons lookups. Also files that depict the item (structured data P180) taken within 1 km, if the item's coordinates are within 5 km (a chain's item has none, or its head office's); without any of these the Wikipedia articles' lead images (the picked article's, then the OSM tag's), the tagged Commons category, or a file taken within 100 m whose title names the place (labelled "Taken nearby"). Panoramax: the pictures of OSM's `panoramax` tag (and `panoramax:0`…`:3`, which MapComplete adds), and street-level pictures within 25 m that look at the place (±25°) | per file, shown with author and licence | Images through the signed proxy. The lead image only if it is a JPEG on Commons (otherwise usually a locator map or a coat of arms). A place with only a `wikipedia` tag gets its Wikidata item from the article. Commons searches run one at a time (CirrusSearch refuses parallel ones: "too busy"); their answers are kept 3 days. Coverage and precision per category: research/2026-12-place-photos.md |
 | Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most. The article in the UI language, else English, else the OSM `wikipedia` tag's language (usually the local one), else de/nl/fr; the answer has the text's `lang` and the card names a language that isn't the UI's ("Wikipedia (in German)"). A Wikidata description only in the UI language or English: they are short ("museum in Germany") |
 | Address, phone | Wikidata P6375 (street address, in the UI language if there are several), P281 (postcode), P1329 (phone), from the item the photos already fetch, if it is the place's own (its coordinates within 5 km, as for the photos: a brand's item has none, or its head office's) | CC0 | Only for places (not towns: a municipality's item can carry its town hall's address and phone) where OSM has none: the card shows the geocoder's address when it has a house number, else Wikidata's, else "near ‹street›" (the geocoder's nearest named way, often wrong for areas and stations); OSM's `phone`/`contact:phone`/`contact:mobile`/`mobile` before Wikidata's, which only places without an OSM house number get (a wikidata tag that names the brand would give a shop the head office's number). Shown with a "Wikidata" link to the item. Measured on 98 well-known places: see "Addresses and phone numbers" below |
 | Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article. Languages in the same order as the description, also named |
@@ -15,6 +15,23 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | Street photo coverage | Panoramax vector tiles (`api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt`, all instances; OSM-FR's `panoramax.openstreetmap.fr/api/map` when it fails) | as above | The "Street photos" map layer: sequences and pictures, z10–15, only tiles in our region; cached (LRU), 4 requests at a time |
 | Street photo dots on Android and web | Panoramax search and Commons `{{Pano360}}` together | CC BY, CC BY-SA, CC0, public domain or Etalab 2.0, with a proxyable image | `/v1/street/viewpoints` searches around the rounded map centre at zoom 16 (180 m) and narrows the search at zoom 18 (70 m). Up to 100 Panoramax and 50 Commons records per search. A busy area may have more photos than the search lists. From zoom 17 the web app also draws the coverage tiles' dots across the screen and looks up the tapped photo by its id. The tiles carry no licence: a photo we may not show opens the nearest one we may. |
 
+[December 2026 licence review](../research/2026-12-licences-media.md) records why
+other surveys, photographs, reviews and facility registers are still excluded.
+
+## Commons photo credits
+
+Before signing a gallery photo, list thumbnail or street panorama, the places service
+checks Commons’ `imageinfo`. It keeps public domain, CC0 and the CC BY and CC BY-SA
+licences both apps can link. For BY and BY-SA it needs an artist and accepts only
+an empty source, “Own work” or the standard Mapillary CC BY-SA 4.0 source line.
+A separate `Permission` or `Attribution` can ask for specific wording or a linked
+website. We skip those files, and artists with line breaks or more than 40 characters
+(the Android gallery tile’s limit). This can leave a place without a photo.
+
+## Nearby
+
+[Public toilets and drinking water](facilities.md) lists the registers, access conditions and how both apps match the results to OSM.
+
 ## Reviews
 
 Which places have open reviews, and how few: [research/2026-12-ratings-reviews.md](../research/2026-12-ratings-reviews.md).
@@ -22,8 +39,9 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
 - **A copy of the region** (`ReviewMirror`, `apps/places/src/reviews.ts`): every Mangrove
   review of a place in the region's box (`/reviews?bbox=2.3,45.6,17.4,55.3`: the region of `region.ts` plus 0.2°, pages of 1000,
   about 7,000 reviews in December 2026) at start and once a day, the new ones every 10 minutes
-  (`gt_iat`), and a review written through us at once. The daily reload brings deletions,
-  edits and imports of old reviews. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name
+  (`gt_iat`), and what is written, edited or deleted through us at once. The daily reload brings
+  imports of old reviews and the edits and deletions made elsewhere: Mangrove never lists those in
+  a `bbox` query for new ones. `PLACES_REVIEWS_MIRROR=0` goes back to a search by name
   per place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded. It
   is the default of `pnpm dev:places`, which restarts on every saved file and would download
   the region each time; `PLACES_REVIEWS_MIRROR=1 pnpm dev:places` to work on the copy.
@@ -41,6 +59,12 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   within 150 m that has no object id can match the full article title after normalising case, accents and
   punctuation. This uses the tag already on the search result and makes no extra requests.
   The service also recognises Mangrove's `type/id/version` as `type/id`.
+- **Photos** a review carries go through the image proxy (`photos` in the answer), at most five and
+  only from Mangrove's own store (`files.mangrove.reviews/<hash>`; anything else a review names is
+  never fetched). In the dump of 2026-12-24, 643 of the 16,911 current reviews between Portugal and
+  Finland had photos: 1,159 in that store and 3 on a host that no longer exists. They have the
+  review's licence and stand next to its credit. Adding photos to a review isn't possible here (a
+  decision about moderation comes first).
 - Left out: reviews written by a program (`metadata.is_generated`, e.g. the "Review
   Summarizer" bot's summaries in Brussels), and records that aren't reviews (claims, reports,
   deletions). An edit replaces the review it names. Reviews by the owner or staff
@@ -86,8 +110,8 @@ The place card's "Write a review" form publishes to Mangrove **without an accoun
 [Mangrove Review Standard](https://open-reviews.net/standard) intends:
 
 1. On first use the browser makes a P-256 key pair (WebCrypto) and keeps it in
-   `localStorage` (`owm:mangrove-key`): the device's reviewer identity. It never leaves the
-   device; clearing site data makes a new one.
+   `localStorage` (`owm:mangrove-key`): the device's reviewer identity. It leaves the device
+   only as a [backup](#the-key-and-its-backup); without one, clearing site data loses it.
 2. The review is signed on the device as an ES256 JWT (`apps/web/src/place/mangrove.ts`):
    header `{alg, typ, kid: public key PEM, jwk}`, payload `{sub: "geo:lat,lon?q=<local
    name>&u=30", rating 0–100 (1★ = 0, 5★ = 100), opinion ≤ 500 chars, iat, metadata:
@@ -101,6 +125,48 @@ The place card's "Write a review" form publishes to Mangrove **without an accoun
    are dropped.
 
 The form says that the review is public (CC BY 4.0) and can't be taken back completely.
+
+### Editing and deleting
+
+Whoever has the key that signed a review can edit and delete it. The answer of `/v1/reviews` has
+each review's `kid` (the public key, which Mangrove publishes with it) and `id`; the card shows
+"Edit your review" and "Delete your review" under those signed with a key of this device. That
+also works for reviews written before this existed, and the server isn't told whose device asks.
+
+Both are JWTs like a review, sent to the same `POST /v1/reviews`: `sub: urn:maresi:<id>`,
+`action: "edit"` or `"delete"`. The rules, from the standard and Mangrove's source (December 2026):
+
+- `id` is always the signature of the review's **first** version. Naming an edit is refused.
+- An edit **replaces the whole review**; what it leaves out is gone. So the form starts from
+  `GET /v1/reviews/original/:id`, the latest version as it was signed, asked of Mangrove and not
+  of our copy (`editPayload` in `mangrove.ts`). The card's text won't do: it has lost its line
+  breaks. Photos, the OSM id and the other metadata are repeated.
+- An edit must change something, and the one with the latest `iat` counts.
+- Mangrove checks that the same key signed it, and deletes a deleted review's photos.
+
+`validateReviewJwt` accepts for an edit what another app may have written (1,000 characters,
+photos, longer metadata), and for a new review still no photos. Our copy of a deleted review and of
+its photos goes at once, and a reload that was under way brings back neither the review nor the
+version before an edit. (Without the copy, with `PLACES_REVIEWS_MIRROR=0` or before it has loaded,
+the photos stay in the image cache until it needs the space.)
+
+Never test this on Mangrove itself: `apps/places/test/mangrove-stand-in.ts` has its rules, and the
+tests of the service and of the web app run against it.
+
+### The key and its backup
+
+Settings → "Your reviews" saves the key as a file, after a warning, and restores it. It is a file
+of its own and not part of the export of saved places: people pass that one on, and whoever has the
+key can write and delete as its owner. The file is a JWK as mangrove.reviews saves it (so a key also
+works there), or a JWK Set for several keys. Web and Android read each other's.
+
+A device can have several keys. Its own signs new reviews; restored ones stay beside it (web:
+`owm:mangrove-other-keys`) and change the reviews they signed. So restoring never costs anyone the
+key they have.
+
+Android made its key in the Android keystore until December 2026, which never gives a key out. Such
+a key still edits and deletes what it signed, on that phone; new reviews are signed with a key
+that can be backed up (`data/ReviewKeys.kt`).
 
 Asking at the right moment: when navigation arrives at a place of OSM, the banner asks "How
 was …?" with five stars (web: `place/ArrivalRating.tsx`; Android: `ArrivalRating` in

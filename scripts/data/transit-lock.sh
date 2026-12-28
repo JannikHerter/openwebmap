@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by download-transit.sh, import-transit.sh and refresh-transit.sh: one of them at a
 # time. They share data/transit/feeds and data/transit/build; a manual import next to the
 # timer's refresh would build from a half-downloaded feed or two imports into one directory.

@@ -8,7 +8,7 @@ import { addressForShare } from "./incoming.ts";
 export function takeShare() {
   const share = addressForShare(window.location.href);
   if (!share) return;
-  window.history.replaceState(null, "", share.address);
+  window.history.replaceState(null, "", window.location.origin + share.address);
   if (share.own) window.location.reload();
   return share;
 }

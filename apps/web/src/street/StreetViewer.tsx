@@ -327,22 +327,32 @@ export function StreetViewer({
     return () => request.current?.abort();
   }, [lngLat, selected, load]);
 
-  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is
+  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is.
+  // Was it down before (for a question about a sign), it stays there.
   const setSheet = useContext(SheetExpanded);
   useEffect(() => {
-    if (!isMobile()) return;
+    if (!isMobile() || document.querySelector(".panel.collapsed")) return;
     setSheet(false);
     return () => setSheet(true);
   }, [setSheet]);
 
+  // Clear the selection now. The browser can deliver the close event after the next tap.
+  const close = useCallback(() => {
+    dialog.current?.close();
+    onClose();
+  }, [onClose]);
+
   // a dialog that isn't modal gets no Escape from the browser
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) dialog.current?.close();
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog:modal"))
+        return;
+      e.preventDefault(); // the turn preview behind the viewer handles Escape on window
+      close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [close]);
 
   const step = (ref: StreetPictureRef | undefined) => {
     if (ref) load(pictureUrl(ref));
@@ -422,7 +432,6 @@ export function StreetViewer({
       ref={dialog}
       className="street-dialog"
       aria-label={t("streetPhotos")}
-      onClose={onClose}
       onKeyDown={(e) => {
         if (sphere) return;
         if (e.key === "ArrowLeft") step(picture?.prev);
@@ -431,12 +440,7 @@ export function StreetViewer({
     >
       <header className="street-header">
         <h2>{t("streetPhotos")}</h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("close")}
-          onClick={() => dialog.current?.close()}
-        >
+        <button type="button" className="icon-button" aria-label={t("close")} onClick={close}>
           <Icon name="close" />
         </button>
       </header>
