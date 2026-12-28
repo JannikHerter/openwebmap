@@ -131,6 +131,34 @@ test.each([
   },
 );
 
+test("the rider restriction stays with a count matched to an existing car park", async () => {
+  const { parking, badges, $, texts } = await nearby([garage]);
+  await click(button("Parking"));
+  const area = await parking.call();
+  expect(area.url.searchParams.get("riders")).toBe("1");
+  await area.answer({
+    sites: [
+      {
+        id: "city:star.A",
+        name: "P+R Market P2",
+        source: "city",
+        lngLat: [lon, lat + 0.0015],
+        standardSpacesFor: "STAR",
+        free: 8,
+        capacity: 20,
+        publisher: "STAR – Keolis Rennes (ODbL 1.0)",
+      },
+    ],
+  });
+  const note = "Standard spaces for STAR riders only";
+  await waitFor(() => expect(badges()).toEqual([`8 spaces free · ${note}`]));
+  expect(texts(".parking-source a")).toEqual(["ODbL 1.0"]);
+  await click($(".category .list-item"));
+  await waitFor(() =>
+    expect($(".parking-info")?.textContent).toContain(`8 of 20 spaces free · ${note}`),
+  );
+});
+
 test("closer car parks cannot move a row under a press, and Back returns to it", async () => {
   const { parking, badges, asked, $, $$ } = await nearby([garage]);
   // rows 60 px high in a panel that scrolls

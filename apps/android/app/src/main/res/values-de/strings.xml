@@ -350,6 +350,7 @@
     <string name="routeOnPhone">Auf dem Handy berechnet: ohne Verkehrslage und Sperrungen.</string>
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
     <string name="routeTimeRestrictedShort">Teil der Strecke zu dieser Zeit für Autos gesperrt</string>
+    <string name="routeTrafficIncomplete">Bei der Berechnung dieser Route fehlten aktuelle Verkehrsdaten. Sie kann über eine gesperrte Straße führen.</string>
     <string name="routePassesClosure">Es gibt keinen Weg um eine Straßensperrung herum: Diese Route führt hindurch. Die Straße ist womöglich nicht befahrbar.</string>
     <string name="routePassesClosureShort">Die Route führt durch eine Sperrung</string>
     <string name="routeTooFar">Zu weit für diese Fortbewegungsart (höchstens %1$s Luftlinie). Versuchen Sie eine andere.</string>
@@ -398,6 +399,8 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="recommendedConnection">Empfohlen</string>
+    <string name="onCallBooking">Rufverkehr · Meist ist eine Voranmeldung nötig</string>
+    <string name="checkBooking">Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist</string>
     <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
     <string name="riskyLastChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>
     <string name="ifMissedLater">Falls Sie %1$s verpassen: Ankunft %2$s, %3$s später</string>
@@ -419,7 +422,7 @@
     <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
     <string name="tripSearchAgain">Andere Verbindungen suchen</string>
     <string name="tripNoTimeToChange">Zu wenig Zeit zum Umsteigen</string>
-    <string name="stepFree">Stufenlos</string>
+    <string name="preferStepFreeWalks">Stufenlose Wege bevorzugen</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
@@ -538,6 +541,10 @@
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
+    <string name="stepsToFirstStop">Stufen oder Rolltreppe zur ersten Haltestelle</string>
+    <string name="stepsFromLastStop">Stufen oder Rolltreppe ab der letzten Haltestelle</string>
+    <string name="uncheckedToFirstStop">Weg zur ersten Haltestelle nicht auf Stufen geprüft</string>
+    <string name="uncheckedFromLastStop">Weg ab der letzten Haltestelle nicht auf Stufen geprüft</string>
     <string name="website">Webseite</string>
     <string name="reserveTable">Tisch reservieren · %1$s</string>
     <string name="menuLink">Speisekarte</string>
@@ -648,6 +655,7 @@
     <string name="speedAuto">Automatisch</string>
     <string name="motorwaySpeedHint">Ändert nur die geschätzte Fahrzeit. Gemessene Verkehrsdaten haben Vorrang.</string>
     <string name="ecoRoute">Spritsparend (höchstens 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Prüfe die Lkw-Maße unter „Optionen“.</string>
     <string name="truckHeight">Höhe (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
@@ -814,8 +822,11 @@
     <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. Aktuelle Messwerte sind vorläufig.</string>
     <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rundet die Messwerte und berechnet den Index.</string>
-    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
+    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern oder von AirGradient, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
     <string name="airProvisional">Vorläufig</string>
+    <string name="airSensor">PM2,5-Sensor zur Orientierung · kein Index</string>
+    <string name="airHourEnding">Stunde bis %1$s Uhr</string>
+    <string name="airSensorFiltered">Von OpenWebMap gefiltert</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
     <string name="airOld">Blasse Punkte: Messwert älter als 2 Stunden</string>
@@ -855,6 +866,7 @@
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
     <string name="parkingFreeOne">1 Platz frei</string>
     <string name="parkingFree">%1$s Plätze frei</string>
+    <string name="parkingRiders">Normale Stellplätze nur für Fahrgäste von %1$s</string>
     <string name="parkingFull">Voll</string>
     <string name="parkingUsual">Wie voll es meist ist</string>
     <string name="parkingUsualDay">Tag</string>
@@ -1239,6 +1251,7 @@
     <string name="reachHintCar">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen. Autofahrzeiten berücksichtigen den aktuellen Verkehr.</string>
     <string name="reachHintTransit">Abfahrt %1$s, nach Fahrplan: So weit kommen Sie von Tür zu Tür, wenn Sie zur besten Minute losgehen. Eine Schätzung mit bis zu 20 min Fußweg an jedem Ende: Ein Fluss oder eine Autobahn dazwischen kann den Weg verlängern.</string>
     <string name="reachNoStops">Keine Haltestelle in 20 min Fußweg, von der wir einen Fahrplan haben.</string>
+    <string name="reachNoModes">Erlauben Sie mindestens ein öffentliches Verkehrsmittel, um das Gebiet zu sehen.</string>
     <string name="reachNoDepartures">Nach unseren Fahrplänen fährt hier in dieser Stunde nichts ab. Versuchen Sie eine andere Zeit.</string>
     <string name="reachNoTimetable">Unsere Fahrpläne gehen nur vom %1$s bis zum %2$s.</string>
     <string name="reachNoTransit">Dieser Server kann das Gebiet für Bus und Bahn noch nicht zeigen.</string>
@@ -1286,7 +1299,7 @@
     <string name="rentCar">Mit einem Auto von %1$s</string>
     <string name="rentOpen">Seite des Anbieters öffnen</string>
     <string name="sharingData">Leihfahrzeuge:</string>
-    <string name="transitWheelchairNote">Die Wege zur ersten und von der letzten Haltestelle meiden Stufen und Rolltreppen. Umstiege und ob Bahnhöfe und Fahrzeuge stufenlos sind, sind noch nicht berücksichtigt: bitte beim Verkehrsunternehmen nachfragen.</string>
+    <string name="preferStepFreeWalksNote">Wir versuchen, auf den Wegen zur ersten und ab der letzten Haltestelle Stufen und Rolltreppen zu meiden. Verbindungen mit Stufen oder ungeprüften Wegen bleiben in der Liste und sind gekennzeichnet. Bitte erkundige dich beim Verkehrsunternehmen nach Umstiegen, Stationszugängen, Aufzügen und Fahrzeugen.</string>
     <string name="streetPhotos">Straßenfotos</string>
     <string name="streetView">Straßenansicht</string>
     <string name="photoNearby">In der Nähe aufgenommen</string>

@@ -350,6 +350,7 @@
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
     <string name="routeTimeRestrictedShort">Deel van de route op dit tijdstip dicht voor auto\'s</string>
+    <string name="routeTrafficIncomplete">Bij het berekenen van deze route ontbraken actuele verkeersgegevens. De route kan over een afgesloten weg lopen.</string>
     <string name="routePassesClosure">Er is geen weg om een wegafsluiting heen: deze route gaat erdoor. De weg is mogelijk niet berijdbaar.</string>
     <string name="routePassesClosureShort">De route gaat door een wegafsluiting</string>
     <string name="routeTooFar">Te ver voor deze manier van reizen (hoogstens %1$s hemelsbreed). Probeer een andere.</string>
@@ -398,6 +399,8 @@
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
     <string name="recommendedConnection">Aanbevolen</string>
+    <string name="onCallBooking">Vervoer op afroep · Meestal vooraf reserveren</string>
+    <string name="checkBooking">Vraag de vervoerder of je vooraf moet reserveren</string>
     <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>
     <string name="riskyLastChange">Krappe overstap in %1$s (%2$s): mis je die, dan is er binnen een dag geen andere verbinding.</string>
     <string name="ifMissedLater">Als je %1$s mist: aankomst %2$s, %3$s later</string>
@@ -419,7 +422,7 @@
     <string name="tripGoOnWith">Neem in plaats daarvan %1$s om %2$s: aankomst %3$s.</string>
     <string name="tripSearchAgain">Andere verbindingen zoeken</string>
     <string name="tripNoTimeToChange">Te weinig tijd om over te stappen</string>
-    <string name="stepFree">Traploos</string>
+    <string name="preferStepFreeWalks">Liever zonder trappen</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
     <string name="fewerTransfers">Minder overstappen</string>
     <string name="regionalOnlyNote">Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.</string>
@@ -538,6 +541,10 @@
     <string name="walkHasSteps">Deze looproute heeft trappen of een roltrap.</string>
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
+    <string name="stepsToFirstStop">Traptreden of roltrap naar de eerste halte</string>
+    <string name="stepsFromLastStop">Traptreden of roltrap vanaf de laatste halte</string>
+    <string name="uncheckedToFirstStop">Route naar de eerste halte niet op traptreden gecontroleerd</string>
+    <string name="uncheckedFromLastStop">Route vanaf de laatste halte niet op traptreden gecontroleerd</string>
     <string name="website">Website</string>
     <string name="reserveTable">Tafel reserveren · %1$s</string>
     <string name="menuLink">Menukaart</string>
@@ -648,6 +655,7 @@
     <string name="speedAuto">Automatisch</string>
     <string name="motorwaySpeedHint">Past alleen de geschatte reistijd aan. Gemeten verkeersgegevens hebben voorrang.</string>
     <string name="ecoRoute">Zuinig (maximaal 100 km/u)</string>
+    <string name="truckDimensionsInvalid">Controleer de afmetingen van de vrachtwagen bij Opties.</string>
     <string name="truckHeight">Hoogte (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
@@ -814,8 +822,11 @@
     <string name="airHourlyNote">Uurlijkse metingen op stations. Daartussen wordt niets geschat. Recente metingen zijn voorlopig.</string>
     <string name="airAttributionEea">Metingen © Europees Milieuagentschap (EEA), stations © Europese Commissie. Index van OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rondt de metingen af en berekent de index.</string>
-    <string name="airDatabase">Als de lijst metingen uit Cyprus bevat, vallen de rechten van OpenWebMap op de gecombineerde stationsdatabank onder CC BY-SA 4.0. De gegevens van elke aanbieder behouden hun eigen licentie.</string>
+    <string name="airDatabase">Als de lijst metingen uit Cyprus of van AirGradient bevat, vallen de rechten van OpenWebMap op de gecombineerde stationsdatabank onder CC BY-SA 4.0. De gegevens van elke aanbieder behouden hun eigen licentie.</string>
     <string name="airProvisional">Voorlopig</string>
+    <string name="airSensor">Indicatieve PM2,5-sensor · geen index</string>
+    <string name="airHourEnding">Uur tot %1$s</string>
+    <string name="airSensorFiltered">Gefilterd door OpenWebMap</string>
     <string name="airMeasuredAt">Gemeten %1$s</string>
     <string name="airLatest">Laatste meting %1$s</string>
     <string name="airOld">Vage stippen: meting ouder dan 2 uur</string>
@@ -855,6 +866,7 @@
     <string name="parkingFreeOf">%1$s van %2$s plekken vrij</string>
     <string name="parkingFreeOne">1 plek vrij</string>
     <string name="parkingFree">%1$s plekken vrij</string>
+    <string name="parkingRiders">Gewone plaatsen alleen voor reizigers van %1$s</string>
     <string name="parkingFull">Vol</string>
     <string name="parkingUsual">Hoe vol het meestal is</string>
     <string name="parkingUsualDay">Dag</string>
@@ -1239,6 +1251,7 @@
     <string name="reachHintCar">Het gekleurde gebied toont hoe ver je van hier komt. Autotijden houden rekening met actueel verkeer.</string>
     <string name="reachHintTransit">Vertrek %1$s, volgens de dienstregeling: zo ver kom je van deur tot deur als je op het beste moment vertrekt. Een schatting met tot 20 min lopen aan elk eind: een rivier of snelweg ertussen kan het langer maken.</string>
     <string name="reachNoStops">Geen halte binnen 20 min lopen waarvan we een dienstregeling hebben.</string>
+    <string name="reachNoModes">Sta minstens één vorm van openbaar vervoer toe om het gebied te zien.</string>
     <string name="reachNoDepartures">Volgens onze dienstregelingen vertrekt hier in dit uur niets. Probeer een andere tijd.</string>
     <string name="reachNoTimetable">Onze dienstregelingen lopen alleen van %1$s tot en met %2$s.</string>
     <string name="reachNoTransit">Deze server kan het gebied voor het openbaar vervoer nog niet tonen.</string>
@@ -1286,7 +1299,7 @@
     <string name="rentCar">Met een auto van %1$s</string>
     <string name="rentOpen">Pagina van de aanbieder openen</string>
     <string name="sharingData">Deelvoertuigen:</string>
-    <string name="transitWheelchairNote">De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.</string>
+    <string name="preferStepFreeWalksNote">We proberen trappen en roltrappen te vermijden op weg naar de eerste halte en vanaf de laatste halte. Reizen met trappen of ongecontroleerde looproutes blijven in de lijst staan met een waarschuwing. Vraag de vervoerder naar overstappen, toegang tot stations, liften en voertuigen.</string>
     <string name="streetPhotos">Straatfoto\'s</string>
     <string name="streetView">Straatbeeld</string>
     <string name="photoNearby">In de buurt gemaakt</string>

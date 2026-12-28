@@ -291,7 +291,7 @@ function useListAnswer<T>(stations: Nearby[], empty: T) {
 /** Live free spaces for the car parks in the list. */
 function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   const parks = places.filter((p) => p.def?.id === "parking");
-  type ParkingBadge = { free: number; credit: string };
+  type ParkingBadge = { free: number; credit: string; standardSpacesFor?: string };
   const [byId, setById] = useListAnswer(parks, new Map<string, ParkingBadge>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
@@ -310,7 +310,12 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
         const map = new Map<string, ParkingBadge>();
         for (const [id, site] of assignSites(parks, res.sites)) {
           const label = freeLabel(site);
-          if (label) map.set(id, { free: label.free, credit: parkingCredit(site) });
+          if (label)
+            map.set(id, {
+              free: label.free,
+              credit: parkingCredit(site),
+              standardSpacesFor: site.standardSpacesFor,
+            });
         }
         setById(map);
       })
@@ -1552,6 +1557,7 @@ export function CategoryPanel() {
             extra?.summary && extra.summary.toLowerCase() !== kindLabel(p.category)?.toLowerCase()
               ? extra.summary
               : undefined;
+          const spaces = parking.get(p.id);
           const reviews = ratings.get(p.id);
           const rating = reviews ? ratingBadge(reviews) : undefined;
           return (
@@ -1590,13 +1596,12 @@ export function CategoryPanel() {
                   ) : at === undefined ? (
                     <OpenLine state={openStates.get(p.id)} />
                   ) : null}
-                  {parking.get(p.id) ? (
-                    <span
-                      className={`charging-badge ${(parking.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}
-                    >
-                      {(parking.get(p.id)?.free ?? 0) > 0
-                        ? tn("parkingFree", parking.get(p.id)?.free ?? 0)
-                        : t("parkingFull")}
+                  {spaces ? (
+                    <span className={`charging-badge ${spaces.free > 0 ? "free" : "busy"}`}>
+                      {spaces.free > 0 ? tn("parkingFree", spaces.free) : t("parkingFull")}
+                      {spaces.standardSpacesFor
+                        ? ` · ${t("parkingRiders", { network: spaces.standardSpacesFor })}`
+                        : ""}
                     </span>
                   ) : null}
                   {own !== undefined && kind ? (

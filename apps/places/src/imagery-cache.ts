@@ -29,8 +29,7 @@ import {
  *   refetched, and served stale if the publisher is down.
  * - The cache is size-limited, all publishers together; the least recently written tiles go
  *   first. More publishers make it fuller, not larger.
- * - Per publisher (its server, which several sources can share; then each leaves two of the
- *   slots to the others): at most `concurrency` requests at a time and `ratePerSecond` on average
+ * - Per publisher (a server, or an explicit group including mirrors): at most `concurrency` requests at a time and `ratePerSecond` on average
  *   (token bucket, bursts up to `burst`). Requests wait up to 10 s for a slot (a map view
  *   loads ~30 tiles at once); beyond that, or with `maxQueue` waiting, we answer 503, so a
  *   client scraping through us can't turn into a flood on the publisher's WMS.
@@ -133,7 +132,7 @@ const SHARED_HOSTS = new Set(
 
 export class TileCache {
   private readonly opts: Required<TileCacheOptions>;
-  /** By the publisher's host. */
+  /** By publisher group or host. */
   private readonly queues = new Map<string, PublisherQueue<WantedTile>>();
   /** Until when a publisher is asked for single tiles only, by source. */
   private readonly singleUntil = new Map<string, number>();
@@ -301,7 +300,7 @@ export class TileCache {
   private queue(source: ImagerySource): PublisherQueue<WantedTile> {
     const { limits } = source;
     // by server, not by source: Italy's three years come from one
-    const host = hostOf(source);
+    const host = limits?.group ?? hostOf(source);
     let queue = this.queues.get(host);
     if (!queue) {
       const { ratePerSecond, burst } = this.opts;
@@ -309,7 +308,9 @@ export class TileCache {
       queue = new PublisherQueue({
         ...this.opts,
         concurrency,
-        perService: SHARED_HOSTS.has(host) ? Math.max(1, concurrency - 2) : concurrency,
+        // A small group spanning mirrors needs all three slots to load one view.
+        perService:
+          !limits?.group && SHARED_HOSTS.has(host) ? Math.max(1, concurrency - 2) : concurrency,
         ...(limits && {
           ratePerSecond: Math.min(ratePerSecond, limits.ratePerSecond),
           burst: Math.min(burst, limits.ratePerSecond * 4),

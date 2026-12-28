@@ -2,6 +2,7 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
@@ -128,15 +129,18 @@ enum class WalkType { WALK, HIKE }
 val SAC_LEVELS = 1..6
 const val DEFAULT_HIKE_DIFFICULTY = 3
 
+val TRUCK_HEIGHT = 1.5..5.0
+val TRUCK_WEIGHT = 2.0..60.0
+
 @Serializable
 data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
     val vehicle: Vehicle = Vehicle.CAR,
-    /** Truck dimensions (only for `Vehicle.TRUCK`). */
-    val truckHeightM: Double = 4.0,
-    val truckWeightT: Double = 18.0,
+    /** Truck dimensions. Null means a shared trip needs a correction. */
+    val truckHeightM: Double? = 4.0,
+    val truckWeightT: Double? = 18.0,
     val bikeType: BikeType = BikeType.CITY,
     val walkType: WalkType = WalkType.WALK,
     /** Hike only: the hardest SAC level allowed (`SAC_LEVELS`). */
@@ -173,12 +177,17 @@ data class RouteOptions(
      * by public transport; docs/data-sources/transit.md#park-and-ride.
      */
     val parkRide: Boolean = false,
+    val transitFilters: TransitFilters = TransitFilters(),
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
 ) {
+    val invalidTruck: Boolean
+        get() = vehicle == Vehicle.TRUCK &&
+            (truckHeightM == null || truckHeightM !in TRUCK_HEIGHT || truckWeightT == null || truckWeightT !in TRUCK_WEIGHT)
+
     fun speedRange(mode: TravelMode): IntRange? = when (mode) {
         TravelMode.CAR -> if (vehicle == Vehicle.CAR && !eco) 60..250 else null
         TravelMode.BIKE -> 5..60
@@ -270,6 +279,8 @@ data class Route(
      * destination): this route passes it. Shown with a warning, never taken by itself.
      */
     val passesClosure: Boolean = false,
+    /** Some feeds had not reached the router when it chose these roads. */
+    val trafficIncomplete: Boolean = false,
     /** A live closure on the usual route, confirmed by routing again with closures ignored. */
     val avoidedClosure: TrafficEvent? = null,
     /**

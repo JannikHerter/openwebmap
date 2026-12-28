@@ -579,8 +579,8 @@ data class UiState(
      */
     val linkOptions: RouteOptions? = null,
     /**
-     * Options imposed by a designed Tour or a two-wheeler intent stay with that trip even
-     * when edited. A shared directions link's options are taken over when changed.
+     * A designed Tour, a two-wheeler intent or a truck link that needs correction keeps its
+     * options on this trip even when edited. Other links' options are taken over when changed.
      */
     val tripOnly: Boolean = false,
     /**
@@ -767,7 +767,13 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
  * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
  * total). `source`: the charging feed's id ("bfe") or the parking credit including its publisher.
  */
-data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
+data class LiveCount(
+    val free: Int,
+    val total: Int?,
+    val parking: Boolean,
+    val source: String? = null,
+    val standardSpacesFor: String? = null,
+)
 
 /**
  * A gas station's price in the list: its own (`station`'s, with its publisher `feed` unless it
@@ -1182,9 +1188,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadAirStations() {
         val stations = c.placeInfo.airStations()
-        // a refresh that fails keeps the stations there are
+        // Keep indexed stations on failure. Sensors require a current grant.
         _air.update {
-            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(failed = it.stations == null, atMs = now())
+            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(
+                stations = it.stations?.filter { station -> station.monitorId == null },
+                failed = true, atMs = now(),
+            )
         }
     }
 
@@ -2959,7 +2968,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
-                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site)) }
+                freeLabel(site)?.let {
+                    live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site), standardSpacesFor = site.standardSpacesFor)
+                }
             }
         }
         val fuel = HashMap<String, FuelBadge>()
@@ -3692,7 +3703,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own }, tripOnly = false,
+                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+                tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -3911,9 +3923,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val server = c.settings.serverUrl
         val minutes = reachChoice(true, reach.minutes).second
         val regionalOnly = prefs.value.regionalOnly
+        val filters = routing.transitFilters
         reachJob = viewModelScope.launch {
             val area = try {
-                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly) }
+                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly, filters) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -4808,7 +4821,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun transitQuery(start: LngLat, to: Place, s: UiState, cursor: String? = null) =
-        TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
+        TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, filters = routing.transitFilters, missedChanges = true)
 
     /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
@@ -4922,7 +4935,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
+                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide, filters = options.transitFilters)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e
@@ -5146,18 +5159,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         alongJob?.cancel()
         evJob?.cancel()
         val transit = prefs.value.transit
+        val mode = prefs.value.mode
+        val options = routing
+        val invalidTruck = !transit && mode == TravelMode.CAR && options.invalidTruck
         _ui.update {
             // what was found along the routes of before is not along the new ones
-            if (keepShown && !transit && it.routes.isNotEmpty()) {
+            if (keepShown && !transit && !invalidTruck && it.routes.isNotEmpty()) {
                 it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE, ev = null)
             } else it.copy(
-                routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
+                routes = emptyList(), selectedRoute = 0, routeLoad = if (invalidTruck) RouteLoad.IDLE else RouteLoad.LOADING,
+                incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
                 transitSearch = null, itinerary = null, transitPaging = false,
             )
         }
-        val mode = prefs.value.mode
-        val options = routing
+        if (invalidTruck) {
+            clearModeTimes()
+            return
+        }
         routeJob = viewModelScope.launch {
             // "Your location" is a null start, or a place after swapping the ends or planning
             // a loop. Refresh both ends from one fix. Without one, reuse this trip's position.

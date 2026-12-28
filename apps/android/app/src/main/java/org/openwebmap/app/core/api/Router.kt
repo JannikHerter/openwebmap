@@ -158,6 +158,7 @@ internal data class VAlternate(val trip: VTrip? = null)
 
 @Serializable
 internal data class VResponse(
+    @kotlinx.serialization.Transient val missingTraffic: String? = null,
     /** Set by us: a truck's stops are on a road nearby, after "no path" to the stops themselves. */
     @kotlinx.serialization.Transient val movedStops: Boolean = false,
     /** Set by us: the car route only exists outside the time restrictions in force now. */
@@ -179,6 +180,11 @@ internal data class VResponse(
     val error: String? = null,
     val error_code: Int? = null,
 )
+
+private fun VResponse.trafficIncomplete(route: Route): Boolean {
+    val missing = missingTraffic ?: return false
+    return missing != "none" && (missing == "*" || route.countries.isEmpty() || missing.split(',').any { it in route.countries })
+}
 
 private fun refuseClosed(stops: List<LngLat>) {
     if (stops.any { inClosedArea(it, servedRegion.value.countries) }) throw RoutingException("a stop is in a closed area", noRoute = true)
@@ -219,7 +225,7 @@ private fun toSign(sign: VSign?): ManeuverSign? {
 
 /** Keep the parsed answer when RoutingHttp checks it before deciding on a fallback. */
 internal class ValidatedRouteResponse(response: HttpResponse, val decoded: VResponse) :
-    HttpResponse(response.status, response.body, response.local)
+    HttpResponse(response.status, response.body, response.local, missingTraffic = response.missingTraffic)
 
 internal typealias PhoneRoads = suspend (RoadLookup) -> RoadsAlong?
 
@@ -502,8 +508,9 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                     // fuel-saving: Valhalla plans (and times) the trip at no more than 100 km/h
                     if (options.eco && options.vehicle.supportsEco) put("top_speed", 100)
                     if (options.vehicle == Vehicle.TRUCK) {
-                        put("height", options.truckHeightM.coerceIn(1.5, 5.0))
-                        put("weight", options.truckWeightT.coerceIn(2.0, 60.0))
+                        if (options.invalidTruck) throw RoutingException("Invalid truck dimensions")
+                        put("height", options.truckHeightM)
+                        put("weight", options.truckWeightT)
                     }
                 }
                 TravelMode.BIKE -> {
@@ -1260,7 +1267,11 @@ class Router(
         }
         if (purpose == Purpose.MODE_TIME) bikeTab?.remember(body, res)
         val onPhone = res as? PhoneRouteResponse
-        val result = if (res.local) data.copy(local = true, phoneRoads = onPhone?.roads) else data
+        val result = when {
+            res.local -> data.copy(local = true, phoneRoads = onPhone?.roads)
+            mode == TravelMode.CAR && live && res.missingTraffic != null -> data.copy(missingTraffic = res.missingTraffic)
+            else -> data
+        }
         // (not for estimates of the time, nor a long walk: a second search takes seconds there,
         // and never came out clean)
         if (mode == TravelMode.WALK && !purpose.estimate && lineLength(waypoints) <= LONG_SEARCH_M && (exclude.isEmpty() || maxBusyRoads != null)) {
@@ -1555,9 +1566,6 @@ class Router(
             }
         }
         if (mode == TravelMode.WALK && options.wheelchair) live = withoutSteps(live, waypoints, mode, options)
-        // Both times must reflect the requested motorway speed to compare them.
-        val compareTime = !live.local && live.trip?.speedIncomplete != true
-        if (!compareTime) baseline?.cancel()
         val all = listOfNotNull(live.trip) + live.alternates.orEmpty().mapNotNull { it.trip }
         // wheelchair: an alternative over steps or an escalator is no alternative
         val trips = if (mode == TravelMode.WALK && options.wheelchair) all.filterIndexed { i, t -> i == 0 || !tripHasSteps(t) } else all
@@ -1566,6 +1574,7 @@ class Router(
             route.copy(
                 timeRestricted = live.ignoredTime,
                 passesClosure = live.passesClosure,
+                trafficIncomplete = live.trafficIncomplete(route),
                 nearbyStops = live.nearby,
                 busyRoads = live.busyRoads,
                 onPhone = live.local,
@@ -1578,6 +1587,9 @@ class Router(
                 plannedIncomplete = avoid.incomplete,
             )
         }
+        // Compare only when live traffic and the requested motorway speed were available.
+        val compareTime = !live.local && live.trip?.speedIncomplete != true && routes.firstOrNull()?.trafficIncomplete != true
+        if (!compareTime) baseline?.cancel()
         if (mode == TravelMode.CAR && waypoints.size > 2) routes.firstOrNull()?.let { knownLegs(it.legTimesS) }?.let {
             lastLegs = LastLegs(waypoints, legsOptions(options), it)
         }
@@ -1899,7 +1911,7 @@ class Router(
     // only when the router gave one route (over 500 km it gives a choice itself)
     private fun mayHaveAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?): Boolean {
         val best = listed.singleOrNull() ?: return false
-        return waypoints.size == 2 && !best.timeRestricted && !best.passesClosure && !best.onPhone &&
+        return waypoints.size == 2 && !best.timeRestricted && !best.passesClosure && !best.trafficIncomplete && !best.onPhone &&
             (planned == null || !options.avoidPlanned)
     }
 
@@ -1949,6 +1961,7 @@ class Router(
             } catch (_: Exception) {
                 null
             }?.takeIf { it.shape.size >= 2 && it.lengthM > 0 && it.timeS > 0 } ?: return@mapNotNull null
+            if (data.trafficIncomplete(route)) return@mapNotNull null
             trip to route
         }
         // by identity: two spots can give the same route, which is offered once
@@ -1996,8 +2009,11 @@ class Router(
         )
         // a reroute in a wheelchair goes round steps as the first route did
         if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options, underway)
-        return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
-            .copy(timeRestricted = data.ignoredTime, passesClosure = data.passesClosure, nearbyStops = data.nearby, onPhone = data.local)
+        val route = toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
+        return route.copy(
+            timeRestricted = data.ignoredTime, passesClosure = data.passesClosure, trafficIncomplete = data.trafficIncomplete(route),
+            nearbyStops = data.nearby, onPhone = data.local,
+        )
     }
 
     /**

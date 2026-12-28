@@ -24,6 +24,7 @@ import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
+import type { VehicleKind } from "../transit/motis.ts";
 import {
   type ExcludedSpot,
   exclusionSpots,
@@ -79,6 +80,7 @@ export interface RouteOptions {
    * long-distance coaches (tickets such as the Deutschlandticket).
    */
   regionalOnly: boolean;
+  excludedModes: VehicleKind[];
   /**
    * Public transport: take your own bike along, only on trips that carry bikes (where a feed
    * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
@@ -168,6 +170,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   avoidPlanned: false,
   sharing: false,
   regionalOnly: false,
+  excludedModes: [],
   bikeOnBoard: false,
   parkRide: false,
   evRangeKm: 0,
@@ -260,6 +263,8 @@ export interface Route {
    * destination): this route passes it.
    */
   passesClosure?: boolean;
+  /** Some feeds had not reached the router when it chose these roads. */
+  trafficIncomplete?: boolean;
   /** A car's stops (their indexes) that only a road nearby can stand in for. */
   nearbyStops?: number[];
   hasHighway: boolean;
@@ -350,6 +355,7 @@ interface ValhallaTrip {
 }
 
 interface ValhallaResponse {
+  missingTraffic?: string[];
   /** Set by us: the car route only exists outside the time restrictions in force now. */
   ignoredTime?: boolean;
   /** Set by us: the car route only exists through a live closure. */
@@ -972,6 +978,10 @@ async function request(
       data.error_code === 154,
     );
   }
+  if (mode === "auto" && live) {
+    const missing = res.headers.get("X-Owm-Traffic-Missing");
+    if (missing && missing !== "none") data.missingTraffic = missing.split(",");
+  }
   const missed = missedBy(waypoints, data.trip);
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
@@ -1404,6 +1414,17 @@ async function closuresToAvoid(
   };
 }
 
+/** Without countries on the route we can't rule out a missing feed. */
+function trafficIncomplete(route: Route, data: ValhallaResponse): boolean {
+  const missing = data.missingTraffic;
+  return (
+    !!missing &&
+    (missing.includes("*") ||
+      !route.countries?.length ||
+      route.countries.some((c) => missing.includes(c)))
+  );
+}
+
 /**
  * One route with live traffic and nothing else (no alternatives, no extras): navigation asks
  * for it now and then, to see whether today's traffic makes another way faster.
@@ -1441,6 +1462,7 @@ export async function fetchLiveRoute(
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
   if (data.passesClosure) route.passesClosure = true;
+  if (trafficIncomplete(route, data)) route.trafficIncomplete = true;
   if (data.nearby) route.nearbyStops = data.nearby;
   return route;
 }
@@ -1647,6 +1669,7 @@ export async function fetchRoutes(
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
+    if (trafficIncomplete(route, live)) route.trafficIncomplete = true;
     if (live.nearby) route.nearbyStops = live.nearby;
     if (plannedTime !== undefined) {
       route.departAt =
@@ -1694,7 +1717,7 @@ export async function fetchRoutes(
     const base = baselineRoute && readable(baselineRoute) ? baselineRoute : undefined;
     return labelled.map((route, i) => {
       // the baseline may take another road; only the best routes' total times are compared
-      if (i > 0 || !base) return route;
+      if (i > 0 || !base || route.trafficIncomplete) return route;
       return {
         ...route,
         baselineShape: base.shape,
@@ -1718,6 +1741,7 @@ export async function fetchRoutes(
     !(plannedTime !== undefined && options.avoidPlanned) &&
     !live.ignoredTime &&
     !live.passesClosure &&
+    !routes[0]?.trafficIncomplete &&
     routes.length === 1
       ? moreAlternatives(
           routes,
@@ -1774,7 +1798,14 @@ export async function fetchRoutes(
     const { fastest } = routeChoices(shown);
     const route = shown[fastest];
     const bestS = shown[0]?.baselineTimeS;
-    if (!route || fastest === 0 || bestS === undefined || route.speedIncomplete) return;
+    if (
+      !route ||
+      fastest === 0 ||
+      bestS === undefined ||
+      route.speedIncomplete ||
+      route.trafficIncomplete
+    )
+      return;
     // (a trip with stops has no alternatives)
     const ownS = await fetchLiveTimeS(route.shape, costing, options, [], signal, undefined, false);
     if (ownS === undefined || signal?.aborted) return;
@@ -1880,6 +1911,7 @@ async function moreAlternatives(
       // wheelchair: an alternative over steps or an escalator is no alternative
       if (wheelchair && tripHasSteps(data.trip)) return [];
       const route = toRoute(data.trip, "candidate", costing, borders);
+      if (trafficIncomplete(route, data)) return [];
       if (readable(route)) return [{ ...route, trip: data.trip }];
       incomplete();
       return [];

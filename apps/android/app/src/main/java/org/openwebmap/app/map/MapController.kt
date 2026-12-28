@@ -75,6 +75,7 @@ import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
+import org.openwebmap.app.core.model.AIR_SENSOR_COLOR
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.mapAirStations
 import org.openwebmap.app.core.model.SAVED_MIN_ZOOM
@@ -907,7 +908,7 @@ class MapController(
                 Point.fromLngLat(s.lon, s.lat),
                 JsonObject().apply {
                     addProperty("id", s.id)
-                    addProperty("index", s.index)
+                    addProperty("color", s.index?.let { AIR_COLORS[it] } ?: AIR_SENSOR_COLOR)
                     addProperty("old", isOldReading(s, airNowMs))
                 },
             )
@@ -928,7 +929,7 @@ class MapController(
         // an old reading (over two hours) faded: still there, but not as sure as the rest
         val opacity = Expression.switchCase(get("old"), literal(0.4f), literal(1f))
         val layer = CircleLayer(LAYER_AIR, SRC_AIR).withProperties(
-            circleColor(match(get("index"), literal("#888888"), *AIR_COLORS.mapIndexed { i, c -> stop(i, c) }.toTypedArray())),
+            circleColor(get("color")),
             circleRadius(interpolate(linear(), zoom(), stop(5, 3.5f), stop(9, 6f), stop(14, 9f))),
             // the light colours (very good, good) need an edge on a light map, very poor on a dark one
             circleStrokeColor(if (dark) "rgba(255, 255, 255, 0.75)" else "rgba(17, 24, 39, 0.55)"),

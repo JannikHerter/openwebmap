@@ -1354,15 +1354,17 @@ class RouterTest {
     }
 
     @Test
-    fun `a truck goes with its height and weight, within what a road sign can say`() {
-        val truck = costingOptions(TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 3.8, truckWeightT = 90.0, eco = true), live = true)
+    fun `a truck needs valid dimensions before asking for a route`() = runTest {
+        val options = RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 3.8, truckWeightT = 60.0, eco = true)
+        val truck = costingOptions(TravelMode.CAR, options, live = true)
         assertEquals("3.8", truck.at("truck", "height").text)
         assertEquals("60.0", truck.at("truck", "weight").text)
         // fuel-saving is for cars: a truck has its own speed
         assertNull(truck.at("truck", "top_speed"))
-        val low = costingOptions(TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 0.5, truckWeightT = 1.0), live = true)
-        assertEquals("1.5", low.at("truck", "height").text)
-        assertEquals("2.0", low.at("truck", "weight").text)
+        for (invalid in listOf(options.copy(truckHeightM = null), options.copy(truckWeightT = 90.0))) {
+            failure { router.routes(listOf(berlinHbf, potsdamHbf), TravelMode.CAR, invalid) }
+        }
+        assertTrue(http.requests.isEmpty())
         assertNull(costingOptions(TravelMode.CAR, RouteOptions(truckHeightM = 3.0), live = true).at("auto", "height"))
     }
 
@@ -2288,6 +2290,27 @@ class RouterTest {
         assertEquals(listOf("""{"type":0}""", null, null), routeRequests().map { it.json["date_time"]?.toString() })
         assertEquals(listOf(emptyList(), emptyList(), listOf(0, 1)), routeRequests().map { it.nearby })
         assertTrue(routeRequests().none { it.through })
+    }
+
+    @Test
+    fun `a live route remembers which feeds had reached the router when it was calculated`() = runTest {
+        val stops = listOf(ehrenfeld, messe)
+        val trip = fixture("route/koeln-car.json").replaceFirst(
+            "\"shape\"", "\"summary\":{\"admins\":[{\"country_code\":\"DE\"}]},\"shape\"",
+        )
+        var missing = "nl,de"
+        http.on("/api/route/route") {
+            checkNotNull(validatedRoute(HttpResponse(200, trip, missingTraffic = missing)))
+        }
+        val route = router.routes(stops, TravelMode.CAR, RouteOptions()).first()
+        assertTrue(route.trafficIncomplete)
+        assertNull(route.baselineTimeS)
+        suspend fun drive() = router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1")
+        missing = "*"
+        assertTrue(drive().trafficIncomplete)
+        missing = "nl"
+        assertFalse(drive().trafficIncomplete)
+        assertTrue(route.trafficIncomplete)
     }
 
     @Test

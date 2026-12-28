@@ -766,6 +766,13 @@ function AvoidedClosure({ event }: { event: TrafficEvent }) {
 
 function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
+  if (route.trafficIncomplete)
+    return (
+      <p className="fact warn">
+        <Icon name="warning" size={16} />
+        <span>{t("routeTrafficIncomplete")}</span>
+      </p>
+    );
   const uncovered = covered && route.countries?.some((c) => !covered.has(c));
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
@@ -1433,6 +1440,7 @@ export function DirectionsPanel() {
               !following &&
               !route.timeRestricted &&
               !route.passesClosure &&
+              !route.trafficIncomplete &&
               !options.avoidPlanned &&
               !visits.slice(1, -1).some(isFixed) &&
               routeSpeed(mode, options) === undefined ? (

@@ -98,6 +98,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed",
   },
   {
+    name: "Àrea Metropolitana de Barcelona – AMB Informació",
+    licence: "AMB open data",
+    url: "https://www.amb.cat/ca/web/area-metropolitana/dades-obertes/cataleg/detall/-/dataset/informacio-de-companyies--linies-i-recorreguts/1033377/11692",
+  },
+  {
+    name: "Generalitat de Catalunya. Departament de Territori, Habitatge i Transició Ecològica",
+    licence: "Llicència oberta d'ús d'informació - Catalunya",
+    url: "https://analisi.transparenciacatalunya.cat/d/bca2-b4i3",
+  },
+  {
     name: "Eusko Jaurlaritza – Gobierno Vasco (Moveuskadi)",
     licence: "CC BY 4.0",
     url: "https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/",
@@ -516,6 +526,26 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Armor Argoat Mobilité • Guingamp-Paimpol Mobilité",
     licence: "ODbL 1.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-urbain-scolaire-guingamp-paimpol-mobilite",
+  },
+  {
+    name: "Région Hauts-de-France – Aisne",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-parcours-theoriques-gtfs-du-reseau-routier-regional-de-transport-interurbain-02-aisne",
+  },
+  {
+    name: "Région Hauts-de-France – Nord",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-parcours-theoriques-gtfs-du-reseau-routier-regional-de-transport-scolaire-et-interurbain-59-nord",
+  },
+  {
+    name: "Région Hauts-de-France – Pas-de-Calais",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-parcours-theoriques-gtfs-du-reseau-routier-regional-de-transport-interurbain-62-pas-de-calais-1",
+  },
+  {
+    name: "Région Hauts-de-France – Somme",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-parcours-theoriques-gtfs-du-reseau-routier-regional-de-transport-interurbain-80-somme",
   },
   {
     name: "Pays de Saint Gilles Croix de Vie Agglomération",
@@ -1308,6 +1338,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.sardegnamobilita.it/open-data/quadri-orari-trenitalia",
   },
   {
+    name: "STA – altoadigemobilità (Open Data Hub)",
+    licence: "CC0",
+    url: "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables",
+  },
+  {
     name: "Regione Toscana, Autolinee Toscane S.p.A.",
     licence: "CC BY 4.0",
     url: "https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371",
@@ -1448,6 +1483,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://dados.gov.pt/en/datasets/gtfs-rede-mobi-cascais/",
   },
   {
+    name: "Busway Coimbra – SIT Metropolitano da Região de Coimbra (TRENMO)",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10224",
+  },
+  {
     name: "Fertagus",
     licence: "CC BY 4.0",
     url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/185",
@@ -1456,6 +1496,16 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Rede SIGA, Madeira",
     licence: "CC BY 4.0",
     url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/10228",
+  },
+  {
+    name: "Metropolitano de Lisboa",
+    licence: "CC BY 4.0",
+    url: "https://dados.gov.pt/datasets/gtfs-do-metropolitano-de-lisboa",
+  },
+  {
+    name: "Metro Transportes do Sul",
+    licence: "CC BY 4.0",
+    url: "https://nap-portugal.imt-ip.pt/nap/multimodalsupplydetail/200",
   },
   {
     name: "CIM do Tâmega e Sousa",

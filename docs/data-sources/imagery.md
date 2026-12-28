@@ -119,6 +119,9 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `fi-tku-2026` | Turku | City of Turku | WMS `turku.asiointi.fi/TeklaOGCWeb/WMS.ashx`, `Ilmakuva 2026 True ortho` | [CC BY 4.0](https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu) | © Turun kaupunki, Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0) | z19 tested, native resolution unspecified |
 | `se-gbg-2025` | Gothenburg | Göteborgs Stad | WMS `opengeodata.goteborg.se/services/ortofoto/wms/v1`, `orto_2025` | [CC0](https://catalog.goteborg.se/store/6/resource/2689) | Ortofoto 2025, Göteborgs Stad (CC0) | 25 cm |
 | `is-2025` | Eastern Iceland and Öræfi | Náttúrufræðistofnun | WMS `gis.natt.is/mapcache/web-mercator/wms`, `grunnkort-loftmynd` | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/bd0e7245-2f62-4b2a-82c3-3e6e10b7f9ee?language=eng) | Náttúrufræðistofnun 2025, Grunnkort – Loftmynd, 17–22 Aug 2025, Kort.gis.is (tiled, CC BY 4.0) | 25 cm or finer |
+| `is-aku-2021` | Akureyri, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/663a49426049ef00013b842a) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/f2fd04a5-e4f6-4a98-802b-b3b9077dde43?language=eng) | Drone imagery from Náttúrufræðistofnun – Akureyri, 10–30 Aug 2021, Svarmi · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | 15 cm |
+| `is-bud-2022` | Búðardalur, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/6633bbde6049ef00013b8250) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/1f72f031-d911-4514-be4f-43522aa1677d?language=eng) | Drone imagery from Náttúrufræðistofnun – Búðardalur, 1 Jun 2022 · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | 3 cm |
+| `is-hol-2022` | Hólmavík, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/663426676049ef00013b827c) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/e0b4e0b0-7a03-4a52-a336-5f562b725210?language=eng) | Drone imagery from Náttúrufræðistofnun – Hólmavík, 6 Jul 2022 · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | ~3 cm |
 | `hr-2025` | Eastern and southern Croatia | Državna geodetska uprava | [DOF5 WMS](https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities), `OI.OrthoimageCoverage` | [Otvorena dozvola](https://data.gov.hr/otvorena-dozvola) | Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola) | DOF5, 1:5,000 |
 | `md-2021` | Southern Moldova | AGCC | WMS `geodata.gov.md/geoserver/ows`, `orthophoto:2021_ortofoto_moldova_sud` | No conditions on access and use (see below) | Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled) | 20 cm |
 | `s2-2021` | Türkiye overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
@@ -238,12 +241,36 @@ The maps credit the survey year even when a newer edition is on sale elsewhere.
   allows commercial use, caching, adaptation and redistribution with attribution. Both apps
   link the surveys and licence and mark the tiling.
 - **Gothenburg**. The [city WMS](https://opengeodata.goteborg.se/services/ortofoto/wms/v1?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)
-  is CC0. We pin 2025. The western islands are only partly covered. Here and in Iceland we
+  is CC0. We pin 2025. The western islands are only partly covered. Here and for Iceland’s 2025 survey we
   stop upstream at z18 (about 32 and 25 cm per pixel respectively) and crop for z19.
 - **Iceland**. All 17,211 records in the [download index](https://gis.natt.is/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=loftmyndir:grunnkort_loftmynd_nidurhal&propertyName=dags&outputFormat=csv)
   date from 17, 20, 21 or 22 August 2025. The [open data terms](https://www.natt.is/en/resources/open-data)
   apply. The WMS accepts 1.3.0 and sends PNG even for a JPEG request. Check the index, credit
   and footprint again when the rolling layer grows, and change the cache id.
+- **Iceland’s drone flights** (checked 2026-12-28). The three institute records in the table
+  each link their own OpenAerialMap upload and specify the required source line and
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The grant covers commercial use,
+  server and client copies, processing, redistribution and print. Follow the
+  [institute’s attribution rules](https://www.natt.is/en/resources/open-data) and
+  [OpenAerialMap terms](https://openaerialmap.org/legal/). Credit Svarmi for Akureyri’s public
+  15 cm product and the uploader Landmælingar Íslands and Open Imagery Network contributors
+  on all three. The dates are flight dates. The map stops at z19 (about 12 cm per pixel here).
+  The [drone WMS](https://gatt.natt.is/geonetwork/srv/api/records/5b03d33a-8b31-4f01-9b34-e9c64f8d8133?language=eng)
+  combines five surveys without a date selector. To keep the dates and rights tied to the
+  actual images, use only the three pinned XYZ paths from the mirror records (`properties.tms`).
+  They redirect to HOT’s tile service. The separate `/wmts` capability URLs returned 503.
+  Leave the newer `is-2025` above them. All four share three slots and four requests per
+  second on average. Fetch on demand only, keeping licensed copies in the usual bounded cache.
+  Before changing a raster, recheck both records, dates and grants, retrace and change its cache id.
+
+  Run `python3 scripts/data/imagery-coverage-wms.py --drones <directory>` with rasterio and
+  shapely 2. A fresh directory saves the metadata and nine z12 tiles. The masks include two
+  overview pixels of margin clipped to the rotated raster footprints. Even inside the bounding
+  box a corner can return 404 (Búðardalur 19/230465/136038). Trace edges in the native
+  projection before transforming to WGS84 (Akureyri 19/235797/134215). Skip the usual 550 m
+  extension. The tiles themselves supply the exact edges, including
+  holes. At 17/57642/33495 in Hólmavík the PNG had 2,548 transparent pixels. In Akureyri
+  17/58949/33515 was a full JPEG and 14/7364/4194 was entirely transparent.
 - **Croatia**. The [agency](https://geoportal.dgu.hr/cms/podaci-i-servisi/) lists a separate
   anonymous service. Its capabilities explicitly apply the [open licence](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html)
   to both data and service. It allows commercial redistribution and changes. The credit links the
@@ -442,11 +469,12 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   keeps no list of files: 5 MB of memory at 100,000 files, where the list it kept before took
   28 MB (measured 2026-12-23; it would have been ~280 MB at a million). On 2026-12-23
   production held 24,000 tiles, 475 MB.
-- **Politeness**: per publisher (its host: Italy's three years are one) at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
+- **Politeness**: per publisher (host or shared group for mirrors) at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
   a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
-  Where a host has several sources, one gets at most two slots less than the host (4 of 6), so
-  that one that hangs doesn't hold up the others.
+  On a shared host each source leaves two slots free for the others (4 of 6).
+  Iceland shares its smaller budget across hosts. A single survey may use all three
+  slots so a cold map view can load before the queue expires.
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a source is paused
   for a minute, the others of its host go on. Concurrent requests for the same tile share one upstream fetch. Turns go in

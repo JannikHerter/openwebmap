@@ -479,10 +479,13 @@ describe("fetchRoutes: national borders", () => {
       summary: { length: 10, time: 600 },
     });
     vi.stubGlobal("fetch", async () =>
-      Response.json({
-        trip: trip(leg("CH", "CH")),
-        alternates: [{ trip: trip(leg("CH", "DE", "CH")) }, { trip: trip(leg("CH"), leg("DE")) }],
-      }),
+      Response.json(
+        {
+          trip: trip(leg("CH", "CH")),
+          alternates: [{ trip: trip(leg("CH", "DE", "CH")) }, { trip: trip(leg("CH"), leg("DE")) }],
+        },
+        { headers: { "X-Owm-Traffic-Missing": "de" } },
+      ),
     );
     const routes = await fetchRoutes(
       [
@@ -493,6 +496,7 @@ describe("fetchRoutes: national borders", () => {
       DEFAULT_ROUTE_OPTIONS,
     );
     expect(routes.map((r) => r.crossesBorder)).toEqual([false, true, true]);
+    expect(routes.map((r) => !!r.trafficIncomplete)).toEqual([false, true, true]);
   });
 
   it("checks only unnamed stretches against the outline, even close to the border", async () => {

@@ -243,6 +243,15 @@ class RoutingHttp(
     /** The answer as a JSON object, or null for anything else. */
     private fun top(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
 
+    // Only Router.lanes asks for OSRM. Live times and imported tracks need a trip.
+    private fun laneRequest(body: String): Boolean {
+        val request = if ("\"format\"" in body) top(body) else null
+        return request?.get("format") == JsonPrimitive("osrm") && request["shape_match"] == JsonPrimitive("walk_or_snap")
+    }
+
+    /** The server answered, but the phone's graph may match a road the server's couldn't. */
+    private class UnmatchedLanes(answer: HttpResponse) : HttpResponse(answer.status, answer.body)
+
     /**
      * Whether this is a router's word on what was asked: a route with its line, its time,
      * lanes or edges, or the router's "no" with a code. Not a gateway's error, a Wi-Fi's login
@@ -251,17 +260,16 @@ class RoutingHttp(
      */
     private fun fromRouter(path: String, body: String, answer: HttpResponse): HttpResponse? {
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return null
+        if (answer.status == 400 && path == "/api/route/trace_route" && laneRequest(body) &&
+            top(answer.body)?.get("code") == JsonPrimitive("NoSegment")
+        ) return UnmatchedLanes(answer)
         if (!answer.ok) return answer.takeIf { ROUTER_ERROR.containsMatchIn(answer.body) }
         val valid = when (path.substringAfterLast('/')) {
             // Only an explicit time estimate from Router can omit the turns. Decide from
             // our outgoing request, never from what happens to be missing in the reply.
             "route" -> return validatedRoute(answer, summaryOnly = SUMMARY_REQUEST.containsMatchIn(body))
             "trace_route" -> {
-                // Only Router.lanes asks for OSRM. Live times and imported tracks need a trip.
-                val request = if ("\"format\"" in body) top(body) else null
-                if (request?.get("format") == JsonPrimitive("osrm") && request["shape_match"] == JsonPrimitive("walk_or_snap")) {
-                    return org.openwebmap.app.core.api.validatedLanes(answer)
-                }
+                if (laneRequest(body)) return org.openwebmap.app.core.api.validatedLanes(answer)
                 val trip = top(answer.body)?.get("trip") as? JsonObject
                 val summary = trip?.get("summary") as? JsonObject
                 val time = summary?.get("time") as? JsonPrimitive
@@ -288,7 +296,7 @@ class RoutingHttp(
             if (isDown(key)) own = phone(tiles, path, body, host)
         }
         if (own?.ok == true) own.also { answer.cancel() }
-        else answer.await() ?: own ?: phone(tiles, path, body, host)
+        else answer.await()?.takeUnless { it is UnmatchedLanes } ?: own ?: phone(tiles, path, body, host)
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
@@ -328,8 +336,9 @@ class RoutingHttp(
             return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
         }
         if (inBackground()) return queued(tiles, path, body, host, key)
-        server(path, body)?.let { return it }
-        serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+        val answer = server(path, body)
+        if (answer == null) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+        else if (answer !is UnmatchedLanes) return answer
         return phone(tiles, path, body, host)
     }
 
