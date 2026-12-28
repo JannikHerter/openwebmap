@@ -30,7 +30,8 @@ jobs:
           for x in now gb; do gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/tt.tar.zst"; rm "$W/dl/tt.tar.zst"; done
           cp -r "$W/now" "$W/now2"
           sudo apt-get update -qq || true; sudo apt-get install -y -qq python3-yaml binutils "linux-tools-$(uname -r)" >/dev/null || sudo apt-get install -y -qq linux-tools-azure >/dev/null
-          lscpu | grep Model; perf --version; sudo perf stat -e instructions,cycles,cache-misses,dTLB-load-misses true 2>&1 | tail -12
+          lscpu | grep Model; perf --version; sudo perf stat -e instructions,cycles,cache-misses,dTLB-load-misses true 2>&1 | tail -12 || true
+          sudo perf record -q -F 1999 -e cpu-clock -o /tmp/p.data -- sh -c 'i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done'; sudo perf script -i /tmp/p.data -F ip,sym | head -3
           docker create --name bin "$MOTIS_IMAGE" >/dev/null; docker cp bin:/motis "$W/motis"; docker rm bin >/dev/null
       - name: Profile
         run: |
