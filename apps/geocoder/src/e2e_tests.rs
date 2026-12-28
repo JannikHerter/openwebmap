@@ -830,6 +830,7 @@ fn a_dash_after_the_house_number() {
         ("Haubtstraße+5-Köln+50667", vec![31]),
         ("Hauptstraße+5-Kolx", vec![31]),
         ("Rue+Haute+13-Parix", vec![51]),
+        ("Rue+Haute+13-Parix,+France", vec![51]),
         // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
         ("Rue+Haute+13-bis+Paris", vec![52]),
         ("Rue+Haute+15-bis+Paris", vec![53]),

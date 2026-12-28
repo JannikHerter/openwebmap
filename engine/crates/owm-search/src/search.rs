@@ -738,11 +738,11 @@ fn streets_without_numbers(
         let ask = Ask { one_in_name: true, filter: &filter, ..ctx.ask(ctx.needs(rest, Part::Anywhere)) };
         g.run(ask, 0, ctx.e.weights().k_global / 2, ctx.e.weights().k_local * 2)?;
         for &id in g.found.keys() {
-            let info = g.missing.now(ctx.e.info(id))?.flatten();
+            let Some(info) = g.missing.now(ctx.e.info(id))?.flatten() else { continue };
             // (nor every Rue Haute for "Rue Haute 13-Parix", where what is read as the addition may be the town)
-            if info.is_some_and(|Info { n, .. }| {
-                town::street_typed(&n, rest, &ctx.same) && (!joined || town::more_typed(&n, rest, &ctx.same))
-            }) {
+            if town::street_typed(&info.n, rest, &ctx.same)
+                && (!joined || town::town_typed(ctx.e, &g.missing, &info, rest, &ctx.same)?)
+            {
                 streets.push(id);
             }
         }

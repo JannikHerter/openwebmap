@@ -59,10 +59,17 @@ internal fun streetTyped(names: Map<String, String>, words: List<String>, same: 
         long(it) || it.take(1).any { c -> c in '0'..'9' }
     }.any { it.isEmpty() }
 
-/** More was typed than the street's name, like its town: "Hoofdstraat Haren", but not "Rue Haute". */
-internal fun moreTyped(names: Map<String, String>, words: List<String>, same: SameWords): Boolean {
-    val name = wordsOf(today(names).values)
-    return words.any { w -> name.none { it.startsWith(w) || it in same[w].orEmpty() } }
+/**
+ * The street's town, quarter or postcode was typed too, not only its name and perhaps the country:
+ * "Hoofdstraat Haren", but not "Rue Haute France". A word that is in the street's name just as well
+ * says nothing about the town.
+ */
+internal fun townTyped(index: RegionIndex, info: DocInfo, typed: List<String>, same: SameWords): Boolean {
+    val town = info.postcode?.let { words(it) + normPostcode(it) }.orEmpty() +
+        info.parts.take(CITY + 1).filter { it != 0 }.flatMap { wordsOf(index.part(it).orEmpty().values) }
+    val name = wordsOf(today(info.names).values)
+    fun best(word: String, own: Set<String>) = (same[word].orEmpty() + word).maxOf { level(it, listOf(own)) }
+    return town.toSet().let { all -> typed.any { best(it, all) > best(it, name) } }
 }
 
 /**

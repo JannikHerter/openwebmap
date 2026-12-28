@@ -938,9 +938,9 @@ class OfflineSearch(val index: RegionIndex) {
             val found = HashMap<Int, Found>()
             pick(p, cells, found, filtered(all, p, includes, false, emptyList()), 0, true, W.K_GLOBAL / 2, W.K_LOCAL * 2)
             found.keys.filterTo(streets) { id ->
-                val names = index.info(id)?.names ?: return@filterTo false
+                val info = index.info(id) ?: return@filterTo false
                 // (nor every Rue Haute for "Rue Haute 13-Parix", where what is read as the addition may be the town)
-                streetTyped(names, rest, ctx.same) && (rest in plain || moreTyped(names, rest, ctx.same))
+                streetTyped(info.names, rest, ctx.same) && (rest in plain || townTyped(index, info, rest, ctx.same))
             }
         }
         return streets

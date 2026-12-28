@@ -108,10 +108,26 @@ pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String
     besides(&today(names), &typed, same, count).iter().any(Vec::is_empty)
 }
 
-/// More was typed than the street's name, like its town: "Hoofdstraat Haren", but not "Rue Haute".
-pub fn more_typed(names: &Names, typed: &[String], same: &[(String, Vec<String>)]) -> bool {
-    let name = word_set(today(names).values());
-    typed.iter().any(|w| !name.iter().any(|x| x.starts_with(w.as_str()) || others(same, w).contains(x)))
+/// The street's town, quarter or postcode was typed too, not only its name and perhaps the country: "Hoofdstraat
+/// Haren", but not "Rue Haute France". A word that is in the street's name just as well says nothing about the town.
+pub fn town_typed(
+    e: &dyn Index,
+    missing: &Missing,
+    info: &Info,
+    typed: &[String],
+    same: &[(String, Vec<String>)],
+) -> Answer<bool> {
+    let mut town: HashSet<String> =
+        info.pc.iter().flat_map(|pc| text::words(pc).into_iter().chain([text::norm_postcode(pc)])).collect();
+    for id in info.a[..=CITY].iter().filter(|id| **id != 0) {
+        let names = missing.now(e.part(*id))?.flatten().unwrap_or_default();
+        town.extend(word_set(names.values()));
+    }
+    let name = word_set(today(&info.n).values());
+    let best = |w: &String, own: &HashSet<String>| {
+        others(same, w).iter().chain([w]).map(|w| level(w, [own].into_iter())).max()
+    };
+    Ok(typed.iter().any(|w| best(w, &town) > best(w, &name)))
 }
 
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
