@@ -37,7 +37,7 @@ jobs:
           for n in 1 2; do m=(); for x in $f; do [[ -s data/transit/feeds/$x.gtfs.zip ]] || m+=("$x"); done; ((${#m[@]})) || break; echo "missing: ${m[*]}, again in 10 minutes"; sleep 600; python3 -I scripts/data/transit-feeds.py download "${m[@]}" || true; done
           ls -l data/transit/feeds/gb-*
       - if: always()
-        run: python3 -I trial/far-stops.py data/transit/feeds out/far-stops.jsonl 2>&1 | tee out/far-stops.txt
+        run: python3 -I trial/far-rule.py "$PWD/trial/prepare.py" data/transit/feeds 2>&1 | tee out/far-rule.txt
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: files, path: out, retention-days: 7 }
