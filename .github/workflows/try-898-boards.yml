@@ -1,0 +1,59 @@
+name: Trial - cancellation on a shared vehicle
+on:
+  push:
+    branches: [t3/try-898-boards]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 115 }
+  test:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    env: { MOTIS_BUILD_MEM: 14g, MOTIS_BUILD_JOBS: 4 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/ci/runner-swap.sh; df -h /
+      - run: scripts/data/build-transit-motis.sh
+      - name: Compare boards and search with and without the fix
+        run: |
+          set -euo pipefail
+          image=$(sed -n 's/^BUILD_IMAGE="\(.*\)"/\1/p' scripts/data/build-transit-motis.sh)
+          src=$PWD/data/transit/motis-src
+          inside() {
+            docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$src:/w" -w /w/motis --entrypoint bash "$image" -eo pipefail -c "$1"
+          }
+          build_tests() {
+            inside "cmake --build build --target nigiri-test motis-test -j4 > /w/$1.log 2>&1" || { tail -100 "$src/$1.log"; exit 1; }
+          }
+          build_tests fixed
+          status=0
+          inside './build/motis-test --gtest_filter="motis.stop_times*:motis.trip_*" > /w/board.txt 2>&1' || status=1
+          inside 'cd deps/nigiri; ../../build/deps/nigiri/nigiri-test --gtest_brief=1 > /w/nigiri.txt 2>&1' || status=1
+          grep -aE 'Failure|FAILED|PASSED|tests from' "$src"/{board,nigiri}.txt || true
+          # Identical fixture and declarations. Restore just the original implementations.
+          git -C "$src/motis" apply --reverse "$PWD/motis-revert.patch"
+          git -C "$src/motis/deps/nigiri" apply --reverse "$PWD/nigiri-revert.patch"
+          build_tests original
+          board=0
+          engine=0
+          inside './build/motis-test --gtest_filter=motis.stop_times_cancel_one_trip_of_block > /w/board-before.txt 2>&1' || board=$?
+          inside 'cd deps/nigiri; ../../build/deps/nigiri/nigiri-test --gtest_filter=cancel_after_delay.* > /w/nigiri-before.txt 2>&1' || engine=$?
+          tail -n 70 "$src"/{board-before,nigiri-before}.txt
+          [[ $board == 1 && $engine == 1 ]]
+          grep -aF 'dep->tripCancelled_' "$src/board-before.txt"
+          grep -aF 'fr.is_cancelled()' "$src/nigiri-before.txt"
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: board-checks
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            data/transit/motis-src/*.txt
+            data/transit/motis-src/*.log

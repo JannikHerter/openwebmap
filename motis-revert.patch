@@ -1,0 +1,60 @@
+diff --git a/src/endpoints/stop_times.cc b/src/endpoints/stop_times.cc
+index 7c3cb8c..b24396b 100644
+--- a/src/endpoints/stop_times.cc
++++ b/src/endpoints/stop_times.cc
+@@ -545,7 +545,7 @@ api::stoptimes_response stop_times::operator()(
+                                             : n::event_type::kDep)
+                                      : base_ev_type;
+             auto const& agency = s.get_provider(ev_type);
+-            auto const run_cancelled = fr.is_cancelled();
++            auto const run_cancelled = s.is_trip_cancelled(ev_type);
+             auto place = to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_,
+                                   query.language_, s);
+             if (query.withAlerts_) {
+diff --git a/src/endpoints/trip.cc b/src/endpoints/trip.cc
+index ead1a51..d4a0ebd 100644
+--- a/src/endpoints/trip.cc
++++ b/src/endpoints/trip.cc
+@@ -34,6 +34,7 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
+                                         query.tripId_, tt_.external_interval());
+ 
+   auto fr = n::rt::frun{tt_, rtt, r};
++  auto const trip_cancelled = fr.is_cancelled();
+   fr.stop_range_.to_ = fr.size();
+   fr.stop_range_.from_ = 0U;
+   auto const from_l = fr[0];
+@@ -44,7 +45,7 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
+   auto blocked = osr::bitvec<osr::node_idx_t>{};
+   auto gbfs_rd = gbfs::gbfs_routing_data{};
+ 
+-  return journey_to_response(
++  auto result = journey_to_response(
+       w_, l_, pl_, tt_, tags_, nullptr, nullptr, rtt, matches_, nullptr,
+       shapes_, gbfs_rd, ae_, tz_,
+       {.legs_ = {n::routing::journey::leg{
+@@ -66,6 +67,11 @@ api::Itinerary trip::operator()(boost::urls::url_view const& url) const {
+       query.detailedLegs_, false, query.withScheduledSkippedStops_,
+       config_.timetable_.value().max_matching_distance_, kMaxMatchingDistance,
+       api_version, false, false, query.language_);
++  // The joined leg covers the vehicle, but the request names one trip.
++  if (query.joinInterlinedLegs_ && !result.legs_.empty()) {
++    result.legs_.front().cancelled_ = trip_cancelled;
++  }
++  return result;
+ }
+ 
+ }  // namespace motis::ep
+diff --git a/src/journey_to_response.cc b/src/journey_to_response.cc
+index a7557d3..7eb0a69 100644
+--- a/src/journey_to_response.cc
++++ b/src/journey_to_response.cc
+@@ -674,7 +674,8 @@ api::Itinerary journey_to_response(
+                         enter_stop.trip_short_name(n::event_type::kDep, lang)}},
+                     .displayName_ = {std::string{
+                         enter_stop.display_name(n::event_type::kDep, lang)}},
+-                    .cancelled_ = fr.is_cancelled(),
++                    .cancelled_ =
++                        enter_stop.is_trip_cancelled(n::event_type::kDep),
+                     .source_ = fmt::to_string(fr.dbg()),
+                     .fareTransferIndex_ = fare_indices.transform(
+                         [](auto&& x) { return x.transfer_idx_; }),

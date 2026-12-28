@@ -1,0 +1,134 @@
+diff --git a/src/rt/frun.cc b/src/rt/frun.cc
+index d2d3ab54..a46f0430 100644
+--- a/src/rt/frun.cc
++++ b/src/rt/frun.cc
+@@ -512,6 +512,12 @@ std::optional<date::sys_days> run_stop::looped_calendar_since(
+ 
+ bool run_stop::is_cancelled() const { return get_stop().is_cancelled(); }
+ 
++bool run_stop::is_trip_cancelled(event_type const ev) const {
++  return fr_->is_rt() && rtt() != nullptr
++             ? rtt()->section_cancelled(fr_->rt_, section_idx(ev))
++             : fr_->is_cancelled();
++}
++
+ bool run_stop::in_allowed() const { return get_stop().in_allowed(); }
+ 
+ bool run_stop::out_allowed() const { return get_stop().out_allowed(); }
+@@ -789,7 +795,16 @@ bool frun::is_cancelled() const {
+     return false;
+   }
+   if (is_rt()) {
+-    return rtt_->rt_transport_is_cancelled_[to_idx(rt_)];
++    auto const it = rtt_->cancelled_sections_.find(rt_);
++    if (it == rtt_->cancelled_sections_.end() || stop_range_.size() < 2U) {
++      return rtt_->rt_transport_is_cancelled_[to_idx(rt_)];
++    }
++    for (auto i = stop_range_.from_; i + 1U < stop_range_.to_; ++i) {
++      if (!it->second[i]) {
++        return false;
++      }
++    }
++    return true;
+   }
+   if (is_scheduled()) {
+     return !rtt_->is_transport_active(t_.t_idx_, t_.day_);
+diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
+index 681299fe..e7e339f6 100644
+--- a/src/rt/gtfsrt_update.cc
++++ b/src/rt/gtfsrt_update.cc
+@@ -526,7 +526,7 @@ bool update_run(source_idx_t const src,
+       return false;
+     }
+   } else {
+-    rtt.rt_transport_is_cancelled_.set(to_idx(r.rt_), false);
++    rtt.set_cancelled(r, false);
+   }
+ 
+   auto const& rtt_const = rtt;
+@@ -609,8 +609,19 @@ bool update_run(source_idx_t const src,
+       } else {
+         // Just reset in case a track change / skipped stop got reversed.
+         if (location_seq[stop_idx] != stp) {
+-          stp = location_seq[stop_idx];
+-          auto reset_stop = stop{stp};
++          // A new delay must not reopen the neighbouring cancelled trip.
++          auto const s = stop{location_seq[stop_idx]};
++          auto const in = stop_idx != last_stop_idx_of_trip ||
++                          stop_idx + 1U == location_seq.size() ||
++                          !rtt.section_cancelled(r.rt_, stop_idx);
++          auto const out = stop_idx != r.stop_range_.from_ || stop_idx == 0U ||
++                           !rtt.section_cancelled(
++                               r.rt_, static_cast<stop_idx_t>(stop_idx - 1U));
++          auto const reset_stop =
++              stop{s.location_idx(), in && s.in_allowed(),
++                   out && s.out_allowed(), in && s.in_allowed_wheelchair(),
++                   out && s.out_allowed_wheelchair()};
++          stp = reset_stop.value();
+           rtt.dispatch_stop_change(r, stop_idx, event_type::kArr,
+                                    reset_stop.location_idx(),
+                                    reset_stop.out_allowed());
+diff --git a/src/rt/rt_timetable.cc b/src/rt/rt_timetable.cc
+index 919a5e1a..cd0d2cfc 100644
+--- a/src/rt/rt_timetable.cc
++++ b/src/rt/rt_timetable.cc
+@@ -327,9 +327,45 @@ void rt_timetable::update_lbs(timetable const& tt) {
+   copy(bwd_search_lb_graph_, tmp_bwd_lbs);
+ }
+ 
++bool rt_timetable::section_cancelled(rt_transport_idx_t const t,
++                                     stop_idx_t const section) const {
++  auto const it = cancelled_sections_.find(t);
++  return it == cancelled_sections_.end() ? rt_transport_is_cancelled_[to_idx(t)]
++                                         : it->second[section];
++}
++
++void rt_timetable::set_cancelled(rt::run const& r, bool const cancelled) {
++  auto const n = rt_transport_location_seq_[r.rt_].size();
++  auto const idx = to_idx(r.rt_);
++  if (r.stop_range_.from_ == 0U && r.stop_range_.to_ >= n) {
++    rt_transport_is_cancelled_.set(idx, cancelled);
++    cancelled_sections_.erase(r.rt_);
++    return;
++  }
++  if (rt_transport_is_cancelled_[idx] == cancelled &&
++      !cancelled_sections_.contains(r.rt_)) {
++    return;
++  }
++
++  auto& sections = cancelled_sections_[r.rt_];
++  sections.resize(n - 1U);
++  if (rt_transport_is_cancelled_[idx]) {
++    sections.one_out();
++  }
++  auto const to = std::min(r.stop_range_.to_, static_cast<stop_idx_t>(n));
++  for (auto i = r.stop_range_.from_; i + 1U < to; ++i) {
++    sections.set(i, cancelled);
++  }
++  auto const count = sections.count();
++  rt_transport_is_cancelled_.set(idx, count == sections.size());
++  if (count == 0U || count == sections.size()) {
++    cancelled_sections_.erase(r.rt_);
++  }
++}
++
+ void rt_timetable::cancel_run(rt::run const& r) {
+   if (r.is_rt()) {
+-    rt_transport_is_cancelled_.set(to_idx(r.rt_), true);
++    set_cancelled(r, true);
+ 
+     // The search doesn't look at the flag, only at where one can get on and
+     // off: close the trip's stops, as with a train that skips them all. Other
+diff --git a/src/rt/vdv_aus.cc b/src/rt/vdv_aus.cc
+index 2cef91bf..10e787e1 100644
+--- a/src/rt/vdv_aus.cc
++++ b/src/rt/vdv_aus.cc
+@@ -531,7 +531,7 @@ void updater::update_run(rt_timetable& rtt,
+   if (!fr.is_rt()) {
+     fr.rt_ = rtt.add_rt_transport(src_idx_, tt_, fr.t_);
+   } else {
+-    rtt.rt_transport_is_cancelled_.set(to_idx(fr.rt_), false);
++    rtt.set_cancelled(fr, false);
+   }
+ 
+   auto delay = std::optional<duration_t>{};
