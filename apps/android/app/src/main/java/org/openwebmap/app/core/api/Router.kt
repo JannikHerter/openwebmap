@@ -404,6 +404,20 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
  */
 private const val NEARBY_M = 150
 
+private fun JsonObjectBuilder.stopSearch(nearby: Boolean, passing: Boolean = false) {
+    if (nearby) put("radius", NEARBY_M)
+    // A stop far from every road would be put on a ferry line, however far away:
+    // 6 km across Tenerife without its roads were 2,626 km, to Huelva and back.
+    putJsonObject("search_filter") {
+        if (!passing) put("exclude_ferry", true)
+        if (nearby) {
+            put("exclude_tunnel", true)
+            put("exclude_ramp", true)
+            put("max_road_class", "primary")
+        }
+    }
+}
+
 /** Sample spacing for elevation profiles (Valhalla `elevation_interval`). */
 private const val ELEVATION_INTERVAL_M = 30.0
 
@@ -1112,18 +1126,7 @@ class Router(
                             // traffic of then, and today's jams fade out as they do along a long
                             // drive (Valhalla: within an hour)
                             if (mode == TravelMode.CAR && timed) waitsS.getOrNull(i)?.takeIf { it > 0 }?.let { put("waiting", it) }
-                            if (i in nearby) put("radius", NEARBY_M)
-                            // A stop far from every road would be put on a ferry line, however far
-                            // away: 6 km across Tenerife without its roads were 2,626 km, to Huelva
-                            // and back.
-                            putJsonObject("search_filter") {
-                                if (!passing(i)) put("exclude_ferry", true)
-                                if (i in nearby) {
-                                    put("exclude_tunnel", true)
-                                    put("exclude_ramp", true)
-                                    put("max_road_class", "primary")
-                                }
-                            }
+                            stopSearch(i in nearby, passing(i))
                         },
                     )
                 }
@@ -1474,6 +1477,7 @@ class Router(
         headingDeg: Double?,
         purpose: Purpose,
         underway: Boolean,
+        checkOriginal: Boolean = false,
     ): List<Int> {
         suspend fun found(nearby: List<Int>) = try {
             request(
@@ -1486,6 +1490,9 @@ class Router(
             if (!e.noRoute) throw e
             false
         }
+        // Unlike ordinary routing, optimisation hasn't tried the exact stops without time
+        // restrictions yet. A temporary closure alone must never move a stop.
+        if (checkOriginal && found(emptyList())) return emptyList()
         val all = waypoints.indices.toList()
         if (!found(all)) return emptyList()
         var stops = all
@@ -2101,15 +2108,37 @@ class Router(
      * `optimizeStopOrder`).
      */
     suspend fun optimizeStopOrder(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions): List<Int> {
-        val body = buildJsonObject {
-            putJsonArray("locations") { waypoints.forEach { add(buildJsonObject { put("lon", it.lon); put("lat", it.lat); putJsonObject("search_filter") { put("exclude_ferry", true) } }) } }
-            put("costing", costingFor(mode, options))
-            put("costing_options", costingOptions(mode, options, live = true))
+        val costing = costingFor(mode, options)
+        suspend fun ask(nearby: List<Int> = emptyList()): HttpResponse {
+            val body = buildJsonObject {
+                putJsonArray("locations") {
+                    waypoints.forEachIndexed { i, p ->
+                        add(buildJsonObject {
+                            put("lon", p.lon)
+                            put("lat", p.lat)
+                            stopSearch(i in nearby)
+                        })
+                    }
+                }
+                put("costing", costing)
+                put("costing_options", costingOptions(mode, options, live = true))
+            }
+            return try {
+                http.postJson("/api/route/optimized_route", body.toString())
+            } catch (e: ApiException) {
+                throw RoutingException(e.message ?: "optimisation failed", cause = e)
+            }
         }
-        val res = try {
-            http.postJson("/api/route/optimized_route", body.toString())
-        } catch (e: ApiException) {
-            throw RoutingException(e.message ?: "optimisation failed", cause = e)
+        var res = ask()
+        if (!res.ok && mode == TravelMode.CAR && costing != "truck") {
+            val code = runCatching { lenientJson.decodeFromString<VResponse>(res.body).error_code }.getOrNull()
+            if (code == 442) {
+                val nearby = unreachableStops(
+                    waypoints, mode, options, headingDeg = null, purpose = if (res.local) Purpose.MODE_TIME else Purpose.COMPARISON,
+                    underway = false, checkOriginal = true,
+                )
+                if (nearby.isNotEmpty()) res = ask(nearby)
+            }
         }
         val order = runCatching {
             val trip = (lenientJson.parseToJsonElement(res.body) as JsonObject)["trip"] as JsonObject
