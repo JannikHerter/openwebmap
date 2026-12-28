@@ -27,6 +27,8 @@ interface Batch extends Range {
 }
 
 const MAX_BATCH = 512 * 1024;
+/** The first range PMTiles reads. */
+const HEADER = "bytes=0-16383";
 const rangeHeader = ({ offset, length }: Range) => `bytes=${offset}-${offset + length - 1}`;
 
 /** Join neighbours only. Even a one-byte gap belongs to something outside the area. */
@@ -56,17 +58,28 @@ export class SavingSource implements Source {
   private readonly cache: Cache;
   private readonly signal: AbortSignal;
   private readonly expected: string | undefined;
+  private readonly resumed: boolean | undefined;
   private readonly archive: PMTiles;
   private readonly ranges = new Map<string, TileRange>();
   private readonly saved = new Set<string>();
+  /** What an interrupted save left in the cache, by range, until it has been checked. */
+  private readonly left = new Set<string | null>();
   private version?: { etag: string | null; size: string };
 
-  /** `expected`: the only archive version (ETag) an update accepts. */
-  constructor(url: string, cache: Cache, signal: AbortSignal, expected?: string) {
+  /** `expected`: the only archive version (ETag) an update accepts. `resumed`: go on with an
+   * interrupted save, whose ranges are in the cache. */
+  constructor(
+    url: string,
+    cache: Cache,
+    signal: AbortSignal,
+    expected?: string,
+    resumed?: boolean,
+  ) {
     this.url = url;
     this.cache = cache;
     this.signal = signal;
     this.expected = expected;
+    this.resumed = resumed;
     this.archive = new PMTiles(this);
   }
 
@@ -104,6 +117,7 @@ export class SavingSource implements Source {
     const res = await fetchPatiently(this.url, {
       headers: { range: rangeHeader(range) },
       cache: "no-store",
+      priority: "low", // the map on screen first
       signal: this.signal,
     });
     if (res.status !== 206) {
@@ -154,10 +168,52 @@ export class SavingSource implements Source {
     this.bytes += bytes.length;
   }
 
+  /** Bytes of two archive versions don't fit together. So the header always comes from the server,
+   * and if it isn't the version that was interrupted, everything of that one goes. It goes before
+   * the new header is stored: whenever this stops, the header names the version of all the rest. */
+  private async findLeft() {
+    const etag = this.version?.etag;
+    const header = await this.cache.match(rangeKey(this.url, HEADER));
+    const same = etag?.startsWith('"') && header?.headers.get("etag") === etag;
+    for (const request of await this.cache.keys()) {
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname !== this.url) continue;
+      if (same) this.left.add(searchParams.get("owm-range"));
+      else await this.cache.delete(request);
+    }
+  }
+
+  /** A range from the interrupted save, if it is whole and of this version. */
+  private async kept(range: Range): Promise<ArrayBuffer | undefined> {
+    const key = rangeHeader(range);
+    if (!this.left.delete(key)) return undefined;
+    const copy = await this.cache.match(rangeKey(this.url, key));
+    const data = await copy?.arrayBuffer().catch(() => undefined);
+    if (copy?.headers.get("etag") !== this.version?.etag || data?.byteLength !== range.length)
+      return undefined;
+    this.saved.add(key);
+    this.bytes += range.length;
+    return data;
+  }
+
+  /** Checks the tiles of an interrupted save. What is good needs no download. */
+  checks() {
+    return [...this.ranges]
+      .filter(([key]) => this.left.has(key))
+      .map(([key, range]) => async () => {
+        if (!(await this.kept(range))) return;
+        this.ranges.delete(key);
+        for (const complete of range.callbacks) complete();
+      });
+  }
+
   /** Header and directories also go into the area under their exact original requests. */
   async getBytes(offset: number, length: number): Promise<RangeResponse> {
     const range = { offset, length };
+    const data = await this.kept(range);
+    if (data) return { data, etag: this.version?.etag ?? undefined };
     const response = await this.read(range);
+    if (offset === 0 && this.resumed) await this.findLeft();
     await this.store(range, response);
     return { data: response.data, etag: response.etag ?? undefined };
   }

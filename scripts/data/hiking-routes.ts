@@ -11,7 +11,8 @@
  * as separate pieces, alternatives and spurs included: they are chained from the longest into
  * one line, end to end; pieces that don't join it (a spur, a variant) are left out.
  */
-import { createReadStream, createWriteStream, renameSync, rmSync } from "node:fs";
+import { createReadStream, renameSync, rmSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { encodePolyline, simplifyLine } from "../../packages/shared/src/polyline.ts";
 import { geoJsonSeq } from "./lines.ts";
@@ -248,7 +249,10 @@ if (import.meta.main) {
   }
   const tmp = `${output}.tmp`;
   try {
-    await pipeline(rows(input), createWriteStream(tmp));
+    // opened first: a write stream still opening its file when the input fails would create it
+    // after the rmSync below
+    const file = await open(tmp, "w");
+    await pipeline(rows(input), file.createWriteStream());
     renameSync(tmp, output);
   } catch (error) {
     rmSync(tmp, { force: true });

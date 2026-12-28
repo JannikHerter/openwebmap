@@ -95,6 +95,7 @@ function namedPin(pin: Place, nearest: Place | undefined): Place {
     name: nearest.name,
     namedNear: true,
     ...(nearest.address ? { address: nearest.address } : {}),
+    ...(nearest.country ? { country: nearest.country } : {}),
   };
 }
 
