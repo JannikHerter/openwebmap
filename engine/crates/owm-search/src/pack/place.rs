@@ -15,6 +15,7 @@ use owm_store::Reader;
 
 use super::houses::IN_SHEET;
 use crate::model::{self, Doc, Info, Names};
+use crate::sort::sort;
 use crate::text;
 
 /// Coordinates are stored in steps of 1e-6° (11 cm), the ranking counts in 1e-7°.
@@ -236,6 +237,9 @@ impl Place {
                 terms.extend(p.names.iter().map(|(_, n)| text::norm_phrase(n)));
             }
         }
+        // (as in the server's `terms.bin`)
+        sort(&mut terms);
+        terms.dedup();
         let postcode = Some(address.postcode.clone()).filter(|p| !p.is_empty());
         Some(Info {
             n: names(&self.names, &shared.name_keys)?,
