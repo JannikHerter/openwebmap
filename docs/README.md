@@ -18,6 +18,7 @@
 - [data-sources/lez.md](data-sources/lez.md) — low-emission zones on car routes
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
+- [data-sources/opening-hours.md](data-sources/opening-hours.md) — how both apps read OSM's opening hours, and nights past midnight
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
 - [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
@@ -27,6 +28,7 @@
 - [data-sources/worship-names.md](data-sources/worship-names.md) — names for places of worship
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
+- [data-sources/street-signs.md](data-sources/street-signs.md) — where speed limit signs (street photos, Flanders' register) disagree with the map
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
 - [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)

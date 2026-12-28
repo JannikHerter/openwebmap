@@ -82,8 +82,9 @@ fn georgian(c: char) -> Option<&'static str> {
 /// The Armenian letters from `i` on: their Latin letters and how many they are.
 fn armenian(chars: &[char], i: usize) -> Option<(&'static str, usize)> {
     const LETTERS: [&str; 39] = [
-        "a", "b", "g", "d", "e", "z", "e", "y", "t", "zh", "i", "l", "kh", "ts", "k", "h", "dz", "gh", "ch", "m",
-        "y", "n", "sh", "o", "ch", "p", "j", "r", "s", "v", "t", "r", "ts", "v", "p", "k", "o", "f", "ev",
+        "a", "b", "g", "d", "e", "z", "e", "y", "t", "zh", "i", "l", "kh", "ts", "k", "h", "dz", "gh", "ch",
+        "m", "y", "n", "sh", "o", "ch", "p", "j", "r", "s", "v", "t", "r", "ts", "v", "p", "k", "o", "f",
+        "ev",
     ];
     let one = *LETTERS.get((chars[i] as usize).checked_sub(0x561)?)?;
     let next = chars.get(i + 1).copied();
@@ -180,7 +181,8 @@ fn greek(chars: &[char], i: usize) -> Option<(&'static str, usize)> {
 /// `s` in Latin letters as written in the country (lower case code; "" if it isn't known), in
 /// lower case, or None if it has no Greek, Cyrillic, Georgian or Armenian letters.
 pub fn latin(s: &str, cc: &str) -> Option<String> {
-    let foreign = |c: char| matches!(c as u32, 0x370..=0x3FF | 0x400..=0x52F | 0x531..=0x587 | 0x10D0..=0x10F0);
+    let foreign =
+        |c: char| matches!(c as u32, 0x370..=0x3FF | 0x400..=0x52F | 0x531..=0x587 | 0x10D0..=0x10F0);
     if !s.chars().any(foreign) {
         return None;
     }
