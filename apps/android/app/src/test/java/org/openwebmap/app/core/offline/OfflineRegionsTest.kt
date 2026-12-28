@@ -669,6 +669,33 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `a lane trace with no matching road tries the phone without delaying live times`() = runTest {
+        val path = "/api/route/trace_route"
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = fixture("trace/koeln-car-lanes.json")
+        val connection = RoutingHttp(
+            http, regions = { listOf(koeln) }, tilesOf = { tiles },
+            engine = { _, _, _ -> ok(lanes) }, offlineFirst = { false }, nowMs = { now },
+        )
+        val router = Router(connection, { "en" }) { "" }
+        val noSegment = """{"code":"NoSegment","message":"One of the supplied input coordinates could not snap to street segment."}"""
+        http.on(path) { HttpResponse(400, noSegment) }
+        assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
+        http.on(path) { ok(serverRoute) }
+        assertEquals(10.0, router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+        assertEquals(2, http.to(path).size)
+
+        // A server failure still pauses both kinds of trace, even with the same body.
+        http.on(path) { HttpResponse(503, noSegment) }
+        assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
+        http.on(path) { ok(serverRoute) }
+        assertNull(router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+        assertEquals(3, http.to(path).size)
+        now += RoutingHttp.SERVER_DOWN_MS
+        assertEquals(10.0, router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+    }
+
+    @Test
     fun `unusable lane replies and offline mode still get lanes from the phone`() = runTest {
         val path = "/api/route/trace_route"
         val route = routeFixture("route/koeln-car.json")
