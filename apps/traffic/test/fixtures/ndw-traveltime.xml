@@ -1,1 +1,106 @@
-<?xml version="1.0" encoding="UTF-8"?><SOAP:Envelope xmlns:SOAP="http://schemas.xmlsoap.org/soap/envelope/"><SOAP:Body><d2LogicalModel xmlns="http://datex2.eu/schema/2/2_0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><payloadPublication xsi:type="MeasuredDataPublication"><siteMeasurements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><measurementSiteReference targetClass="MeasurementSiteRecord" id="PNB05_BRE_Keizerstraat_N03" version="48"/><measurementTimeDefault>2026-11-19T14:32:00Z</measurementTimeDefault><measuredValue index="1"><measuredValue><basicData xsi:type="TravelTimeData"><travelTimeType>reconstituted</travelTimeType><travelTime accuracy="68.32064" numberOfInputValuesUsed="9" supplierCalculatedDataQuality="19.365683"><duration>36.178284</duration></travelTime></basicData><measuredValueExtension><measuredValueExtended><basicDataReferenceValue><referenceValueType>staticReferenceValue</referenceValueType><travelTimeData><travelTime accuracy="68.32064" numberOfInputValuesUsed="9" supplierCalculatedDataQuality="19.365683"><duration>33.17848</duration></travelTime></travelTimeData></basicDataReferenceValue></measuredValueExtended></measuredValueExtension></measuredValue></measuredValue></siteMeasurements><siteMeasurements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><measurementSiteReference targetClass="MeasurementSiteRecord" id="PUT03_GUH-Hoofdstraat-01-Li" version="62"/><measurementTimeDefault>2026-11-19T14:32:00Z</measurementTimeDefault><measuredValue index="1"><measuredValue><basicData xsi:type="TravelTimeData"><travelTimeType>reconstituted</travelTimeType><travelTime accuracy="100.0" numberOfInputValuesUsed="100" supplierCalculatedDataQuality="90.95884"><duration>24.645947</duration></travelTime></basicData><measuredValueExtension><measuredValueExtended><basicDataReferenceValue><referenceValueType>staticReferenceValue</referenceValueType><travelTimeData><travelTime accuracy="100.0" numberOfInputValuesUsed="100" supplierCalculatedDataQuality="90.95884"><duration>17.437681</duration></travelTime></travelTimeData></basicDataReferenceValue></measuredValueExtended></measuredValueExtension></measuredValue></measuredValue></siteMeasurements></payloadPublication></d2LogicalModel></SOAP:Body></SOAP:Envelope>
+<?xml version="1.0" encoding="UTF-8"?>
+<mc:messageContainer xmlns:mc="http://datex2.eu/schema/3/messageContainer" xmlns:nlxe="http://datex2.eu/schema/3/nlxExtensions" xmlns:inf="http://datex2.eu/schema/3/informationManagement" xmlns:roa="http://datex2.eu/schema/3/roadTrafficData" xmlns:ex="http://datex2.eu/schema/3/exchangeInformation" xmlns:olb="http://datex2.eu/schema/3/openlrBinary" xmlns:nlx="http://datex2.eu/schema/3/nlExtensions" xmlns:loc="http://datex2.eu/schema/3/locationReferencing" xmlns:com="http://datex2.eu/schema/3/common" modelBaseVersion="3">
+ <mc:payload xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="roa:MeasuredDataPublication" lang="nl" modelBaseVersion="3">
+  <com:publicationTime>2026-12-24T08:47:00.002063411Z</com:publicationTime>
+  <com:publicationCreator>
+   <com:country>nl</com:country>
+   <com:nationalIdentifier>NDWNL</com:nationalIdentifier>
+  </com:publicationCreator>
+  <roa:measurementSiteTableReference targetClass="roa:MeasurementSiteTable" id="NDW01_AVG_TRAVELTIME" version="latest"/>
+  <roa:headerInformation>
+   <com:confidentiality>noRestriction</com:confidentiality>
+   <com:informationStatus>real</com:informationStatus>
+  </roa:headerInformation>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="GEH01_EIN_RING_O16" version="59"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TravelTimeData">
+      <roa:travelTimeType>reconstituted</roa:travelTimeType>
+      <roa:travelTime accuracy="100.0" numberOfInputValuesUsed="99" supplierCalculatedDataQuality="75.02559">
+       <roa:duration>23.37482</roa:duration>
+      </roa:travelTime>
+      <roa:normallyExpectedTravelTime accuracy="100.0" numberOfInputValuesUsed="99" supplierCalculatedDataQuality="75.02559">
+       <roa:duration>17.224596</roa:duration>
+      </roa:normallyExpectedTravelTime>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:46:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="ABM01_1084_1086" version="10"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TravelTimeData">
+      <roa:travelTimeType>reconstituted</roa:travelTimeType>
+      <roa:travelTime accuracy="100.0" numberOfInputValuesUsed="53" supplierCalculatedDataQuality="32.449955">
+       <roa:duration>36.643078</roa:duration>
+      </roa:travelTime>
+      <roa:normallyExpectedTravelTime accuracy="100.0" numberOfInputValuesUsed="53" supplierCalculatedDataQuality="32.449955">
+       <roa:duration>34.17289</roa:duration>
+      </roa:normallyExpectedTravelTime>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:46:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="GRT03_MORO_2486_2" version="34"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TravelTimeData">
+      <roa:travelTimeType>estimated</roa:travelTimeType>
+      <roa:travelTime accuracy="0.0" numberOfIncompleteInputs="0" numberOfInputValuesUsed="0" standardDeviation="0.0">
+       <roa:duration>-1.0</roa:duration>
+      </roa:travelTime>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:45:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="ABM01_ASL_001HRL10_OP" version="36"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TravelTimeData">
+      <roa:travelTimeType>reconstituted</roa:travelTimeType>
+      <roa:travelTime accuracy="0.0" numberOfInputValuesUsed="0" supplierCalculatedDataQuality="0.0">
+       <com:dataError>true</com:dataError>
+       <roa:duration>-1.0</roa:duration>
+      </roa:travelTime>
+      <roa:normallyExpectedTravelTime accuracy="0.0" numberOfInputValuesUsed="0" supplierCalculatedDataQuality="0.0">
+       <com:dataError>true</com:dataError>
+       <roa:duration>-1.0</roa:duration>
+      </roa:normallyExpectedTravelTime>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:46:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+ </mc:payload>
+ <mc:exchangeInformation modelBaseVersion="3">
+  <ex:exchangeContext>
+   <ex:codedExchangeProtocol>snapshotPull</ex:codedExchangeProtocol>
+   <ex:exchangeSpecificationVersion>3</ex:exchangeSpecificationVersion>
+   <ex:supplierOrCisRequester>
+    <ex:internationalIdentifier>
+     <com:country>nl</com:country>
+     <com:nationalIdentifier>NDWNL</com:nationalIdentifier>
+    </ex:internationalIdentifier>
+   </ex:supplierOrCisRequester>
+  </ex:exchangeContext>
+  <ex:dynamicInformation>
+   <ex:exchangeStatus>online</ex:exchangeStatus>
+   <ex:messageGenerationTimestamp>2026-12-24T08:47:00.002063411Z</ex:messageGenerationTimestamp>
+  </ex:dynamicInformation>
+ </mc:exchangeInformation>
+</mc:messageContainer>

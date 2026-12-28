@@ -37,6 +37,9 @@ struct Inner {
 impl Remote {
     /// Its first `len` bytes too.
     pub fn open(url: &str, len: usize) -> Result<(Remote, Vec<u8>)> {
+        if len == 0 {
+            return Err(format!("{url}: cannot open an empty range").into());
+        }
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(30))
             .timeout_read(SILENCE)
@@ -47,17 +50,10 @@ impl Remote {
         let inner =
             Inner { agent, url: url.into(), etag: String::new(), requests: 0.into(), bytes: 0.into() };
         let (mut head, mut etag) = (Vec::new(), String::new());
-        inner.get(
-            0..len as u64,
-            |r| etag = r.header("etag").unwrap_or_default().into(),
-            |b| {
-                head.extend(b);
-                true
-            },
-        )?;
-        if etag.is_empty() || etag.starts_with("W/") {
-            return Err(format!("{url}: no ETag, a change in between would go unnoticed").into());
-        }
+        inner.get(0..len as u64, Some(&mut etag), |b| {
+            head.extend(b);
+            true
+        })?;
         Ok((Remote(Arc::new(Inner { etag, ..inner })), head))
     }
 
@@ -72,14 +68,10 @@ impl Remote {
 
     pub fn bytes(&self, range: Range<u64>) -> Result<Vec<u8>> {
         let mut out = Vec::with_capacity((range.end - range.start) as usize);
-        self.0.get(
-            range,
-            |_| (),
-            |b| {
-                out.extend(b);
-                true
-            },
-        )?;
+        self.0.get(range, None, |b| {
+            out.extend(b);
+            true
+        })?;
         Ok(out)
     }
 
@@ -102,14 +94,24 @@ impl Inner {
     fn get(
         &self,
         range: Range<u64>,
-        mut first: impl FnMut(&ureq::Response),
+        mut opening: Option<&mut String>,
         mut to: impl FnMut(Vec<u8>) -> bool,
     ) -> Result<()> {
         let (mut at, mut tries) = (range.start, 0);
         while at < range.end {
-            let failed = match self.ask(at..range.end) {
+            // Even the opening range can take several requests. Pin its version before taking any bytes.
+            let etag = opening.as_deref().unwrap_or(&self.etag);
+            let failed = match self.ask(at..range.end, etag) {
                 Ok(answer) => {
-                    first(&answer);
+                    if let Some(first) = opening.as_deref_mut() {
+                        let tag = answer.header("etag").unwrap_or_default();
+                        if tag.is_empty() || tag.starts_with("W/") {
+                            return Err(format!("{}: no strong ETag for the opening range", self.url).into());
+                        }
+                        if first.is_empty() {
+                            *first = tag.into();
+                        }
+                    }
                     let mut body = answer.into_reader();
                     loop {
                         let mut block = Vec::new();
@@ -143,18 +145,18 @@ impl Inner {
         Ok(())
     }
 
-    fn ask(&self, range: Range<u64>) -> std::result::Result<ureq::Response, Failed> {
+    fn ask(&self, range: Range<u64>, etag: &str) -> std::result::Result<ureq::Response, Failed> {
         self.requests.fetch_add(1, Relaxed);
         let mut request =
             self.agent.get(&self.url).set("range", &format!("bytes={}-{}", range.start, range.end - 1));
-        if !self.etag.is_empty() {
-            request = request.set("if-match", &self.etag);
+        if !etag.is_empty() {
+            request = request.set("if-match", etag);
         }
         match request.call() {
             Ok(a) if a.status() != 206 => {
                 Err(Failed::Now(format!("{}: the server sends no ranges ({})", self.url, a.status())))
             }
-            Ok(a) if !self.etag.is_empty() && a.header("etag").is_some_and(|e| e != self.etag) => {
+            Ok(a) if !etag.is_empty() && a.header("etag").is_some_and(|e| e != etag) => {
                 Err(Failed::Now(format!("{} has changed meanwhile: start again", self.url)))
             }
             Ok(a) => Ok(a),
@@ -253,7 +255,7 @@ impl Stream {
             let (send, receive) = mpsc::sync_channel((AHEAD as usize / BLOCK) / CONNECTIONS);
             let (remote, wanted) = (self.remote.clone(), range.clone());
             std::thread::spawn(move || {
-                let done = remote.0.get(wanted, |_| (), |b| send.send(Ok(b)).is_ok());
+                let done = remote.0.get(wanted, None, |b| send.send(Ok(b)).is_ok());
                 if let Err(e) = done {
                     let _ = send.send(Err(e));
                 }

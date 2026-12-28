@@ -2,6 +2,10 @@ package org.openwebmap.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.icu.text.MeasureFormat
+import android.icu.text.NumberFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,9 +16,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -27,10 +33,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +47,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
@@ -50,7 +63,11 @@ import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.PlacePhoto
+import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.model.HourAhead
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.hoursAhead
+import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.foreignLanguageName
@@ -252,6 +269,7 @@ private fun skyWord(sky: String): Int = when (sky) {
 
 private fun skyIcon(sky: String): Int = when (sky) {
     "drizzle", "rain", "sleet", "snow", "showers", "thunder" -> R.drawable.ic_rain
+    "clear" -> R.drawable.ic_sun
     else -> R.drawable.ic_cloud
 }
 
@@ -259,20 +277,82 @@ private fun skyIcon(sky: String): Int = when (sky) {
 internal fun stationName(name: String): String =
     name.lowercase(Locale.ROOT).replace(Regex("(^|[\\s/(.-])(\\p{L})")) { it.groupValues[1] + it.groupValues[2].uppercase(Locale.ROOT) }
 
-/** The weather now and of the next days. */
+/**
+ * The next 24 hours in a row that scrolls, on the clock of the place, and said so where the
+ * phone's shows another time (web: Forecast.tsx `ForecastHours`).
+ */
 @Composable
-internal fun ForecastSection(forecast: Forecast) {
+private fun ForecastHours(hours: List<HourAhead>, zone: ZoneId) {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val units = LocalDistanceUnits.current
+    val measures = remember(locale) {
+        MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, NumberFormat.getInstance(locale).apply { maximumFractionDigits = 1 })
+    }
+    // a dry day needs no empty line
+    val rainLine = hours.any { it.wet }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    if (hours.any { isElsewhere(it.start, zone) }) {
+        Text(
+            "${stringResource(R.string.forecastHours)} · ${stringResource(R.string.localTimeLabel)}",
+            style = MaterialTheme.typography.labelMedium,
+            color = quiet,
+        )
+    }
+    LazyRow(Modifier.padding(top = 2.dp, bottom = 6.dp).testTag("forecastHours"), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(hours) { hour ->
+            val time = clockTime(context, hour.start, zone)
+            val degrees = "${hour.tempC.roundToInt()}°"
+            val rain = if (hour.wet) measures.format(Measure(hour.precipMm, MeasureUnit.MILLIMETER)) else null
+            val wind = hour.windKph?.let {
+                val unit = if (units == DistanceUnits.MILES) MeasureUnit.MILE_PER_HOUR else MeasureUnit.KILOMETER_PER_HOUR
+                measures.format(Measure((it / units.kmPerUnit).roundToInt(), unit))
+            }
+            val spoken = listOfNotNull(
+                time,
+                stringResource(skyWord(hour.sky)),
+                degrees,
+                rain?.let { "${stringResource(R.string.forecastRain)} $it" },
+                wind?.let { "${stringResource(R.string.forecastWind)} $it" },
+            ).joinToString(", ")
+            Column(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(time, style = MaterialTheme.typography.labelMedium, color = quiet)
+                OwmIcon(skyIcon(hour.sky), null, size = 18.dp)
+                Text(degrees, style = MaterialTheme.typography.bodyMedium)
+                // a dry hour keeps the line, so that the wind stays in its row
+                if (rainLine) Text(rain.orEmpty(), style = MaterialTheme.typography.labelSmall)
+                Text(wind.orEmpty(), style = MaterialTheme.typography.labelSmall, color = quiet)
+            }
+        }
+    }
+}
+
+/** The weather now and of the next days; a tap on it opens the next hours. */
+@Composable
+internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) {
     val now = forecast.hours.firstOrNull() ?: return
     val locale = LocalConfiguration.current.locales[0]
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeForecast")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val hours = remember(forecast) { hoursAhead(forecast.hours) }
+    var open by rememberSaveable(placeId) { mutableStateOf(false) }
+    val toggle = { open = !open }
+    Column(Modifier.padding(start = 16.dp, end = 16.dp).testTag("placeForecast")) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(onClickLabel = stringResource(R.string.forecastHours), role = Role.Button, onClick = toggle)
+                .semantics { if (open) collapse { toggle(); true } else expand { toggle(); true } }
+                .heightIn(min = 48.dp)
+                .testTag("forecastNow"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OwmIcon(skyIcon(now.sky), null, size = 20.dp)
             Text(
                 "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
-                Modifier.padding(start = 8.dp),
+                Modifier.weight(1f, fill = false).padding(horizontal = 8.dp),
                 fontWeight = FontWeight.SemiBold,
             )
+            OwmIcon(R.drawable.ic_chevron_down, null, Modifier.rotate(if (open) 180f else 0f), size = 18.dp)
         }
+        if (open) ForecastHours(hours, zone)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             for (day in forecast.days.take(6)) {
                 val weekday = runCatching { LocalDate.parse(day.date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale) }.getOrDefault("")
