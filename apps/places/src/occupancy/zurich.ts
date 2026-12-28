@@ -33,6 +33,7 @@ function parse(csv: string): OccupancyReading[] {
 /** The city's swimming pools. Only indoor ones: the outdoor sensors keep counting in winter. */
 export const zurichPools: OccupancyPublisher = {
   id: "zurich",
+  feed: "zurich",
   source: "Sportamt Stadt Zürich (CC0)",
   timeZone: "Europe/Zurich",
   url: "https://data.stadt-zuerich.ch/dataset/ssd_spo_badi_aktuell/download/crowd-monitor.csv",

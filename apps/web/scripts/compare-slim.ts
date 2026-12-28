@@ -14,11 +14,13 @@ import { type FileHandle, open, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { VectorTile, type VectorTileFeature, type VectorTileLayer } from "@mapbox/vector-tile";
 import { expression, featureFilter, latest } from "@maplibre/maplibre-gl-style-spec";
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import type { LayerSpecification } from "maplibre-gl";
 import { PbfReader } from "pbf";
 import { type Entry, type Header, PMTiles, tileIdToZxy } from "pmtiles";
 import { MAP_MAXZOOM } from "../../places/src/offline-corridor.ts";
 import { BASEMAP_SOURCE, buildStyle } from "../src/map/style.ts";
+import { layersOf } from "./basemap-keep.ts";
 import { LANG, nativeAssets, ORIGIN } from "./export-native-style.ts";
 
 const args = process.argv.slice(2);
@@ -59,9 +61,15 @@ class Archive {
       if (e.runLength) yield e;
       else yield* this.entries(h, h.leafDirectoryOffset + e.offset, e.length);
   }
-  async layers(z: number, x: number, y: number): Promise<Record<string, VectorTileLayer>> {
+  /** Undefined: left out, the apps enlarge the coarser one (docs/map-style.md#tiles-left-out). */
+  async layers(
+    z: number,
+    x: number,
+    y: number,
+  ): Promise<Record<string, VectorTileLayer> | undefined> {
     const tile = await this.tiles.getZxy(z, x, y);
     if (!tile) throw new Error(`no tile ${z}/${x}/${y}`);
+    if (isCoarserTile(new Uint8Array(tile.data))) return;
     return new VectorTile(new PbfReader(new Uint8Array(tile.data))).layers;
   }
 }
@@ -135,8 +143,7 @@ function styles() {
   for (const [name, json] of Object.entries(nativeAssets())) readJson(json, `android ${name}`);
 }
 function readJson(json: string, name: string) {
-  const style = JSON.parse(json.replaceAll(`name:${LANG}`, "name:de"));
-  read(Array.isArray(style) ? style : style.layers, name);
+  read(layersOf(json.replaceAll(`name:${LANG}`, "name:de")), name);
 }
 
 const subject = (f: VectorTileFeature): Subject =>
@@ -147,7 +154,16 @@ const subject = (f: VectorTileFeature): Subject =>
     geometry: f.loadGeometry(),
   }) as unknown as Subject;
 
-const counts = { tiles: 0, layers: 0, features: 0, drawn: 0, values: 0, ids: 0, noIds: 0 };
+const counts = {
+  tiles: 0,
+  leftOut: 0,
+  layers: 0,
+  features: 0,
+  drawn: 0,
+  values: 0,
+  ids: 0,
+  noIds: 0,
+};
 const wrong: string[] = [];
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
@@ -240,6 +256,11 @@ for (const [z, entries] of zooms) {
     const [, x, y] = tileIdToZxy(e.tileId);
     const where = `${z}/${x}/${y}`;
     const [a, b] = await Promise.all([full.layers(z, x, y), slim.layers(z, x, y)]);
+    if (!a || !b) {
+      if (!a || z <= 10) wrong.push(`${where} is left out`);
+      counts.leftOut++;
+      continue;
+    }
     counts.tiles++;
     // the deepest tiles, and the deepest of a downloaded region, are drawn further in too
     const last = z === header.maxZoom || z === MAP_MAXZOOM ? 23 : z + 1;

@@ -5,7 +5,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::crc::crc32;
-use crate::pack::{Codec, Entry, MAX_BLOCK, Root, Section};
+use crate::pack::{Codec, Entry, MAX_BLOCK, PAGE, Root, Section};
+use crate::patch;
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -41,20 +42,25 @@ struct Pack {
     root_at: u64,
     len: u64,
     root: Option<Arc<Root>>,
-    /// the bytes from `root_at` on (they have the small directories)
-    head: Block,
+    /// the pages of the small directories, which come with the root, by their place in the file
+    near: HashMap<u64, Block>,
 }
 
 /// What a wanted range is.
 #[derive(Clone, Copy)]
 enum What {
     Root,
-    Page(u32),
+    /// a directory page: which one of which section
+    Page(usize, usize),
     Stored(Codec, u32),
 }
 
 struct Kept {
     data: Block,
+    /// came as a patch: the CRC of the stored block that it belongs to
+    against: Option<u32>,
+    /// `data` is the new block, not the patch any more
+    applied: bool,
     /// `Store.clock` when it was used last
     used: u64,
 }
@@ -97,7 +103,7 @@ impl Store {
     /// Adds a pack: its file's length and where its root starts, as the manifest says.
     pub fn open(&self, len: u64, root_at: u64) -> PackId {
         let mut packs = self.packs.borrow_mut();
-        packs.push(Pack { root_at, len, root: None, head: Arc::from([]) });
+        packs.push(Pack { root_at, len, root: None, near: HashMap::new() });
         PackId(packs.len() as u32 - 1)
     }
 
@@ -143,22 +149,49 @@ impl Store {
     }
 
     fn take_in(&self, r: Range, what: What, bytes: &[u8]) -> Option<()> {
+        let inflate = |bytes| {
+            miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok().map(Block::from)
+        };
+        let mut against = None;
         let data: Block = match what {
             What::Root => {
                 let root = Root::parse(bytes)?;
                 let pack = &mut self.packs.borrow_mut()[r.pack.0 as usize];
+                // the pages lie next to each other: no root names more than it has
+                let mut rest = bytes.len();
+                for s in &root.sections {
+                    for (i, page) in s.pages.iter().enumerate() {
+                        let Some(at) = page.offset.checked_sub(r.offset) else { continue };
+                        rest = rest.checked_sub(page.len)?;
+                        let stored = bytes.get(usize::try_from(at).ok()?..)?.get(..page.len)?;
+                        pack.near.insert(page.offset, s.unpack_page(i, stored)?.into());
+                    }
+                }
                 pack.root = Some(Arc::new(root));
-                pack.head = bytes.into();
                 return Some(());
             }
-            What::Page(crc) | What::Stored(_, crc) if crc32(bytes) != crc => return None,
-            What::Page(_) | What::Stored(Codec::Raw, _) => bytes.into(),
-            What::Stored(Codec::Deflate, _) => {
-                miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, MAX_BLOCK).ok()?.into()
+            What::Page(section, page) => {
+                let root = self.packs.borrow()[r.pack.0 as usize].root.clone()?;
+                let s = &root.sections[section];
+                (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
             }
+            What::Stored(_, crc) if crc32(bytes) != crc => return None,
+            What::Stored(Codec::Raw, _) => bytes.into(),
+            What::Stored(Codec::Deflate, _) => inflate(bytes)?,
+            What::Stored(Codec::Patch, _) => match bytes.split_first()? {
+                (&patch::WHOLE, whole) => inflate(whole)?,
+                (&patch::PATCHED, rest) => {
+                    let (crc, rest) = rest.split_first_chunk()?;
+                    against = Some(u32::from_le_bytes(*crc));
+                    inflate(rest)?
+                }
+                _ => return None,
+            },
         };
         self.bytes.set(self.bytes.get() + data.len());
-        self.kept.borrow_mut().insert((r.pack, r.offset), Kept { data, used: self.clock.get() });
+        self.kept
+            .borrow_mut()
+            .insert((r.pack, r.offset), Kept { data, against, applied: false, used: self.clock.get() });
         self.shrink();
         Some(())
     }
@@ -216,19 +249,57 @@ impl Store {
     /// Where a key's block is in one pack: `None` if the pack says nothing about the key.
     fn entry(&self, id: PackId, s: &Section, key: u64) -> Result<Option<Entry>, Stop> {
         let Some(page) = s.page_of(key) else { return Ok(None) };
-        let (offset, len) = s.page_range(page);
-        {
-            let packs = self.packs.borrow();
-            let p = &packs[id.0 as usize];
-            if let Some(at) = offset.checked_sub(p.root_at) {
-                let bytes = p.head.get(at as usize..).and_then(|b| b.get(..len)).ok_or(Stop::Damaged)?;
-                return Ok(s.find(bytes, key));
+        self.page(id, s, page, |bytes| s.find(bytes, key))
+    }
+
+    /// Reads an unpacked page of a directory.
+    fn page<T>(
+        &self,
+        id: PackId,
+        s: &Section,
+        page: usize,
+        read: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T, Stop> {
+        let at = s.pages[page];
+        let near = self.packs.borrow()[id.0 as usize].near.get(&at.offset).cloned();
+        match near.or_else(|| self.cached(id, at.offset)) {
+            Some(bytes) => Ok(read(&bytes)),
+            None => Err(self.want(id, at.offset, at.len, What::Page(s.number, page))),
+        }
+    }
+
+    /// The keys of all blocks, ascending. Reads the whole directory: for builders and checks, not for apps.
+    pub fn keys(&self, data: &Dataset, section: &str) -> Result<Vec<u64>, Stop> {
+        // from the oldest pack to the newest, which may say that a block is gone
+        let mut all = BTreeSet::new();
+        let mut missing = false;
+        for &id in data.0.iter().rev() {
+            let root = match self.root(id) {
+                Ok(root) => root,
+                Err(Stop::Miss) => {
+                    missing = true;
+                    continue;
+                }
+                Err(Stop::Damaged) => return Err(Stop::Damaged),
+            };
+            let Some(s) = root.section(section) else { continue };
+            for page in 0..s.count.div_ceil(PAGE) {
+                match self.page(id, s, page, |bytes| s.keys(page, bytes)) {
+                    Ok(keys) => {
+                        for (key, len) in keys {
+                            if len > 0 {
+                                all.insert(key)
+                            } else {
+                                all.remove(&key)
+                            };
+                        }
+                    }
+                    Err(Stop::Miss) => missing = true,
+                    Err(Stop::Damaged) => return Err(Stop::Damaged),
+                }
             }
         }
-        match self.cached(id, offset) {
-            Some(bytes) => Ok(s.find(&bytes, key)),
-            None => Err(self.want(id, offset, len, What::Page(s.page_crcs[page]))),
-        }
+        if missing { Err(Stop::Miss) } else { Ok(all.into_iter().collect()) }
     }
 
     /// The block with this key; `Ok(None)` if there is none.
@@ -250,18 +321,64 @@ impl Store {
                     return if missing { Err(Stop::Miss) } else { Ok(None) };
                 }
                 Ok(Some((codec, e))) => {
-                    return match self.cached(id, e.offset) {
-                        Some(b) if !missing => Ok(Some(b)),
-                        Some(_) => Err(Stop::Miss),
-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc))),
+                    let found = match codec {
+                        Codec::Patch => self.patched(data, section, key, (id, e)),
+                        _ => self.stored(id, codec, e),
                     };
+                    return if missing && found.is_ok() { Err(Stop::Miss) } else { found.map(Some) };
                 }
             }
         }
         if missing { Err(Stop::Miss) } else { Ok(None) }
     }
 
-    /// The CRC of a key's block without loading it: the version a live layer names.
+    fn stored(&self, id: PackId, codec: Codec, e: Entry) -> Result<Block, Stop> {
+        let want = || self.want(id, e.offset, e.len, What::Stored(codec, e.crc));
+        self.cached(id, e.offset).ok_or_else(want)
+    }
+
+    /// A block of a `Codec::Patch` section. It isn't known before it is there whether it is a patch, so the old
+    /// block is asked for with it: one round trip. Without the old block in `data` a patch is damage, also when the
+    /// new block is in memory because of another version of the data.
+    fn patched(
+        &self,
+        data: &Dataset,
+        section: &str,
+        key: u64,
+        (id, e): (PackId, Entry),
+    ) -> Result<Block, Stop> {
+        let base = *data.0.last().filter(|b| **b != id).ok_or(Stop::Damaged)?;
+        let mine = self.stored(id, Codec::Patch, e);
+        let state = self.kept.borrow().get(&(id, e.offset)).map(|k| (k.against, k.applied));
+        if let Some((None, _)) = state {
+            return mine;
+        }
+        let applied = matches!(state, Some((_, true)));
+        let old = self.root(base).and_then(|root| {
+            let s = root.section(section).filter(|s| s.codec != Codec::Patch).ok_or(Stop::Damaged)?;
+            let old = self.entry(base, s, key)?.filter(|old| old.len > 0).ok_or(Stop::Damaged)?;
+            let block = if applied { None } else { Some(self.stored(base, s.codec, old)?) };
+            Ok((block, old.crc))
+        });
+        // a new block that is whole has no old one, and that is no damage
+        let patch = mine?;
+        let (old, crc) = old?;
+        if state.and_then(|s| s.0) != Some(crc) {
+            return Err(Stop::Damaged);
+        }
+        let Some(old) = old else { return Ok(patch) };
+        let new: Block = patch::apply(&old, &patch).ok_or(Stop::Damaged)?.into();
+        if let Some(k) = self.kept.borrow_mut().get_mut(&(id, e.offset)) {
+            self.bytes.set(self.bytes.get() - k.data.len() + new.len());
+            (k.data, k.applied) = (new.clone(), true);
+        }
+        self.shrink();
+        Ok(new)
+    }
+
+    /// The CRC of a key's block without loading it: the version a live layer names. A block of a `Codec::Patch`
+    /// section has the CRC of what is stored there (its kind and the patch or the whole block), not that of the same
+    /// block in another pack.
     pub fn block_crc(&self, data: &Dataset, section: &str, key: u64) -> Result<Option<u32>, Stop> {
         for &id in &data.0 {
             let root = self.root(id)?;

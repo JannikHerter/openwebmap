@@ -68,6 +68,14 @@
     ["Kos (GR)", 27.288, 36.893, "Europe/Athens"],
     ["Bodrum (TR)", 27.43, 37.034, "Europe/Istanbul"],
     ["Chișinău (MD)", 28.83, 47.01, "Europe/Chisinau"],
-    ["Limassol (CY)", 33.03, 34.68, "Asia/Nicosia"]
+    ["Limassol (CY)", 33.03, 34.68, "Asia/Nicosia"],
+    ["Tbilisi", 44.79, 41.72, "Asia/Tbilisi"],
+    ["Telavi, Georgia's east", 45.47, 41.92, "Asia/Tbilisi"],
+    ["Batumi", 41.64, 41.64, "Asia/Tbilisi"],
+    ["Hopa, Türkiye's last town before Georgia", 41.42, 41.39, "Europe/Istanbul"],
+    ["Yerevan", 44.51, 40.18, "Asia/Yerevan"],
+    ["Kapan, Armenia's south", 46.41, 39.21, "Asia/Yerevan"],
+    ["Agarak, across the river from Iran", 46.2, 38.87, "Asia/Yerevan"],
+    ["Kars", 43.1, 40.6, "Europe/Istanbul"]
   ]
 }

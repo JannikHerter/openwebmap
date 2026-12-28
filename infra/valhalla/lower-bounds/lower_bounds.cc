@@ -18,7 +18,6 @@
 #include <array>
 #include <cmath>
 #include <mutex>
-#include <queue>
 
 using namespace valhalla::baldr;
 
@@ -247,7 +246,8 @@ std::shared_ptr<const LowerBoundsFile> LowerBoundsFile::Get(const std::string& d
   std::shared_ptr<LowerBoundsFile> file(new LowerBoundsFile());
   const auto problem = file->Open(path, metric, reader);
   if (problem.empty()) {
-    LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->vertices_) + " vertices");
+    LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->tables_.header->vertices) + " vertices" +
+             (file->tables_.packed ? ", packed" : ""));
   } else {
     LOG_WARN("No lower bounds, long routes will be slow: " + path + " " + problem);
     file.reset();
@@ -259,52 +259,44 @@ LowerBoundsFile::~LowerBoundsFile() {
   if (map_) {
     munmap(map_, size_);
   }
+  if (fd_ >= 0) {
+    close(fd_);
+  }
 }
 
 std::string
 LowerBoundsFile::Open(const std::string& path, const LowerBoundsMetric& metric, GraphReader& reader) {
-  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) {
+  fd_ = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd_ < 0) {
     return "can't be opened";
   }
   struct stat info{};
-  if (fstat(fd, &info) == 0 && static_cast<size_t>(info.st_size) >= sizeof(Header)) {
+  if (fstat(fd_, &info) == 0 && static_cast<size_t>(info.st_size) >= sizeof(Header)) {
     size_ = info.st_size;
-    map_ = mmap(nullptr, size_, PROT_READ, MAP_SHARED, fd, 0);
+    map_ = mmap(nullptr, size_, PROT_READ, MAP_SHARED, fd_, 0);
     if (map_ == MAP_FAILED) {
       map_ = nullptr;
     }
   }
-  close(fd);
   if (!map_) {
     return "can't be mapped";
   }
-  // a query reads a few arcs here and there: reading ahead would fill the memory with others
-  madvise(map_, size_, MADV_RANDOM);
+  // A query reads a few arcs here and there. The kernel would read 128 KB around each of them and
+  // fill the memory with others. MADV_RANDOM turns that off, but the kernel then also takes these
+  // pages for ones that nobody reads twice, and drops them first when memory is short. So the
+  // queries fetch small blocks themselves before they read them (LowerBounds::Fetch).
 
-  const auto* header = static_cast<const Header*>(map_);
-  if (header->magic != kMagic) {
-    return "is no file of this version";
+  if (const std::string problem = tables_.Open(map_, size_); !problem.empty()) {
+    return problem;
   }
+  const auto* header = tables_.header;
   if (header->costs != Costs(metric)) {
     return "was made for other costs";
   }
-  const uint64_t expected = sizeof(Header) + header->tiles * sizeof(Tile) +
-                            (header->nodes + header->vertices + 1) * sizeof(uint32_t) +
-                            header->arcs * sizeof(Arc) + header->edges;
-  if (size_ != expected) {
-    return "is cut off";
-  }
-  const auto* tiles = reinterpret_cast<const Tile*>(header + 1);
-  vertex_ = reinterpret_cast<const uint32_t*>(tiles + header->tiles);
-  first_arc_ = vertex_ + header->nodes;
-  arcs_ = reinterpret_cast<const Arc*>(first_arc_ + header->vertices + 1);
-  turns_ = reinterpret_cast<const uint8_t*>(arcs_ + header->arcs);
-  vertices_ = header->vertices;
 
   // Node ids are only the same within one build of the graph.
   tiles_.reserve(header->tiles);
-  for (const auto* tile = tiles; tile != tiles + header->tiles; ++tile) {
+  for (const auto* tile = tables_.tiles; tile != tables_.tiles + header->tiles; ++tile) {
     const auto graph_tile = reader.GetGraphTile(GraphId(tile->id));
     if (!graph_tile || Fingerprint(*graph_tile) != tile->fingerprint) {
       return "belongs to another road graph";
@@ -314,11 +306,53 @@ LowerBoundsFile::Open(const std::string& path, const LowerBoundsMetric& metric, 
   return "";
 }
 
+namespace {
+// 32 KB: a route soon needs the arcs of the vertices around too, and a disk takes hardly longer
+// for eight pages than for one.
+constexpr uint32_t kBlockBits = 15;
+} // namespace
+
+void LowerBoundsFile::Fetch(size_t block) const {
+  posix_fadvise(fd_, block << kBlockBits, 1u << kBlockBits, POSIX_FADV_WILLNEED);
+}
+
+void LowerBounds::Fetch(const void* from, size_t bytes) {
+  const size_t at = static_cast<const char*>(from) - static_cast<const char*>(file_->map_);
+  for (auto block = at >> kBlockBits; block <= (at + bytes - 1) >> kBlockBits; ++block) {
+    if (!fetched_[block]) {
+      fetched_[block] = true;
+      file_->Fetch(block);
+    }
+  }
+}
+
+template <typename Reach>
+void LowerBounds::FetchUpwards(std::vector<uint32_t>& vertices, const Reach& reach) {
+  const auto& tables = file_->tables_;
+  for (size_t next = 0; next < vertices.size();) {
+    const auto last = vertices.size();
+    for (auto i = next; i < last; ++i) {
+      Fetch(tables.ArcIndex(vertices[i]));
+    }
+    for (auto i = next; i < last; ++i) {
+      Fetch(tables.ArcData(vertices[i]));
+    }
+    for (; next < last; ++next) {
+      Arcs(vertices[next], [&](const LowerBoundsFile::Arc& arc) {
+        if (reach(arc)) {
+          vertices.push_back(arc.head);
+        }
+      });
+    }
+  }
+}
+
 void LowerBounds::Clear() {
   file_.reset();
   last_ = nullptr;
   from_ends_.clear();
   pages_.clear();
+  fetched_.clear();
 }
 
 void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End>& ends) {
@@ -326,56 +360,69 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
   file_ = fit.file;
   seconds_per_unit_ = fit.scale / LowerBoundsFile::kUnitsPerSecond;
   to_ = to;
-  pages_.resize((file_->vertices_ >> kPageBits) + 1);
+  pages_.resize((file_->tables_.header->vertices >> kPageBits) + 1);
+  fetched_.resize((file_->size_ >> kBlockBits) + 1);
 
   // The search space upwards from the ends, against the direction of travel for the way to them.
-  using Entry = std::pair<uint32_t, uint32_t>;
-  std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+  std::vector<uint32_t> found;
   for (const auto& end : ends) {
     const auto vertex = VertexOf(end.node);
-    const auto cost = static_cast<uint32_t>(std::max(end.cost, 0.f) / seconds_per_unit_);
     if (vertex == kNone) {
       continue;
     }
+    const auto cost = static_cast<uint32_t>(std::max(end.cost, 0.f) / seconds_per_unit_);
     const auto known = from_ends_.emplace(vertex, cost);
-    if (known.second || cost < known.first->second) {
-      known.first->second = cost;
-      queue.emplace(cost, vertex);
+    if (known.second) {
+      found.push_back(vertex);
     }
+    known.first->second = std::min(known.first->second, cost);
   }
-  while (!queue.empty()) {
-    const auto [cost, vertex] = queue.top();
-    queue.pop();
-    if (cost > from_ends_[vertex]) {
-      continue;
-    }
-    const auto* end = file_->arcs_ + file_->first_arc_[vertex + 1];
-    for (const auto* arc = file_->arcs_ + file_->first_arc_[vertex]; arc != end; ++arc) {
-      const auto weight = to_ ? arc->in : arc->out;
-      if (weight == kNone) {
-        continue;
+  const auto weight = [this](const LowerBoundsFile::Arc& arc) { return to_ ? arc.in : arc.out; };
+  FetchUpwards(found, [&](const LowerBoundsFile::Arc& arc) {
+    return weight(arc) != kNone && from_ends_.emplace(arc.head, kNone).second;
+  });
+  // An arc leads to a vertex with a lower number, so from the highest one down each vertex has its
+  // cost when its arcs are looked at.
+  std::sort(found.begin(), found.end(), std::greater<uint32_t>());
+  for (const auto vertex : found) {
+    const auto cost = from_ends_[vertex];
+    Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+      if (weight(arc) != kNone) {
+        auto& reached = from_ends_[arc.head];
+        reached = std::min(reached, cost + weight(arc));
       }
-      const auto reached = from_ends_.emplace(arc->head, cost + weight);
-      if (reached.second || cost + weight < reached.first->second) {
-        reached.first->second = cost + weight;
-        queue.emplace(cost + weight, arc->head);
-      }
-    }
+    });
   }
 }
 
 float LowerBounds::Get(const GraphId& node) {
   const auto vertex = VertexOf(node);
-  const auto cost = vertex == kNone ? kNone : Evaluate(vertex);
+  if (vertex == kNone) {
+    return std::numeric_limits<float>::infinity();
+  }
+  if (Slot(vertex) == kUnknown) {
+    Slot(vertex) = kFetched;
+    upwards_.assign(1, vertex);
+    FetchUpwards(upwards_, [this](const LowerBoundsFile::Arc& arc) {
+      if ((to_ ? arc.out : arc.in) == kNone || Slot(arc.head) != kUnknown) {
+        return false;
+      }
+      Slot(arc.head) = kFetched;
+      return true;
+    });
+  }
+  const auto cost = Evaluate(vertex);
   return cost == kNone ? std::numeric_limits<float>::infinity() : cost * seconds_per_unit_;
 }
 
 float LowerBounds::Turn(const GraphId& edge) {
   const auto* tile = TileOf(edge);
-  return tile && edge.id() < tile->edges
-             ? LowerBoundsFile::TurnCost(file_->turns_[tile->first_edge + edge.id()]) *
-                   seconds_per_unit_
-             : 0.f;
+  if (!tile || edge.id() >= tile->edges) {
+    return 0.f;
+  }
+  const auto* turn = file_->tables_.turns + tile->first_edge + edge.id();
+  Fetch(turn, sizeof(*turn));
+  return LowerBoundsFile::TurnCost(*turn) * seconds_per_unit_;
 }
 
 const LowerBoundsFile::Tile* LowerBounds::TileOf(const GraphId& id) {
@@ -392,7 +439,14 @@ const LowerBoundsFile::Tile* LowerBounds::TileOf(const GraphId& id) {
 
 uint32_t LowerBounds::VertexOf(const GraphId& node) {
   const auto* tile = TileOf(node);
-  return tile && node.id() < tile->nodes ? file_->vertex_[tile->first_node + node.id()] : kNone;
+  if (!tile || node.id() >= tile->nodes) {
+    return kNone;
+  }
+  const auto n = tile->first_node + node.id();
+  Fetch(file_->tables_.NodeIndex(n));
+  Fetch(file_->tables_.NodeData(n));
+  const auto vertex = file_->tables_.Vertex(n);
+  return vertex < file_->tables_.header->vertices ? vertex : kNone;
 }
 
 uint32_t& LowerBounds::Slot(uint32_t vertex) {
@@ -408,22 +462,21 @@ uint32_t& LowerBounds::Slot(uint32_t vertex) {
 // there, or straight down to the end. Each vertex is computed once per request.
 uint32_t LowerBounds::Evaluate(uint32_t vertex) {
   auto& slot = Slot(vertex);
-  if (slot != kUnknown) {
+  if (slot != kUnknown && slot != kFetched) {
     return slot;
   }
   const auto end = from_ends_.find(vertex);
   uint32_t best = end == from_ends_.end() ? kNone : end->second;
-  const auto* last = file_->arcs_ + file_->first_arc_[vertex + 1];
-  for (const auto* arc = file_->arcs_ + file_->first_arc_[vertex]; arc != last; ++arc) {
-    const auto weight = to_ ? arc->out : arc->in;
+  Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+    const auto weight = to_ ? arc.out : arc.in;
     if (weight >= best) {
-      continue; // also when closed in that direction
+      return; // also when closed in that direction
     }
-    const auto rest = Evaluate(arc->head);
+    const auto rest = Evaluate(arc.head);
     if (rest != kNone && rest + weight < best) {
       best = rest + weight;
     }
-  }
+  });
   return slot = best;
 }
 

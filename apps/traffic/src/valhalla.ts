@@ -1,6 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { lineLengthM } from "./polyline.ts";
 
 export interface MatchedEdge {
@@ -15,6 +15,8 @@ export interface MatchedEdge {
   use?: string;
   beginShapeIndex: number;
   endShapeIndex: number;
+  /** Road names and numbers, if `MatchOptions.names` asked for them. */
+  names?: string[];
 }
 
 export interface MatchResult {
@@ -44,6 +46,8 @@ export interface MatchOptions {
   /** Max distance (m) between two input points before the trace is split. */
   breakageDistanceM?: number;
   costing?: "auto" | "bicycle" | "pedestrian";
+  /** With the edges' names. The matcher keeps such a match as JSON, three times as big. */
+  names?: true;
 }
 
 interface TraceAttributesEdge {
@@ -154,7 +158,9 @@ export class ValhallaClient {
    * the directed edges it runs over. Returns undefined if no match was found.
    */
   async match(coords: Position[], options: MatchOptions = {}): Promise<MatchResult | undefined> {
-    return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+    if (!options.names) return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+    const attributes = [...EDGE_ATTRIBUTES, "edge.names"];
+    return this.traceAttributes(coords, options, attributes, (e) => ({ names: e.names ?? [] }));
   }
 
   /** Like `match`, with what `placeStretch` checks: names, the covered part, two-way or not. */
@@ -292,6 +298,16 @@ export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
   }
   if (current.length >= 2) parts.push(current);
   return parts.length ? parts : [match.shape];
+}
+
+/** The stretches of `edges` (some of the match's), as `TrafficEvent.closedRoads` has them. */
+export function closedRoadsOf(match: MatchResult, edges: readonly MatchedEdge[]): string[] {
+  const drawn = edges.filter((e) => e.endShapeIndex > e.beginShapeIndex);
+  if (!drawn.length) return [];
+  // (half a metre: far less than two roads are apart, and half the points)
+  return connectedParts({ ...match, edges: drawn }).map((part) =>
+    encodePolyline(simplifyLine(part, 0.5), 6),
+  );
 }
 
 /** A flow segment per connected piece (`id~1`, `id~2` … when there are several). */
