@@ -1,0 +1,16 @@
+{
+  "name": "@openwebmap/signs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Finds where the map is probably wrong: places the road signs seen in open street photos and compares them with what the router believes.",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openwebmap/shared": "workspace:*"
+  }
+}
