@@ -3,11 +3,14 @@
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,9 +140,36 @@ it("keeps the release before, to go back to, and what an app may still read", ()
   // monday went with wednesday's release; tuesday's was replaced a moment ago
   expect(packs().sort()).toEqual(days.slice(1).sort());
 
+  // Back to wednesday's, all of them old by now. It is in service until friday's comes, so it stays
+  // when saturday's comes too. Thursday's left service long ago.
   expect(run(["back"])).toBe("");
   expect(files().transit).toBe(days[2]);
-  pack("transit", "trips", ["friday"]);
-  expect(publish({ transit: "transit" }, { KEEP_HOURS: "-1" })).toBe("");
-  expect(packs().sort()).toEqual([days[2], files().transit].sort());
+  for (const release of readdirSync(join(root, "data/europe"))) {
+    utimesSync(join(root, "data/europe", release), 1, 1);
+  }
+  for (const day of ["friday", "saturday"]) {
+    pack("transit", "trips", [day]);
+    expect(publish({ transit: "transit" })).toBe("");
+    days.push(files().transit);
+  }
+  expect(packs().sort()).toEqual([days[2], days[4], days[5]].sort());
+});
+
+it("leaves the new packs where they were until they are in service", () => {
+  pack("transit", "trips", ["monday"]);
+  // (no release can be written: a file is in the place of its folder)
+  mkdirSync(join(root, "data"));
+  writeFileSync(join(root, "data/europe"), "");
+  expect(publish({ transit: "transit" })).not.toBe("");
+  expect(existsSync(join(root, "transit"))).toBe(true);
+  rmSync(join(root, "data/europe"));
+  expect(publish({ transit: "transit" })).toBe("");
+  expect(existsSync(join(root, "transit"))).toBe(false);
+  expect(packs()).toEqual([files().transit]);
+
+  // a link would point to nowhere, a pack in service would lose its name
+  pack("other", "trips", ["tuesday"]);
+  symlinkSync("other", join(root, "link"));
+  expect(publish({ transit: "link" })).toMatch(/is a link/);
+  expect(publish({ other: `data/${files().transit}` })).toMatch(/in service already/);
 });

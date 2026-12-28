@@ -438,7 +438,7 @@ http://:8080 {$OWM_SITE} {
 	# scripts/data/publish-packs.py puts them there. In a hidden folder of the tiles', which are mounted already.
 	handle_path /data/* {
 		# only what a release has: nothing hidden, nothing that is still being written
-		@known path_regexp ^/(current\.json|[a-z][a-z0-9-]*/[0-9]{8}-[0-9]{6}\.json|packs/[a-z0-9.]+-[0-9a-f]{32}\.pack)$
+		@known path_regexp ^/(current\.json|[a-z][a-z0-9-]*/[0-9]{8}-[0-9]{6}\.json|packs/[a-z][a-z0-9.]*-[0-9a-f]{32}\.pack)$
 		handle @known {
 			root * /srv/tiles/.engine
 			@none not file

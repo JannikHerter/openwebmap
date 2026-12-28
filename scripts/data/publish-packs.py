@@ -3,8 +3,8 @@
 back to the release before. Only Python's standard library: the serve host has no Node and no Rust.
 
   publish-packs.py <folder> publish <region> <dataset>=<pack file> …
-      a new release: the one in service with these datasets replaced. The files are moved into the folder, so they
-      have to be on the same disk. "<dataset>=" without a file takes a dataset out. Nothing changes if a pack is damaged
+      a new release: the one in service with these datasets replaced. The files are gone from
+      where they were once it is in service. They have to be on the folder's disk. "<dataset>=" without a file takes a dataset out. Nothing changes if a pack is damaged
       or doesn't fit to the others.
   publish-packs.py <folder> back
       the release before the one in service. Nothing is deleted.
@@ -15,10 +15,10 @@ The folder is data/tiles/.engine, where the gateway looks (infra/caddy/Caddyfile
                                   a dataset is a stack of packs, the newest first (one so far)
   packs/<dataset>-<id>.pack       releases share the packs that didn't change
 
-Order: check every pack as a whole, move them in, write the release, switch current.json by a rename. Whoever reads
-sees the old release or the new one. Then what is older goes: a release stays while it is the one in service or the
-one before that, and for KEEP_HOURS (24) after another one took its place, because an app goes on with the release it
-began with. A pack stays while a release names it.
+Order: check every pack as a whole, link them in, write the release, switch current.json by a rename. Whoever reads
+sees the old release or the new one, and after a cut the same call works again. Then what is older goes: a release
+stays while it is the one in service or the one before that, and for KEEP_HOURS (24) after it left service (the time
+of its file), because an app goes on with the release it began with. A pack stays while a release names it.
 """
 
 import datetime
@@ -29,6 +29,7 @@ import os
 import re
 import struct
 import sys
+import time
 import zlib
 
 FORMAT = 1
@@ -38,7 +39,8 @@ PAGE = 128  # blocks of a directory page
 DATASET = re.compile(r"[a-z][a-z0-9]*(\.[a-z0-9]+)*")
 REGION = re.compile(r"[a-z][a-z0-9-]*")
 RELEASE = re.compile(r"[0-9]{8}-[0-9]{6}")
-PACK = re.compile(r"([a-z0-9.]+)-([0-9a-f]{32})\.pack")
+# (.new: left by a cut)
+PACK = re.compile(DATASET.pattern + r"-[0-9a-f]{32}\.pack(\.new)?")
 
 
 class Refused(Exception):
@@ -213,7 +215,9 @@ class Folder:
                 found += [f"{region}/{f}" for f in os.listdir(self.path(region)) if RELEASE.fullmatch(f[:-5]) and f.endswith(".json")]
         return sorted(found, key=when)
 
-    def switch(self, manifest):
+    def switch(self, manifest, old):
+        if old:
+            os.utime(self.path(old))  # (it leaves service now: `clean`)
         write(self.path("current.json"), {"format": FORMAT, "manifest": manifest})
 
 
@@ -221,8 +225,8 @@ def when(manifest):
     return manifest.split("/")[1].removesuffix(".json")
 
 
-def stamp(time):
-    return time.strftime("%Y%m%d-%H%M%S")
+def stamp(at):
+    return at.strftime("%Y%m%d-%H%M%S")
 
 
 def next_name(releases):
@@ -267,6 +271,8 @@ def publish(folder, region, changes):
             continue
         log(f"checking {name}: {path}")
         pack = Pack(path, whole=True)
+        if os.path.islink(path) or os.path.realpath(path).startswith(os.path.realpath(folder.root) + os.sep):
+            raise Refused(f"{path} is a link, or in service already")
         if os.stat(path).st_dev != os.stat(folder.packs).st_dev:
             raise Refused(f"{path} is on another disk than {folder.packs}")
         file = f"packs/{name}-{pack.id}.pack"
@@ -282,31 +288,40 @@ def publish(folder, region, changes):
     release = next_name(folder.releases())
 
     for path, target in moves:
-        # (the same id is the same pack: this also mends one that was damaged on the disk)
         os.chmod(path, 0o644)
         with open(path, "rb") as file:
             os.fsync(file.fileno())
-        os.rename(path, target)
+        # (in place of one with this id: that mends one that was damaged on the disk)
+        remove(f"{target}.new")
+        os.link(path, f"{target}.new")
+        os.rename(f"{target}.new", target)
+        remove(f"{target}.new")  # (a rename to another link of the same file does nothing)
     sync(folder.packs)
     os.makedirs(folder.path(region), exist_ok=True)
     manifest = f"{region}/{release}.json"
     value = {"format": FORMAT, "release": release, "region": region, "before": before, "datasets": datasets}
     write(folder.path(manifest), value)
-    folder.switch(manifest)
+    folder.switch(manifest, before)
     log(f"{manifest} is in service: {', '.join(sorted(datasets))}")
     try:
+        for path, _ in moves:
+            remove(path)
         clean(folder)
     except (OSError, ValueError, KeyError, Refused) as error:
         sys.exit(f"ERROR: the new release is in service, but what is older couldn't be deleted: {error!r}")
 
 
+def remove(path):
+    if os.path.lexists(path):
+        os.remove(path)
+
+
 def clean(folder):
     current, value = folder.current()
     releases = folder.releases()
-    since = stamp(now() - datetime.timedelta(hours=float(os.environ.get("KEEP_HOURS", 24))))
+    since = time.time() - 3600 * float(os.environ.get("KEEP_HOURS", 24))
     keep = {current, value["before"]}
-    # (in service until the next one took its place)
-    keep.update(r for r, after in zip(releases, releases[1:]) if when(after) > since)
+    keep.update(r for r in releases if os.stat(folder.path(r)).st_mtime > since)
     # everything is read before anything is deleted: a release that can't be read stops it
     named = {
         pack["file"]
@@ -335,7 +350,7 @@ def back(folder):
             pack = Pack(folder.path(entry["file"]))
             if (pack.id, pack.len) != (entry["id"], entry["len"]):
                 raise Refused(f"{entry['file']} isn't the pack that {before} names")
-    folder.switch(before)
+    folder.switch(before, current)
     log(f"{before} is in service again, instead of {current}")
 
 
@@ -358,5 +373,5 @@ def main(args):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except Refused as error:
-        sys.exit(f"ERROR: {error}. Nothing was changed")
+    except (Refused, OSError) as error:
+        sys.exit(f"ERROR: {error}. No other release was put into service")
