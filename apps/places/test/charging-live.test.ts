@@ -527,6 +527,32 @@ describe("OCPI access points", () => {
     });
   });
 
+  it("uses the current date for Greece's connector tariffs", async () => {
+    vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
+    const tariff = {
+      currency: "EUR",
+      tax_included: true,
+      elements: [
+        {
+          restrictions: { start_date: "2026-10-19", end_date: "2031-10-19" },
+          price_components: [{ type: "ENERGY", price: 0.5 }],
+        },
+        { price_components: [{ type: "ENERGY", price: 0.001 }] },
+      ],
+    };
+    const connector = { id: "A", standard: "IEC_62196_T2", _openapiTariffs: [tariff] };
+    const location = {
+      coordinates: { longitude: 23.73, latitude: 37.98 },
+      evses: [{ evse_id: "GR*EVR*E1", connectors: [connector] }],
+    };
+    const body = zip(Buffer.from(JSON.stringify({ Locations: [location] })));
+    const { feed, sites } = setUp("yme", () => new Response(new Uint8Array(body)));
+    await feed.poll();
+    const plug = sites()[0]?.connectors[0];
+    expect(plug?.plug).toBe("type2");
+    expect(plug?.price).toEqual({ currency: "EUR", kWh: 0.5 });
+  });
+
   it("doesn't believe AC of more than 43 kW, but Tesla's DC on Type 2", () => {
     const power = (power_type: string, max_electric_power: number) =>
       ocpiStation(

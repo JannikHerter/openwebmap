@@ -66,6 +66,21 @@ it("puts our own rights under CC BY-SA once a timetable under it is loaded, not 
   }
 });
 
+it("credits a database under the Licence Mobilités in the licence's own words, both linked", () => {
+  const paris = {
+    country: "fr",
+    credit: "Réseau de Paris",
+    url: "https://a.example/paris",
+    licence: "Licence Mobilités",
+    licenceUrl: "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx",
+  };
+  const sentence =
+    '<p lang="fr">Contient des informations de <a href="https://a.example/paris" rel="noopener noreferrer">Réseau de Paris</a>, ' +
+    'présentement mises à disposition aux conditions de la « <a href="https://cloud.fabmob.io/s/CJCEzKosfqqNBEx" rel="noopener noreferrer">Licence Mobilités</a> »</p>';
+  expect(creditsPage([...FEEDS, paris, paris], "de").split(sentence)).toHaveLength(2);
+  expect(creditsPage(FEEDS, "de")).not.toContain("Contient des informations");
+});
+
 it("shows the logo a publisher asks for, from our own server, while its timetable is loaded", () => {
   const cyprus = {
     country: "cy",
@@ -107,4 +122,30 @@ it("reads the running import's list, and names the build's publishers without on
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("shows the operators' notices with the timetables that require them", () => {
+  const feeds = loadCredits("/missing");
+  const imported = creditsPage([{ credit: "POLREGIO S.A. — English notice" }], "de");
+  expect(imported).not.toContain("English notice");
+  expect(imported).toContain("haftet nicht");
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    const page = creditsPage(feeds, lang);
+    expect(page).toMatch(/<p>[^<]*HŽ Passenger Transport Ltd\.[^<]*OpenWebMap[^<]*<\/p>/);
+    expect(page).toMatch(/<p>[^<]*POLREGIO S\.A\.[^<]*GTFS[^<]*<\/p>/);
+    expect(creditsPage(FEEDS, lang)).not.toMatch(/HŽ Passenger Transport|POLREGIO/);
+  }
+});
+
+it("shows the latest served live file alongside the publisher, separately from the timetable day", () => {
+  const listing = { id: "pl-city", credit: "Transit", updated: "2026-12-02" };
+  const page = creditsPage(
+    [listing, { id: listing.id, credit: listing.credit, realtime: true }],
+    "en",
+    [],
+    [{ id: "pl-city-1", served: true, feedAgeS: 24, confirmedAgeS: 0 }],
+  );
+  expect(page).toContain('datetime="2026-12-02"');
+  expect(page).toContain(" UTC</time>");
+  expect(page).toContain("Adapted live data");
 });

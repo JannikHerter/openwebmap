@@ -6,7 +6,7 @@
 # TRANSIT_FEEDS          "id|url|licence|credit" of each timetable in use. The id becomes the
 #                        MOTIS dataset tag (prefix of stop/trip ids in API responses, e.g.
 #                        "de_de:05315:11201") and the file data/transit/feeds/<id>.gtfs.zip
-# TRANSIT_RT_FEEDS       "id|url|gap" of each realtime feed (GTFS-RT). The transit service
+# TRANSIT_RT_FEEDS       "id|url|gap[|adapter]" of each realtime feed (GTFS-RT). The transit service
 #                        fetches them (one at a time per publisher, apps/transit/src/realtime.ts;
 #                        gap: seconds between two requests, empty for its default) and MOTIS
 #                        reads them from it every minute. TRANSIT_RT=0 when importing leaves
