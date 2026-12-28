@@ -28,12 +28,14 @@ export const TILE_SIZE = 256;
 type Upstream =
   /**
    * Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible).
-   * "image/jpgpng": a JPEG where photos fill the tile, else a PNG that is transparent beside them.
+   * "image/jpgpng": a JPEG or PNG, transparent beside the photos after clearing any collar.
    */
   | {
       kind: "wmts";
       template: string;
       contentType: "image/jpeg" | "image/png" | "image/jpgpng";
+      /** Padding to clear at borders, even in a JPEG (see WMS below). */
+      collar?: "white" | "black";
     }
   /** WMS 1.3.0 GetMap in EPSG:3857; `bgcolor` (0xRRGGBB) fills where the layer has no data. */
   | {
@@ -554,6 +556,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       template:
         "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:3857&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}",
       contentType: "image/jpgpng",
+      collar: "black",
     },
     limits: { concurrency: 3, ratePerSecond: 4 },
   },

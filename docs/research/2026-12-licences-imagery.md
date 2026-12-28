@@ -79,12 +79,14 @@ known creators. Recheck those for a separate [WCS](https://www.geoportal.gov.pl/
   lacks EPSG:3857 and prioritises detail over date. [TrueOrtho](https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/TrueOrtho?SERVICE=WMS&REQUEST=GetCapabilities) lists NONE
   without an equivalent grant established here. [Wrocław](https://geoportal.wroclaw.pl/zasoby/) also offers
   newer local products. No separate city service needed for national coverage.
-- The WMTS advertises JPEG but returns transparent PNGs with that same HTTP type
-  at edges. At z12/2234/1306 on the Baltic coast, 4,494 of 65,536 pixels were
-  transparent. The proxy now preserves them through disk caching. Warsaw z18,
-  Kraków z19 and a rural western tile at z12 decoded as JPEGs. Stacking with
-  Brandenburg at z14/8854/5386 and Saxony at z15/17747/10948 produced full
-  images with both publishers credited. Use the
+- The WMTS advertises JPEG but also sends transparent PNGs with that HTTP type.
+  Both formats can have opaque black padding. On the Baltic coast at z12/2234/1306
+  the proxy kept the 4,494 transparent pixels and cleared another 4,119. At the
+  Belarusian and Lithuanian borders it removed black padding too. On the Slovak
+  border a full photo stayed JPEG, as did Warsaw z18, Kraków z19 and a rural western
+  tile at z12. Brandenburg at z14/8854/5386 and Saxony at z15/17747/10948 hid the
+  padding in stacked images. Replaying just the Polish tiles left 33,479 and
+  65,536 transparent pixels respectively, including on disk cache hits. Use the
   EPSG:3857 matrix IDs (`EPSG:3857:18`, for example), not the national grid.
 
 ## Slovenia and Slovakia
@@ -94,8 +96,11 @@ known creators. Recheck those for a separate [WCS](https://www.geoportal.gov.pl/
   needs no account. Credit the full authority, orthophoto, the [2023–2025
   survey period](https://www.e-prostor.gov.si/podrocja/drzavni-topografski-sistem/daljinsko-zaznavanje/) and tiling. The [25 cm WMS](https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities) previously hung.
   On 28 December all 25 requests across three samples returned images at z12–19,
-  including Ljubljana and Maribor. Outside the survey some control tiles were
-  empty. The Slovenian coast at z12/2203/1464 had 39,820 transparent pixels.
+  including Ljubljana and Maribor. A control tile 6 km inside Austria was opaque
+  black, outside our Slovenian coverage. Four Austrian border tiles where only Slovenia
+  is drawn (12/2232/1442, 12/2208/1449, 12/2222/1446, 13/4463/2885) each had
+  transparent areas and no opaque black pixels. Two more tiles along Hungary
+  contained photos. The Slovenian coast at z12/2203/1464 had 39,820 transparent pixels.
   Keep the service limits and failure pause. [WMTS](https://ipi.eprostor.gov.si/gwc-si-gurs-dts/service/wmts?request=getCapabilities) returned 403.
   The same survey page describes a separate Planet subscription for public
   administration. Exclude that imagery.

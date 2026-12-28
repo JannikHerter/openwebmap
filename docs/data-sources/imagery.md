@@ -198,7 +198,8 @@ cache and proxy) with the source named:
   flags tiling. The standard WMS and high-resolution WMTS exclude harvesting.
   See [the licence review](../research/2026-12-licences-imagery.md#poland) before any switch.
   The WMTS labels even transparent PNGs as JPEG. The cache checks the signature
-  before choosing the extension and decoder. Both Poland and Slovenia use at most
+  before choosing the extension and decoder and [clears black padding](#collars)
+  from border tiles in both formats. Both Poland and Slovenia use at most
   three concurrent requests and four per second on average, with no batching.
 
 France and Czechia ask for the year of the data, not of today: 2026 is IGN's last revision
@@ -288,8 +289,8 @@ and update ids and dates before publishing a new edition.
 ### Collars
 
 Some services paint a line of white or black around their photos, even in a transparent PNG:
-Saxony and Slovenia white, Spain and Helsinki near-black (Portugal's 2018 photos too), and France white all over where it
-has no photos. At a border that is a line across the map, or hides the neighbour. `collar` in
+Saxony and Slovenia white, Spain and Helsinki near-black (Portugal's 2018 photos too).
+Where there are no photos, France paints white and Poland paints black, even in JPEGs. At a border that is a line across the map, or hides the neighbour. `collar` in
 `IMAGERY_SOURCES` names the colour, and the cache makes it transparent before it stores a border
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
 nearly that colour connected to them or to the transparent part, and the outermost 2 px of the
@@ -390,8 +391,9 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   simplified outlines) touches gets its photos from every publisher there. Each is asked for
   a PNG that is transparent outside its photos (WMS `FORMAT=image/png&TRANSPARENT=TRUE`;
   every WMS here does that, some with a [collar](#collars)), and the places service stacks them into one
-  PNG (`apps/places/src/png.ts`; a city state over the state around it). A photo that comes as a JPEG
-  (Italy's or Poland's) fills its tile: with nothing above it, it is the tile, else it is decoded
+  PNG (`apps/places/src/png.ts`; a city state over the state around it). The cache converts
+  Polish JPEGs with black padding to transparent PNGs first. A remaining JPEG fills its
+  tile. With nothing above it, it is the tile, else it is decoded
   (`jpeg-decode.ts`, 7 ms) and the others drawn over it (18 ms in all). Without that, the
   tile came from the publisher of its centre only, white where that one has no photos — at
   Ulm/Neu-Ulm (Baden-Württemberg's photos stop exactly at the state border) half the tile.

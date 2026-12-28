@@ -160,8 +160,8 @@ export class TileCache {
   }
 
   /**
-   * A tile of one publisher; `transparent` (a WMS only: a WMTS sends what it has) as a PNG
-   * that is transparent where the publisher has no photos, cached apart from the JPEG.
+   * For `transparent`, ask a WMS for a PNG and clear any padding (even on a WMTS).
+   * Cache the result apart from the unprocessed tile.
    * `signal` aborts when the client has gone; what it gets then ("busy") nobody sees.
    */
   async get(
@@ -185,7 +185,7 @@ export class TileCache {
         return { status: "error" };
       }
     }
-    const clear = transparent && source.upstream.kind === "wms";
+    const clear = transparent && (source.upstream.kind === "wms" || !!source.upstream.collar);
     const key = `${source.id}/${clear ? "t" : ""}${z}-${x}-${y}`;
     const cached = await this.read(key);
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
@@ -496,10 +496,13 @@ export class TileCache {
 
 /** A transparent tile without what its publisher paints around the photos (`collar`). */
 function withoutCollar(source: ImagerySource, tile: ImageryTile): ImageryTile | undefined {
-  const colour = source.upstream.kind === "wms" ? source.upstream.collar : undefined;
+  const colour = source.upstream.collar;
   if (!colour) return tile;
   try {
-    const image = decodePng(tile.body, TILE_SIZE);
+    const image =
+      tile.contentType === "image/jpeg"
+        ? decodeJpeg(tile.body, TILE_SIZE)
+        : decodePng(tile.body, TILE_SIZE);
     return clearCollar(image, colour) ? { body: encodePng(image), contentType: "image/png" } : tile;
   } catch (err) {
     console.warn(`imagery ${source.id}: ${(err as Error).message}`);

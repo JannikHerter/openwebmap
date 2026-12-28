@@ -506,13 +506,25 @@ describe("tile cache", () => {
     expect(urls).toHaveLength(2);
   });
 
-  it("keeps a transparent WMTS tile labelled JPEG as PNG, including on disk", async () => {
+  it("keeps Polish WMTS transparency and clears black padding in real border JPEGs", async () => {
     const pl = IMAGERY_SOURCES.find((s) => s.id === "pl") as ImagerySource;
     const png = encodePng({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
-    const c = cache(async () => new Response(png, { headers: { "content-type": "image/jpeg" } }));
+    const border = readFileSync(join(import.meta.dirname, "fixtures/jpeg/border.jpg"));
+    const c = cache(
+      async (url) =>
+        new Response(String(url).includes("TILECOL=2234") ? png : new Uint8Array(border), {
+          headers: { "content-type": "image/jpeg" },
+        }),
+    );
+    expect(await c.get(pl, 14, 8854, 5386)).toMatchObject({ tile: { contentType: "image/jpeg" } });
     for (const cached of [false, true]) {
-      const tile = await c.get(pl, 12, 2234, 1306, true);
-      expect(tile).toMatchObject({ status: "ok", cached, tile: { contentType: "image/png" } });
+      const coast = await c.get(pl, 12, 2234, 1306, true);
+      expect(coast).toMatchObject({ status: "ok", cached, tile: { contentType: "image/png" } });
+      const edge = await c.get(pl, 14, 8854, 5386, true);
+      expect(edge).toMatchObject({ status: "ok", cached, tile: { contentType: "image/png" } });
+      const { data } = decodePng(edge.status === "ok" ? edge.tile.body : jpeg);
+      expect(data[3]).toBe(255);
+      expect(data[255 * 4 + 3]).toBe(0);
     }
   });
 
