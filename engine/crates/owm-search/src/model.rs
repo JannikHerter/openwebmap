@@ -112,9 +112,13 @@ fn is_zero(v: &u32) -> bool {
 /// called like its county: `terms.bin` has it twice.
 pub fn rescoring_terms(terms: Vec<String>, postcode: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(terms.len() + 2);
-    let pc = postcode.map(|pc| [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)]);
-    out.extend(pc.into_iter().flatten().filter(|t| !t.is_empty()));
-    out.dedup();
+    if let Some(pc) = postcode {
+        for t in [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)] {
+            if !t.is_empty() && out.last() != Some(&t) {
+                out.push(t);
+            }
+        }
+    }
     let n = out.len();
     for t in terms {
         // (one of them may be there twice, as in the file)

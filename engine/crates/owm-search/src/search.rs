@@ -1888,10 +1888,7 @@ fn score(
                         let hparts = <[_; 2]>::from(missing.now(e.house_parts(i))?.unwrap_or_default());
                         let around = towns_around(e, &missing, &info, q, &street_name, &mut part_cache)?;
                         let hcity = if city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
-                            || hparts
-                                .iter()
-                                .flatten()
-                                .any(|n| names_in_query(n.values(), q, &street_name))
+                            || hparts.iter().flatten().any(|n| names_in_query(n.values(), q, &street_name))
                         {
                             Some(Named::Town)
                         } else if around.is_empty() {
@@ -1924,7 +1921,15 @@ fn score(
                                 + street_sel
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
-                            less: less + far_typed(place(&d, hlon, hlat).0, Town::No, true, hcity.is_some(), rr, himp),
+                            less: less
+                                + far_typed(
+                                    place(&d, hlon, hlat).0,
+                                    Town::No,
+                                    true,
+                                    hcity.is_some(),
+                                    rr,
+                                    himp,
+                                ),
                             all: true,
                             sure: rr,
                             street: None,
@@ -2153,7 +2158,10 @@ fn score(
     // decides, not importance. Not a sight and the stops named after it
     if w.city_group > 0.0 {
         let mut best: HashMap<(String, String), f64> = HashMap::new();
-        for c in cands.iter().filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
+        for c in cands
+            .iter()
+            .filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_)) && !c.key.is_empty())
+        {
             let e = best.entry((c.key.clone(), c.what.clone())).or_insert(0.0);
             *e = e.max(c.imp);
         }
@@ -2501,18 +2509,26 @@ fn towns_around(
         }
     }
     let twice = |t: &String| info.r.iter().filter(|x| *x == t).count() > 1;
+    // (`wide`: the municipality may have this name too)
+    let without = |named: &mut Vec<String>, name: &str, wide: bool| {
+        let name = text::norm_phrase(name);
+        named.retain(|t| *t != name || wide && twice(t));
+    };
+    for (i, id) in info.a.iter().enumerate().filter(|(_, id)| **id != 0) {
+        if named.is_empty() {
+            return Ok(named);
+        }
+        for name in part_names(e, missing, cache, *id)? {
+            without(&mut named, name, i >= 3);
+        }
+    }
+    // (last: a country has many names, and there is seldom something left)
     if !named.is_empty()
         && let Some(names) = e.country_names(&cc)
     {
-        named.retain(|t| twice(t) || !names.values().any(|n| text::norm_phrase(n) == *t));
-    }
-    for (i, id) in info.a.iter().enumerate().filter(|(_, id)| **id != 0) {
-        if named.is_empty() {
-            break;
+        for name in names.values() {
+            without(&mut named, name, true);
         }
-        let county = i >= 3;
-        let names = part_names(e, missing, cache, *id)?;
-        named.retain(|t| county && twice(t) || !names.iter().any(|n| text::norm_phrase(n) == *t));
     }
     Ok(named)
 }
