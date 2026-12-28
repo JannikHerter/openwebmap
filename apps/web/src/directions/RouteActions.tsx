@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { download, toGPXRoute } from "../lib/exchange.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { shareLink } from "../lib/shareLink.ts";
 import { shareableUrl } from "../lib/url.ts";
 import { LiveShare, useLiveShareCard } from "../live/LiveShare.tsx";
 import { useMapLayers } from "../map/layers.ts";
@@ -118,26 +119,7 @@ export function RouteActions({
   const live = useLiveShareCard();
   const title = waypoints.map((w) => w.name).join(" → ");
 
-  const share = async () => {
-    const url = shareableUrl();
-    if (navigator.share) {
-      try {
-        await navigator.share({ title, url });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-      }
-    }
-    try {
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // copying not allowed here (permissions, insecure context): show it to copy by hand
-      window.prompt(t("copyThisLink"), url);
-    }
-  };
+  const share = () => shareLink(shareableUrl(), title, setCopied);
 
   const print = async () => {
     setPrintPicture(await snapshotRoute(map, route, globe));
