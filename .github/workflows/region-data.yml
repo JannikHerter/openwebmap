@@ -359,7 +359,8 @@ jobs:
           path: data/osm
           merge-multiple: true
       # (it checks that every country is there, and all of one day)
-      - run: scripts/ci/measure.sh "routing: merge the extracts" scripts/data/download.sh merge
+      - run: |
+          scripts/ci/measure.sh "routing: merge the extracts" scripts/data/download.sh merge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: region-osm
