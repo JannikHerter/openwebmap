@@ -83,6 +83,8 @@ export const MAX_TRACK_FILE_BYTES = 10 * 1024 * 1024;
 export interface GpxTrack {
   name: string;
   points: LngLat[];
+  /** Original lines for display. Keep every segment, including overlaps and gaps. */
+  segments: LngLat[][];
   distanceM: number;
 }
 
@@ -143,7 +145,9 @@ function joinTracks(tracks: GpxTrack[]): GpxTrack[] {
   }
   if (count !== tracks.length) return tracks;
   const distanceM = lineLength(points);
-  return distanceM <= MAX_TRACK_M ? [{ name: "", points, distanceM }] : tracks;
+  return distanceM <= MAX_TRACK_M
+    ? [{ name: "", points, distanceM, segments: tracks.flatMap((t) => t.segments) }]
+    : tracks;
 }
 
 /** Prefer tracks to routes since a file often carries both for the same way. */
@@ -152,6 +156,7 @@ export function parseTracks(xml: string): GpxTrack[] {
   const routes: GpxTrack[] = [];
   let title = "";
   let points: LngLat[] = [];
+  let segments: LngLat[][] = [];
   let active: "trk" | "rte" | undefined;
   readXml(xml, {
     open(name, attr) {
@@ -160,9 +165,15 @@ export function parseTracks(xml: string): GpxTrack[] {
         active = tag;
         title = "";
         points = [];
+        segments = [];
+      } else if (active === "trk" && tag === "trkseg") {
+        segments.push([]);
       } else if (active && tag === `${active}pt`) {
         const at = validLngLat(number(attr("lon")), number(attr("lat")));
-        if (at) points.push(at);
+        if (at) {
+          points.push(at);
+          segments.at(-1)?.push(at);
+        }
       }
     },
     close(name, text, parent) {
@@ -171,7 +182,14 @@ export function parseTracks(xml: string): GpxTrack[] {
       if (tag !== active) return;
       active = undefined;
       const distanceM = lineLength(points);
-      if (distanceM > 0) (tag === "trk" ? tracks : routes).push({ name: title, points, distanceM });
+      if (distanceM > 0) {
+        (tag === "trk" ? tracks : routes).push({
+          name: title,
+          points,
+          distanceM,
+          segments: segments.length ? segments : [points],
+        });
+      }
     },
   });
   return tracks.length ? joinTracks(tracks) : routes;

@@ -177,6 +177,10 @@ import org.openwebmap.app.map.Sketch
 
 @Composable
 internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
+    if (ui.gpxPreview != null) {
+        TrackPreview(vm, ui.gpxPreview)
+        return
+    }
     val prefs = tripPrefs(ui, settings)
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)

@@ -71,7 +71,13 @@ internal fun readGpx(xml: String): Contents {
 
 const val MAX_TRACK_FILE_BYTES = 10_000_000
 
-data class GpxTrack(val name: String, val points: List<LngLat>, val distanceM: Double)
+data class GpxTrack(
+    val name: String,
+    val points: List<LngLat>,
+    val distanceM: Double,
+    /** Original lines for display. Keep every segment, including overlaps and gaps. */
+    val segments: List<List<LngLat>>,
+)
 
 /** Valhalla's limit for matching a track to the roads (service_limits.trace). */
 const val MAX_TRACK_M = 195_000.0
@@ -121,7 +127,7 @@ private fun joinTracks(tracks: List<GpxTrack>): List<GpxTrack> {
     }
     if (count != tracks.size) return tracks
     val distanceM = lineLength(points)
-    return if (distanceM <= MAX_TRACK_M) listOf(GpxTrack("", points, distanceM)) else tracks
+    return if (distanceM <= MAX_TRACK_M) listOf(GpxTrack("", points, distanceM, tracks.flatMap { it.segments })) else tracks
 }
 
 /** Prefer tracks to duplicate routes. */
@@ -130,6 +136,7 @@ fun parseTracks(xml: String): List<GpxTrack> {
     val routes = ArrayList<GpxTrack>()
     var title = ""
     var points = ArrayList<LngLat>()
+    var segments = ArrayList<MutableList<LngLat>>()
     var active: String? = null
     try {
         readXml(
@@ -141,9 +148,14 @@ fun parseTracks(xml: String): List<GpxTrack> {
                             active = tag
                             title = ""
                             points = ArrayList()
+                            segments = ArrayList()
                         }
+                        "trkseg" -> if (active == "trk") segments.add(ArrayList())
                         "trkpt", "rtept" -> if (tag == "${active}pt") {
-                            validLngLat(number(attr("lon")), number(attr("lat")))?.let(points::add)
+                            validLngLat(number(attr("lon")), number(attr("lat")))?.let {
+                                points.add(it)
+                                segments.lastOrNull()?.add(it)
+                            }
                         }
                     }
                 }
@@ -156,7 +168,7 @@ fun parseTracks(xml: String): List<GpxTrack> {
                     val distanceM = lineLength(points)
                     if (distanceM > 0) {
                         val lines = if (tag == "trk") tracks else routes
-                        lines.add(GpxTrack(title, points, distanceM))
+                        lines.add(GpxTrack(title, points, distanceM, segments.ifEmpty { listOf(points) }))
                     }
                 }
             },

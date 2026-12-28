@@ -1083,7 +1083,12 @@ private fun MapEffects(
         else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()
     }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
-    LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
+    val original = remember(ui.gpxPreview) {
+        ui.gpxPreview.orEmpty().flatMap { track ->
+            track.segments.filter { it.size >= 2 }.map { Sketch.Path(it, "gpx", width = 4f) }
+        }
+    }
+    LaunchedEffect(c, sketch, original) { c.setSketch(sketch.values.flatten() + original) }
     // the air quality layer's stations (from the server: not offline)
     LaunchedEffect(c, air, prefs.layers.air, ui.offline) {
         c.setAirStations(if (prefs.layers.air && !ui.offline) air.stations.orEmpty() else null, air.atMs)

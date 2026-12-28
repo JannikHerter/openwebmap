@@ -630,9 +630,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
   fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
   Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
-  For a single GPX with tracks or routes and no places, the user chooses a travel mode.
-  As in Trip tools, sections forming one chain are followed together. Independent tracks
-  open the picker (see docs/architecture.md, “Trip tools”). A ZIP is read as a stream, from the start to the
+  For a single GPX with tracks or routes and no places, the map shows all the original
+  segments locally, as in Trip tools. If the user asks for directions, they choose a mode
+  and, for independent tracks, a section (see docs/architecture.md, “Trip tools”).
+  A ZIP is read as a stream, from the start to the
   end, since a file from the picker may have no other access. Reading one with many photos
   takes a while and can be cancelled. If the ZIP reader throws on an entry, the review
   warns that places may be missing. Android tries to reopen the ZIP, read the central

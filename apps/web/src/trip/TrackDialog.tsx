@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { StreetMode } from "../directions/valhalla.ts";
 import { type GpxTrack, MAX_TRACK_M } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import type { LngLat } from "../lib/geo.ts";
+import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -31,6 +31,38 @@ export function useFollowTrack() {
       waypoints: [pin(first, t("trackStart")), pin(last, t("trackEnd"))],
     });
   };
+}
+
+/** Draw the original file locally. Only an explicit request for directions uses map matching. */
+export function TrackPreview({ tracks }: { tracks: GpxTrack[] }) {
+  const { formatDistance } = useDistances();
+  const [routing, setRouting] = useState(false);
+  const dispatch = useDispatch();
+  const length = useMemo(
+    () => tracks.flatMap((t) => t.segments).reduce((sum, line) => sum + lineLength(line), 0),
+    [tracks],
+  );
+  return (
+    <section className="directions" aria-label={t("trackOriginal")}>
+      <h3>
+        {t("trackOriginal")} · {formatDistance(length)}
+      </h3>
+      <p className="hint">{t("trackOriginalHint")}</p>
+      <div className="trip-row">
+        {tracks.some((t) => t.distanceM <= MAX_TRACK_M) ? (
+          <button type="button" className="action" onClick={() => setRouting(true)}>
+            {t("directions")}
+          </button>
+        ) : null}
+        <button type="button" className="link-button" onClick={() => dispatch({ type: "home" })}>
+          {t("close")}
+        </button>
+      </div>
+      {routing ? (
+        <TrackDialog tracks={tracks} fromSettings onClose={() => setRouting(false)} />
+      ) : null}
+    </section>
+  );
 }
 
 /** Show the result in front of the panel: the file button can be at the bottom of the screen. */

@@ -87,6 +87,15 @@ class ImporterTest {
         val track = parseTracks("<gpx>$last$first$middle</gpx>").single()
         assertEquals(listOf(48.0, 48.01, 48.0106, 48.03, 48.031, 48.032, 48.05), track.points.map { it.lat })
         assertEquals(5560.0, track.distanceM, 1.0)
+        assertEquals(listOf(4, 2, 5), track.segments.map { it.size })
+        assertEquals(48.04, track.segments.last().last().lat, 0.0)
+    }
+
+    @Test
+    fun `retains separate original segments for the map`() {
+        val gpx = "<gpx>" + (section(48.0, 49.0) + section(48.0, 47.0)).replace("</trk><trk>", "") + "</gpx>"
+        val track = parseTracks(gpx).single()
+        assertEquals(listOf(listOf(48.0, 49.0), listOf(48.0, 47.0)), track.segments.map { line -> line.map { it.lat } })
     }
 
     @Test

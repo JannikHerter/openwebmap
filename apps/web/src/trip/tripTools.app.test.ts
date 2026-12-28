@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { act, button, click, openApp, screen, waitFor } from "../test/app.tsx";
+import { act, button, click, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
@@ -89,6 +89,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
   const routes = { ...driveRoutes, [TRACE]: { trip: recorded.trip } };
   const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });
   await openTools();
+  await click(button("Calculate a route from GPX"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
   Object.defineProperty(file, "files", {
     configurable: true,
@@ -121,6 +122,7 @@ test("a GPX too long to follow opens a visible error and leaves the trip alone",
   });
   await openTools();
   const before = stops();
+  await click(button("Calculate a route from GPX"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
   const gpx =
     '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="51" lon="9"/></trkseg></trk></gpx>';
@@ -134,4 +136,24 @@ test("a GPX too long to follow opens a visible error and leaves the trip alone",
   await click(button("Close"));
   expect(asked("/api/route/trace_route")).toEqual([]);
   expect(stops()).toEqual(before);
+});
+
+test("Trip tools can display an original GPX beyond the routing distance limit", async () => {
+  const { $, asked, map } = await openApp("/?dir=;&mode=bicycle");
+  await openTools();
+  await click(button("Original GPX track"));
+  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
+  const gpx =
+    '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="51" lon="9"/></trkseg></trk></gpx>';
+  Object.defineProperty(file, "files", { value: [new File([gpx], "walk.gpx")] });
+  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
+  const preview = await screen.findByRole("region", { name: "Original GPX track" });
+  expect(within(preview).queryByRole("button", { name: "Directions" })).toBeNull();
+  await waitFor(() =>
+    expect(map.data("owm-routes")[0]?.geometry.coordinates).toEqual([
+      [9, 48],
+      [9, 51],
+    ]),
+  );
+  expect(asked("/api/route/*")).toEqual([]);
 });

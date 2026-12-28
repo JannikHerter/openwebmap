@@ -188,17 +188,22 @@ function FollowTrack() {
   const state = useAppState();
   const dispatch = useDispatch();
   const input = useRef<HTMLInputElement>(null);
+  const preview = useRef(false);
   const [choices, setChoices] = useState<GpxTrack[]>();
   const following = activeTrack(state);
 
   const follow = useFollowTrack();
 
-  const load = async (file: File) => {
+  const load = async (file: File, original: boolean) => {
     let tracks: GpxTrack[];
     try {
       tracks = file.size > MAX_TRACK_FILE_BYTES ? [] : parseTracks(await file.text());
     } catch {
       tracks = [];
+    }
+    if (original && tracks.length) {
+      dispatch({ type: "previewGpx", tracks });
+      return;
     }
     const [only] = tracks;
     if (tracks.length === 1 && only && only.distanceM <= MAX_TRACK_M) follow(only);
@@ -222,10 +227,29 @@ function FollowTrack() {
           </button>
         </div>
       ) : (
-        <button type="button" className="action" onClick={() => input.current?.click()}>
-          <Icon name="download" size={16} />
-          <span>{t("trackChoose")}</span>
-        </button>
+        <div className="trip-row">
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              preview.current = true;
+              input.current?.click();
+            }}
+          >
+            <Icon name="download" size={16} />
+            <span>{t("trackOriginal")}</span>
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              preview.current = false;
+              input.current?.click();
+            }}
+          >
+            {t("trackChoose")}
+          </button>
+        </div>
       )}
       <input
         ref={input}
@@ -236,7 +260,7 @@ function FollowTrack() {
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) void load(file);
+          if (file) void load(file, preview.current);
         }}
       />
       {choices ? <TrackDialog tracks={choices} onClose={() => setChoices(undefined)} /> : null}

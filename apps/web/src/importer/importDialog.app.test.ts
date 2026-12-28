@@ -153,8 +153,11 @@ test("a GPX without places offers its tracks and routes only the one chosen", as
   const { asked, requests, $ } = await pick([sharedFile("two-tracks.gpx")], {
     routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
   });
+  const preview = await screen.findByRole("region", { name: "Original GPX track" });
+  expect(asked(trace)).toEqual([]);
+  await click(within(preview).getByRole("button", { name: "Directions" }));
   const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
-  expect(dialog.textContent).toContain("no places to save");
+  expect(dialog.textContent).toContain("The route may differ from the original GPX.");
   expect(button(/South/)).toBeTruthy();
   expect(asked(trace)).toEqual([]);
   await change(within(dialog).getByRole("combobox", { name: "Travel mode" }), "Walk");
@@ -170,14 +173,30 @@ test("a GPX without places offers its tracks and routes only the one chosen", as
   expect(saved()).toEqual([]);
 });
 
-test("cancelling the GPX offer keeps Settings open without requesting a route", async () => {
-  const gpx =
-    '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk></gpx>';
-  const { asked } = await pick([new File([gpx], "walk.gpx")]);
-  const dialog = await screen.findByRole("dialog", { name: "GPX track" });
+test("the original GPX keeps every segment, including backwards sections, without routing", async () => {
+  const lines = [
+    [48, 48.5, 49.1],
+    [48, 47.99],
+    [47, 47.99],
+  ];
+  const segment = (line: number[]) =>
+    `<trkseg>${line.map((lat) => `<trkpt lat="${lat}" lon="9"/>`).join("")}</trkseg>`;
+  const gpx = `<gpx><trk>${segment(lines[0] ?? [])}</trk><trk>${lines.slice(1).map(segment).join("")}</trk></gpx>`;
+  const { asked, map } = await pick([new File([gpx], "walk.gpx")]);
+  const preview = await screen.findByRole("region", { name: "Original GPX track" });
+  await waitFor(() =>
+    expect(map.data("owm-routes").map((f) => f.geometry.coordinates)).toEqual(
+      lines.map((line) => line.map((lat) => [9, lat])),
+    ),
+  );
+  expect(asked("/api/route/*")).toEqual([]);
+  await click(within(preview).getByRole("button", { name: "Directions" }));
+  const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
   await click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByLabelText("Import places")).toBeTruthy();
+  expect(map.data("owm-routes")).toHaveLength(3);
+  await click(within(preview).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(map.data("owm-routes")).toEqual([]));
   expect(asked("/api/route/*")).toEqual([]);
 });
 

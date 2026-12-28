@@ -592,6 +592,8 @@ data class UiState(
      * last; it counts while start and destination are its ends (web: state.tsx `activeTrack`).
      */
     val track: List<LngLat>? = null,
+    /** Local GPX preview, separate from the route that directions may calculate. */
+    val gpxPreview: List<GpxTrack>? = null,
     /** The trip tools' fair places to meet (web: TripTools' MeetingPoint). */
     val meeting: List<MeetingPlace> = emptyList(),
     /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
@@ -1330,6 +1332,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // (and the Tours designed to it)
                 Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras(), tourDesign = null)
                 Panel.DIRECTIONS -> next.copy(
+                    gpxPreview = null,
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     modeTimes = emptyMap(), modeTimesFor = null,
                     via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
@@ -3249,7 +3252,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _fileImport.value = FileImport.Reading
         importJob = viewModelScope.launch {
             val read = withContext(Dispatchers.IO) { readFiles(files()) { ensureActive() } }
-            _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+            if (!read.tracks.isNullOrEmpty()) {
+                _fileImport.value = null
+                previewGpx(read.tracks)
+            } else {
+                _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+            }
         }
     }
 
@@ -3480,7 +3488,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 following = false, // a moving position must not pull the map away from the route
                 routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
                 transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                gpxPreview = null, track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -3710,7 +3718,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
                 tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                gpxPreview = null, track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -3736,6 +3744,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing).map { pin(it, stopName) }
         _ui.update { it.copy(from = start, via = stops, to = start, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
         loadRoutes()
+    }
+
+    fun previewGpx(tracks: List<GpxTrack>) {
+        openDirections()
+        _ui.update { it.copy(gpxPreview = tracks) }
+        _camera.trySend(CameraCommand.Fit(bboxOf(tracks.flatMap { it.segments.flatten() })))
     }
 
     /** From Settings the user chooses the travel mode too, starting a fresh trip. */
@@ -4142,7 +4156,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tripTime = s.leave, arriveBy = false,
                 linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
                 outing = OutingSettings(design.approach), tourDesign = null,
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                gpxPreview = null, track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
