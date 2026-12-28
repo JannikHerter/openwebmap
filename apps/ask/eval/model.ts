@@ -2,10 +2,12 @@
  * Asks real language models, once, and writes down what they said, so that everything after it
  * can be measured without them. The only script here that costs money: `--usd` is a hard limit,
  * booked before each request (src/model/budget.ts). Run again, it goes on where it stopped.
- *   node apps/ask/eval/model.ts questions --out=<dir> --usd=<n> --key-file=<file> \
+ *   node apps/ask/eval/model.ts questions --out=<dir> --usd=<n> [--key-file=<file>] \
  *     [--models=claude-haiku-5-5,…] <questions.json> …
- *   node apps/ask/eval/model.ts pages --out=<dir> --usd=<n> --key-file=<file> <crawl.jsonl> [<sites.txt>]
- * Questions go out as in the service: without addresses, numbers and links (src/model/redact.ts).
+ *   node apps/ask/eval/model.ts pages --out=<dir> --usd=<n> [--key-file=<file>] <crawl.jsonl> [<sites.txt>]
+ * Without a key file it uses the sign-in of `ant auth login`.
+ * Questions go out as in the service: without addresses, numbers and links, and of the question
+ * before only its outline (src/model/redact.ts). `said` is the reply as it came, with the marks.
  * `--base-url` is for a stand-in server in a trial run.
  */
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -17,7 +19,7 @@ import type { Doc, Site } from "../src/crawl/site.ts";
 import { Budget } from "../src/model/budget.ts";
 import { Caller, Claude, messagesFor } from "../src/model/claude.ts";
 import type { Spent } from "../src/model/reader.ts";
-import { redact, restore } from "../src/model/redact.ts";
+import { outline, redact, restore } from "../src/model/redact.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -33,12 +35,13 @@ const { values, positionals } = parseArgs({
 const [what, ...files] = positionals;
 const { out, usd } = values;
 if (!out || !(Number(usd) > 0) || !files[0] || (what !== "questions" && what !== "pages")) {
-  console.error("model.ts questions|pages --out=<dir> --usd=<n> --key-file=<file> <files …>");
+  console.error("model.ts questions|pages --out=<dir> --usd=<n> [--key-file=<file>] <files …>");
   process.exit(2);
 }
-const key = values["key-file"] ? readFileSync(values["key-file"], "utf8").trim() : "";
-if (!key) {
-  console.error("no key");
+const keyFile = values["key-file"];
+const key = keyFile ? readFileSync(keyFile, "utf8").trim() : undefined;
+if (key === "") {
+  console.error("the key file is empty");
   process.exit(2);
 }
 mkdirSync(out, { recursive: true });
@@ -101,16 +104,17 @@ async function questions() {
     const open = asked.filter((q) => !done.has(q.id));
     const one = async (q: Question) => {
       const { text, taken } = redact(q.question);
+      const before = q.previous && outline(q.previous, taken);
       let start = 0;
-      const reply = await paid(claude.most(text, q.previous), () => {
+      const reply = await paid(claude.most(text, before), () => {
         start = performance.now();
-        return claude.read(text, q.previous);
+        return claude.read(text, before);
       });
       const ms = Math.round(performance.now() - start);
       const said =
         "failed" in reply
           ? { failed: reply.failed }
-          : { query: reply.query && restore(reply.query, taken) };
+          : { query: reply.query && restore(reply.query, taken), said: reply.query };
       const { cost, tokens } = reply;
       appendFileSync(file, `${JSON.stringify({ id: q.id, ...said, cost, tokens, ms })}\n`);
     };

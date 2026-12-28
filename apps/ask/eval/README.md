@@ -44,6 +44,22 @@ lies within the 3 km counts: what the app shows apart as further away doesn't.
 | Word lists alone (54 stops) | 31 | 37 | 58 % | 3 |
 | The gold queries: the engine and the facts alone (54 stops) | 45 | 48 | 76 % | 4 |
 
+**Language models** (2026-12-28, one run with `model.ts`, all 375 questions for $2.79). The blind sets' 320 questions, read as the
+service does it: word lists first, a model for what they hand back.
+
+| | Right | Wrong | Handed back | Known set: right place first / in the top ten (54 stops) | A question costs | Median time |
+|---|---|---|---|---|---|---|
+| Word lists alone | 37 (12 %) | 2 | 281 | 31 / 37 | nothing | |
+| Haiku 5.5 | 170 (53 %) | 133 | 17 | 37 / 43 | $0.0002 | 1.8 s |
+| Sonnet 5.6 | 266 (83 %) | 50 | 4 | 40 / 49 | $0.0028 | 1.7 s |
+| Opus 5.6 | 255 (80 %) | 58 | 7 | 37 / 46 | $0.0045 | 2.2 s |
+
+- With Sonnet alone it is the same 266: the word lists add answers without consent and without cost, but no right ones.
+- "Wrong" is strict (`same.ts`). 12 of Sonnet's 50 only say of a wish that it wasn't understood, 3 drop one silently. Haiku's 133: 35 and 4.
+- The cost is that of a busy hour. The instructions are cached for 5 minutes: a question that comes alone costs about
+  $0.024 with Sonnet.
+- The blind questions were written by models too, not by visitors, and one run says nothing about the spread.
+
 The gold queries lose one stop since a diet and a dish need one proof: OSM says of four kebab shops that they have halal
 food, but nothing says it of the döner. They come under "closest", with that tag.
 

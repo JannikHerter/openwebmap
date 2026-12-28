@@ -55,10 +55,17 @@ export interface Messages {
   ): Promise<Anthropic.Message>;
 }
 
-/** The client with the key. No retries: each one could be billed, and the budget books one. */
-export const messagesFor = (apiKey: string, baseURL?: string): Messages =>
-  new Anthropic({ apiKey, maxRetries: 0, timeout: 20_000, ...(baseURL ? { baseURL } : {}) })
-    .messages;
+/**
+ * The client with the key, or without one with the sign-in of `ant auth login` (a developer's own
+ * machine). No retries: each one could be billed, and the budget books one.
+ */
+export const messagesFor = (apiKey?: string, baseURL?: string): Messages =>
+  new Anthropic({
+    ...(apiKey ? { apiKey } : {}),
+    maxRetries: 0,
+    timeout: 20_000,
+    ...(baseURL ? { baseURL } : {}),
+  }).messages;
 
 /** What a request is, apart from the model: its instructions, the reply's form, what it's about. */
 export interface Job {
