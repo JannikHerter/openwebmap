@@ -83,6 +83,15 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     },
     Regex("""\bEspoon ortokartta 2024\b""") to { m -> LicensePart.Licence(m.value, "https://www.espoo.fi/fi/paikkatiedon-avoin-data") },
     Regex("""\bTurun ilmakuva 2026 True ortho\b""") to { m -> LicensePart.Licence(m.value, "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu") },
+    Regex("""Drone imagery from Náttúrufræðistofnun – Akureyri""") to { m ->
+        LicensePart.Licence(m.value, "https://gatt.natt.is/geonetwork/srv/api/records/f2fd04a5-e4f6-4a98-802b-b3b9077dde43?language=eng")
+    },
+    Regex("""Drone imagery from Náttúrufræðistofnun – Búðardalur""") to { m ->
+        LicensePart.Licence(m.value, "https://gatt.natt.is/geonetwork/srv/api/records/1f72f031-d911-4514-be4f-43522aa1677d?language=eng")
+    },
+    Regex("""Drone imagery from Náttúrufræðistofnun – Hólmavík""") to { m ->
+        LicensePart.Licence(m.value, "https://gatt.natt.is/geonetwork/srv/api/records/e0b4e0b0-7a03-4a52-a336-5f562b725210?language=eng")
+    },
     // Croatia asks for a link to the published data as well as its open licence.
     Regex("""\bDOF5 2025/26\b""") to { m -> LicensePart.Licence(m.value, "https://geoportal.dgu.hr/cms/podaci-i-servisi/") },
     // Croatia's address register and orthophotos
