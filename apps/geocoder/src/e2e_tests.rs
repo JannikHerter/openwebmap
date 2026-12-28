@@ -817,10 +817,11 @@ fn a_dash_after_the_house_number() {
         street(70, "nl", [5.62, 51.80], "Hoofdstraat", "Haren", &[]),
         street(80, "nl", [5.22, 51.60], "Hoofdstraat", "Haaren", &["13-ZW"]),
         // the same, only that the town's street has another number, and one more name with the town in it
-        street(90, "nl", [5.62, 51.80], r#"Kerkstraat","alt_name":"Weg naar Haren"#, "Haren", &["17"]),
+        street(90, "nl", [5.62, 51.80], r#"Kerkstraat","alt_name":"Weg te Haren"#, "Haren", &["17"]),
         street(100, "nl", [5.22, 51.60], "Kerkstraat", "Haaren", &["13-ZW"]),
         // a town that begins like the country's code
         street(110, "fr", [2.29, 50.28], "Rue Haute", "Frévent", &[]),
+        street(120, "fr", [2.57, 48.95], "Rue Haute", "Tremblay-en-France", &["13"]),
     ];
     let dir = TempDir::new("addition");
     let opts = options(&dir);
@@ -857,7 +858,7 @@ fn a_dash_after_the_house_number() {
         assert_eq!(found, houses, "{q}");
     }
     // the town's street that lacks the number is shown instead
-    for (q, street) in [("Hoofdstraat+13-ZW,+Haren", 70), ("Haren+Hoofdstraat+13-ZW", 70), ("Kerkstraat+13-ZW,+Haren", 90)] {
+    for (q, street) in [("Hoofdstraat+13-ZW,+Haren", 70), ("Haren+Hoofdstraat+13-ZW", 70), ("Kerkstraat+13-ZW,+Haren", 90), ("Hoofdstraat+13-ZW,+Hare", 70)] {
         let found = features(&e, &format!("q={q}"), false);
         let first = found.first().map(|f| f["properties"]["osm_id"].as_u64().unwrap());
         assert_eq!(first, Some(street), "{q}");

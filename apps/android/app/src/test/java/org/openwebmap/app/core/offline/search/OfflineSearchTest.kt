@@ -261,7 +261,7 @@ class OfflineSearchTest {
             assertEquals(q, houses, found.filter { it.s("type") == "house" }.map { it.s("osm_id") })
         }
         // the town's street that lacks the number is shown instead
-        for ((q, street) in mapOf("Hoofdstraat 13-ZW, Haren" to "70", "Haren Hoofdstraat 13-ZW" to "70", "Kerkstraat 13-ZW, Haren" to "90")) {
+        for ((q, street) in mapOf("Hoofdstraat 13-ZW, Haren" to "70", "Haren Hoofdstraat 13-ZW" to "70", "Kerkstraat 13-ZW, Haren" to "90", "Hoofdstraat 13-ZW, Hare" to "70")) {
             val answer = local.answer("/api", listOf("q" to q))
             val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
             assertEquals(q, street, found.firstOrNull()?.s("osm_id"))

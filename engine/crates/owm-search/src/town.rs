@@ -120,14 +120,19 @@ pub fn town_typed(
     let mut town: HashSet<String> = info.pc.iter().flat_map(|pc| text::words(pc)).collect();
     town.extend(info.pc.as_deref().map(text::norm_postcode));
     for id in info.a[..=CITY].iter().filter(|id| **id != 0) {
-        town.extend(word_set(missing.now(e.part(*id))?.flatten().unwrap_or_default().values()));
+        // ("France" isn't Tremblay-en-France)
+        town.extend(town_words(&missing.now(e.part(*id))?.flatten().unwrap_or_default(), &[typed.to_vec()]));
     }
-    // (not of an "alt_name" like "Weg naar Haren")
+    // (every word typed, so not an "alt_name" like "Weg te Haren")
     let names = today(&info.n);
-    let whole = |(k, n): &(&String, &String)| street_typed(&Names::from([((*k).clone(), (*n).clone())]), typed, same);
+    let whole = |(k, n): &(&String, &String)| {
+        besides(&Names::from([((*k).clone(), (*n).clone())]), typed, same, |_| true).iter().any(Vec::is_empty)
+    };
     let name = word_set(names.iter().filter(whole).map(|(_, n)| n));
+    // (still typing: "Hare", but "FR" isn't Frévent)
+    let begins = |w: &String| long(w) && town.iter().any(|t| t.starts_with(w.as_str()));
     let of = |words: &HashSet<String>, w: &String| words.contains(w) || others(same, w).iter().any(|o| words.contains(o));
-    Ok(typed.iter().any(|w| of(&town, w) && !of(&name, w)))
+    Ok(typed.iter().any(|w| (of(&town, w) || begins(w)) && !of(&name, w)))
 }
 
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"

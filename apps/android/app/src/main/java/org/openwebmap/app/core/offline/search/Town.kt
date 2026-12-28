@@ -64,12 +64,16 @@ internal fun streetTyped(names: Map<String, String>, words: List<String>, same: 
  * "Hoofdstraat Haren", but not "Rue Haute France". A word of the name typed says nothing about the town.
  */
 internal fun townTyped(index: RegionIndex, info: DocInfo, typed: List<String>, same: SameWords): Boolean {
-    val town = info.parts.take(CITY + 1).filter { it != 0 }.flatMapTo(HashSet()) { wordsOf(index.part(it).orEmpty().values) }
+    // ("France" isn't Tremblay-en-France)
+    val town = info.parts.take(CITY + 1).filter { it != 0 }
+        .flatMapTo(HashSet()) { townWords(index.part(it).orEmpty(), listOf(typed)) }
     info.postcode?.let { town += words(it) + normPostcode(it) }
-    // (not of an "alt_name" like "Weg naar Haren")
-    val name = wordsOf(today(info.names).filter { (k, n) -> streetTyped(mapOf(k to n), typed, same) }.values)
+    // (every word typed, so not an "alt_name" like "Weg te Haren")
+    val name = wordsOf(today(info.names).filter { (k, n) -> besides(mapOf(k to n), typed, same) { true }.any { it.isEmpty() } }.values)
+    // (still typing: "Hare", but "FR" isn't Frévent)
+    fun begins(word: String) = long(word) && town.any { it.startsWith(word) }
     fun of(words: Set<String>, word: String) = (same[word].orEmpty() + word).any { it in words }
-    return typed.any { of(town, it) && !of(name, it) }
+    return typed.any { (of(town, it) || begins(it)) && !of(name, it) }
 }
 
 /**
