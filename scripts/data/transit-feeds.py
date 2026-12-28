@@ -390,8 +390,8 @@ def shell():
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
             for line in f.get("not_in_bus_lines", []):
                 print("prepare", f"{f['id']}|--not-in-bus-line|{line}")
-        # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts")
+        # Keep trip ids that realtime can name. Föli gets its ids from the already merged timetable.
+        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts", ["foli-alerts", "foli"])
                 or f.get("rt_trips") is False and not names_trips(f, state)):
             print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:

@@ -117,12 +117,14 @@ it("merges trips that are the same on other days, but not where realtime data na
     { id: "c", ...live, same_trips: "any-number" },
     { id: "d", ...live, rt_trips: false },
     { id: "e", same_trips: "any-number" },
+    { id: "f", ...live, rt: [rt, `${rt}/vm`], rt_adapter: ["foli-alerts", "foli"] },
   );
   const { out } = await run(["shell"]);
   expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
     "prepare a|--same-trips|merge",
     "prepare d|--same-trips|merge",
     "prepare e|--same-trips|any-number",
+    "prepare f|--same-trips|merge",
   ]);
 });
 

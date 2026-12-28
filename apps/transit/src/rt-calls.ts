@@ -2,12 +2,21 @@
 // reports an observation time alongside a delay. Taking it for a predicted arrival
 // would move a train by hours. Rebuild only the matched calls and their deviations.
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { field, fields, int32 } from "./gtfs-rt.ts";
 
 type Call = [sequence: number, id: string, arrival: number, departure: number];
 type Trip = { route: string; days: Record<string, number>; calls: Call[] };
+export interface FoliRun {
+  trip: string;
+  date: string;
+  route: string;
+  direction: string;
+  calls: [sequence: number, stop: string, code: string, arrival: number, departure: number][];
+}
+
 export interface RtIndex {
+  foli?(feed: string, line: string, origin: string, departure: number): FoliRun | undefined;
   version(feed: string): string | undefined;
   route(feed: string, name: string): string | undefined;
   trip(feed: string, id: string): Trip | undefined;
@@ -18,6 +27,7 @@ export interface RtIndex {
 export function loadRtIndex(path: string): RtIndex | undefined {
   if (!existsSync(path)) return;
   const db = new DatabaseSync(path, { readOnly: true });
+  let foli: StatementSync | undefined; // older imports have no Föli table
   const version = db.prepare("SELECT version FROM versions WHERE feed=?");
   const route = db.prepare("SELECT route FROM lines WHERE feed=? AND name=?");
   const trip = db.prepare("SELECT route,days,calls FROM trips WHERE feed=? AND trip=?");
@@ -29,6 +39,21 @@ export function loadRtIndex(path: string): RtIndex | undefined {
   });
   const days = new Map<string, { date: string; trips: Map<string, Trip> }>();
   return {
+    foli(feed, line, origin, departure) {
+      foli ??= db.prepare(
+        "SELECT trip,date,route,direction,calls FROM foli_runs WHERE feed=? AND line=? AND origin=? AND departure=? LIMIT 2",
+      );
+      const rows = foli.all(feed, line, origin, departure);
+      const r = rows[0];
+      if (!r || rows.length !== 1) return;
+      return {
+        trip: String(r.trip),
+        date: String(r.date),
+        route: String(r.route),
+        direction: String(r.direction),
+        calls: JSON.parse(String(r.calls)),
+      };
+    },
     version(feed) {
       return version.get(feed)?.version as string | undefined;
     },
