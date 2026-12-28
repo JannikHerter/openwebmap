@@ -2587,8 +2587,9 @@ fn near_village(
                         }
                     }
                     for cells in blocks {
-                        let words = ctx.needs(street, Part::NamePrefix);
-                        let ask = Ask { streets: true, filter: &streets, cells: Some(cells), ..ctx.ask(words) };
+                        let ask = ctx.ask(ctx.needs(street, Part::NamePrefix));
+                        let (filter, cells) = (&streets, Some(cells));
+                        let ask = Ask { streets: true, number: hn, filter, cells, ..ask };
                         for id in missing.now(e.first_k(&ask, w.k_local))?.unwrap_or_default().ids {
                             // (exactly this street: its houses don't have to be looked for else)
                             if missing.now(e.info(id))?.flatten().is_some_and(|info| is_name(&info.n, &name)) {

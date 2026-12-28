@@ -2144,6 +2144,80 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A village that no address has: the house is on the street of that name near it, wherever the map is,
+    /// also if so many streets have the name that the pack doesn't know them all.
+    #[test]
+    fn a_house_near_a_village_is_the_servers() {
+        let mut places = PLACES.to_string();
+        let mut add = |id: u32, what: &str, city: &str, [lon, lat]: [f64; 2]| {
+            let id = format!(r#""place_id":{id},"object_type":"W","object_id":{id}"#);
+            let at = format!(r#""address":{{{city}}},"country_code":"be","centroid":[{lon:.5},{lat:.5}]"#);
+            places += &format!(r#"{{"type":"Place","content":[{{{id},{what},{at}}}]}}"#);
+            places += "\n";
+        };
+        let village = |name: &str| {
+            let kind = r#""osm_key":"place","osm_value":"village","address_type":"district""#;
+            format!(r#"{kind},"importance":0.3,"name":{{"name":"{name}"}}"#)
+        };
+        let mut street = |id: u32, name: &str, city: &str, at: [f64; 2], numbers: &[&str]| {
+            let kind = r#""osm_key":"highway","osm_value":"residential","address_type":"street""#;
+            let what = format!(r#"{kind},"importance":0.05,"name":{{"name":"{name}"}}"#);
+            add(id, &what, &format!(r#""city":"{city}""#), at);
+            for (i, number) in (id + 1..).zip(numbers) {
+                let kind = r#""osm_key":"building","osm_value":"yes","address_type":"house""#;
+                let what = format!(r#"{kind},"importance":0.00001,"housenumber":"{number}""#);
+                add(i, &what, &format!(r#""street":"{name}","city":"{city}""#), at);
+            }
+        };
+        street(90_010, "Hendolfstraat", "Londerzeel", [4.301, 51.001], &["15", "17", "61/63", "1840"]);
+        street(90_020, "Hendolfstraat", "Meise", [4.38, 51.0], &["15", "99"]);
+        street(90_030, "Hendolfstraat", "Hasselt", [5.3, 51.0], &["15", "77"]);
+        street(90_040, "Oude Hendolfstraat", "Londerzeel", [4.3, 51.0], &["15", "33"]);
+        street(90_050, "Kerkstraat", "Londerzeel", [4.302, 51.002], &["15", "17"]);
+        street(90_060, "Kerkstraat", "Oostende", [2.93, 51.22], &["15"]);
+        // (letters for the towns: no number of theirs is one of a house)
+        for i in 0..600u32 {
+            let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
+            let town = format!("Dorp{}{}", letter(i / 26), letter(i));
+            let at = [3.0 + 0.1 * (i % 25) as f64, 50.0 + 0.03 * (i / 25) as f64];
+            street(91_000 + 10 * i, "Kerkstraat", &town, at, &["15"]);
+        }
+        add(90_001, &village("Steenhuffel"), r#""city":"Londerzeel""#, [4.3, 51.0]);
+        add(90_002, &village("Heilige Kruis"), r#""city":"Meise""#, [4.4, 51.0]);
+        add(90_003, &village("Zandvoorde"), r#""city":"Oostende""#, [2.97, 51.2]);
+        let dir = packed_of("near-village", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        // (so that the many streets of one name are too many)
+        let limits = Limits { alone: 2 << 10, together: 2 << 10, anywhere: 4 << 10, ..Limits::default() };
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, limits).unwrap();
+        for (q, house) in [
+            ("Hendolfstraat 15 Steenhuffel", 90_011),
+            ("Steenhuffel, Hendolfstraat 15", 90_011),
+            ("15 Hendolfstraat Heilige Kruis", 90_021),
+            ("Hendolfstraat 61-63 Steenhuffel", 90_013),
+            ("Hendolfstraat 1840 Steenhuffel", 90_014),
+            ("Kerkstraat 15 Steenhuffel", 90_051),
+            ("Kerkstraat 17 Steenhuffel", 90_052),
+            ("Steenhuffel, Kerkstraat 15", 90_051),
+            ("Kerkstraat 15 Zandvoorde", 90_061),
+        ] {
+            let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
+            let near = "lon=4.31&lat=51.01&zoom=13";
+            for map in ["", near, "lon=5.3&lat=50.2&zoom=14", "lon=5.3&lat=50.2&zoom=8"] {
+                let ask = format!("q={q}&limit=5&{map}");
+                let first = |answer: &str| {
+                    let v: Value = serde_json::from_str(answer).unwrap();
+                    v["features"][0]["properties"]["osm_id"].as_u64()
+                };
+                assert_eq!(first(&server::handle_search(&e, &ask).unwrap()), Some(house), "server: {ask}");
+                let (answers, _) = host.round(&[format!("/api?{ask}")]).unwrap();
+                assert_eq!((answers[0].0, first(&answers[0].1)), (200, Some(house)), "{ask}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The pack has the words for a kind of place in blocks of its own: it knows the same ones as the
     /// server, and a search loads one block at most for that.
     #[test]
