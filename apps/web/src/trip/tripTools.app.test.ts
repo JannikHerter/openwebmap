@@ -37,7 +37,7 @@ test("a meeting point is the fairest for both, with each one's travel time", asy
     geometry: { type: "Point", coordinates: [lon, 48.363] },
     properties: { osm_type: "N", osm_id: id, osm_key: "amenity", osm_value: "cafe", name },
   });
-  const { $$, map, requests } = await openApp(DRIVE, {
+  const { $, $$, map, requests } = await openApp(DRIVE, {
     routes: {
       ...driveRoutes,
       "/api/search/reverse": {
@@ -75,6 +75,26 @@ test("a meeting point is the fairest for both, with each one's travel time", asy
   expect(map.getContainer().contains($$(".meeting-marker")[0] as Node)).toBe(true);
   await openTools();
   expect($$(".meeting-marker")).toEqual([]);
+
+  // The same two people can have different travel times after changing the route options.
+  expect(body.costing_options.auto.use_tolls).toBe(0.5);
+  await click($(".options-toggle"));
+  await click(screen.getByLabelText("Avoid tolls"));
+  await openTools();
+  expect($$(".meeting-list li")).toEqual([]);
+  expect($$(".meeting-marker")).toEqual([]);
+  await click(button("Find a fair place to meet"));
+  await waitFor(() => expect($$(".meeting-list li")).toHaveLength(2));
+  const matrices = requests.filter((r) => r.url.endsWith("/sources_to_targets"));
+  expect(matrices).toHaveLength(2);
+  expect((await bodyOf(matrices[1] as Request)).costing_options.auto.use_tolls).toBe(0);
+
+  await click($(".meeting-list button"));
+  await waitFor(() => expect($(".place-card h2")?.textContent).toBe("Café Between"));
+  await goBack();
+  await openTools();
+  expect($$(".meeting-list li")).toHaveLength(2);
+  expect(requests.filter((r) => r.url.endsWith("/sources_to_targets"))).toHaveLength(2);
 });
 
 test("a GPX track is followed along the roads, also after a reload, until it is stopped", async () => {

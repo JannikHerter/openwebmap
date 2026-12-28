@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import {
+  costingOptions,
+  fetchLiveRoute,
+  invalidTruck,
+  type RouteOptions,
+  type StreetMode,
+} from "../directions/valhalla.ts";
 import { type GpxTrack, MAX_TRACK_FILE_BYTES, MAX_TRACK_M, parseTracks } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration } from "../lib/format.ts";
@@ -75,7 +81,7 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
 }
 
 /** Results survive opening one of them and coming back to the directions. */
-const meetingResults = new Map<string, MeetingPlace[]>();
+let lastMeeting: { key: string; results: MeetingPlace[] } | undefined;
 const NO_PLACES: MeetingPlace[] = [];
 
 function useMeetingMarkers(results: MeetingPlace[]) {
@@ -110,14 +116,17 @@ function MeetingPoint({
   const dispatch = useDispatch();
   const [status, setStatus] = useState<"idle" | "busy" | "none" | "noRoute" | "failed">("idle");
   const people = waypoints.filter((w): w is Place => !!w);
-  const key = JSON.stringify([people.map((p) => p.lngLat), mode]);
-  const [results, setResults] = useState<MeetingPlace[]>(() => meetingResults.get(key) ?? []);
+  const points = people.map((p) => p.lngLat);
+  const invalid = invalidTruck(mode, options);
+  const key = JSON.stringify([points, mode, invalid ? null : costingOptions(mode, options, true)]);
+  const [meeting, setMeeting] = useState(lastMeeting);
+  const results = meeting?.key === key ? meeting.results : NO_PLACES;
   const request = useRef<AbortController | undefined>(undefined);
   // the numbered pins only while their list can be seen (Trip tools open)
   useMeetingMarkers(shown ? results : NO_PLACES);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new request key invalidates the search in progress
   useEffect(() => {
-    setResults(meetingResults.get(key) ?? []);
     setStatus("idle");
     return () => request.current?.abort();
   }, [key]);
@@ -130,27 +139,27 @@ function MeetingPoint({
     const controller = new AbortController();
     request.current = controller;
     setStatus("busy");
-    findMeetingPlaces(
-      people.map((p) => p.lngLat),
-      mode,
-      options,
-      controller.signal,
-    )
+    findMeetingPlaces(points, mode, options, controller.signal)
       .then((found) => {
         if (controller.signal.aborted) return;
-        meetingResults.set(key, found ?? NO_PLACES);
-        setResults(found ?? NO_PLACES);
+        lastMeeting = { key, results: found ?? NO_PLACES };
+        setMeeting(lastMeeting);
         setStatus(!found ? "noRoute" : found.length ? "idle" : "none");
       })
-      .catch((err: Error) => {
-        if (err.name !== "AbortError") setStatus("failed");
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus("failed");
       });
   };
 
   return (
     <div className="trip-tool">
       <h3>{t("meetingPoint")}</h3>
-      <button type="button" className="action" disabled={status === "busy"} onClick={find}>
+      <button
+        type="button"
+        className="action"
+        disabled={invalid || status === "busy"}
+        onClick={find}
+      >
         <Icon name="pin" size={16} />
         <span>{status === "busy" ? t("meetingSearching") : t("meetingFind")}</span>
       </button>
