@@ -839,7 +839,8 @@ brings a new one to the box. When a merged change touches those patches (as the 
    ```
 
 2. On the box note the `MOTIS_IMAGE` that `infra/.env` has, write the new name there, and run `docker compose $files up -d motis`. Plans fail for the few seconds until it has
-   started. Nothing is imported: the patch for the chances leaves the timetable's format as it is. The transit service that runs then doesn't ask it for anything new.
+   started. Nothing is imported: the patch for the chances leaves the timetable's format as it is. (Where another patch since the box's image changes it, image and
+   timetable go live together: [Switching a server](../scripts/data/transit-motis/README.md#switching-a-server). The log of the new container then says that it can't read the data.) The transit service that runs then doesn't ask it for anything new.
 3. Look at its memory with the usual load, at least over a morning: `docker stats motis`, against the limit of `infra/compose.<size>.yml`.
 4. Deploy as [above](#deploying), so that the transit service asks the new questions. Then see that they are answered: `node scripts/dev/check-chances.ts https://openwebmap.org`. It fails when
    MOTIS doesn't know them; the apps then show connections without chances, as before.
