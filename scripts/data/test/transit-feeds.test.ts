@@ -1040,7 +1040,9 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     page(put("20261227", "20261229", undefined, 20), put("20261230", "20270103", undefined, 100));
     const load = async (day = "2026-12-28") => (await run(["download"], { OWM_TODAY: day })).out;
     expect(await load()).toContain("2 files joined: 100 trips");
-    // (there was no import before it)
+    // (the same again a day later, after an import that worked)
+    await run(["imported"]);
+    expect(await load()).toContain("a: the same file again");
     const why = await run(["broken", "a", "no idea"], { OWM_TODAY: "2026-12-28" });
     expect(why.out).toContain("only today's file");
     expect(why.code).toBe(0);

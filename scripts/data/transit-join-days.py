@@ -7,6 +7,7 @@ For a publisher whose files are for some days and have those in the name (`days:
 On each day only the trips of one file run: of those with the day in their name the one that starts last,
 and of those the one that ends last. Where the next file is there already, tomorrow has departures too.
 A day that no name has belongs to the file before it, whose timetable can go on longer than its name says.
+On the days before its name the first FILE, today's, keeps the trips it has: those of the night in which it begins.
 
 The files share the ids of stops, lines and trips. A trip that is the same in two files is there once
 and keeps its id, by which the live data names it. One that differs gets another id in the later file
@@ -62,10 +63,11 @@ def day(s):
     return dt.datetime.strptime(s, "%Y%m%d").date()
 
 
-def last_day(z):
-    """The last day in a file's calendars."""
-    found = [day(c["end_date"]) for c in Table(z, "calendar.txt").dicts()]
-    return max(found + [day(c["date"]) for c in Table(z, "calendar_dates.txt").dicts()], default=dt.date.min)
+def calendar_days(z):
+    """The first and the last day in a file's calendars, if they have any."""
+    found = {day(c[k]) for c in Table(z, "calendar.txt").dicts() for k in ("start_date", "end_date")}
+    found |= {day(c["date"]) for c in Table(z, "calendar_dates.txt").dicts()}
+    return [min(found), max(found)] if found else []
 
 
 def services(z, counts):
@@ -156,18 +158,24 @@ def metres(a, b):
 
 
 def join(out, files):
-    """files: (path, first day, last day) of each."""
+    """files: (path, first day, last day) of each, today's first."""
     zips = [zipfile.ZipFile(path) for path, _, _ in files]
     counts, shared = [set() for _ in files], set()  # the days on which each file counts, and those of several
-    begin = min(f[1] for f in files)
-    for i in range((max([f[2] for f in files] + [last_day(z) for z in zips]) - begin).days + 1):
-        d = begin + dt.timedelta(days=i)
-        if having := [(first, last, n) for n, (_, first, last) in enumerate(files) if first <= d <= last]:
+    limits = [d for f in files for d in f[1:]] + [d for z in zips for d in calendar_days(z)]
+    every = [min(limits) + dt.timedelta(days=i) for i in range((max(limits) - min(limits)).days + 1)]
+    on = services(zips[0], {d for d in every if d < files[0][1]})
+    night = set().union(*(on.get(t["service_id"], ()) for t in Table(zips[0], "trips.txt").dicts()))
+    for d in every:
+        if d in night:
+            counts[0].add(d)
+        elif having := [(first, last, n) for n, (_, first, last) in enumerate(files) if first <= d <= last]:
             counts[max(having)[2]].add(d)
             if len(having) > 1:
                 shared.add(d)
+        elif before := [(last, first, n) for n, (_, first, last) in enumerate(files) if last < d]:
+            counts[max(before)[2]].add(d)
         else:
-            counts[max((last, first, n) for n, (_, first, last) in enumerate(files) if last < d)[2]].add(d)
+            counts[min((first, last, n) for n, (_, first, last) in enumerate(files))[2]].add(d)
     for z, ds, (_, first, last) in zip(zips, counts, files):
         complete(z, ds, {d for d in ds if first <= d <= last}, ds & shared)
 

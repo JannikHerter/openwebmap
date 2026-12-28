@@ -1156,9 +1156,10 @@ def fetch_from(address, feed, old, seconds, checks):
                 not_again(old.get("unjoined"), whole := sha256(joined))
                 both = {**where, **stays, "source": url, "single": {**stats, "sha256": digest}}
                 if os.path.exists(path) and whole == old.get("sha256"):
-                    return {**{k: v for k, v in good.items() if k != "broken"}, **both}, "the same file again" + line
-                # (the publisher's word on its age is about one of them: the zip has the newest table's)
-                new, line = put(joined, path, old, good, about(joined, whole, all_days, both, ""), line)
+                    new, line = {**{k: v for k, v in good.items() if k != "broken"}, **both}, "the same file again" + line
+                else:
+                    # (the publisher's word on its age is about one of them: the zip has the newest table's)
+                    new, line = put(joined, path, old, good, about(joined, whole, all_days, both, ""), line)
                 # (in case the joined one breaks the import)
                 new["alone"] = {**about(part, digest, stats, where, headers), **stays}
                 os.replace(part, path + ".alone")

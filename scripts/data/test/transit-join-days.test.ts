@@ -190,6 +190,21 @@ describe("transit-join-days.py", { timeout: 60_000 }, () => {
     expect(days()).toEqual({ [d28]: ["x 08:00"], [d29]: ["x~2 12:00"] });
   });
 
+  it("keeps the trips of the night in which the first file begins", () => {
+    const [d27, d28, d29] = ["20261227", "20261228", "20261229"];
+    const a = base(d28, d28, "5,1,x,p\n5,n,night,p\n", ride("x", "08") + ride("night", "29"));
+    a["calendar_dates.txt"] += `n,${d27},1\n`;
+    // (of the later one's night before nothing: the first file has that day)
+    const b = base(d28, d29, "5,1,y,p\n", ride("y", "09"));
+    const want = { [d27]: ["night 29:00"], [d28]: ["x 08:00"], [d29]: ["y 09:00"] };
+    expect(run(put(d28, d28, a), put(d29, d29, b)).code).toBe(0);
+    expect(days()).toEqual(want);
+    // (also when the other one is for the day before, too)
+    const long = base(d27, d29, "5,1,y,p\n", ride("y", "09"));
+    expect(run(put(d28, d28, a), put(d27, d29, long)).code).toBe(0);
+    expect(days()).toEqual(want);
+  });
+
   it("leaves a day that no name has to the file before it", () => {
     const [d27, d28, d29, d30, d31] = ["20261227", "20261228", "20261229", "20261230", "20261231"];
     const a = put(d27, d28, base(d27, d30, "5,1,x,p\n", ride("x", "08")));
