@@ -1052,7 +1052,7 @@ fn plan<I: Iterator<Item = u32>>(
     let own_word = |w: u32| !words[w as usize].starts_with(|c: char| ('\u{E000}'..'\u{F900}').contains(&c));
     // (word, place, primary)
     let mut list: Vec<(&str, u32, bool)> = Vec::new();
-    let mut tags: Vec<(String, u32)> = Vec::new();
+    let mut tags: Vec<(String, u32, bool)> = Vec::new();
     let mut vocabulary: Vec<u32> = Vec::new();
     for (_, _, _, i) in &points[cell.range.clone()] {
         let mine: Vec<u32> = own(*i).filter(|w| own_word(*w)).collect();

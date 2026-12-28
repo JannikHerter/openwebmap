@@ -315,7 +315,11 @@ fn a_small_damaged_block_cant_fill_the_memory() {
             Box::new(|b| details::link(b, Link::default(), 5).is_some()),
         ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
-        ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),
+        (
+            "points",
+            vec![2, 0, 2, 2, 1, 2, 2, 1, 1, 2, 2],
+            Box::new(|b| area::PlacePoints::parse(b, &small).is_some()),
+        ),
         ("places", block(&shared, &sources), Box::new(|b| places_of(b).is_some())),
         (
             "houses",

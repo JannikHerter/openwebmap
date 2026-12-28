@@ -339,8 +339,6 @@ enum Typed {
 /// Places of one word of the query, or of all of them.
 type Places = Vec<Rc<Place>>;
 
-/// Ids of places with their coordinates (1e-7°).
-
 /// What one search has unpacked so far.
 #[derive(Default)]
 struct Session {
@@ -589,7 +587,8 @@ impl<'a> Searcher<'a> {
         let points = match known {
             Some(p) => p,
             None => {
-                let p = self.unpacked("areas", h.points, |b| PlacePoints::parse(b, &self.pack.areas[area]))?;
+                let p =
+                    self.unpacked("areas", h.points, |b| PlacePoints::parse(b, &self.pack.areas[area]))?;
                 self.session.borrow_mut().points.insert(area, p.clone());
                 p
             }

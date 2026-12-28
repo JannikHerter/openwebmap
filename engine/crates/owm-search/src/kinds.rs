@@ -27,7 +27,9 @@ mod tests {
 
     #[test]
     fn words_for_kinds_of_place() {
-        for word in ["Kino", "hastane", "Krankenhaus", "Apteka", "çeşme", "Café", "swimming pool", "مستشفى", "أطباء"] {
+        for word in
+            ["Kino", "hastane", "Krankenhaus", "Apteka", "çeşme", "Café", "swimming pool", "مستشفى", "أطباء"]
+        {
             assert!(is_kind(&text::norm_phrase(word)), "{word}");
         }
         // names of towns, the start of a word, a word and a name, nothing

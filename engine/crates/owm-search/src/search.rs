@@ -12,7 +12,6 @@ use std::collections::{HashMap, HashSet};
 
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
-use crate::kinds;
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
 use crate::sort::{keep_first, sort, sort_by};
@@ -1981,7 +1980,9 @@ fn score(
             _ if fuzzy => Town::No,
             ("place", "city" | "town") if rr >= 0.95 => Town::Called,
             ("place", "village") if rr >= 0.95 && imp >= w.kind_town => Town::Called,
-            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
+            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => {
+                Town::Begun
+            }
             _ => Town::No,
         };
         let far = far_typed(away.0, town, geo, there, rr, imp);
