@@ -33,6 +33,7 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { describeError } from "@openwebmap/shared/errors";
 import { namedCredits } from "@openwebmap/shared/transit-attribution";
+import { bikeSettings, DUBLIN_RACKS, dublinStations } from "./bikes.ts";
 import { MAX_STATUS_AGE_S, PARTS, type Part, packFeed } from "./packed.ts";
 import { applyFile, FEED_FILES, type FeedFileName, parseDiscovery } from "./parse.ts";
 import type { GbfsStore } from "./store.ts";
@@ -85,6 +86,8 @@ interface FileState {
   /** When the last good answer came, a 304 too (ms). */
   fetchedAt?: number;
   error?: string;
+  /** The publisher sent changed rules we could not validate. */
+  invalid?: true;
 }
 
 /** What the poller knows of a feed between two updates. Plain data: it goes from thread to thread. */
@@ -258,6 +261,8 @@ export function validateFeedList(
       throw new Error(`feed list: ${id}: url must be http(s)`);
     }
     const feed: FeedConfig = { id, url: u.href };
+    if (o?.systemId !== undefined) feed.bikes = bikeSettings(o);
+    if (o?.ownName === true && typeof o.name === "string" && o.name) feed.name = o.name;
     if (o?.docks === true) feed.docks = true;
     if (typeof o?.every === "number" && o.every >= 60) feed.everyS = o.every;
     if (o?.header !== undefined) {
@@ -443,12 +448,13 @@ export class GbfsPoller {
     s.fetchedAt = this.opts.now();
     delete s.retryAt;
     delete s.error;
+    delete s.invalid;
   }
 
-  private failed(s: FileState, e: unknown): void {
+  private failed(s: FileState, e: unknown, minimumS = 0): void {
     s.failures++;
     const backoff = Math.min(MAX_BACKOFF_S, this.opts.minIntervalS * 2 ** (s.failures - 1));
-    s.retryAt = this.opts.now() + backoff * 1000;
+    s.retryAt = this.opts.now() + Math.max(backoff, minimumS) * 1000;
     s.error = errorText(e);
   }
 
@@ -464,7 +470,8 @@ export class GbfsPoller {
 
   /** get(), or another feed's answer for the same address while that is within its ttl. */
   private async ask(s: FileState, f: FeedState, name: FeedFileName): Promise<Fetched> {
-    if (!SHARED.has(name) || f.cfg.headers) return this.get(s, f, LIVE.has(name));
+    if ((!SHARED.has(name) && s.url !== DUBLIN_RACKS) || f.cfg.headers)
+      return this.get(s, f, LIVE.has(name));
     const now = this.opts.now();
     for (const [url, o] of this.shared) if (o.until <= now) this.shared.delete(url);
     const { etag, lastModified } = s;
@@ -492,7 +499,10 @@ export class GbfsPoller {
       return res;
     } finally {
       o.at = this.opts.now();
-      o.until = chars > MAX_SHARED_CHARS ? 0 : o.at + this.opts.minIntervalS * 1000;
+      o.until =
+        chars > MAX_SHARED_CHARS && s.url !== DUBLIN_RACKS
+          ? 0
+          : o.at + this.opts.minIntervalS * 1000;
     }
   }
 
@@ -527,6 +537,7 @@ export class GbfsPoller {
       res = await this.opts.fetch(url, { headers, signal, redirect: "manual" });
       if (!REDIRECT.has(res.status)) break;
       await res.body?.cancel();
+      if (s.url === DUBLIN_RACKS) throw new Error("redirect from public cycle stands");
       const location = res.headers.get("location");
       if (!location) throw new Error(`HTTP ${res.status} without Location`);
       if (hops >= MAX_REDIRECTS) throw new Error("too many redirects");
@@ -591,8 +602,31 @@ export class GbfsPoller {
       // free_bike_status only when there is no vehicle_status (MOTIS tries 3.x first)
       const urls = new Map<FeedFileName, string>();
       const rules = new Set<string>();
+      const bikes = f.cfg.bikes;
+      if (bikes) {
+        for (const part of [
+          "systemInformation",
+          "vehicleTypes",
+          "stationInformation",
+          "stationStatus",
+        ])
+          rules.add(part);
+        if (bikes.dublinRacks) rules.add("geofencingZones");
+      }
       const rejected: string[] = [];
       for (const name of FEED_FILES) {
+        // The docked fleets also list some of the same bikes individually.
+        if (
+          bikes &&
+          !bikes.freeBikes &&
+          !bikes.dublinRacks &&
+          (name === "vehicle_status" || name === "free_bike_status")
+        )
+          continue;
+        if (bikes?.dublinRacks && name === "station_information") {
+          urls.set(name, DUBLIN_RACKS);
+          continue;
+        }
         const url = file.data.feeds.get(name);
         if (!url) continue;
         // (also one we mustn't fetch: its rules are missing all the same)
@@ -644,8 +678,10 @@ export class GbfsPoller {
       const live = LIVE.has(name);
       if (!s || (onlyLive && !live) || this.abort.signal.aborted) continue;
       if (this.dueAt(f, s, live) > this.opts.now()) continue;
+      let received = false;
       try {
         const res = await this.ask(s, f, name);
+        received = true;
         const digest = hash("sha1", res.text);
         if (digest === s.digest) {
           keepValidators(s, res);
@@ -653,7 +689,9 @@ export class GbfsPoller {
         }
         const fetchedAt = this.opts.now();
         this.opts.parsing?.(f.cfg.id);
-        const r = applyFile(f.parsed, name, parseJson(res.text), fetchedAt, f.cfg);
+        const json = parseJson(res.text);
+        const root = s.url === DUBLIN_RACKS ? dublinStations(json) : json;
+        const r = applyFile(f.parsed, name, root, fetchedAt, f.cfg);
         this.opts.parsing?.();
         keepValidators(s, res);
         f.parsed = r.feed;
@@ -676,12 +714,27 @@ export class GbfsPoller {
         }
         this.opts.parsing?.();
         if (this.abort.signal.aborted) break;
-        this.failed(s, e);
+        if (
+          received &&
+          f.cfg.bikes &&
+          (name === "system_information" || name === "geofencing_zones")
+        ) {
+          // A changed identity, licence or broken geofence must not leave the old
+          // rules in force while the next poll brings new bikes.
+          s.invalid = true;
+          changed = true;
+        }
+        this.failed(s, e, f.cfg.bikes ? f.cfg.everyS : undefined);
         // moved? gbfs.json says where to
         if (live && s.failures === 1 && e instanceof Gone) delete f.discovery.fetchedAt;
       }
     }
     if (!changed) return;
+    if (f.cfg.bikes) {
+      f.parsed.unverified = !!(
+        f.files.get("system_information")?.invalid || f.files.get("geofencing_zones")?.invalid
+      );
+    }
     this.opts.parsing?.(f.cfg.id);
     const { parts, times } = packFeed(f.parsed);
     this.opts.parsing?.();

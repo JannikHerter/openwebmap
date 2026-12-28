@@ -10,9 +10,9 @@ import {
   nearestStations,
   parseMosmix,
   skyOf,
-  unzipFirst,
   valhallaHeight,
 } from "../src/weather/mosmix.ts";
+import { unzipFirst } from "../src/zip.ts";
 
 // a real DWD file: Köln/Bonn airport, issued 2026-11-27 09 UTC (17 kB)
 const kmz = readFileSync(join(import.meta.dirname, "fixtures", "mosmix-10513.kmz"));

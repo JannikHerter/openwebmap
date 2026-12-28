@@ -39,7 +39,7 @@ describe("zoneAt", () => {
 
   it("agrees with its borders wherever the grid is sure", () => {
     const lookup = zoneLookup(ZONE_BORDERS);
-    for (let lon = -31.5; lon < 45; lon += 2)
+    for (let lon = -31.5; lon < 48; lon += 2)
       for (let lat = 27.5; lat < 72; lat += 2) {
         const square = zoneOfSquare([lon, lat]);
         if (square?.sure) expect([lon, lat, lookup([lon, lat])]).toEqual([lon, lat, square.zone]);

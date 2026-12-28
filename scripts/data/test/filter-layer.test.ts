@@ -48,6 +48,7 @@ it("has only filters osmium understands", () => {
 it.each([
   ["build-overlays.sh", 12],
   ["build-venues.sh", 8],
+  ["build-facilities.sh", 2],
   ["build-transit-lines.sh", 3],
   ["build-overture.sh", 12],
   ["build-worship-names.sh", 1],

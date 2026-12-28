@@ -6,7 +6,7 @@
 # TRANSIT_FEEDS          "id|url|licence|credit" of each timetable in use. The id becomes the
 #                        MOTIS dataset tag (prefix of stop/trip ids in API responses, e.g.
 #                        "de_de:05315:11201") and the file data/transit/feeds/<id>.gtfs.zip
-# TRANSIT_RT_FEEDS       "id|url|gap" of each realtime feed (GTFS-RT). The transit service
+# TRANSIT_RT_FEEDS       "id|url|gap[|adapter]" of each realtime feed (GTFS-RT). The transit service
 #                        fetches them (one at a time per publisher, apps/transit/src/realtime.ts;
 #                        gap: seconds between two requests, empty for its default) and MOTIS
 #                        reads them from it every minute. TRANSIT_RT=0 when importing leaves
@@ -34,9 +34,9 @@ unset -f transit_feeds
 # Shared bikes, scooters and cars (GBFS), polled by the transit service (apps/transit) for rental
 # legs: "id|url|licence|publisher" of each system in sharing-feeds.jsonl (sharing-feeds.py says
 # how to read it). import-transit.sh writes them to data/transit/live/gbfs-feeds.json.
-# shellcheck disable=SC2034 # read by the scripts that source this file
 TRANSIT_GBFS_FEEDS=()
 transit_sharing="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/sharing-feeds.py" shell)" ||
   { echo "cannot read the list of sharing systems" >&2; exit 1; }
+# shellcheck disable=SC2034 # read by the scripts that source this file
 [[ -z $transit_sharing ]] || mapfile -t TRANSIT_GBFS_FEEDS <<<"$transit_sharing"
 unset transit_sharing

@@ -78,6 +78,36 @@ fn today(names: &Names) -> Names {
     names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())).collect()
 }
 
+/// No short word like an article.
+fn long(word: &str) -> bool {
+    word.chars().count() > 3
+}
+
+/// Per name, its words that weren't typed, of those that `count`.
+fn besides(
+    names: &Names,
+    typed: &[String],
+    same: &[(String, Vec<String>)],
+    count: fn(&str) -> bool,
+) -> Vec<Vec<String>> {
+    let typed = |x: &str| typed.iter().any(|w| w == x || others(same, w).iter().any(|o| o == x));
+    let words = |n: &str| -> Vec<String> {
+        let n = text::norm_phrase(n);
+        n.split(' ').filter(|x| count(x) && !typed(x)).map(str::to_string).collect()
+    };
+    names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
+}
+
+/// One of the street's names was typed as a whole, "Hauptstrasse" also as "Hauptstr.": "Wyssbach 9" is a house
+/// in the hamlet of Wyssbach, not in Wyssbachstrasse.
+pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String>)]) -> bool {
+    let written_out = typed.iter().filter(|w| w.ends_with("str")).map(|w| format!("{w}asse"));
+    let typed: Vec<String> = typed.iter().cloned().chain(written_out).collect();
+    // ("Straße 89" has more than its first word)
+    let count = |x: &str| long(x) || x.starts_with(|c: char| c.is_ascii_digit());
+    besides(&today(names), &typed, same, count).iter().any(Vec::is_empty)
+}
+
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {
@@ -193,12 +223,7 @@ impl Found {
     /// Per name of a street, what it has besides the words of a reading and short ones like articles: nothing of
     /// "Calle de la Cruz" for "Calle Cruz", but the last word of "Calle Cruz de Alcaravaca".
     fn besides(&self, names: &Names, reading: usize) -> Vec<Vec<String>> {
-        let typed = |x: &str| self.words[reading].iter().any(|w| w == x || others(&self.same, w).iter().any(|o| o == x));
-        let words = |n: &str| -> Vec<String> {
-            let n = text::norm_phrase(n);
-            n.split(' ').filter(|x| x.chars().count() > 3 && !typed(x)).map(str::to_string).collect()
-        };
-        names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
+        besides(names, &self.words[reading], &self.same, long)
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
@@ -216,7 +241,8 @@ impl Found {
             return Ok(());
         }
         self.parts.read(e, missing, &info.a, &self.words)?;
-        let parts: HashSet<String> = parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
+        let parts: HashSet<String> =
+            parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
         let own = || self.parts.own(&info.a).chain([name, &parts]);
         let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
         self.there = whole && levels.iter().all(|l| *l == Level::Word);
@@ -229,11 +255,7 @@ impl Found {
 
     /// The streets of the town typed and the houses in other towns that come after them, or the
     /// street to look for. `best`: the house that ranks best.
-    pub fn before(
-        &mut self,
-        e: &dyn Index,
-        best: Option<Target>,
-    ) -> Answer<(Before, Option<Look>)> {
+    pub fn before(&mut self, e: &dyn Index, best: Option<Target>) -> Answer<(Before, Option<Look>)> {
         let mut out = Before::default();
         if self.there || self.houses.is_empty() {
             return Ok((out, None));
@@ -261,7 +283,8 @@ impl Found {
         for (street, doc, info) in streets {
             let names = today(&info.n);
             let name = word_set(names.values());
-            let wide: HashSet<String> = info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
+            let wide: HashSet<String> =
+                info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
             // by the town's name, not by that of a quarter: a hamlet called like a district isn't what
             // the district is named after
             let by_town = |w: &str| self.level(w, || self.parts.town(&info.a).chain([&name]));
@@ -275,7 +298,8 @@ impl Found {
             };
             let levels: Vec<Vec<Level>> = self.words.iter().map(|words| explained(words)).collect();
             // (of "3 Maja 8" the 8 is left when 3 is read as the number)
-            let lacking = (0..levels.len()).filter(|r| !street.has.contains(r) && !levels[*r].contains(&Level::None));
+            let lacking =
+                (0..levels.len()).filter(|r| !street.has.contains(r) && !levels[*r].contains(&Level::None));
             let lacking: Vec<&String> = lacking.map(|r| &self.numbers[r]).collect();
             if lacking.is_empty() {
                 continue;
