@@ -1,7 +1,7 @@
 //! The blocks in memory, and the list of those still to load.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::crc::{crc32, own_crc};
