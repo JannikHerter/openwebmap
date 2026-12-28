@@ -1681,6 +1681,8 @@ describe("transit-prepare-feed.py", () => {
       townend: "52.204,0", // 400 m from town
       far: "56.00,0", // 500 km from a
       nowhere: ",",
+      noPoint: "5151234,0.1",
+      noPoint2: "51.51,-1234567",
     };
     type Call = [stop: string, time: string, departure?: string];
     /** The stops the trip still calls at, and the line in the log. */
@@ -1731,6 +1733,14 @@ describe("transit-prepare-feed.py", () => {
       // (a trip needs two)
       expect(at(["zero", "a", "zero"])).toBe("zero a zero");
       expect(at(["zero", "zero", "zero"])).toBe("zero zero zero");
+    });
+
+    it("leaves out a call whose position lost its decimal point", () => {
+      // MOTIS cuts it to the pole, or to the other side of the world
+      for (const stop of ["noPoint", "noPoint2"])
+        expect(left(["a", stop, "c", "d"].map((s, i) => [s, `08:${10 + i}:00`])).stops).toBe(
+          "a c d",
+        );
     });
 
     it("leaves nothing out of a file that would lose a tenth of its calls, and names it", () => {

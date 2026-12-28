@@ -1269,8 +1269,9 @@ def leave_out_misplaced(folder):
             lat, lon = float(trim(r["stop_lat"] or "") or 0), float(trim(r["stop_lon"] or "") or 0)
         except (KeyError, ValueError):
             continue  # (no position: nothing to say about it)
-        if abs(lat) <= 90 and abs(lon) <= 180:
-            at[r["stop_id"]] = math.radians(lat), math.radians(lon)
+        if math.isfinite(lat) and math.isfinite(lon):
+            # (MOTIS cuts what is out of bounds: 5151234, without its point, is the North Pole there)
+            at[r["stop_id"]] = math.radians(max(-90, min(90, lat))), math.radians(max(-180, min(180, lon)))
             number.setdefault(r["stop_id"].encode(), len(number))
     places, size = list(at.values()), len(at)
     distance = {}  # (each pair of stops is measured once: 0 up to MISPLACED_KM)
