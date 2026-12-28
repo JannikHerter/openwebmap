@@ -1,0 +1,138 @@
+# Great Britain's timetables next to today's: import, speed and memory (board/transit-countries.md). Reads the
+# draft release transit-feeds only. Timetables stay one day as an artifact, the publishers' files never leave the runner.
+name: Trial - timetables with Great Britain
+on:
+  push:
+    branches: [t3/gb-timetable-trial]
+    paths: [.github/workflows/gb-trial.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: gb-trial, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env:
+  MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 4, minutes: 60 }
+  import:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions: { contents: write } # (drafts are only visible with it; nothing here writes)
+    strategy: { fail-fast: false, matrix: { include: [{ set: now, slot: 0 }, { set: gb, slot: 1 }] } }
+    env: { TRANSIT_IMPORT_MEM: none, SET: "${{ matrix.set }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      # The only step with the token
+      - name: The daily import's files
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          docker load -qi motis.tar; rm motis.tar; mkdir -p out
+          mkdir "$RUNNER_TEMP/base"; git archive HEAD scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-feeds.py" shell >"$RUNNER_TEMP/base-feeds.txt"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-store.py" restore
+          mkdir -p data/transit; mv -T "$RUNNER_TEMP/base/data/transit/feeds" data/transit/feeds
+      - name: Great Britain's files
+        run: |
+          sed -i 's/^UA = .*/UA = "timetable-data-scripts"/' scripts/data/transit-feeds.py; sed -i 's/-A OpenWebMap-data-scripts/-A timetable-data-scripts/' scripts/data/import-transit.sh; grep -c timetable-data-scripts scripts/data/transit-feeds.py scripts/data/import-transit.sh
+          # not Northern Ireland: its file has no licence
+          python3 -I - <<'P'
+          import json
+          p = "scripts/data/transit-feeds.jsonl"; L = [json.loads(l) for l in open(p) if l.strip()]
+          for f in L:
+              if f["id"] == "gb-northern-ireland": f["off"] = "trial"
+          open(p, "w").write("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in L))
+          P
+          c="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"')"; [[ $SET != gb ]] || c+=" gb"
+          echo "TRANSIT_COUNTRIES=$c" | tee -a "$GITHUB_ENV"; export TRANSIT_COUNTRIES="$c"
+          s=$SECONDS; python3 -I scripts/data/transit-feeds.py trial "$RUNNER_TEMP/base-feeds.txt" "$RUNNER_TEMP/base/scripts/data"; echo "download and check: $((SECONDS - s)) s" | tee out/summary.txt
+          ls data/transit/feeds/*.gtfs.zip | wc -l
+          if [[ $SET == gb ]]; then ls data/transit/feeds/gb-*.gtfs.zip | wc -l; [[ $(ls data/transit/feeds/gb-*.gtfs.zip | wc -l) == 11 ]] || { echo "::error::not all of Great Britain's files"; exit 1; }
+            python3 -I trial/gbwhat.py data/transit/feeds | tee out/gbwhat.txt; fi
+      - name: Import
+        run: |
+          scripts/ci/runner-swap.sh; scripts/ci/runner-disk.sh | tee -a out/summary.txt; s=$SECONDS
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >out/import.log || { tail -60 out/import.log; exit 1; }
+          D=data/transit/build/data
+          { echo "== $SET: import $((SECONDS - s)) s, $(du -sm $D | cut -f1) MiB, tt.bin $(stat -c %s $D/tt.bin)"; grep -E '==> motis import|broken|feeds imported' out/import.log || true
+            find $D -type f -size +20M -printf '%s %P\n' | sort -rn | awk '{print int($1 / 1e6), "MB", $2}'; df -h . | tail -1; } | tee -a out/summary.txt
+          grep -E '^ *[a-z_ ]+: *[0-9]+|took|finished' out/import.log | tail -40 || true
+          python3 -I scripts/data/transit-feeds.py report >out/report.md || true; cp $D/config.yml out/
+      # each publisher's live data once, for the test with delays
+      - name: One copy of the live data
+        if: matrix.set == 'now'
+        run: python3 -I trial/rt.py fetch data/transit/build/data/gtfsrt-feeds.json rt | cut -c1-3000 | tee out/rt.txt; tar --zstd -cf rt.tar.zst rt
+      - run: tar -C data/transit/build/data --zstd -cf "tt.tar.zst" .; ls -l tt.tar.zst
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "tt-${{ matrix.set }}", path: tt.tar.zst, retention-days: 1, compression-level: 0 }
+      - if: matrix.set == 'now'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: rt, path: rt.tar.zst, retention-days: 1, compression-level: 0 }
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "import-${{ matrix.set }}", path: out, retention-days: 7 }
+  ask:
+    needs: [slots, import]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { include: [{ part: all, slot: 0 }, { part: dear, slot: 1 }, { part: gb, slot: 2 }, { part: live, slot: 3 }, { part: hard, slot: 2 }] } }
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}", fail-on-cache-miss: true }
+      - name: Timetables
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"; docker load -qi motis.tar; rm motis.tar
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          for x in now gb; do gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/tt.tar.zst"; rm "$W/dl/tt.tar.zst"; done
+          if [[ $PART == live ]]; then gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n rt -D "$W/dl"; tar -C "$W" --zstd -xf "$W/dl/rt.tar.zst"; ls "$W/rt" | wc -l; fi
+          df -h / | tail -1; lscpu | grep Model
+      - name: Ask
+        run: |
+          sudo apt-get install -y -q python3-yaml >/dev/null 2>&1 || true
+          python3 - "$W" "$PART" <<'P'
+          import sys, yaml
+          w, part = sys.argv[1:]
+          for t in ("now", "gb"):
+              c = yaml.safe_load(open(f"{w}/{t}/config.yml")); c.pop("gbfs", None); n = 0
+              for d in c["timetable"]["datasets"].values():
+                  if part != "live": d.pop("rt", None)
+                  n += len(d.get("rt") or [])
+              yaml.safe_dump(c, open(f"{w}/{t}/config.yml", "w"), sort_keys=False); print(t, len(c["timetable"]["datasets"]), "files,", n, "live feeds")
+          P
+          case $PART in
+            all) cp trial/q600.txt q0 ;;
+            dear) cat trial/q40slow.txt trial/q-dear.txt trial/q-city.txt >q0 ;;
+            live) cat trial/q40slow.txt trial/q-dear.txt >q0; export TODAY=1; python3 -I trial/rt.py serve "$W/rt" 8096 & ;;
+            gb) cp trial/q-gb.txt q0 ;;
+            hard) cp trial/q-hard.txt q0; export WARM=0 LOAD=0 ;;
+          esac
+          python3 -I trial/dates.py <q0 >q; wc -l q
+          # pages in the cache from unpacking wouldn't count against the limit
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; free -m | head -2
+          args=(); mem=()
+          serve() { docker run -d --name "$1" --cpus 3 --memory 3g --memory-swap 3g --add-host transit:host-gateway -v "$W/$2:/data" -w /data -p "127.0.0.1:$3:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$1"
+            local c; c="/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"; args+=("$1=$3=$c"); mem+=("$1=$c"); }
+          serve t-now now 18201; serve t-gb gb 18202
+          python3 -I trial/mem.py "$W/logs/mem.txt" "${mem[@]}" & sampler=$!
+          python3 -I trial/europe.py "$W/logs" q 60 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+          kill $sampler || true
+          for x in t-now t-gb; do awk -v n=$x '$2==n {if ($3>a) a=$3; if ($4>f) f=$4; r=$5; d=$6; o=$7} END {print n ": own memory up to " a " MiB, timetable in the cache up to " f " MiB, read again " r " MiB, read from disk " d " MiB, killed " o}' "$W/logs/mem.txt"; done | tee -a "$W/logs/$PART.txt"
+          docker logs t-gb 2>&1 | grep -iE "error|rt update" | tail -5 | cut -c1-300 || true
+      - if: always()
+        run: lscpu | grep Model | tee "$W/logs/cpu.txt"; { echo '```'; cat "$W/logs/$PART.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      # Answers only, no timetable.
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "ask-${{ matrix.part }}", path: "${{ env.W }}/logs", retention-days: 5 }
