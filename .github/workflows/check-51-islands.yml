@@ -70,6 +70,26 @@ jobs:
       - run: node .github/trial51/check.mjs trucks
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: trucks, path: "trucks.md\ntrucks.json", retention-days: 14 }
+  borders:
+    needs: slots
+    if: contains(github.event.head_commit.message, '[borders]')
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: image, run-id: 52569094703, github-token: "${{ github.token }}" }
+      - env: { START: "false" }
+        run: .github/trial51/graphs.sh "$NEW" "$RUN"; zstd -dc image.tar.zst | docker load; rm image.tar.zst
+      - run: .github/trial51/deep.sh truck
+      - run: .github/trial51/deep.sh start plain 1 2 3; node .github/trial51/check.mjs borders
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: borders, path: "borders.md\nborders.json", retention-days: 14, if-no-files-found: ignore }
   image:
     if: contains(github.event.head_commit.message, '[deep]')
     runs-on: ubuntu-latest

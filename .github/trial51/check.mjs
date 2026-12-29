@@ -18,6 +18,24 @@ const crow = ([, a, b, , c, d]) => { const r = Math.PI / 180; return 12742 * Mat
 const label = (p) => `${p[0]} → ${p[3]}`;
 const sum = (j) => j.trip ? { km: j.trip.summary.length, min: j.trip.summary.time / 60, ferry: !!j.trip.summary.has_ferry, shapes: j.trip.legs.map((l) => l.shape), fast: j.trip.legs.flatMap((l) => l.maneuvers ?? []).filter((m) => m.highway).reduce((n, m) => n + m.length, 0) } : { error: `${j.error_code ?? ""} ${j.error}` };
 
+if (mode === "borders") { // where trucks lose ten minutes: each trip on all three servers, and each way they find timed on the new graph
+  const U = [...URLS, THIRD], pairs = [...load(new URL("./truckpairs.json", import.meta.url)).map(([n, a, b, c, d]) => ({ n, b: { costing: "truck", units: "kilometers", locations: [{ lat: a, lon: b }, { lat: c, lon: d }] } })), ...cpu.truck[1].map((p) => ({ n: label(p), b: body("truck", p) }))];
+  const decode = (s) => { let i = 0, la = 0, lo = 0; const o = []; while (i < s.length) { for (const w of [0, 1]) { let b, sh = 0, r = 0; do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); const d = r & 1 ? ~(r >> 1) : r >> 1; if (w) lo += d; else la += d; } o.push({ lat: la / 1e6, lon: lo / 1e6 }); } return o; };
+  const ATTR = ["edge.way_id", "edge.names", "edge.length", "edge.end_shape_index", "node.type", "node.elapsed_time", "node.transition_time", "node.admin_index", "admin.country_code", "shape"];
+  const trace = async (url, shape, b) => { const pts = decode(shape), stops = []; let secs = 0, missing = 0; for (let i = 0; i < pts.length - 1; i += 700) {
+    const part = pts.slice(i, i + 701), x = await post(url, "trace_attributes", { shape: part, costing: "truck", costing_options: b.costing_options, shape_match: "walk_or_snap", units: "kilometers", filters: { attributes: ATTR, action: "include" } });
+    if (!x.edges) { missing++; continue; } secs += x.edges.at(-1).end_node?.elapsed_time ?? 0;
+    for (const e of x.edges) if ((e.end_node?.type && !["street_intersection", "motor_way_junction"].includes(e.end_node.type)) || (e.end_node?.transition_time ?? 0) > 60) { const at = part[e.end_shape_index]; stops.push([e.end_node.type, Math.round(e.end_node.transition_time ?? 0), e.way_id, e.names?.[0] ?? "", at ? [at.lat, at.lon] : null]); } }
+    return { min: secs / 60, missing, stops }; };
+  const got = await pool(pairs, async ({ n, b }) => { const r = await Promise.all(U.map((u) => post(u, "route", b))); return { n, b, r: r.map((j) => j.trip ? { km: j.trip.summary.length, min: j.trip.summary.time / 60, cost: j.trip.summary.cost, shape: j.trip.legs[0].shape } : { error: j.error }) }; }, 3);
+  const T = got.filter((g) => g.r.every((x) => !x.error)); say(`${T.length} truck trips; new graph with the shared file: time ${pct(med(T.map((g) => g.r[1].min / g.r[0].min)))}, with their own ${pct(med(T.map((g) => g.r[2].min / g.r[0].min)))}; 8 minutes and more longer: ${T.filter((g) => g.r[1].min - g.r[0].min >= 8).length}, with their own ${T.filter((g) => g.r[2].min - g.r[0].min >= 8).length}`);
+  const pick = T.filter((g) => Math.abs(g.r[1].min - g.r[0].min) >= 8 || Math.abs(g.r[2].min - g.r[1].min) >= 2);
+  const done = await pool(pick, async (g) => ({ n: g.n, r: g.r.map(({ shape, ...x }) => x), old: await trace(URLS[0], g.r[0].shape, g.b), on: await Promise.all(g.r.map((x) => trace(URLS[1], x.shape, g.b))) }), 3);
+  writeFileSync("borders.json", JSON.stringify({ all: T.map((g) => [g.n, ...g.r.map(({ shape, ...x }) => x)]), done }));
+  for (const g of done.sort((x, y) => y.r[1].min - y.r[0].min - (x.r[1].min - x.r[0].min))) { const f = (t) => `${t.min.toFixed(0)} min${t.missing ? ` (${t.missing} pieces missing)` : ""}, ${t.stops.filter((s) => s[0] !== "toll_booth" && s[0] !== "toll_gantry").map((s) => `${s[0]} ${s[1]} s way ${s[2]} ${s[4]?.map((v) => v.toFixed(4))}`).join("; ") || "no post"}`;
+    say(`\n- **${g.n}** ${g.r.map((x) => `${x.km.toFixed(0)} km ${x.min.toFixed(0)} min cost ${x.cost.toFixed(0)}`).join(" → ")}\n  - live way on the live graph: ${f(g.old)}\n  - live way on the new graph: ${f(g.on[0])}\n  - new way: ${f(g.on[1])}\n  - new way with the own file: ${f(g.on[2])}`); }
+  save();
+}
 if (mode === "trucks") { // which roads make some truck trips longer, and by which limit
   const P = {"salzburg": [47.8095, 13.055], "zuerich": [47.3769, 8.5417], "maastricht": [50.8514, 5.6909], "bern": [46.948, 7.4474], "saarbruecken": [49.2402, 6.9969], "graz": [47.0707, 15.4395], "ljubljana": [46.0569, 14.5058], "koeln": [50.9375, 6.9603], "lausanne": [46.5197, 6.6323]};
   const decode = (s) => { let i = 0, la = 0, lo = 0; const o = []; while (i < s.length) { for (const w of [0, 1]) { let b, sh = 0, r = 0; do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); const d = r & 1 ? ~(r >> 1) : r >> 1; if (w) lo += d; else la += d; } o.push({ lat: la / 1e6, lon: lo / 1e6 }); } return o; };
