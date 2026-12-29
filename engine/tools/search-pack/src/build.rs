@@ -2275,6 +2275,23 @@ mod tests {
             sizes.insert(some.len());
         }
         assert!(sizes.len() > 3 && sizes.last() <= Some(&all.len()), "{sizes:?} of {}", all.len());
+        // a search takes no more memory because one somewhere else left some of the blocks
+        let ask = |at: &str| [format!("/reverse?{at}&radius=50&limit=50&osm_tag=amenity:restaurant")];
+        let here = ask("lon=4.2&lat=50.4");
+        for k in 8..18 {
+            let open = || {
+                let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+                Host::open(file, 1 << 24, Limits { tagged: 1 << k, ..Limits::default() }).unwrap()
+            };
+            let (first, cold) = open().round(&here).unwrap();
+            for other in ["lon=3.4&lat=50.1", "lon=3.4&lat=50.6", "lon=5&lat=50.1", "lon=5&lat=50.6"] {
+                let mut host = open();
+                host.round(&ask(other)).unwrap();
+                let (again, warm) = host.round(&here).unwrap();
+                assert_eq!(first, again, "{k} {other}");
+                assert!(warm.memory <= cold.memory, "{k} {other}: {} {}", cold.memory, warm.memory);
+            }
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after};
+use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after, texts_memory};
 
 /// A key and value ("amenity=restaurant") among the words.
 pub fn tag_word(kv: &str) -> String {
@@ -231,6 +231,16 @@ impl Header {
         })
     }
 
+    /// Bytes it takes in memory, about, with the addresses.
+    pub fn memory(&self) -> usize {
+        let buckets = self.buckets.iter().map(|b| size_of::<Bucket>() + b.from.len());
+        buckets.sum::<usize>()
+            + self.sheets.len() * size_of::<(u32, [i32; 4])>()
+            + self.countries.len() * size_of::<(u16, i32, i32)>()
+            + texts_memory(&self.common)
+            + self.addresses.memory()
+    }
+
     /// The blocks that have the word, or with `prefix` words that start with it.
     pub fn with_word(&self, word: &str, prefix: bool) -> &[Bucket] {
         // (a word that is a block's first one isn't in the block before)
@@ -306,6 +316,12 @@ impl Starts {
         Some(out)
     }
 
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        let streets = self.streets.len() * size_of::<(u32, u8, std::ops::Range<usize>)>();
+        texts_memory(&self.list) + streets + self.of.len() * size_of::<u32>()
+    }
+
     /// Per sheet whether a street in it may have all the words (each in one of its forms) and so
     /// high a number: `Some(true)`, or `Some(false)` if it needs a word of `other` to be elsewhere.
     pub fn sheets(&self, forms: &[super::Form], height: u8, other: u32) -> Vec<Option<bool>> {
@@ -377,6 +393,11 @@ impl PlacePoints {
             }
         }
         Some(out)
+    }
+
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        self.all.len() * size_of::<(u32, i32, i32)>()
     }
 
     pub fn shown(&self) -> &[(u32, i32, i32)] {
