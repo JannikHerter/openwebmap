@@ -27,7 +27,8 @@ impl From<Pos> for World {
 impl From<World> for Pos {
     /// The nearest position that OSM can write.
     fn from(w: World) -> Pos {
-        let lon = ((w.x as i64 * 3_600_000_000 + (1 << 31)) >> 32) - 1_800_000_000;
+        // (without a sign: from 34.7 degrees east on the product is larger than an i64 can be)
+        let lon = ((w.x as u64 * 3_600_000_000 + (1 << 31)) >> 32) as i64 - 1_800_000_000;
         let y = 2.0 * std::f64::consts::PI * (0.5 - w.y as f64 / 4_294_967_296.0);
         let lat = libm::atan(libm::sinh(y)).to_degrees();
         Pos { lon: lon as i32, lat: (lat * 1e7).round() as i32 }
@@ -160,6 +161,20 @@ mod tests {
         assert_eq!(corner.x, 0);
         assert!(corner.y < 2, "{corner:?}");
         assert!(World::from(Pos { lon: 1_800_000_000, lat: 0 }).x >= u32::MAX - 2);
+    }
+
+    #[test]
+    fn positions_come_back_everywhere() {
+        for lon in (-180..180).step_by(5) {
+            for lat in (-85..=85).step_by(5) {
+                let pos = Pos { lon: lon * 10_000_000, lat: lat * 10_000_000 };
+                let back = Pos::from(World::from(pos));
+                let near = (back.lon - pos.lon).abs() <= 1 && (back.lat - pos.lat).abs() <= 1;
+                assert!(near, "{pos:?} came back as {back:?}");
+            }
+        }
+        // 180 degrees would be 2^32: the last position before it, 2 cm away
+        assert_eq!(Pos::from(World::from(Pos { lon: 1_800_000_000, lat: 0 })).lon, 1_799_999_998);
     }
 
     #[test]
