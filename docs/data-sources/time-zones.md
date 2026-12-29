@@ -16,7 +16,8 @@ belong to. Where that differs from the device's clock, the apps say "local time"
 - **Update:** only when a border or a country's rules change. The commands are at the top of
   `scripts/data/time-zones.ts`; it writes the files for the web app, the services and Android
   in one go, and a test checks that they hold the same borders. Another one fails when a country of
-  `regions.sh`'s table lies outside the box: its places would get Berlin's clock.
+  `regions.sh`'s table lies outside the box and has another clock than Berlin's, which its places would get
+  (Svalbard lies outside, and has Berlin's).
 
 ## How a lookup works
 

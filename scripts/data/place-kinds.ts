@@ -182,20 +182,21 @@ const MIN_LETTERS = 4;
 
 /**
  * The words for the ranking (kinds.rs; Kinds.kt picks the same ones from its table), a line a kind with
- * its tags first: whatever the language, so without the towns' names.
+ * its tags first: whatever the language, so without the towns' names (but `RANKING_WORDS`).
  */
 export function searchWords({ alsoNames, kinds }: KindTable): string {
   const names = new Set(alsoNames.map(normalize));
-  const rows = kinds.map(({ id, tags = [], names }) => ({
+  const rows = kinds.map(({ id, tags = [], names: words }) => ({
     tags: [id, ...tags.map((tag) => tag.replace(":", "=")), ...(ALSO_TAGGED[id]?.split(" ") ?? [])],
-    words: Object.values(names).join("|"),
-  }));
-  return [...rows, ...RANKING_WORDS]
-    .map(({ tags, words }) => {
-      const kept = wordList(words).filter((word) => {
+    words: Object.values(words)
+      .flatMap(wordList)
+      .filter((word) => {
         const key = normalize(word);
         return [...key].length >= MIN_LETTERS && !names.has(key);
-      });
+      }),
+  }));
+  return [...rows, ...RANKING_WORDS.map((row) => ({ ...row, words: wordList(row.words) }))]
+    .map(({ tags, words: kept }) => {
       // (with their accents: the search folds them its own way, and not the Arabic ones)
       const lower = new Set(kept.map((word) => word.toLowerCase().normalize("NFC")));
       return lower.size ? `${[...new Set(tags)].join(",")}\t${[...lower].join("|")}\n` : "";

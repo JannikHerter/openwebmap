@@ -314,6 +314,10 @@ private const val STORE_SPREAD = 3.0
  */
 private const val AROUND_KM = 100.0
 
+/** An airport's terminals are at most this far from the middle of it, in metres. */
+private const val TERMINAL_M = 5000.0
+private val AIRFIELDS = setOf("aeroway=aerodrome", "aeroway=terminal")
+
 /**
  * Villages, mountains, stations and sights: whoever types a word of their name often means one far
  * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
@@ -357,7 +361,8 @@ fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
     return stores.filter { distanceM(it.lngLat, center) <= max }
 }
 
-private val TOWN_NODES = setOf("place=city", "place=town", "place=village")
+private val TOWNS = setOf("place=city", "place=town")
+private val TOWN_NODES = TOWNS + "place=village"
 
 /** Keep the municipality's card and outline, but route to the settlement (web: townCenters). */
 private fun townCenters(places: List<Place>, candidates: List<Place> = places): List<Place> {
@@ -398,7 +403,7 @@ fun mergeResults(
     /**
      * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the
      * ones around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-     * exactly that name in the same country still leads, if the geocoder has it first.
+     * exactly that name in the view leads; one in the same country is second, if the geocoder has it first.
      */
     kind: Boolean = false,
 ): List<Place> {
@@ -408,14 +413,19 @@ fun mergeResults(
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     fun around(p: Place) = near(p) || (view != null && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000)
-    // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
-    // means it and it is in our country, that of the nearest place found: Çeşme, "fountain", in Turkey,
-    // but in Spain "piscina" is no village in Italy)
+    // our country: that of the nearest place found
     val home = if (!kind || view == null) null
     else biased.filter { it.country != null && around(it) }.minByOrNull { distanceM(it.lngLat, view.center) }?.country
-    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && name(p) == q &&
-        (around(p) || (global.isEmpty() || p.id == global[0].id) &&
-            (home == null || p.country == null || p.country == home)))
+    // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
+    // "city" too: with a pool in Piscina, that is what is meant)
+    fun calledSo(p: Place) = p.category in TOWNS && name(p) == q
+    fun mayLead(p: Place) = !kind || (calledSo(p) && near(p))
+    // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
+    // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
+    fun outside(p: Place) = kind && calledSo(p) && !near(p)
+    val town = global.firstOrNull()?.takeIf {
+        outside(it) && (home == null || it.country == null || it.country == home)
+    }
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
@@ -488,8 +498,9 @@ fun mergeResults(
     val nativeLandmark = (shown ?: nativeHit)?.takeIf { free(it) }
     val strong = nativeLandmark ?: top
     val landmark = when {
-        // in the view anyway, or nothing near the view has that word: what the user means
-        strong != null && ((view != null && near(strong)) || (mayLead(strong) && !localWord(strong))) -> strong
+        // in the view anyway, or nothing near the view has that word: what the user means (of a kind of
+        // place the geocoder knows whether it is: the Louvre, but not the best known bakery)
+        strong != null && ((view != null && !kind && near(strong)) || (mayLead(strong) && !localWord(strong))) -> strong
         exactFar != null && !nearWord && mayLead(exactFar) -> exactFar
         else -> null
     }
@@ -515,6 +526,11 @@ fun mergeResults(
         else stations.firstOrNull {
             name(it) == name(p) && distanceM(it.lngLat, p.lngLat) < 500
         } ?: p
+    // … and the airport itself instead of its terminal, if both are among the answers to "airport"
+    val airfields = if (kind) (candidates + airports).filter { it.category == "aeroway=aerodrome" } else emptyList()
+    fun asAirport(p: Place): Place =
+        if (p.category != "aeroway=terminal") p
+        else airfields.map { it to distanceM(it.lngLat, p.lngLat) }.filter { it.second < TERMINAL_M }.minByOrNull { it.second }?.first ?: p
     // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary
     val seen = HashSet<String>()
     val out = ArrayList<Place>()
@@ -529,8 +545,10 @@ fun mergeResults(
         code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
     // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+    // (of a kind of place only if the geocoder has none in the view: it knows the next one)
+    val hasAirport = kind && biased.any { near(it) && it.category in AIRFIELDS }
     val airport = airports
-        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it))) }
+        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it) && !hasAirport)) }
         .take(1)
     val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
@@ -538,8 +556,10 @@ fun mergeResults(
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
-    val (far, close) = order.map(::asStation).partition(::tooFar)
-    for (p in close + far) {
+    val (far, close) = order.map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
+    // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
+    val head = close.firstOrNull { !outside(it) } ?: close.firstOrNull()
+    for (p in listOfNotNull(head, town) + close + far) {
         val looks = "${name(p)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id

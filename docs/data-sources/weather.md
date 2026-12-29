@@ -8,6 +8,16 @@ roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 min
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
 samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
 
+The point response has one `coverage` value per point in request order. The service looks
+up the country using the shared borders and checks the feeds the client can credit, using
+the same freshness limits as the map. Only `covered` at every sample and an empty list
+means no warnings were reported at those points (moderate or higher). A route is sampled,
+so this says nothing about stretches between points. `none` means no data, including
+before the first poll. `old` means a feed is overdue. `areas` and `coast` mean some
+warnings in that country could not be placed, possibly only at sea or on the coast.
+Unexpired warnings still appear with a note about the gap. A failed request or a response
+without coverage cannot confirm an empty list. The legacy `fetched` time is DWD’s only.
+
 | Country | Source | Licence | Status |
 |---|---|---|---|
 | DE | DWD Open Data, GeoServer WFS `dwd:Warnungen_Gemeinden_vereinigt` (merged municipality areas, CAP fields) | GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst" (shown with every warning) | ✅ |
@@ -749,8 +759,8 @@ returned HTTP 403 on 2026-12-27. We extracted the EEA columns from
 [EEAaq's 2025-11-25 snapshot](https://github.com/PaoloMaranzano/EEAaq_R/blob/521f1f8bfe7ec7864af632638383419d1251bfaf/Support_files/stations.rds)
 (2024 reports, 2025 for Austria). Its [conversion](https://github.com/PaoloMaranzano/EEAaq_R/blob/main/R/get_stations.R)
 keeps the original coordinates and adds a municipality prefix to each local ID. We use the
-reporting country from the station's EoI code instead. The snapshot contains 6,761 selected sampling
-points at 2,554 stations. Keep fixed points with a known
+reporting country from the station's EoI code instead. The snapshot contains 6,789 selected sampling
+points at 2,562 stations, eight of them on the Azores, Madeira and Svalbard. Keep fixed points with a known
 opening date, no closure and unambiguous coordinates inside our region. The [EEA reporting guide](https://eeadata.github.io/AQ.Documentation.ReportingGuide/tables/SamplingPoint.html)
 requires ending a point on relocation. Demand an exact match on country, sampling point
 and pollutant after the opening day. Never infer a site from a station name or a nearby
