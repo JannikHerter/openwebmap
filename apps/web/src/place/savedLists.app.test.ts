@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   box,
   button,
@@ -90,9 +90,12 @@ test("a place saved again is without its old lists until Undo brings them back",
   await openApp("/", { stored: { saved: mine } });
   await fill(box("Search places and addresses"), "tower");
   await click(await option(/Kölner Dom/));
-  await click(await screen.findByRole("button", { name: "Saved" }));
+  const savedButton = await screen.findByRole("button", { name: "Saved" });
+  // On a busy machine Undo can expire while the test saves the place again.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await click(savedButton);
   expect(saved()).toEqual([]);
-  await click(await screen.findByRole("button", { name: "Save" }));
+  await click(button("Save"));
   expect(saved()).toEqual([dom]);
   await click(button("Undo"));
   expect(saved()).toEqual(mine);

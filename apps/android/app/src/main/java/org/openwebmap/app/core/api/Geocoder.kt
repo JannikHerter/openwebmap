@@ -180,7 +180,7 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
         kind = p.type,
         // (the geocoder says "" where it doesn't know it)
         country = p.countrycode?.lowercase(Locale.ROOT)?.ifEmpty { null },
-        state = p.state,
+        state = p.state?.ifEmpty { null },
         city = p.city?.takeIf { it != name },
     )
 }

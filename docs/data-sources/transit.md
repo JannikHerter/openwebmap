@@ -2531,8 +2531,10 @@ walks, only for the time around that trip (`withoutPointlessWalks` in `apps/tran
 A trip that was pushed out comes back when it saves more minutes on foot than it loses (a change
 counts as 5). The one with the walk goes when it saves more than twice as many. The search for
 [longer walks to the stops](#longer-walks) doesn't use the walks between stops.
-The way on the map and its length come from Valhalla when the plan is made. After 2 s the plan goes
-out with a straight line instead.
+The way on the map and its length come from Valhalla when the plan is made. If the cost of
+[missed changes](#missed-changes) is already known, only the trips that stay need those walks.
+Otherwise the service asks in parallel and waits only for the walks of the trips it shows.
+After 2 s it uses a straight line for any walk still missing.
 
 **What it brings** (Baden-Württemberg, 2027-01-11, door to door, against EFA-BW as under
 [DE](#delfi-de)):

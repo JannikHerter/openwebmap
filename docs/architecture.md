@@ -297,10 +297,20 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track (`trace_route`). A GPX can contain several independent tracks. The user picks
-  one by name and distance, so gaps between tracks never count towards the 195 km limit.
-  Routes are offered when there are no usable tracks. Trips planned ahead list and optionally avoid
-  scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
+  GPX track. “Original GPX track” draws each recorded segment as a separate line in file order,
+  including overlaps. The distance sums those lines and excludes gaps. Viewing the file is local
+  and has no routing distance limit.
+  Only when the user asks for directions does the app match a track to roads (`trace_route`).
+  Some planners write a journey as several named tracks, out of order. For directions the app
+  follows their recorded direction and joins them when they form one chain within
+  195 km. Ends can be up to 100 m apart. Where tracks share a stretch before a fork, three
+  consecutive matching points in the second half of a section can identify the continuation.
+  For separate tracks, ambiguous connections or a chain too long to follow, the user picks a
+  section by name and distance. Routes are offered when there are no usable tracks.
+  When Valhalla splits a trace, the later parts arrive in `alternates`. Both apps ask for a
+  route across each gap (up to four gaps of at most 2 km, each detour at most 5 km) and show
+  one trip. If the parts cannot be connected, the apps report that routing failed.
+  Trips planned ahead list and optionally avoid scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
@@ -372,9 +382,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   its files, KML/KMZ, GPX, GeoJSON and CSV, in the browser. `readFiles.ts` looks at the content,
   not the file's name, limits what a file may unpack to (20 MB each, 100 MB in all, which stops a
   ZIP bomb while it unpacks; 10,000 places) and gives each file to its format's reader.
-  When the user picks a single GPX with tracks or routes and no places, the import offers
-  to follow one in Directions. The file stays local and only the selected track goes to the
-  router. A GPX with waypoints goes to the places review as usual. Everything in a file is text to
+  When the user picks a single GPX with tracks or routes and no places, the map shows
+  the original lines as in Trip tools. Only asking for directions sends a track to the router.
+  A GPX with waypoints goes to the places review as usual. Everything in a file is text to
   show, HTML in a description included. Nothing is saved before the review
   (`ImportDialog.tsx`), which sorts the places into three groups:
   - *ready*: the file has the coordinates;

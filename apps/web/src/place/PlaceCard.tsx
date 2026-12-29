@@ -4,7 +4,6 @@ import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
-import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
@@ -33,8 +32,9 @@ import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
+import { onHoursChange } from "./currentHours.ts";
 import { facilityLine } from "./facilities.ts";
-import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
+import { evaluateOpeningHours, nextChangeText, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
@@ -181,6 +181,7 @@ export function PlaceCard({
   }, [place.id]);
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
+  const change = opening && nextChangeText(opening);
   const website = tags.website ?? tags["contact:website"];
   const overture = overtureSource(place);
   // A shared link has no public hours until its OSM lookup finishes.
@@ -189,20 +190,27 @@ export function PlaceCard({
 
   useEffect(() => {
     setOpening(undefined);
-    if (!tags.opening_hours) return;
+    const value = tags.opening_hours;
+    if (!value) return;
     let cancelled = false;
-    evaluateOpeningHours(tags.opening_hours, place.lngLat, {
-      ...(place.country ? { country: place.country } : {}),
-      ...(place.state ? { state: place.state } : {}),
-    })
-      .then((info) => {
-        if (!cancelled) setOpening(info);
+    let stop: (() => void) | undefined;
+    const refresh = () =>
+      evaluateOpeningHours(value, place.lngLat, {
+        ...(place.country ? { country: place.country } : {}),
+        ...(place.state ? { state: place.state } : {}),
       })
-      // What reads them is loaded on first use; after a deploy an open tab may not find its old
-      // file any more. Then we simply keep showing the raw opening_hours text.
-      .catch(() => {});
+        .then((info) => {
+          if (cancelled) return;
+          setOpening(info);
+          if (info) stop = onHoursChange([[place.lngLat, info]], refresh);
+        })
+        // What reads them is loaded on first use; after a deploy an open tab may not find its old
+        // file any more. Then we simply keep showing the raw opening_hours text.
+        .catch(() => {});
+    void refresh();
     return () => {
       cancelled = true;
+      stop?.();
     };
   }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 
@@ -557,14 +565,7 @@ export function PlaceCard({
                         ? t("closedNow")
                         : t("openingHours")}
                   </span>
-                  {opening.nextChange && opening.state !== "unknown" ? (
-                    <span className="muted">
-                      {" · "}
-                      {t(opening.state === "open" ? "closesAt" : "opensAt", {
-                        time: formatTime(opening.nextChange),
-                      })}
-                    </span>
-                  ) : null}
+                  {change ? <span className="muted"> · {change}</span> : null}
                   <details className="oh-week">
                     <summary>{t("openingHours")}</summary>
                     <table>

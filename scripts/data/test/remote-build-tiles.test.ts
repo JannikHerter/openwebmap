@@ -25,9 +25,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
+import { NODE_BUNDLES_ONCE, remoteBuildScript } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
+const remoteScript = remoteBuildScript("tiles");
 /** The region's boxes, as regions.sh has them: the large one, then the islands. */
 const boxes = execFileSync(
   "bash",
@@ -187,7 +188,7 @@ function run(
   return new Promise((done, reject) => {
     execFile(
       "bash",
-      [join(SCRIPTS, script), ...args],
+      [resolve(SCRIPTS, script), ...args],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -211,7 +212,7 @@ function run(
   });
 }
 const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
-  run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
+  run(remoteScript(), ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
 // What the overlays step always writes, next to the optional junction cells.
 const OVERLAYS = [

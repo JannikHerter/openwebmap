@@ -41,8 +41,8 @@ if (
       "apps/android/app/src/test/resources/fixtures/transit/updates.json",
     ],
     "apps/web": [
-      "apps/android/app/src/test/resources/fixtures",
       "engine",
+      "apps/android/app/src/test/resources/fixtures",
       "apps/android/app/src/main/assets/style",
       "apps/android/app/src/main/assets/offline/sprites",
       "apps/places/src",
@@ -86,8 +86,11 @@ if (
     "apps/android/scripts/emulator-test.sh",
     "apps/android/scripts/core-test",
     "apps/android/scripts/light-avd.sh",
+    // The remote-build tests send keep.json and bundle the shield code with its imports.
+    "apps/tiles/keep.json",
     "apps/web/scripts/build-shield-tiles.ts",
     "apps/web/scripts/bundle-shield-builder.ts",
+    ":(glob)apps/web/src/map/basemap/shield*.ts",
     "apps/web/scripts/size-metrics.ts",
     // android-perf's verdict, on the web job's
     "apps/android/scripts/host-bench-verdict.ts",

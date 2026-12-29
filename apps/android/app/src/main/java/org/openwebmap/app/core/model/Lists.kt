@@ -36,9 +36,12 @@ fun splitEmoji(name: String): NameParts {
 /** The lists a place is on; none: it is only among the saved places. */
 val SavedPlace.lists: List<String> get() = if (moreLists.isEmpty()) listOfNotNull(list) else (listOfNotNull(list) + moreLists).distinct()
 
+/** The review and the saved place must agree on which lists one place can carry. */
+internal fun listsForPlace(lists: List<String>): List<String> = lists.distinct().take(MAX_LISTS)
+
 /** The place on exactly these lists. */
 fun SavedPlace.withLists(lists: List<String>): SavedPlace {
-    val all = lists.distinct().take(MAX_LISTS)
+    val all = listsForPlace(lists)
     return copy(list = all.firstOrNull(), moreLists = all.drop(1))
 }
 
