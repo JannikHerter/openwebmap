@@ -259,6 +259,8 @@ fn the_village_or_the_municipality_is_the_town() {
     let in_luxembourg = ask("lu", &town, &[], &shop);
     assert_eq!(in_luxembourg.town.unwrap().0, village);
     assert!(in_luxembourg.parts.contains(&(Role::Municipality, border.clone())));
+    // (and in Croatia, where the municipality is called "Grad Samobor")
+    assert_eq!(ask("hr", &town, &[], &shop).town.unwrap().0, village);
     let in_austria = ask("at", &town, &[], &shop);
     assert_eq!(in_austria.town.unwrap().0, border);
     assert!(in_austria.parts.contains(&(Role::Suburb, village)));

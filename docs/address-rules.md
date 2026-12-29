@@ -85,6 +85,7 @@ street say (where houses have a hamlet and no street: in the same hamlet), the r
 | the same street before all neighbours | register | LU: at a corner two streets often have two postcodes |
 | 5 are asked | experiment | LU, streets with 1, 3, **5**, 9: 97.4, 97.7, **97.8**, 97.8 %; POIs 92.8, 92.7, **92.6**, 92.3 % |
 | a near one counts more: 1 ÷ (metres + 10) | assumed | |
+| nobody farther than 500 m is asked | experiment | Around Split 3 % of the houses and 11 % of the streets have no postcode then. A house of the same settlement up to 1 km away is right for 82 %, up to 2 km for 64 %, up to 5 km for 21 % of the houses, though nearly every settlement there has one postcode: in OSM some state another one than the register. And with 1 km an edited house would be felt in four times the area, everywhere. In the 26 regions nearly every house has a postcode |
 | a text that can't be a postcode of the country is no postcode | wiki, [Key:addr:postcode](https://wiki.openstreetmap.org/wiki/Key:addr:postcode) | shapes per country: see below |
 
 ### Town
@@ -97,7 +98,11 @@ the municipality (`address-lab towns`):
 |---|---|---|---|---|---|---|---|---|
 | 99.7 % | 91.4 % | 99.8 % | 98.1 % | 95 % of 20 | 88 % of 17 | 80.7 % | 21.3 % | 11.3 % |
 
-So the municipality is the town, except in Belgium and Luxembourg (`country::town`), and in the Netherlands, whose borders of level 10 are the
+Croatia is in between: around Samobor and Zagreb 40 %, around Split 55 % (the border "Grad Samobor" counts as Samobor). Which units an address has there says the
+[ordinance on the register of spatial units](https://narodne-novine.nn.hr/clanci/sluzbeni/2025_11_137_2058.html) (NN 137/2025): the post office's area, the settlement
+(naselje, level 8), the street and the building. Not the municipality. The register has the settlement too.
+
+So the municipality is the town, except in Belgium, Luxembourg and Croatia (`country::town`), and in the Netherlands, whose borders of level 10 are the
 "woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
 same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
 
