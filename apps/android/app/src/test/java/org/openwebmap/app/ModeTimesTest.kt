@@ -13,6 +13,7 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.directionsLinkIn
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
@@ -165,12 +166,17 @@ class ModeTimesTest : ViewModelTestBase() {
         val link = "https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&mode=transit"
         vm.onIncoming(directionsLinkIn("$link&reg=1")!!)
         idle()
-        vm.setMode(TravelMode.CAR)
+        vm.setMode(TravelMode.WALK)
         vm.swap()
         idle()
         val quick = http.to(transit).last()
         assertEquals("1", quick.param("numItineraries"))
         assertTrue("REGIONAL_RAIL" in quick.param("transitModes").orEmpty())
+        val before = http.to(transit).size
+        vm.setOuting(ApproachMode.TRANSIT)
+        idle()
+        val outing = http.to(transit).drop(before)
+        assertTrue(outing.isNotEmpty() && outing.all { it.param("transitModes") == quick.param("transitModes") })
         vm.setTransit()
         idle()
         assertEquals(quick.param("transitModes"), http.to(transit).last().param("transitModes"))

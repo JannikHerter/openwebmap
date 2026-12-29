@@ -4149,6 +4149,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A new hike starts with the phone's regional setting, as in designTourTo, even after a linked trip. */
+    private val newHikeOptions: RouteOptions
+        get() = routing.copy(walkType = WalkType.HIKE, wheelchair = false, regionalOnly = prefs.value.regionalOnly)
+
     /** A proposed Tour becomes the trip: start → goal → end as a hike, with an Outing around it. */
     fun chooseTour(s: TourSuggestion) {
         val design = _ui.value.tourDesign ?: return
@@ -4160,7 +4164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 // the Outing leaves when the Tour was designed to
                 tripTime = s.leave, arriveBy = false,
-                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
+                linkOptions = newHikeOptions, tripOnly = true,
                 outing = OutingSettings(design.approach), tourDesign = null,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -4247,7 +4251,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = from, via = emptyList(), to = to, track = track,
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 tripTime = hikes.timeMs, arriveBy = false,
-                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
+                linkOptions = newHikeOptions, tripOnly = true,
                 outing = OutingSettings(ApproachMode.TRANSIT), tourDesign = null,
                 meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -4265,7 +4269,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the Tour by its ends, length and time (the route is replaced when its labels arrive)
                 else listOf(
                     u.outing, tour.shape.firstOrNull(), tour.shape.lastOrNull(), tour.lengthM, tour.timeS, u.tripTime, u.arriveBy,
-                    places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat, p.regionalOnly, u.linkOptions ?: p.routing,
+                    places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat, u.linkOptions ?: p.routing,
                 )
             }.distinctUntilChanged().collectLatest { key ->
                 if (key == null) {
@@ -4286,7 +4290,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.NO_START) }
                     return@collectLatest
                 }
-                val input = OutingInput(home, tour, outing.approach, s.tripTime, s.arriveBy, routing, prefs.value.regionalOnly)
+                val input = OutingInput(home, tour, outing.approach, s.tripTime, s.arriveBy, routing)
                 val status = try {
                     val plan = planOuting(input, outingDeps)
                     _ui.update { it.copy(outingPlan = plan) }
