@@ -46,7 +46,9 @@ use crate::postcodes::{Key, Place, Stated, Sum, Town, TownSum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
+/// The lowest bits of a preparation's number say the version of the program that made it.
+const VERSION_BITS: u64 = 0xffff;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
@@ -987,7 +989,7 @@ pub fn prepare(store: &mut Store) -> io::Result<()> {
     on_all_cores(store, &homes, encode, |home, block| writer.add((home[0].0, home[0].1.0), &block))?;
     store.kv.add_pack(writer)?;
     // (a number nobody else has: the standard library's own random keys)
-    store.kv.prepared = Some(RandomState::new().hash_one(store.kv.sequence));
+    store.kv.prepared = Some(RandomState::new().hash_one(store.kv.sequence) & !VERSION_BITS | VERSION as u64);
     Ok(())
 }
 
@@ -1314,10 +1316,11 @@ pub fn complete(store: &Store) -> io::Result<()> {
     Err(io::Error::other(format!("{dir} has {what} records, not version {VERSION}: `owm-places records` makes them")))
 }
 
-/// The number of the store's preparation. An error if [`prepare`] wasn't the last that happened to it.
+/// The number of the store's preparation. An error if [`prepare`] of this version wasn't the last that happened to it: another
+/// one can have made other shapes.
 pub fn prepared(store: &Store) -> io::Result<u64> {
-    let first = || io::Error::other(format!("{}: `owm-places prepare` comes first", store.kv.dir().display()));
-    store.kv.prepared.ok_or_else(first)
+    let first = || io::Error::other(format!("{}: `owm-places prepare` of version {VERSION} comes first", store.kv.dir().display()));
+    store.kv.prepared.filter(|number| number & VERSION_BITS == VERSION as u64).ok_or_else(first)
 }
 
 /// The names of the countries whose borders are in these blocks of relations, by their code: a line for each border.
@@ -1338,7 +1341,7 @@ fn with_another_code(before: &Store, now: &Store) -> io::Result<BTreeSet<u64>> {
     let mut pieces = BTreeSet::new();
     for block in now.kv.may_differ(&before.kv, Section::Towns)? {
         let (old, new) = (read_towns(before, block)?, read_towns(now, block)?);
-        for town in old.keys().chain(new.keys()) {
+        for town in old.keys().chain(new.keys().filter(|town| !old.contains_key(town))) {
             let sides = [old.get(town), new.get(town)];
             let [was, is] = sides.map(|sum| sum.and_then(TownSum::code));
             if was != is {
@@ -1640,6 +1643,12 @@ mod tests {
         assert_eq!(make(&again, 1, 3).unwrap(), a, "a copy, as on another machine");
         prepare(&mut again).unwrap();
         assert!(shares::join(&mut again, vec![&a[..], &b, &c]).is_err());
+        // by the program of the version before, which can have made other shapes
+        let number = again.kv.prepared;
+        again.kv.prepared = number.map(|n| n - 1);
+        assert!(make(&again, 1, 3).is_err());
+        again.kv.prepared = number;
+        assert!(make(&again, 1, 3).is_ok());
         take(&mut again, None, vec![Change::Set(random.corner(61))], sequence + 1).unwrap();
         assert!(make(&Store::open(&changed).unwrap(), 1, 3).is_err());
 

@@ -11,7 +11,8 @@ living store ◄─► records, apply, follow: the same records, kept up to date
 ```
 
 Which street, town and county a place belongs to is found by [`owm-address`](../../crates/owm-address). The same
-input always makes the same bytes: the order is that of the OSM ids, and there are no time stamps.
+input always makes the same bytes: the order is that of the OSM ids, and there are no time stamps. (`compute` writes the
+objects that lack a postcode after all others: it knows their towns' postcodes only then.)
 
 | Command | What it does |
 |---|---|
