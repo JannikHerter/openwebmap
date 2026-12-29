@@ -1,0 +1,39 @@
+name: Living map trial, drawing Poland
+# On a throwaway branch only, never merged: how much faster is a store drawn, and is it the same?
+on:
+  push:
+    branches: [t3/living-map-trial-germany]
+permissions: { contents: read, actions: read }
+concurrency:
+  group: living-map-trial-germany
+  cancel-in-progress: true
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  draw:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: |
+          rustup update stable --no-self-update > /dev/null 2>&1; mkdir -p logs bin; git worktree add -q ../before 663808472766898f16a7e806cd600c39a693f692
+          (cd ../before/engine; cargo build --release -p owm-living 2>&1 | tail -1; cp target/release/owm-living $GITHUB_WORKSPACE/bin/old)
+          (cd engine; cargo build --release -p owm-living 2>&1 | tail -1; cp target/release/owm-living ../bin/new)
+      - run: |
+          u=https://download.geofabrik.de/europe/poland-261225.osm.pbf
+          curl -fsSL --retry 3 -o p.osm.pbf $u; [ "$(md5sum < p.osm.pbf | cut -d' ' -f1)" = "$(curl -fsSL $u.md5 | cut -d' ' -f1)" ]
+          bin/new build p.osm.pbf old 512 | tee logs/build.log; cp -a old new
+      - run: |
+          for v in new old; do
+            # what it uses of the cores and the disk, every 10 s
+            (while sleep 10; do echo "$(date +%T) $(top -bn1 -d1 | grep -m1 'Cpu(s)') $(cat /proc/$(pgrep -x $v | head -1)/stat 2>/dev/null | cut -d' ' -f14,15,20)"; done > logs/cores-$v.log) & w=$!
+            /usr/bin/time -f "%e s, %U s of CPU, %S s of system, %M KB" bin/$v tiles $v 2>&1 | while read -r l; do echo "$(date +%T) $l"; done | tee logs/$v.log; kill $w
+          done
+          bin/new compare old new | tee logs/compare.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with: { name: logs, path: logs, retention-days: 14 }
