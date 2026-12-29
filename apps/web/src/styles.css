@@ -4351,6 +4351,21 @@ details[open] > summary:not(.plain)::after {
     scrollbar-width: thin;
   }
 
+  /* When only the buttons remain, use the space above the trip. Its northernmost
+     coordinate is at 80px and a destination pin reaches 40px above that. */
+  .view-directions .layer-stack:not(:has(.radar-bar)) {
+    --legend-top: max(4px, env(safe-area-inset-top));
+    inset-block: var(--legend-top) auto;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+
+  .view-directions .legend-folded {
+    flex: none;
+    width: 36px;
+    height: 36px;
+  }
+
   .view-navigating:has(.nav-speed) {
     --speed-clearance: calc(var(--nav-speed-bottom) + var(--nav-speed-size) + 8px);
   }

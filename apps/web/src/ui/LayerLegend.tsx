@@ -1,4 +1,4 @@
-import { type ReactNode, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { formatAgo } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
@@ -76,6 +76,7 @@ export const useFolded = () => useStored<string[]>("legends-folded", []);
  */
 export function LayerLegend({
   id,
+  initiallyFolded = false,
   icon,
   title,
   state,
@@ -86,6 +87,8 @@ export function LayerLegend({
   children,
 }: {
   id?: string;
+  /** Show the button first, without changing the saved choice. */
+  initiallyFolded?: boolean;
   icon: string;
   title: string;
   state?: LayerState | undefined;
@@ -99,11 +102,12 @@ export function LayerLegend({
   children?: ReactNode;
 }) {
   const [folded, setFolded] = useFolded();
+  const [compact, setCompact] = useState(initiallyFolded);
   const navigating = useAppState().view === "navigating";
   // a turn's room is scarce: no icon, and a name only with something to say
   const text = state && !(navigating && state === "loading") ? stateText(state) : null;
   const foldable = id && !navigating;
-  if (foldable && folded.includes(id))
+  if (foldable && (compact || folded.includes(id)))
     return (
       <InLayerStack>
         <button
@@ -112,7 +116,10 @@ export function LayerLegend({
           aria-expanded={false}
           aria-label={[t("legendShow", { layer: title }), text].filter(Boolean).join(". ")}
           title={t("legendShow", { layer: title })}
-          onClick={() => setFolded((ids) => ids.filter((i) => i !== id))}
+          onClick={() => {
+            setCompact(false);
+            if (folded.includes(id)) setFolded((ids) => ids.filter((i) => i !== id));
+          }}
         >
           <Icon name={icon} size={20} />
         </button>

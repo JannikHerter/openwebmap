@@ -157,11 +157,7 @@ test("a previewed turn is clear of the panel, and Back finds its row below late 
   await expect(row).toBeInViewport();
 });
 
-test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({
-  page,
-  devBuild,
-}) => {
-  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+async function routeWithStop(page: Page) {
   // The stop is at the midpoint of the recorded route, where its time normally goes.
   await page.route("**/api/route/route", (route) =>
     route.fulfill({ json: { trip: recorded.trip } }),
@@ -172,6 +168,32 @@ test("a stop halfway along a route leaves the travel time visible", { tag: "@des
   await expect(page.locator(".route-summary")).toBeVisible();
   const stop = page.locator(".marker.via");
   await expect(stop).toBeInViewport({ ratio: 1 });
+  return stop;
+}
+
+test("a folded layer legend leaves the stop draggable on a phone", { tag: "@phone" }, async ({
+  page,
+  devBuild,
+}) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:map-layers", JSON.stringify({ hiking: true }));
+    localStorage.setItem("owm:legends-folded", JSON.stringify(["hiking"]));
+  });
+  const stop = await routeWithStop(page);
+  if (devBuild) await mapIdle(page);
+  await page.getByRole("button", { name: /^Show the legend: Hiking routes/ }).tap();
+  await page.getByRole("button", { name: "Hide the legend: Hiking routes" }).tap();
+  await stop.tap({ trial: true });
+  await expectReachableMarkers(page);
+});
+
+test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  const stop = await routeWithStop(page);
   await mapIdle(page);
   const times = await stop.evaluate((el) => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
