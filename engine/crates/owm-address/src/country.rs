@@ -16,7 +16,7 @@ pub enum Role {
 /// Which `admin_level` has which role: "4S 6C 8M" is state, county, municipality. From the OSM wiki's table of
 /// levels (https://wiki.openstreetmap.org/wiki/Template:Admin_level); the municipality is the level it marks as the
 /// EU's "local administrative unit". Levels it calls statistical, judicial or unions of municipalities are left out:
-/// nobody writes them in an address. So is Luxembourg's 9, communes that were merged away: `docs/address-rules.md`.
+/// nobody writes them in an address. Slovakia's 5 is Bratislava and Košice, municipalities without a border of level 8. So is Luxembourg's 9, communes that were merged away: `docs/address-rules.md`.
 const LEVELS: [(&str, &str); 46] = [
     ("ad", "7M"),
     ("al", "4C 7M 8X 9N"),
@@ -57,7 +57,7 @@ const LEVELS: [(&str, &str); 46] = [
     ("rs", "4S 6C 8M 9X"),
     ("se", "4C 7M 9X 10N"),
     ("si", "7C 8M 10X"),
-    ("sk", "4S 6C 8M 9X"),
+    ("sk", "4S 5M 6C 8M 9X"),
     ("sm", "8M"),
     ("tr", "4S 6M 8X"),
     ("ua", "4S 6C 7M 9X"),
@@ -85,8 +85,12 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
     })
 }
 
-/// Whether a border is a municipality or something in it, one that nobody writes in an address included.
+/// Whether a border is a municipality or something in it, one that nobody writes in an address included. (Not Slovakia's
+/// districts, though two cities have a larger level than they.)
 pub fn is_local(country: &str, level: u8) -> bool {
+    if role(country, level).is_some_and(|r| r < Role::Municipality) {
+        return false;
+    }
     (3..=level).any(|l| role(country, l) == Some(Role::Municipality))
 }
 
