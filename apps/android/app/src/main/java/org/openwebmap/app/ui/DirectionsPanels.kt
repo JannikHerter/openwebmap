@@ -155,6 +155,7 @@ import org.openwebmap.app.core.model.EV_START_PCT
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TRUCK_HEIGHT
@@ -998,7 +999,7 @@ private fun TripBasis(trip: TripUse, locale: Locale, modifier: Modifier = Modifi
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
 @Composable
-private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: RouteOptions, strings: AppStrings, locale: Locale) {
+private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, options: RouteOptions, strings: AppStrings, locale: Locale) {
     @Composable
     fun note(text: Int, error: Boolean = false, more: String = "") = Text(
         stringResource(text) + more,
@@ -1033,15 +1034,21 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
         stops == null -> note(R.string.evNoCharger, error = true)
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
             val charges = chargePlan(stops, use, options.battery, plan.charged)
+            val existing = plan.charged
+            val staysFit = existing.indices.all { i ->
+                val at = charges.others[i]
+                at.extraMin == 0 && (at.minutes != null || existing[i].stayMin == null)
+            }
+            val unknown = charges.others.any { it.minutes == null }
             @Composable
-            fun details(powerKw: Double?, alongM: Double, at: Charge) = listOfNotNull(
+            fun details(powerKw: Double?, alongM: Double, at: Charge, timed: Boolean = false) = listOfNotNull(
                 powerKw?.let { "${number(it)} kW" },
                 stringResource(R.string.evAfter, displayDistance(alongM, locale)),
                 at.minutes?.let { stringResource(R.string.evChargeMin, between(it, whole::format)) },
-                stringResource(R.string.evFromTo, charge(at.arrive), charge(at.leave)),
+                if (timed && at.minutes == null) null else stringResource(R.string.evFromTo, charge(at.arrive), charge(Span(at.leave, at.leaveHigh))),
             ).joinToString(" · ")
             if (stops.isEmpty()) {
-                Text(stringResource(R.string.evCovered), Modifier.testTag("evNote"), style = MaterialTheme.typography.bodyMedium)
+                if (staysFit) Text(stringResource(R.string.evCovered), Modifier.testTag("evNote"), style = MaterialTheme.typography.bodyMedium)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
@@ -1054,24 +1061,33 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
                 }
             }
             // Existing stops are already in the trip. Only suggestions get a number and an Add button.
-            plan.charged.sortedBy { it.alongM }.forEachIndexed { i, s ->
-                Text(details(s.charger?.powerKw, s.alongM, charges.others[i]), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            existing.forEachIndexed { i, s ->
+                val at = charges.others[i]
+                Text(details(s.charger?.powerKw, s.alongM, at, s.stayMin != null), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                val warning = when {
+                    at.extraMin > 0 -> stringResource(R.string.evStayShort, whole.format(at.extraMin))
+                    s.stayMin != null && at.minutes == null -> stringResource(R.string.evStayUnknown)
+                    else -> null
+                }
+                if (warning != null) Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
-            val minutes = (charges.stops + charges.others).map { it.minutes }
-            val total = Span(minutes.sumOf { it?.low ?: 0 }, minutes.sumOf { it?.high ?: 0 })
-            val driveMin = (plan.route.timeS / 60).roundToInt()
-            Text(
-                if (null in minutes) stringResource(R.string.evTimeUnknown) + " " + arrival(charges)
-                else stringResource(R.string.evTotal, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) +
-                    " " + arrival(charges),
-                Modifier.padding(top = 6.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (stops.isNotEmpty()) TextButton(onClick = vm::addEvStops, enabled = stopsNow + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
+            if (unknown) note(R.string.evTimeUnknown, more = if (staysFit) " " + arrival(charges) else "")
+            else if (staysFit) {
+                val stays = via.sumOf { it.visit?.stayMin ?: 0 }
+                val total = charges.stoppedMinutes(existing, stays)
+                val driveMin = (plan.route.timeS / 60).roundToInt()
+                val label = if (stays > 0) R.string.evTotalStays else R.string.evTotal
+                Text(
+                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " " + arrival(charges),
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (stops.isNotEmpty()) TextButton(onClick = vm::addEvStops, enabled = via.size + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
                 OwmIcon(R.drawable.ic_plus, null, size = 16.dp)
                 Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
             }
-            Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (staysFit) Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TripBasis(plan.trip, locale, Modifier.padding(top = 4.dp))
             // the stations' publishers, linked (the BFE's terms ask for the source)
             val sources = stops.map { it.location.source } + plan.charged.mapNotNull { it.charger?.source }
@@ -1318,7 +1334,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
                 EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
-            ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
+            ev?.let { EvStops(vm, it, ui.via, o, strings, locale) }
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),

@@ -713,6 +713,9 @@
     <string name="evFromTo">accu %1$s → %2$s</string>
     <string name="evArrive">Aankomst met ≈ %1$s accu.</string>
     <string name="evBelowReserve">De accu kan onder zakken wat je wilt overhouden.</string>
+    <string name="evStayShort">Stop te kort. Laad ongeveer %1$s min langer om je reserve te behouden.</string>
+    <string name="evStayUnknown">Laadvermogen onbekend. Controleer of je stop lang genoeg is.</string>
+    <string name="evTotalStays">%1$s bij stops. Totaal ongeveer %2$s.</string>
     <string name="evTimeUnknown">Laadtijd en totale reistijd onbekend. Het laadvermogen ontbreekt.</string>
     <string name="evNoStop">Het bereik is genoeg zonder te laden.</string>
     <string name="evPlanning">Laadpunten onderweg zoeken…</string>
