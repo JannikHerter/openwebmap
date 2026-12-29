@@ -5,8 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { inClosedArea } from "../lib/region.ts";
-import { lookupPlace, type Place } from "../search/photon.ts";
-import { type BoardAnswer, isTrainStation, withTrains } from "./board.ts";
+import type { Place } from "../search/photon.ts";
 import { keepTransitCredits } from "./sources.ts";
 
 /**
@@ -1118,19 +1117,18 @@ export interface BoardQuery {
   kind?: VehicleKind;
   /** Rows, at most `MAX_ROWS` (board.ts). */
   n: number;
-  /** The mixed board found trains beyond the local stops. */
-  wider?: boolean;
 }
 
 /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
-export async function fetchBoard(
-  place: Place,
-  { arrivals, time, kind, n, wider }: BoardQuery,
+export async function fetchStopTimes(
+  at: LngLat,
+  radius: number,
+  { arrivals, time, kind, n }: BoardQuery,
   signal?: AbortSignal,
-): Promise<BoardAnswer> {
+): Promise<Departure[]> {
   const params = new URLSearchParams({
-    center: latLon(place.lngLat),
-    radius: "150",
+    center: latLon(at),
+    radius: String(radius),
     n: String(n),
     language,
   });
@@ -1141,30 +1139,8 @@ export async function fetchBoard(
     // (else MOTIS lists the arrivals before the time)
     params.set("direction", "LATER");
   }
-  const ask = async () => {
-    const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
-    return parseDepartures(res, arrivals);
-  };
-  const station = (!kind || kind === "train") && isTrainStation(place);
-  const filtered = station && wider && kind === "train";
-  const near = { rows: filtered ? [] : await ask(), asked: n, wider: false };
-  if (!station || (!wider && near.rows.some((d) => d.vehicle === "train"))) return near;
-  signal?.throwIfAborted();
-  params.set("radius", "250");
-  params.set("mode", MODES_OF.train);
-  const further = await ask().catch((err: unknown) => {
-    // Keep a first local answer. After a match the card needs the error to keep its trains.
-    if (wider || !near.rows.length || signal?.aborted) throw err;
-    return [];
-  });
-  // A shared link lacks the station's aliases. Reuse the card's lookup only when matching
-  // trains further out, so the details arriving never restart an ordinary board.
-  const full =
-    further.length && place.osm && !place.tags
-      ? await lookupPlace(place, signal).catch(() => undefined)
-      : undefined;
-  signal?.throwIfAborted();
-  return withTrains(full ?? place, near, further);
+  const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
+  return parseDepartures(res, arrivals);
 }
 
 /** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */

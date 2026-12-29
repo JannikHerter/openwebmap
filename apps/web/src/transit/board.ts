@@ -1,6 +1,6 @@
 import { namesOnePlace, sameName } from "../place/saved.ts";
-import type { Place } from "../search/photon.ts";
-import type { Departure, VehicleKind } from "./motis.ts";
+import { lookupPlace, type Place } from "../search/photon.ts";
+import { type BoardQuery, type Departure, fetchStopTimes, type VehicleKind } from "./motis.ts";
 
 // What a stop's board shows of the rows it has. Android: core/api/Board.kt.
 
@@ -22,7 +22,7 @@ const STATIONS = new Set([
 ]);
 
 /** Only a named railway station can look for trains beyond the local stops. */
-export const isTrainStation = (place: Place) =>
+const isTrainStation = (place: Place) =>
   STATIONS.has(place.category ?? "") && place.name.trim() !== "";
 
 export interface BoardAnswer {
@@ -32,8 +32,41 @@ export interface BoardAnswer {
   wider: boolean;
 }
 
+/** Only the place card needs to match a station to its platforms. */
+export async function fetchBoard(
+  place: Place,
+  query: BoardQuery & { wider?: boolean },
+  signal?: AbortSignal,
+): Promise<BoardAnswer> {
+  const { kind, wider } = query;
+  const station = (!kind || kind === "train") && isTrainStation(place);
+  const filtered = station && wider && kind === "train";
+  const rows = filtered ? [] : await fetchStopTimes(place.lngLat, 150, query, signal);
+  const near = { rows, asked: query.n, wider: false };
+  if (!station || (!wider && rows.some((d) => d.vehicle === "train"))) return near;
+  signal?.throwIfAborted();
+  const further = await fetchStopTimes(
+    place.lngLat,
+    250,
+    { ...query, kind: "train" },
+    signal,
+  ).catch((err: unknown) => {
+    // Keep a first local answer. After a match the card needs the error to keep its trains.
+    if (wider || !rows.length || signal?.aborted) throw err;
+    return [];
+  });
+  // A shared link lacks the station's aliases. Reuse the card's lookup only when matching
+  // trains further out, so the details arriving never restart an ordinary board.
+  const full =
+    further.length && place.osm && !place.tags
+      ? await lookupPlace(place, signal).catch(() => undefined)
+      : undefined;
+  signal?.throwIfAborted();
+  return withTrains(full ?? place, near, further);
+}
+
 /** Keep the stops around the pin. Further out, even another station can be close. */
-export function withTrains(place: Place, board: BoardAnswer, further: Departure[]): BoardAnswer {
+function withTrains(place: Place, board: BoardAnswer, further: Departure[]): BoardAnswer {
   // As on the card, "Connolly" and "Dublin Connolly" name one place. Abbreviations
   // and other aliases from search must match in full.
   const matches = (stop: string) =>

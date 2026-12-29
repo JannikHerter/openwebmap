@@ -12,13 +12,14 @@ import {
   type BoardLine,
   boardRows,
   FIRST_ROWS,
+  fetchBoard,
   isLine,
   kindsOf,
   nextLimit,
   rowsToAsk,
   withLines,
 } from "./board.ts";
-import { type Departure, fetchBoard, fetchTripStops } from "./motis.ts";
+import { type Departure, fetchTripStops } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import {
   LineChip,
