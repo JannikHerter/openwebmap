@@ -70,12 +70,12 @@ import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx
 import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { missedStops, stopsToReach } from "./missedStops.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
-import { missedStops, stopsToReach } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";

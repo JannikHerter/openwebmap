@@ -14,10 +14,9 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { tapWarnings } from "../weather/warningsTap.ts";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
-import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
@@ -458,7 +457,8 @@ export function MapInteractions() {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
         tapWarnings(lngLat, true);
-        await showPin(lngLat, buildingAt(map, e.point));
+        const building = buildingAt(map, e.point, lngLat);
+        await showPin(building?.lngLat ?? lngLat, building?.outline);
         return;
       }
       if (poi) {

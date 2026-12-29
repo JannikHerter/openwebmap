@@ -1417,7 +1417,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _imagery = MutableStateFlow<ImageryNote?>(null)
 
-    /** Whose aerial photos are in view, while the satellite map shows. */
+    val unmeteredWifi = c.connectivity.unmeteredWifi
+    private var groundColours = false
+
+    fun setGroundColours(enabled: Boolean) {
+        if (groundColours == enabled) return
+        groundColours = enabled
+        refreshImagery()
+    }
+
+    /** Whose aerial photos are in view, including the colours under the tilted map. */
     val imageryNote: StateFlow<ImageryNote?> = _imagery.asStateFlow()
     private var imageryJob: Job? = null
 
@@ -1427,14 +1436,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bounds = viewBounds
         // also while someone's live location is watched (ADR 0009): the aerial tiles of the view
         // come from the places service as well, so asking for their publishers tells it nothing new
-        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.offline || bounds == null) {
+        val ground = prefs.value.baseLayer == BaseLayer.MAP
+        if ((ground && !groundColours) || _ui.value.offline || bounds == null) {
             _imagery.value = null
             return
         }
         val zoom = viewZoom
         val tilted = viewTilted
         imageryJob = viewModelScope.launch {
-            imageryNotes(c.http, bounds, zoom, tilted).collect { _imagery.value = it }
+            imageryNotes(c.http, bounds, zoom, tilted, ground).collect {
+                _imagery.value = it.takeUnless { ground && it.credits.isEmpty() }
+            }
         }
     }
 

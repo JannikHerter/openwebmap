@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { routeChoices } from "../directions/alternatives.ts";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
@@ -58,6 +58,7 @@ import {
   traveledLine,
   tripFrom,
 } from "./progress.ts";
+import { type RideFrame, ride } from "./ride.ts";
 import { useStreetScene } from "./streetScene.ts";
 import {
   ANNOUNCE_M,
@@ -108,6 +109,7 @@ const NOTICE_SPEECH_MS = 8_000;
 const CLOSURE_RECHECK_MS = 30_000;
 
 interface Fix {
+  takenMs: number;
   lngLat: LngLat;
   speedMps?: number;
   accuracyM?: number;
@@ -254,10 +256,15 @@ function useSimulatedPosition(
         detourDone.current = true;
         // 150 m east of the route — well beyond the 50 m off-route threshold
         const dLon = 150 / (111_320 * Math.cos((point[1] * Math.PI) / 180));
-        cb.current({ lngLat: [point[0] + dLon, point[1]], speedMps: avgSpeed, accuracyM: 5 });
+        cb.current({
+          takenMs: Date.now(),
+          lngLat: [point[0] + dLon, point[1]],
+          speedMps: avgSpeed,
+          accuracyM: 5,
+        });
         return;
       }
-      cb.current({ lngLat: point, speedMps: avgSpeed, accuracyM: 5 });
+      cb.current({ takenMs: Date.now(), lngLat: point, speedMps: avgSpeed, accuracyM: 5 });
       if (along >= total) clearInterval(timer);
     }, 1000);
     return () => clearInterval(timer);
@@ -298,6 +305,7 @@ function useGeolocation(
         lastSpeed = pos.coords.speed ?? undefined;
         setProblem(undefined);
         cb.current({
+          takenMs: pos.timestamp,
           lngLat: [pos.coords.longitude, pos.coords.latitude],
           ...(pos.coords.speed !== null ? { speedMps: pos.coords.speed } : {}),
           accuracyM: pos.coords.accuracy,
@@ -547,16 +555,34 @@ function JunctionSign({
   useEffect(() => {
     element.className = "junction-sign";
     element.setAttribute("aria-hidden", "true");
-    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -76] })
+    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -94] })
       .setLngLat(at)
       .addTo(map);
+    // Keep the post on the junction even when the name would cross an
+    // edge. Measure the viewport only on resize, never during the pan.
+    let width: number;
+    const position = () => {
+      const x = Math.round(map.project(at).x);
+      element.hidden = x < 0 || x > width;
+      element.style.setProperty("--sign-x", `${x}px`);
+      element.style.setProperty("--sign-space", `${width - x}px`);
+    };
+    const resize = () => {
+      width = map.getContainer().clientWidth;
+      position();
+    };
+    resize();
+    map.on("resize", resize);
+    map.on("move", position);
     return () => {
+      map.off("resize", resize);
+      map.off("move", position);
       sign.remove();
     };
   }, [map, at, element]);
   const name = turn.sign?.toward[0] ?? turn.streetNames[0];
   return createPortal(
-    <>
+    <div className="junction-face">
       {name ? (
         <div className="junction-name">
           <Icon name={maneuverIcon(turn)} size={20} />
@@ -564,7 +590,7 @@ function JunctionSign({
         </div>
       ) : null}
       {lanes ? <Lanes lanes={lanes} /> : null}
-    </>,
+    </div>,
     element,
   );
 }
@@ -857,9 +883,27 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     };
   }, [route, fix, cum, total, stops]);
 
-  // camera + position marker
+  // Off the route keep the last spot on it, even when route metadata changes.
+  const rideFrame = useRef<RideFrame | undefined>(undefined);
+  const traveled = useRef<TraveledLine | undefined>(undefined);
+  useEffect(() => {
+    if (!map || !shape) return;
+    const redraw = () => showTraveled(map, traveled.current);
+    map.on("style.load", redraw);
+    return () => {
+      map.off("style.load", redraw);
+      showTraveled(map, undefined, traveled.current);
+      traveled.current = undefined;
+      rideFrame.current = undefined;
+    };
+  }, [map, shape]);
+
+  // A road name or new traffic estimate can change progress between fixes.
+  // Keep the current movement running until the next fix or camera change.
+  const currentProgress = useEffectEvent(() => progress);
   useEffect(() => {
     if (!map || !fix) return;
+    const progress = currentProgress();
     const snapped = progress && progress.snap.distanceM < OFF_ROUTE_M;
     const position = snapped ? progress.snap.point : fix.lngLat;
     if (!marker.current) {
@@ -867,6 +911,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         element: markerElement,
         rotationAlignment: "map",
         pitchAlignment: "viewport",
+        subpixelPositioning: true,
       })
         .setLngLat(position)
         .addTo(map);
@@ -887,69 +932,70 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             pitch: immersive ? 62 : follow3d ? 50 : 0,
             zoom: (fix.speedMps ?? 0) > 22 ? 15.5 : 17,
           };
-    marker.current
-      .setLngLat(position)
-      .setRotation(northUp ? (progress?.bearing ?? 0) : camera.bearing);
-    if (!following) return;
-    const follow = (duration: number) => {
+    const car = marker.current;
+    const target: RideFrame = {
+      at: position,
+      heading: northUp ? (progress?.bearing ?? 0) : camera.bearing,
+      snap: snapped ? progress.snap : undefined,
+      takenMs: fix.takenMs,
+    };
+    const show = (frame: RideFrame, draw: boolean) => {
+      rideFrame.current = frame;
+      if (!draw || !shape || !frame.snap) return;
+      const line = traveledLine(shape, frame.snap, traveled.current);
+      showTraveled(map, line, traveled.current);
+      traveled.current = line;
+    };
+    if (!following) {
+      car.setLngLat(position).setRotation(target.heading);
+      show(target, true);
+      rideFrame.current = undefined;
+      return;
+    }
+    const follow = (resize: boolean) => {
       // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
       const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
       const compact = landscape && matchMedia("(max-width: 540px)").matches;
-      map.easeTo(
-        {
-          center: position,
-          ...camera,
-          padding: compact
-            ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
-            : northUp
-              ? {
-                  // The road ahead can be in any direction. Centre between the controls.
-                  top: landscape
-                    ? 0
-                    : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
-                  bottom: landscape ? 0 : 80,
-                  left: 0,
-                  right: 0,
-                }
-              : {
-                  top: Math.round(window.innerHeight * (immersive ? 0.54 : 0.45)),
-                  bottom: 80,
-                  left: 0,
-                  right: 0,
-                },
-          // In landscape the marker must stay between the two panels even on a large jump.
-          duration: landscape ? 0 : duration,
-        },
-        { driving: true },
+      const padding = compact
+        ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
+        : northUp
+          ? {
+              // The road ahead can be in any direction. Centre between the controls.
+              top: landscape ? 0 : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
+              bottom: landscape ? 0 : 80,
+              left: 0,
+              right: 0,
+            }
+          : {
+              top: Math.round(window.innerHeight * (immersive ? 0.54 : 0.45)),
+              bottom: 80,
+              left: 0,
+              right: 0,
+            };
+      return ride(
+        map,
+        car,
+        shape ?? [],
+        cum,
+        resize ? undefined : rideFrame.current,
+        target,
+        { ...camera, padding },
+        landscape || resize,
+        show,
       );
     };
-    follow(900);
+    let finish = follow(false);
     // Rotation can move the controls even with no new GPS fix.
-    const resize = () => follow(0);
+    const resize = () => {
+      finish?.();
+      finish = follow(true);
+    };
     map.on("resize", resize);
     return () => {
+      finish?.();
       map.off("resize", resize);
     };
-  }, [map, fix, progress, following, markerElement, northUp, follow3d, immersive, cum, shape]);
-
-  // Off the route keep the last spot on it, even when route metadata changes.
-  const traveled = useRef<TraveledLine | undefined>(undefined);
-  useEffect(() => {
-    if (!map || !shape) return;
-    const redraw = () => showTraveled(map, traveled.current);
-    map.on("style.load", redraw);
-    return () => {
-      map.off("style.load", redraw);
-      showTraveled(map, undefined, traveled.current);
-      traveled.current = undefined;
-    };
-  }, [map, shape]);
-  useEffect(() => {
-    if (!map || !shape || !progress || progress.snap.distanceM >= OFF_ROUTE_M) return;
-    const line = traveledLine(shape, progress.snap, traveled.current);
-    showTraveled(map, line, traveled.current);
-    traveled.current = line;
-  }, [map, shape, progress]);
+  }, [map, fix, following, markerElement, northUp, follow3d, immersive, cum, shape]);
 
   useEffect(
     () => () => {
