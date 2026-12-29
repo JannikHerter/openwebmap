@@ -5,6 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel, servesFood } from "../place/osmLabels.ts";
+import { railStationName } from "./railStation.ts";
 import { isStation, STATION_M, stationsForListings } from "./stationListings.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
@@ -256,6 +257,57 @@ const PART_OF_STATION = new Set([
   "railway=service_station",
   "building=train_station",
 ]);
+
+const STATION_QUALIFIER = / (?:central|main)$/i;
+
+function railResults(
+  query: string,
+  name: string,
+  filtered: Place[],
+  results: Place[],
+  hasWord: (p: Place) => boolean,
+) {
+  const first = results[0];
+  const key = (s: string) => brandWords(s).join(" ");
+  const called = (p: Place, text: string) =>
+    key(p.name) === text || (!!p.localName && key(p.localName) === text);
+  const text = key(query);
+  if (
+    first &&
+    (hasWord(first) || called(first, text) || called(first, text.replace(/ station$/, "")))
+  )
+    return results;
+  // Match the whole name even across punctuation ("Brussels-Central"). A prefix
+  // would also accept "Värnamo" for "Varna".
+  const typed = key(name);
+  const town = typed.replace(STATION_QUALIFIER, "");
+  const city = filtered.find((p) => p.category === "place=city" && called(p, town));
+  const named = (p: Place) =>
+    called(p, typed) ||
+    called(p, `${typed} station`) ||
+    p.otherNames?.some((n) => key(n) === typed);
+  const inTown = (p: Place) =>
+    called(p, town) ||
+    (!!p.city &&
+      (key(p.city) === town ||
+        (city && city.country === p.country && (p.city === city.name || p.city === city.city))));
+  const matches = (p: Place) => named(p) || inTown(p);
+  const station = (p: Place) => p.category === "railway=station" && matches(p);
+  const building = (p: Place) => p.category === "building=train_station" && matches(p);
+  if (first && (station(first) || building(first))) return results;
+  // Prefer "Warsaw Central" to "Warsaw East". Sometimes only a station
+  // building has the translated city name in its address.
+  const stations = filtered.filter((p) => p.category === "railway=station");
+  const found =
+    stations.find(named) ??
+    stations.find(inTown) ??
+    results.find(building) ??
+    results.find(station);
+  if (found) return [results.find((p) => p.id === found.id) ?? found, ...results];
+  // When the city is known but its station isn't, don't let Enter choose a place
+  // matching only "railway station".
+  return city ? results.filter(hasWord) : results;
+}
 
 const STATION_TYPE =
   /^(air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police)$/i;
@@ -762,8 +814,9 @@ export function mergeResults(
           (s) =>
             normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < STATION_M,
         ) ?? p);
-  const stationName = filtered.length ? stationQuery(q) : undefined;
-  const airports = stationName ? [] : filtered;
+  const rail = railStationName(q);
+  const stationName = !rail && filtered.length ? stationQuery(q) : undefined;
+  const airports = rail || stationName ? [] : filtered;
   // … and the airport itself instead of its terminal, if both are among the answers to "airport"
   const airfields = kind
     ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
@@ -816,7 +869,9 @@ export function mergeResults(
   const rest = stationsForListings(order, stations)
     .map((p) => asAirport(asStation(p)))
     .filter((p) => p.id !== town?.id);
-  const close = rest.filter((p) => !tooFar(p));
+  const eligible = rest.filter((p) => !tooFar(p));
+  const close =
+    rail && !kind && !brand.length ? railResults(q, rail, filtered, eligible, hasWord) : eligible;
   const station =
     stationName && !kind && !brand.length
       ? missingStation(q, stationName, filtered, close)
@@ -1043,7 +1098,20 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
   biased.set("location_bias_scale", "0.3");
   // Far and native-name matches need a few letters to mean anything.
   const length = query.trim().length;
-  const station = stationQuery(q);
+  const rail = railStationName(q);
+  const station = rail?.replace(STATION_QUALIFIER, "") ?? stationQuery(q);
+  // Match an English rail query against English and local names even in another UI
+  // language ("Athens" is "Athen" in German and "Αθήνα" on the sign).
+  let stationParams: URLSearchParams | undefined;
+  if (station) {
+    stationParams = new URLSearchParams({
+      q: station,
+      lang: rail ? "en" : photonLang,
+      limit: "5",
+      osm_tag: "railway:station",
+    });
+    if (rail) stationParams.append("osm_tag", "place:city");
+  }
   const urls = {
     local: photonUrl(biased),
     // At this zoom the position only says which country we look at: "Freiburg" is the German one
@@ -1067,15 +1135,8 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
         ? photonUrl(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
         : undefined,
     // One filtered lookup: the named station, else an airport by name or code.
-    filtered: station
-      ? photonUrl(
-          new URLSearchParams({
-            ...base,
-            q: station,
-            limit: "5",
-            osm_tag: "railway:station",
-          }),
-        )
+    filtered: stationParams
+      ? photonUrl(stationParams)
       : length >= 5 || queryAsAirportCode(query)
         ? photonUrl(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
         : undefined,

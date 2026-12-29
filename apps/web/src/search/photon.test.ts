@@ -676,6 +676,41 @@ describe("station names", () => {
     ...extra,
   });
 
+  it("uses a station's city, keeping a fully named destination even far away", () => {
+    const leeds = at("W1", "Leeds Railway Station", [-1.548, 53.795], {
+      category: "building=train_station",
+    });
+    const riga = at("N2", "Riga Central", [24.12, 56.94], {
+      category: "railway=station",
+      city: "Rīga",
+    });
+    const view = { center: riga.lngLat, radiusKm: 10 };
+    const first = (q: string, station: Place) =>
+      mergeResults([leeds], [], q, 1, view, [], [station])[0];
+    expect(first("Riga railway station", riga)).toBe(riga);
+    const east = { ...riga, id: "N3", name: "Riga East" };
+    const central = { ...riga, name: "Riga-Central" };
+    expect(
+      mergeResults([leeds], [], "Riga Central train station", 1, view, [], [east, central])[0],
+    ).toBe(central);
+    expect(first("Leeds Railway Station", { ...riga, name: "Leeds" })).toBe(leeds);
+  });
+
+  it("does not offer an unrelated station when the lookup finds only the city", () => {
+    const city = at("R1", "Venice", [12.33, 45.44], { category: "place=city" });
+    const building = at("W2", "Stazione Santa Lucia", [12.32, 45.44], {
+      category: "building=train_station",
+      city: "Venice",
+    });
+    const other = at("W3", "Nuremberg Central Railway Station", [11.08, 49.45], {
+      category: "building=train_station",
+    });
+    const results = (...local: Place[]) =>
+      mergeResults(local, [], "Venice railway station", 8, undefined, [], [city]);
+    expect(results(other)).toEqual([]);
+    expect(results(other, building)[0]).toBe(building);
+  });
+
   it("near Brussels, 'Grote Markt' is the Grand-Place (found by its own-language name)", () => {
     const brussels = { center: [4.3525, 50.8467] as [number, number], radiusKm: 10 };
     const leuven = at("W510485147", "Grote Markt", [4.7011, 50.8791], {
@@ -1200,6 +1235,33 @@ describe("search", () => {
   });
   const collection = (...features: unknown[]) =>
     new Response(JSON.stringify({ type: "FeatureCollection", features }));
+
+  it("keeps the city when only the words railway station matched elsewhere", async () => {
+    const leeds = feature(1, "Leeds Railway Station", "building", "train_station");
+    const varnamo = feature(2, "Värnamo", "railway", "station");
+    const varna = feature(3, "Varna", "railway", "station");
+    vi.stubGlobal("fetch", async (url: string) => {
+      const { searchParams: params } = new URL(url, "http://x");
+      if (!params.has("osm_tag")) return collection(leeds);
+      return params.getAll("osm_tag").includes("railway:station") &&
+        params.getAll("osm_tag").includes("place:city") &&
+        params.get("q") === "Varna"
+        ? collection(varnamo, varna)
+        : collection();
+    });
+    for (const q of [
+      "Varna railway station",
+      "Train station in Varna",
+      "Varna, rail station",
+      "Varna Central railway station",
+    ]) {
+      const { places } = await search(q, { near: [9.5, 50.85] });
+      expect(
+        places.map((p) => p.id),
+        q,
+      ).toEqual(["N3", "N1"]);
+    }
+  });
 
   it("finds a named station missing among its shops with the existing filtered lookup", async () => {
     const shop = feature(1, "Scribbler", "shop", "gift");

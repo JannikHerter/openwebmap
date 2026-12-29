@@ -479,6 +479,30 @@ class GeocoderTest {
     }
 
     @Test
+    fun `uses a station's city, keeping a fully named destination even far away`() {
+        val leeds = at("W1", "Leeds Railway Station", -1.548, 53.795, "building=train_station")
+        val riga = at("N2", "Riga Central", 24.12, 56.94, "railway=station").copy(city = "Rīga")
+        fun first(q: String, station: Place) =
+            mergeResults(listOf(leeds), emptyList(), q, 1, SearchView(riga.lngLat, 10.0), filtered = listOf(station)).first()
+        assertEquals(riga, first("Riga railway station", riga))
+        val east = riga.copy(id = "N3", name = "Riga East")
+        val central = riga.copy(name = "Riga-Central")
+        assertEquals(central, mergeResults(listOf(leeds), emptyList(), "Riga Central train station", 1, filtered = listOf(east, central)).first())
+        assertEquals(leeds, first("Leeds Railway Station", riga.copy(name = "Leeds")))
+    }
+
+    @Test
+    fun `does not offer an unrelated station when the lookup finds only the city`() {
+        val city = at("R1", "Venice", 12.33, 45.44, "place=city")
+        val building = at("W2", "Stazione Santa Lucia", 12.32, 45.44, "building=train_station").copy(city = "Venice")
+        val other = at("W3", "Nuremberg Central Railway Station", 11.08, 49.45, "building=train_station")
+        fun results(vararg local: Place) =
+            mergeResults(local.toList(), emptyList(), "Venice railway station", 8, filtered = listOf(city))
+        assertTrue(results(other).isEmpty())
+        assertEquals(building, results(other, building).first())
+    }
+
+    @Test
     fun `opens the station itself, not its building, listing or a single stop`() {
         val hamburg = SearchView(LngLat(10.0, 53.55), 10.0)
         val heritage = at("W1", "Hamburg Hauptbahnhof", 10.0068, 53.553, "historic=heritage", "Q1")
@@ -998,6 +1022,36 @@ class GeocoderTest {
     )
 
     private fun searches() = http.to("/api/search/api")
+
+    @Test
+    fun `keeps the city when only the words railway station matched elsewhere`() = runTest {
+        val leeds = """{"geometry":{"coordinates":[-1.548,53.795]},"properties":{
+            "osm_type":"W","osm_id":1,"osm_key":"building","osm_value":"train_station","name":"Leeds Railway Station"}}"""
+        val stations = """{"geometry":{"coordinates":[14.04,57.19]},"properties":{
+            "osm_type":"N","osm_id":2,"osm_key":"railway","osm_value":"station","name":"Värnamo"}},
+            {"geometry":{"coordinates":[27.912,43.198]},"properties":{
+            "osm_type":"N","osm_id":3,"osm_key":"railway","osm_value":"station","name":"Varna"}}"""
+        var offline = false
+        http.on("/api/search/api") { r ->
+            val features = when {
+                r.param("osm_tag") == null -> leeds
+                r.params("osm_tag").toSet() == setOf("railway:station", "place:city") &&
+                    r.param("q") == "Varna" && r.param("lang") == "en" -> stations
+                else -> ""
+            }
+            HttpResponse(200, """{"features":[$features]}""", local = offline)
+        }
+        val near = LngLat(9.5, 50.85)
+        val phone = Geocoder(http, phoneAnswers = { offline }) { "de" }
+        for (q in listOf("Varna railway station", "Train station in Varna", "Varna, rail station", "Varna Central railway station")) {
+            for (local in listOf(false, true)) {
+                offline = local
+                val found = phone.find(q, near)
+                assertEquals(local, found.fromPhone)
+                assertEquals(q, listOf("N3", "W1"), ids(found.places))
+            }
+        }
+    }
 
     @Test
     fun `finds a named station missing among its shops with the existing filtered lookup`() = runTest {
