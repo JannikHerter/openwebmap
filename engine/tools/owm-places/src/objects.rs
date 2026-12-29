@@ -12,7 +12,7 @@ use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
 
-use crate::extract::{is_ring, is_whole, joined, line, rings, whole_rings};
+use crate::extract::{is_ring, is_whole, joined, line, rings, rings_over_gaps, whole_rings};
 use crate::postcodes::{is_area, position};
 use crate::{middle, tags};
 
@@ -147,14 +147,17 @@ impl Raw {
         // what is whole, the holes apart
         let (mut lines, mut missing) = (vec![], false);
         let (mut outer, mut holes, mut broken, mut seen) = (vec![], vec![], vec![], HashSet::new());
-        for member in r.members.iter().filter(|m| m.object.kind == Kind::Way) {
+        let ways = || r.members.iter().filter(|m| m.object.kind == Kind::Way);
+        // (whatever else it is listed as)
+        let inner: HashSet<i64> = ways().filter(|m| m.role == "inner").map(|m| m.object.id).collect();
+        for member in ways() {
             let way = way(member.object.id)?;
             let whole = way.as_ref().is_some_and(is_whole);
             missing |= !whole;
             let there = way.iter().flat_map(|w| &w.nodes).filter_map(|n| n.1).collect::<Vec<_>>();
             // (a line that is listed twice would be a way there and back: a ring with nothing in it)
             let first = seen.insert(member.object.id);
-            let hole = member.role == "inner";
+            let hole = inner.contains(&member.object.id);
             if first && hole && !whole && !there.is_empty() {
                 broken.push(there);
             }
@@ -162,12 +165,18 @@ impl Raw {
             if first && whole {
                 if hole { &mut holes } else { &mut outer }.push(line.clone());
             }
-            lines.push(line);
+            // (a hole that is listed twice is no hole in a hole, but two areas can have an open line between them)
+            if first || line.first() != line.last() {
+                lines.push(line);
+            }
         }
         let rings = match kind {
             "waterway" => None,
             _ if missing => rings_there(outer, holes, broken),
-            _ => rings(lines.clone()),
+            // (each line once; listed twice, a line can be the border between two areas, or only a mistake)
+            _ => rings([outer.clone(), holes.clone()].concat())
+                .or_else(|| r.tags.has("boundary").then(|| rings_over_gaps(outer, holes)).flatten())
+                .or_else(|| rings(lines.clone())),
         };
         let (lines, area) = match rings {
             Some(rings) => (rings, true),
@@ -284,13 +293,23 @@ mod tests {
     /// The longitude of a point that isn't in the file.
     const UNKNOWN: i32 = i32::MAX;
 
-    /// Whether each place is in a border of these lines, one of which (0) isn't there. A letter before the points: `i` for a hole.
+    /// Whether each place is in a border of these lines, one of which (0) isn't there. A letter before the points: `i` for a hole,
+    /// `b` for a line that is one only where it is listed again.
     fn has(lines: &[(char, &[(i32, i32)])], places: &[(i32, i32)]) -> Vec<bool> {
         has_with(lines, &[], places)
     }
 
     /// The same if the border lists some of the lines (from 1 on) twice.
     fn has_with(lines: &[(char, &[(i32, i32)])], twice: &[usize], places: &[(i32, i32)]) -> Vec<bool> {
+        has_of(lines, (0..=lines.len()).chain(twice.iter().copied()), places)
+    }
+
+    /// The same for a border that lists these of the lines.
+    fn has_of(
+        lines: &[(char, &[(i32, i32)])],
+        listed: impl Iterator<Item = usize>,
+        places: &[(i32, i32)],
+    ) -> Vec<bool> {
         let way = |id: i64| {
             let (_, points) = lines.get(id as usize - 1)?;
             let known = |&(lon, lat): &(i32, i32)| (lon != UNKNOWN).then_some(Pos { lon, lat });
@@ -298,10 +317,15 @@ mod tests {
             Some(Way { id, version: 1, tags: Tags::default(), nodes })
         };
         let role = |id: usize| if id > 0 && lines[id - 1].0 == 'i' { "inner" } else { "outer" };
-        let member = |id| Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role(id).into() };
+        let again = |id: usize| if id > 0 && lines[id - 1].0 == 'b' { "inner" } else { role(id) };
+        let mut seen = HashSet::new();
+        let mut member = |id: usize| {
+            let role = if seen.insert(id) { role(id) } else { again(id) };
+            Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role.into() }
+        };
         let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
         let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-        let members: Vec<Member> = (0..=lines.len()).chain(twice.iter().copied()).map(member).collect();
+        let members: Vec<Member> = listed.map(&mut member).collect();
         let answers = |members: Vec<Member>| {
             let border = Relation { id: 1, version: 1, tags: tags.clone(), members };
             let raw =
@@ -337,6 +361,71 @@ mod tests {
             "a hole alone"
         );
         assert_eq!(has(&[LAND[0], hole, piece], &places), [false; 4]);
+    }
+
+    #[test]
+    fn a_small_gap_is_closed_only_if_all_lines_are_there() {
+        let of = |kind: &str, ids: &[i64], gap: i32| {
+            let way = |id: i64| {
+                let points = match id {
+                    1 => vec![(0, 0), (9000, 0), (9000, 9000)],
+                    2 => vec![(9000, 9000 - gap), (0, 9000), (0, 0)],
+                    _ => return None,
+                };
+                let nodes = points.into_iter().map(|(lon, lat)| (0, Some(Pos { lon, lat }))).collect();
+                Some(Way { id, version: 1, tags: Tags::default(), nodes })
+            };
+            let tags = [("type", "multipolygon"), (kind, "administrative")];
+            let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+            let member = |&id: &i64| Member { object: ObjId { kind: Kind::Way, id }, role: "outer".into() };
+            let border = Relation { id: 1, version: 1, tags, members: ids.iter().map(member).collect() };
+            Raw::of_relation(&border, |id| Ok(way(id))).unwrap().unwrap().area
+        };
+        let with = |ids: &[i64], gap: i32| of("boundary", ids, gap);
+        assert!(with(&[1, 2], 0));
+        assert!(with(&[1, 2], 90));
+        assert!(!with(&[1, 2], 4000), "too wide");
+        assert!(!with(&[1, 2, 3], 90), "the extract ends here: what lies behind the gap?");
+        assert!(of("natural", &[1, 2], 0) && !of("natural", &[1, 2], 90), "only measured for borders");
+    }
+
+    #[test]
+    fn a_gap_in_a_border_says_nothing_else_about_its_holes() {
+        // all lines are there, and one side of the land has a gap of 200
+        let land = ('o', &[(9000, 4600), (9000, 9000), (0, 9000), (0, 0), (9000, 0), (9000, 4400)][..]);
+        let hole = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 4000), (3000, 3000)][..]);
+        let places = [(1000, 5000), (3500, 3500), (8950, 4500), (9100, 4500)];
+        assert_eq!(has_of(&[land, hole], [1, 2].into_iter(), &places), [true, false, true, false]);
+        assert_eq!(
+            has_of(&[land, hole], [1, 2, 2].into_iter(), &places),
+            [true, false, true, false],
+            "a hole that is listed twice is one"
+        );
+        let whole = ('o', &square::<0>()[..]);
+        assert_eq!(has_of(&[whole, hole], [1, 2, 2].into_iter(), &places[..2]), [true, false]);
+        let open = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 4000), (3000, 3100)][..]);
+        assert_eq!(has_of(&[whole, open], [1, 2].into_iter(), &places[..2]), [true, false]);
+        assert_eq!(
+            has_of(&[whole, open], [1, 2, 2].into_iter(), &places[..2]),
+            [true, false],
+            "not there and back"
+        );
+        // one side of a hole that begins where the land has its gap: it isn't the missing piece of the land
+        let side = ('i', &[(8900, 4600), (8900, 4400)][..]);
+        assert_eq!(has_of(&[land, side], [1, 2].into_iter(), &places), [false; 4]);
+        let side = ('b', side.1);
+        assert_eq!(has_of(&[land, side], [1, 2, 2].into_iter(), &places), [false; 4]);
+    }
+
+    #[test]
+    fn two_areas_can_list_the_line_between_them_twice() {
+        let lines = [
+            ('o', &[(1000, 0), (0, 0), (0, 1000), (1000, 1000)][..]),
+            ('o', &[(1000, 0), (1000, 1000)][..]),
+            ('o', &[(1000, 0), (2000, 0), (2000, 1000), (1000, 1000)][..]),
+        ];
+        let places = [(500, 400), (1500, 400), (2500, 400)];
+        assert_eq!(has_of(&lines, [1, 2, 3, 2].into_iter(), &places), [true, true, false]);
     }
 
     #[test]
