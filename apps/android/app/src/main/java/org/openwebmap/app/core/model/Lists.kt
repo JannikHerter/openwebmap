@@ -140,10 +140,24 @@ fun withRenamedList(saved: List<SavedPlace>, from: String, to: String): RenamedL
 fun withoutList(saved: List<SavedPlace>, list: String, andPlaces: Boolean): List<SavedPlace> =
     saved.mapNotNull { if (list in it.lists) offList(it, list, andPlaces) else it }
 
+/** A deletion or merge takes one name off a place that stays saved. Only a merge can add one. */
+private fun undoLists(now: List<String>, before: List<String>, after: List<String>): List<String> {
+    val added = after.firstOrNull { it !in before }
+    val lists = now.filterTo(mutableListOf()) { it != added }
+    val removed = before.firstOrNull { it !in after } ?: return lists
+    if (removed in lists || lists.size >= MAX_LISTS) return lists
+
+    // A merge can move a list the place was already on. Restore the order too if all that
+    // happened since was adding more lists. Otherwise keep any renames and removals in place.
+    if (now.take(after.size) == after) return before + now.drop(after.size)
+    lists.add(before.indexOf(removed).coerceAtMost(lists.size), removed)
+    return lists
+}
+
 /**
  * Takes back what a change made of the places (`before` → `after`), and only that: what was saved
- * or changed since (`now`) stays. A removed place goes back where it was, a changed one gets its
- * lists back. One that was saved again meanwhile gets back what it has none of now. A Home or
+ * or changed since (`now`) stays. A removed place goes back where it was. A place that stayed
+ * saved gets back just the list it lost. One saved again gets back what it lacks now. A Home or
  * Work given to another place meanwhile stays there.
  */
 fun withUndone(now: List<SavedPlace>, before: List<SavedPlace>, after: List<SavedPlace>): List<SavedPlace> {
@@ -156,7 +170,7 @@ fun withUndone(now: List<SavedPlace>, before: List<SavedPlace>, after: List<Save
         val changed = kept[p.place.id]
         when {
             old == null || changed == old -> p
-            changed != null -> p.withLists(old.lists)
+            changed != null -> p.withLists(undoLists(p.lists, old.lists, changed.lists))
             else -> {
                 val labelled = p.label != null || p.ownLabel != null
                 p.copy(
