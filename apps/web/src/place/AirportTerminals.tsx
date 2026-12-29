@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { distanceM } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
+import { Icon } from "../ui/Icon.tsx";
 
 export function isAirport(place: Place): boolean {
-  return place.category === "aeroway=aerodrome";
+  return !place.isPin && !place.isMyLocation && place.category === "aeroway=aerodrome";
 }
 
 /** The code people know an airport by: IATA ("FRA"), else ICAO ("EDKB" for an airfield). */
@@ -65,10 +67,16 @@ export function terminalsOf(airport: Place, found: Place[]): Place[] {
     );
 }
 
-/** An airport's terminals, each a button to its own card (and directions to it). */
-export function AirportTerminals({ place }: { place: Place }) {
+/** The card and its Directions dialog share one lookup, even on a tap before it answers. */
+export function AirportTerminals({
+  place,
+  picker,
+}: {
+  place: Place;
+  picker: RefObject<HTMLDialogElement | null>;
+}) {
   const dispatch = useDispatch();
-  const [terminals, setTerminals] = useState<Place[]>([]);
+  const [terminals, setTerminals] = useState<Place[] | null>();
   // the same airport once its details arrive (a new object): no new request unless they bring
   // its area; the list stays until the new one is there (PlaceCard keys this by airport)
   const [lng, lat] = place.lngLat;
@@ -82,12 +90,67 @@ export function AirportTerminals({ place }: { place: Place }) {
       limit: 50,
       signal: controller.signal,
     })
-      .then((found) => setTerminals(terminalsOf(current.current, found)))
-      .catch(() => {});
+      .then((found) => {
+        if (!controller.signal.aborted) setTerminals(terminalsOf(current.current, found));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTerminals((previous) => previous ?? null);
+      });
     return () => controller.abort();
   }, [lng, lat, radiusKm]);
 
-  if (!terminals.length) return null;
+  return (
+    <>
+      {/* The search bar stays visible when the phone's collapsed sheet hides the card. */}
+      {createPortal(
+        <dialog ref={picker} className="location-dialog" aria-label={t("chooseTerminal")}>
+          <header>
+            <h2>{t("chooseTerminal")}</h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("close")}
+              onClick={() => picker.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
+          <p>
+            <bdi>{place.name}</bdi>
+          </p>
+          {!terminals?.length ? (
+            <p role="status">
+              {t(terminals === null ? "stateFailed" : terminals ? "noTerminals" : "loading")}
+            </p>
+          ) : null}
+          {terminals?.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="action"
+              onClick={() => dispatch({ type: "openDirections", to: p })}
+            >
+              <bdi>{p.name}</bdi>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="action"
+            onClick={() => dispatch({ type: "openDirections", to: place })}
+          >
+            <Icon name="pin" size={18} />
+            {t("airportPoint")}
+          </button>
+        </dialog>,
+        document.body,
+      )}
+      {terminals?.length ? <TerminalCards terminals={terminals} /> : null}
+    </>
+  );
+}
+
+function TerminalCards({ terminals }: { terminals: Place[] }) {
+  const dispatch = useDispatch();
   return (
     <section className="airport-terminals" aria-label={t("terminals")}>
       <h3>{t("terminals")}</h3>

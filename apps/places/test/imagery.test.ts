@@ -113,6 +113,8 @@ describe("tile → source", () => {
     expect(pick(12.447, 43.936, 19)).toBe("it-2023"); // San Marino
     expect(pick(-5.353, 36.14, 18)).toBe("es"); // northern Gibraltar
     expect(pick(24.943, 60.17)).toBe("fi-hel-2026");
+    expect(pick(24.66, 60.2)).toBe("fi-esp-2024");
+    expect(pick(22.267, 60.45)).toBe("fi-tku-2026");
     expect(pick(11.968, 57.706)).toBe("se-gbg-2025");
     expect(pick(-14.01, 65.26)).toBe("is-2025"); // East Fjords
     expect(pick(-16.2, 64.04)).toBe("is-2025"); // separate Öræfi block
@@ -121,13 +123,83 @@ describe("tile → source", () => {
     expect(pick(28.196, 45.9)).toBe("md-2021"); // Cahul
     for (const [lon, lat] of [
       [-5.353, 36.125], // southern Gibraltar
-      [24.66, 60.2], // Espoo
+      [24.53, 60.16], // south-west of the Espoo survey
+      [22.4, 60.45], // inside Turku's WMS bounds, east of its photographs
       [11.62, 57.65], // outside the photographed archipelago
       [-21.9, 64.1], // Reykjavík
       [15.98, 45.81], // Zagreb
       [28.833, 47.02], // Chișinău
     ] as const)
       expect(tileLayers(sources, ...tileAt(lon, lat, 18))).toEqual([]);
+  });
+
+  it("credits only the reviewed Norwegian survey and skips its blank edges", () => {
+    const [layer] = tileLayers(sources, 16, 34769, 19301);
+    if (!layer) throw new Error("Missing Dikeveien");
+    const { source } = layer;
+    expect(source.id).toBe("no-dik-2026");
+    expect(sourcesInView(sources, [10.99, 59.25, 10.99, 59.25], 18)).toEqual([source]);
+    expect(
+      licenseParts(source.attribution)
+        .filter((p) => typeof p !== "string")
+        .map((p) => p.url),
+    ).toEqual([source.url, source.licenseUrl]);
+    expect(tileLayers(sources, 16, 34768, 19299)).toEqual([]); // empty inside the raster
+    expect(tileLayers(sources, 17, 69529, 38589)).toEqual([]); // outside the raster (404)
+    expect(tileLayers(sources, 19, 34766 * 8, 19302 * 8)).toEqual([]); // empty crop
+    expect(tileLayers(sources, 19, 34766 * 8 + 7, 19302 * 8 + 7)).toHaveLength(1);
+  });
+
+  it("limits the Icelandic drone tiles to individual survey masks, below newer imagery", () => {
+    for (const [x, y, id, raster, date] of [
+      [
+        58949,
+        33515,
+        "is-aku-2021",
+        "663a45886049ef00013b8428/0/663a45886049ef00013b8429",
+        "10–30 Aug 2021, Svarmi",
+      ],
+      [
+        57611,
+        34016,
+        "is-bud-2022",
+        "6633b7da6049ef00013b8249/0/6633b7da6049ef00013b824a",
+        "1 Jun 2022",
+      ],
+      [
+        57642,
+        33495,
+        "is-hol-2022",
+        "663421596049ef00013b827a/0/663421596049ef00013b827b",
+        "6 Jul 2022",
+      ],
+    ] as const) {
+      const [layer] = tileLayers(sources, 17, x, y);
+      if (!layer) throw new Error(id);
+      const { source } = layer;
+      expect(source.id).toBe(id);
+      expect(upstreamUrl(source, 17, x, y)).toBe(
+        `https://tiles.openaerialmap.org/${raster}/17/${x}/${y}`,
+      );
+      const [lon, lat] = tileCenter(17, x, y).map((v) => Number(v.toFixed(2))) as [number, number];
+      expect(sourcesInView(sources, [lon, lat, lon, lat], 16)).toEqual([source]);
+      expect(source.attribution).toContain(date);
+      expect(
+        licenseParts(source.attribution)
+          .filter((p) => typeof p !== "string")
+          .map((p) => p.url),
+      ).toEqual([source.url, source.licenseUrl]);
+    }
+    expect(tileLayers(sources, 12, 1841, 1047)[0]?.transparent).toBe(true);
+    expect(tileLayers(sources, 14, 7364, 4194)).toEqual([]); // inside the extent but empty
+    expect(tileLayers(sources, 17, 57605, 34016)).toEqual([]); // just west of the raster (404)
+    expect(tileLayers(sources, 19, 230465, 136038)).toEqual([]); // inside bbox, outside rotated raster (404)
+    expect(tileLayers(sources, 19, 235797, 134215)).toEqual([]); // beyond Akureyri’s curved southern edge
+    const overlap = resolveSources(IMAGERY_SOURCES, {
+      ...coverage,
+      IS: coverage["IS-AKU-2021"] ?? [],
+    });
+    expect(tileLayers(overlap, 17, 58949, 33515).at(-1)?.source.id).toBe("is-2025");
   });
 
   it("prefers city states over the state around them", () => {
@@ -189,7 +261,13 @@ describe("tile → layers", () => {
     );
 
   it("keeps the edges of partial surveys transparent", () => {
-    expect(layers(24.82, 60.17, 12)).toEqual(["fi-hel-2026 (transparent)"]);
+    for (const z of [12, 16, 19])
+      expect(layers(24.82, 60.17, z)).toEqual([
+        "fi-esp-2024 (transparent)",
+        "fi-hel-2026 (transparent)",
+      ]);
+    expect(layers(24.943, 60.17)).toEqual(["fi-hel-2026"]);
+    expect(layers(22.104, 60.436, 12)).toEqual(["fi-tku-2026 (transparent)"]);
     expect(layers(11.77, 57.65, 12)).toEqual(["se-gbg-2025 (transparent)"]);
     expect(layers(-5.353, 36.1344, 17)).toEqual(["es (transparent)"]);
   });
@@ -210,6 +288,21 @@ describe("tile → layers", () => {
     ]);
     expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14, true)).toEqual([WORLDCOVER]);
     expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14)).toEqual([]);
+  });
+
+  it("includes WorldCover tiles that reach Armenia or Georgia even from across the border", () => {
+    for (const z of [8, 9, 10, 11]) {
+      // Both eastern tips lie in tiles centred beyond the served region at z8.
+      expect(layers(46.62, 39.23, z)).toEqual(["s2-2021 (transparent)"]);
+      expect(layers(46.73, 41.28, z)).toEqual(["s2-2021 (transparent)"]);
+      expect(layers(42.73, 43.04, z)).toEqual(["s2-2021 (transparent)"]); // Mestia
+      expect(layers(46.5, 40.3, z)).toEqual([]); // between the two eastern tips
+    }
+    for (const z of [7, 12]) expect(layers(46.34, 39.51, z)).toEqual([]); // Goris
+    const view: [number, number, number, number] = [46.33, 39.5, 46.35, 39.52];
+    expect(sourcesInView(sources, view, 9)).toEqual([WORLDCOVER]);
+    expect(sourcesInView(sources, view, 11)).toEqual([]);
+    expect(sourcesInView(sources, view, 11, true)).toEqual([WORLDCOVER]);
   });
 
   it("inside one publisher's area: its tile as it is", () => {
@@ -363,6 +456,22 @@ describe("upstream URLs", () => {
 });
 
 describe("attribution in view", () => {
+  it("credits both sides of the Helsinki seam and Turku even at the rounded shore", () => {
+    const seam = sourcesInView(sources, [24.81, 60.16, 24.83, 60.18], 18);
+    expect(seam.map((s) => s.id)).toEqual(["fi-hel-2026", "fi-esp-2024"]);
+    // 16/36787/18877 shows part of the survey. Both apps round its view to this point.
+    const shore = sourcesInView(sources, [22.08, 60.42, 22.08, 60.42], 15);
+    expect(shore.map((s) => s.id)).toEqual(["fi-tku-2026"]);
+    for (const [source, survey] of [
+      [seam[1], "Espoon ortokartta 2024"],
+      [shore[0], "Turun ilmakuva 2026 True ortho"],
+    ] as const)
+      expect(licenseParts(source?.attribution ?? "").filter((p) => typeof p !== "string")).toEqual([
+        { text: survey, url: source?.url },
+        { text: "CC BY 4.0", url: source?.licenseUrl },
+      ]);
+  });
+
   it("links the Croatian survey and licence in the credit the apps get", () => {
     const [hr] = sourcesInView(sources, [18.68, 45.55, 18.7, 45.56], 16);
     expect(licenseParts(hr?.attribution ?? "").filter((p) => typeof p !== "string")).toEqual([
@@ -481,6 +590,34 @@ describe("tile cache", () => {
     expect(result.status === "ok" && result.cached).toBe(true);
     now += 1;
     expect((await c.get(nl, 15, 9, 9)).status).toBe("error");
+  });
+
+  it("trims blank tile edges and clears both backgrounds around Turku's photos", async () => {
+    const tile = tileLayers(sources, 12, 2299, 1179)[0];
+    if (!tile) throw new Error("missing Turku tile");
+    const size = 272;
+    const data = new Uint8Array(size * size * 4).fill(255);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size - 1; x++) {
+        // White outside the raster, black outside the survey, then photo.
+        const i = (y * size + x) * 4;
+        data.fill(x < 40 ? 255 : x < 90 ? 0 : 110, i, i + 3);
+      }
+    const calls: string[] = [];
+    const c = cache(async (url) => {
+      calls.push(String(url));
+      return new Response(encodePng({ width: size, height: size, data }), {
+        headers: { "content-type": "image/png" },
+      });
+    });
+    const result = await c.get(tile.source, 12, 2299, 1179, tile.transparent);
+    if (result.status !== "ok") throw new Error(result.status);
+    const params = new URL(calls[0] ?? "").searchParams;
+    expect(params.get("LAYERS")).toBe("Ilmakuva 2026 True ortho");
+    expect(params.get("WIDTH")).toBe(String(size));
+    const pixels = decodePng(result.tile.body, 256).data;
+    expect([0, 60, 81, 84, 255].map((x) => pixels[x * 4 + 3])).toEqual([0, 0, 0, 255, 255]);
+    expect(pixels[255 * 4]).toBe(110);
   });
 
   it("keeps a WMS's transparent tile apart from its JPEG", async () => {
@@ -646,6 +783,46 @@ describe("tile cache", () => {
     ]);
   });
 
+  it("crops at z16 and counts CDN and disk age against the same hour", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 28));
+    try {
+      const urls: string[] = [];
+      const tiles = cache(
+        async (url) => {
+          urls.push(String(url));
+          if (urls.length > 1) return new Response(null, { status: 503 });
+          const r = image(strip(256));
+          r.headers.set("cache-control", "public, max-age=3600");
+          r.headers.set("date", new Date(Date.now()).toUTCString());
+          r.headers.set("age", "1200");
+          return r;
+        },
+        { ttlMs: 86400000 },
+      );
+      const api = createApp({
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        images: new ImageCache(dir, 1024, "test"),
+        imagery: { sources, tiles },
+      });
+      const path = "/v1/imagery/19/278154/154410";
+      const r = await api.request(path);
+      expect(r.headers.get("cache-control")).toBe("public, max-age=2400");
+      expect(decodePng(Buffer.from(await r.arrayBuffer()), 32).width).toBe(32);
+      now.mockReturnValue(Date.now() + 2399000);
+      expect((await api.request(path)).headers.get("cache-control")).toBe("public, max-age=1");
+      expect(urls).toEqual([
+        "https://tiles.openaerialmap.org/6a5d4382ac94857a6f4ac8a8/0/6a5d4382ac94857a6f4ac8a9/16/34769/19301",
+      ]);
+      now.mockReturnValue(Date.now() + 1000);
+      expect((await api.request(path)).status).toBe(503); // never fall back to the stale parent
+      expect(urls).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("cuts a transparent tile too", async () => {
     const c = cache((async () => image(strip(192))) as unknown as typeof fetch, {
       dir: mkdtempSync(join(dir, "zoom-png-")),
@@ -719,6 +896,41 @@ describe("tile cache", () => {
     expect(running).toBe(2);
     release();
     expect((await all).every((r) => r.status === "ok")).toBe(true);
+  });
+
+  it("shares one budget across Iceland’s national service and OpenAerialMap surveys", async () => {
+    const group = IMAGERY_SOURCES.filter((s) => s.id.startsWith("is-") || s.id === "no-dik-2026");
+    expect(group).toHaveLength(5);
+    for (const source of group) expect(source.limits?.ratePerSecond).toBe(4);
+    // No waiting or refill. One view can use all three slots, and all five
+    // sources together still spend just one burst.
+    const national = group.find((s) => s.id === "is-2025");
+    if (!national) throw new Error("Missing Icelandic imagery");
+    for (const batch of [group, [national, national, national]]) {
+      let started = 0;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const c = cache(
+        async () => {
+          if (++started === 3) release();
+          await held;
+          return image(photo);
+        },
+        {
+          dir: mkdtempSync(join(dir, "iceland-")),
+          concurrency: 6,
+          burst: 3,
+          now: () => 0,
+          maxWaitMs: 0,
+        },
+      );
+      const results = await Promise.all(
+        batch.map((source, x) => c.get(source, 17, x, 0).finally(release)),
+      );
+      expect(results.filter((r) => r.status === "ok")).toHaveLength(3);
+    }
   });
 
   it("a source that fails doesn't pause the others of its server", async () => {

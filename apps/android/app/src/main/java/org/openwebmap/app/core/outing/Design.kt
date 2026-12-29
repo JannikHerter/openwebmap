@@ -173,7 +173,7 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
 
     // no sharing, P+R or bike on a hike's public transport; a wheelchair doesn't hike up
     fun query(from: LngLat, to: LngLat, at: Long, by: Boolean) =
-        TransitQuery(from, to, at, by, regionalOnly = input.regionalOnly)
+        TransitQuery(from, to, at, by, regionalOnly = input.regionalOnly, filters = input.options.transitFilters)
     // null: failed; an empty answer: no itinerary
     suspend fun ask(q: TransitQuery): Result<TransitItinerary?> =
         orNull { Result.success(bestItinerary(deps.plan(q).itineraries, q.arriveBy)) } ?: Result.failure(DesignFailed())

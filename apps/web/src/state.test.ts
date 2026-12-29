@@ -89,14 +89,13 @@ describe("reducer", () => {
     expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
   });
 
-  it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
+  it("a late answer belongs to its own form, even after another one opens", () => {
     const at: [number, number] = [6.95, 50.94];
     const first = reducer(initialState, { type: "openAddPlace", lngLat: at });
-    const form = first.addPlace?.form ?? 0;
-    const sending = reducer(first, { type: "addPlaceSending", form, sending: true });
+    const form = first.addPlace?.form ?? -1;
+    const sending = reducer(first, { type: "addPlaceSending", form });
     expect(sending.addPlace?.sending).toBe(true);
-    // back there later: a form waiting for an answer that went to the page of then
-    expect(snapshotOf(sending).addPlace?.sending).toBeUndefined();
+    const snapshot = structuredClone(snapshotOf(sending));
     // closed while sending, another one opened: a new form
     const second = reducer(reducer(sending, { type: "closeAddPlace" }), {
       type: "openAddPlace",
@@ -104,11 +103,12 @@ describe("reducer", () => {
     });
     expect(second.addPlace?.form).not.toBe(form);
     const sent = { url: "https://www.openstreetmap.org/note/7", name: "A" };
-    expect(reducer(second, { type: "addPlaceSent", form, sent })).toBe(second);
-    expect(reducer(second, { type: "addPlaceSending", form, sending: false })).toBe(second);
+    const answered = reducer(second, { type: "addPlaceSent", form, sent });
+    expect(answered.addPlace).toBe(second.addPlace);
+    expect(reducer(answered, { type: "restore", snapshot }).addPlace?.sent).toEqual(sent);
     // the pin stays while its note is on its way
-    const own = second.addPlace?.form ?? 0;
-    const busy = reducer(second, { type: "addPlaceSending", form: own, sending: true });
+    const own = second.addPlace?.form ?? -1;
+    const busy = reducer(second, { type: "addPlaceSending", form: own });
     expect(reducer(busy, { type: "moveAddPlace", lngLat: at }).addPlace?.lngLat).toEqual([
       6.96, 50.95,
     ]);
@@ -839,6 +839,39 @@ describe("preferred transit modes", () => {
       { type: "setPreferredModes", modes: ["subway", "bus"] },
     );
   const order = (state: AppState) => transitOrder(state).map(([index]) => index);
+
+  it.each(["depart at", "leave now"])(
+    "respects the original minute after paging earlier (%s)",
+    (when) => {
+      const at = Date.parse("2026-11-20T10:00:45Z");
+      const early = { ...bus, id: "early", start: Date.parse("2026-11-20T09:55Z") };
+      const onTime = { ...bus, id: "on time", start: Date.parse("2026-11-20T10:05Z") };
+      const train = { ...direct, start: onTime.start + 60_000 };
+      const loaded = reducer(
+        {
+          ...initialState,
+          mode: "transit",
+          transitTime: when === "leave now" ? { arriveBy: false } : { arriveBy: false, time: at },
+        },
+        {
+          type: "itinerariesLoaded",
+          requestedAt: when === "leave now" ? onTime.start + 45_000 : early.start,
+          itineraries: [train, onTime],
+          cursors: { earlier: "before" },
+        },
+      );
+      const paged = reducer(loaded, {
+        type: "itinerariesLoaded",
+        page: "earlier",
+        itineraries: [early],
+      });
+      const chosen = prefer(paged);
+      expect(chosen.itineraries[chosen.selectedRoute]?.id).toBe(onTime.id);
+      expect(order(chosen)).toEqual([1, 0, 2]);
+      const manual = reducer(chosen, { type: "selectRoute", index: 0 });
+      expect(manual.itineraries[manual.selectedRoute]).toBe(early);
+    },
+  );
 
   it("puts mixed trips with any selected mode first, not cancelled or late ones", () => {
     const depart = prefer({});

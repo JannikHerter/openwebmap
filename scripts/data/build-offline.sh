@@ -82,7 +82,8 @@
 #      OFFLINE_OUT (another folder than data/tiles/offline, e.g. to try it), PACK_JOBS (processes
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), DISK_MARGIN_GB (free disk that has to stay: stops before a region that needs it),
-#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
+#      VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM,
+#      OFFLINE_LIMIT_SPEEDS=1 (a graph with speeds from the limits may go to the phones, valhalla-build/README.md).
 set -euo pipefail
 # OFFLINE_ROOT selects the checkout holding the data and the geocoder image
 # settings. Always read the region list and helper scripts beside this script.
@@ -175,6 +176,12 @@ fi
 if [[ $SEARCH_ONLY == 0 ]]; then
   [[ -s $BASEMAP ]] || { echo "no $BASEMAP: build the map first (scripts/data/download.sh)" >&2; exit 1; }
   [[ -s $TILES_TAR ]] || { echo "no $TILES_TAR: build the routing graph first (scripts/data/build-routing.sh)" >&2; exit 1; }
+  # Android apps up to 0.9.0 leave the motorway on eco trips without a connection once the graph has it faster
+  # than 100 km/h (infra/valhalla/speed-penalty.patch), and they read the same list as newer ones.
+  if [[ ${OFFLINE_LIMIT_SPEEDS:-0} != 1 ]] && grep -qs '"owm_limit_speeds": true' "$(dirname "$TILES_TAR")/valhalla.json"; then
+    echo "This routing graph waits until version 0.10.0 of the Android app has been out for 30 days: older ones plan long detours with it. The regions stay as they are, with the graph before. Then: OFFLINE_LIMIT_SPEEDS=1 and the same command again" >&2
+    exit 1
+  fi
 fi
 [[ -s data/geocoder/index/meta.json ]] || { echo "no data/geocoder/index: build the search index first (scripts/data/import-geocoder.sh)" >&2; exit 1; }
 # the tool that cuts the search index, unless one is given: on a box running CI's images
@@ -260,15 +267,16 @@ take_search() { # id build bbox
   mv "$file.part" "$file"
 }
 
-# the regions of the countries we serve (regions.sh): id, name, box, and the countries whose
-# whole land it is, if any
+# the regions of the countries we serve, on the map that is live here: one from before the islands
+# came has none
+if [[ -z ${REGION_ISLANDS+set} && -s data/tiles/region.json ]]; then
+  REGION_ISLANDS="$(python3 -I -c 'import json, sys
+print(";".join(",".join(map(str, box)) for box in json.load(open(sys.argv[1])).get("islands", [])))' data/tiles/region.json)"
+fi
 regions=$(
   # shellcheck source=regions.sh
   source "$scripts/regions.sh"
-  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " '
-    /^#/ || !NF { next }
-    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
-        print $1 "\t" $2 "\t" $3 "\t" $5; next } }' "$scripts/offline-regions.tsv"
+  offline_regions "$scripts/offline-regions.tsv"
 )
 if [[ -n ${REGION:-} ]]; then
   # one entry per region: a second one of an id would be built and listed twice
@@ -400,10 +408,10 @@ export ROUTING_SRC MAP_SRC POIS_SRC
 keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
 publish() { # <region or ""> <the builds of this run>
-  python3 -I - "$scripts/offline-virtual.py" "$OUT" "$regions" "$1" "$2" "${keep_sources[@]}" <<'PY'
+  python3 -I - "$scripts/offline-virtual.py" "$scripts/offline-regions.tsv" "$OUT" "$regions" "$1" "$2" "${keep_sources[@]}" <<'PY'
 import glob, json, os, re, runpy, sys
 fmt = runpy.run_path(sys.argv[1])["search_format"]
-out, definitions, only, completed, *sources_now = sys.argv[2:]
+table, out, definitions, only, completed, *sources_now = sys.argv[2:]
 current = dict(pair.split(".", 1) for pair in completed.split())
 def fsize(path):
     # a file, or its recipe (offline-virtual.py: the size is in its first line)
@@ -423,6 +431,10 @@ except (OSError, ValueError, KeyError):
 alone = only and before is not None
 before = before or []
 named = {line.split("\t")[0] for line in lines}
+# (one of the table's isn't such an extra: the map here has it no more, after going back to an older
+# one. Its files read the newer map and graph, which would stay on the disk for them)
+with open(table, encoding="utf-8") as f:
+    named |= {line.split("\t")[0] for line in f}
 # what the list said of each build: a build's box and name are those it was cut with, also
 # when offline-regions.tsv has been edited since (only a new build takes the new box)
 said = {(r["id"], r["built"]): r for r in before}

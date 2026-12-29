@@ -2,7 +2,7 @@ import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { isDark } from "../lib/theme.ts";
-import { loadGl } from "../map/gl.ts";
+import { createMap, loadGl } from "../map/gl.ts";
 import { coarserInstead } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, buildStyle, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -53,7 +53,7 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
       style.layers = style.layers.filter(
         (layer) => !("source" in layer) || archives.has(layer.source),
       );
-      const map = new gl.Map({
+      const map = createMap({
         container: el,
         bounds: saved.bbox,
         fitBoundsOptions: { padding: 28 },

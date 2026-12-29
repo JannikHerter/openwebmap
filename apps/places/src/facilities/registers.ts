@@ -1,4 +1,5 @@
 import type { Facility, Position } from "@openwebmap/shared";
+import { madridResource, madridToilets, madridWater } from "./madrid.ts";
 
 type Fields = Record<string, unknown>;
 type Entry = Pick<Facility, "location" | "access" | "report"> & { key: string };
@@ -16,6 +17,10 @@ export interface Register {
   duplicateM?: number;
   /** Paris publishes the date and expected length separately from its export. */
   catalog?: string;
+  /** A catalogue with a rotating download URL and an exact byte count. */
+  resource?: (body: string) => { url: string; size: number; dataAt: number };
+  features?: (body: string) => unknown[];
+  maxDataAgeDays?: number;
   entry: (fields: Fields, at: Position, date: string) => Entry | undefined;
 }
 
@@ -74,7 +79,125 @@ function berlin(
   };
 }
 
+function graz(csv: string) {
+  const [header, ...lines] = csv.trim().split(/\r?\n/);
+  if (header !== "XCoord;YCoord;OBJECTID;NAME;ANSCHRIFT;PLZ;ORT;KATEGORIE;PHI;LAM")
+    throw Error("Graz CSV columns changed");
+  return lines.flatMap((line) => {
+    const row = line.split(";");
+    if (row.length !== 10 || line.includes('"')) return [];
+    const p = Object.fromEntries(header.split(";").map((key, i) => [key, row[i]]));
+    const decimal = (s: string) => (/^\d+,\d+$/.test(s) ? Number(s.replace(",", ".")) : NaN);
+    return [
+      {
+        properties: p,
+        geometry: { type: "Point", coordinates: [decimal(p.LAM ?? ""), decimal(p.PHI ?? "")] },
+      },
+    ];
+  });
+}
+
+const fountains = "300051-0-fuentes";
+const toilets = "300103-0-aseos-publicos-operativos";
+function alreadyInstalled(start: string, date: string) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(start) &&
+    start <= date &&
+    Number.isFinite(Date.parse(start)) &&
+    new Date(start).toISOString().slice(0, 10) === start
+  );
+}
+
+const madrid = {
+  country: "ES",
+  publisher: "Ayuntamiento de Madrid",
+  license: "CC BY 4.0",
+  bounds: [-3.9, 40.3, -3.5, 40.61] as Bounds,
+};
+
 export const registers: Register[] = [
+  {
+    ...madrid,
+    id: "madrid-drinking_water",
+    kind: "drinking_water",
+    credit:
+      "Ayuntamiento de Madrid (Fuentes de agua para beber, datos filtrados y convertidos, CC BY 4.0)",
+    homepage: `https://datos.madrid.es/dataset/${fountains}/information`,
+    url: `https://datos.madrid.es/api/3/action/package_show?id=${fountains}`,
+    resource: madridResource(fountains, fountains, "JSON"),
+    features: madridWater,
+    maxDataAgeDays: 2,
+    entry(p, _, date) {
+      const key = field(p.ID);
+      if (
+        !/^\d+$/.test(key) ||
+        p.DESC_CLASIFICACION !== "Fuentes de beber" ||
+        p.SISTEMA_COORD !== "ETRS89" ||
+        (p.USO !== "PERSONAS" && p.USO !== "PERSONAS_Y_MASCOTAS") ||
+        (p.UBICACION !== "VP" && p.UBICACION !== "ZV") ||
+        (p.FECHA_INSTALACION != null &&
+          !alreadyInstalled(field(p.FECHA_INSTALACION).slice(0, 10), date)) ||
+        (p.ESTADO !== "OPERATIVO" &&
+          p.ESTADO !== "CERRADA_TEMPORALMENT" &&
+          p.ESTADO !== "FUERA_DE_SERVICIO")
+      )
+        return;
+      const street = field(p.NOM_VIA);
+      const type = field(p.TIPO_VIA);
+      const address = street
+        ? [
+            street.toUpperCase().startsWith(type.toUpperCase()) ? "" : type,
+            street,
+            field(p.NUM_VIA),
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : "";
+      const detail = field(p.DIRECCION_AUX);
+      const location = line(address, detail) || field(p.BARRIO);
+      return {
+        key,
+        location,
+        access: line(
+          p.ESTADO === "CERRADA_TEMPORALMENT" ? "Cierre temporal" : "",
+          p.UBICACION === "ZV" || /parque|jard[ií]n|vallado/i.test(location)
+            ? "El acceso puede depender del horario del recinto"
+            : "",
+          p.USO === "PERSONAS_Y_MASCOTAS" ? "Personas y mascotas" : "",
+        ),
+        report: { date, working: p.ESTADO === "OPERATIVO" },
+      };
+    },
+  },
+  {
+    ...madrid,
+    id: "madrid-toilets",
+    kind: "toilets",
+    credit:
+      "Ayuntamiento de Madrid (Aseos públicos fijos con publicidad, datos filtrados y convertidos, CC BY 4.0)",
+    homepage: `https://datos.madrid.es/dataset/${toilets}/information`,
+    url: `https://datos.madrid.es/api/3/action/package_show?id=${toilets}`,
+    resource: madridResource(toilets, "300103-3-aseos-publicos-operativos-csv", "CSV"),
+    features: madridToilets,
+    maxDataAgeDays: 90,
+    entry(p, _, date) {
+      const key = field(p.code);
+      const name = field(p.name).replace(/,$/, "");
+      const start = field(p.commissioned).split("/").reverse().join("-");
+      if (!/^\d{6}ASW?$/.test(key) || !name || !alreadyInstalled(start, date)) return;
+      const location = line(name, field(p.detail));
+      return {
+        key,
+        location,
+        access: line(
+          "Gratuito · Uso temporizado · Diseño universal · Cambiador de bebés",
+          /parque|jard[ií]n/i.test(location)
+            ? "El acceso puede depender del horario del recinto"
+            : "",
+        ),
+      };
+    },
+  },
   paris("fontaines-a-boire", "Eau de Paris", "drinking_water", (p, _, date) => {
     if (!/^\d+$/.test(field(p.gid)) || (p.dispo !== "OUI" && p.dispo !== "NON")) return;
     if (p.dispo === "OUI" && (p.debut_ind || p.fin_ind || p.motif_ind)) return;
@@ -229,6 +352,7 @@ export const registers: Register[] = [
   },
   {
     id: "graz-toilets",
+    features: graz,
     duplicateM: 80,
     country: "AT",
     kind: "toilets",
