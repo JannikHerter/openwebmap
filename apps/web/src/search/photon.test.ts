@@ -642,6 +642,40 @@ describe("station names", () => {
     expect(merged.filter((p) => p.id === "N2")).toHaveLength(1);
   });
 
+  it("opens the station listed as historic even when its name is abbreviated", () => {
+    const tags = { wikidata: "Q704354" };
+    const listing = at("W22764481", "Dresden Hauptbahnhof", [13.731467, 51.040393], {
+      category: "historic=railway_station",
+      tags,
+    });
+    const station = at("N25397500", "Dresden Hbf", [13.732077, 51.040245], {
+      category: "railway=station",
+      tags,
+    });
+    const works = at("W394612097", "Dresden Hauptbahnhof: Erneuerung Hallendach", [13.736, 51.04], {
+      category: "landuse=construction",
+    });
+    const results = mergeResults([listing, station, works], [listing, station], listing.name, 8);
+    expect(results).toEqual([station, works]);
+    expect(mergeResults([listing], [station], listing.name, 1)).toEqual([station]);
+    expect(mergeResults([listing], [], listing.name, 8)).toEqual([listing]);
+  });
+
+  it("keeps a former station unless a nearby station shares its Wikidata item", () => {
+    const old = at("W1", "Bahnhof", [8, 50], { category: "historic=railway_station" });
+    const station = at("N2", old.name, [8.001, 50], { category: "railway=station" });
+    const listed = { ...old, tags: { wikidata: "Q1" } };
+    const other = { ...station, tags: { wikidata: "Q2" } };
+    const far = { ...station, tags: listed.tags, lngLat: [8.01, 50] as LngLat };
+    for (const pair of [
+      [old, station],
+      [listed, other],
+      [listed, far],
+    ]) {
+      expect(mergeResults(pair, [], old.name, 8)).toEqual(pair);
+    }
+  });
+
   it("keeps a landmark beside the station named after it", () => {
     const berlin = { center: [13.41, 52.52] as [number, number], radiusKm: 10 };
     const gate = at("W518071791", "Brandenburger Tor", [13.3777, 52.5163], {
