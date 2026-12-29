@@ -258,6 +258,8 @@ export class SimProcess implements Owner {
     switch (name) {
       case "fs":
         return this.around.files.module(this.opened);
+      case "fs/promises":
+        return this.module("fs").promises as Record<string, unknown>;
       case "crypto":
         return {
           ...real("crypto"),

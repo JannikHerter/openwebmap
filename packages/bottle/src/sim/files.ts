@@ -66,13 +66,13 @@ export class Files {
     this.entry(path).mtimeMs = this.kernel.now;
   }
 
-  /** Replaces a file as `mv new old` does: another inode, readers keep the old one. */
-  replace(path: string, data: Uint8Array): void {
+  /** Replaces a file as `mv new old` does: another inode and its own date, readers keep the old one. */
+  replace(path: string, data: Uint8Array, mtimeMs = this.kernel.now): void {
     const target = this.at(path);
     real.mkdirSync(dirname(target), { recursive: true });
     real.writeFileSync(`${target}.new`, data);
     real.renameSync(`${target}.new`, target);
-    this.known.set(path, { ino: ++this.lastIno, mtimeMs: this.kernel.now });
+    this.known.set(path, { ino: ++this.lastIno, mtimeMs });
   }
 
   private stat(path: string, stats: real.Stats): real.Stats {
@@ -168,19 +168,28 @@ export class Files {
         files.entry(name).mtimeMs = typeof mtime === "number" ? mtime * 1000 : mtime.getTime();
       },
       constants: real.constants,
-      promises: new Proxy({}, { get: (_, name) => missing(`promises.${String(name)}`) }),
     };
-    return Object.fromEntries(
-      Object.keys(real)
-        .filter((name) => name !== "default")
-        .map((name) => [
-          name,
-          shims[name] ??
-            (typeof (real as Record<string, unknown>)[name] === "function"
-              ? missing(name)
-              : (real as Record<string, unknown>)[name]),
-        ]),
-    );
+    // (done at once, answered later: nothing waits for the disk)
+    const later =
+      (name: string) =>
+      async (...args: unknown[]) =>
+        (shims[name] as (...args: unknown[]) => unknown)(...args);
+    const promises: Record<string, unknown> = {
+      readFile: later("readFileSync"),
+      writeFile: later("writeFileSync"),
+      rename: later("renameSync"),
+    };
+    const whole = (own: Record<string, unknown>, all: object, before = "") =>
+      Object.fromEntries(
+        Object.entries(all)
+          .filter(([name]) => name !== "default")
+          .map(([name, value]) => [
+            name,
+            own[name] ?? (typeof value === "function" ? missing(before + name) : value),
+          ]),
+      );
+    shims.promises = whole(promises, real.promises, "promises.");
+    return whole(shims, real);
   }
 
   /** What a process that died had open. */

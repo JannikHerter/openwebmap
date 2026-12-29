@@ -357,7 +357,8 @@ export class World {
   }
 
   private install(graph: Graph): void {
-    this.files.replace(TILES, graph.tilesTar);
+    // (the router names its graph by this date, and the traffic service compares the two)
+    this.files.replace(TILES, graph.tilesTar, graph.builtAt * 1000);
     this.files.replace(TAR, graph.trafficTar);
   }
 
