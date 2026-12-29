@@ -19,51 +19,61 @@ mod small {
     use std::ops::Index;
     use std::{slice, vec};
 
+    /// Two hashes of a key, made in different ways. Whoever knows how can write keys with the same first
+    /// hash by hand, but for each that has both the same they have to try billions.
+    type Hashes = [u64; 2];
+
+    /// Step for step, two bits of the first hash, then of the second: which way leads on.
+    fn way(hash: &Hashes, step: usize) -> usize {
+        (hash[step / 32 % 2] >> (62 - step % 32 * 2)) as usize & 3
+    }
+
     /// Which element of a list has a hash: a tree with a node for each element, in which two bits of the
-    /// hash after the other lead on. It never has more than 32 steps to elements of different hashes, however
-    /// a pack chooses its keys, where a table with free slots could be filled so that each search is long.
+    /// hashes after the other lead on. It never has more than 64 steps to elements of different hashes,
+    /// however a pack chooses its keys, where a table with free slots could be filled so that each search is
+    /// long. (To numbers it has 32 at most: no two have the same first hash.)
     #[derive(Clone, Default)]
     struct Tree {
         /// where each node leads (0: nowhere). Element i is node i + 1, node 0 leads to the first one.
         next: Vec<[u32; 4]>,
         /// of each element
-        hashes: Vec<u64>,
+        hashes: Vec<Hashes>,
     }
 
     impl Tree {
         #[inline(never)]
-        fn find(&self, hash: u64, is: &mut dyn FnMut(usize) -> bool) -> Option<usize> {
+        fn find(&self, hash: &Hashes, is: &mut dyn FnMut(usize) -> bool) -> Option<usize> {
             let mut node = self.next.first()?[0] as usize;
-            let mut rest = hash;
+            let mut step = 0;
             while let Some(i) = node.checked_sub(1) {
-                if self.hashes[i] == hash && is(i) {
+                if self.hashes[i] == *hash && is(i) {
                     return Some(i);
                 }
-                node = self.next[node][(rest >> 62) as usize] as usize;
-                rest <<= 2;
+                node = self.next[node][way(hash, step)] as usize;
+                step += 1;
             }
             None
         }
 
         /// What leads to a node that has this hash (0: where a new one would be).
-        fn link(&mut self, hash: u64, to: usize) -> &mut u32 {
-            let (mut node, mut way, mut rest) = (0, 0, hash);
-            while self.next[node][way] as usize != to {
-                node = self.next[node][way] as usize;
-                way = (rest >> 62) as usize;
-                rest <<= 2;
+        fn link(&mut self, hash: &Hashes, to: usize) -> &mut u32 {
+            let (mut node, mut on, mut step) = (0, 0, 0);
+            while self.next[node][on] as usize != to {
+                node = self.next[node][on] as usize;
+                on = way(hash, step);
+                step += 1;
             }
-            &mut self.next[node][way]
+            &mut self.next[node][on]
         }
 
         /// One more element, the last one of the list.
         #[inline(never)]
-        fn push(&mut self, hash: u64) {
+        fn push(&mut self, hash: Hashes) {
             if self.next.is_empty() {
                 self.next.push([0; 4]);
             }
             let node = self.next.len();
-            *self.link(hash, 0) = u32::try_from(node).expect("fewer elements");
+            *self.link(&hash, 0) = u32::try_from(node).expect("fewer elements");
             self.next.push([0; 4]);
             self.hashes.push(hash);
         }
@@ -77,42 +87,47 @@ mod small {
             while let Some(below) = self.next[end].iter().find(|n| **n != 0) {
                 end = *below as usize;
             }
-            *self.link(self.hashes[end - 1], end) = 0;
+            let hash = self.hashes[end - 1];
+            *self.link(&hash, end) = 0;
             if end != node {
-                *self.link(self.hashes[i], node) = end as u32;
+                let hash = self.hashes[i];
+                *self.link(&hash, node) = end as u32;
                 self.next[end] = self.next[node];
             }
             let last = self.hashes.len();
             if last != node {
-                *self.link(self.hashes[last - 1], last) = node as u32;
+                let hash = self.hashes[last - 1];
+                *self.link(&hash, last) = node as u32;
             }
             self.next.swap_remove(node);
             self.hashes.swap_remove(i);
         }
     }
 
-    /// Fast, and the same in each run. Two numbers never have the same hash.
-    struct Quick(u64);
+    /// Fast, and the same in each run.
+    struct Quick(Hashes);
 
     impl Hasher for Quick {
         #[inline(never)]
         fn write(&mut self, bytes: &[u8]) {
             for part in bytes.chunks(8) {
                 let word = part.iter().rfold(0, |w, b| w << 8 | *b as u64);
-                self.0 = (self.0.rotate_left(32) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let [a, b] = &mut self.0;
+                *a = (a.rotate_left(32) ^ word).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                *b = (b.rotate_left(29) ^ word).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
             }
         }
 
         fn finish(&self) -> u64 {
             // (the upper bits come first in the tree: all others have a part in them)
-            self.0
+            self.0[0]
         }
     }
 
-    fn hash<Q: Hash + ?Sized>(key: &Q) -> u64 {
-        let mut h = Quick(0);
+    fn hash<Q: Hash + ?Sized>(key: &Q) -> Hashes {
+        let mut h = Quick([0; 2]);
         key.hash(&mut h);
-        h.finish()
+        h.0
     }
 
     /// The keys, in a list, and where each stands. All that needs them compared or hashed is here, so
@@ -125,7 +140,7 @@ mod small {
 
     impl<K> Keys<K> {
         #[inline(never)]
-        fn add(&mut self, key: K, hash: u64) {
+        fn add(&mut self, key: K, hash: Hashes) {
             self.tree.push(hash);
             self.list.push(key);
         }
@@ -139,7 +154,7 @@ mod small {
 
     impl<K: Hash + Eq> Keys<K> {
         #[inline(never)]
-        fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Result<usize, u64>
+        fn find<Q: Hash + Eq + ?Sized>(&self, key: &Q) -> Result<usize, Hashes>
         where
             K: Borrow<Q>,
         {
@@ -148,7 +163,7 @@ mod small {
                 let own: &Q = self.list[i].borrow();
                 own == key
             };
-            self.tree.find(hash, is).ok_or(hash)
+            self.tree.find(&hash, is).ok_or(hash)
         }
     }
 
@@ -172,7 +187,7 @@ mod small {
 
         #[cfg(test)]
         pub fn first_hash(&self) -> u64 {
-            self.keys.tree.hashes[0]
+            self.keys.tree.hashes[0][0]
         }
 
         /// The most steps from the first node to one of the others.
@@ -291,7 +306,7 @@ mod small {
     pub struct Vacant<'a, K, V> {
         map: &'a mut HashMap<K, V>,
         key: K,
-        hash: u64,
+        hash: Hashes,
     }
 
     impl<'a, K, V> Occupied<'a, K, V> {
@@ -568,6 +583,7 @@ mod tests {
             assert!(slots.len() > 550, "{} with {shift}", slots.len());
         }
     }
+
     /// Keys whose hashes begin with the same bits (found by trying many): a table with free slots would look
     /// at half of them for each new one. And keys that all have the same hash.
     #[test]
@@ -590,6 +606,20 @@ mod tests {
         }
         assert!(m.longest() <= 34 && m.len() == chosen.len().div_ceil(3));
         assert!(chosen.iter().enumerate().all(|(n, i)| m.contains_key(i) == (n % 3 == 0)));
+
+        // … and pairs of numbers that all have the same first hash: the second number undoes the first one
+        let first = |i: u64| {
+            let mut m = HashMap::new();
+            m.insert(i, ());
+            m.first_hash()
+        };
+        let same: Vec<[u64; 2]> = (0..20_000).map(|i| [i, first(i).rotate_left(32)]).collect();
+        let mut m: HashMap<(u64, u64), u64> = same.iter().map(|k| ((k[0], k[1]), k[0])).collect();
+        assert!(m.len() == same.len() && (33..=66).contains(&m.longest()), "{}", m.longest());
+        for k in same.iter().step_by(2) {
+            assert_eq!(m.remove(&(k[0], k[1])), Some(k[0]));
+        }
+        assert!(same.iter().all(|k| m.get(&(k[0], k[1])) == Some(&k[0]).filter(|i| *i % 2 == 1)));
 
         #[derive(Clone, PartialEq, Eq, Debug)]
         struct Same(u32);
