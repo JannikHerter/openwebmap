@@ -393,7 +393,9 @@ drives and rides quickly. `build-routing.sh` computes them at the end of each gr
 are staged, swapped and rolled back with the graph's folder.
 
 - They fit exactly one graph. The router checks this when a request first needs a file, and
-  says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow: …`.
+  says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow if no other file fits: …`.
+- Trucks have a file of their own, `truck.bounds`. A graph from before January 2027 lacks it: the log says so once, and trucks use
+  the cars' `road.bounds`, which costs them about a quarter more computing time and sometimes the best route.
 - Without them (or with an upstream image) everything works as before 2026-12-23, within the old lengths:
   the router refuses longer trips (`required_beyond` in `valhalla-limits.sh`), and the apps
   say that the trip is too far, with the limit the router names in its answer.
@@ -409,7 +411,7 @@ are staged, swapped and rolled back with the graph's folder.
 - That is another thing than the [EROFS image](#packed-data-files) (`PACK_GRAPH`), which leaves the files' content as it is. In an image the packed
   ones save less: Luxembourg's five take 29.6 MB plain and 15.7 packed, in an image 16.5 and 13.0. For the 48 countries it is
   probably almost nothing there _(estimate)_. So they are for servers with a plain graph (`PACK_GRAPH=0`), like openwebmap.org.
-- Disk and memory: 5.8 GB for the seven countries (3.4 in an [EROFS image](#packed-data-files)), 21.2 GB for the 48. A drive
+- Disk and memory: 5.8 GB for the seven countries (3.4 in an [EROFS image](#packed-data-files)), 21.2 GB for the 48 (3.9 more for trucks with 51). A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
@@ -422,8 +424,8 @@ the parts that long drives share right after its start, in the background and se
 (`infra/valhalla/warm-up.py`):
 
 - the first page of every tile (the first route that uses a file of lower bounds compares it with all of them),
-- the arcs of the lower bounds for cars, trucks and motorcycles (`road.bounds`): all of them, the important
-  ones are spread over the whole file,
+- the arcs of the lower bounds for cars and motorcycles (`road.bounds`): all of them, the important
+  ones are spread over the whole file (not those for trucks, which are rare),
 - the motorways of the graph (level 0).
 
 For the 48 countries that is 3.8 GB (2.8 of it the arcs, 1.0 the motorways), read in 11 s on a GitHub
@@ -1327,9 +1329,9 @@ generation under way.
 | `search` | the index | 4 GB | 20 GB, measured |
 | `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
-| `graph` | the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 10 GB (measured) | 38 GB (measured) |
-| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 19 GB | 60 GB (measured) |
-| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 22 GB | 85 GB (without that room they stay plain) |
+| `graph` | the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 10 GB (measured) | 38 GB (measured), ~40.5 with the trucks' bounds _(estimate)_ |
+| the same with `PACK_GRAPH=0` | the graph and its bounds plain | 19 GB | 60 GB (measured), 64 with the trucks' bounds (3.9 GB, measured) |
+| the same on a host that can't pack a download | the graph and its bounds plain, then their image next to them | 22 GB | 85 GB, ~91 with the trucks' bounds _(estimate)_ (without that room they stay plain) |
 | `basemap` | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields; the previous graph is deleted before | 11 GB | 39 GB |
 | `offline` | the packed routing tiles, then one region at a time: its old search file goes when the new one is listed | 4 GB | 15 GB |
 

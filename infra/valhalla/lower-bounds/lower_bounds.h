@@ -171,7 +171,8 @@ private:
   std::vector<uint32_t> upwards_; // Get's, to keep its memory
 };
 
-// Finds the file for a request's costs, by the settings in thor.lower_bounds:
+// Finds the file for a request's costs, the first that fits and is there, by the settings in
+// thor.lower_bounds:
 //   directory        where the files are, none: search without bounds
 //   required_beyond  per costing, in meters (as the crow flies, over all stops): a longer route
 //                    without bounds would keep a thread and its memory busy for minutes, so it
