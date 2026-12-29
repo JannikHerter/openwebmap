@@ -1,0 +1,77 @@
+# The bounds' graph without edges that a detour makes useless, and ordered by place (Europe 29's trial image, OWM_LB_GRAPH): CPU, and are the answers identical, also with live data?
+name: Trial - a smaller graph for the lower bounds
+on:
+  push:
+    branches: [t3/gb-timetable-trial]
+    paths: [.github/workflows/gb-graph.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: gb-graph, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52321239090", IMAGE_RUN: "52410845520" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 4, minutes: 70 }
+  graph:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy: { fail-fast: false, matrix: { include: [{ part: cpu-gb, slot: 0 }, { part: cpu-now, slot: 1 }, { part: check, slot: 2 }, { part: live, slot: 3 }] } }
+    env: { PART: "${{ matrix.part }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Timetables and image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl"; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n image-graph -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; rm "$W/dl/image.tar.zst"
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          for x in now gb; do gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/tt.tar.zst"; rm "$W/dl/tt.tar.zst"; done
+          mkdir -p "$W/rt"; if [[ $PART == live ]]; then gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n rt -D "$W/dl"; tar -C "$W" --zstd -xf "$W/dl/rt.tar.zst"; ls "$W/rt" | wc -l; fi
+          sudo apt-get install -y -qq python3-yaml >/dev/null 2>&1 || true; lscpu | grep Model
+      - name: Ask
+        run: |
+          python3 - "$W" <<'P'
+          import os, re, shutil, sys, yaml
+          w = sys.argv[1]
+          for t in ("now", "gb"):
+              f = f"{w}/{t}/config.yml"; c = yaml.safe_load(open(f)); c.pop("gbfs", None); n = 0; os.makedirs(f"{w}/{t}/dump_rt", exist_ok=True)
+              c["timetable"]["datasets"] = {("no" if k is False else k): v for k, v in c["timetable"]["datasets"].items()}   # (YAML reads Norway as false)
+              for name, d in c["timetable"]["datasets"].items():
+                  d["rt"] = [x for x in d.get("rt") or [] if os.path.exists(f"{w}/rt/" + x["url"].rsplit("/", 1)[1])]
+                  if not d["rt"]: d.pop("rt")
+                  for x in d.get("rt", []): shutil.copy(f"{w}/rt/" + x["url"].rsplit("/", 1)[1], f"{w}/{t}/dump_rt/{name}-" + re.sub(r"[^0-9a-zA-Z]", "_", x["url"])); n += 1
+              c["timetable"].update({"canned_rt": True} if n else {}); yaml.safe_dump(c, open(f, "w"), sort_keys=False); print(t, n, "live feeds")
+          P
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; args=()
+          serve() { local n=$1 d=${1%%-*} p=$2; shift 2; docker run -d --name "$n" --cpus 3 --memory 5g --memory-swap 5g "$@" -v "$W/$d:/data" -w /data -p "127.0.0.1:$p:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$n"
+            args+=("$n=$p=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$n").scope"); }
+          export MARKS=1; ref=gb-0; G=OWM_LB_GRAPH; { head -300 trial/q600.txt; cat trial/q-hard.txt trial/q-cross.txt; } >all
+          case $PART in
+            cpu-gb) serve gb-0 18201; serve gb-1 18202 -e $G=1; serve gb-2 18203 -e $G=2; serve gb-3 18204 -e $G=3; serve gb-4 18205 -e $G=4; serve now-0 18206 ;;
+            cpu-now) ref=now-0; serve now-0 18201; serve now-1 18202 -e $G=1; serve now-2 18203 -e $G=2; serve now-3 18204 -e $G=3; serve gb-0 18205; serve gb-3 18206 -e $G=3 ;;
+            check) serve gb-0 18201; serve gb-1 18202 -e $G=1 -e OWM_COUNT=1; serve gb-3 18203 -e $G=3 -e OWM_COUNT=1; serve now-0 18204; serve now-3 18205 -e $G=3 -e OWM_COUNT=1 ;;
+            live) # MOTIS takes the machine's day for the live data
+              sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s '2026-12-28 15:22:00'
+              serve gb-0 18201; serve gb-1 18202 -e $G=1; serve gb-3 18203 -e $G=3; serve now-0 18204; serve now-3 18205 -e $G=3 ;;
+          esac
+          if [[ $PART == live ]]; then
+            for x in gb-0 gb-1 gb-3 now-0 now-3; do timeout 600 bash -c "until docker logs $x 2>&1 | grep -c 'rt update. finished' >/dev/null; do sleep 2; done" || true; echo "$x: $(docker logs $x 2>&1 | grep "update stats" | grep -c "total_entities=[1-9]" || true) messages with something in them"; done
+            cat trial/q40slow.txt trial/q-dear.txt | python3 -I trial/dates.py >q
+            TODAY=1 LOAD=0 python3 -I trial/europe.py "$W/logs" q 60 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+          else
+            if [[ $PART == check ]]; then cp all q0; TURNS=1; else grep -v ^via all | awk '{ k = $1; sub(/-[0-9]+$/, "", k); if (n[k]++ % 2 == 0) print }' >q0; TURNS=4; fi
+            export WORK=1 PERF=0 TURNS; python3 -I trial/dates.py <q0 >q; cut -d' ' -f1 q | sort | uniq -c
+            python3 -I trial/europe.py "$W/logs" q 200 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+            python3 -I trial/caps.py "$W/logs/work.json" "$W/logs/answers.json" "$ref" | tee "$W/logs/graph.txt"
+            if [[ $PART == check ]]; then python3 -I trial/graph.py "$W/logs/work.json" | tee -a "$W/logs/graph.txt"; python3 -I trial/caps.py "$W/logs/work.json" "$W/logs/answers.json" now-0 | grep -A3 "now-3 against" | tee -a "$W/logs/graph.txt"; fi
+          fi
+          free -m; for x in $(docker ps --format '{{.Names}}' | sort); do
+            echo "$x: $(docker logs "$x" 2>&1 | grep OWM_LB_GRAPH || true)"; echo "   $(docker logs "$x" 2>&1 | grep -cE 'PONG EXCEPTION|page search failed' || true) times no way back found, own memory $(awk '/^anon /{print int($2/1048576)}' "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$x").scope/memory.stat") MiB"; done | tee "$W/logs/servers.txt"
+      - if: always()
+        run: if [[ -f $W/clock ]]; then read -r t u <"$W/clock"; sudo date -u -s "@$((t + $(cut -d. -f1 /proc/uptime) - u))"; fi
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "graph-${{ matrix.part }}", path: "${{ env.W }}/logs", retention-days: 5, if-no-files-found: error }
