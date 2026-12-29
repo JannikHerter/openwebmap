@@ -9,7 +9,7 @@ on:
 permissions: { contents: read, actions: read }
 concurrency: { group: gb-far, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
-env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52507598752", IMAGE_NAME: "image-far" }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52519279231", IMAGE_NAME: "image-far" }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
