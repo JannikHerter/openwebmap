@@ -47,6 +47,8 @@ import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.api.formatCost
 import org.openwebmap.app.core.api.costOf
 import org.openwebmap.app.core.api.Span
+import org.openwebmap.app.core.api.TransitFilters
+import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
 import androidx.compose.ui.semantics.SemanticsActions
@@ -4101,6 +4103,56 @@ open class AppFlowTest : AppTest() {
         tap(hasText(app.getString(R.string.transitLater)))
         waitForTag("itinerary-0")
         waitForTag("transitWalk")
+    }
+
+    @Test
+    @RecordedOnly("checks the modes requested for a shared trip")
+    fun aRegionalTransitLinkKeepsThePhonesOtherFiltersAndCanBePinned() {
+        val filters = TransitFilters(excludedModes = setOf(VehicleKind.BUS))
+        app.container.settings.update { it.copy(wheelchair = true, routeOptions = it.routeOptions.copy(transitFilters = filters)) }
+        // A regional train in place of the fixture's ICE, so the missed change has a ticket note.
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            plan.getJSONArray("itineraries").getJSONObject(0).getJSONArray("legs").getJSONObject(3)
+                .put("mode", "REGIONAL_RAIL").put("displayName", "RE1")
+            plan.toString()
+        }
+        val link = "https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&mode=transit&reg=1&at=2026-11-20T17%3A45%3A00Z"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("itinerary-0")
+        val model = vm()
+        val plans = fakeHttp().planQueries
+        val shortcut = routeShortcut(app, model.tripLink(forShortcut = true)!!, "Düsseldorf Hbf", R.drawable.ic_train)
+        val modes = plans.first()["transitModes"].orEmpty().split(',')
+        assertTrue("requested $modes", "REGIONAL_RAIL" in modes && "HIGHSPEED_RAIL" !in modes && "LONG_DISTANCE" !in modes && "BUS" !in modes)
+        assertNotNull(plans.first()["time"])
+        assertFalse(model.prefs.value.regionalOnly)
+        tap("itinerary-0")
+        waitForText(app.getString(R.string.ifMissedLongDistance))
+        pressBack()
+        tap("itinerary-later")
+        compose.waitUntil(5_000) { plans.any { "pageCursor" in it } }
+        assertTrue(plans.all { it["transitModes"] == plans.first()["transitModes"] })
+        tap("optionsChip")
+        scrollToInSheet("regionalOnly").assertIsSelected()
+        compose.onNodeWithTag("stepFree").assertIsNotSelected()
+        tap("regionalOnly")
+        compose.waitUntil(5_000) { "HIGHSPEED_RAIL" in plans.last()["transitModes"].orEmpty() }
+        assertNull(plans.last()["pedestrianProfile"])
+        assertNull(Uri.parse(model.tripLink()!!).getQueryParameter("reg"))
+        assertTrue(model.prefs.value.wheelchair)
+        assertEquals(filters, model.prefs.value.routeOptions.transitFilters)
+
+        // The shortcut leaves now, still on regional transport after the option was switched off.
+        val before = plans.size
+        scenario!!.onActivity { activity ->
+            val original = activity.intent
+            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, shortcut.intent!!)
+            activity.intent = original
+        }
+        compose.waitUntil(5_000) { plans.size > before }
+        assertEquals(plans.first()["transitModes"], plans.last()["transitModes"])
+        assertNull(plans.last()["time"])
     }
 
     /** The connections of a trip looked for with shared bikes; their answer waits for the returned one. */

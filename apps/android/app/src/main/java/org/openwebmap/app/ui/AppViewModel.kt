@@ -480,7 +480,6 @@ data class NearbyAsk(
 data class ModeTimeTrip(
     val points: List<LngLat>,
     val options: RouteOptions,
-    val regionalOnly: Boolean,
     val planned: PlannedTime?,
     val server: String,
     val phoneGraphs: List<String>,
@@ -3783,7 +3782,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setRegionalOnly(on: Boolean) {
-        c.settings.update { it.copy(regionalOnly = on) }
+        if (!_ui.value.tripOnly) c.settings.update { it.copy(regionalOnly = on) }
+        _ui.update { it.copy(linkOptions = it.linkOptions?.copy(regionalOnly = on)) }
         loadRoutes()
     }
 
@@ -4837,7 +4837,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val search = s.transitSearch ?: return null
         val cursor = (if (shared) search.sharing?.plan else search.plan)?.cursor(earlier) ?: return null
         val server = s.routeServer ?: return null
-        val query = transitQuery(transitFrom ?: return null, s.to ?: return null, s, cursor)
+        val query = transitQuery(transitFrom ?: return null, s.to?.lngLat ?: return null, s, routing, cursor)
         return try {
             // (of two lists the first has no shared vehicles)
             c.computeForServer(server) { c.transit.plan(if (shared || search.sharing == null) query else query.copy(sharing = false)) }
@@ -4846,8 +4846,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun transitQuery(start: LngLat, to: Place, s: UiState, cursor: String? = null) =
-        TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, filters = routing.transitFilters, missedChanges = true)
+    private fun transitQuery(start: LngLat, to: LngLat, s: UiState, options: RouteOptions, cursor: String? = null, quick: Boolean = false) =
+        TransitQuery(
+            start, to, s.tripTime, s.arriveBy, cursor, wheelchair = options.wheelchair, sharing = options.sharing,
+            regionalOnly = options.regionalOnly, bike = options.bikeOnBoard, parkRide = options.parkRide,
+            filters = options.transitFilters, quick = quick, missedChanges = !quick,
+        )
 
     /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
@@ -4858,7 +4862,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The router was asked first: this only says why it has no way. */
     private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
 
-    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
+    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, options: RouteOptions, server: String) {
         transitFrom = start
         val asked = now()
         var listed = false
@@ -4877,7 +4881,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         try {
             val plan = c.computeForServer(server) {
-                c.transit.planInSteps(transitQuery(start, to, s)) { first ->
+                c.transit.planInSteps(transitQuery(start, to.lngLat, s, options)) { first ->
                     withContext(Dispatchers.Main.immediate) {
                         c.ensureServer(server)
                         show(first, SharedTrips())
@@ -4922,7 +4926,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val planned = s.tripTime?.let { PlannedTime(it, s.arriveBy) }
-        val key = ModeTimeTrip(points, options, prefs.value.regionalOnly, planned, server, activePhoneGraphs(points))
+        val key = ModeTimeTrip(points, options, planned, server, activePhoneGraphs(points))
         if (key == _ui.value.modeTimesFor && modeTimesJob?.isCancelled != true) return
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
@@ -4961,7 +4965,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, regionalOnly = key.regionalOnly, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide, filters = options.transitFilters)
+                    val query = transitQuery(points.first(), points.last(), s, options, quick = true)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e
@@ -5275,7 +5279,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             modeComparison = comparison
             loadModeTimes(waypoints, s, currentMode, options, server)
             if (transit) {
-                loadTransit(start, to, s, server)
+                loadTransit(start, to, s, options, server)
                 return@launch
             }
             val generation = trafficServerGeneration

@@ -916,6 +916,10 @@ stops, leaving now. “Your location” as the start stays empty in the link, so
 location when the shortcut opens. A track's exact path and “Your location” as the destination
 can't be represented by a trip link, so those trips have no shortcut.
 
+For public transport, `reg=1` in a link or shortcut means local and regional transport only.
+Without it, even an older link allows long-distance services for that trip. The phone's
+excluded modes still apply, and opening the link leaves its “Regional only” setting unchanged.
+
 Links from other apps arrive in two ways:
 
 - **Opened** (a tap on a link): an intent filter for the server the build is made for (its
