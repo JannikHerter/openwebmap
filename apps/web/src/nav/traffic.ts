@@ -53,7 +53,7 @@ export function positionEvents(events: TrafficEvent[], shape: LngLat[]): Positio
   for (const event of events) {
     // the closed road, where it is known: the publisher's line may be farther off, or run against
     // the drive. A route can come over it more than once.
-    if (event.geometry.type === "LineString" && event.closedRoads?.length) {
+    if (event.closedRoads?.length) {
       for (const stretch of closedStretches(shape, event.closedRoads))
         out.push({ event, ...stretch });
       continue;

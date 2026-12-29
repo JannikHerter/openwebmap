@@ -1239,7 +1239,8 @@ closed, in the road network's own shape (polylines, from the matched edges). A r
 the same shape there, so the apps go by it alone: the route has to run within 3 m of it for 50 m, or
 for half of a shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only
 scheduled get it too (`placeScheduled`), for trips planned ahead. Navigation measures the distance to
-the closed road as well (`closedStretches`), not to the report's line.
+the closed road as well (`closedStretches`), and a detour leaves out spots on it (`closureSpots`), not on
+the report's line: that can lie on a road beside it.
 
 Without it (jams, a closure with a line that couldn't be placed) the report's line decides, within 40 m
 and in its direction. The direction is compared where the line comes onto the route. Where the route

@@ -40,7 +40,7 @@ internal fun placeEvents(events: List<TrafficEvent>, line: LineIndex): List<Plac
     return events.flatMap { event ->
         // The closed road, where it is known: the publisher's line may be farther off, or run against
         // the drive. A route can come over it more than once.
-        if (event.geometry is EventGeometry.Line && event.closedRoads.isNotEmpty()) {
+        if (event.closedRoads.isNotEmpty()) {
             return@flatMap closedStretches(line.shape, event.closedRoads).map { PlacedEvent(event, it.start, it.endInclusive) }
         }
         // The first point on the route and, only when on it, the last point of the report.

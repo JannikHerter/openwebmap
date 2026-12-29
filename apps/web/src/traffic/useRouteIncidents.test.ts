@@ -3,9 +3,9 @@ import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
-  plannedEventGeometry,
+  closedRoadsOn,
+  plannedClosedRoadsOn,
   plannedEventMatcher,
-  routeEventGeometry,
   routeEventMatcher,
 } from "./routeEvents.ts";
 
@@ -33,29 +33,35 @@ describe("matching traffic reports to the route", () => {
   });
 
   it("goes by the closed road's directions, whichever way the publisher drew the line", () => {
-    const geometryOn = routeEventGeometry(road);
-    const driven: LngLat[] = [
+    const line: LngLat[] = [
       [7.02, 51],
       [7.08, 51],
     ];
-    const back = driven.toReversed();
-    const closed = (coordinates: LngLat[], ...roads: LngLat[][]) =>
-      geometryOn({
+    const driven = encodePolyline(line, 6);
+    const back = encodePolyline(line.toReversed(), 6);
+    const closed = (coordinates: LngLat[], ...closedRoads: string[]) =>
+      closedRoadsOn(road)({
         kind: "closure",
         geometry: { type: "LineString", coordinates },
-        closedRoads: roads.map((r) => encodePolyline(r, 6)),
+        closedRoads,
       });
-    // in driving order, for the spots a detour leaves out
-    const onRoute = { type: "LineString", coordinates: driven };
-    expect(closed(driven, driven, back)).toEqual(onRoute);
-    expect(closed(back, driven, back)).toEqual(onRoute);
-    expect(closed(back, driven)).toEqual(onRoute);
-    // a line that starts with a corner says nothing about the direction
-    const corner: LngLat[] = [[7.02, 51.0002], ...driven];
-    expect(closed(corner, driven)).toEqual({ type: "LineString", coordinates: corner });
+    expect(closed(line, driven, back)).toEqual([driven]);
+    expect(closed(line.toReversed(), driven, back)).toEqual([driven]);
     // only the other direction is closed, or the road isn't known
-    expect(closed(back, back)).toBeUndefined();
-    expect(closed(back)).toBeUndefined();
+    expect(closed(line.toReversed(), back)).toBeUndefined();
+    expect(closed(line.toReversed())).toBeUndefined();
+  });
+
+  it("doesn't tell a drive that ends at the pier that the ferry doesn't run", () => {
+    const pier: LngLat = [7.1, 51];
+    const ferry: LngLat[] = [pier, [7.11, 51]];
+    const suspended = {
+      kind: "closure" as const,
+      geometry: { type: "Point" as const, coordinates: pier },
+      closedRoads: [ferry, ferry.toReversed()].map((r) => encodePolyline(r, 6)),
+    };
+    expect(matches(suspended)).toBe(false);
+    expect(routeEventMatcher([...road, [7.11, 51]])(suspended)).toBe(true);
   });
 
   it("accepts a stretch that begins where the route turns into it", () => {
@@ -199,24 +205,29 @@ it("checks a road on the return drive too, including work starting partway along
   expect(matches(report)).toBe(false);
 
   // Where the closed road is known, its directions count on each drive, not the line's.
-  const west = [
+  const west: LngLat[] = [
     [7.08, 51],
     [7.02, 51],
-  ] as LngLat[];
-  const east = west.toReversed();
-  const closed = (startsAt: string, ...roads: LngLat[][]) =>
-    plannedEventGeometry(
+  ];
+  const [westbound, eastbound] = [west, west.toReversed()].map((r) => encodePolyline(r, 6)) as [
+    string,
+    string,
+  ];
+  const closed = (startsAt: string, endsAt: string, ...closedRoads: string[]) =>
+    plannedClosedRoadsOn(
       there,
       legs,
     )({
       ...report,
       kind: "closure",
-      closedRoads: roads.map((r) => encodePolyline(r, 6)),
+      closedRoads,
       startsAt: `2026-12-10T${startsAt}:00Z`,
+      endsAt: `2026-12-10T${endsAt}:00Z`,
     });
-  expect(closed("09:10", west, east)).toEqual({ type: "LineString", coordinates: east });
-  expect(closed("11:10", west, east)).toEqual({ type: "LineString", coordinates: west });
-  expect(closed("11:10", east)).toBeUndefined();
+  expect(closed("09:10", "10:00", westbound, eastbound)).toEqual([eastbound]);
+  expect(closed("11:10", "12:00", westbound, eastbound)).toEqual([westbound]);
+  expect(closed("09:10", "12:00", westbound, eastbound)).toEqual([eastbound, westbound]);
+  expect(closed("11:10", "12:00", eastbound)).toBeUndefined();
 
   // The same report spans a stop at 7.05. Only the time spent driving counts.
   const across = plannedEventMatcher(

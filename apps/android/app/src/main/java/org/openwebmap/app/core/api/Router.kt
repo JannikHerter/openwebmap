@@ -955,6 +955,23 @@ fun closureSpots(geometry: EventGeometry): List<ExcludedSpot> {
 }
 
 /**
+ * The same on the closed roads where they are known: the published line can be on the other
+ * carriageway or drawn in reverse.
+ */
+internal fun closureSpots(event: TrafficEvent): List<ExcludedSpot> {
+    if (event.closedRoads.isEmpty()) return closureSpots(event.geometry)
+    return event.closedRoads.flatMap {
+        val road = decodePolyline(it, 6)
+        // The first vertex can be a junction. Excluding it can also close the approach.
+        val metres = cumulative(road)
+        listOf(0.25, 0.5, 0.75).map { f ->
+            val (at, i) = pointAlong(road, metres, f * metres.last())
+            ExcludedSpot(at.lon, at.lat, Math.round(bearingDeg(road[i], road[i + 1])).toInt().mod(360), headingTolerance = 45)
+        }
+    }
+}
+
+/**
  * A closure cutting off a stop is likely near it. Allow one whole report at a time,
  * starting with the nearest, with at most two extra searches online or on the phone.
  */
@@ -1388,20 +1405,8 @@ class Router(
         val traffic = traffic ?: return null
         val trip = through.trip ?: return null
         val line = LineIndex(trip.legs.flatMap { it.points })
-        // The published line can be on the other carriageway or drawn in reverse.
-        fun spotsOn(event: TrafficEvent, route: LineIndex): List<ExcludedSpot> {
-            if (event.closedRoads.isEmpty()) return if (eventOnRoute(event, route)) closureSpots(event.geometry) else emptyList()
-            return event.closedRoads.flatMap {
-                val road = decodePolyline(it, 6)
-                if (drivenAlong(route.shape, road).isEmpty()) return@flatMap emptyList()
-                // The first vertex can be a junction. Excluding it can also close the approach.
-                val metres = cumulative(road)
-                listOf(0.25, 0.5, 0.75).map { f ->
-                    val (at, i) = pointAlong(road, metres, f * metres.last())
-                    ExcludedSpot(at.lon, at.lat, Math.round(bearingDeg(road[i], road[i + 1])).toInt().mod(360), headingTolerance = 45)
-                }
-            }
-        }
+        fun spotsOn(event: TrafficEvent, route: LineIndex): List<ExcludedSpot> =
+            closedRoadsOn(event, route)?.let { closureSpots(event.copy(closedRoads = it)) }.orEmpty()
         val closures = traffic.closuresAround(line.shape, 100).filter { it.blocking }
         val groups = closures.map { it to spotsOn(it, line) }.filter { it.second.isNotEmpty() }
         val missed = missedBy(waypoints, trip)
@@ -1863,7 +1868,7 @@ class Router(
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
                 if (!e.routable || e.id in closures) continue
-                val found = closureSpots(e.geometry)
+                val found = closureSpots(e)
                 found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
                 if (found.isNotEmpty()) {
                     closures += e.id

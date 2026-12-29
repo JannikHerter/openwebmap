@@ -23,12 +23,7 @@ import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchEventsAlong } from "../traffic/api.ts";
-import {
-  drivenAlong,
-  type PlannedLeg,
-  plannedEventGeometry,
-  routeEventMatcher,
-} from "../traffic/routeEvents.ts";
+import { closedRoadsOn, type PlannedLeg, plannedClosedRoadsOn } from "../traffic/routeEvents.ts";
 import type { VehicleKind } from "../transit/motis.ts";
 import {
   type ExcludedSpot,
@@ -1303,11 +1298,31 @@ export async function fetchTrackRoute(
 }
 
 /**
- * Spots along a scheduled closure for Valhalla's `exclude_locations`, in its driving
- * direction: a quarter, half and three quarters in, since one spot only excludes the road it
- * snaps to and a closure can run over several.
+ * Spots along a closure for Valhalla's `exclude_locations`, in its driving direction: a
+ * quarter, half and three quarters in, since one spot only excludes the road it snaps to and a
+ * closure can run over several. On the closed roads where they are known: the published line can
+ * be on the other carriageway or drawn in reverse.
  */
-export function closureSpots(event: Pick<TrafficEvent, "geometry">): ExcludedSpot[] {
+export function closureSpots(
+  event: Pick<TrafficEvent, "geometry" | "closedRoads">,
+): ExcludedSpot[] {
+  if (event.closedRoads?.length) {
+    return event.closedRoads.flatMap((road) => {
+      const coordinates = decodePolyline(road, 6);
+      // The first vertex can be a junction. Excluding it can also close the approach.
+      const metres = cumulative(coordinates);
+      return [0.25, 0.5, 0.75].map((f) => {
+        const {
+          point: [lon, lat],
+          index,
+        } = pointAlong(coordinates, metres, f * (metres.at(-1) ?? 0));
+        const heading =
+          Math.round(bearingDeg(coordinates[index] as LngLat, coordinates[index + 1] as LngLat)) %
+          360;
+        return { lon, lat, heading, heading_tolerance: 45 };
+      });
+    });
+  }
   if (event.geometry.type === "Point") {
     const [lon, lat] = event.geometry.coordinates;
     return [{ lon, lat }];
@@ -1339,27 +1354,11 @@ async function avoidOtherClosures(
   if (!through.trip) return;
   const { shape } = routeSummary(through.trip);
   const { features } = await fetchEventsAlong(shape, { activeOnly: true, signal });
-  // The published line can be on the other carriageway or drawn in reverse.
   const spotsOn = (line: LngLat[]) => {
-    const matches = routeEventMatcher(line);
+    const roadsOn = closedRoadsOn(line);
     return (event: TrafficEvent) => {
-      if (!event.closedRoads?.length) return matches(event) ? closureSpots(event) : [];
-      return event.closedRoads.flatMap((road) => {
-        const coordinates = decodePolyline(road, 6);
-        if (!drivenAlong(line, coordinates).length) return [];
-        // The first vertex can be a junction. Excluding it can also close the approach.
-        const metres = cumulative(coordinates);
-        return [0.25, 0.5, 0.75].map((f) => {
-          const {
-            point: [lon, lat],
-            index,
-          } = pointAlong(coordinates, metres, f * (metres.at(-1) ?? 0));
-          const heading =
-            Math.round(bearingDeg(coordinates[index] as LngLat, coordinates[index + 1] as LngLat)) %
-            360;
-          return { lon, lat, heading, heading_tolerance: 45 };
-        });
-      });
+      const closedRoads = roadsOn(event);
+      return closedRoads ? closureSpots({ ...event, closedRoads }) : [];
     };
   };
   const closures = features
@@ -1514,14 +1513,13 @@ async function closuresToAvoid(
       return undefined;
     });
     let added = 0;
-    const geometryOn = plannedEventGeometry(shape, plannedLegs(data.trip, ends, when));
+    const roadsOn = plannedClosedRoadsOn(shape, plannedLegs(data.trip, ends, when));
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
-      // (in driving order: the spots exclude the road in the direction of the line)
-      const geometry = geometryOn({ ...f.properties, geometry: f.geometry });
-      if (!geometry) continue;
-      const found = closureSpots({ geometry });
+      const closedRoads = roadsOn({ ...f.properties, geometry: f.geometry });
+      if (!closedRoads) continue;
+      const found = closureSpots({ geometry: f.geometry, closedRoads });
       for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
       if (found.length) {
         closures.add(String(f.properties.id));

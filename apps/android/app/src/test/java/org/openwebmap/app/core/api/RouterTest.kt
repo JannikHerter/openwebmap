@@ -31,8 +31,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
@@ -1932,7 +1934,8 @@ class RouterTest {
     private fun closureOnRoute(routable: Boolean = true, id: String = "w1", against: Boolean = false): String {
         val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
         val roads = if (against) listOf(shape, shape.reversed()).map { encodePolyline(it, 6).replace("\\", "\\\\") } else emptyList()
-        val coords = (if (against) shape.reversed() else shape).joinToString(",") { "[${it.lon},${it.lat}]" }
+        // (and the line 20 m off the road)
+        val coords = (if (against) shape.reversed().map { LngLat(it.lon, it.lat + 0.0002) } else shape).joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
             """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"startsAt":"2026-12-10T07:00:00Z","blocking":true,"routable":$routable,"closedRoads":[${roads.joinToString { "\"$it\"" }}]}}]}"""
     }
@@ -1992,13 +1995,17 @@ class RouterTest {
         assertTrue(excluded.all { (it as kotlinx.serialization.json.JsonObject)["heading_tolerance"].text == "45" })
         assertEquals(1, route.plannedAvoided)
         assertFalse(route.plannedImpossible)
-        // a two-way road's closure can be drawn against the drive: the same headings
-        fun headings(spots: Iterable<kotlinx.serialization.json.JsonElement>) =
-            spots.map { (it as kotlinx.serialization.json.JsonObject)["heading"].text }
+        // a two-way road's closure can be drawn against the drive, beside the road: the spots are on it
         http.requests.clear()
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(against = true)) }
         trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten))
-        assertEquals(headings(excluded), headings(routeRequests().last().json["exclude_locations"]!!.jsonArray))
+        val driven = LineIndex(routeFixture("route/koeln-car.json").shape.subList(10, 15))
+        val spots = routeRequests().last().json["exclude_locations"]!!.jsonArray.map { it as kotlinx.serialization.json.JsonObject }
+        assertEquals(3, spots.size)
+        for (spot in spots) {
+            val on = driven.near(LngLat(spot["lon"].text!!.toDouble(), spot["lat"].text!!.toDouble()), 1.0)!!
+            assertEquals(bearingDeg(driven.shape[on.index], driven.shape[on.index + 1]), spot["heading"].text!!.toDouble(), 1.0)
+        }
         // a report the router doesn't apply is nothing to route around
         http.requests.clear()
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(routable = false)) }

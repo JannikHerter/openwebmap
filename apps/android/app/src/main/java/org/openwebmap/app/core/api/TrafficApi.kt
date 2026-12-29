@@ -26,7 +26,6 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.simplifyLine
-import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.PlannedLeg
 import org.openwebmap.app.core.model.TrafficEvent
@@ -174,26 +173,23 @@ private const val PAD = 1e-4
 fun closesRoad(e: TrafficEvent): Boolean =
     e.kind == TrafficEventKind.CLOSURE && e.active && !e.advisory && (e.blocking || e.penalized)
 
-/** Whether an event lies on the route and holds for its direction (see `geometryOnRoute`). */
-internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean = geometryOnRoute(event, route) != null
+/** Whether an event lies on the route and holds for its direction (see `closedRoadsOn`). */
+internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean = closedRoadsOn(event, route) != null
 
 /**
- * An event's geometry in driving order if it lies on the route and holds for its direction, else
- * null. Where the traffic service names the closed road (`closedRoads`), the route has to drive
- * along it: each of its stretches has a direction, while the publisher's line is drawn from
- * whichever end (one line for a two-way road closed both ways) and as near to an open road beside
- * it. Without it the line decides: at least two of its points on the route, in driving order, so a
- * route that joins or leaves the road midway counts too. `during` gets where on the route that is,
- * and can turn it down (web: `routeEventGeometry`).
+ * The closed roads of an event that the route drives along; null if the event isn't on the route.
+ * Where the traffic service names them (`closedRoads`), they alone decide: each has a direction,
+ * while the publisher's line is drawn from whichever end (one line for a two-way road closed both
+ * ways) and as near to an open road beside it. Without them the line decides, and the answer is
+ * empty: at least two of its points on the route, in driving order, so a route that joins or
+ * leaves the road midway counts too. `during` gets where on the route that is, and can turn it
+ * down (web: `closedRoadsOn`).
  */
-internal fun geometryOnRoute(event: TrafficEvent, route: LineIndex, during: (Double, Double) -> Boolean = { _, _ -> true }): EventGeometry? {
-    val geometry = event.geometry
-    if (geometry !is EventGeometry.Line || event.closedRoads.isEmpty()) return geometry.takeIf { lineOnRoute(it, route, during) }
-    val road = event.closedRoads.asSequence().map { decodePolyline(it, 6) }
-        .firstOrNull { road -> drivenAlong(route.shape, road).any { during(it.start, it.endInclusive) } } ?: return null
-    val (from, to) = listOf(geometry.coordinates.firstOrNull(), geometry.coordinates.lastOrNull())
-        .map { end -> end?.let { snapToLine(road, it)?.alongM } ?: 0.0 }
-    return if (from <= to) geometry else EventGeometry.Line(geometry.coordinates.reversed())
+internal fun closedRoadsOn(event: TrafficEvent, route: LineIndex, during: (Double, Double) -> Boolean = { _, _ -> true }): List<String>? {
+    if (event.closedRoads.isEmpty()) return if (lineOnRoute(event.geometry, route, during)) emptyList() else null
+    return event.closedRoads.filter { road ->
+        drivenAlong(route.shape, decodePolyline(road, 6)).any { during(it.start, it.endInclusive) }
+    }.ifEmpty { null }
 }
 
 /** The stretches of the route on the closed roads, each in the road's direction, in order. */
@@ -212,7 +208,7 @@ internal fun closedStretches(route: List<LngLat>, closedRoads: List<String>): Li
  * Where the route drives along a closed road (one of `closedRoads`), in its direction, in metres
  * along the route. Follows the route, not the road: a route can use the same road there and back.
  */
-internal fun drivenAlong(route: List<LngLat>, road: List<LngLat>): List<ClosedFloatingPointRange<Double>> {
+private fun drivenAlong(route: List<LngLat>, road: List<LngLat>): List<ClosedFloatingPointRange<Double>> {
     if (road.size < 2) return emptyList()
     val line = LineIndex(road)
     val needed = minOf(SHARED_M, lineLength(road) / 2)
@@ -412,7 +408,7 @@ class TrafficApi(private val http: Http) {
     /**
      * Ask for the whole schedule. A departure snapshot misses work starting on the way.
      * Match each leg separately so a road used again after a stay gets a second check.
-     * The reports' lines come in driving order, for the spots a detour leaves out.
+     * Of a report's closed roads only those driven along remain, for the spots a detour leaves out.
      */
     suspend fun plannedOnRoute(shape: List<LngLat>, legs: List<PlannedLeg>): List<TrafficEvent> {
         val events = eventsAlong(shape, activeOnly = false)
@@ -427,7 +423,7 @@ class TrafficApi(private val http: Http) {
             fun at(m: Double) = leg.leave + ((leg.arrive - leg.leave) * m.coerceIn(0.0, length) / length.coerceAtLeast(0.001)).toLong()
             fun onLeg(event: TrafficEvent, start: Long, end: Long) =
                 if (start > leg.arrive || end < leg.leave) null
-                else geometryOnRoute(event, line) { from, to -> start <= at(to) && end >= at(from) }
+                else closedRoadsOn(event, line) { from, to -> start <= at(to) && end >= at(from) }
             fun acrossStop(start: Long, end: Long, from: Double, to: Double) =
                 from < begin + length && to > begin && start <= at(to - begin) && end >= at(from - begin)
         }
@@ -441,12 +437,12 @@ class TrafficApi(private val http: Http) {
             // Same inclusive bounds and missing start rule as the traffic service's plannedAt.
             val start = parseTime(event.startsAt) ?: if (event.active) Long.MIN_VALUE else return@mapNotNull null
             val end = parseTime(event.endsAt) ?: Long.MAX_VALUE
-            val geometry = checks.firstNotNullOfOrNull { it.onLeg(event, start, end) }
+            val roads = checks.mapNotNull { it.onLeg(event, start, end) }.ifEmpty { null }?.flatten()?.distinct()
                 // A publisher may give just the ends, one on either side of a stop.
                 ?: if (legs.size > 1 && event.geometry.points.size == 2) {
-                    geometryOnRoute(event, whole) { from, to -> checks.any { it.acrossStop(start, end, from, to) } }
+                    closedRoadsOn(event, whole) { from, to -> checks.any { it.acrossStop(start, end, from, to) } }
                 } else null
-            geometry?.let { event.copy(geometry = it) }
+            roads?.let { event.copy(closedRoads = it) }
         }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
     }
 
