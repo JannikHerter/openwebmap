@@ -111,6 +111,7 @@ import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 import "./mapLegends.css";
 import "./mapMenu.css";
+import "./offlineNotice.css";
 import "./refreshRoute.css";
 
 /** The quickest of a list of connections (seconds), if any. */

@@ -5,8 +5,8 @@ import { areasKey, type OfflineArea, unfinishedKey } from "./offline.ts";
 import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
 import { removeLeftovers, supportsUpdates, updatesKey, watchUpdates } from "./updates.ts";
 
-/** Says what still works when the connection is gone. */
-export function OfflineNotice() {
+/** Keep watching saved maps when the notice moves between the map and the sheet. */
+export function useOfflineNotice() {
   const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
   // not which areas: a running update goes on when one is saved or deleted

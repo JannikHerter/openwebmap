@@ -27,7 +27,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { useOfflineNotice } from "./offline/OfflineNotice.tsx";
 import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
@@ -617,10 +617,12 @@ function Panel({
   expanded,
   setExpanded,
   sheetRef,
+  notice,
 }: {
   sheetRef: React.Ref<HTMLElement>;
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  notice: React.ReactNode;
 }) {
   const { place, pendingLabel, rentals, atSharing } = useAppState();
   const view = usePanelView();
@@ -656,6 +658,7 @@ function Panel({
     return (
       <>
         <main ref={sheetRef} className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
+          {notice}
           <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
             <button
               type="button"
@@ -790,6 +793,8 @@ export function App() {
   const mobile = useIsMobile();
   const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
+  const noticeInSheet = mobile && view === "directions";
+  const notice = useOfflineNotice();
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
   const previousView = useRef(view);
@@ -845,7 +850,7 @@ export function App() {
             {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
-          <OfflineNotice />
+          {noticeInSheet ? null : notice}
           <WeatherLayers />
           <StreetSky />
           <ErrorBoundary>
@@ -872,6 +877,7 @@ export function App() {
               expanded={expanded}
               setExpanded={setExpanded}
               sheetRef={mobile && watchingLive && !measure ? setLiveSheet : null}
+              notice={noticeInSheet ? notice : null}
             />
           </RefreshRouteProvider>
           <UrlSync />
