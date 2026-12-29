@@ -725,8 +725,9 @@ An index of many countries needs five more rules, none of them about single plac
   article in Wikipedia would beat the one around the corner; a castle, a church or a museum keeps all of it.
   The candidates are also asked for by the kind's tags: among the best known of all that begins with "castle", streets and
   pubs included, the castle in the next town wasn't even looked at. Half of the places ranked in full are for those of the kind, too, or
-  dozens of towns that begin with "Castel" would take them all. On 4,644 such searches in 13 languages the first place is
-  within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
+  dozens of towns that begin with "Castel" would take them all. On 11,698 such searches in 13 languages the first place
+  is of the kind and within 30 km in 74.1 % (67.3 % without the last two rules and with a loss from 30 to 330 km instead), and
+  another of the kind is much nearer in 232 instead of 1,136. The price: far villages and hamlets called like a kind of place are found less
   often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey.
   The apps offer the kind itself first ("Hospitals nearby").
 - **What isn't of that kind loses up to 1.2**, wherever it is, by the tags in `kinds.txt`: "airport" in the middle of
