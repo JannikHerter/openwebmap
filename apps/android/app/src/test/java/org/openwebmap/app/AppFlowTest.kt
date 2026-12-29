@@ -601,6 +601,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aSavedLabelCountsAsASearchResult() {
+        val saved = SavedPlace(Place("node/1", "Rudolfplatz", COLOGNE), ownLabel = "Granny")
+        app.container.places.update { it.copy(saved = listOf(saved)) }
+        launch()
+        tap("searchBar")
+        enterText("searchField", "Gran")
+        waitForTag("addMissingPlace") // the search by name has finished
+        compose.onNodeWithText("Granny").assertHasClickAction()
+        compose.onNodeWithText(app.getString(R.string.noResults)).assertDoesNotExist()
+
+        enterText("searchField", "Grandview", replace = true)
+        waitForText(app.getString(R.string.noResults))
+    }
+
+    @Test
     fun aStreetOffersItsNumberWithTheCursorBeforeTheTown() {
         launch()
         compose.onNodeWithTag("searchBar").performClick()
@@ -2397,8 +2412,9 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("searchBar").performClick()
         // Polish, no language of the app
         enterText("searchField", "plac zabaw")
-        waitForTag("searchCategory")
+        waitForTag("addMissingPlace") // the search by name has finished
         compose.onNodeWithTag("searchCategory").assertTextContains(name)
+        compose.onNodeWithText(app.getString(R.string.noResults)).assertDoesNotExist()
         saveScreen("search-kind")
         compose.onNodeWithTag("searchCategory").performClick()
         waitForText("Räuberwald")
