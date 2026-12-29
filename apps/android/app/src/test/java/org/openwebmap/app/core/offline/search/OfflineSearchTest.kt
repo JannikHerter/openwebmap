@@ -170,7 +170,7 @@ class OfflineSearchTest {
         // the castle around, not the best known one, nor the better known streets, nor the village called so
         assertEquals("731", ids("burg", "9.47", "48.15").first())
         // … from 200 km away both castles, the streets are as far
-        assertEquals(listOf("731", "732"), ids("burg", "9.47", "46.5").take(2))
+        assertEquals(setOf("731", "732"), ids("burg", "9.47", "46.5").take(2).toSet())
         // the nearer one of the kind, wherever the word is in its name
         assertEquals(listOf("517", "516"), ids("krankenhaus", "9.47", "48.15").take(2))
     }

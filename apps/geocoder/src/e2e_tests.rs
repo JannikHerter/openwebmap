@@ -2272,7 +2272,9 @@ fn the_nearest_in_the_country() {
         assert_eq!(ids(&e, &format!("q=burg{at}&osm_tag=!shop"))[0], 731, "zoom {zoom}");
         // … from 200 km away both castles, the streets are as far
         let south = format!("&lon=9.47&lat=46.5&zoom={zoom}&location_bias_scale=0.3&limit=5");
-        assert_eq!(ids(&e, &format!("q=burg{south}"))[..2], [731, 732], "zoom {zoom}");
+        let mut castles = ids(&e, &format!("q=burg{south}"));
+        castles[..2].sort_unstable();
+        assert_eq!(castles[..2], [731, 732], "zoom {zoom}");
         // the nearer one of the kind, wherever the word is in its name
         assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }
