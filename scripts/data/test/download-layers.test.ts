@@ -61,7 +61,8 @@ f="${join(root, "web")}/\${url##*/}"
 [[ -n $out ]] || { cat "$f"; exit; }
 [[ -f $out ]] && from=$(stat -c %s "$out")
 echo "\${url##*/} from $from" >>"${join(root, "curl.log")}"
-((from < $(stat -c %s "$f"))) || exit 22
+# (nothing left to send is no error to curl, a file longer than the server's is)
+((from <= $(stat -c %s "$f"))) || exit 33
 tail -c +$((from + 1)) "$f" >>"$out"`,
   );
   // osmium in a container: the header's time is the file's first word, a filter marks its input
@@ -110,11 +111,25 @@ it("keeps the extracts for the merge, and a job run again only downloads what is
   publish("b", "2026-12-22T21:00:00Z bbbb");
   const r = run(["layers", "europe/a", "europe/b"], keep);
   expect(r.code, r.out).toBe(0);
-  expect(r.out).toContain("europe/a (kept)");
+  expect(r.out).toContain("complete already");
   expect(calls()).toEqual([`a-${DAY}.osm.pbf from 0`, `b-${DAY}.osm.pbf from 11`]);
   expect(read(path("osm/b-latest.osm.pbf"))).toBe("2026-12-22T21:00:00Z bbbb");
   expect(read(path("layers/parts/a.osm.pbf"))).toBe("filtered 2026-12-22T21:00:00Z aaaa\n");
   expect(read(path("layers/parts/b.osm.pbf"))).toBe("filtered 2026-12-22T21:00:00Z bbbb\n");
+});
+
+it.each([
+  ["a damaged one", "2026-12-22T21:00:00Z aaXX"],
+  ["one that a failed restore cut", "2026-12-22T21"],
+  ["a shorter one of another day", "2026-12-21T21:00:00Z a"],
+  ["a longer one of another day", "2026-12-21T21:00:00Z aaaaaaaa"],
+])("doesn't take a kept extract for the day's: %s", (_, content) => {
+  writeFileSync(path("osm/a-latest.osm.pbf"), content);
+  const r = run(["layers", "europe/a"], { LAYERS_KEEP_EXTRACTS: "1" });
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).not.toContain("complete already");
+  expect(read(path("osm/a-latest.osm.pbf"))).toBe("2026-12-22T21:00:00Z aaaa");
+  expect(read(path("layers/parts/a.osm.pbf"))).toBe("filtered 2026-12-22T21:00:00Z aaaa\n");
 });
 
 it("resumes a cut download, and takes a complete one that wasn't checked yet", () => {

@@ -171,12 +171,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # (there is none when the first try got nothing, or never ran)
+      # (There is none when the first try got nothing, or never ran. The date is in the name because
+      # "Re-run all jobs" may plan another day. What a failed restore leaves does no harm: every file
+      # is checked against its MD5.)
       - if: github.run_attempt > 1
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: extracts-raw-${{ matrix.group.id }}
+          name: extracts-raw-${{ needs.plan.outputs.osm_date }}-${{ matrix.group.id }}
           path: data/osm
       # Shorter than the job's: a step out of time fails the job, and region-update.sh starts it again.
       # One that is out of time itself counts as cancelled, which it doesn't.
@@ -188,14 +190,14 @@ jobs:
         run: |
           read -ra extracts <<<"$EXTRACTS"
           scripts/ci/measure.sh "filter $EXTRACTS" scripts/data/download.sh layers "${extracts[@]}"
-      # (also what a failed download got so far, the cut file too)
+      # (Also what a failed download got so far, the cut file too. No `overwrite`: it deletes the last
+      # try's before it uploads. Of several with one name, the newest is downloaded.)
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: extracts-raw-${{ matrix.group.id }}
+          name: extracts-raw-${{ needs.plan.outputs.osm_date }}-${{ matrix.group.id }}
           path: data/osm/*-latest.osm.pbf*
           compression-level: 0
-          overwrite: true
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -355,7 +357,7 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: extracts-raw-*
+          pattern: extracts-raw-${{ needs.plan.outputs.osm_date }}-*
           path: data/osm
           merge-multiple: true
       # (it checks that every country is there, and all of one day)

@@ -156,6 +156,7 @@ download_dated() {
     if [[ $code == 0 ]]; then
       # (a complete one that wasn't checked yet: there is nothing to resume, the server refuses)
       if [[ -s $file.part && $(md5sum <"$file.part" | cut -d' ' -f1) == "$sum" ]]; then
+        echo "    complete already"
         mv "$file.part" "$file"
         return 0
       fi
@@ -167,6 +168,10 @@ download_dated() {
           return 0
         fi
         echo "$url: wrong MD5, downloading it again" >&2
+        rm -f "$file.part"
+      elif [[ $? == 33 ]]; then
+        # (longer than the file on the server, so it is of another one: every try would end here)
+        echo "$url: can't go on from $file.part, downloading it again" >&2
         rm -f "$file.part"
       fi
     fi
@@ -181,7 +186,8 @@ download_dated() {
 # a border is in both countries' files, so filtering each and merging gives what filtering
 # their merge does.
 # LAYERS_KEEP_EXTRACTS=1: the extracts stay in data/osm under the names "merge" reads. One that is
-# there already isn't downloaded again, a cut one (.part) goes on.
+# there already is only checked against its MD5, a cut one (.part) goes on. A damaged one or one of
+# another day is downloaded again.
 download_layers() {
   local extract name raw keep="${LAYERS_KEEP_EXTRACTS:-0}" dir="$DATA/layers/parts"
   source "$ROOT/scripts/data/filter-layer.sh"
@@ -192,7 +198,8 @@ download_layers() {
     raw="$dir/$name.raw"
     if [[ $keep == 1 ]]; then
       raw="$DATA/osm/$name-latest.osm.pbf"
-      if fresh "$raw"; then echo "==> OSM extract $extract (kept)"; else download_dated "$extract" "$raw"; fi
+      [[ ! -s $raw ]] || mv "$raw" "$raw.part"
+      download_dated "$extract" "$raw"
     fi
     if [[ -s $dir/$name.osm.pbf && -s $dir/$name.timestamp ]]; then echo "==> $name: filtered already"; continue; fi
     [[ $keep == 1 ]] || download_dated "$extract" "$raw"
