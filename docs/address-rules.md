@@ -622,3 +622,14 @@ Which place is the town there comes from documents only ([above](#the-town-in-co
 | Portugal | 31,600 | 87.1 % | 90.3 % | 91.9 % |
 
 In Estonia 29 houses fewer than before have the right town anywhere in the answer, also as a place around (71,649 → 71,620). The postcode in Portugal is right for 92.7 % (dump 91.9 %); Estonia's register has none.
+
+The same comparison, for the postcode and with Croatia and Slovakia, whose maps we do look at: how many of the houses have the right postcode, without a last step, with the town's, and with the town's or
+else the municipality's ([above](#postcode)). Whole countries, the third of the map held back included.
+
+| | Houses | Dump | From neighbours only | Town's | Town's or municipality's |
+|---|---|---|---|---|---|
+| Croatia, streets | 34,159 | 64.4 % | 72.0 % | 77.9 % | 80.7 % |
+| Croatia, villages without street names | 11,656 | 49.2 % | 31.4 % | 35.2 % | 78.0 % |
+| Slovakia, streets | 172,422 | 99.83 % | 99.76 % | 99.87 % | 99.87 % |
+| Slovakia, villages without street names | 165,926 | 98.65 % | 98.93 % | 99.67 % | 99.67 % |
+| Portugal, streets | 31,600 | 91.85 % | 92.69 % | 92.70 % | 92.70 % |
