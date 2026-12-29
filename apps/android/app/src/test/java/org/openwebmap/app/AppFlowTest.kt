@@ -162,6 +162,8 @@ import org.openwebmap.app.core.offline.areaId
 import org.openwebmap.app.core.offline.cellAt
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.text.placeLink
+import org.openwebmap.app.core.text.placeLinkIn
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
@@ -733,6 +735,31 @@ open class AppFlowTest : AppTest() {
 
         tap(hasText(app.getString(R.string.home)))
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first().label == PlaceLabel.HOME }
+
+        // The link spells the OSM id differently from search. Edits still go to the saved place.
+        val places = app.container.places.places
+        val saved = places.value.saved.single()
+        val link = placeLink("https://maps.example.org", saved.place)
+        pressBack()
+        waitForTag("searchBar")
+        scenario!!.onActivity { ViewModelProvider(it)[AppViewModel::class.java].onIncoming(checkNotNull(placeLinkIn(link))) }
+        waitForTag("placePanel")
+        assertEquals(1, shown("starFilled"))
+        tap("addNote")
+        waitForTag("placeNote")
+        enterText("placeNote", "Meet here")
+        compose.waitUntil(5_000) { places.value.saved == listOf(saved.copy(note = "Meet here")) }
+        tap("saveButton")
+        compose.waitUntil(5_000) { places.value.saved.isEmpty() }
+        waitForText(app.getString(R.string.placeRemoved, saved.place.name))
+        tap("saveButton")
+        waitForTag("addNote")
+        compose.onNodeWithText(app.getString(R.string.undo)).performClick()
+        compose.waitUntil(5_000) { places.value.saved.singleOrNull()?.note == "Meet here" }
+        compose.onNodeWithTag("placeNote").assertTextContains("Meet here")
+        pressBack()
+        waitForTag("searchBar")
+        assertEquals("Meet here", places.value.saved.single().note)
     }
 
     @Test
