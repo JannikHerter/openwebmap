@@ -10,6 +10,7 @@ import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import {
+  arrivalText,
   CLOSURE_RECHECK_MS,
   FASTER_CHECK_MS,
   FASTER_CHECK_SIMULATED_MS,
@@ -50,7 +51,7 @@ const MOVED_M = 10;
 const JUMP_M = 100;
 const OFF_ROUTE_FIXES = 3;
 const ARRIVAL_M = 25;
-/** How far from the destination itself a fix may be to count as arrived. */
+/** How far from the end of the route a fix may be to count as arrived. */
 const ARRIVAL_RADIUS_M = 50;
 /** Fixes vaguer than this never announce arrival (or save the parking spot). */
 const ARRIVAL_MAX_ACCURACY_M = 100;
@@ -66,8 +67,10 @@ const speaking = () => typeof speechSynthesis !== "undefined" && speechSynthesis
  */
 export function useOldGuide({
   route,
+  endsShortM,
   fix,
   waypoints,
+  visits,
   routes,
   selectedRoute,
   routeStatus,
@@ -249,6 +252,27 @@ export function useOldGuide({
     );
   }, [route]);
 
+  // The clock and "Stop reached" must use the same fix, even if the car stays there.
+  const previous = reached.current.shape === shape ? reached.current : undefined;
+  const precise = (fix?.accuracyM ?? 0) < OFF_ROUTE_M;
+  const behind =
+    progress &&
+    fix &&
+    route &&
+    routeStatus === "ready" &&
+    arrivedOn !== route &&
+    previous?.fix !== fix
+      ? stopsReached(
+          stops,
+          waypoints,
+          previous?.n ?? 0,
+          // A vague fix can put the car beyond a stop it is still short of.
+          precise && progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined,
+          precise ? fix.lngLat : undefined,
+          rerouted.current,
+        )
+      : (previous?.n ?? 0);
+
   // off-route detection → reroute from the current position
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready" || (route && arrivedOn === route)) return;
@@ -259,18 +283,7 @@ export function useOldGuide({
       if (reached.current.fix === fix) return;
       reached.current.fix = fix;
       before = reached.current.n;
-      reached.current.n = stopsReached(
-        stops,
-        waypoints,
-        before,
-        // (a fix as vague as the route is wide says nothing of either: 100 m of error can put
-        // it beyond a stop the car is still short of)
-        progress.snap.distanceM <= OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M
-          ? progress.snap.alongM
-          : undefined,
-        (fix.accuracyM ?? 0) < OFF_ROUTE_M ? fix.lngLat : undefined,
-        rerouted.current,
-      );
+      reached.current.n = behind;
       // "Stop reached" for each stop reached with this position
       for (let i = before + 1; i <= reached.current.n; i++) {
         const key = `${route.id}:${route.shape.length}:stop:${i}`;
@@ -327,7 +340,7 @@ export function useOldGuide({
         if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
       }
     }
-  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, stops]);
+  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, behind]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -369,8 +382,16 @@ export function useOldGuide({
   // faster? Then switch to it (no tap needed while driving) and say so.
   const progressRef = useRef(progress);
   progressRef.current = progress;
-  const tripRef = useRef({ waypoints, options, routeStatus, routes, selectedRoute, arrivedOn });
-  tripRef.current = { waypoints, options, routeStatus, routes, selectedRoute, arrivedOn };
+  const tripRef = useRef({
+    waypoints,
+    visits,
+    options,
+    routeStatus,
+    routes,
+    selectedRoute,
+    arrivedOn,
+  });
+  tripRef.current = { waypoints, visits, options, routeStatus, routes, selectedRoute, arrivedOn };
   const gpsProblemRef = useRef(gpsProblem);
   gpsProblemRef.current = gpsProblem;
   useEffect(() => {
@@ -404,13 +425,14 @@ export function useOldGuide({
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
       const { fastest } = routeChoices(trip.routes);
-      const chosenGapS = route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
+      const chosenGapS =
+        fastest === undefined ? 0 : route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
       const remainingShape = route.shape.slice(p.snap.index);
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
       // about a jam that built up on it since
       // … and with the stays ahead: a jam behind a long one is gone by then, on both
-      const waitsS = waitsAhead(route, trip.waypoints, reachedAsked, p.remainingS);
+      const waitsS = waitsAhead(route, trip.visits, reachedAsked, p.remainingS);
       asking = true;
       const when = { arriveBy: false, waitsS };
       const fresh = fetchLiveRoute(points, "auto", trip.options, controller.signal, when, {
@@ -439,8 +461,7 @@ export function useOldGuide({
           // navigation ended (or the route changed) while asking: nothing to switch
           if (controller.signal.aborted) return;
           if (!now || tripRef.current.routeStatus !== "ready") return;
-          // a way that is closed to cars at this hour, or through a closure, is never one to
-          // switch to unasked (the Android app's NavigationSession has the same rule)
+          // Never switch unasked to a route that may be closed (as on Android).
           if (candidate.timeRestricted || candidate.passesClosure) return;
           // the position was lost while asking: the answer starts where the car no longer is
           if (gpsProblemRef.current) return;
@@ -468,12 +489,16 @@ export function useOldGuide({
               closures,
               candidate.shape,
               remainingShape,
-              trip.selectedRoute === fastest,
+              trip.selectedRoute === (fastest ?? 0),
             )
           )
             saving = Number.POSITIVE_INFINITY;
           // no way round (or the bridge is beside our road): faster by the times, if at all
-          else if (remainingS !== undefined && !candidate.speedIncomplete)
+          else if (
+            remainingS !== undefined &&
+            !candidate.speedIncomplete &&
+            !candidate.trafficIncomplete
+          )
             saving = worthSwitching({
               remainingS,
               remainingShape,
@@ -560,11 +585,15 @@ export function useOldGuide({
   if (arrivedNow && route && arrivedOn !== route) setArrivedOn(route);
   const arrived = arrivedNow || (route !== undefined && arrivedOn === route);
   const toldArrival = useRef(!!handover?.arrived);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival, even if units change
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just
     // before the end may still be spoken)
     if (!arrived) toldArrival.current = false;
-    else if (!toldArrival.current) speak(tSpeech("arrived"), speech.current, { interrupt: false });
+    else if (!toldArrival.current)
+      speak(arrivalText({ endsShortM, formatSpokenDistance }), speech.current, {
+        interrupt: false,
+      });
   }, [arrived]);
 
   return {
@@ -574,7 +603,7 @@ export function useOldGuide({
     arrived,
     toTrip,
     faster,
-    reached: () => (reached.current.shape === shape ? reached.current.n : 0),
+    reached: () => behind,
     take: (via, candidate) => {
       rerouted.current = true;
       dispatch({ type: "takeRoute", waypoints: via, route: candidate });

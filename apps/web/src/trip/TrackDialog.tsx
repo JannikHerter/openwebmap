@@ -1,15 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { StreetMode } from "../directions/valhalla.ts";
-import type { GpxTrack } from "../importer/gpx.ts";
+import { type GpxTrack, MAX_TRACK_M } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import type { LngLat } from "../lib/geo.ts";
+import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import "./trackDialog.css";
-
-/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-export const MAX_TRACK_M = 195_000;
 
 export const pin = (lngLat: LngLat, name: string): Place => ({
   id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
@@ -36,6 +33,38 @@ export function useFollowTrack() {
   };
 }
 
+/** Draw the original file locally. Only an explicit request for directions uses map matching. */
+export function TrackPreview({ tracks }: { tracks: GpxTrack[] }) {
+  const { formatDistance } = useDistances();
+  const [routing, setRouting] = useState(false);
+  const dispatch = useDispatch();
+  const length = useMemo(
+    () => tracks.flatMap((t) => t.segments).reduce((sum, line) => sum + lineLength(line), 0),
+    [tracks],
+  );
+  return (
+    <section className="directions" aria-label={t("trackOriginal")}>
+      <h3>
+        {t("trackOriginal")} · {formatDistance(length)}
+      </h3>
+      <p className="hint">{t("trackOriginalHint")}</p>
+      <div className="trip-row">
+        {tracks.some((t) => t.distanceM <= MAX_TRACK_M) ? (
+          <button type="button" className="action" onClick={() => setRouting(true)}>
+            {t("directions")}
+          </button>
+        ) : null}
+        <button type="button" className="link-button" onClick={() => dispatch({ type: "home" })}>
+          {t("close")}
+        </button>
+      </div>
+      {routing ? (
+        <TrackDialog tracks={tracks} fromSettings onClose={() => setRouting(false)} />
+      ) : null}
+    </section>
+  );
+}
+
 /** Show the result in front of the panel: the file button can be at the bottom of the screen. */
 export function TrackDialog({
   tracks,
@@ -55,7 +84,7 @@ export function TrackDialog({
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
   const choose = tracks.some((track) => track.distanceM <= MAX_TRACK_M);
-  const title = t(choose ? "trackPick" : "trackFollow");
+  const title = t(choose && tracks.length > 1 ? "trackPick" : "trackFollow");
   return (
     <dialog ref={dialog} className="qr-dialog track-dialog" aria-label={title} onClose={onClose}>
       <h2>{title}</h2>
@@ -91,7 +120,8 @@ export function TrackDialog({
               }}
             >
               <span className="list-item-text">
-                {i + 1}. <bdi>{track.name || t("trackFollow")}</bdi>
+                {tracks.length > 1 ? `${i + 1}. ` : null}
+                <bdi>{track.name || t(tracks.length === 1 ? "trackChoose" : "trackFollow")}</bdi>
               </span>
               <span className="muted">{formatDistance(track.distanceM)}</span>
             </button>

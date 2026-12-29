@@ -16,6 +16,7 @@ import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.extraParams
 import org.openwebmap.app.core.model.isCarCharger
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.parseQuery
 import java.net.URLEncoder
 import kotlin.math.ceil
@@ -38,9 +39,10 @@ data class AlongQuery(
 )
 
 /** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name (web: AlongRoute.tsx). */
-fun alongQuery(text: String): AlongQuery {
-    val (intent, searchText) = parseQuery(text)
-    if (intent == null || intent.location != null) return AlongQuery(name = searchText)
+fun alongQuery(text: String, language: String): AlongQuery {
+    val (intent, searchText) = parseQuery(text, kindWords(language))
+    if (intent == null) return AlongQuery(name = searchText)
+    if (intent.location != null) return AlongQuery(name = text.trim())
     return AlongQuery(intent.categories.flatMap { it.osmTags }, extraParams(intent.cuisine, intent.filters))
 }
 

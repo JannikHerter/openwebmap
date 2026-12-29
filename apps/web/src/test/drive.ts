@@ -83,7 +83,7 @@ export function recordDrive({ baseline }: { baseline?: string } = {}) {
       if (main && starts.push(body.locations[0].lon) > 1) await router.reroute;
       if (costing === "bicycle" && router.bikeOffline) return new Response("", { status: 503 });
       if (costing === "pedestrian") await extras.promise;
-      if (costing !== "auto") return { trip: { summary: { time: 600 } } };
+      if (costing !== "auto") return { trip: { legs: [], summary: { time: 600 } } };
       const { trip } = recorded;
       return baseline && !main
         ? { trip: { ...trip, legs: [{ ...trip.legs[0], shape: baseline }] } }

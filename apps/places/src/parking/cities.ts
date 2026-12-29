@@ -464,6 +464,110 @@ const gdynia: ParkingFeed = {
   },
 };
 
+interface Star {
+  idparc: string;
+  nom: string;
+  coordonnees: Point;
+  lastupdate: string;
+  etatouverture: string;
+  etatremplissage: string;
+  capacitesoliste: number;
+  jrdinfosoliste: number;
+}
+
+const star: ParkingFeed = {
+  id: "star",
+  country: "FR",
+  publisher: "STAR – Keolis Rennes",
+  license: "ODbL 1.0",
+  homepage: "https://data.explore.star.fr/explore/dataset/tco-parcsrelais-star-etat-tr/",
+  bounds: [-1.85, 47.95, -1.5, 48.25],
+  async load(read) {
+    const rows = await read.json<Star[]>(
+      "https://data.explore.star.fr/api/explore/v2.1/catalog/datasets/tco-parcsrelais-star-etat-tr/exports/json",
+    );
+    if (rows.length && rows.every((r) => r?.etatouverture === "FERME"))
+      return { closedAt: Math.min(...rows.map((r) => instant(r.lastupdate))) };
+    // The entrance sign has separate counters. Even a zero carpool quota can show vacancies.
+    return rows
+      .filter(
+        (r) =>
+          r?.etatouverture === "OUVERT" &&
+          r.coordonnees &&
+          typeof r.nom === "string" &&
+          r.nom.trim() &&
+          (r.etatremplissage === "LIBRE" ||
+            (r.etatremplissage === "COMPLET" && r.jrdinfosoliste === 0)),
+      )
+      .map((r) => ({
+        id: r.idparc,
+        name: `P+R ${r.nom}`,
+        standardSpacesFor: "STAR",
+        lon: r.coordonnees.lon,
+        lat: r.coordonnees.lat,
+        capacity: r.capacitesoliste,
+        free: r.jrdinfosoliste,
+        at: instant(r.lastupdate),
+      }));
+  },
+};
+
+interface Strasbourg {
+  ident: number;
+  nom_parking: string;
+  position: Point;
+  ts: string;
+  etat: number;
+  infousager: string;
+  total: number;
+  libre: number;
+  parking_relais: string;
+}
+
+const strasbourg: ParkingFeed = {
+  id: "strasbourg",
+  country: "FR",
+  publisher: "Eurométropole de Strasbourg",
+  license: "Licence Ouverte 1.0",
+  homepage: "https://data.strasbourg.eu/explore/dataset/occupation-parkings-temps-reel/",
+  bounds: [7.6, 48.45, 7.9, 48.75],
+  maxAgeMinutes: 20,
+  async load(read) {
+    const rows = await read.json<Strasbourg[]>(
+      "https://data.strasbourg.eu/api/explore/v2.1/catalog/datasets/occupation-parkings-temps-reel/exports/json",
+    );
+    const out: Reading[] = [];
+    for (const r of rows) {
+      // 0 = unavailable, 2 = closed. Both can still carry plausible counts.
+      if (
+        !(r?.etat === 1 || (r?.etat === 3 && r.libre === 0)) ||
+        !r.position ||
+        typeof r.nom_parking !== "string" ||
+        !r.nom_parking.trim() ||
+        !Number.isSafeInteger(r.libre) ||
+        r.libre < 0 ||
+        r.libre > r.total ||
+        typeof r.ts !== "string" ||
+        !r.ts.endsWith("+00:00")
+      )
+        continue;
+      out.push({
+        id: r.ident,
+        name:
+          r.parking_relais === "oui" ? r.nom_parking.replace(/^Parking /, "P+R ") : r.nom_parking,
+        lon: r.position.lon,
+        lat: r.position.lat,
+        capacity: r.total,
+        // The sign can already say full when a few spaces are left.
+        free: r.infousager === "COMPLET" ? 0 : r.libre,
+        // The portal labels SIRAC's Paris wall clock as UTC (see parking.md).
+        at: local(r.ts.slice(0, -6), "Europe/Paris"),
+      });
+    }
+    return out;
+  },
+};
+
 interface Nantes {
   grp_identifiant: number;
   grp_nom: string;
@@ -525,4 +629,6 @@ export const cities = [
   hamburg,
   gdynia,
   nantes,
+  star,
+  strasbourg,
 ];

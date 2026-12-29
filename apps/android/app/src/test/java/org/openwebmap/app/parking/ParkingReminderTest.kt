@@ -191,4 +191,25 @@ class ParkingReminderTest : ViewModelTestBase() {
         ParkingReminder(app).sync(parked, now)
         assertNotNull(shown)
     }
+
+    @Test
+    fun `a delayed alarm while stopped shows the expired ticket once across resume`() {
+        vm.onStarted()
+        parkUntil(60)
+        val end = now + min(60)
+        val scheduled = alarms.single().triggerAtMs
+        assertEquals(parked!!.remindAtMs, scheduled)
+        vm.onStopped()
+        now = end + min(2)
+        assertTrue(now > scheduled)
+        ParkingReminder(app).sync(parked, now, fromAlarm = true)
+        assertTrue(shown!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString().startsWith("Parking ended at"))
+        assertTrue(alarms.isEmpty())
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        vm.onStarted()
+        idle()
+        ParkingReminder(app).sync(parked, now)
+        assertNull(shown)
+        assertTrue(alarms.isEmpty())
+    }
 }

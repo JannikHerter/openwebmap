@@ -27,6 +27,8 @@ describe("inCountries", () => {
     expect(inCountries([west, north])).toBe(true);
     expect(inCountries([east, south])).toBe(true);
     expect(inCountries([west - 0.1, north])).toBe(false);
+    expect(inCountries([-16.25, 28.47])).toBe(true); // Santa Cruz de Tenerife
+    expect(inCountries([-20, 33])).toBe(false); // the sea between Madeira and the Azores
     expect(inCountries([east, south - 0.1])).toBe(false);
   });
 });

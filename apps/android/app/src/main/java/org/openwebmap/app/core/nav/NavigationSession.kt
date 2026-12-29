@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.AlongPlace
+import org.openwebmap.app.core.api.MISSED_STOP_M
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
@@ -169,7 +170,7 @@ data class NavState(
     val options: RouteOptions,
     val fix: Fix? = null,
     val progress: Progress? = null,
-    /** Stays set once the destination was reached, until navigation is ended. */
+    /** Stays set once the end of the route was reached, until navigation is ended. */
     val arrived: Boolean = false,
     val status: RouteStatus = RouteStatus.READY,
     val gps: GpsProblem? = null,
@@ -197,8 +198,13 @@ data class NavState(
     val toTrip: Boolean = false,
     /** How many of the stops are still to come. */
     val stopsAhead: Int = max(0, waypoints.size - 2),
+    /** The steps shown and spoken. Keep the route itself for the lookups tied to it. */
+    val maneuvers: List<Maneuver> = route.maneuvers,
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
+
+    /** The route as the rules get it: with the steps that are shown and spoken. */
+    internal val guidance: Route get() = route.copy(maneuvers = maneuvers)
 
     private val drivingS: Double get() = progress?.remainingS ?: route.timeS
 
@@ -248,13 +254,36 @@ data class NavState(
 
     val destination: Place? get() = waypoints.lastOrNull()
 
+    /** Straight line left at the end of guidance, with the same threshold as in planning. */
+    val destinationGapM: Double? get() = route.destinationGapM(destination)
+
     /** Which side the destination is on, from Valhalla's arrival maneuver. */
     val arrivalSide: Side?
-        get() = when (route.maneuvers.lastOrNull()?.type) {
+        get() = when (maneuvers.lastOrNull()?.type) {
             5 -> Side.RIGHT
             6 -> Side.LEFT
             else -> null
         }
+}
+
+private fun Route.destinationGapM(destination: Place?): Double? {
+    val end = shape.lastOrNull() ?: return null
+    return destination?.let { distanceM(end, it.lngLat) }?.takeIf { it >= MISSED_STOP_M }
+}
+
+// The router's last turn can already say "You have arrived" or name a side of the road.
+// Give the phone, notification, car and voice the same neutral step on approach.
+private fun Route.guidanceSteps(destination: Place?, strings: AppStrings): List<Maneuver> {
+    val last = maneuvers.lastOrNull() ?: return maneuvers
+    if (!last.isArrival || destinationGapM(destination) == null) return maneuvers
+    return maneuvers.mapIndexed { i, step ->
+        when (i) {
+            // The previous spoken prompt can already include "Then you will arrive".
+            maneuvers.lastIndex - 1 -> step.copy(verbalPre = step.verbalAlert)
+            maneuvers.lastIndex -> step.copy(type = 4, instruction = strings.routeEnd, verbalPre = null, verbalAlert = null)
+            else -> step
+        }
+    }
 }
 
 enum class Side { LEFT, RIGHT }
@@ -380,12 +409,16 @@ class NavigationSession(
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
-        _state.value = NavState(route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null)
+        val state = NavState(
+            route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null,
+            maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
+        )
+        _state.value = state
         sessionJob = scope.launch {
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
         }
-        rules = rulesOf(route, waypoints)
+        rules = rulesOf(state.guidance, waypoints)
         beginRoute()
     }
 
@@ -607,13 +640,13 @@ class NavigationSession(
         val interrupt = !queueTurns
         when (event) {
             is DriveEvent.Turn -> {
-                val m = s.route.maneuvers.getOrNull(event.index) ?: return
+                val m = s.maneuvers.getOrNull(event.index) ?: return
                 val text = withOneLanguage(m.verbalPre ?: m.instruction, m.streetNames, strings.language)
                 say(withLandmark(spokenInstruction(tidyInstruction(text, strings.language), strings), s.landmark, strings::landmarkSpoken), interrupt)
             }
             // it says how far: the same words as at the turn could make drivers turn into an
             // earlier street
-            is DriveEvent.Early -> s.route.maneuvers.getOrNull(event.index)?.let { m ->
+            is DriveEvent.Early -> s.maneuvers.getOrNull(event.index)?.let { m ->
                 val text = m.verbalAlert ?: return
                 say(withDistance(withOneLanguage(text, m.streetNames, strings.language), event.metres, strings), interrupt)
             }
@@ -628,7 +661,12 @@ class NavigationSession(
             // same position, not cut off by it
             is DriveEvent.Stop -> trip.getOrNull(event.index)?.let { say(strings.stopReached(it.name), interrupt = false) }
             // nothing said is cut off by the arrival ("stop reached" may still be spoken)
-            DriveEvent.Arrived -> say(strings.arrived, interrupt = false)
+            DriveEvent.Arrived -> {
+                val message = s.destinationGapM?.let {
+                    strings.routeEndsShort(strings.spokenDistance(distanceReading(it, strings.distanceUnits)))
+                } ?: strings.arrived
+                say(message, interrupt = false)
+            }
             is DriveEvent.LostRoute -> {
                 val fix = s.fix ?: return
                 val toTrip = event.why == Lost.TO_TRIP
@@ -783,8 +821,9 @@ class NavigationSession(
         // the fastest way now: an earlier choice of an alternative no longer holds it back
         chosenGapS = 0.0
         choseAlternative = false
-        _state.value = s.copy(
+        val next = s.copy(
             route = route,
+            maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
             waypoints = waypoints,
             stopsAhead = max(0, waypoints.size - 2),
             status = RouteStatus.READY,
@@ -794,8 +833,9 @@ class NavigationSession(
             lanes = null,
             congestion = emptyList(),
         )
+        _state.value = next
         // where we are on the new route, without waiting for the next fix
-        val progress = rules?.route(route, waypoints, s.fix)
+        val progress = rules?.route(next.guidance, waypoints, s.fix)
         beginRoute()
         _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress)) }
     }
@@ -867,7 +907,7 @@ class NavigationSession(
                     usable = !candidate.timeRestricted && !candidate.passesClosure,
                     // Not the times of the phone's own router (the server gave no answer): it knows no
                     // traffic, so its way only looks faster than ours with the jams of now.
-                    timeS = candidate.timeS.takeUnless { candidate.onPhone || candidate.speedIncomplete },
+                    timeS = candidate.timeS.takeUnless { candidate.onPhone || candidate.speedIncomplete || candidate.trafficIncomplete },
                     remainingS = remainingS,
                     chosenGapS = chosenGapS,
                     choseAlternative = choseAlternative,

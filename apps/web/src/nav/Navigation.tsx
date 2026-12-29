@@ -10,6 +10,7 @@ import {
   type RouteDetails,
   speedLimitAt,
 } from "../directions/routeDetails.ts";
+import { MISSED_STOP_M } from "../directions/trace.ts";
 import {
   isMotorised,
   type Maneuver,
@@ -55,6 +56,7 @@ import { positionIcons } from "./positionIcons.ts";
 import { type TraveledLine, traveledLine } from "./progress.ts";
 import { sharedRules } from "./rules.ts";
 import { useStreetScene } from "./streetScene.ts";
+import { routeWarning } from "./traffic.ts";
 import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
 import { LANDMARK_FILTER, withOneLanguage } from "./wording.ts";
 
@@ -64,11 +66,28 @@ const PARK_ON_END_M = 300;
 /** Traffic reports on the route are looked up again this often while driving. */
 const INCIDENTS_REFRESH_MS = 120_000;
 
-function useGuidance(selected: Route | undefined): Guidance | undefined {
+// The router may name a side of the road, and join the arrival to the previous turn's
+// spoken prompt. Its alert says just that turn, with the names prepared for speech.
+function guidanceSteps(route: Route): Guidance {
+  if (!isArrival(route.maneuvers.at(-1)?.type ?? 0)) return route;
+  const last = route.maneuvers.length - 1;
+  const maneuvers = route.maneuvers.map((step, i) => {
+    if (i === last - 1) return { ...step, verbalPre: step.verbalAlert ?? step.instruction };
+    if (i !== last) return step;
+    const end = { ...step, type: 4, instruction: tSpeech("routeEnd") };
+    delete end.verbalPre;
+    delete end.verbalAlert;
+    return end;
+  });
+  return { ...route, maneuvers };
+}
+
+function useGuidance(selected: Route | undefined, endsShort: boolean): Guidance | undefined {
   // biome-ignore lint/correctness/useExhaustiveDependencies: compare only the fields of Guidance
   return useMemo(
-    () => selected,
+    () => (selected && endsShort ? guidanceSteps(selected) : selected),
     [
+      endsShort,
       selected?.id,
       selected?.shape,
       selected?.maneuvers,
@@ -80,6 +99,7 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.departAt,
       selected?.timeRestricted,
       selected?.passesClosure,
+      selected?.trafficIncomplete,
     ],
   );
 }
@@ -596,10 +616,15 @@ function Drive({
 }: NavigationProps & Pick<GuideInput, "handover" | "onBroken"> & { useRules: typeof useGuide }) {
   const { formatDistance } = useDistances();
   const map = useMap();
-  const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
+  const { routes, selectedRoute, waypoints, routeStatus, options, charging } = useAppState();
   const dispatch = useDispatch();
   const selected = routes[selectedRoute];
-  const route = useGuidance(selected);
+  const destination = waypoints.at(-1);
+  const routeEnd = selected?.shape.at(-1);
+  const gap = routeEnd && destination ? distanceM(routeEnd, destination.lngLat) : 0;
+  const endsShort = gap >= MISSED_STOP_M;
+  const route = useGuidance(selected, endsShort);
+  const warning = routeWarning(route);
   const simulateParam = useMemo(
     () => new URLSearchParams(window.location.search).get("simulate"),
     [],
@@ -687,11 +712,17 @@ function Drive({
     };
   }, [map, cameraMode]);
 
+  const visits = useMemo(
+    () => waypoints.map((w) => w && (charging?.get(w) ?? w.visit)),
+    [waypoints, charging],
+  );
   const landmarkRef = useRef<string | undefined>(undefined);
   const guide = useRules({
     route,
+    endsShortM: endsShort ? gap : undefined,
     fix,
     waypoints,
+    visits,
     routes,
     selectedRoute,
     routeStatus,
@@ -831,7 +862,6 @@ function Drive({
 
   // Not only along the route: an off-route fix snaps to the end too (300 m past the
   // destination is "0 m to go" on the route). The fix must really be there, and be precise.
-  const routeEnd = route?.shape[route.shape.length - 1];
   const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
   // arrived by car/motorbike: remember where it is parked (on this device only)
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival
@@ -842,15 +872,19 @@ function Drive({
   }, [arrived]);
 
   const next = progress?.next;
-  const destination = waypoints[waypoints.length - 1];
   const zoneAt = useZoneAt();
   // on the clock of the destination: a drive to Finland arrives on Finnish time
   // with the stays at the stops ahead
-  const visits = waypoints.map((w) => w?.visit);
-  const legsS = route?.legTimesS ?? [];
-  const etaMs = progress
-    ? (timesAhead(progress.remainingS, legsS, visits, guide.reached(), Date.now()).at(-1)?.arrive ??
-      0)
+  const times = progress
+    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, guide.reached(), Date.now())
+    : [];
+  const etaMs = times.at(-1)?.arrive ?? 0;
+  // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
+  // While rerouting the waypoints may already be shorter than the route we still show.
+  const chargingMin = charging
+    ? waypoints
+        .slice(1 - times.length, -1)
+        .reduce((sum, w) => sum + ((w && charging.get(w)?.stayMin) ?? 0), 0)
     : 0;
   const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
   const etaTime = progress ? formatTime(etaMs, etaZone) : "";
@@ -978,7 +1012,9 @@ function Drive({
           <div className="nav-instruction">
             <Icon name="arrive" size={36} />
             <div>
-              <div className="nav-main">{t("arrived")}</div>
+              <div className="nav-main">
+                {endsShort ? t("routeEndsShort", { distance: formatDistance(gap) }) : t("arrived")}
+              </div>
               {destination ? (
                 <div className="nav-sub">
                   {[
@@ -993,7 +1029,9 @@ function Drive({
                     .join(" · ")}
                 </div>
               ) : null}
-              {destination ? <ArrivalRating key={destination.id} place={destination} /> : null}
+              {destination && !endsShort ? (
+                <ArrivalRating key={destination.id} place={destination} />
+              ) : null}
             </div>
           </div>
         ) : next &&
@@ -1046,10 +1084,10 @@ function Drive({
           <Lanes lanes={lanes} />
         ) : null}
         {/* as on Android, for as long as it is the way: there may be no report of the closure */}
-        {route && !arrived && (route.timeRestricted || route.passesClosure) ? (
+        {warning && !arrived ? (
           <div className="nav-traffic" role="status">
             <Icon name="warning" size={18} />
-            <span>{t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}</span>
+            <span>{t(warning)}</span>
           </div>
         ) : null}
         {faster && !arrived ? (
@@ -1098,11 +1136,12 @@ function Drive({
       ) : null}
 
       <div className="nav-footer">
-        {progress ? (
+        {arrived && endsShort ? null : progress ? (
           <div className="nav-eta">
             <strong>{eta}</strong>
             <span>
-              {formatDuration(progress.remainingS)} · {formatDistance(progress.remainingM)}
+              {formatDuration(progress.remainingS + chargingMin * 60)} ·{" "}
+              {formatDistance(progress.remainingM)}
             </span>
           </div>
         ) : (

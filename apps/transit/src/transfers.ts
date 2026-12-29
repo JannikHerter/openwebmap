@@ -153,6 +153,8 @@ async function findWay(
 export async function fillTransfers(
   valhalla: Pick<Valhalla, "route">,
   itineraries: MotisItinerary[],
+  /** The trips left after weighing missed changes. */
+  chosen?: Promise<MotisItinerary[]>,
   signal?: AbortSignal,
 ): Promise<MotisItinerary[]> {
   const limit = AbortSignal.timeout(FILL_MS);
@@ -184,7 +186,19 @@ export async function fillTransfers(
       },
     };
   };
+  // When the ways on after missed changes are already known, the choice is ready this turn.
+  // Otherwise start routing in parallel, but only wait for the walks of trips that stay.
+  let kept = itineraries;
+  if (chosen) {
+    const ahead = setImmediate(() => {
+      for (const it of itineraries) {
+        // A dropped trip has nobody to catch an abort.
+        for (const leg of it.legs) if (isTransfer(leg)) wayOf(leg).catch(() => {});
+      }
+    });
+    kept = await chosen.finally(() => clearImmediate(ahead));
+  }
   return Promise.all(
-    itineraries.map(async (it) => ({ ...it, legs: await Promise.all(it.legs.map(fill)) })),
+    kept.map(async (it) => ({ ...it, legs: await Promise.all(it.legs.map(fill)) })),
   );
 }

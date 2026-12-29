@@ -124,10 +124,10 @@ internal fun TerrainViewer(
                     val zoom = camera?.zoom ?: controller.zoom
                     val bearing = camera?.bearing ?: controller.map.cameraPosition.bearing
                     val pitch = camera?.pitch ?: 61.0
-                    val region = servedRegion.value.bounds
+                    val region = servedRegion.value.boxes.joinToString(",") { (w, s, e, n) -> "$w,$s,$e,$n" }
                     TerrainClient(
                         context.assets, app, prefs.serverUrl, kind, language, prefs.layers, center,
-                        "${center.lon},${center.lat},$zoom,$bearing,$pitch,${region.west},${region.south},${region.east},${region.north}",
+                        "${center.lon},${center.lat},$zoom,$bearing,$pitch,$region",
                         onView = { data ->
                             if (data == "moved") moved = true
                             else terrainView(data)?.let { camera = it; ready = true }

@@ -388,7 +388,12 @@ export default defineConfig({
     },
   },
   // per checkout too; strictPort comes from `server`
-  preview: { port: previewPort },
+  preview: {
+    port: previewPort,
+    // Like production, serve scripts without Vary: Origin. A module request sends Origin
+    // but the service worker's fetch to fill the offline cache may not.
+    cors: false,
+  },
   // only default imports of JSON (the dictionaries): `JSON.parse("…")`, about 40 % smaller
   // gzipped than an object with a named export per key, and faster to parse
   json: { namedExports: false, stringify: true },

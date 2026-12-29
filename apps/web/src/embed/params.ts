@@ -1,5 +1,6 @@
 import { decodePolyline, encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { type LngLat, parseLngLat } from "../lib/geo.ts";
+import { setTripNames, tripNamesFrom } from "../lib/tripNames.ts";
 
 /**
  * The embeddable map (`/embed`, a page of its own: embed.html, src/embed/main.ts) and the
@@ -72,8 +73,9 @@ export function parseEmbed(search: string): EmbedParams {
   }
   const dir = params.get("dir");
   if (dir) {
-    const names = (params.get("names") ?? "").split("|");
-    const waypoints = dir.split(";").flatMap((part, i): EmbedWaypoint[] => {
+    const parts = dir.split(";");
+    const names = tripNamesFrom(params, parts.length);
+    const waypoints = parts.flatMap((part, i): EmbedWaypoint[] => {
       const lngLat = parseLngLat(part);
       if (!lngLat) return [];
       const name = names[i]?.trim();
@@ -187,6 +189,6 @@ export function hashOfView(view: EmbedView): string {
 export function directionsQuery(lngLat: LngLat, name: string | undefined): string {
   const q = new URLSearchParams();
   q.set("dir", `;${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`);
-  if (name) q.set("names", `|${name}`);
+  if (name) setTripNames(q, ["", name]);
   return q.toString();
 }
