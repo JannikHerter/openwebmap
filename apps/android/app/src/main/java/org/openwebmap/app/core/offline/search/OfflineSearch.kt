@@ -1985,6 +1985,8 @@ class OfflineSearch(val index: RegionIndex) {
         val shortName = 1.0 - ramp(qlen.toDouble(), 8.0, 4.0)
         // on a wide map all in view is near
         val farSpotKm = bias?.radius?.coerceIn(W.FAR_SPOT_KM, W.FAR_KM) ?: W.FAR_KM
+        // what is this far away loses this much when the word asks for one of a kind
+        fun farKind(km: Double) = W.FAR_KIND * ln(1.0 + km / (W.KIND_KM + (bias?.radius ?: W.FAR_KM)))
         // what a little-known place loses for being far away while the word may go on, unless the
         // query names its city ("aok hof"); three letters begin the names of countless villages
         // ("Hnojné"), "Drogh" those of few; with the continent in view, nothing whose name isn't
@@ -1995,7 +1997,7 @@ class OfflineSearch(val index: RegionIndex) {
                 Town.CALLED -> ramp(km, W.FAR_KM, W.KIND_BY) * unknown
                 Town.BEGUN -> ramp(km, farSpotKm, W.KIND_BY) * unknown
                 // (the national library is one of the kind, however well known)
-                Town.NO -> W.FAR_KIND * ln(1.0 + km / (W.KIND_KM + (bias?.radius ?: W.FAR_KM)))
+                Town.NO -> farKind(km)
             }
             return if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
             else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * unknown
@@ -2240,7 +2242,9 @@ class OfflineSearch(val index: RegionIndex) {
             }
             // (a town shown by that name isn't too much either: a larger one at home, a small one near)
             val named = town == Town.CALLED && vw.name == q.norm
-            val unlike = otherKind(k, v, imp) * when {
+            // (as far away as one of the kind would be: Radnice in Czechia isn't nearer than the next "radnice")
+            val farTown = if (kind && town == Town.CALLED) farKind(away) * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY)) else 0.0
+            val unlike = (otherKind(k, v, imp) + farTown) * when {
                 !named -> 1.0
                 imp >= W.KIND_TOWN && !abroad(info) -> 0.0
                 else -> ramp(away, 50.0, 50.0)

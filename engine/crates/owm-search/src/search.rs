@@ -1680,6 +1680,9 @@ fn score(
     let short_name = 1.0 - ramp(qlen as f64, 8.0, 4.0);
     // on a wide map all in view is near
     let far_spot_km = bias.map_or(w.far_km, |b| b.radius.clamp(w.far_spot_km, w.far_km));
+    // what is this far away loses this much when the word asks for one of a kind
+    let far_kind =
+        |km: f64| w.far_kind * (1.0 + km / (w.kind_km + bias.map_or(w.far_km, |b| b.radius))).ln();
     // what a little-known place loses for being far away while the word may go on, unless the
     // query names its city ("aok hof")
     let far_typed = |km: f64, town: Town, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
@@ -1689,7 +1692,7 @@ fn score(
                 Town::Called => ramp(km, w.far_km, w.kind_by) * unknown,
                 Town::Begun => ramp(km, far_spot_km, w.kind_by) * unknown,
                 // (the national library is one of the kind, however well known)
-                Town::No => w.far_kind * (1.0 + km / (w.kind_km + bias.map_or(w.far_km, |b| b.radius))).ln(),
+                Town::No => far_kind(km),
             };
         }
         // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
@@ -2102,10 +2105,17 @@ fn score(
         };
         // (a town shown by that name isn't too much either: a larger one at home, a small one near)
         let named = matches!(town, Town::Called) && vw.name.as_ref() == Some(&q.norm);
+        // (as far away as one of the kind would be: Radnice in Czechia isn't nearer than the next "radnice")
+        let unlike = other_kind((k, v), imp)
+            + if kind_tags.is_some() && matches!(town, Town::Called) {
+                far_kind(away.0) * (1.0 - ramp(imp, w.known, w.known_by))
+            } else {
+                0.0
+            };
         let unlike = match away {
             (_, false) if named && imp >= w.kind_town => 0.0,
-            (km, _) if named => other_kind((k, v), imp) * ramp(km, 50.0, 50.0),
-            _ => other_kind((k, v), imp),
+            (km, _) if named => unlike * ramp(km, 50.0, 50.0),
+            _ => unlike,
         };
         let alike = one_of_kind((k, v));
         let called = if alike { 1.0 } else { rr };
