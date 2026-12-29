@@ -1265,6 +1265,20 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the router is still waiting for the German traffic feed")
+    fun incompleteTrafficKeepsTheDriveOutOfDepartureComparisons() {
+        fakeHttp().routeCountry = "DE"
+        fakeHttp().missingTraffic = "de"
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.routeTrafficIncomplete))
+        tap("stepsButton")
+        waitForTag("steps")
+        waitForText("Komödienstraße")
+        compose.onNodeWithTag("compareDepartures").assertDoesNotExist()
+    }
+
+    @Test
     @RecordedOnly("compares the recorded drive with a closed road")
     fun directionsExplainAClosureEvenWhenTheDetourCostsNoTime() {
         val line = org.openwebmap.app.core.geo.encodePolyline(
