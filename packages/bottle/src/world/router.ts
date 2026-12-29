@@ -451,9 +451,10 @@ export class Router {
           const forwardShape = edge.forward ? edge.shape : edge.opposite.shape;
           return {
             edge_id: { value: edge.id, ...decodeGraphId(edge.id) },
-            distance: distanceM,
-            percent_along: along,
-            heading: heading(edge, along),
+            // (as many digits as Valhalla writes; the last ones differ between ARM and x86)
+            distance: rounded(distanceM, 1),
+            percent_along: rounded(along, 5),
+            heading: rounded(heading(edge, along), 1),
             edge: {
               forward: edge.forward,
               bridge: way.bridge === true,
@@ -562,8 +563,8 @@ export class Router {
           begin_shape_index: indices[i],
           end_shape_index: indices[i + 1],
           names: way.names.length ? way.names : undefined,
-          source_percent_along: i === 0 ? s.from : undefined,
-          target_percent_along: i === steps.length - 1 ? s.to : undefined,
+          source_percent_along: i === 0 ? round3(s.from) : undefined,
+          target_percent_along: i === steps.length - 1 ? round3(s.to) : undefined,
           traversability: way.oneWay ? "forward" : "both",
           lane_count: way.lanes ?? 1,
           internal_intersection: false,
@@ -945,7 +946,8 @@ function maneuvers(
   return out;
 }
 
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const rounded = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
+const round3 = (n: number) => rounded(n, 3);
 
 export const json = (value: unknown, status = 200): WireResponse => ({
   status,
