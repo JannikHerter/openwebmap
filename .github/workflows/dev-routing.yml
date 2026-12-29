@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Compile
@@ -115,7 +115,7 @@ jobs:
             --name "$RELEASE" 2>&1 | tee pack.txt
           ls -l europe.pack; df -h /
       - if: ${{ inputs.graph_only }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: graph
           compression-level: 0
@@ -142,7 +142,7 @@ jobs:
           ls -l out | tee -a build.txt; cat out/manifest.json; df -h /
           echo "Data: © OpenStreetMap contributors, ODbL 1.0, openstreetmap.org/copyright" >out/LICENCE.txt
       - if: ${{ always() && !inputs.graph_only }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kept
           compression-level: 1
@@ -152,7 +152,7 @@ jobs:
             !out/*.tmp
           retention-days: 14
       - if: ${{ !cancelled() && !inputs.graph_only }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: files
           compression-level: 0
@@ -187,8 +187,16 @@ jobs:
             echo "=== about $km km" | tee -a server.txt
             timeout 900 engine/target/release/route-ask out --routes 300 --km "$km" --vehicle "$VEHICLE" --valhalla 127.0.0.1:8002 2>&1 | tee -a server.txt || true
           done
+      - name: Put into service, update, and back
+        if: ${{ !cancelled() && !inputs.graph_only }}
+        env:
+          VEHICLE: ${{ inputs.vehicle }}
+        run: |
+          set -o pipefail
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$(git ls-remote origin refs/heads/t3/publish-packs | cut -f1)/scripts/data/publish-packs.py" -o publish-packs.py
+          scripts/ci/try-publish.sh publish-packs.py out "hierarchy.$VEHICLE" 2>&1 | tee publish.txt
       - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: results
           path: |
@@ -197,5 +205,6 @@ jobs:
             memory.txt
             routes.txt
             server.txt
+            publish.txt
           if-no-files-found: error
           retention-days: 14
