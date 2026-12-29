@@ -328,6 +328,8 @@ describe("RtRelay", FILES, () => {
     expect(delfi.length).toBe(2);
     expect(((delfi[1] ?? 0) - (delfi[0] ?? 0)) / 1000).toBe(60);
     expect(t.calls[0]?.headers["User-Agent"]).toBe("OpenWebMap-test");
+    // some name their files another type and answer 406 when it isn't accepted
+    expect(t.calls[0]?.headers.Accept).toMatch(/, \*\/\*;q=0\.1$/);
   });
 
   it("keeps serving the last good copy after a 429 and waits longer before the next request", async () => {
