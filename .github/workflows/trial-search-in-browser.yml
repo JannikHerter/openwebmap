@@ -1,6 +1,6 @@
 name: Trial - the engine's modules with the search
 on: { push: { branches: [t3/trial-search-in-browser] } }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
