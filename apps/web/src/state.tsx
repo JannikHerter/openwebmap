@@ -166,7 +166,7 @@ export interface AppState {
   /** External directions being confirmed. Kept out of the URL and history. */
   tripImport?: TripImport;
   waypoints: Array<Place | null>;
-  /** The shortcut's pending GPS fix for Start. Edits to other stops keep it. */
+  /** The shortcut's GPS request for Start, including a fix received under an open card. */
   startRequest?: symbol;
   /** Initial search in the destination field of a navigation link. */
   destinationQuery?: string;
@@ -1009,6 +1009,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }),
         view: state.view,
+        startRequest: state.view === "place" ? action.request : undefined,
       };
     }
     case "setVisit":

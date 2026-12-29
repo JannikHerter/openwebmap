@@ -277,13 +277,17 @@ function UrlSync() {
         overTrip &&
         (restored.overTrip ||
           (restored.view === "directions" && entry?.under !== lastPage.current));
+      const startRequest = sameTrip ? now.startRequest : undefined;
       if (sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
+      // On a phone only the shortcut's GPS fix can have arrived behind the card.
+      else if (startRequest && waypoints[0] && !restored.waypoints[0])
+        restored = { ...restored, waypoints: [waypoints[0], ...restored.waypoints.slice(1)] };
       lastPage.current = pageOf(before);
       dispatch({
         type: "restore",
         snapshot: restored,
-        startRequest: sameTrip ? now.startRequest : undefined,
+        startRequest: restored.overTrip || !restored.waypoints[0] ? startRequest : undefined,
       });
     };
     window.addEventListener("popstate", onPop);

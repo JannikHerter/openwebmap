@@ -84,17 +84,21 @@ test("reopening Work after browser Back waits for its own position", async () =>
   expect(box("Start").value).toBe("Your location");
 });
 
-test("Back from a place card keeps the shortcut's pending fix for the same trip", async () => {
-  const { $, map } = await openApp("/", { mobile: true, stored: shortcuts });
-  const reply = holdLocation();
-  await click($(".shortcuts .list-item"));
-  await act(async () => map.pointer("contextmenu", [13.381, 52.518]));
-  await click(button("What's here?"));
-  await goBack();
-  await reply("allow");
-  expect(box("Start").value).toBe("Your location");
-  expect(box("Destination").value).toBe("Office");
-});
+test.each(["before", "after"])(
+  "Work keeps a fix that arrives %s Back closes a place card",
+  async (when) => {
+    const { $, map } = await openApp("/", { mobile: true, stored: shortcuts });
+    const reply = holdLocation();
+    await click($(".shortcuts .list-item"));
+    await act(async () => map.pointer("contextmenu", [13.381, 52.518]));
+    await click(button("What's here?"));
+    if (when === "before") await reply("allow");
+    await goBack();
+    if (when === "after") await reply("allow");
+    expect(box("Start").value).toBe("Your location");
+    expect(box("Destination").value).toBe("Office");
+  },
+);
 
 test("a pinned route's fix leaves a station being typed into Start alone", async () => {
   await openApp("/", {
