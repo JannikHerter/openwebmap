@@ -9,11 +9,12 @@ env:
   NEW: "data-europe51-20261229"
   RUN: "52466546264"
   PASSES: "7"
+  TRUCK: "845c05913443430354179a97b2f47fd32adbd443"
   IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:4212a8562fcf266b2877c377093b6786403758c4
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 45 }
+    with: { jobs: 2, minutes: 60 }
   routes:
     needs: slots
     if: contains(github.event.head_commit.message, '[routes]') || contains(github.event.head_commit.message, '[graph]')
@@ -70,6 +71,38 @@ jobs:
       - run: node .github/trial51/check.mjs trucks
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: trucks, path: "trucks.md\ntrucks.json", retention-days: 14 }
+  truckfile:
+    needs: slots
+    if: contains(github.event.head_commit.message, '[truckfile]')
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The router of pull request 1526
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          curl -sSfL "https://github.com/$GH_REPO/archive/$TRUCK.tar.gz" | tar xz --strip-components=1 --wildcards '*/infra/valhalla'
+          docker build -q -t router infra/valhalla
+      - name: The graph
+        run: .github/trial/part.sh "$NEW" "$RUN" routing got; mv got/valhalla-next g; rm -r got; ls -l g g/lower-bounds; df -h . | tail -1
+      - name: The trucks' file, compared with the graph
+        run: |
+          mkdir out
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/g:/custom_files:ro" -v "$PWD/out:/out" --entrypoint valhalla_build_lower_bounds router \
+            --check /custom_files/valhalla.json /out "$(nproc)" truck
+          (cd out; sha256sum truck.bounds | tee truck.bounds.sha256; ls -l)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: truck-bounds-20261229, path: out, retention-days: 7, compression-level: 1, if-no-files-found: error }
+      - name: The router reads it
+        run: |
+          cp out/truck.bounds g/lower-bounds/; mkdir -p data; mv g data/valhalla; scripts/data/valhalla-limits.sh >/dev/null
+          docker run -d --name v --memory 8g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" \
+            -e use_tiles_ignore_pbf=True -e build_elevation=False -e traffic_name=traffic -e server_threads=4 router
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs v | tail -40; exit 1; }
+          curl -sS http://127.0.0.1:8002/route -d '{"costing":"truck","locations":[{"lat":47.8095,"lon":13.055},{"lat":47.3769,"lon":8.5417}]}' | jq -c .trip.summary
+          docker logs v 2>&1 | grep -i 'lower bounds'
   borders:
     needs: slots
     if: contains(github.event.head_commit.message, '[borders]')
