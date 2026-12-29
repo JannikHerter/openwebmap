@@ -198,6 +198,8 @@ type Nearby = Place & {
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
+  /** Credit a station or its address even when its price expires. */
+  fuelSource?: string;
   /** Credit a garage added by the feed even when its live count expires. */
   parkingSource?: string;
 };
@@ -506,7 +508,7 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
   return cuisineLabel(value);
 }
 
-/** Fuel prices for the stations in the list and the caps of BE and LU. */
+/** Refresh the listed stations' prices and the caps of BE and LU without repeating the search. */
 function useFuelPrices(places: Nearby[], tap: PendingTap) {
   const stations = places.filter((p) => p.def?.id === "fuel");
   const [state, setState] = useListAnswer(stations, {
@@ -517,22 +519,22 @@ function useFuelPrices(places: Nearby[], tap: PendingTap) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: setState changes with the stations
   useEffect(() => {
     if (!stations.length) return;
-    const controller = new AbortController();
-    fetchFuel(stationBounds(stations), controller.signal)
-      .then(async (res) => {
-        if (tap.current) await tap.current;
-        if (controller.signal.aborted) return;
-        // feed stations added to the list carry their own id: theirs, and not an OSM one's
-        const listed = new Set(stations.map((p) => p.id));
-        const byId = assignStations(
-          stations.filter((p) => !isFeedStation(p.id)),
-          res.stations.filter((s) => !listed.has(s.id)),
-        );
-        for (const s of res.stations) if (listed.has(s.id)) byId.set(s.id, s);
-        setState({ byId, max: res.max, sources: res.sources ?? {} });
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    const bounds = stationBounds(stations);
+    // Feed stations added to the list carry their own id: theirs, and not an OSM one's.
+    const listed = new Set(stations.map((p) => p.id));
+    const osm = stations.filter((p) => !isFeedStation(p.id));
+    return refreshList(async (signal) => {
+      const res = await listFeed(stations, fetchFuel, bounds, signal);
+      if (tap.current) await tap.current;
+      if (signal.aborted) return;
+      if (!res) return setState(); // don't rank stations by prices we couldn't refresh
+      const byId = assignStations(
+        osm,
+        res.stations.filter((s) => !listed.has(s.id)),
+      );
+      for (const s of res.stations) if (listed.has(s.id)) byId.set(s.id, s);
+      setState({ byId, max: res.max, sources: res.sources ?? {} });
+    });
   }, [setState, tap]);
   return state;
 }
@@ -1106,15 +1108,22 @@ export function CategoryPanel() {
             // stations with prices that the search index doesn't have
             const known = knownFor(fuelDef);
             const stations = assignStations(known, fuel.stations);
+            const credit = (s: FuelStation) => fuel.sources?.[s.source]?.name ?? MTSK_SOURCE;
             for (const [i, p] of list.entries()) {
-              const address = stations.get(p.id)?.address;
-              if (address) list[i] = { ...p, feedAddress: address };
+              const station = stations.get(p.id);
+              if (!p.addr?.city && station?.address)
+                list[i] = { ...p, feedAddress: station.address, fuelSource: credit(station) };
             }
             const matched = new Set([...stations.values()].map((s) => s.id));
             for (const station of fuel.stations) {
               const distance = distanceM(center, station.lngLat);
               if (matched.has(station.id) || distance > radiusKm * 1000) continue;
-              list.push({ ...placeFromStation(station), def: fuelDef, distance });
+              list.push({
+                ...placeFromStation(station),
+                def: fuelDef,
+                distance,
+                fuelSource: credit(station),
+              });
             }
           }
           // live-feed places carry no OSM tags: they can't show they pass a filter
@@ -1280,19 +1289,19 @@ export function CategoryPanel() {
     ),
   );
   // … and of the prices: the open feeds', MTS-K (§ 7 MTSKraftV), Statbel, STATEC
-  const fuelSources = kind
-    ? [
-        ...new Set(
-          shown.flatMap((p) => {
-            const station = fuel.byId.get(p.id);
-            if (station?.prices[kind] !== undefined)
-              return [fuel.sources[station.source]?.name ?? MTSK_SOURCE];
-            const max = p.def?.id === "fuel" ? maxPricesAt(p, fuel.max) : undefined;
-            return max?.prices[kind] !== undefined ? [MAX_SOURCES[max.source].name] : [];
-          }),
-        ),
-      ]
-    : [];
+  const fuelSources = new Set<string>();
+  for (const p of shown) {
+    if (p.def?.id !== "fuel") continue;
+    const station = fuel.byId.get(p.id);
+    const priced = kind && station?.prices[kind] !== undefined;
+    if (station && (priced || p.fuelSource))
+      fuelSources.add(fuel.sources[station.source]?.name ?? MTSK_SOURCE);
+    else if (p.fuelSource) fuelSources.add(p.fuelSource);
+    if (kind && !priced) {
+      const max = maxPricesAt(p, fuel.max);
+      if (max?.prices[kind] !== undefined) fuelSources.add(MAX_SOURCES[max.source].name);
+    }
+  }
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -1709,11 +1718,11 @@ export function CategoryPanel() {
           <LicensedText text={`${t("chargingLive")} · ${chargingSourcesLine(chargingSources)}`} />
         </p>
       ) : null}
-      {fuelSources.length ? (
+      {fuelSources.size ? (
         // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">
           <LicensedText
-            text={`${t("fuelPrices")} · ${t("chargingSource")}: ${fuelSources.join(", ")}`}
+            text={`${t(kind ? "fuelPrices" : "fuel")} · ${t("chargingSource")}: ${[...fuelSources].join(", ")}`}
           />
         </p>
       ) : null}
