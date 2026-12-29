@@ -344,7 +344,9 @@ labels, shadows and materials. See also [the native phone and car map](android.m
 
 **What is measured and what is guessed.** The basemap supplies outlines, parts,
 some heights and addresses. At zooms 13 and 14 it merges many neighbours. Draw only the
-skyline (24 m and up) and parts there. At 15 and above the worker loads
+skyline (24 m and up) there, with the parts from 14. The tiles of 13 have no parts and
+nothing that tells an outline with parts apart, so such a building is a plain block as
+high as its highest part until 14: Cologne Cathedral looks like a tower block from afar. At 15 and above the worker loads
 `models3d.ts` for the detailed view. The page loads the lighting and materials
 in `shading3d.ts` on the first tilt. Start the new style immediately so the workers
 can build the meshes while those shaders download. Wait to draw the meshes until
