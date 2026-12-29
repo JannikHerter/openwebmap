@@ -263,7 +263,7 @@ overture_copy() { [[ $(head -n 1 "$DIR/jsonl/$1.jsonl" 2>/dev/null) == *'"src":"
 
 asked=0 failed=() missing=() copies=()
 # sources whose last download failed, those that sent a file that doesn't convert, and those that
-# answered with a refusal or "not found" (HTTP 4xx)
+# answered with a refusal or "not found" (HTTP 4xx but 408)
 declare -A unreachable=() changed=() refused=()
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)

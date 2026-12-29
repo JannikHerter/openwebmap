@@ -287,7 +287,7 @@ of its own (`registers`), and for those still missing at its end once more on an
 **A German state that doesn't answer** has Overture's copy in its place by then. The second runner still
 asks for the state's own file, two tries five minutes apart, and the copy stays if there is no answer. Baden-Württemberg
 answered three builds from 25 to 26 December 2026 and not the one of 29 December, whose index then lacked 98,653 of
-Germany's house numbers. It doesn't ask when the portal refused (HTTP 4xx: we don't go around that), nor for North
+Germany's house numbers. It doesn't ask when the portal refused (HTTP 4xx, except 408, a timeout: we don't go around that), nor for North
 Rhine-Westphalia, which has never answered GitHub (`NO_ANSWER_TO_GITHUB` in `download-addresses.sh`).
 
 **Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't

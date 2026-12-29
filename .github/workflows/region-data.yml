@@ -525,9 +525,10 @@ jobs:
           read -ra copies <<<"$COPIES"
           echo "::notice::address registers asked for by a second runner, to replace Overture's copy: $COPIES"
           scripts/ci/measure.sh "address registers for copies" scripts/data/download-addresses.sh "${copies[@]}"
-      # (never an empty artifact, as above)
+      # (never an empty artifact, as above; nor what a step out of time left half-written)
       - run: |
           mkdir -p data/addresses/jsonl
+          rm -f data/addresses/jsonl/*.part
           ls data/addresses/jsonl | tee data/addresses/jsonl/registers-again.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
