@@ -8,11 +8,11 @@ on:
 permissions: { contents: read, actions: read, packages: read }
 concurrency: { group: gb-latency, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
-env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52557843874", IMAGE_NAME: "image-far", MOTIS_SHA: "1531f57855a6c4c11877f64666f2098f4cead7a08205479d30f36abe38c318d2", BEST: "to be chosen" }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52557843874", IMAGE_NAME: "image-far", MOTIS_SHA: "1531f57855a6c4c11877f64666f2098f4cead7a08205479d30f36abe38c318d2", BEST: "OWM_PING_FAR=0 OWM_TIME_FAR=0 OWM_FAR_MORE=60" }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 4, minutes: 80 }
+    with: { jobs: 5, minutes: 80 }
   ask:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
@@ -25,6 +25,7 @@ jobs:
           - { turn: 1, slot: 0, servers: "now-x now-ctl gb-best now-best" }
           - { turn: 2, slot: 1, servers: "now-ctl gb-best now-best now-x" }
           - { turn: 3, slot: 2, servers: "gb-best now-best now-x now-ctl" }
+          - { turn: 4, slot: 4, servers: "gb-x gb-best now-x now-best" }   # GB's answers with live data, with and without the switches
     env: { PART: peak, SERVERS: "${{ matrix.servers }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
