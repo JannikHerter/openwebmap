@@ -311,8 +311,8 @@ pub struct Report {
 pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let started = Instant::now();
     let log = |what: &str| eprintln!("{:6.1} s  {what}", started.elapsed().as_secs_f64());
-    if [o.threads, o.area, o.bucket, o.kinds].contains(&0) {
-        return Err(io::Error::other("--threads, --area, --bucket and --kinds are at least 1"));
+    if [o.threads, o.area, o.bucket, o.kinds, o.shape.part].contains(&0) {
+        return Err(io::Error::other("--threads, --area, --bucket, --kinds and --part are at least 1"));
     }
     let e = Engine::open(index)?;
     let inside = |d: &Doc| {
@@ -2055,6 +2055,35 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Areas are cut at a place's own coordinate, which may be where a cell of the map begins.
+    #[test]
+    fn a_place_on_the_line_between_areas_is_found_from_the_other_side() {
+        let is_place = |l: &&str| l.contains(r#""type":"Place""#);
+        let mut places: String =
+            PLACES.lines().filter(|l| !is_place(l)).map(|l| format!("{l}\n")).collect();
+        for i in 0..16 {
+            // (eight of them to 5.625, then eight more)
+            let lon = if i < 8 { 5.625 - 0.002 * (7 - i) as f64 } else { 5.625 + 0.004 * (i - 7) as f64 };
+            let north = if i < 8 { 7 - i } else { i };
+            let lat = 51.0 + 0.0001 * north as f64;
+            let id = 90_000 + i;
+            places += &format!(
+                r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"N","object_id":{id},"osm_key":"amenity","osm_value":"cafe","address_type":"other","importance":0.01,"name":{{"name":"Café {i}"}},"country_code":"be","centroid":[{lon:.7},{lat:.7}]}}]}}"#
+            );
+            places += "\n";
+        }
+        let dir = packed_of("line", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+        let q = "lon=5.64697365625&lat=51&radius=1.538&limit=50&osm_tag=amenity:cafe";
+        let server = found(&server::handle_reverse(&e, q).unwrap());
+        assert!(server.contains(&90_007), "{server:?}");
+        let (answers, _) = host.round(&[format!("/reverse?{q}")]).unwrap();
+        assert_eq!(found(&answers[0].1), server);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A village's municipality counts in the ranking: the pack has it with the address, in the server's order.
     #[test]
     fn the_municipality_of_a_village_counts_as_on_the_server() {
@@ -2302,17 +2331,49 @@ mod tests {
             let ask = [format!("/api?q={q}&limit=5&lon=4.31&lat=51.01&zoom=13")];
             let open = |broken| {
                 let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
-                let host = Host::open(file, 1 << 24, Limits::default()).unwrap();
-                Host { broken, ..host }
+                let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+                host.broken = broken;
+                host
             };
             let mut host = open(None);
             let first = host.round(&ask).unwrap().0;
             // (the first one is the root)
             for block in &host.loaded[1..] {
-                if let Ok((answers, _)) = open(Some(*block)).round(&ask) {
-                    assert_eq!(answers, first, "{q}: {block:?}");
-                    unneeded += 1;
+                match open(Some(*block)).round(&ask) {
+                    Ok((answers, _)) => {
+                        assert_eq!(answers, first, "{q}: {block:?}");
+                        unneeded += 1;
+                    }
+                    Err(e) => assert!(e.to_string().ends_with("the pack is damaged"), "{q}: {e}"),
                 }
+            }
+        }
+        assert!(unneeded > 0);
+        // … and with a tag, where farther areas are asked for before it is clear that they are needed: the
+        // same, whichever block arrives first
+        let mut unneeded = 0;
+        for k in [8, 9, 10, 12] {
+            let ask = ["/reverse?lon=4.2&lat=50.4&radius=50&limit=50&osm_tag=amenity:restaurant".to_string()];
+            let open = |broken, slow| {
+                let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+                let mut host =
+                    Host::open(file, 1 << 24, Limits { tagged: 1 << k, ..Limits::default() }).unwrap();
+                (host.broken, host.slow) = (broken, slow);
+                host
+            };
+            let mut host = open(None, None);
+            let first = host.round(&ask).unwrap().0;
+            for block in &host.loaded[1..] {
+                let [all, slow, slow_too] = [None, Some(false), Some(true)].map(|slow| match open(Some(*block), slow).round(&ask) {
+                    Ok((answers, _)) => Some(answers),
+                    Err(e) => {
+                        assert!(e.to_string().ends_with("the pack is damaged"), "{k}: {e}");
+                        None
+                    }
+                });
+                assert!(all.as_ref().is_none_or(|a| *a == first), "{k}: {block:?}");
+                assert_eq!((&slow, &slow_too), (&all, &all), "{k}: {block:?}");
+                unneeded += all.is_some() as u32;
             }
         }
         assert!(unneeded > 0);

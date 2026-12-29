@@ -65,6 +65,8 @@ pub struct Host {
     trips: Vec<BTreeMap<String, usize>>,
     /// arrives with a wrong byte
     pub broken: Option<Range>,
+    /// one block arrives at a time: the first or the last one of the file that is missing
+    pub slow: Option<bool>,
     /// what the last requests loaded, before ranges are joined
     pub loaded: Vec<Range>,
 }
@@ -89,6 +91,7 @@ impl Host {
             trace: false,
             trips: Vec::new(),
             broken: None,
+            slow: None,
             loaded: Vec::new(),
         })
     }
@@ -193,9 +196,12 @@ impl Host {
     }
 
     fn load(&mut self, store: &Store, t: &mut Traffic) -> io::Result<bool> {
-        let wants = store.take_wants();
+        let mut wants = store.take_wants();
         if wants.is_empty() {
             return Ok(false);
+        }
+        if let Some(last) = self.slow {
+            wants = vec![wants[if last { wants.len() - 1 } else { 0 }]];
         }
         t.round_trips += 1;
         self.loaded.extend(&wants);

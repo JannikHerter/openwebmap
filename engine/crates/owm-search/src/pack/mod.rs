@@ -705,9 +705,9 @@ impl<'a> Searcher<'a> {
         }
         let Some(area) = self.pack.area_of(id) else { return Ok(None) };
         let h = self.header(area)?;
-        let Some(b) = h.with_id(id) else { return Ok(None) };
-        self.bucket(&h, b.link)?;
-        Ok(self.session.borrow().by_id.get(&id).cloned())
+        // (every place of an area is in the block that is looked up by its id)
+        self.bucket(&h, h.with_id(id).ok_or(Stop::Damaged)?.link)?;
+        self.session.borrow().by_id.get(&id).cloned().map(Some).ok_or(Stop::Damaged)
     }
 
     /// The tags of a place that don't stand with it.
@@ -1656,7 +1656,8 @@ impl<'a> Searcher<'a> {
         let (w, e, north, s) = (lon(cells.x.0), lon(cells.x.1 + 1), lat(cells.y.0), lat(cells.y.1 + 1));
         let there = |a: &Area| {
             let b = a.bounds.map(model::dec_coord);
-            b[0] < e && b[2] > w && b[1] < north && b[3] > s
+            // (a place may be right on the line where a cell begins, and its area ends there)
+            b[0] <= e && b[2] >= w && b[1] <= north && b[3] >= s
         };
         let areas = self.pack.areas.iter().enumerate().filter(|a| there(a.1));
         // (the cells reach much further than anybody asks. A bit more: the distance to a box is not exact)
@@ -1686,7 +1687,7 @@ impl<'a> Searcher<'a> {
                 pending.now(self.header(i))?
             } else {
                 if !self.is_apart::<Header>("areas", header.at) {
-                    pending.now(self.store.linked(self.pack.id, "areas", header))?;
+                    self.ahead(self.store.linked(self.pack.id, "areas", header))?;
                 }
                 None
             };
