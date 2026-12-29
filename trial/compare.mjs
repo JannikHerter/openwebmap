@@ -11,7 +11,9 @@ const url = (p) => `/api?${new URLSearchParams(p)}`;
 const swap = (w) => { const c = [...w], k = Math.floor(c.length / 2); [c[k - 1], c[k]] = [c[k], c[k - 1]]; return c.join(""); };
 const letters = [..."abdeghklmnoprstv"];
 const PLACES = 40;
-const kindWords = readFileSync("src-OLD/engine/crates/owm-search/src/kinds.txt", "utf8").trim().split("\n");
+// (tags, a tab, the words with | between them: until 29 December this took whole lines as words)
+const kindWords = readFileSync("src-OLD/engine/crates/owm-search/src/kinds.txt", "utf8").trim().split("\n").flatMap((l) => l.split("\t")[1].split("|"));
+if (!kindWords.includes("kino") || kindWords.some((w) => /[=|\t]/.test(w))) throw new Error("these aren't the words for kinds of places");
 const requests = [], per = {};
 const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
 const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]), words: Array.from({ length: 60 }, () => kindWords[Math.floor(rnd() * kindWords.length)]) }));
