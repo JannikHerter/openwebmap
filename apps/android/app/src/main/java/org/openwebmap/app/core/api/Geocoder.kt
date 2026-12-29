@@ -217,7 +217,7 @@ private val PART_OF_STATION = setOf(
     "railway=train_station_entrance", "railway=yard", "railway=service_station",
     "building=train_station",
 )
-private val STATION = setOf("railway=station", "public_transport=station")
+internal val STATION = setOf("railway=station", "public_transport=station")
 private const val STATION_M = 500.0
 private val WIKIDATA_ITEM = Regex("Q[0-9]+")
 
