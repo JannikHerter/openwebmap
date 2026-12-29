@@ -48,6 +48,11 @@ impl Shelf {
     }
 
     #[cfg(feature = "write")]
+    pub fn memory(&self) -> usize {
+        self.bytes.get()
+    }
+
+    #[cfg(feature = "write")]
     pub fn strays(&self) -> usize {
         use super::{Header, Places};
         let kept = self.kept.borrow();

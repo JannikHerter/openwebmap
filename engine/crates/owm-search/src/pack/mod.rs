@@ -464,6 +464,14 @@ struct Joined {
 #[derive(Default)]
 struct Pending(Cell<bool>);
 
+/// What is asked for because it may be needed next: it may be missing now, but not be damaged or too much.
+fn ahead<T>(a: Answer<T>) -> Answer<()> {
+    match a {
+        Err(Stop::Damaged) => Err(Stop::Damaged),
+        _ => Ok(()),
+    }
+}
+
 impl Pending {
     fn now<T>(&self, a: Answer<T>) -> Answer<Option<T>> {
         match a {
@@ -582,9 +590,16 @@ impl<'a> Searcher<'a> {
         if session.memory > self.pack.limits.memory { Err(Stop::Damaged) } else { Ok(()) }
     }
 
+    /// … and for the next search. (What is too much for this one doesn't stay either.)
     fn keep<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, memory: usize) -> Answer<Rc<T>> {
+        let what = self.hold(section, at, what, memory)?;
         self.shelf.put(section, at, what.clone(), memory);
-        self.hold(section, at, what, memory)
+        Ok(what)
+    }
+
+    /// Whether this search or one before it has made something of a block: its bytes aren't needed.
+    fn is_apart<T: 'static>(&self, section: &'static str, at: u64) -> bool {
+        self.session.borrow().held.has::<T>(section, at) || self.shelf.has::<T>(section, at)
     }
 
     /// A block taken apart, by this search or one before it. `memory`: the bytes that this takes, all of
@@ -929,9 +944,9 @@ impl<'a> Searcher<'a> {
             .collect();
         // what the ranking will ask for next, with the first load
         for (_, word, _) in &forms {
-            let _ = self.address_words(word, true);
+            ahead(self.address_words(word, true))?;
             if let (Some(c), None) = (self.guess.get(), kind) {
-                let _ = self.branch(&tree::country_word(c, word), true);
+                ahead(self.branch(&tree::country_word(c, word), true))?;
             }
         }
         // a word that no place has: nothing else has to be loaded to know that none fits
@@ -1108,8 +1123,8 @@ impl<'a> Searcher<'a> {
         for area in self.pack.around(at.0, at.1, places) {
             if short {
                 let top = self.pack.areas[area].top;
-                if !self.shelf.has::<Places>("areas", top.at) {
-                    let _ = self.store.linked(self.pack.id, "areas", top);
+                if !self.is_apart::<Places>("areas", top.at) {
+                    ahead(self.store.linked(self.pack.id, "areas", top))?;
                 }
             }
             let Some(h) = pending.now(self.header(area))? else { continue };
@@ -1672,8 +1687,7 @@ impl<'a> Searcher<'a> {
             let h = if nearer {
                 pending.now(self.header(i))?
             } else {
-                let held = self.session.borrow().held.has::<Header>("areas", header.at);
-                if !held && !self.shelf.has::<Header>("areas", header.at) {
+                if !self.is_apart::<Header>("areas", header.at) {
                     pending.now(self.store.linked(self.pack.id, "areas", header))?;
                 }
                 None
@@ -1744,8 +1758,11 @@ impl<'a> Searcher<'a> {
         }
         // (the sheet, and the places that its streets are)
         type Both = (Rc<Sheet>, Places);
-        let (both, memory): (Rc<Both>, usize) = match self.shelf.with_size("houses", number as u64) {
-            Some(known) => known,
+        let both: Rc<Both> = match self.shelf.with_size("houses", number as u64) {
+            Some((both, memory)) => {
+                self.takes(memory)?;
+                both
+            }
             None => {
                 let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
                 let (sheet, streets) =
@@ -1753,12 +1770,12 @@ impl<'a> Searcher<'a> {
                 let streets = place::counted(streets);
                 let places = place::places_memory(&streets) + place::addresses_memory(&streets);
                 let memory = sheet.memory() + places;
+                self.takes(memory)?;
                 let b = Rc::new((Rc::new(sheet), streets));
                 self.shelf.put("houses", number as u64, b.clone(), memory);
-                (b, memory)
+                b
             }
         };
-        self.takes(memory)?;
         self.known(&both.1, KNOWN_SHEETS, number as u64);
         self.session.borrow().held.put(KNOWN_SHEETS, number as u64, both.0.clone(), 0);
         Ok(both.0.clone())

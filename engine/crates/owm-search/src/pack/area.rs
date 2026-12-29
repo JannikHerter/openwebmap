@@ -74,6 +74,8 @@ pub struct Area {
     /// its header, then the best known places (for one or two letters); the other blocks follow
     pub header: Link,
     pub top: Link,
+    /// where the last of them ends
+    pub end: u64,
 }
 
 impl Area {
@@ -136,9 +138,9 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
         let top = Link { at: at.checked_add(header.len as u64)?, len: top };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
         let reach = [5, 6, 7, 8].map(column);
-        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
-        id = id.checked_add(places)?;
         at = top.at.checked_add(top.len as u64)?.checked_add(more as u64)?;
+        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top, end: at });
+        id = id.checked_add(places)?;
     }
     Some(out)
 }
@@ -217,6 +219,10 @@ impl Header {
         for _ in 0..r.count()? {
             let country = r.varint()?.try_into().ok()?;
             countries.push((country, from_corner(&mut r, 0)?, from_corner(&mut r, 1)?));
+        }
+        // (a block of another area would bring that one's places, and addresses that nobody counts)
+        if details.at.checked_add(details.len as u64)? > area.end {
+            return None;
         }
         let addresses = addresses(&mut r, shared)?;
         Some(Header {

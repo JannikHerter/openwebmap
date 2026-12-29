@@ -254,7 +254,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         let table = addresses(&mut r, &shared)?;
         places(&mut r, &shared, 100, &table)
     };
-    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, ..Area::default() };
+    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, end: 1 << 40, ..Area::default() };
     let house = |n: u64| SourceHouse {
         house: House {
             lon: 61_000_000,
@@ -458,7 +458,7 @@ fn what_blocks_say_they_take_is_what_they_take() {
 
     // an area's header: addresses of which each part is an empty list of names (a byte), and one word after
     // the other that begins like the last one, which are a few bytes each too
-    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, ..Area::default() };
+    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, end: 1 << 40, ..Area::default() };
     let buckets = |list: &[(String, Link, u32)], common: &[String]| {
         let parts = area::write::Parts {
             points: Link::default(),
@@ -483,6 +483,10 @@ fn what_blocks_say_they_take_is_what_they_take() {
     assert!(none.ends_with(&[0, 0]));
     let parts = [varint(50_000), vec![0; 50_001]].concat();
     check("empty parts", &[&none[..none.len() - 2], &parts].concat(), &read_header);
+    // a header whose blocks reach into the next area
+    let long = buckets(&[("a".into(), Link { at: 0, len: 900 }, 1)], &[]);
+    let of = |end| Header::parse(&long, &Area { end, ..small }, &shared).is_some();
+    assert!(of(900) && !of(899));
     let words: Vec<String> = (10_000..15_000).map(|i| format!("{}{i}", "a".repeat(100))).collect();
     let list: Vec<_> = words.iter().map(|w| (w.clone(), Link::default(), 0)).collect();
     check("buckets", &buckets(&list, &[]), &read_header);
@@ -650,11 +654,11 @@ fn areas_are_what_the_lines_cut() {
     let none = area::write::areas(all, &[]).0;
     assert_eq!(area::areas(&mut Reader(&none)), Some(Vec::new()));
     let back = area::areas(&mut Reader(&out)).unwrap();
-    let at = |a: Area, at| {
+    let at = |a: Area, at, end| {
         let top = Link { at: at + a.header.len as u64, ..a.top };
-        Area { header: Link { at, ..a.header }, top, ..a }
+        Area { header: Link { at, ..a.header }, top, end, ..a }
     };
-    assert_eq!(back, [at(one, 0), at(two, 1000), at(three, 1050)]);
+    assert_eq!(back, [at(one, 0, 1000), at(two, 1000, 1050), at(three, 1050, 1110)]);
     // damaged: no endless cutting, no crash
     for i in 0..out.len() {
         for v in [0, 1, 2, 0x7F, 0x80, 0xFF] {
