@@ -6,6 +6,7 @@ import { HikingRoutes } from "../src/hikes.ts";
 import type { MotisStop } from "../src/motis.ts";
 import { type Reached, reachedStops, thinned, timetableRange } from "../src/reach.ts";
 import { createApp } from "../src/server.ts";
+import { Calls } from "./calls.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const HOME = { lat: 48.4, lon: 10 };
@@ -202,9 +203,13 @@ it("the endpoint refuses what it can't answer, and too much of it", async () => 
 
 it("the endpoints keep two areas and two hikes per client, and a hike of somebody else waits for one area", async () => {
   const held: Array<() => void> = [];
+  const calls = new Calls();
   class Held extends Trains {
     override async stopsNear(p: LatLon, radiusM: number) {
-      await new Promise<void>((go) => held.push(go));
+      await new Promise<void>((go) => {
+        held.push(go);
+        calls.record();
+      });
       return super.stopsNear(p, radiusM);
     }
   }
@@ -219,26 +224,22 @@ it("the endpoints keep two areas and two hikes per client, and a hike of somebod
     const res = await app.request(`/api/v1/${path}`, { headers: { "x-client-ip": client } });
     done.push(`${name} ${res.status}`);
   };
-  /** Lets everything that can go on now do so. */
-  const settled = async () => {
-    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  };
   const area = (max: number) => `reach?lat=48.4&lon=10&time=${START}&max=${max}`;
   // (one network's addresses are one client)
-  ask("first", area(1800), "2001:db8:1:2::1");
-  await settled();
-  ask("second", area(2400), "2001:db8:1:2::2");
-  ask("third", area(3000), "2001:db8:1:2::3");
+  const first = ask("first", area(1800), "2001:db8:1:2::1");
+  await calls.waitFor();
+  const second = ask("second", area(2400), "2001:db8:1:2::2");
+  const third = ask("third", area(3000), "2001:db8:1:2::3");
   // (there is no such route: it is enough to see that they had their turn)
   const hike = "hikes/route?id=r9&lat=48&lon=10";
-  for (const name of ["hike 1", "hike 2", "hike 3"]) ask(name, hike, "198.51.100.7");
-  await settled();
+  const hikes = [1, 2, 3].map((n) => ask(`hike ${n}`, hike, "198.51.100.7"));
+  await Promise.all([second, hikes[0]]);
   // (503 for a hike would tell the apps that there are none here)
   expect(done).toEqual(["second 503", "hike 1 429"]);
   held.shift()?.();
-  await settled();
+  await Promise.all([first, hikes[1], calls.waitFor(2)]);
   expect(done.slice(2).sort()).toEqual(["first 200", "hike 2 404"]);
   held.shift()?.();
-  await settled();
+  await Promise.all([third, hikes[2]]);
   expect(done.slice(4).sort()).toEqual(["hike 3 404", "third 200"]);
 });
