@@ -1,7 +1,7 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { lks94ToWgs84 } from "@openwebmap/shared/projections";
 import type { Matcher } from "../matcher.ts";
-import { lks94ToWgs84 } from "../projections.ts";
 import { connectedParts, splitFlow } from "../valhalla.ts";
 import { MIN_FLOW_PER_H } from "./cita-flow.ts";
 import { addSlowEdge, referenceSpeed } from "./detectors.ts";

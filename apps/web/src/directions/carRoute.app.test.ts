@@ -59,6 +59,38 @@ test("car routes offer the fastest and shortest choices using the trip estimates
   expect(hint()).not.toBeNull();
 });
 
+test.each(["primary", "late alternative"])(
+  "a failed motorway match on the %s leaves the first route selected without a fastest claim",
+  async (partial) => {
+    const from: LngLat = [7, 51];
+    const to: LngLat = [7.2, 51];
+    // Only the motorway needs a speed lookup. The router stub returns no matching edges.
+    const trip = straightTrip([from, to], {
+      summary: { time: 1300, has_highway: partial === "primary" },
+    });
+    const other = {
+      trip: straightTrip([from, to], {
+        lines: [[from, [7.1, 51.03], to]],
+        summary: { time: 1200, has_highway: partial === "late alternative" },
+      }),
+    };
+    const { $$ } = await openApp("/?dir=7,51;7.2,51&mode=auto", {
+      stored: { "route-options": { speeds: { auto: 90 } } },
+      routes: straightRoutes((body) => {
+        if (partial === "primary") return { trip, alternates: [other] };
+        return body.exclude_locations ? other : { trip };
+      }),
+    });
+    const cards = () => $$(".route-option");
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards()[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(cards()[0]?.textContent).toContain("Shortest");
+    expect(screen.queryByText("Fastest")).toBeNull();
+    await click(cards()[1]);
+    expect(cards()[1]?.getAttribute("aria-pressed")).toBe("true");
+  },
+);
+
 test("car routes compare fuel and time with the selected route, for the chosen engine", async () => {
   const { $, $$ } = await openApp(DRIVE, {
     routes: {
@@ -223,6 +255,73 @@ test.each([
   await waitFor(() => expect($(".traffic-summary")?.textContent).toBe(says));
   expect($('.route-option[aria-pressed="true"]')?.textContent).toContain("Fastest");
   expect($$(".route-option")[0]?.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("a route planned during the reset still warns after the feeds recover", async () => {
+  const { $ } = await openApp("/?dir=7,51;7.02,51&names=Origin|Destination&mode=auto", {
+    routes: {
+      ...straightRoutes(() =>
+        Response.json(
+          {
+            trip: straightTrip([
+              [7, 51],
+              [7.02, 51],
+            ]),
+          },
+          { headers: { "X-Owm-Traffic-Missing": "nl,de" } },
+        ),
+      ),
+      "/api/traffic/v1/sources": {
+        sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }],
+      },
+    },
+  });
+  await screen.findByText(/Live traffic was incomplete/);
+  expect($(".traffic-summary")).toBeNull();
+  expect($(".route-summary")).not.toBeNull();
+});
+
+test.each([
+  { usualS: 1500, says: "No delays known from live traffic data" },
+  { usualS: 1320, says: "3 min slower due to traffic" },
+])("a slower choice counts only traffic on its own roads: $says", async ({ usualS, says }) => {
+  const from: LngLat = [7, 51];
+  const to: LngLat = [7.2, 51];
+  const way = (lat: number, time: number) => ({
+    trip: straightTrip([from, to], { lines: [[from, [7.1, lat], to]], summary: { time } }),
+  });
+  const primary = way(51, 1200);
+  const own = later<object>();
+  let traces = 0;
+  const { $, $$ } = await openApp("/?dir=7,51;7.2,51&names=Origin|Destination&mode=auto", {
+    routes: {
+      ...straightRoutes(() => ({ ...primary, alternates: [way(51.03, 1500)] })),
+      "/api/traffic/v1/sources": {
+        sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }],
+      },
+      "/api/route/trace_route": async (request) => {
+        const body = await bodyOf(request);
+        if (body.costing_options?.auto?.speed_types.includes("current") !== false)
+          return { matchings: [] };
+        traces++;
+        return own.promise;
+      },
+    },
+  });
+  const summary = () => $(".traffic-summary")?.textContent;
+  const select = (i: number) => click($$(".route-option")[i]);
+  await waitFor(() => expect(summary()).toContain("No delays known"));
+  expect(traces).toBe(0);
+  await select(1);
+  await waitFor(() => expect(traces).toBe(1));
+  expect(summary()).toBeUndefined();
+  await own.resolve({ trip: { summary: { time: usualS } } });
+  await waitFor(() => expect(summary()).toBe(says));
+  await select(0);
+  expect(summary()).toContain("No delays known");
+  await select(1);
+  await waitFor(() => expect(summary()).toBe(says));
+  expect(traces).toBe(1);
 });
 
 test("the Start bar explains a closure only once lifting it changes the live route", async () => {

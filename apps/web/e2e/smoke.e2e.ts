@@ -14,11 +14,9 @@ test.describe("homepage without JavaScript", () => {
   });
 });
 
-test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
-  page,
-  devBuild,
-  isMobile,
-}) => {
+test("the map downloads alongside the app and slow map code doesn't hold up search", {
+  tag: "@production",
+}, async ({ page, devBuild, isMobile }) => {
   test.skip(devBuild, "the production build splits the app and map into bundles");
   let releaseApp = () => {};
   const app = new Promise<void>((resolve) => {
@@ -96,7 +94,9 @@ test("the first map still draws when the browser ends its startup worker", {
   if (devBuild) await mapIdle(page);
 });
 
-test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {
+test("a shared place looks up its details while the card downloads", {
+  tag: "@production",
+}, async ({ page, devBuild }) => {
   test.skip(devBuild, "the dev build loads all views up front");
   let release = () => {};
   const card = new Promise<void>((resolve) => {

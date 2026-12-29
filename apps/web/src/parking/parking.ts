@@ -26,7 +26,7 @@ export async function fetchParking(
     return { ...res, sites };
   }
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const request = fetch(`/api/places/v1/parking?bbox=${bbox}`, {
+  const request = fetch(`/api/places/v1/parking?bbox=${bbox}&riders=1`, {
     signal: withTimeout(signal),
   }).then(async (res) => (res.ok ? ((await res.json()) as ParkingResponse) : undefined));
   const entry = { box: [w, s, e, n] as const, at: now, res: request as Promise<ParkingResponse> };

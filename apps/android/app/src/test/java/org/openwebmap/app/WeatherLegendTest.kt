@@ -29,6 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.api.RadarAround
 import org.openwebmap.app.core.api.RadarFrame
 import org.openwebmap.app.core.api.RadarFrames
@@ -96,11 +97,24 @@ class WeatherLegendTest {
     }
 
     @Test
+    fun sensorOnlyLegendHasNoIndexScale() {
+        val sensor = AirStation(id = "airgradient:42", monitorId = 42, lon = 44.5, lat = 40.2)
+        compose.setContent {
+            OwmTheme(ThemeChoice.LIGHT) {
+                LegendSurface { AirScale(AirUi(stations = listOf(sensor)), null) }
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.onAllNodesWithText(context.getString(R.string.airSensor), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText(context.getString(R.string.airVeryGood), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
     fun darkLegendsDrawLightLabelsAndPlaybackIcon() {
         compose.setContent {
             OwmTheme(ThemeChoice.DARK) {
                 Column {
-                    LegendSurface { AirScale(AirUi(stations = emptyList())) }
+                    LegendSurface { AirScale(AirUi(stations = emptyList()), null) }
                     RadarBar(RadarUi(frames), null, {}, {}, {})
                 }
             }

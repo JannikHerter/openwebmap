@@ -16,6 +16,8 @@ data class TimelineDay(
     val day: LocalDate,
     val load: Load = Load.LOADING,
     val segments: List<Segment> = emptyList(),
+    /** Deletions already accounted for when reading these segments. */
+    val deletionCount: Int = 0,
     /** Names of the visits found so far, by the visit's start. */
     val names: Map<Long, VisitName> = emptyMap(),
     /** The visit or trip picked in the list (its start): shown on the map. */

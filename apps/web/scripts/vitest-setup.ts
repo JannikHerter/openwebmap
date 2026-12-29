@@ -26,6 +26,7 @@ interface Shared {
   env: NodeJS.ProcessEnv;
   /** happy-dom's classes: all windows share them. */
   dom?: Snapshot;
+  appCompiled?: boolean;
   /** What libraries hold as "react": the functions in it are the current file's. */
   react?: object;
   timers: NodeJS.Timeout[];
@@ -106,32 +107,41 @@ await worker[SHARED]?.endFile?.().catch(() => {});
 worker[SHARED] ??= firstFile();
 const shared = worker[SHARED];
 
-const { environment } = expect.getState();
+const { environment, testPath } = expect.getState();
 if (environment !== "page" && environment !== "node")
   throw new Error("one page for all files of a worker: use `// @vitest-environment page`");
-const page =
-  environment === "page" ? await builtinEnvironments["happy-dom"].setup(globalThis, {}) : undefined;
-const { happyDOM } = globalThis as { happyDOM?: { close(): Promise<void> } };
-if (page) shared.dom ??= snapshot(Object.values(await import("happy-dom")));
-
-vi.resetModules();
 const require = createRequire(import.meta.url);
-for (const file of Object.keys(require.cache)) if (REACT.test(file)) delete require.cache[file];
-// lucide-react stays (making its 1700 icons takes longer than all of React), with this React
-shared.react = Object.assign(shared.react ?? {}, require("react"));
-const loaded = require.cache[require.resolve("react")];
-if (loaded) loaded.exports = shared.react;
 
-const listeners = new Map(process.eventNames().map((e) => [e, process.rawListeners(e)]));
+async function startFile() {
+  const page =
+    environment === "page"
+      ? await builtinEnvironments["happy-dom"].setup(globalThis, {})
+      : undefined;
+  const { happyDOM } = globalThis as { happyDOM?: { close(): Promise<void> } };
+  if (page) shared.dom ??= snapshot(Object.values(await import("happy-dom")));
 
-// Node's navigator reports the host's locale. Match Playwright before i18n.ts reads it
-// at import time. Without navigator, i18n.ts already falls back to English.
-Object.defineProperties(navigator, {
-  language: { value: "en-US", configurable: true },
-  languages: { value: Object.freeze(["en-US"]), configurable: true },
-});
+  vi.resetModules();
+  for (const file of Object.keys(require.cache)) if (REACT.test(file)) delete require.cache[file];
+  // lucide-react stays (making its 1700 icons takes longer than all of React), with this React
+  shared.react = Object.assign(shared.react ?? {}, require("react"));
+  const loaded = require.cache[require.resolve("react")];
+  if (loaded) loaded.exports = shared.react;
 
-shared.endFile = async (testsRan = false) => {
+  const listeners = new Map(process.eventNames().map((e) => [e, process.rawListeners(e)]));
+
+  // Node's navigator reports the host's locale. Match Playwright before i18n.ts reads it
+  // at import time. Without navigator, i18n.ts already falls back to English.
+  Object.defineProperties(navigator, {
+    language: { value: "en-US", configurable: true },
+    languages: { value: Object.freeze(["en-US"]), configurable: true },
+  });
+  return { page, happyDOM, listeners };
+}
+
+async function endFile(
+  { page, happyDOM, listeners }: Awaited<ReturnType<typeof startFile>>,
+  testsRan = false,
+) {
   shared.endFile = undefined;
   vi.useRealTimers();
   // A test that timed out may still be loading the app: let it finish on its own page.
@@ -178,5 +188,27 @@ shared.endFile = async (testsRan = false) => {
   if (unclosed) throw unclosed;
   if (stuck.length) throw new Error(`can't undo for the next file: ${stuck.map(String)}`);
   if (!imported) throw new Error("an import never ended: the next file would share its modules");
-};
+}
+
+// On a busy machine, compiling the app and its lazy views can take the first test's
+// entire minute. Load them once per worker on a throwaway page. Only the compiled code
+// should carry over: openApp needs fresh modules that read its URL and storage.
+if (environment === "page" && testPath?.endsWith(".app.test.ts") && !shared.appCompiled) {
+  const file = await startFile();
+  try {
+    const { fakeMapLibre } = await import("../src/test/fakeMap.ts");
+    vi.doMock("maplibre-gl", () => fakeMapLibre);
+    await Promise.all([import("../src/App.tsx"), import("../src/lib/shareTarget.ts")]);
+    const { loadAllViews } = await import("../src/lib/lazy.ts");
+    const { loadGl } = await import("../src/map/gl.ts");
+    await Promise.all([loadAllViews(), loadGl()]);
+  } finally {
+    vi.doUnmock("maplibre-gl");
+    await endFile(file);
+  }
+  shared.appCompiled = true;
+}
+
+const file = await startFile();
+shared.endFile = (testsRan) => endFile(file, testsRan);
 afterAll(() => shared.endFile?.(true), 60_000);

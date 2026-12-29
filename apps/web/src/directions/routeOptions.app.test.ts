@@ -2,17 +2,21 @@
 import { expect, test } from "vitest";
 import {
   type App,
+  act,
   box,
   button,
   change,
   click,
   fill,
+  goBack,
   openApp,
   option,
   screen,
   waitFor,
 } from "../test/app.tsx";
-import { askedRouter, straightRoutes } from "../test/router.ts";
+import { bodyOf } from "../test/drive.ts";
+import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+import { type OwnVehicle, vehicleOptions } from "./vehicles.ts";
 
 const TRIP = "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf";
 const routes = straightRoutes();
@@ -21,11 +25,71 @@ const planned = ({ $ }: App) => waitFor(() => expect($(".route-summary")).not.to
 const count = ({ $ }: App) => $(".options-toggle .chip-value")?.textContent;
 const openOptions = ({ $ }: App) => click($(".options-toggle"));
 const param = (name: string) => new URLSearchParams(location.search).get(name);
+const vehicle = () => screen.getByLabelText<HTMLSelectElement>("Vehicle").value;
 /** The costing options the app asked routes with, for one costing. */
 const askedAs = async (app: App, costing: string) =>
   (await askedRouter(app)).flatMap((b) =>
     b.costing === costing ? b.costing_options[costing] : [],
   );
+
+test("Back from a place on a shared car trip keeps the car for that trip alone", async () => {
+  const saved = { vehicle: "scooter", avoidFerries: true };
+  const app = await openApp(TRIP, {
+    mobile: true,
+    routes,
+    stored: { "route-options": saved },
+  });
+  await planned(app);
+  expect(localStorage.getItem("owm:route-options")).toBe(JSON.stringify(saved));
+  await act(async () => app.map.pointer("click", [6.91, 51]));
+  expect(app.$(".place-card")).not.toBeNull();
+  await goBack();
+  await planned(app);
+  await openOptions(app);
+  expect(vehicle()).toBe("car");
+  expect(localStorage.getItem("owm:route-options")).toBe(JSON.stringify(saved));
+  await click(button("Back"));
+  await click(button("Directions"));
+  await openOptions(app);
+  expect(vehicle()).toBe("scooter");
+  expect(screen.getByLabelText<HTMLInputElement>("Avoid ferries").checked).toBe(true);
+});
+
+test("changing tolls on a shared truck trip remembers only that choice for my own car", async () => {
+  const leaf: OwnVehicle = {
+    id: "leaf",
+    name: "Leaf",
+    kind: "car",
+    fuel: "electric",
+    rangeKm: 240,
+    batteryKwh: 39,
+    maxKw: 50,
+    plugs: ["type2"],
+    heightM: 4,
+    weightT: 18,
+  };
+  const app = await openApp(`${TRIP}&veh=truck&th=3.1&tw=3.5&avoid=highways`, {
+    routes,
+    stored: { "route-options": vehicleOptions(leaf), vehicles: [leaf] },
+  });
+  await planned(app);
+  await openOptions(app);
+  await click(screen.getByLabelText("Avoid tolls"));
+  await planned(app);
+  expect(await askedAs(app, "truck")).toContainEqual(
+    expect.objectContaining({ height: 3.1, weight: 3.5, use_tolls: 0, use_highways: 0 }),
+  );
+  expect(param("avoid")).toBe("tolls,highways");
+  await click(button("Back"));
+  await click(button("Directions"));
+  await openOptions(app);
+  expect(vehicle()).toBe("leaf");
+  const again = await openApp("/?view=directions", { routes, keepStorage: true });
+  await openOptions(again);
+  expect(vehicle()).toBe("leaf");
+  expect(screen.getByLabelText<HTMLInputElement>("Avoid tolls").checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Prefer to avoid motorways").checked).toBe(false);
+});
 
 test("the bike type is sent to the router, counted and remembered on this device", async () => {
   const app = await openApp(`${TRIP}&mode=bicycle`, { routes });
@@ -128,26 +192,62 @@ test("a wheelchair walk from a hike's link can still be switched off", async () 
   expect(screen.getByLabelText<HTMLSelectElement>("Hardest paths").value).toBe("3");
 });
 
-test("refresh asks for the route again from where the user is now", async () => {
+async function routeFromHere(mobile = false) {
   const app = await openApp("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto", {
+    mobile,
     routes,
     position: [6.9603, 50.9375],
   });
   await click(box("Start"));
   await click(await option("Your location"));
   await planned(app);
+  return app;
+}
+
+test("refresh uses the new position even while a place card covers the trip on a phone", async () => {
+  const app = await routeFromHere(true);
   const starts = async () => (await askedRouter(app)).map((b) => b.locations[0].lon);
   expect(new Set(await starts())).toEqual(new Set([6.9603]));
   // from here already: nothing to say about where navigation starts
   expect(app.$(".start-from-here")).toBeNull();
-  // a few kilometres on: the start moves along with the refresh
-  await app.device.move([6.9, 51]);
+  await app.device.move(null);
   await click(button("Refresh route"));
+  await act(async () => app.map.pointer("click", [6.87, 51.1]));
+  expect(app.$(".place-card")).not.toBeNull();
+  expect(app.$(".directions-panel")).toBeNull();
+  await app.device.move([6.9, 51]);
   await waitFor(async () => expect(await starts()).toContain(6.9));
+  await click(button("Back"));
   await waitFor(() => expect(screen.queryByText("Finding routes…")).toBeNull());
   await planned(app);
   expect(box("Start").value).toBe("Your location");
 });
+
+test.each(["denied", "timeout"] as const)(
+  "refresh explains the previous position after a GPS error (%s) and lets me retry",
+  async (error) => {
+    const app = await routeFromHere();
+    const starts = async () =>
+      (await askedRouter(app))
+        .filter((b) => b.costing === "auto" && b.alternates)
+        .map((b) => b.locations[0].lon);
+    const before = (await starts()).length;
+    await app.device.move(error);
+    await click(button("Refresh route"));
+    await waitFor(async () => expect((await starts()).length).toBeGreaterThan(before));
+    expect(new Set(await starts())).toEqual(new Set([6.9603]));
+    const notice = screen.getByText(/uses your previous position/);
+    expect(notice.textContent).toContain(
+      error === "denied" ? "Location access is off" : "Couldn't update your location",
+    );
+
+    await app.device.move([6.9, 51]);
+    await click(button("Retry location"));
+    await waitFor(async () => expect(await starts()).toContain(6.9));
+    expect(screen.queryByText(/uses your previous position/)).toBeNull();
+    await planned(app);
+  },
+);
 
 test("optimise stop order takes the order the router found", async () => {
   // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
@@ -175,4 +275,66 @@ test("optimise stop order takes the order the router found", async () => {
     expect((await askedRouter(app)).at(-1).locations[1]).toMatchObject({ lon: 6.7735 }),
   );
   await planned(app);
+});
+
+test("optimising to an inaccessible destination keeps the place and approaches only it by a nearby road", async () => {
+  const app = await openApp(
+    "/?dir=16.376,48.185;16.36,48.215;16.3371,48.1966;16.37385,48.20817&names=Start|A|B|Stephansdom&mode=auto",
+    {
+      routes: {
+        ...straightRoutes((body) =>
+          body.locations[3]?.radius ? { trip: straightTrip(stopsOf(body)) } : noPath(),
+        ),
+        "/api/route/optimized_route": async (request) => {
+          if (!(await bodyOf(request)).locations[3].radius) return noPath();
+          return {
+            trip: { locations: [0, 2, 1, 3].map((original_index) => ({ original_index })) },
+          };
+        },
+      },
+    },
+  );
+  await click(button("Optimise stop order"));
+  await waitFor(() => expect(param("names")).toBe("Start|B|A|Stephansdom"));
+  expect(param("dir")?.split(";").at(-1)).toBe("16.373850,48.208170");
+  const [first, retry] = await askedRouter(app, "optimized_route");
+  const offFerries = { exclude_ferry: true };
+  expect(first.locations.map((l: { search_filter: unknown }) => l.search_filter)).toEqual(
+    Array(4).fill(offFerries),
+  );
+  expect(retry.locations).toEqual([
+    { lon: 16.376, lat: 48.185, search_filter: offFerries },
+    { lon: 16.36, lat: 48.215, search_filter: offFerries },
+    { lon: 16.3371, lat: 48.1966, search_filter: offFerries },
+    {
+      lon: 16.37385,
+      lat: 48.20817,
+      radius: 150,
+      search_filter: {
+        ...offFerries,
+        exclude_tunnel: true,
+        exclude_ramp: true,
+        max_road_class: "primary",
+      },
+    },
+  ]);
+});
+
+test("optimisation leaves a temporarily closed stop alone", async () => {
+  const app = await openApp(
+    "/?dir=16.376,48.185;16.36,48.215;16.3371,48.1966;16.37385,48.20817&mode=auto",
+    {
+      routes: {
+        ...straightRoutes((body) =>
+          body.date_time && !body.costing_options.auto?.ignore_closures
+            ? noPath()
+            : { trip: straightTrip(stopsOf(body)) },
+        ),
+        "/api/route/optimized_route": noPath,
+      },
+    },
+  );
+  await click(button("Optimise stop order"));
+  await waitFor(() => screen.getByText("Couldn't optimise the stops."));
+  expect(await askedRouter(app, "optimized_route")).toHaveLength(1);
 });

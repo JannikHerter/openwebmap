@@ -125,6 +125,31 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a partial map waits on metered Wi-Fi and resumes from its last byte after reconnect`() = runTest {
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        val store = store { if (caps.unmeteredWifi()) EmptyCoroutineContext else null }
+        files.cutAfter = 3
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals(3L, store.begun.value[koeln.id])
+        files.cutAfter = null
+        shadowOf(caps).removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        store.start(koeln)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, store.download.value?.problem)
+        assertEquals(1, files.asked.size)
+        assertTrue(store.installed.value.isEmpty())
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        store.start(koeln)
+        advanceUntilIdle()
+        val map = "/tiles/offline/koeln.${koeln.built}.pmtiles"
+        assertEquals(listOf(map to 0L, map to 3L, "/tiles/offline/koeln.${koeln.built}.routing.tar" to 0L), files.asked)
+        assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
     fun `blocked taps ask for nothing and losing Wi-Fi keeps the map for retry`() = runTest {
         var wifi = false
         val store = store { if (wifi) EmptyCoroutineContext else null }

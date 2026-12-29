@@ -292,7 +292,7 @@ android {
  * The licences of the libraries in the APK (Settings → Open-source licences): AboutLibraries
  * reads them from the libraries' Maven metadata at build time and puts them into the APK as
  * res/raw/aboutlibraries.json; nothing of it runs in the app. The licence texts come from
- * aboutlibraries/licenses (SPDX's texts) instead of the network, so every build has them. A
+ * aboutlibraries/licenses (upstream notices, see docs/android.md) instead of the network. A
  * library under another licence fails the build: add its text there and its id below. Code of
  * other projects ported into ours (no Maven library) is listed in aboutlibraries/libraries.
  */
