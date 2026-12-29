@@ -1,5 +1,6 @@
 name: Trial - the memory a day of edits in a large country needs
-# Three times the same day on the same store, with finished records that keep only the memory they need.
+# Germany of 26 December with all its records, then the next day's changes, in the parts that main's `parts` makes (the first trial,
+# with parts of 2,000 changes, needed 3.7 GB and 17 minutes). At the end the store has to be the one that is made anew.
 # To run it: change `asked` below, or start an old run again.
 on:
   push:
@@ -9,9 +10,9 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
-  STORE_RUN: 51675039483
-  GH_TOKEN: ${{ github.token }}
+  asked: 3
+  EXTRACT: https://download.geofabrik.de/europe/germany-261226.osm.pbf
+  MD5: dfc53e94e47b8387577f82a6e3a42971
   UPDATES: https://download.geofabrik.de/europe/germany-updates
 jobs:
   slots:
@@ -21,15 +22,12 @@ jobs:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
-    timeout-minutes: 230
+    timeout-minutes: 260
     steps:
-      - name: Room
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
-      - uses: actions/checkout@v7
-        with:
-          ref: t3/own-addresses-memory-trial
-          persist-credentials: false
-      - uses: actions/cache@v6
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g; nproc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: t3/own-addresses-in-shares, persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -37,38 +35,29 @@ jobs:
           key: address-large-${{ hashFiles('engine/Cargo.lock') }}
       - run: cargo build --release --locked -p owm-places -p owm-living
         working-directory: engine
-      - name: The store and the day
-        run: |
-          gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n germany-store -D .
-          tar -xf store.tar; rm store.tar; du -sh store; mkdir -p ~/in
-          first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 )); p=$(printf %09d $first)
-          curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors -o ~/in/day.osc.gz "$UPDATES/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"
-      - name: All records
+      - name: The store
         run: |
           set -o pipefail
-          mkdir -p out; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt; free -g; nproc
-          $b/owm-places records store 2>&1 | tee out/records.txt; $b/owm-living info store | tee out/store.txt
-      - name: The day, three ways
+          mkdir -p out ~/in; b=engine/target/release; git rev-parse --short HEAD | tee out/version.txt
+          curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors -o map.osm.pbf "$EXTRACT"; echo "$MD5  map.osm.pbf" | md5sum -c
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: the store" -a -o out/times.txt $b/owm-living build map.osm.pbf store 1024 | tail -3
+          mv map.osm.pbf /tmp/; first=$(( $(sed -n 's/^sequence //p' store/manifest) + 1 )); echo "the day $first"; p=$(printf %09d $first)
+          curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 --retry-all-errors -o ~/in/$first.osc.gz "$UPDATES/${p:0:3}/${p:3:3}/${p:6:3}.osc.gz"; gzip -t ~/in/$first.osc.gz
+      - name: All records
         run: |
           set -o pipefail; b=engine/target/release
-          sequence=$(sed -n 's/^sequence //p' store/manifest)
-          day() {
-            $b/owm-living fork store "$1" "$sequence" > /dev/null
-            /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt env "${@:2}" $b/owm-places apply "$1" ~/in/day.osc.gz 2> "out/$1.txt" | tee -a out/days.txt
-            tail -5 "out/$1.txt"
-          }
-          day long OWM_PART=10000
-          day short OWM_PART=2000
-          day short-trim OWM_PART=2000 OWM_TRIM=1
-          for other in short short-trim; do $b/owm-living compare long $other | grep -E "differ|memory" | tee -a out/days.txt; done
-          df -h /; rm -r long short-trim store
-          $b/owm-places check short fresh 2>&1 | tee -a out/days.txt
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: all records" -a -o out/times.txt $b/owm-places records store 2>&1 | tee out/records.txt; $b/owm-living info store | tee out/store.txt
+      - name: The day
+        run: |
+          set -o pipefail; b=engine/target/release
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: the day" -a -o out/times.txt $b/owm-places apply store ~/in/*.osc.gz 2> out/day.txt | tee out/days.txt; tail -5 out/day.txt; df -h /
+      - name: The same as anew
+        run: |
+          set -o pipefail
+          /usr/bin/time -f "%E, %U s of all cores, %M KB: anew and compared" -a -o out/times.txt engine/target/release/owm-places check store fresh 2>&1 | tail -20 | tee -a out/days.txt
       - if: always()
         run: |
-          { echo '```'; cat out/times.txt out/days.txt; for f in out/long.txt out/short.txt out/short-trim.txt; do echo "$f"; sed -n '1p' $f; tail -5 $f; done; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+          { echo '```'; cat out/times.txt out/days.txt; sed -n '1,3p' out/day.txt; tail -5 out/day.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with:
-          name: address-memory
-          path: out/
-          retention-days: 30
+        with: { name: address-memory, path: out/, retention-days: 30 }
