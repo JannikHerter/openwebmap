@@ -728,6 +728,24 @@ fn where_the_village_is_the_town_a_citys_district_is_not() {
 }
 
 #[test]
+fn bratislava_and_kosice_have_a_level_of_their_own() {
+    let border = |id, half: f64, what: &str| {
+        let what = format!("boundary=administrative, {what}");
+        area(Id::Relation(id), (-half, -half), (half, half), &what)
+    };
+    let things = [
+        border(1, 9000.0, "admin_level=5, name=Mesto"),
+        border(2, 5000.0, "admin_level=6, name=okres Mesto II"),
+        border(3, 900.0, "admin_level=9, name=Mesto-Barca"),
+        point(1, (0.0, 0.0), "place=suburb, name=Barca"),
+    ];
+    let answer = ask("sk", &things, &[], &point(9, (10.0, 0.0), "shop=bakery"));
+    assert_eq!(answer.town.unwrap().0, Named::Object(Id::Relation(1)));
+    let district = ask("sk", &things, &[], &things[1]);
+    assert_eq!(district.kind, Kind::County);
+}
+
+#[test]
 fn beside_a_hamlet_the_village_is_named_too_but_not_beside_a_suburb() {
     let has_village = |section: &str, own: &str| {
         let border = "boundary=administrative, admin_level";
