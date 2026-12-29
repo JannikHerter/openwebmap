@@ -2,6 +2,7 @@
 import { expect, test } from "vitest";
 import {
   type App,
+  act,
   box,
   button,
   change,
@@ -129,8 +130,9 @@ test("a wheelchair walk from a hike's link can still be switched off", async () 
   expect(screen.getByLabelText<HTMLSelectElement>("Hardest paths").value).toBe("3");
 });
 
-async function routeFromHere() {
+async function routeFromHere(mobile = false) {
   const app = await openApp("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto", {
+    mobile,
     routes,
     position: [6.9603, 50.9375],
   });
@@ -140,16 +142,20 @@ async function routeFromHere() {
   return app;
 }
 
-test("refresh asks for the route again from where the user is now", async () => {
-  const app = await routeFromHere();
+test("refresh uses the new position even while a place card covers the trip on a phone", async () => {
+  const app = await routeFromHere(true);
   const starts = async () => (await askedRouter(app)).map((b) => b.locations[0].lon);
   expect(new Set(await starts())).toEqual(new Set([6.9603]));
   // from here already: nothing to say about where navigation starts
   expect(app.$(".start-from-here")).toBeNull();
-  // a few kilometres on: the start moves along with the refresh
-  await app.device.move([6.9, 51]);
+  await app.device.move(null);
   await click(button("Refresh route"));
+  await act(async () => app.map.pointer("click", [6.87, 51.1]));
+  expect(app.$(".place-card")).not.toBeNull();
+  expect(app.$(".directions-panel")).toBeNull();
+  await app.device.move([6.9, 51]);
   await waitFor(async () => expect(await starts()).toContain(6.9));
+  await click(button("Back"));
   await waitFor(() => expect(screen.queryByText("Finding routes…")).toBeNull());
   await planned(app);
   expect(box("Start").value).toBe("Your location");
