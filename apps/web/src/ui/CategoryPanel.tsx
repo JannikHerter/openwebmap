@@ -781,8 +781,11 @@ export function CategoryPanel() {
     return stop;
   }, [status, waitingForHours]);
 
+  // "Search this area" can replace a pending location without restarting this effect.
+  const locationRequest = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: choose a centre on every fresh search
   useEffect(() => {
+    const request = locationRequest.current;
     setMoved(false);
     if (resumeCenter) {
       // The card moved the map. Resume this search around its original centre.
@@ -804,17 +807,13 @@ export function CategoryPanel() {
       // (as the typed search does), else no list: they can pick a place or search an area.
       // (not the middle of the list before, a place's or an area's, while that's being found)
       setCenter(undefined);
-      let cancelled = false;
       const own = lastPosition()?.lngLat;
       (own ? Promise.resolve(own) : knownPosition()).then((pos) => {
-        if (cancelled) return;
+        if (request !== locationRequest.current) return;
         if (pos) return setCenter(pos);
         setResults([]);
         setStatus("no-location");
       });
-      return () => {
-        cancelled = true;
-      };
     } else if (map && (brand || map.getZoom() >= AREA_MIN_ZOOM)) {
       // around the user while they are on the map, else around the map's middle (a chain's
       // stores at any zoom: where its suggestions were looked up)
@@ -832,17 +831,16 @@ export function CategoryPanel() {
       if (map.getZoom() < 14 && !brand) map.easeTo({ zoom: 15, duration: 500 });
     } else if (map) {
       // the whole country in view: its centre is nowhere in particular (a Sauerland forest)
-      let cancelled = false;
       knownPosition().then((pos) => {
-        if (cancelled) return;
+        if (request !== locationRequest.current) return;
         if (!pos) return setStatus("zoom-in");
         setCenter(pos);
         map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
       });
-      return () => {
-        cancelled = true;
-      };
     }
+    return () => {
+      locationRequest.current++;
+    };
   }, [map, anchor, areaCenter, brand, resumeCenter, categoryOpens]);
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
@@ -1534,6 +1532,7 @@ export function CategoryPanel() {
             if (!map) return;
             const c = map.getCenter();
             setMoved(false);
+            locationRequest.current++;
             areaSearch.current = true;
             if (anchor || areaCenter) {
               // the list is about the area now, not the place (a page of its own: Back returns)
