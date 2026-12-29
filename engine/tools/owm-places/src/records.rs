@@ -6,7 +6,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
-use owm_address::names;
 use owm_living::model::Pos;
 use serde_json::{Map, Value, json};
 
@@ -138,12 +137,10 @@ impl Parts {
                 .filter_map(|(_, names)| names.get(""))
                 .chain(self.context.get("").into_iter().flatten())
         };
-        let its = names::key(town);
-        if !its.is_empty()
-            && !there().any(|name| name == town)
-            && !there().any(|name| names::key(name) == its)
-        {
-            self.also("", town.trim());
+        let town = town.trim();
+        // (only with other capitals: "DenHaag" is another word to search for)
+        if !there().any(|name| name == town) && !there().any(|name| name.to_lowercase() == town.to_lowercase()) {
+            self.also("", town);
         }
     }
 
@@ -315,8 +312,8 @@ mod tests {
         assert_eq!(other("Voorburg"), Some(json!("Voorburg")));
         // it is called that already
         assert_eq!([other("Den Haag"), other("DEN HAAG"), other(" ")], [None, None, None]);
-        // only in one language, which the search may not read
-        assert_eq!(other("Haag"), Some(json!("Haag")));
+        // only in one language, which the search may not read, or as another word
+        assert_eq!([other("Haag"), other("DenHaag")], [Some(json!("Haag")), Some(json!("DenHaag"))]);
     }
 
     #[test]
