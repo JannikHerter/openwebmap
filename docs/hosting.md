@@ -423,7 +423,7 @@ Rome took 15 s on openwebmap.org right after a restart and 3 s when asked again.
 the parts that long drives share right after its start, in the background and several at once
 (`infra/valhalla/warm-up.py`):
 
-- the first page of every tile (the first route that uses a file of lower bounds compares it with all of them),
+- the first page of every tile (the router computes each fingerprint once for all the files of lower bounds),
 - the arcs of the lower bounds for cars and motorcycles (`road.bounds`): all of them, the important
   ones are spread over the whole file (not those for trucks, which are rare),
 - the motorways of the graph (level 0).
