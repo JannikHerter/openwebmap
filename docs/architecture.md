@@ -1051,8 +1051,9 @@ might return the following JSON.
   `scripts/data/region-clients.ts`). They ask once per start and never wait for the answer: the
   web app after the first map is drawn, the phone once the map's style is loaded, the car when
   it connects. A change applies to the open map. The embed asks too, but keeps nothing.
-- `bounds` is where the detailed map is: the world overview is drawn only outside it, and the camera
-  stays near it. `countries` explains a missing route ("OpenWebMap doesn't cover this country
+- `bounds` is where the detailed map is, and `islands` has a box more for each group of islands far from it
+  ([Remote islands](rollout-europe.md#remote-islands); not every server's file has the field): the world overview is drawn only outside them, and the camera
+  stays near them. `countries` explains a missing route ("OpenWebMap doesn't cover this country
   yet"): the router is asked first. `roadLimitM` is Valhalla's limit for cars
   (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10

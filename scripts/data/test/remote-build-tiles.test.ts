@@ -28,16 +28,29 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
-/** The region's box, as regions.sh has it. */
-const TILES_BBOX = execFileSync(
+/** The region's boxes, as regions.sh has them: the large one, then the islands. */
+const boxes = execFileSync(
   "bash",
-  ["-ec", 'source "$1"; echo "$TILES_BBOX"', "bash", join(SCRIPTS, "regions.sh")],
+  ["-ec", 'source "$1"; echo "$TILES_BOXES"', "bash", join(SCRIPTS, "regions.sh")],
   { encoding: "utf8" },
-).trim();
-const bounds = TILES_BBOX.split(",").map(Number);
+)
+  .trim()
+  .split(";")
+  .map((box) => box.split(",").map(Number));
+const bounds = boxes[0] ?? [];
+/** What an archive's header says: one box around all of them. */
+const around = [0, 1, 2, 3].map((i) =>
+  (i < 2 ? Math.min : Math.max)(...boxes.map((box) => box[i] ?? 0)),
+);
+
+/** What the converter writes into an archive: what it was cut to and where the deep tiles are whole. */
+const cutFor = JSON.stringify({
+  "owm:coarser_tiles": `10:${boxes.join(";")}`,
+  "owm:boxes": boxes.join(";"),
+});
 
 // A PMTiles v3 WebP header and enough payload to test truncation.
-function archive(payload: string, area = bounds, max = 12, metadata = "") {
+function archive(payload: string, area = around, max = 12, metadata = "") {
   const b = Buffer.alloc(127);
   const meta = metadata ? gzipSync(metadata) : Buffer.alloc(0);
   b.write("PMTiles\x03");
@@ -60,8 +73,17 @@ const tile = (name: string) => {
   const f = join(serveData(), "tiles", name);
   if (!existsSync(f)) return;
   const content = readFileSync(f);
-  return content.toString("utf8", name === "terrain.pmtiles" ? 127 : 0).trim();
+  if (name !== "terrain.pmtiles") return content.toString("utf8").trim();
+  // (only the tiles: the metadata comes after them)
+  return content.toString("utf8", 127, Number(content.readBigUInt64LE(24))).trim();
 };
+/** curl: Protomaps' list of builds, and a web app that can show maps with tiles left out. */
+const stubWeb = () =>
+  stub(
+    join(root, "bin/curl"),
+    `case "$*" in *coarser-tile.txt*) printf owm:coarser ;;
+*) echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]' ;; esac`,
+  );
 const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
   return existsSync(f) ? readFileSync(f, "utf8") : "";
@@ -143,7 +165,10 @@ if [[ $from == https:* ]]; then echo "slim new from $from"; else sed "s/new from
   // The serve host gives live services priority. At nice 19 even the stub downloads can
   // starve on a busy test machine. Keep the command and its exit status at normal priority.
   stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
-  writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), archive("old terrain"));
+  writeFileSync(
+    join(serveData(), "tiles/terrain.pmtiles"),
+    archive("old terrain", around, 12, cutFor),
+  );
   writeFileSync(
     join(root, "terrain.next"),
     archive("new from https://download.mapterhorn.com/planet.pmtiles"),
@@ -295,6 +320,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(JSON.parse(tile("region.json") ?? "null")).toMatchObject({
       version: "20261208",
       bounds,
+      islands: boxes.slice(1),
     });
     expect(tile("overlays.pmtiles")).toBe("old overlays");
     // the road shields from the new basemap, by the builder sent along, in a Node container
@@ -317,7 +343,13 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       readdirSync(join(serveData(), "tiles/.next")).filter((f) => f.endsWith(".pmtiles")),
     ).toEqual([]);
     // the region of this checkout, sent along
-    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
+    const outline = join(serveData(), "bin/tiles-area.geojson");
+    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --region=${outline}`);
+    const { type, coordinates } = JSON.parse(readFileSync(outline, "utf8"));
+    expect(type).toBe("MultiPolygon");
+    expect(
+      coordinates.map(([ring]: number[][][]) => [...(ring?.[0] ?? []), ...(ring?.[2] ?? [])]),
+    ).toEqual(boxes);
     expectLittleMemory();
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
@@ -334,9 +366,12 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(r.code, r.out).toBe(0);
     expect(pmtilesCalls()).not.toContain("mapterhorn");
     expect(tile("terrain.pmtiles")).toMatch(/^CONV-FRM/);
-    expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
-      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp/,
+    const converted = readFileSync(join(root, "docker.log"), "utf8").match(
+      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp \d+ (\S+)/,
     );
+    // it notes what the archive was cut to: the header has only the box around the islands and all
+    const noted = converted?.[1]?.split(";").map((b) => b.split(",").map(Number));
+    expect(noted).toEqual(boxes);
     expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
       [],
     );
@@ -417,6 +452,21 @@ describe("remote-build.sh, TILES_ON=serve", () => {
         return (await run("download-terrain.sh", ["--check", file], { ...env, ...more })).code;
       };
       expect(await check("{}")).toBe(0);
+      // the box around Portugal and its islands: it doesn't say what was cut between them
+      const around = { OWM_COUNTRIES: "pt", COARSE_AROUND: "" };
+      const file = join(root, "checked.pmtiles");
+      writeFileSync(file, archive("x", [-31.3, 30, -6.1, 42.3], 12, "{}"));
+      const { code, out } = await run("download-terrain.sh", ["--check", file], {
+        ...env,
+        ...around,
+      });
+      expect(code).not.toBe(0);
+      expect(out).toContain("doesn't say which areas it was cut for");
+      // nor is a smaller box in that one sure to be there
+      const part = { REGION_BBOX: "-20,35,-19,36", OWM_COUNTRIES: "", COARSE_AROUND: "" };
+      const sea = await run("download-terrain.sh", ["--check", file], { ...env, ...part });
+      expect(sea.code).not.toBe(0);
+      expect(sea.out).toContain("doesn't say which areas it was cut for");
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`)).toBe(0);
       expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { COARSE_AROUND: "" })).not.toBe(0);
       expect(await check('{"owm:coarser_tiles":"10:1,2,3,4"}')).not.toBe(0);
@@ -426,13 +476,37 @@ describe("remote-build.sh, TILES_ON=serve", () => {
         0,
       );
     });
+
+    it("takes the terrain with islands again only for what it was cut to", async () => {
+      const cut = "-9.6,35.8,44.9,42.2;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2";
+      const whole =
+        "-9.6,36.9,-6.1,42.2;25.1,35.3,45.4,42.7;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2";
+      const file = join(root, "checked.pmtiles");
+      const notes = { "owm:coarser_tiles": `10:${whole}`, "owm:boxes": cut };
+      writeFileSync(file, archive("x", [-31.3, 30, 44.9, 42.2], 12, JSON.stringify(notes)));
+      const check = (more: Record<string, string>) =>
+        run("download-terrain.sh", ["--check", file], { ...env, OWM_COUNTRIES: "pt tr", ...more });
+      const same = await check({});
+      expect(same.code, same.out).toBe(0);
+      // back to the map without the islands: no download of the whole terrain
+      const without = await check({ REGION_ISLANDS: "" });
+      expect(without.code, without.out).toBe(0);
+      // the rule's areas reach half a degree further than the archive (south of Turkey's box)
+      const beyond = await check({ REGION_BBOX: "25.1,35.3,25.3,35.5" });
+      expect(beyond.code).not.toBe(0);
+      expect(beyond.out).toContain("does not cover");
+      // between the islands and the mainland there is nothing, whatever the header says
+      const sea = await check({ REGION_BBOX: "-20,37,-19,38" });
+      expect(sea.code).not.toBe(0);
+      expect(sea.out).toContain("does not cover");
+    });
   });
 
   it("runs the tiles job again at the fetch when it failed", async () => {
     stub(join(root, "bin/curl"), "exit 22");
     const failed = await remoteBuild({}, ["tiles"]);
     expect(failed.code).not.toBe(0);
-    stub(join(root, "bin/curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
+    stubWeb();
     const r = await remoteBuild({}, ["fetch", "swap"]);
     expect(r.code, r.out).toBe(0);
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP);
@@ -457,7 +531,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       [],
     );
     // the whole basemap was never there
-    expect(pmtilesCalls()).not.toMatch(/^pmtiles extract(?!.*--dry-run).*--bbox/m);
+    expect(pmtilesCalls()).not.toMatch(/^pmtiles extract(?!.*--dry-run).*--(bbox|region)=/m);
 
     writeFileSync(join(root, "slim.fails"), "");
     expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
@@ -597,6 +671,25 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("terrain.pmtiles")).toMatch(/^new from/);
   });
 
+  it("notes no boxes in a terrain that was cut to an outline", async () => {
+    const outline = join(root, "outline.geojson");
+    writeFileSync(outline, "{}");
+    const env = {
+      OWM_DATA: serveData(),
+      FORCE: "1",
+      TILES_IMAGE: "registry.example/owm/tiles:abc",
+    };
+    const args = async (more = {}) => {
+      rmSync(join(root, "docker.log"), { force: true });
+      const r = await run("download-terrain.sh", [], { ...env, ...more });
+      expect(r.code, r.out).toBe(0);
+      const log = readFileSync(join(root, "docker.log"), "utf8");
+      return log.match(/terrain\.pmtiles\.tmp \d+(.*)/)?.[1]?.trim();
+    };
+    expect(await args()).toMatch(/^-?\d.*;/);
+    expect(await args({ TILES_REGION: outline })).toBe("");
+  });
+
   it("says when Mapterhorn has a source our legal pages don't credit, and goes on", async () => {
     const known = JSON.parse(readFileSync(join(SCRIPTS, "terrain-sources.json"), "utf8"));
     const list = join(root, "attribution.json");
@@ -621,7 +714,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
 
   it("keeps the previous file if an extract lacks detail or is truncated", async () => {
     const live = join(serveData(), "tiles/terrain.pmtiles");
-    const previous = archive("z11", bounds, 11);
+    const previous = archive("z11", around, 11);
     writeFileSync(live, previous);
     writeFileSync(join(root, "terrain.next"), archive("cut off").subarray(0, 128));
     const env = { OWM_DATA: serveData() };
@@ -629,7 +722,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(invalid.code).not.toBe(0);
     expect(invalid.out).toContain("truncated");
     expect(readFileSync(live)).toEqual(previous);
-    writeFileSync(join(root, "terrain.next"), archive("z12"));
+    writeFileSync(join(root, "terrain.next"), archive("z12", around, 12, cutFor));
     const valid = await run("download-terrain.sh", [], env);
     expect(valid.code, valid.out).toBe(0);
     expect(tile("terrain.pmtiles")).toBe("z12");
@@ -639,6 +732,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
   });
 
   it("swaps only its own stage in, and a second swap is a no-op", async () => {
+    stubWeb();
     expect((await remoteBuild({}, ["tiles"])).code).toBe(0);
     const foreign = await remoteBuild({ STEPS: "tiles" }, ["swap"]);
     expect(foreign.code).not.toBe(0);

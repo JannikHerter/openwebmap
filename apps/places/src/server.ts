@@ -49,7 +49,7 @@ import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, proxyUrl, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
-import { inBounds, region, servedCountries } from "./region.ts";
+import { inRegion, servedCountries } from "./region.ts";
 import {
   isReviewId,
   type ReviewMirror,
@@ -1023,7 +1023,7 @@ export function createApp(
   app.get("/v1/street/viewpoints", async (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
-    if (lat === undefined || lon === undefined || !inBounds(region(), lat, lon))
+    if (lat === undefined || lon === undefined || !inRegion(lat, lon))
       return c.json({ error: "map centre outside the region" }, 400);
     try {
       const pictures = await street.viewpoints(lon, lat, c.req.query("close") === "1");

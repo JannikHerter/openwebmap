@@ -86,7 +86,7 @@ its main checkout. The container needs no project dependencies.
 source scripts/data/regions.sh
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data/tiles:/tiles" \
   -v "$PWD/scripts/data:/owm/scripts/data:ro" -v "$PWD/packages/shared/src:/owm/packages/shared/src:ro" \
-  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BBOX"
+  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BOXES"
 ```
 
 - `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
