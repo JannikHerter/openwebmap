@@ -9,6 +9,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SAVED_MATCH_M
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.cleanName
+import org.openwebmap.app.core.model.listsForPlace
 import org.openwebmap.app.core.model.sameName
 import org.openwebmap.app.core.model.withLists
 import org.openwebmap.app.core.place.OVERTURE_ID
@@ -107,6 +108,7 @@ internal fun makeItem(
  */
 internal fun fromOwnProps(moreLists: List<String> = emptyList(), get: (String) -> String?): Extra {
     val osm = OSM_REF.find(get("osm").orEmpty())
+    val lists = (listOf(get("list")) + moreLists).mapNotNull { it?.let(::cleanName)?.ifEmpty { null } }
     val label = when (get("label")) {
         "home" -> PlaceLabel.HOME
         "work" -> PlaceLabel.WORK
@@ -117,7 +119,7 @@ internal fun fromOwnProps(moreLists: List<String> = emptyList(), get: (String) -
         osmType = osm?.let { OSM_TYPES.getValue(it.groupValues[1]) },
         osmId = osm?.groupValues?.get(2)?.toLong(),
         tags = if (osm == null) overtureTagsFromRef(get("overture")).orEmpty() else emptyMap(),
-        lists = (listOf(get("list")) + moreLists).mapNotNull { it?.let(::cleanName)?.ifEmpty { null } },
+        lists = listsForPlace(lists),
         label = label,
         ownLabel = get("ownLabel")?.takeIf { label == null }?.let { cleanName(it, MAX_OWN_LABEL) }?.ifEmpty { null },
     )

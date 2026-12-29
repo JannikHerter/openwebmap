@@ -468,8 +468,37 @@ class ImporterTest {
     // ---- the review ----
 
     @Test
+    fun `a place is shown on every list but chosen once with just the checked lists`() {
+        val cathedral = SavedPlace(
+            Place("w4532022", "Kölner Dom", LngLat(6.9583, 50.9413), osmType = "way", osmId = 4532022),
+            note = "Meet at 11", ownLabel = "Meeting point", list = "Sightseeing", moreLists = listOf("Weekend"),
+        )
+        val cafe = SavedPlace(Place("n7", "Café", LngLat(6.96, 50.94), osmType = "node", osmId = 7), list = "Weekend")
+        val places = listOf(cathedral, cafe)
+        for (write in listOf(::toGPX, ::toGeoJSON)) {
+            val review = ImportReview(read("backup", write(places).toByteArray()))
+            fun chosen(vararg skip: String) = review.copy(leftOut = skip.toSet()).chosen(emptyList(), "near")
+            assertEquals(listOf("Kölner Dom", "Café"), review.lists.getValue("Weekend").map { it.name })
+            assertEquals(places, chosen())
+            assertEquals(listOf(cathedral.copy(moreLists = emptyList())), chosen("Weekend"))
+            assertEquals(listOf(cathedral.copy(list = "Weekend", moreLists = emptyList()), cafe), chosen("Sightseeing"))
+            assertTrue(chosen("Weekend", "Sightseeing").isEmpty())
+        }
+    }
+
+    @Test
+    fun `a list that is never first can be imported without replacing local lists or notes`() {
+        val saved = listOf(SavedPlace(Place("N123", "Café", LngLat(6.5, 50.5), osmType = "node", osmId = 123), list = "Food", note = "My note"))
+        val review = ImportReview(read("places.gpx", fixture("openwebmap.gpx")), leftOut = setOf("🏖️ Holiday", "Food", ""))
+        assertEquals(1, review.lists.getValue("Friends").size)
+        val merged = mergePlaces(saved, review.chosen(saved, "near"))
+        assertEquals(listOf(saved.single().copy(moreLists = listOf("Friends"))), merged.saved)
+        assertEquals(1, merged.updated)
+    }
+
+    @Test
     fun `sorts places for the review and saves only what is chosen`() {
-        val near = ImportItem("Rough", LngLat(6.0, 50.0), approximate = true)
+        val near = ImportItem("Rough", LngLat(6.0, 50.0), approximate = true, extra = Extra(lists = listOf("Food")))
         val review = ImportReview(
             Imported(listOf(item("A", Extra(lists = listOf("Food"))), near, ImportItem("Lost"), item("B"), ImportItem("At home", extra = Extra(address = "Musterstr. 1")))),
         )
@@ -480,5 +509,6 @@ class ImporterTest {
         assertEquals(listOf("A", "B"), review.chosen(emptyList(), "about here").map { it.place.name })
         val chosen = review.copy(leftOut = setOf("Food"), wanted = setOf(1)).chosen(emptyList(), "about here")
         assertEquals(listOf("B" to null, "Rough" to "about here"), chosen.map { it.place.name to it.place.address })
+        assertNull(chosen.last().list)
     }
 }

@@ -71,6 +71,7 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
+import org.openwebmap.app.core.text.toGeoJSON
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
@@ -2815,6 +2816,30 @@ open class AppFlowTest : AppTest() {
         waitForTag("placeNote")
         enterText("placeNote", "Tower closes at 5", replace = true)
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
+    }
+
+    @Test
+    fun importCountsAPlaceOnTwoListsOnceAndCanKeepJustTheSecondList() {
+        val cathedral = SavedPlace(Place("pin:6.958300,50.941300", "Kölner Dom", LngLat(6.9583, 50.9413)), list = "Sightseeing", moreLists = listOf("Weekend"))
+        val file = toGeoJSON(listOf(cathedral))
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("importPlaces")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.importFiles { listOf(PickedFile("places.geojson") { file.byteInputStream() }) }
+        }
+        waitForTag("importDialog")
+        waitForText(app.resources.getQuantityString(R.plurals.importReady, 1, 1))
+        waitForText(app.resources.getQuantityString(R.plurals.importSave, 1, 1))
+        compose.onNodeWithText("Weekend").assertIsDisplayed()
+        compose.onNodeWithText("Sightseeing").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("importSave") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        saveScreen("import-multiple-lists", "importDialog")
+        compose.onNodeWithTag("importSave").performClick()
+        waitForText(app.resources.getQuantityString(R.plurals.importedN, 1, 1))
+        assertEquals(listOf(cathedral.copy(list = "Weekend", moreLists = emptyList())), app.container.places.places.value.saved)
     }
 
     @Test
