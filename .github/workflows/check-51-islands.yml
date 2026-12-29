@@ -121,15 +121,15 @@ jobs:
           docker build -q -t router infra/valhalla
           mkdir -p data
           ask() { curl -sS http://127.0.0.1:8002/route -d '{"costing":"truck","units":"kilometers","costing_options":{"truck":{"speed_types":["freeflow","constrained","predicted"]}},"locations":[{"lat":47.8095,"lon":13.055},{"lat":47.3769,"lon":8.5417}]}' | jq -c '.trip.summary|{length,time,cost}'; }
-          up() { local t=$SECONDS; until curl -sf http://127.0.0.1:8002/status >/dev/null; do sleep 0.5; ((SECONDS - t < 300)) || { docker logs v | tail -30; exit 1; }; done; echo "answers after $((SECONDS - t)) s"; }
+          up() { local t=$SECONDS; until curl -sf http://127.0.0.1:8002/status >/dev/null; do sleep 0.5; ((SECONDS - t < 300)) || { docker logs router1 | tail -30; exit 1; }; done; echo "answers after $((SECONDS - t)) s"; }
           for g in data-europe51-20261226 "$NEW"; do
             .github/trial/part.sh "$g" 0 routing got; mv got/valhalla-next data/valhalla; rm -r got; scripts/data/valhalla-limits.sh >/dev/null
             echo "== $g, without truck.bounds"
-            docker run -d --name v --memory 8.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" -e use_tiles_ignore_pbf=True -e build_elevation=False -e traffic_name=traffic -e server_threads=4 router
+            docker run -d --name router1 --memory 8.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" -e use_tiles_ignore_pbf=True -e build_elevation=False -e traffic_name=traffic -e server_threads=4 router
             up; ask
             echo "== $g, with the truck.bounds of $NEW, after a restart"
-            cp out/truck.bounds data/valhalla/lower-bounds/; docker restart v; up; ask; docker logs v 2>&1 | grep -i 'lower bounds'
-            docker rm -f v; rm -rf data/valhalla
+            cp out/truck.bounds data/valhalla/lower-bounds/; docker restart -t 10 router1; up; ask; docker logs router1 2>&1 | grep -i 'lower bounds'
+            docker rm -f router1; rm -rf data/valhalla
           done
   borders:
     needs: slots
