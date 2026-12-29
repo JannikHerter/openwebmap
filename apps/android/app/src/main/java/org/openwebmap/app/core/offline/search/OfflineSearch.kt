@@ -39,6 +39,9 @@ class Hit(
     val ifCalled: Double = 0.0,
 )
 
+/** Places that may be meant though the word is one for a kind of place, if they are well known (search.rs `other_kind`). */
+private val LARGE_PLACES = setOf("city", "town", "county", "state", "region", "country", "island")
+
 enum class TagKind { INCLUDE, EXCLUDE, EXCLUDE_VALUE }
 
 /** Photon's osm_tag filter: "key", "key:value", ":value", "!key", "key:!value", "!key:value" */
@@ -501,9 +504,13 @@ internal object W {
     const val FAR_SPOT_KM = 30.0
     /** … also for a village whose name only begins with what a shop or a doctor this near is called (search.rs) */
     const val CALLED_KM = 75.0
-    /** the word for a kind of place asks for one around the map: this much less, in full KIND_BY km beyond FAR_SPOT_KM (search.rs) */
-    const val FAR_KIND = 1.0
+    /** the word for a kind of place asks for one around the map: this much less with each e-fold of the distance, from KIND_KM on (search.rs) */
+    const val FAR_KIND = 0.35
+    const val KIND_KM = 10.0
+    /** … a town the word begins up to 1 less, in full this far beyond FAR_SPOT_KM (search.rs) */
     const val KIND_BY = 300.0
+    /** … and this part of its importance for what every town has (search.rs) */
+    const val KIND_IMP = 0.3
 
     /** … and what isn't tagged as one of the kind this much less, a mere building=yes SOME_BUILDING */
     const val OTHER_KIND = 0.8
@@ -1016,6 +1023,14 @@ class OfflineSearch(val index: RegionIndex) {
         run(pool(intersectAll(words.map(sets::namePrefixOrSame)), false), 2, false, W.K_GLOBAL, W.K_LOCAL)
         // all words as whole name words
         run(pool(intersectAll(words.map(sets::nameWordOrSame)), false), 3, false, W.K_GLOBAL / 2, W.K_LOCAL / 2)
+        // of a kind of place those around the map: the most important of all that "castle" begins would crowd
+        // out the castle in the next town
+        val kindTags = KIND_TAGS[normPhrase(p.q)].takeIf { includes.isEmpty() }
+        if (kindTags != null) {
+            val named = pool(intersectAll(words.map(sets::namePrefixOrSame)), false)
+            val ofKind = BooleanArray(index.kvKey.size) { isOne(kindTags, index.kvKey[it], index.kvValue[it]) }
+            run(named.filter { ofKind[index.kv(it)] }.toIntArray(), 2, false, W.K_GLOBAL / 2, W.K_LOCAL)
+        }
         if (!short && words.size > 1) {
             // each word in the name or the address, at least one in the name
             val each = intersectAll(words.map(sets::nameOrCtxOrSame))
@@ -1976,19 +1991,27 @@ class OfflineSearch(val index: RegionIndex) {
         // complete yet is too far away
         fun farTyped(km: Double, town: Town, geo: Boolean, city: Boolean, rr: Double, imp: Double): Double {
             val unknown = 1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY)
-            // (the national library is one of the kind, however well known)
-            if (kind) return W.FAR_KIND * when (town) {
+            if (kind) return when (town) {
                 Town.CALLED -> ramp(km, W.FAR_KM, W.KIND_BY) * unknown
                 Town.BEGUN -> ramp(km, farSpotKm, W.KIND_BY) * unknown
-                Town.NO -> ramp(km, farSpotKm, W.KIND_BY)
+                // (the national library is one of the kind, however well known)
+                Town.NO -> W.FAR_KIND * ln(1.0 + km / (W.KIND_KM + (bias?.radius ?: W.FAR_KM)))
             }
             return if (!ctx.lastPartial || city || (rr < 0.95 && (farSpotKm >= W.FAR_KM || geo && qlen > W.SHORT_LEN))) 0.0
             else W.FAR_TYPED * ramp(km, if (geo) W.FAR_KM else farSpotKm, 300.0) * shortName * unknown
         }
         // … and for not being of the kind asked for: a pub called "Airport Tavern"
-        fun otherKind(k: String, v: String, imp: Double) =
-            if (kindTags == null || isOne(kindTags, k, v)) 0.0
-            else (if (k == "building" && v == "yes") W.SOME_BUILDING else W.OTHER_KIND) * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY))
+        fun otherKind(k: String, v: String, imp: Double): Double {
+            if (kindTags == null || isOne(kindTags, k, v)) return 0.0
+            // (a village called like it isn't meant because its article is read a lot: Piscina, "swimming pool")
+            val small = k == "place" && v !in LARGE_PLACES
+            return (if (k == "building" && v == "yes") W.SOME_BUILDING else W.OTHER_KIND) *
+                (1.0 - ramp(if (small) 0.0 else imp, W.KNOWN, W.KNOWN_BY))
+        }
+        // one of the kind counts as called just that, whatever its name: the next hospital, not the
+        // one whose name begins with "Krankenhaus"
+        fun oneOfKind(k: String, v: String) = !fuzzy && kindTags != null && isOne(kindTags, k, v)
+        fun kindImp(k: String, v: String) = if (oneOfKind(k, v) && everyday(k, v)) W.KIND_IMP else 1.0
         // pre-selection from the records alone (they don't have the country: a region has few)
         val postcodesAt = index.rules.postcodes(ctx.query)
         val postcodes = postcodesAt.map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
@@ -2002,9 +2025,11 @@ class OfflineSearch(val index: RegionIndex) {
         }
         class Pre(var s: Double, val id: Int, val f: Found)
         val pre = found.map { (id, fl) ->
-            var s = W.PRE[fl.rank] + W.SEL_FACTOR * wimp * index.importance(id)
-            if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
             val (k, v) = kvOf(id)
+            val alike = oneOfKind(k, v)
+            var s = W.PRE[if (alike) 3 else fl.rank] + W.SEL_FACTOR * wimp * kindImp(k, v) * index.importance(id)
+            if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
+            if (alike) s -= W.SEL_FACTOR * farTyped(km(index.lon(id), index.lat(id)), Town.NO, false, false, 1.0, 0.0)
             if (k != "place" || v != "city" && v != "town") s -= W.SEL_FACTOR * otherKind(k, v, index.importance(id))
             if (pcQuery && index.flags(id) and F_POSTCODE != 0) s += 50.0
             Pre(s, id, fl)
@@ -2209,27 +2234,27 @@ class OfflineSearch(val index: RegionIndex) {
             // "Universitätsstadt")
             val town = when {
                 fuzzy || k != "place" -> Town.NO
-                rr >= 0.95 && (v == "city" || v == "town" || v == "village" && imp >= W.KIND_TOWN) -> Town.CALLED
+                rr >= 0.95 && (v == "city" || v == "town") -> Town.CALLED
                 (v == "city" || v == "town") && vw.name?.startsWith(q.norm) == true -> Town.BEGUN
                 else -> Town.NO
             }
             // (a town shown by that name isn't too much either: a larger one at home, a small one near)
-            val named = town == Town.CALLED && v != "village" && vw.name == q.norm
+            val named = town == Town.CALLED && vw.name == q.norm
             val unlike = otherKind(k, v, imp) * when {
                 !named -> 1.0
                 imp >= W.KIND_TOWN && !abroad(info) -> 0.0
                 else -> ramp(away, 50.0, 50.0)
             }
-            // one of the kind counts as called just that, whatever its name: the next hospital, not the
-            // one whose name begins with "Krankenhaus"
-            val alike = !fuzzy && kindTags != null && isOne(kindTags, k, v)
+            val alike = oneOfKind(k, v)
             val called = if (alike) 1.0 else rr
             val asCalled = farTyped(away, town, geographic(k) && !begins, there, rr, imp) + unlike
             val far = if (calledNear) asCalled else farTyped(away, town, geographic(k), there, rr, imp) + unlike
+            // (after farTyped, which asks how well known it is)
+            val weighed = imp * kindImp(k, v)
             cands += Cand(
-                Target(id), lon, lat, imp, cov, textDone, rr,
-                sel(textSel, called, imp, lon, lat, other) + (if (starts || alike) W.SEL_START else 0.0) + (if (called >= 0.95) W.SEL_EXACT else 0.0) -
-                    W.SEL_FACTOR * (border(away, abroad(info), lon, lat, imp) + far),
+                Target(id), lon, lat, weighed, cov, textDone, rr,
+                sel(textSel, called, weighed, lon, lat, other) + (if (starts || alike) W.SEL_START else 0.0) + (if (called >= 0.95) W.SEL_EXACT else 0.0) -
+                    W.SEL_FACTOR * (border(away, abroad(info), lon, lat, weighed) + far),
                 all = all && !forHouses, other = other,
                 group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
                 city = when {

@@ -768,6 +768,13 @@ fn gather(
     g.run(ctx.ask(ctx.needs(words, Part::NamePrefix)), 2, k_global, k_local)?;
     // all words as whole name words (rare exact names among many prefix matches)
     g.run(ctx.ask(ctx.needs(words, Part::NameWord)), 3, k_global / 2, k_local / 2)?;
+    // of a kind of place those around the map: the most important of all that "castle" begins, streets and
+    // pubs among them, would crowd out the castle in the next town
+    if let Some(tags) = asks_for_kind(e, p).filter(|_| ctx.filter.tags.is_empty()) {
+        let filter = Filter { tags: kinds::filters(tags), ..ctx.filter.clone() };
+        let ask = Ask { filter: &filter, ..ctx.ask(ctx.needs(words, Part::NamePrefix)) };
+        g.run(ask, 2, k_global / 2, k_local)?;
+    }
     if !short && words.len() > 1 {
         // each word in the name or the address, at least one in the name
         let ask = Ask { one_in_name: true, ..ctx.ask(ctx.needs(words, Part::Anywhere)) };
@@ -1678,13 +1685,12 @@ fn score(
     let far_typed = |km: f64, town: Town, geo: bool, city: bool, rr: f64, imp: f64| -> f64 {
         let unknown = 1.0 - ramp(imp, w.known, w.known_by);
         if kind_tags.is_some() {
-            // (the national library is one of the kind, however well known)
-            let (from, less) = match town {
-                Town::Called => (w.far_km, unknown),
-                Town::Begun => (far_spot_km, unknown),
-                Town::No => (far_spot_km, 1.0),
+            return match town {
+                Town::Called => ramp(km, w.far_km, w.kind_by) * unknown,
+                Town::Begun => ramp(km, far_spot_km, w.kind_by) * unknown,
+                // (the national library is one of the kind, however well known)
+                Town::No => w.far_kind * (1.0 + km / (w.kind_km + bias.map_or(w.far_km, |b| b.radius))).ln(),
             };
-            return w.far_kind * ramp(km, from, w.kind_by) * less;
         }
         // three letters begin the names of countless villages ("Hnojné"), "Drogh" those of few;
         // with the continent in view, nothing whose name isn't complete yet is too far away
@@ -1708,11 +1714,19 @@ fn score(
     // … and for not being of the kind asked for: a pub called "Airport Tavern"
     let other_kind = |(k, v): (&str, &str), imp: f64| -> f64 {
         let less = if (k, v) == ("building", "yes") { w.some_building } else { w.other_kind };
+        // (a village called like it isn't meant because its article is read a lot: Piscina, "swimming pool")
+        let small = k == "place" && !matches!(v, "city" | "town" | "county" | "state" | "region" | "country" | "island");
+        let imp = if small { 0.0 } else { imp };
         match kind_tags {
             Some(tags) if !kinds::is_one(tags, k, v) => less * (1.0 - ramp(imp, w.known, w.known_by)),
             _ => 0.0,
         }
     };
+    // one of the kind counts as called just that, whatever its name
+    let one_of_kind = |(k, v): (&str, &str)| {
+        w.kind_name > 0.0 && !fuzzy && kind_tags.is_some_and(|tags| kinds::is_one(tags, k, v))
+    };
+    let kind_imp = |(k, v): (&str, &str)| if one_of_kind((k, v)) && kinds::everyday(k, v) { w.kind_imp } else { 1.0 };
     // Pre-selection without the documents' details (which query found it, importance, location):
     // those are the largest part of an index and rarely in memory.
     let postcodes = e.rules().postcodes(query);
@@ -1741,13 +1755,18 @@ fn score(
         .into_iter()
         .map(|(id, fl, d)| {
             let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
-            let mut s = w.pre[fl.rank as usize] + w.sel_factor * wimp * e.importance(&d);
+            let (alike, km) = (one_of_kind(e.kv(&d)), place(&d, lon, lat).0);
+            let rank = if alike { 3 } else { fl.rank };
+            let mut s = w.pre[rank as usize] + w.sel_factor * wimp * kind_imp(e.kv(&d)) * e.importance(&d);
             if let Some(b) = bias {
                 s += w.sel_factor * (1.0 - wimp) * decay(b, lon, lat);
             }
             s -= w.sel_factor * border(place(&d, lon, lat), lon, lat, e.importance(&d));
             if !matches!(e.kv(&d), ("place", "city" | "town")) {
                 s -= w.sel_factor * other_kind(e.kv(&d), e.importance(&d));
+            }
+            if alike {
+                s -= w.sel_factor * far_typed(km, Town::No, false, false, 1.0, 0.0);
             }
             if pc_query && d.flags & model::F_POSTCODE != 0 {
                 s += 50.0;
@@ -2078,19 +2097,17 @@ fn score(
         let town = match (k, v) {
             _ if fuzzy => Town::No,
             ("place", "city" | "town") if rr >= 0.95 => Town::Called,
-            ("place", "village") if rr >= 0.95 && imp >= w.kind_town => Town::Called,
             ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
             _ => Town::No,
         };
         // (a town shown by that name isn't too much either: a larger one at home, a small one near)
-        let named = matches!(town, Town::Called) && v != "village" && vw.name.as_ref() == Some(&q.norm);
+        let named = matches!(town, Town::Called) && vw.name.as_ref() == Some(&q.norm);
         let unlike = match away {
             (_, false) if named && imp >= w.kind_town => 0.0,
             (km, _) if named => other_kind((k, v), imp) * ramp(km, 50.0, 50.0),
             _ => other_kind((k, v), imp),
         };
-        // one of the kind counts as called just that, whatever its name
-        let alike = w.kind_name > 0.0 && !fuzzy && kind_tags.is_some_and(|tags| kinds::is_one(tags, k, v));
+        let alike = one_of_kind((k, v));
         let called = if alike { 1.0 } else { rr };
         let far = far_typed(away.0, town, geo, there, rr, imp) + unlike;
         let city = if city_named(e, &missing, &info, q, name_n.as_str(), &mut part_cache)? {
@@ -2099,6 +2116,8 @@ fn score(
             let around = towns_around(e, &missing, &info, q, name_n.as_str(), &mut part_cache)?;
             (!around.is_empty()).then_some(Named::Around)
         };
+        // (after `far_typed`, which asks how well known it is)
+        let imp = imp * kind_imp((k, v));
         cands.push(Cand {
             target: Target::Doc(id),
             lon,

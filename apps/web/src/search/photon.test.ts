@@ -455,12 +455,18 @@ describe("mergeResults (search bias)", () => {
     expect(ids("flughafen", [field], [heathrow], { airports, kind: false })[0]).toBe("heathrow");
     const here = at("here", "Flughafen Riedlingen", [9.48, 48.15], known("aeroway=aerodrome"));
     expect(ids("flughafen", [field], [here], { airports: [here] })[0]).toBe("here");
+    // … once, not as its terminal too; a terminal whose airport isn't found stays
+    const terminal = at("terminal", "Terminal", [9.39, 48.06], { category: "aeroway=terminal" });
+    expect(ids("flughafen", [terminal, field], [])).toEqual(["field"]);
+    expect(ids("flughafen", [terminal, here], [])).toEqual(["terminal", "here"]);
+    expect(ids("flughafen", [terminal, field], [], { kind: false })).toContain("terminal");
 
-    // a well-known one in the view leads as before
+    // a well-known one in the view leads only if the geocoder has it first
     const louvre = at("louvre", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
     const inView = at("inView", "Museum Schöne Stiege", [9.47, 48.156], known("tourism=museum"));
     const other = at("other", "Museum Biberach", [9.79, 48.1], { category: "tourism=museum" });
-    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["inView", "other"]);
+    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["other", "inView"]);
+    expect(ids("museum", [other, inView], [inView], { kind: false })[0]).toBe("inView");
 
     // a town of just that name leads, one that only begins so doesn't
     const town = (id: string, name: string) =>
@@ -483,6 +489,9 @@ describe("mergeResults (search bias)", () => {
     const lead = (country: string) =>
       ids("stade", [{ ...stadium, country }], [{ ...stade, country: "de" }])[0];
     expect([lead("fr"), lead("de")]).toEqual(["stadium", "stade"]);
+    // … nor one only 64 km away that the geocoder has after others
+    const nearTown = { ...town("nearTown", "Radnice"), lngLat: [9.47, 48.6] as LngLat };
+    expect(ids("radnice", [stadium], [france, nearTown])[0]).toBe("stadium");
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 

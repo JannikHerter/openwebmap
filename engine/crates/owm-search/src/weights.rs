@@ -115,12 +115,19 @@ pub struct Weights {
     /// an "HNO" in the next towns
     pub called_km: f64,
     /// the word for a kind of place ("kino", "hastane"), typed alone, asks for one around the map:
-    /// whatever is called so loses this much (0 = off), in full `kind_by` km beyond `far_spot_km`.
-    /// More than `far_typed`, or being called just "Kino" would outweigh the distance
+    /// whatever is called so loses this much each time its distance grows e-fold (0 = off), from
+    /// `kind_km` on, on a wide map from the edge of the view on: the next castle is 8 or 20 km away,
+    /// not the best known one 115 km away, and with none near, one 100 km away, not 1,400
     pub far_kind: f64,
+    pub kind_km: f64,
+    /// a town that the word begins ("Kirchen (Sieg)") loses up to 1, in full this far beyond
+    /// `far_spot_km`
     pub kind_by: f64,
+    /// what is in every town (`kinds::everyday`) has this part of its importance then: the bakery
+    /// around the corner, not the one with an article in Wikipedia
+    pub kind_imp: f64,
     /// … and what isn't tagged as one of the kind loses this much, wherever it is: "airport" is not the
-    /// "Airport Tavern". Not well-known places, nor a town of that name in the map's own country from
+    /// "Airport Tavern". Not well-known places (but a village), nor a town of that name in the map's own country from
     /// importance `kind_town` on (Çeşme; but in France "stade" is no town in Germany). A mere building=yes
     /// can be one and loses `some_building`
     pub other_kind: f64,
@@ -128,8 +135,7 @@ pub struct Weights {
     /// … and where the word is in the name of one of the kind says nothing (1; 0 = it does): the next
     /// hospital, not the one whose name begins with "Krankenhaus"
     pub kind_name: f64,
-    /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
-    /// important
+    /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain"), if it is this important
     pub kind_town: f64,
     /// none of these for places as important as this (Kraków, Lisbon; after the word for a kind of
     /// place only for towns), in part from `known` to `known_by` above it
@@ -193,8 +199,10 @@ impl Default for Weights {
             far_km: 600.0,
             far_spot_km: 30.0,
             called_km: 75.0,
-            far_kind: 1.0,
+            far_kind: 0.35,
+            kind_km: 10.0,
             kind_by: 300.0,
+            kind_imp: 0.3,
             other_kind: 0.8,
             some_building: 0.4,
             kind_name: 1.0,
@@ -263,7 +271,9 @@ impl Weights {
                     "far_spot_km" => w.far_spot_km = v,
                     "called_km" => w.called_km = v,
                     "far_kind" => w.far_kind = v,
+                    "kind_km" => w.kind_km = v,
                     "kind_by" => w.kind_by = v,
+                    "kind_imp" => w.kind_imp = v,
                     "other_kind" => w.other_kind = v,
                     "some_building" => w.some_building = v,
                     "kind_name" => w.kind_name = v,

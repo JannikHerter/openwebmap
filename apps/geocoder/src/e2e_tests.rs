@@ -2228,6 +2228,18 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 590, "aeroway=aerodrome", 0.4, "Albrecht-Dürer-Airport Nürnberg", (11.078, 49.498)));
     places.push(dumped("de", 591, "aeroway=terminal", 0.0, "Flughafen-Terminal", (11.079, 49.495)));
     places.push(dumped("de", 592, "aeroway=aerodrome", 0.55, "Flughafen München", (11.79, 48.35)));
+    // streets that begin so and are better known than the castle here, the best known castle, a village
+    // whose article is read a lot
+    places.extend((0..130).map(|i| {
+        let at = (9.45 + (i % 13) as f64 * 0.005, 48.13 + (i / 13) as f64 * 0.005);
+        dumped("de", 600 + i, "highway=residential", 0.05, &format!("Burgweg {i}"), at)
+    }));
+    places.push(dumped("de", 731, "historic=castle", 0.0, "Burg Derneck", (9.4, 48.33)));
+    places.push(dumped("de", 732, "historic=castle", 0.46, "Burg Eltz", (7.34, 50.21)));
+    places.push(dumped("de", 733, "place=village", 0.55, "Burg", (7.13, 50.09)));
+    // the bakery around the corner, and one with an article
+    places.push(dumped("de", 734, "shop=bakery", 0.0, "Zöttl Bäckerei", (11.5755, 48.1363)));
+    places.push(dumped("de", 735, "shop=bakery", 0.14, "Müller Café & Bäckerei", (11.5352, 48.198)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -2255,9 +2267,12 @@ fn the_nearest_in_the_country() {
         assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
         let nuremberg = format!("&lon=11.077&lat=49.452&zoom={zoom}&location_bias_scale=0.3&limit=8");
         assert_eq!(ids(&e, &format!("q=flughafen{nuremberg}"))[0], 591, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=burg{at}"))[..2], [731, 732], "zoom {zoom}");
         // the nearer one of the kind, wherever the word is in its name
         assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }
+    // … also with the whole town in view
+    assert_eq!(ids(&e, "q=bäckerei&lon=11.576&lat=48.137&zoom=12&location_bias_scale=0.3&limit=8")[..2], [734, 735]);
     // the apps are told that it is a kind of place, in any spelling the ranking knows
     let told = |q: &str| {
         let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();

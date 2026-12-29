@@ -363,6 +363,9 @@ const STORE_SPREAD = 3;
 /** A place called what was typed counts as around the map up to here, also beyond the view: in the country the next doctor is 24 km away. */
 const AROUND_KM = 100;
 
+/** An airport's terminals are at most this far from the middle of it, in metres. */
+const TERMINAL_M = 5000;
+
 /**
  * Villages, mountains, stations and sights: whoever types a word of their name often means one far
  * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
@@ -570,7 +573,7 @@ export function mergeResults(
     !kind ||
     (MAJOR_KINDS.has(p.kind ?? "") &&
       normalize(p.name) === q &&
-      (around(p) ||
+      (near(p) ||
         ((!global[0] || p.id === global[0].id) && (!home || !p.country || p.country === home))));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
@@ -660,8 +663,9 @@ export function mergeResults(
   const nativeLandmark = nativeHit && free(shown ?? nativeHit) ? (shown ?? nativeHit) : undefined;
   const strong = nativeLandmark ?? top;
   const landmark =
-    // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || (mayLead(strong) && !localWord(strong)))
+    // in the view anyway, or nothing near the view has that word: what the user means (of a kind of
+    // place the geocoder knows whether it is: the Louvre, but not the best known bakery)
+    strong && ((!!view && !kind && near(strong)) || (mayLead(strong) && !localWord(strong)))
       ? strong
       : exactFar && !nearWord && mayLead(exactFar)
         ? exactFar
@@ -691,6 +695,15 @@ export function mergeResults(
       : (stations.find(
           (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
         ) ?? p);
+  // … and the airport itself instead of its terminal, if both are among the answers to "airport"
+  const airfields = kind ? candidates.filter((p) => p.category === "aeroway=aerodrome") : [];
+  const asAirport = (p: Place) =>
+    p.category !== "aeroway=terminal"
+      ? p
+      : (airfields
+          .map((a) => ({ a, m: distanceM(a.lngLat, p.lngLat) }))
+          .filter(({ m }) => m < TERMINAL_M)
+          .sort((a, b) => a.m - b.m)[0]?.a ?? p);
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -724,7 +737,7 @@ export function mergeResults(
     : [...lead, ...exact, ...airport, ...local, ...settlements];
   // of a kind of place, whatever else is far away comes after all that is around
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
-  const shownAs = order.map(asStation);
+  const shownAs = order.map((p) => asAirport(asStation(p)));
   for (const p of [...shownAs.filter((p) => !tooFar(p)), ...shownAs.filter(tooFar)]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;

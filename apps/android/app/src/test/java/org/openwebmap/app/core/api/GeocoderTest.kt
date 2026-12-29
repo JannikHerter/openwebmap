@@ -274,12 +274,18 @@ class GeocoderTest {
         assertEquals("heathrow", ids("flughafen", listOf(field), far, airports = far, kind = false)[0])
         val here = listOf(at("here", "Flughafen Riedlingen", 9.48, 48.15, "aeroway=aerodrome", "Q1"))
         assertEquals("here", ids("flughafen", listOf(field), here, airports = here)[0])
+        // … once, not as its terminal too; a terminal whose airport isn't found stays
+        val terminal = at("terminal", "Terminal", 9.39, 48.06, "aeroway=terminal")
+        assertEquals(listOf("field"), ids("flughafen", listOf(terminal, field), emptyList()))
+        assertEquals(listOf("terminal", "here"), ids("flughafen", listOf(terminal) + here, emptyList()))
+        assertTrue("terminal" in ids("flughafen", listOf(terminal, field), emptyList(), kind = false))
 
-        // a well-known one in the view leads as before
+        // a well-known one in the view leads only if the geocoder has it first
         val louvre = at("louvre", "Museum des Louvre", 2.34, 48.86, "tourism=museum", "Q1")
         val inView = at("inView", "Museum Schöne Stiege", 9.47, 48.156, "tourism=museum", "Q1")
         val other = at("other", "Museum Biberach", 9.79, 48.1, "tourism=museum")
-        assertEquals(listOf("inView", "other"), ids("museum", listOf(other, inView), listOf(inView, louvre)))
+        assertEquals(listOf("other", "inView"), ids("museum", listOf(other, inView), listOf(inView, louvre)))
+        assertEquals("inView", ids("museum", listOf(other, inView), listOf(inView), kind = false)[0])
 
         // a town of just that name leads, one that only begins so doesn't
         val fountain = at("fountain", "Çeşme", 9.48, 48.15, "amenity=fountain")
@@ -300,6 +306,9 @@ class GeocoderTest {
         fun lead(country: String) =
             ids("stade", stadium.map { it.copy(country = country) }, listOf(stade.copy(country = "de")))[0]
         assertEquals(listOf("stadium", "stade"), listOf(lead("fr"), lead("de")))
+        // … nor one only 64 km away that the geocoder has after others
+        val nearTown = at("nearTown", "Radnice", 9.47, 48.6, "place=town", kind = "city")
+        assertEquals("stadium", ids("radnice", stadium, listOf(france, nearTown))[0])
         val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
         val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
         assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))

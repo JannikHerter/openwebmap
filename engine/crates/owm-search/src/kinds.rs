@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::search::{TagFilter, TagKind};
 use crate::text;
 
 /// The OSM tags (key, value) of a kind of place.
@@ -34,6 +35,53 @@ pub fn is_one(tags: &Tags, k: &str, v: &str) -> bool {
     tags.iter().any(|&(key, value)| value == v && (key == k || k == "building"))
 }
 
+/// The tag filters for the places of that kind, as `is_one` tells them.
+pub fn filters(tags: &Tags) -> Vec<TagFilter> {
+    let filter = |k: &str, v: &str| TagFilter {
+        kind: TagKind::Include,
+        key: Some(k.to_string()),
+        value: Some(v.to_string()),
+    };
+    tags.iter().flat_map(|(k, v)| [filter(k, v), filter("building", v)]).collect()
+}
+
+/// Something every town has, where the next one is as good as a well-known one: a shop, a doctor, a town
+/// hall, a hotel. Not a sight, a theatre, a university or an airport.
+pub fn everyday(k: &str, v: &str) -> bool {
+    match k {
+        "shop" | "craft" | "office" | "healthcare" | "emergency" => true,
+        "amenity" | "building" => !matches!(
+            v,
+            "arts_centre"
+                | "casino"
+                | "castle"
+                | "cathedral"
+                | "chapel"
+                | "church"
+                | "cinema"
+                | "college"
+                | "library"
+                | "marketplace"
+                | "monastery"
+                | "mosque"
+                | "place_of_worship"
+                | "planetarium"
+                | "stadium"
+                | "synagogue"
+                | "theatre"
+                | "tower"
+                | "train_station"
+                | "transportation"
+                | "university"
+        ),
+        "tourism" => matches!(
+            v,
+            "apartment" | "camp_site" | "caravan_site" | "chalet" | "guest_house" | "hostel" | "hotel" | "motel"
+        ),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,8 +103,12 @@ mod tests {
         ] {
             assert!(of(&text::norm_phrase(word)).is_some(), "{word}");
         }
+        // short ones and names of towns only if the ranking is to know them
+        for word in ["Burg", "Strand", "zoo", "Kapelle", "Hafen"] {
+            assert!(of(&text::norm_phrase(word)).is_some(), "{word}");
+        }
         // names of towns, the start of a word, a word and a name, nothing
-        for word in ["Burg", "Strand", "Kirchen", "bar", "kin", "kino saulgau", ""] {
+        for word in ["Porto", "Berg", "Kirchen", "bar", "kin", "kino saulgau", ""] {
             assert!(of(&text::norm_phrase(word)).is_none(), "{word}");
         }
     }
@@ -69,5 +121,18 @@ mod tests {
         let school = of("school").unwrap();
         assert!(is_one(school, "amenity", "school") && is_one(school, "building", "school"));
         assert!(!is_one(school, "highway", "school") && !is_one(school, "building", "yes"));
+        for (k, v) in [("amenity", "school"), ("building", "school"), ("highway", "school"), ("building", "yes")] {
+            assert_eq!(crate::search::tags_pass(&filters(school), k, v), is_one(school, k, v), "{k}={v}");
+        }
+    }
+
+    #[test]
+    fn everyday_places_and_sights() {
+        for (k, v) in [("shop", "bakery"), ("amenity", "hospital"), ("building", "civic"), ("tourism", "hotel")] {
+            assert!(everyday(k, v), "{k}={v}");
+        }
+        for (k, v) in [("tourism", "museum"), ("historic", "castle"), ("building", "church"), ("aeroway", "aerodrome")] {
+            assert!(!everyday(k, v), "{k}={v}");
+        }
     }
 }
