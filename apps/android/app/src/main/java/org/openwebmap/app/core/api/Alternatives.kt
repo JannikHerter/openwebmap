@@ -19,12 +19,20 @@ data class ExcludedSpot(val lon: Double, val lat: Double, val heading: Int? = nu
 /** At most this many routes in the list, Valhalla's own and ours (Valhalla: 1 + 2 alternates). */
 const val MAX_ROUTES = 3
 
-/** Compare final estimates without moving the traffic baseline off route zero (web: routeChoices). */
-fun List<Route>.fastestRouteIndex(): Int =
-    indices.minWith(compareBy({ this[it].timeS }, { this[it].lengthM }))
+/** A partial motorway match makes the times incomparable, even for distance ties (web: routeChoices). */
+fun List<Route>.fastestRouteIndex(): Int? =
+    if (any { it.speedIncomplete }) null else indices.minWith(compareBy({ this[it].timeS }, { this[it].lengthM }))
 
 fun List<Route>.shortestRouteIndex(): Int =
-    indices.minWith(compareBy({ this[it].lengthM }, { this[it].timeS }))
+    if (any { it.speedIncomplete }) indices.minBy { this[it].lengthM }
+    else indices.minWith(compareBy({ this[it].lengthM }, { this[it].timeS }))
+
+/** Navigation protects a manual choice even without comparable times. In that case use
+ * the chosen time itself as the baseline, so no time gap is inferred. */
+fun List<Route>.alternativeBaselineS(selected: Int): Double? {
+    val fastest = if (this[selected].mode == TravelMode.CAR) fastestRouteIndex() else 0
+    return if (selected == (fastest ?: 0)) null else this[fastest ?: selected].timeS
+}
 
 /**
  * Slowest of the router's own alternatives still offered: Valhalla's stretch limit (25 % longer), with a

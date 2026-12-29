@@ -341,6 +341,35 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `when the path ends below the summit the voice says how far short it is`() = navTest {
+        val valley = LngLat(11.0447, 47.4577)
+        val end = LngLat(11.0, 47.43)
+        val summit = LngLat(10.9853, 47.4211)
+        val path = route.copy(
+            shape = listOf(valley, LngLat(11.0008, 47.4305), end),
+            maneuvers = listOf(
+                route.maneuvers.first().copy(endShapeIndex = 1),
+                Maneuver(
+                    15, "Turn left.", verbalPre = "Turn left. Then you will arrive at your destination.",
+                    lengthM = 80.0, timeS = 10.0, beginShapeIndex = 1, endShapeIndex = 2,
+                ),
+                route.maneuvers.last().copy(type = 5, beginShapeIndex = 2, endShapeIndex = 2),
+            ),
+        )
+        session.start(path, listOf(start.copy(lngLat = valley), goal.copy(lngLat = summit)), RouteOptions())
+        session.onFix(fix(LngLat(11.0012, 47.43075)))
+        assertEquals("Turn left.", voice.texts.last())
+        session.onFix(fix(LngLat(11.0004, 47.43025)))
+        val approach = state.progress?.next?.instruction
+        session.onFix(fix(end))
+        assertTrue(state.arrived)
+        assertEquals("The route ends 1.5 kilometres from the destination.", voice.texts.last())
+        assertEquals("End of route", approach)
+        assertNull(state.arrivalSide)
+        assertFalse(voice.texts.any { "arrived" in it })
+    }
+
+    @Test
     fun `the destination is not reached by a vague position or one that only snaps to the end`() = navTest {
         session.start(route, trip, RouteOptions())
         // 200 m past the destination: "0 m to go" on the route, but not there
@@ -1994,7 +2023,9 @@ open class NavigationSessionTest {
     fun `a closure ahead is gone round, whatever the times say`() = navTest {
         reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt"))
         // the way through the centre takes longer than the rest of the route would
-        routerOffers(otherWay(timeS = 1_500.0), restS = 1_100.0)
+        // Even while traffic reloads, this way avoids the closure we know about.
+        http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 1_500.0), missingTraffic = "*") }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
         session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
         settle()
         session.onFix(fix(onRoute(30.0)))
@@ -2003,6 +2034,7 @@ open class NavigationSessionTest {
 
         assertSameLine(otherWayShape(), state.route.shape)
         assertEquals(NavNotice.ClosedAhead, state.notice)
+        assertTrue(state.route.trafficIncomplete)
         assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
         assertFalse(voice.said.last().interrupt)
         assertNull(state.ahead)
@@ -2293,6 +2325,31 @@ open class NavigationSessionTest {
         val home = Place(id = "N1", name = "Home", lngLat = street(0.0))
         val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(1500.0))
         nav.session.start(outAndBack, listOf(home, bakery, home.copy(lngLat = street(-10.0))), RouteOptions())
+    }
+
+    @Test
+    fun `a stop reached before losing GPS stays behind on the next reroute`() = navTest {
+        startOutAndBack(this)
+        for (m in listOf(0.0, 500.0, 1000.0, 1450.0, 1500.0)) session.onFix(fix(street(m)))
+        val reached = "Stop reached: Bäckerei"
+        assertEquals(1, voice.texts.count { it == reached })
+        advance(20_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        val home = street(-10.0)
+        val detour = listOf(60, 70, 80).map { street(1400.0).copy(lat = 50.943 + it / 111_195.0) }
+        val shape = JsonPrimitive(encodePolyline(listOf(detour.last(), home), 6))
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":1.41,"time":100},"legs":[{"shape":$shape}]}}""")
+        }
+        for (point in detour) session.onFix(fix(point))
+        settle()
+        assertNull(state.gps)
+        val asked = locations(routeRequests().single())
+        assertEquals(2, asked.size)
+        assertSamePlace(detour.last(), asked.first())
+        assertSamePlace(home, asked.last())
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(listOf(reached, "Recalculating…"), voice.texts.filter { it == reached || it == "Recalculating…" })
     }
 
     @Test

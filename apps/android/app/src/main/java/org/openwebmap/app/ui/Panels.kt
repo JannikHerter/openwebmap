@@ -90,6 +90,7 @@ import org.openwebmap.app.core.api.parseTime
 import org.openwebmap.app.core.geo.REGION_ZONE
 import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.model.FORECAST_HOUR_MS
 import org.openwebmap.app.core.text.plusCodeOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -168,7 +169,6 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeShareText
-import org.openwebmap.app.core.text.openingHours
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
@@ -780,9 +780,9 @@ private fun PlacePanel(
         }
         hours?.let { value ->
             val zone = remember(place.lngLat) { zoneAt(place.lngLat) }
-            val opening = place.openingHours(week = true, zone = zone)
+            val opening = vm.openingHours(place, week = true, zone = zone)
             // "open now" where that is known; the value itself always
-            if (place.facility?.report?.working != false) openState(opening, zone)?.let { (open, text) ->
+            if (place.facility?.report?.working != false) openState(vm, opening, zone)?.let { (open, text) ->
                 Text(
                     text,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
@@ -876,10 +876,24 @@ private fun PlacePanel(
             HorizontalDivider(Modifier.padding(top = 12.dp))
             PlaceMediaSection(vm, media, place, extras.server, extras.downloaded != null)
         }
-        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
+        if (extras?.warnings != null || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
-        extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
-        extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
+        extras?.warnings?.let { PointWarnings(it, language, zoneAt(place.lngLat)) }
+        if (extras != null && !place.isMyLocation) {
+            val owner = LocalLifecycleOwner.current
+            var at by remember { mutableLongStateOf(vm.now()) }
+            LaunchedEffect(place.id, place.lngLat, extras.server, owner) {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch { vm.followPlaceForecast(place, extras.server) }
+                    // An hour can end while the same forecast is still cached.
+                    while (true) {
+                        at = vm.now()
+                        delay(FORECAST_HOUR_MS - at % FORECAST_HOUR_MS)
+                    }
+                }
+            }
+            extras.forecast?.let { ForecastSection(it, place.id, zoneAt(place.lngLat), at) }
+        }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
@@ -1055,8 +1069,17 @@ private fun copyText(context: Context, text: String, @StringRes copied: Int = R.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
 }
 
+/** The list, filter chips and map all follow the clock only with "Open now". */
+@Composable
+internal fun UiState.rememberCategoryBase(vm: AppViewModel): List<Place> {
+    val now = if (nearbyHours == NearbyHours.Now) vm.openingTime() else null
+    return remember(categoryPlaces, nearbyHours, now, chargerFilters, categories) { categoryFilterBase(now ?: vm.now()) }
+}
+
 @Composable
 private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: String) {
+    val base = ui.rememberCategoryBase(vm)
+    val shown = ui.categoryShown(base)
     val locale = Locale.forLanguageTag(vm.strings.locale)
     // the live counts and prices asked again every two minutes while the list is looked at
     val owner = LocalLifecycleOwner.current
@@ -1094,12 +1117,12 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             Load.DONE -> when {
                 ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
-                ui.categoryShown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
+                shown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
             Load.IDLE -> Unit
         }
-        CategoryFilters(vm, ui)
+        CategoryFilters(vm, ui, base)
         // words of the search OpenStreetMap can't answer ("cheap"): said, not ignored
         for (note in ui.nearbyAsk?.notes.orEmpty()) Text(
             stringResource(note.text),
@@ -1107,7 +1130,6 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val shown = ui.categoryShown
         val language = vm.strings.language
         val media = rowMedia(vm, shown, server)
         LazyColumn(Modifier.testTag("categoryResults")) {
@@ -1134,7 +1156,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                                 val line = facilityLine(f)
                                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) openState(place.openingHours(), zoneAt(place.lngLat))?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) openState(vm, vm.openingHours(place), zoneAt(place.lngLat))?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1228,7 +1250,7 @@ private fun RowThumb(vm: AppViewModel, path: String, server: String) {
  * of the list has, and those switched on), and "Search this area" once the map was moved.
  */
 @Composable
-private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
+private fun CategoryFilters(vm: AppViewModel, ui: UiState, base: List<Place>) {
     Column {
         if (ui.categoryMoved) {
             TextButton(onClick = { vm.searchThisArea() }, modifier = Modifier.padding(horizontal = 8.dp).testTag("searchThisArea")) {
@@ -1295,7 +1317,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
                 )
             }
         }
-        NearbyFilterChips(vm, ui)
+        NearbyFilterChips(vm, ui, base)
     }
 }
 
@@ -1321,9 +1343,8 @@ private fun nearbyFilterLabel(filter: NearbyFilter, language: String): String? =
  * places it found (web: CategoryPanel.tsx `nearby-filters`; core/model/NearbyRank.kt).
  */
 @Composable
-private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
+private fun NearbyFilterChips(vm: AppViewModel, ui: UiState, base: List<Place>) {
     val language = vm.strings.language
-    val base = ui.categoryFilterBase
     val ask = ui.nearbyAsk
     val options = remember(base, ui.nearbyFilters, language, ask) {
         // not a second chip for what the search asked ("Vegan" twice), its own one on or off

@@ -65,6 +65,9 @@ class FakeHttp(private val context: Context) : Http {
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     @Volatile
+    var placeForecast: String? = null
+
+    @Volatile
     var reviews: String? = null
 
     /** While set, a place's reviews wait for it; false: the request fails. */
@@ -230,7 +233,7 @@ class FakeHttp(private val context: Context) : Http {
                 }
             path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
             path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withSharedBikes(fixture(transitPlan))
-            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else changePlan(fixture(transitPlan))
             // where public transport gets one in time: a square per step, its edge in the north
             path == "/api/transit/v1/reach" -> {
                 if (noReach) return HttpResponse(404, "")
@@ -291,7 +294,7 @@ class FakeHttp(private val context: Context) : Http {
                   {"id":"8","collection":"sequence","lngLat":[6.96041,50.9413],"url":"/api/places/v1/image/flat","sourceUrl":"https://api.panoramax.xyz/","license":"CC BY 4.0"}
                 ]}
             """.trimIndent()
-            path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            path == "/api/places/v1/forecast" -> placeForecast ?: fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
             path == "/api/places/v1/weather-map" -> forecastMap ?: return HttpResponse(503, "")
@@ -349,6 +352,9 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    @Volatile
+    var changePlan: (String) -> String = { it }
 
     /** Whether a plan with shared vehicles has any; its earlier and later pages always have some. */
     @Volatile

@@ -3,6 +3,7 @@ import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
+import { useDispatch } from "../state.tsx";
 import { TrackDialog } from "../trip/TrackDialog.tsx";
 import { type ImportItem, listOf, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
@@ -21,6 +22,7 @@ export function ImportDialog({
   files: File[];
   onDone: (message?: string) => void;
 }) {
+  const dispatch = useDispatch();
   const [read, setRead] = useState<Imported>();
   const done = useRef(onDone);
   done.current = onDone;
@@ -29,7 +31,10 @@ export function ImportDialog({
     let cancelled = false;
     void readFiles(files.map((blob) => ({ name: blob.name, blob }))).then((found) => {
       if (cancelled) return;
-      if (found.items.length || found.tracks) setRead(found);
+      if (found.tracks?.length) {
+        done.current();
+        dispatch({ type: "previewGpx", tracks: found.tracks });
+      } else if (found.items.length || found.tracks) setRead(found);
       else
         done.current(
           t(
@@ -46,7 +51,7 @@ export function ImportDialog({
     return () => {
       cancelled = true;
     };
-  }, [files]);
+  }, [files, dispatch]);
 
   if (read?.tracks)
     return <TrackDialog tracks={read.tracks} fromSettings onClose={() => onDone()} />;

@@ -8,6 +8,7 @@ import androidx.core.database.sqlite.transaction
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.timeline.LookedUpName
 import org.openwebmap.app.core.timeline.TimelinePoint
+import org.openwebmap.app.core.timeline.TimelineWrites
 
 /**
  * The timeline's recorded positions (docs/research/2026-12-timeline.md "Storage"): a SQLite
@@ -21,8 +22,10 @@ import org.openwebmap.app.core.timeline.TimelinePoint
  * device-to-device transfer (data_extraction_rules.xml): it leaves the phone only as a file
  * the user exports.
  */
-class TimelineStore(context: Context, name: String? = FILE) :
+class TimelineStore(context: Context, name: String? = FILE, now: () -> Long = System::currentTimeMillis) :
     SQLiteOpenHelper(context, name, null, VERSION) {
+
+    private val writes = TimelineWrites(now)
 
     override fun onConfigure(db: SQLiteDatabase) {
         // deleted positions are overwritten in the file, not only marked free; no write-ahead
@@ -46,11 +49,10 @@ class TimelineStore(context: Context, name: String? = FILE) :
         db.execSQL("CREATE TABLE name (t INTEGER NOT NULL PRIMARY KEY, lon REAL NOT NULL, lat REAL NOT NULL, name TEXT NOT NULL)")
 
     /** Adds positions; one with the time of a stored one replaces it. */
-    fun add(points: List<TimelinePoint>) {
-        if (points.isEmpty()) return
+    fun add(points: List<TimelinePoint>) = writes.add(points) { kept ->
         writableDatabase.transaction {
             val row = ContentValues()
-            for (p in points) {
+            for (p in kept) {
                 row.clear()
                 row.put("t", p.timeMs)
                 row.put("lon", p.at.lon)
@@ -86,13 +88,15 @@ class TimelineStore(context: Context, name: String? = FILE) :
             if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) to c.getLong(1) else null
         }
 
-    /** Keeps a name the server gave for the visit begun at `timeMs`. */
-    fun addName(name: LookedUpName) {
+    val deletionCount: Int get() = writes.deletionCount
+
+    /** Keeps a name unless the visit was deleted since its positions were read. */
+    fun addName(name: LookedUpName, since: Int): Boolean = writes.addName(name, since) {
         val row = ContentValues()
-        row.put("t", name.timeMs)
-        row.put("lon", name.at.lon)
-        row.put("lat", name.at.lat)
-        row.put("name", name.name)
+        row.put("t", it.timeMs)
+        row.put("lon", it.at.lon)
+        row.put("lat", it.at.lat)
+        row.put("name", it.name)
         writableDatabase.insertWithOnConflict("name", null, row, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -105,14 +109,15 @@ class TimelineStore(context: Context, name: String? = FILE) :
         }
 
     /** Deletes the positions from `fromMs` to `toMs` (a day), and the names asked for then; returns how many positions. */
-    fun deleteBetween(fromMs: Long, toMs: Long): Int = writableDatabase.let { db ->
+    fun deleteBetween(fromMs: Long, toMs: Long): Int = writes.delete(fromMs until toMs) {
+        val db = writableDatabase
         val range = arrayOf(fromMs.toString(), toMs.toString())
         db.delete("name", "t >= ? AND t < ?", range)
         db.delete("point", "t >= ? AND t < ?", range)
     }
 
     /** Deletes everything, and gives the space back. */
-    fun deleteAll() {
+    fun deleteAll() = writes.delete(Long.MIN_VALUE..Long.MAX_VALUE) {
         writableDatabase.delete("point", null, null)
         writableDatabase.delete("name", null, null)
         writableDatabase.execSQL("VACUUM")

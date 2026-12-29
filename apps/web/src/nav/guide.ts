@@ -57,6 +57,7 @@ export type Guidance = Pick<
   | "departAt"
   | "timeRestricted"
   | "passesClosure"
+  | "trafficIncomplete"
 >;
 
 /** Where a drive is, for the rules that take it over. */
@@ -71,9 +72,15 @@ export interface Handover {
   arrived: boolean;
 }
 
+type Visits = Parameters<typeof timesAhead>[2];
+
 export interface GuideInput
   extends Pick<AppState, "waypoints" | "routes" | "selectedRoute" | "routeStatus" | "options"> {
   route: Guidance | undefined;
+  /** How far the route ends from the destination, if that is worth telling. */
+  endsShortM: number | undefined;
+  /** The stay at each of the waypoints, charging included. */
+  visits: Visits;
   /** The last position. */
   fix: Fix | undefined;
   /** The reports on the route. */
@@ -181,21 +188,17 @@ export function tripFrom(
 }
 
 /** Seconds to stay here, at each stop still ahead and at the end. */
-export const waitsAhead = (
-  route: Guidance,
-  waypoints: Array<Place | null>,
-  reached: number,
-  remainingS: number,
-) =>
-  waits(
-    timesAhead(
-      remainingS,
-      route.legTimesS ?? [],
-      waypoints.map((w) => w?.visit),
-      reached,
-      Date.now(),
-    ),
-  );
+export const waitsAhead = (route: Guidance, visits: Visits, reached: number, remainingS: number) =>
+  waits(timesAhead(remainingS, route.legTimesS ?? [], visits, reached, Date.now()));
+
+/** What is said at the end of the route. */
+export const arrivalText = ({
+  endsShortM,
+  formatSpokenDistance,
+}: Pick<GuideInput, "endsShortM"> & { formatSpokenDistance: (m: number) => string }) =>
+  endsShortM === undefined
+    ? tSpeech("arrived")
+    : tSpeech("routeEndsShort", { distance: formatSpokenDistance(endsShortM) });
 
 /** Something is being said right now (or the browser can't tell). */
 const speaking = () => typeof speechSynthesis !== "undefined" && speechSynthesis.speaking;
@@ -341,7 +344,7 @@ export function useGuide(input: GuideInput): Guide {
             setArrivedOn(route.shape);
           }
           // after what is being said (a "stop reached" of the last stop just before the end)
-          return say(tSpeech("arrived"), { interrupt: false });
+          return say(arrivalText(now.current), { interrupt: false });
         case "lost": {
           if (!fix) return;
           const first = event.why === "to-trip";
@@ -468,7 +471,7 @@ export function useGuide(input: GuideInput): Guide {
     // one check at a time: the recheck after a closure and the regular one must not both ask
     let asking = false;
     const check = async () => {
-      const { fix, gpsProblem, routeStatus, routes, selectedRoute, waypoints, options } =
+      const { fix, gpsProblem, routeStatus, routes, selectedRoute, waypoints, visits, options } =
         now.current;
       const rules = drive.current?.shape === route.shape ? drive.current.rules : undefined;
       // no position right now: the last one says nothing about where the car is
@@ -481,13 +484,14 @@ export function useGuide(input: GuideInput): Guide {
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
       const { fastest } = routeChoices(routes);
-      const chosenGapS = route.timeS - (routes[fastest]?.timeS ?? route.timeS);
+      const chosenGapS =
+        fastest === undefined ? 0 : route.timeS - (routes[fastest]?.timeS ?? route.timeS);
       const remainingShape = [snap.point, ...route.shape.slice(snap.index + 1)];
       asking = true;
       // both with the traffic of now: the planned times of the current route say nothing about a
       // jam that built up on it since
       // … and with the stays ahead: a jam behind a long one is gone by then, on both
-      const waitsS = waitsAhead(route, waypoints, reached.current, at.remainingS);
+      const waitsS = waitsAhead(route, visits, reached.current, at.remainingS);
       const stops = stopShapeIndices(route.maneuvers, snap.index);
       // (from the end: a stop counts as reached a little before its point on the route)
       const stopWaitsS = waitsS.slice(-stops.length - 1, -1);
@@ -521,10 +525,11 @@ export function useGuide(input: GuideInput): Guide {
         rules.judge({
           shape: candidate.shape,
           usable: !candidate.timeRestricted && !candidate.passesClosure,
-          timeS: candidate.speedIncomplete ? undefined : candidate.timeS,
+          timeS:
+            candidate.speedIncomplete || candidate.trafficIncomplete ? undefined : candidate.timeS,
           remainingS: left.status === "fulfilled" ? left.value : undefined,
           chosenGapS,
-          choseOther: selectedRoute !== fastest,
+          choseOther: selectedRoute !== (fastest ?? 0),
         }),
       );
       if (!verdict || verdict.kind === "keep") return;

@@ -58,12 +58,14 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.PlacePhoto
 import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.HourAhead
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.hoursAhead
@@ -73,6 +75,7 @@ import org.openwebmap.app.core.text.OpenState
 import org.openwebmap.app.core.text.OpeningHours
 import org.openwebmap.app.core.text.foreignLanguageName
 import org.openwebmap.app.core.text.hoursClock
+import org.openwebmap.app.core.text.openingHours
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -86,19 +89,31 @@ internal fun openPage(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
 
+@Composable
+internal fun AppViewModel.openingTime(): Long =
+    openingMinutes.collectAsStateWithLifecycle(initialValue = now() / 60_000 * 60_000).value
+
+/** Whether the place is open now, and when that changes; asked again every minute. */
+@Composable
+internal fun AppViewModel.openingHours(place: Place, week: Boolean = false, zone: ZoneId = zoneAt(place.lngLat)): OpeningHours? {
+    val at = openingTime()
+    return remember(place, at, week, zone) { place.openingHours(at, week, zone) }
+}
+
 /** "Open now · closes 18:00", on the place's clock; null when nobody knows (web: OpenLine.tsx). */
 @Composable
-internal fun openState(hours: OpeningHours?, zone: ZoneId): Pair<Boolean, String>? {
+internal fun openState(vm: AppViewModel, hours: OpeningHours?, zone: ZoneId): Pair<Boolean, String>? {
     if (hours == null || hours.state == OpenState.UNKNOWN) return null
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
+    val today = Instant.ofEpochMilli(vm.openingTime()).atZone(zone).toLocalDate()
     val open = hours.state == OpenState.OPEN
     val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
     val change = hours.nextChange ?: return open to word
     // today: the time; another day: with its name
     val day = Instant.ofEpochMilli(change).atZone(zone).toLocalDate()
     val time = clockTime(context, change, zone)
-    val whenText = if (day == LocalDate.now(zone)) time else "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
+    val whenText = if (day == today) time else "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
     return open to "$word · ${stringResource(if (open) R.string.closesAt else R.string.opensAt, whenText)}"
 }
 
@@ -318,10 +333,12 @@ private fun ForecastHours(hours: List<HourAhead>, zone: ZoneId) {
 
 /** The weather now and of the next days; a tap on it opens the next hours. */
 @Composable
-internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) {
-    val now = forecast.hours.firstOrNull() ?: return
+internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId, at: Long) {
+    val hours = remember(forecast, at) { hoursAhead(forecast.hours, at) }
+    if (hours.isEmpty()) return
+    val now = hours.first().takeIf { it.start <= at }
+    val today = remember(zone, at) { Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString() }
     val locale = LocalConfiguration.current.locales[0]
-    val hours = remember(forecast) { hoursAhead(forecast.hours) }
     var open by rememberSaveable(placeId) { mutableStateOf(false) }
     val toggle = { open = !open }
     Column(Modifier.padding(start = 16.dp, end = 16.dp).testTag("placeForecast")) {
@@ -333,9 +350,10 @@ internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) 
                 .testTag("forecastNow"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwmIcon(skyIcon(now.sky), null, size = 20.dp)
+            if (now != null) OwmIcon(skyIcon(now.sky), null, size = 20.dp)
             Text(
-                "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
+                if (now == null) stringResource(R.string.forecast)
+                else "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
                 Modifier.weight(1f, fill = false).padding(horizontal = 8.dp),
                 fontWeight = FontWeight.SemiBold,
             )
@@ -343,7 +361,7 @@ internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) 
         }
         if (open) ForecastHours(hours, zone)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (day in forecast.days.take(6)) {
+            for (day in forecast.days.filter { it.date >= today }.take(6)) {
                 val weekday = runCatching { LocalDate.parse(day.date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale) }.getOrDefault("")
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(weekday, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,7 +1,7 @@
 /**
  * Regenerate the table of the kinds of place a word in the search can ask for ("Spielplatz",
  * "apteka", "dentist"): id, OSM tags and names in the apps' languages. The web app reads the JSON
- * file, the Android app the Kotlin one, and the search's ranking a list of the words. The kinds and our own words are in place-kinds-list.ts;
+ * file, the Android app the Kotlin one, and the search's ranking a list of the words with their tags. The kinds and our own words are in place-kinds-list.ts;
  * most names come from iD's tagging schema (ISC licence, © iD Contributors). Run it by hand after
  * a change of the list or for a new release of the schema:
  *
@@ -20,11 +20,13 @@ import { normalize } from "../../apps/web/src/search/intent.ts";
 import type { KindRow, KindTable } from "../../packages/shared/src/place-kinds.ts";
 import {
   ALSO_NAMES,
+  ALSO_TAGGED,
   CATEGORY_KINDS,
   KINDS,
   NEVER_KINDS,
   ONE_PER_TOWN,
   RANKED,
+  RANKING_WORDS,
   WORDS,
 } from "./place-kinds-list.ts";
 
@@ -61,7 +63,7 @@ function shownName(name: string, lang: string): string {
 }
 
 /** Our words of a kind by language, the name to show apart: "en !Pharmacy|drugstore; tr …". */
-function ownWords(id: string): Map<string, { show?: string; words: string[] }> {
+export function ownWords(id: string): Map<string, { show?: string; words: string[] }> {
   const out = new Map<string, { show?: string; words: string[] }>();
   for (const part of (WORDS[id] ?? "").split(";")) {
     const text = part.replace(/\s+/g, " ").trim();
@@ -103,8 +105,16 @@ export function buildTable(read: (path: string) => unknown): KindRow[] {
       names: {},
     })),
   ];
-  // of two kinds with the same word in a language, the first gets it
+  // of two kinds with the same word in a language, the first gets it, but one we list for a kind before one
+  // that has it from the schema: "stazione" is the train station, not only an alias of the bus station
   const taken = new Map<string, string>();
+  const ours = new Map<string, string>();
+  for (const { id } of rows)
+    for (const [lang, { words }] of ownWords(id))
+      for (const word of words) {
+        const key = `${lang} ${normalize(word)}`;
+        if (!ours.has(key)) ours.set(key, id);
+      }
   for (const row of rows) {
     const own = ownWords(row.id);
     const presetIds = [row.id, ...(row.tags ?? []).map((t) => t.replace(":", "="))].flatMap(
@@ -122,7 +132,8 @@ export function buildTable(read: (path: string) => unknown): KindRow[] {
         // the name to show stays, whatever else it means
         const shown = words.size === 0;
         if (key.length < 2 || words.has(key)) continue;
-        if (!shown && (NEVER_KINDS.has(key) || taken.has(`${lang} ${key}`))) continue;
+        const owner = taken.get(`${lang} ${key}`) ?? ours.get(`${lang} ${key}`) ?? row.id;
+        if (!shown && (NEVER_KINDS.has(key) || owner !== row.id)) continue;
         words.set(key, shown ? shownName(word, lang) : word);
         if (!taken.has(`${lang} ${key}`)) taken.set(`${lang} ${key}`, row.id);
       }
@@ -158,27 +169,47 @@ ${alsoNames.map((name) => `    "${name}",`).join("\n")}
 internal val KIND_ROWS = listOf(
 ${kinds.map((row) => `    "${line(row)}",`).join("\n")}
 )
+
+/** Further tags of a kind that only the search's ranking knows. */
+internal val KIND_ALSO_TAGGED = mapOf(
+${Object.entries(ALSO_TAGGED)
+  .map(([id, tags]) => `    "${id}" to "${tags}",`)
+  .join("\n")}
+)
+
+/** Tags and words that only the search's ranking knows. */
+internal val KIND_RANKING_WORDS = listOf(
+${RANKING_WORDS.map(({ tags, words }) => `    "${tags.join(",")}\\t${wordList(words).join("|")}",`).join("\n")}
+)
 `;
 }
+
+const wordList = (words: string) => words.split("|").map((word) => word.trim());
 
 /** Shorter ones are as likely the start of a name, and "Bar" and "Spa" are towns. */
 const MIN_LETTERS = 4;
 
 /**
- * The words for the ranking (kinds.rs; OfflineSearch.kt picks the same ones from its table), a line
- * each: whatever the language, so without the towns' names.
+ * The words for the ranking (kinds.rs; Kinds.kt picks the same ones from its table), a line a kind with
+ * its tags first: whatever the language, so without the towns' names (but `RANKING_WORDS`).
  */
 export function searchWords({ alsoNames, kinds }: KindTable): string {
   const names = new Set(alsoNames.map(normalize));
-  const words = kinds.flatMap((k) => Object.values(k.names).flatMap((list) => list.split("|")));
-  const kept = words.filter((word) => {
-    const key = normalize(word);
-    return [...key].length >= MIN_LETTERS && !names.has(key);
-  });
-  // (with their accents: the search folds them its own way, and not the Arabic ones)
-  return [...new Set(kept.map((word) => word.toLowerCase().normalize("NFC")))]
-    .sort()
-    .map((word) => `${word}\n`)
+  const rows = kinds.map(({ id, tags = [], names: words }) => ({
+    tags: [id, ...tags.map((tag) => tag.replace(":", "=")), ...(ALSO_TAGGED[id]?.split(" ") ?? [])],
+    words: Object.values(words)
+      .flatMap(wordList)
+      .filter((word) => {
+        const key = normalize(word);
+        return [...key].length >= MIN_LETTERS && !names.has(key);
+      }),
+  }));
+  return [...rows, ...RANKING_WORDS.map((row) => ({ ...row, words: wordList(row.words) }))]
+    .map(({ tags, words: kept }) => {
+      // (with their accents: the search folds them its own way, and not the Arabic ones)
+      const lower = new Set(kept.map((word) => word.toLowerCase().normalize("NFC")));
+      return lower.size ? `${[...new Set(tags)].join(",")}\t${[...lower].join("|")}\n` : "";
+    })
     .join("");
 }
 
@@ -197,10 +228,14 @@ function townReport(rows: KindRow[], file: string) {
     if (served.has(country) && !towns.has(normalize(name)))
       towns.set(normalize(name), `${name} (${country}, ${people})`);
   }
-  const words = rows.flatMap((row) =>
-    Object.entries(row.names).flatMap(([lang, list]) =>
-      list.split("|").map((w) => ({ key: normalize(w), word: `${lang} ${w} = ${row.id}` })),
+  const lists = [
+    ...rows.flatMap(({ id, names }) =>
+      Object.entries(names).map(([lang, list]) => ({ id: `${lang} ${id}`, list })),
     ),
+    ...RANKING_WORDS.map(({ tags, words }) => ({ id: `ranking ${tags[0]}`, list: words })),
+  ];
+  const words = lists.flatMap(({ id, list }) =>
+    wordList(list).map((w) => ({ key: normalize(w), word: `${id}: ${w}` })),
   );
   const known = new Set(ALSO_NAMES);
   console.log("Also a town's name:");

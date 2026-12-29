@@ -118,6 +118,26 @@ class TransitFaresTest {
     }
 
     @Test
+    fun `preferring trains after paging keeps the requested minute first in a group`() {
+        val early = s7(5, "early")
+        val onTime = re1(10, "on time")
+        val plan = TransitPlan(listOf(onTime)).withPage(TransitPlan(listOf(early)), earlier = true)
+        val search = TransitSearch(plan, 10 * MIN + 45_000, arriveBy = false, fewerTransfers = false)
+        val trains = search.copy(preferredModes = setOf(VehicleKind.TRAIN))
+        val group = trains.results.groups.single()
+        assertEquals("on time", group.preferredTrip(null).id)
+        assertEquals(listOf(onTime, early), group)
+        assertFalse(trains.preferredModesMissing)
+        assertEquals(onTime, trains.copy(preferredModes = emptySet()).suggested)
+        // If only the early train matches, keep the timetable order but show the bus on the map.
+        val bus = trip(listOf(ride("BUS", berlinHbf, potsdamHbf, 12 * MIN, 30 * MIN, line = "B")), "bus")
+        val alternatives = trains.copy(plan = TransitPlan(listOf(early, bus)))
+        assertTrue(alternatives.preferredModesMissing)
+        assertEquals(alternatives.plan, alternatives.results)
+        assertEquals(bus, alternatives.suggested)
+    }
+
+    @Test
     fun `fewer transfers leads with the direct departures that are in time`() {
         val change = trip(listOf(s7(0, "x").legs.single()), "change").copy(transfers = 1)
         val (early, late) = s7(5, "early") to re1(20, "late")

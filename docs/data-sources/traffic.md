@@ -701,8 +701,9 @@ Rules (`src/sources/barcelona-flow.ts`), from the 3,438 files of 1 to 23 Decembe
   [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow) code.
 - **A slow state counts only where the street was free within the last 24 h.** Some sections are broken: one on the
   Ronda de Dalt was "very dense" for all of December, others change between "no data" and a jam, at night too.
-  This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. After a restart jams are
-  missing until their street has been free once.
+  This drops 58 % of the jams between 2 and 5 h and 6 % of those between 7 and 21 h. To keep that evidence
+  across restarts, `barcelona-free.json` in the traffic state directory holds only the last free time in
+  that window for each section. A change to its number, street, endpoints or directed line starts it afresh.
 - 6 isn't used: it stays for weeks where nothing is closed. Half of the states are 0.
 
 Measured on a graph of Catalonia (2026-12-23): of the 476 sections 418 find their road the way the names say.
@@ -808,8 +809,11 @@ Rules (`src/sources/digitraffic.ts`):
   [lines without a direction](#lines-without-a-driving-direction).
 - A fresh accident is a point. It closes the road there only if that road carries the report's number
   and is one road for both directions; on a dual carriageway the report doesn't say which side.
-- **Gap:** ferries that aren't running ("Lauttaliikenne on keskeytetty") are shown, but the router still uses
-  the ferry.
+- A confirmed suspension ("Lauttaliikenne on keskeytetty" or "Lauttaliikenne keskeytetään huoltotyön
+  ajaksi") closes both directions of a single car ferry within 25 m of the point. The point can be on
+  the pier, 17 m from the ferry in the sample. The approach stays open even when it has the same name.
+  This applies to live routes only, from the reported start until the end or the announcement disappears.
+  Trips planned ahead would exclude the road nearest the point, which can be the approach.
 
 ### Digitraffic measurement stations (FI) — `digitraffic-tms`
 
@@ -866,7 +870,7 @@ Rules (`src/sources/eismoinfo.ts`, `src/sources/eismoinfo-flow.ts`):
 publishes a minute of loop readings as XML and a table of 590 detectors (CKAN, refreshed daily).
 The readings, the table and the matched data are under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 As for Rennes above, the API identifies the matched data by source, the apps credit and link
-the licence, and the conversion is public in `src/sources/attiki-odos.ts` and `src/projections.ts`.
+the licence, and the conversion is public in `src/sources/attiki-odos.ts` and `packages/shared/src/projections.ts`.
 
 - Join `unitID` to `Device ID`. The table’s X/Y are consistent with Greek Grid (EPSG:2100),
   including the datum shift. The direction comes from adjacent kilometre posts in the same

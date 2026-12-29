@@ -60,7 +60,7 @@ private const val JUMP_M = 100.0
 
 private const val ARRIVAL_M = 25.0
 
-/** How far from the destination itself a fix may be to count as arrived. */
+/** How far from the end of the route a fix may be to count as arrived. */
 private const val ARRIVAL_RADIUS_M = 50.0
 
 /** Fixes vaguer than this never announce arrival. */

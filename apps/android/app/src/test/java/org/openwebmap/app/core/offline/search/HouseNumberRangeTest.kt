@@ -33,6 +33,19 @@ class HouseNumberRangeTest {
     }
 
     @Test
+    fun `German spellings apply to names but not house numbers`() {
+        val r = hnReadings("Koelner Straße 13-AE, Muenchen")
+        assertEquals(r, hnReadings("Kölner Straße 13-ae, München"))
+        assertEquals("13-ae", r.first().second)
+        assertEquals(listOf("kolner", "strasse", "munchen"), r.first().third)
+        val joined = QueryWords.of("Koelnerstrasse 13-AE, Muenchen")
+        val split = requireNotNull(splitStreetWords(joined, true, false)).first
+        assertEquals(r, hnReadings(split, AddressRules.BEFORE))
+        assertFalse(r.any { it.second in listOf("13a", "13/a", "13-a") })
+        assertTrue(hnReadings("Hauptstraße 5-Koeln").any { it.second == "5" && it.third == listOf("hauptstrasse", "koln") })
+    }
+
+    @Test
     fun `a French bis belongs to the number`() {
         val r = hnReadings("12 bis Place Carnot, Paris")
         assertEquals("12bis", r[0].second)

@@ -1,3 +1,4 @@
+import { regionBoxes } from "@openwebmap/shared/served-region";
 import { expect, it, vi } from "vitest";
 import { phoneCameraBounds } from "../config.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
@@ -44,7 +45,7 @@ it("the Android app's 3D view opens anywhere in the served region, with the worl
   // The North Cape, right at the edge of a region that reaches further than the first countries
   const port = { postMessage: vi.fn() };
   const start = new MessageEvent("message", {
-    data: `25.78,71.17,12,0,61,${servedRegion().bounds}`,
+    data: `25.78,71.17,12,0,61,${regionBoxes(servedRegion())}`,
   });
   Object.defineProperty(start, "ports", { value: [port] });
   window.dispatchEvent(start);
@@ -63,4 +64,7 @@ it("the Android app's 3D view opens anywhere in the served region, with the worl
   expect(look(26, 44, 27, 45)).toBeUndefined();
   expect(look(25, 70.9, 26.5, 71.6)).toEqual(["backdrop-water", "visibility", "visible"]);
   expect(look(25, 70, 26, 70.5)).toEqual(["backdrop-water", "visibility", "none"]);
+  // an island has its own box, the sea around it hasn't
+  expect(look(-19, 28, -16, 28.5)).toEqual(["backdrop-water", "visibility", "visible"]);
+  expect(look(-17, 28, -16, 28.5)).toEqual(["backdrop-water", "visibility", "none"]);
 });
