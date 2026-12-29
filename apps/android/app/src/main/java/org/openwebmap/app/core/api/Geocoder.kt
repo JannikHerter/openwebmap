@@ -273,7 +273,7 @@ private fun railStationName(query: String): String? {
 }
 
 private fun railResults(
-    query: String, name: String, filtered: List<Place>, results: List<Place>, hasWord: (Place) -> Boolean,
+    query: String, name: String, filtered: List<Place>, results: List<Place>, global: List<Place>, hasWord: (Place) -> Boolean,
 ): List<Place> {
     val first = results.firstOrNull()
     fun key(s: String) = brandWords(s).joinToString(" ")
@@ -284,19 +284,25 @@ private fun railResults(
     // would also accept "Värnamo" for "Varna".
     val typed = key(name)
     val town = typed.replace(STATION_QUALIFIER, "")
-    val city = filtered.firstOrNull { it.category == "place=city" && called(it, town) }
+    // A station may outrank a city of the same name elsewhere ("Victoria").
+    val city = filtered.firstOrNull { called(it, town) }?.takeIf { it.category == "place=city" }
     fun named(p: Place) = called(p, typed) || called(p, "$typed station") || p.otherNames.any { key(it) == typed }
     fun inTown(p: Place) = called(p, town) || (p.city != null && (key(p.city) == town ||
         (city != null && city.country == p.country && (p.city == city.name || p.city == city.city))))
-    fun matches(p: Place) = named(p) || inTown(p)
-    fun rail(p: Place) = p.category == "railway=station" && matches(p)
-    fun building(p: Place) = p.category == "building=train_station" && matches(p)
-    if (first != null && (rail(first) || building(first))) return results
-    // Prefer "Warsaw Central" to "Warsaw East". Sometimes only a station
-    // building has the translated city name in its address.
-    val stations = filtered.filter { it.category == "railway=station" }
+    fun rail(p: Place) = p.category == "railway=station"
+    fun building(p: Place) = p.category == "building=train_station"
+    if (first != null && (rail(first) || building(first)) && (named(first) || inTown(first))) return results
+    // A station named like the city can be in another country.
+    fun sameCountry(p: Place) = city == null || p.country == city.country
+    val stations = filtered.filter { rail(it) && sameCountry(it) }
+    // The address can name the city in the UI language ("Nürnberg" for
+    // "Nuremberg"). Use its bounds only as a fallback for ordinary results.
+    val fallback = (if (city != null) results + global else results).filter {
+        (building(it) || rail(it)) && sameCountry(it) &&
+            (named(it) || inTown(it) || city?.bounds?.contains(it.lngLat) == true)
+    }
     val found = stations.firstOrNull(::named) ?: stations.firstOrNull(::inTown) ?:
-        results.firstOrNull(::building) ?: results.firstOrNull(::rail)
+        fallback.firstOrNull(::building) ?: fallback.firstOrNull()
     if (found != null) return listOf(results.firstOrNull { it.id == found.id } ?: found) + results
     // When the city is known but its station isn't, don't let Enter choose a place
     // matching only "railway station".
@@ -668,7 +674,7 @@ fun mergeResults(
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
     val (far, eligible) = stationsForListings(order, stations)
         .map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
-    val close = if (rail != null && !kind && brand.isEmpty()) railResults(q, rail, filtered, eligible, ::hasWord) else eligible
+    val close = if (rail != null && !kind && brand.isEmpty()) railResults(q, rail, filtered, eligible, global, ::hasWord) else eligible
     val station = if (stationName != null && !kind && brand.isEmpty()) missingStation(q, stationName, filtered, close) else null
     // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
     val head = station ?: close.firstOrNull { !outside(it) } ?: close.firstOrNull()

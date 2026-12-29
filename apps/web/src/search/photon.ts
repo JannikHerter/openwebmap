@@ -265,6 +265,7 @@ function railResults(
   name: string,
   filtered: Place[],
   results: Place[],
+  global: Place[],
   hasWord: (p: Place) => boolean,
 ) {
   const first = results[0];
@@ -281,7 +282,9 @@ function railResults(
   // would also accept "Värnamo" for "Varna".
   const typed = key(name);
   const town = typed.replace(STATION_QUALIFIER, "");
-  const city = filtered.find((p) => p.category === "place=city" && called(p, town));
+  // A station may outrank a city of the same name elsewhere ("Victoria").
+  const match = filtered.find((p) => called(p, town));
+  const city = match?.category === "place=city" ? match : undefined;
   const named = (p: Place) =>
     called(p, typed) ||
     called(p, `${typed} station`) ||
@@ -291,18 +294,25 @@ function railResults(
     (!!p.city &&
       (key(p.city) === town ||
         (city && city.country === p.country && (p.city === city.name || p.city === city.city))));
-  const matches = (p: Place) => named(p) || inTown(p);
-  const station = (p: Place) => p.category === "railway=station" && matches(p);
-  const building = (p: Place) => p.category === "building=train_station" && matches(p);
-  if (first && (station(first) || building(first))) return results;
-  // Prefer "Warsaw Central" to "Warsaw East". Sometimes only a station
-  // building has the translated city name in its address.
-  const stations = filtered.filter((p) => p.category === "railway=station");
+  const station = (p: Place) => p.category === "railway=station";
+  const building = (p: Place) => p.category === "building=train_station";
+  if (first && (station(first) || building(first)) && (named(first) || inTown(first)))
+    return results;
+  // A station named like the city can be in another country.
+  const sameCountry = (p: Place) => !city || p.country === city.country;
+  const stations = filtered.filter((p) => station(p) && sameCountry(p));
+  // The address can name the city in the UI language ("Nürnberg" for
+  // "Nuremberg"). Use its bounds only as a fallback for ordinary results.
+  const fallback = (city ? results.concat(global) : results).filter((p) => {
+    if ((!building(p) && !station(p)) || !sameCountry(p)) return false;
+    if (named(p) || inTown(p)) return true;
+    if (!city?.bbox) return false;
+    const [w, s, e, n] = city.bbox;
+    const [x, y] = p.lngLat;
+    return x >= w && x <= e && y >= s && y <= n;
+  });
   const found =
-    stations.find(named) ??
-    stations.find(inTown) ??
-    results.find(building) ??
-    results.find(station);
+    stations.find(named) ?? stations.find(inTown) ?? fallback.find(building) ?? fallback[0];
   if (found) return [results.find((p) => p.id === found.id) ?? found, ...results];
   // When the city is known but its station isn't, don't let Enter choose a place
   // matching only "railway station".
@@ -871,7 +881,9 @@ export function mergeResults(
     .filter((p) => p.id !== town?.id);
   const eligible = rest.filter((p) => !tooFar(p));
   const close =
-    rail && !kind && !brand.length ? railResults(q, rail, filtered, eligible, hasWord) : eligible;
+    rail && !kind && !brand.length
+      ? railResults(q, rail, filtered, eligible, global, hasWord)
+      : eligible;
   const station =
     stationName && !kind && !brand.length
       ? missingStation(q, stationName, filtered, close)

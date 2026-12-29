@@ -492,14 +492,17 @@ class GeocoderTest {
     }
 
     @Test
-    fun `does not offer an unrelated station when the lookup finds only the city`() {
-        val city = at("R1", "Venice", 12.33, 45.44, "place=city")
-        val building = at("W2", "Stazione Santa Lucia", 12.32, 45.44, "building=train_station").copy(city = "Venice")
-        val other = at("W3", "Nuremberg Central Railway Station", 11.08, 49.45, "building=train_station")
-        fun results(vararg local: Place) =
-            mergeResults(local.toList(), emptyList(), "Venice railway station", 8, filtered = listOf(city))
-        assertTrue(results(other).isEmpty())
-        assertEquals(building, results(other, building).first())
+    fun `uses the city across languages without taking a namesake abroad`() {
+        val city = at("R1", "Bruges", 3.22, 51.21, "place=city")
+            .copy(country = "be", bbox = listOf(3.13, 51.16, 3.31, 51.36))
+        val namesake = at("N2", "Bruges", -0.62, 44.88, "railway=station").copy(country = "fr")
+        val building = at("W3", "Station Brugge", 3.22, 51.2, "building=train_station").copy(country = "be", city = "Brügge")
+        val other = at("W4", "Gent-Sint-Pieters", 3.71, 51.04, "building=train_station").copy(country = "be")
+        fun results(filtered: List<Place>, vararg global: Place) =
+            mergeResults(listOf(other), global.toList(), "Bruges railway station", 8, filtered = filtered)
+        assertTrue(results(listOf(city, namesake)).isEmpty())
+        assertEquals(building, results(listOf(city, namesake), other, building).first())
+        assertEquals(namesake, results(listOf(namesake, city)).first())
     }
 
     @Test

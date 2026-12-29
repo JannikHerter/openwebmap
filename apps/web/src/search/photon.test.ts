@@ -696,19 +696,30 @@ describe("station names", () => {
     expect(first("Leeds Railway Station", { ...riga, name: "Leeds" })).toBe(leeds);
   });
 
-  it("does not offer an unrelated station when the lookup finds only the city", () => {
-    const city = at("R1", "Venice", [12.33, 45.44], { category: "place=city" });
-    const building = at("W2", "Stazione Santa Lucia", [12.32, 45.44], {
-      category: "building=train_station",
-      city: "Venice",
+  it("uses the city across languages without taking a namesake abroad", () => {
+    const city = at("R1", "Bruges", [3.22, 51.21], {
+      category: "place=city",
+      country: "be",
+      bbox: [3.13, 51.16, 3.31, 51.36],
     });
-    const other = at("W3", "Nuremberg Central Railway Station", [11.08, 49.45], {
-      category: "building=train_station",
+    const namesake = at("N2", "Bruges", [-0.62, 44.88], {
+      category: "railway=station",
+      country: "fr",
     });
-    const results = (...local: Place[]) =>
-      mergeResults(local, [], "Venice railway station", 8, undefined, [], [city]);
-    expect(results(other)).toEqual([]);
-    expect(results(other, building)[0]).toBe(building);
+    const building = at("W3", "Station Brugge", [3.22, 51.2], {
+      category: "building=train_station",
+      country: "be",
+      city: "Brügge",
+    });
+    const other = at("W4", "Gent-Sint-Pieters", [3.71, 51.04], {
+      category: "building=train_station",
+      country: "be",
+    });
+    const results = (filtered: Place[], ...global: Place[]) =>
+      mergeResults([other], global, "Bruges railway station", 8, undefined, [], filtered);
+    expect(results([city, namesake])).toEqual([]);
+    expect(results([city, namesake], other, building)[0]).toBe(building);
+    expect(results([namesake, city])[0]).toBe(namesake);
   });
 
   it("near Brussels, 'Grote Markt' is the Grand-Place (found by its own-language name)", () => {
