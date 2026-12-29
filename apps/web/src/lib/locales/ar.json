@@ -1137,6 +1137,8 @@
   "venueUsual": "العدد المعتاد حسب الساعة",
   "venueUsualAt": "{hour}: قراءة المستشعر المعتادة {count}",
   "venueSensorNote": "قد تعدّ المستشعرات الشخص نفسه أكثر من مرة، حتى خارج أوقات العمل.",
+  "lastKnownAvailability": "آخر حالة توافر معروفة",
+  "lastKnownPrices": "آخر أسعار معروفة",
   "parkingLive": "الأماكن الشاغرة الآن",
   "parkingFreeOf_zero": "{n} من {total} أماكن شاغرة",
   "parkingFreeOf_one": "مكان واحد شاغر من {total}",

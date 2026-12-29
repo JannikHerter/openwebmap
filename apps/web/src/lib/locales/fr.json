@@ -1041,6 +1041,8 @@
   "venueUsual": "Fréquentation habituelle par heure",
   "venueUsualAt": "{hour} : comptage habituel de {count}",
   "venueSensorNote": "Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.",
+  "lastKnownAvailability": "Dernière disponibilité connue",
+  "lastKnownPrices": "Derniers prix connus",
   "parkingLive": "Places libres maintenant",
   "parkingFreeOf_one": "{n} place libre sur {total}",
   "parkingFreeOf_other": "{n} places libres sur {total}",

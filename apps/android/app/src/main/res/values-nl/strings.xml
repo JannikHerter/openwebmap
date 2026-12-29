@@ -871,6 +871,8 @@
     <string name="venueCount">Sensortelling %1$s</string>
     <string name="venueUsual">Gebruikelijk aantal per uur</string>
     <string name="venueSensorNote">Sensoren kunnen mensen meermaals tellen, ook buiten de openingstijden.</string>
+    <string name="lastKnownAvailability">Laatst bekende beschikbaarheid</string>
+    <string name="lastKnownPrices">Laatst bekende prijzen</string>
     <string name="parkingLive">Vrije plekken nu</string>
     <string name="parkingFreeOneOf">1 van %1$s plekken vrij</string>
     <string name="parkingFreeOf">%1$s van %2$s plekken vrij</string>

@@ -871,6 +871,8 @@
     <string name="venueCount">Comptage %1$s</string>
     <string name="venueUsual">Fréquentation habituelle par heure</string>
     <string name="venueSensorNote">Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.</string>
+    <string name="lastKnownAvailability">Dernière disponibilité connue</string>
+    <string name="lastKnownPrices">Derniers prix connus</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>
