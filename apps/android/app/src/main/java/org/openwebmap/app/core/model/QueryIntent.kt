@@ -171,8 +171,13 @@ private fun tokenize(query: String): List<Token> =
     }.toList()
 
 /** Our own words first, then the table's. */
-private fun meaningOf(phrase: String, kinds: KindWords?): Meaning? =
-    PHRASES[phrase] ?: kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it, table = true) }
+private fun meaningOf(phrase: String, kinds: KindWords?): Meaning? {
+    val own = PHRASES[phrase]
+    // Let the table distinguish Dutch parks from German parking. Keep the
+    // category rules for "wo parken" and the table's name rules for "De Parken".
+    if (own != null && (phrase != "parken" || kinds?.phrases?.get(phrase) == Category.PARKING)) return own
+    return kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it, table = true) }
+}
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
 private fun scan(tokens: List<Token>, kinds: KindWords?): List<Item> {
