@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { act, button, click, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { act, button, click, goBack, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
@@ -139,7 +139,7 @@ test("a GPX too long to follow opens a visible error and leaves the trip alone",
 });
 
 test("Trip tools can display an original GPX beyond the routing distance limit", async () => {
-  const { $, asked, map } = await openApp("/?dir=;&mode=bicycle");
+  const { $, asked, map } = await openApp("/?dir=;&mode=bicycle", { mobile: true });
   await openTools();
   await click(button("Original GPX track"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
@@ -156,4 +156,21 @@ test("Trip tools can display an original GPX beyond the routing distance limit",
     ]),
   );
   expect(asked("/api/route/*")).toEqual([]);
+
+  // After looking up a place along the track, keep the stretch the user zoomed in on.
+  await act(async () => {
+    map.jumpTo({ center: [9, 48], zoom: 16 });
+    map.features = [
+      {
+        layer: { id: "pois" },
+        geometry: { type: "Point", coordinates: [9, 48] },
+        properties: { kind: "cafe", name: "Cafe" },
+      },
+    ];
+    map.pointer("click", [9, 48]);
+  });
+  await screen.findByText("Cafe");
+  await goBack();
+  await screen.findByRole("region", { name: "Original GPX track" });
+  expect(map.getZoom()).toBe(16);
 });

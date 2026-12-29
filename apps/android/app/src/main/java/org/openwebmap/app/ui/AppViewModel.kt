@@ -1273,7 +1273,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             if (panel == Panel.DIRECTIONS) it.copy(
                 stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
-                rentals = null, rentalLoad = Load.IDLE,
+                gpxPreview = null, rentals = null, rentalLoad = Load.IDLE,
             ) else it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
         }
     }
@@ -3488,7 +3488,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 following = false, // a moving position must not pull the map away from the route
                 routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
                 transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
-                gpxPreview = null, track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -3718,7 +3718,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
                 tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
-                gpxPreview = null, track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -3866,7 +3866,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * or of a new one whose destination is chosen next.
      */
     fun directionsFrom(place: Place) {
-        if (Panel.DIRECTIONS in _ui.value.stack) {
+        if (Panel.DIRECTIONS in _ui.value.stack && _ui.value.gpxPreview == null) {
             while (_ui.value.panel != Panel.DIRECTIONS && back()) Unit
             _ui.update { it.copy(from = place, track = null) }
             loadRoutes()
@@ -4156,7 +4156,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tripTime = s.leave, arriveBy = false,
                 linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
                 outing = OutingSettings(design.approach), tourDesign = null,
-                gpxPreview = null, track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)

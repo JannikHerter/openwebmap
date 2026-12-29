@@ -308,7 +308,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   // (beside a small card the trip can be changed: the new route is fitted then too)
   const inDirections = usePanelView() === "directions";
   const dispatch = useDispatch();
-  const fittedFor = useRef<string | undefined>(undefined);
+  const fittedFor = useRef<string | typeof state.gpxPreview>(undefined);
   const visible = (tripShown(state) && !rentals) || view === "navigating";
   const preview = visible ? state.gpxPreview : undefined;
   const active = visible && (routes.length > 0 || !!preview);
@@ -530,7 +530,8 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   useEffect(() => {
     if (!map) return;
     if (preview && inDirections) {
-      fittedFor.current = undefined;
+      if (fittedFor.current === preview) return;
+      fittedFor.current = preview;
       fittedBounds.current = bboxOf(preview.flatMap((t) => t.segments.flat()));
       fit(600);
       return;

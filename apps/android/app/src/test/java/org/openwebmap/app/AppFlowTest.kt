@@ -64,6 +64,7 @@ import androidx.compose.ui.test.onChildren
 import org.openwebmap.app.core.importer.ImportReview
 import org.openwebmap.app.core.importer.PickedFile
 import org.openwebmap.app.core.importer.cellCenter
+import org.openwebmap.app.core.importer.parseTracks
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.TravelMode
@@ -86,6 +87,7 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
+import org.openwebmap.app.ui.SearchTarget
 import org.openwebmap.app.ui.RouteLoad
 import android.net.Uri
 import android.util.Log
@@ -2860,6 +2862,29 @@ open class AppFlowTest : AppTest() {
         assertEquals(listOf(LngLat(6.9583, 50.9413), LngLat(6.940605, 50.936596)), vm.ui.value.track)
         assertTrue(app.container.places.places.value.saved.isEmpty())
         assertNull(vm.fileImport.value)
+    }
+
+    @Test
+    fun aNewTripFromAPinOrHikingStageReplacesTheGpxPreview() {
+        launch()
+        val vm = vm()
+        val tracks = parseTracks("""<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk></gpx>""")
+        val pin = Place("pin", "Start", LngLat(9.0, 48.0))
+        compose.runOnIdle {
+            vm.previewGpx(tracks)
+            vm.showPlace(pin)
+            vm.directionsFrom(pin)
+        }
+        assertNull(vm.ui.value.gpxPreview)
+        assertEquals(SearchTarget.TO, vm.ui.value.searchTarget)
+        compose.runOnIdle {
+            vm.previewGpx(tracks)
+            vm.showHikes()
+        }
+        waitForTag("hikesStage0")
+        tap("hikesStage0")
+        assertNull(vm.ui.value.gpxPreview)
+        assertEquals(5, vm.ui.value.track?.size)
     }
 
     @Test
