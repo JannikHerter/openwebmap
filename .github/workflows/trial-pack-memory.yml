@@ -36,6 +36,20 @@ jobs:
           node trial/memory.mjs http://127.0.0.1:2331 | tee result.txt
           bin/search-pack typing --pack files/new.pack --queries typed.jsonl --every 1 --worst 5 | tee -a result.txt
         shell: bash -o pipefail {0}
+      - name: Typing, the module before and now (both on this pack, at the same time)
+        run: |
+          read -r before now < trial/wasm-runs
+          gh run download "$before" -n format5 -D before; gh run download "$now" -n format5 -D now; gh run download "$(cat trial/pack-run)" -n pack -D old; mv old/pairs.json .; rm -r old
+          mv "$(find before -name new.wasm)" before.wasm; mv "$(find now -name new.wasm)" now.wasm; ls -l ./*.wasm
+          for net in fast slow; do for turn in 1 2; do
+            jobs=
+            for m in before now; do NET=$net DETAILS=1 CASES="as it is,only round trips" node trial/sim.mjs $m.wasm files/new.pack pairs.json times-$net-$m.json > "typing-$net-$m-$turn.md" & jobs="$jobs $!"; done
+            for j in $jobs; do wait "$j" || failed=1; done
+          done; done
+          tail -n +1 typing-*.md | grep -v "^$" | tee -a result.txt
+          node -e 'const { readFileSync } = require("node:fs"); for (const net of ["fast", "slow"]) { const [a, b] = ["before", "now"].map((m) => Object.values(JSON.parse(readFileSync(`times-${net}-${m}.json`)).all)[0].flat().map((x) => x.answers)); console.log(net, a.filter((x, i) => x !== b[i]).length, "of", a.length, "last answers differ"); }' | tee -a result.txt
+          [ -z "$failed" ]
+        shell: bash -o pipefail {0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: memory, path: "result.txt\ntyped.jsonl\nfiles/build.txt\n*.log" }
+        with: { name: memory, path: "result.txt\ntyping-*.md\ntyped.jsonl\nfiles/build.txt\n*.log" }
