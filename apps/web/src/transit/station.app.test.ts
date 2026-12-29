@@ -112,19 +112,32 @@ test("a train found beyond the local buses stays on the board through a refresh 
   expect(query().radius).toBe("150");
 });
 
-test("getting the details of a shared bus stop doesn't ask for its board again", async () => {
-  const info = later();
-  const { asked } = await openApp("/?place=6.9,50.9&name=Markt&cat=highway=bus_stop&osm=n42", {
-    now: NOW,
-    routes: {
-      "/api/search/api": () => info.promise,
-      [BOARD]: { stopTimes: [row("Markt", "Town", "BUS")] },
-    },
-  });
-  await screen.findByText("Town");
-  const before = asked(BOARD).length;
-  const properties = { osm_type: "N", osm_id: 42, name: "Marktplatz" };
-  await info.resolve({ features: [{ geometry: { coordinates: [6.9, 50.9] }, properties }] });
-  await screen.findByText("Marktplatz");
-  expect(asked(BOARD)).toHaveLength(before);
-});
+test.each([150, 250])(
+  "a shared board uses late aliases without reloading (%i m)",
+  async (radius) => {
+    const info = later();
+    const link = `/?place=6.9,50.9&name=Cologne+Central&cat=railway=station&osm=n${radius}`;
+    const train = row("Köln Hbf", "Berlin");
+    const { asked } = await openApp(link, {
+      now: NOW,
+      routes: {
+        "/api/search/api": () => info.promise,
+        [BOARD]: (_, url) => ({
+          stopTimes: Number(url.searchParams.get("radius")) === radius ? [train] : [],
+        }),
+      },
+    });
+    if (radius === 150) await screen.findByText("Berlin");
+    else await waitFor(() => expect(asked(BOARD).at(-1)?.searchParams.get("radius")).toBe("250"));
+    const before = asked(BOARD).length;
+    const name = "Köln Hauptbahnhof";
+    const properties = { osm_type: "N", osm_id: radius, name, other_names: ["Köln Hbf"] };
+    await info.resolve({ features: [{ geometry: { coordinates: [6.9, 50.9] }, properties }] });
+    await screen.findByText(name);
+    await screen.findByText("Berlin");
+    expect(asked(BOARD)).toHaveLength(before);
+    expect(
+      asked("/api/search/api").filter((u) => u.searchParams.get("lang") === "en"),
+    ).toHaveLength(1);
+  },
+);

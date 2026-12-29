@@ -5,7 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { inClosedArea } from "../lib/region.ts";
-import type { Place } from "../search/photon.ts";
+import { lookupPlace, type Place } from "../search/photon.ts";
 import { type BoardAnswer, isTrainStation, withTrains } from "./board.ts";
 import { keepTransitCredits } from "./sources.ts";
 
@@ -1157,7 +1157,14 @@ export async function fetchBoard(
     if (wider || !near.rows.length || signal?.aborted) throw err;
     return [];
   });
-  return withTrains(place, near, further);
+  // A shared link lacks the station's aliases. Reuse the card's lookup only when matching
+  // trains further out, so the details arriving never restart an ordinary board.
+  const full =
+    further.length && place.osm && !place.tags
+      ? await lookupPlace(place, signal).catch(() => undefined)
+      : undefined;
+  signal?.throwIfAborted();
+  return withTrains(full ?? place, near, further);
 }
 
 /** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */
