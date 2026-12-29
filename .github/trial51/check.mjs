@@ -18,6 +18,26 @@ const crow = ([, a, b, , c, d]) => { const r = Math.PI / 180; return 12742 * Mat
 const label = (p) => `${p[0]} → ${p[3]}`;
 const sum = (j) => j.trip ? { km: j.trip.summary.length, min: j.trip.summary.time / 60, ferry: !!j.trip.summary.has_ferry, shapes: j.trip.legs.map((l) => l.shape), fast: j.trip.legs.flatMap((l) => l.maneuvers ?? []).filter((m) => m.highway).reduce((n, m) => n + m.length, 0) } : { error: `${j.error_code ?? ""} ${j.error}` };
 
+if (mode === "trucks") { // which roads make some truck trips longer, and by which limit
+  const P = {"salzburg": [47.8095, 13.055], "zuerich": [47.3769, 8.5417], "maastricht": [50.8514, 5.6909], "bern": [46.948, 7.4474], "saarbruecken": [49.2402, 6.9969], "graz": [47.0707, 15.4395], "ljubljana": [46.0569, 14.5058], "koeln": [50.9375, 6.9603], "lausanne": [46.5197, 6.6323]};
+  const decode = (s) => { let i = 0, la = 0, lo = 0; const o = []; while (i < s.length) { for (const w of [0, 1]) { let b, sh = 0, r = 0; do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); const d = r & 1 ? ~(r >> 1) : r >> 1; if (w) lo += d; else la += d; } o.push({ lat: la / 1e6, lon: lo / 1e6 }); } return o; };
+  const ATTR = ["edge.way_id", "edge.speed", "edge.speed_limit", "edge.truck_speed", "edge.speed_type", "edge.road_class", "edge.use", "edge.length", "edge.names", "edge.begin_shape_index", "shape"], all = [];
+  for (const [a, b] of [["salzburg", "zuerich"], ["maastricht", "bern"], ["saarbruecken", "zuerich"], ["koeln", "lausanne"], ["graz", "ljubljana"]]) {
+    const ask = (u) => post(u, "route", { costing: "truck", units: "kilometers", locations: [a, b].map((n) => ({ lat: P[n][0], lon: P[n][1] })) });
+    const j = await Promise.all(URLS.map(ask)); say(`\n## ${a} – ${b}: ${j.map((x) => `${x.trip.summary.length.toFixed(1)} km ${(x.trip.summary.time / 60).toFixed(0)} min`).join(" → ")}`);
+    for (const side of [0, 1]) {
+      const pts = decode(j[side].trip.legs[0].shape), t = [[], []];
+      for (const g of [0, 1]) for (let i = 0; i < pts.length - 1; i += 700) { const x = await post(URLS[g], "trace_attributes", { shape: pts.slice(i, i + 701), costing: "truck", shape_match: "walk_or_snap", units: "kilometers", filters: { attributes: ATTR, action: "include" } }); if (x.edges) t[g].push(...x.edges); else say(`piece ${i} missing on ${g}: ${x.error}`); }
+      const byWay = (v) => { const m = new Map(); for (const e of v) { const w = m.get(e.way_id) ?? { id: e.way_id, cl: e.road_class, use: e.use, name: e.names?.[0], km: 0, h: 0, lim: new Set(), sp: new Set(), tr: new Set() }; const v1 = Math.min(e.speed, e.truck_speed || 999, 90); w.km += e.length; w.h += e.length / Math.max(v1, 1); w.lim.add(e.speed_limit ?? 0); w.sp.add(e.speed); w.tr.add(e.truck_speed ?? 0); m.set(e.way_id, w); } return m; };
+      const [o, n] = t.map(byWay), rows = [];
+      for (const [id, w] of n) { const f = o.get(id); if (f && Math.abs(f.km / w.km - 1) < 0.05) rows.push({ trip: `${a}-${b}`, side, id, cl: w.cl, use: w.use, name: w.name, km: w.km, dmin: (w.h - f.h) * 60, lim: [...w.lim].join("/"), limOld: [...f.lim].join("/"), sp: `${[...f.sp].join("/")} → ${[...w.sp].join("/")}`, tr: `${[...f.tr].join("/")} → ${[...w.tr].join("/")}` }); }
+      all.push(...rows); const g = {}; for (const r of rows) { const x = (g[`${r.cl} ${r.use}, limit ${r.lim}`] ??= [0, 0]); x[0] += r.km; x[1] += r.dmin; }
+      say(`the ${side ? "new" : "live"} way, the same roads on both graphs: ${rows.reduce((q, r) => q + r.dmin, 0).toFixed(1)} min. ${Object.entries(g).sort((x, y) => Math.abs(y[1][1]) - Math.abs(x[1][1])).slice(0, 8).map(([k, v]) => `${k}: ${v[0].toFixed(1)} km ${v[1].toFixed(1)} min`).join("; ")}`);
+      for (const r of rows.sort((x, y) => y.dmin - x.dmin).slice(0, 12)) say(`- way ${r.id} ${r.name ?? ""} ${r.cl} ${r.use} ${r.km.toFixed(1)} km +${r.dmin.toFixed(1)} min, limit ${r.limOld} → ${r.lim}, speed ${r.sp}, truck ${r.tr}`);
+    }
+  }
+  writeFileSync("trucks.json", JSON.stringify(all)); save();
+}
 const cars3 = (k) => k === "truck"; // asked on the third server too
 if (mode === "deep") { // deep <cgroup 1> <2> <3>: each route back to back on all servers, after a request that brings it into memory
   const ROUNDS = Number(process.env.ROUNDS ?? 6), S = process.argv.slice(3).map((cg, i) => ({ url: [...URLS, THIRD][i], cg })), t0 = Date.now(), got = [];
