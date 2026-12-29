@@ -5,7 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
-import { geocode, searchesHere } from "./geocoder.ts";
+import { geocode } from "./geocoder.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -851,10 +851,15 @@ async function recentPlaces(url: string, signal?: AbortSignal, brand = false): P
   return (await recentAnswer(url, signal, brand)).places;
 }
 
-async function recentAnswer(url: string, signal?: AbortSignal, brand = false): Promise<KeptAnswer> {
+async function recentAnswer(
+  url: string,
+  signal?: AbortSignal,
+  brand = false,
+  late?: AbortSignal,
+): Promise<KeptAnswer> {
   const hit = cachedAnswer(url);
   if (hit) return hit;
-  const res = await geocode(url, withTimeout(signal));
+  const res = await geocode(url, withTimeout(signal), late);
   checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
@@ -1051,9 +1056,6 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   // Late ones from the server are kept for the next search. On this device they would compute on, next
   // to the searches for the next letters.
   const late = new AbortController();
-  const signal = searchesHere()
-    ? AbortSignal.any([late.signal, ...(opts.signal ? [opts.signal] : [])])
-    : opts.signal;
   const deadline = new Promise<Place[]>((resolve) => {
     timer = setTimeout(() => {
       resolve([]);
@@ -1063,7 +1065,8 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   const optional = async (url: string | undefined): Promise<Place[]> => {
     if (!url) return [];
     // Turkish and Arabic already search in the local language (lang=default).
-    const request = url === urls.local ? nearby : recentAnswer(url, signal, url === urls.brand);
+    const request =
+      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand, late.signal);
     try {
       return await Promise.race([request.then((answer) => answer.places), deadline]);
     } catch (err) {

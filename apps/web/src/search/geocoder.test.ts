@@ -17,7 +17,7 @@ vi.mock("../engine/deviceSearch.ts", () => ({
   },
 }));
 
-const server = vi.fn(async (_url: string) => new Response("server"));
+const server = vi.fn(async (_url: string, _init?: RequestInit) => new Response("server"));
 const never = new AbortController().signal;
 let geocode: typeof import("./geocoder.ts").geocode;
 let prepareSearch: typeof import("./geocoder.ts").prepareSearch;
@@ -91,4 +91,56 @@ test("a device that doesn't answer leaves the server its time", async () => {
     });
   expect(await text("/api?q=bonn")).toBe("server");
   expect(timeout.mock.calls).toEqual([[8_000]]);
+});
+
+test("a side search that is late ends on the device only, and isn't a failure", async () => {
+  localStorage.setItem("owm:searchFiles", '"/data/current.json"');
+  const late = new AbortController();
+  device.answer = (signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  const here = geocode("/api/search/api?q=bonn", never, late.signal);
+  await vi.waitFor(() => expect(device.asked).toContain("/api?q=bonn"));
+  late.abort();
+  await expect(here).rejects.toThrow(/abort/i);
+  expect(server).not.toHaveBeenCalled();
+
+  // the device is asked again, and one that fails counts, whatever the others next to it do
+  device.answer = async () => new Response("device");
+  expect(await text("/api?q=bonn")).toBe("device");
+  let first = true;
+  device.answer = async () => {
+    if (!first) return new Response("device");
+    first = false;
+    throw new Error("damaged");
+  };
+  expect(await Promise.all([text("/api?q=a"), text("/api?q=b")])).toEqual(["server", "device"]);
+  expect(await text("/api?q=c")).toBe("server");
+});
+
+test("the server's late answers are kept for the next search", async () => {
+  localStorage.setItem("owm:searchFiles", '"/data/current.json"');
+  const { search, hasCachedSearch } = await import("./photon.ts");
+  // the device rests after its first failure: the server gets everything, chains too
+  device.answer = () => Promise.reject(new Error("HTTP 404"));
+  await text("/api?q=bonn");
+  const waiting: (() => void)[] = [];
+  const answer = () => Response.json({ features: [] });
+  server.mockImplementation((url, init) => {
+    if (url.includes("location_bias_scale") && !url.includes("lang=default"))
+      return Promise.resolve(answer());
+    return new Promise((resolve, reject) => {
+      waiting.push(() => resolve(answer()));
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    });
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const opts = { near: [7.1, 50.7] as [number, number], zoom: 12, brands: true };
+  const found = search("Marien", opts);
+  await vi.waitFor(() => expect(waiting.length).toBe(4));
+  await vi.advanceTimersByTimeAsync(1200);
+  expect((await found).places).toEqual([]);
+  expect(hasCachedSearch("Marien", opts)).toBe(false);
+  for (const arrive of waiting) arrive();
+  await vi.waitFor(() => expect(hasCachedSearch("Marien", opts)).toBe(true));
+  server.mockImplementation(async () => new Response("server"));
 });

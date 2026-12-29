@@ -44,18 +44,27 @@ export async function prepareSearch(): Promise<void> {
     .catch(() => undefined);
 }
 
-/** A GET to the geocoder: `/api/search/api?q=…`, `/api/search/reverse?…`. */
-export async function geocode(url: string, signal: AbortSignal): Promise<Response> {
+/**
+ * A GET to the geocoder: `/api/search/api?q=…`, `/api/search/reverse?…`. `late`: from then on the device
+ * doesn't compute for it any more. What the server was asked goes on.
+ */
+export async function geocode(
+  url: string,
+  signal: AbortSignal,
+  late?: AbortSignal,
+): Promise<Response> {
   const request = HERE.exec(url)?.[1];
   const here = request && Date.now() >= restsUntil && onDevice();
   if (here) {
     try {
-      const patience = withTimeout(signal, PATIENCE_MS);
+      const wanted = late ? AbortSignal.any([signal, late]) : signal;
+      const patience = withTimeout(wanted, PATIENCE_MS);
       const answer = await (await abortable(here, patience)).ask(request, patience);
       if (answer.ok) return answer;
       // (what its files don't have, a rare tag: the server may have it)
     } catch {
       signal.throwIfAborted();
+      late?.throwIfAborted();
       restsUntil = Date.now() + REST_MS;
     }
   }
