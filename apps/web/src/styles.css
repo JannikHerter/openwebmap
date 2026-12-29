@@ -2631,11 +2631,59 @@ details[open] > summary:not(.plain)::after {
   display: none;
 }
 
-/* the scale sits beside the side panel and above the attribution, which can get wide */
+/* Keep the credits beside the map buttons even when the buttons wrap into two columns.
+   If there is too little space below the sidebar, stay beside it too (ui/layout.ts). */
 @media (min-width: 768px) {
+  .app:not(.view-navigating) {
+    /* Keep room for the categories, a row of controls and MapLibre's padding and margin. */
+    --credit-room: calc(100dvh - 80px - 50px - 14px);
+    /* A 22px scale or the aerial photo publishers, with a gap on each side. */
+    --scale-row: max(30px, var(--imagery-h, 0px) + 8px);
+  }
+
+  .app:not(.view-navigating) .maplibregl-ctrl-bottom-right {
+    margin-inline-end: var(--controls-space);
+  }
+
+  .credits-beside-panel .app:not(.view-navigating) .maplibregl-ctrl-bottom-right {
+    margin-inline-start: calc(var(--panel-width) + 32px);
+    --below-panel: 100dvh;
+  }
+
+  /* Only the text scrolls, never the (i) button. */
+  .app:not(.view-navigating) .maplibregl-ctrl-attrib-inner {
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    max-height: max(
+      32px,
+      min(var(--credit-room) - var(--scale-row), var(--below-panel, 100dvh) - 20px)
+    );
+    overflow-y: auto;
+  }
+
   .maplibregl-ctrl-bottom-left {
     left: calc(var(--panel-width) + 12px);
     bottom: 26px;
+  }
+
+  .app:not(.view-navigating) .maplibregl-ctrl-bottom-left {
+    /* Clear the home panel's scrollbar. The scale itself has 10px margins. */
+    margin-inline-start: 10px;
+    bottom: calc(var(--attrib-h, 34px) - 8px);
+  }
+
+  .app:not(.view-navigating) .imagery-credit {
+    inset-inline-end: var(--controls-space);
+    /* The scale starts 32px past the panel and can be up to 100px wide. */
+    max-width: calc(100vw - var(--panel-width) - var(--controls-space) - 136px);
+    /* A border can have several publishers. Leave two lines of credits and both gaps. */
+    max-height: max(32px, var(--credit-room) - 32px - 8px);
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+
+  .app:not(.view-navigating) .imagery-credit.scrollable {
+    pointer-events: auto;
   }
 }
 
@@ -4101,20 +4149,15 @@ details[open] > summary:not(.plain)::after {
 .layer-stack {
   position: absolute;
   z-index: 2;
-  left: 50%;
-  bottom: 64px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  width: min(420px, calc(100vw - var(--panel-width) - 120px));
-  /* up to the search's chips, then it scrolls; the map stays draggable between the cards */
-  max-height: calc(100dvh - 64px - 72px);
+  /* The map stays draggable between the cards. */
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 
 .layer-stack > * {
@@ -4227,16 +4270,33 @@ details[open] > summary:not(.plain)::after {
 /* centred between the side panel and the map buttons; from 1220px, when there is room,
    between the panel and the layer picker on the right */
 @media (min-width: 768px) {
-  .radar-bar,
   .layer-stack {
+    /* Between the scale and the category chips, clear of the home panel's scrollbar. */
+    --legend-bottom: calc(var(--attrib-h, 34px) + var(--scale-row));
+    bottom: var(--legend-bottom);
+    max-height: calc(100dvh - var(--legend-bottom) - 80px);
+    inset-inline: calc(var(--panel-width) + 32px) var(--controls-space);
+    margin-inline: auto;
+    max-width: 420px;
+  }
+
+  /* A narrow card must not push Play past the edge of the scroll area. */
+  .app:not(.view-navigating) .layer-stack :is(.radar-bar, .warnings-times) {
+    flex-wrap: wrap;
+  }
+
+  .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - var(--controls-space)) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - var(--controls-space) - 32px));
   }
 }
 
 @media (min-width: 1220px) {
-  .radar-bar,
   .layer-stack {
+    inset-inline-end: 376px;
+  }
+
+  .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - 400px));
   }
@@ -6664,13 +6724,13 @@ fieldset.indoor-levels {
    beside the panel, and MapLibre's corner containers (its own CSS is physical). Turn arrows,
    the compass and the map itself never mirror: a right turn is a right turn. */
 @media (min-width: 768px) {
-  [dir="rtl"] :is(.radar-bar, .layer-stack) {
+  [dir="rtl"] .radar-bar {
     left: calc(50vw - var(--panel-width) / 2 + var(--controls-space) / 2);
   }
 }
 
 @media (min-width: 1220px) {
-  [dir="rtl"] :is(.radar-bar, .layer-stack) {
+  [dir="rtl"] .radar-bar {
     left: calc(50vw - var(--panel-width) / 2 + 180px);
   }
 }

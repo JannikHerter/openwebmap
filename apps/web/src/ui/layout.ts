@@ -279,6 +279,7 @@ function observeSheet() {
   const root = document.documentElement;
   let observed: HTMLElement | null = null;
   let observedAttribution: HTMLElement | null = null;
+  let observedImagery: HTMLElement | null = null;
   // the attribution doesn't change the map padding: no onChange (it refits routes) for it
   const update = (notify = true) => {
     const rect = panelRect();
@@ -287,8 +288,23 @@ function observeSheet() {
     // opened card makes the directions sheet tall). Not the search bar at the top
     const home = document.querySelector(".panel")?.classList.contains("home-panel");
     const bottomSheet = rect && (rect.top > vh / 3 || (!home && rect.bottom >= vh - 1));
-    const sheet = isMobile() && rect && bottomSheet ? vh - rect.top : 0;
+    const mobile = isMobile();
+    const sheet = mobile && rect && bottomSheet ? vh - rect.top : 0;
     root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
+    // Let long credits use the full width under the sidebar if four lines fit there.
+    // Never resize the panel to fit the credits: that would refit a route on every toggle.
+    if (!mobile) {
+      const below = Math.floor(vh - (rect?.bottom ?? 0));
+      root.classList.toggle("credits-beside-panel", below < 4 * 16 + 20);
+      root.style.setProperty("--below-panel", `${below}px`);
+      // The scale and the aerial photo publishers share the row above the credits.
+      root.style.setProperty("--imagery-h", `${observedImagery?.offsetHeight ?? 0}px`);
+      // Let the map be dragged through the credit unless the list itself needs scrolling.
+      observedImagery?.classList.toggle(
+        "scrollable",
+        observedImagery.scrollHeight > observedImagery.clientHeight,
+      );
+    }
     const attribution = attributionHeight();
     root.style.setProperty("--attrib-h", `${attribution}px`);
     // Room for the map buttons between the search bar (and chips) and the sheet. On a short
@@ -302,7 +318,6 @@ function observeSheet() {
       document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
     );
     const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
-    const mobile = isMobile();
     root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
     root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
     // then Layers and Locate (live traffic is in the layers sheet too); with less room none:
@@ -330,10 +345,14 @@ function observeSheet() {
   const attach = () => {
     const el = document.querySelector<HTMLElement>(".panel");
     const attribution = attributionControl();
-    if (attribution !== observedAttribution) {
-      if (observedAttribution) resizeAttribution.unobserve(observedAttribution);
+    const imagery = document.querySelector<HTMLElement>(".imagery-credit");
+    if (attribution !== observedAttribution || imagery !== observedImagery) {
+      resizeAttribution.disconnect();
       observedAttribution = attribution;
+      observedImagery = imagery;
       if (attribution) resizeAttribution.observe(attribution);
+      if (imagery) resizeAttribution.observe(imagery);
+      else root.style.removeProperty("--imagery-h");
     }
     if (el === observed) return;
     if (observed) resize.unobserve(observed);
