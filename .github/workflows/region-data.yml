@@ -455,7 +455,8 @@ jobs:
 
   # The address registers, while the layers are built. A publisher's portal sometimes doesn't answer
   # one runner but does answer another at the same time (docs/data-sources/addresses.md#a-portal-that-doesnt-answer):
-  # what is missing here, "registers-again" fetches on a runner of its own.
+  # what is missing here, "registers-again" fetches on a runner of its own. It also asks once more for
+  # a German state's register that Overture's older copy stands in for.
   registers:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.parts), 'search')
@@ -463,6 +464,7 @@ jobs:
     timeout-minutes: 120
     outputs:
       missing: ${{ steps.download.outputs.missing }}
+      copies: ${{ steps.download.outputs.copies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -492,7 +494,7 @@ jobs:
 
   registers-again:
     needs: registers
-    if: needs.registers.outputs.missing != ''
+    if: needs.registers.outputs.missing != '' || needs.registers.outputs.copies != ''
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -505,10 +507,15 @@ jobs:
       - timeout-minutes: 105 # (as above)
         env:
           MISSING: ${{ needs.registers.outputs.missing }}
+          COPIES: ${{ needs.registers.outputs.copies }}
         run: |
-          read -ra missing <<<"$MISSING"
-          echo "::notice::address registers fetched by a second runner: $MISSING"
-          scripts/ci/measure.sh "address registers again" scripts/data/download-addresses.sh "${missing[@]}"
+          # (only copies to replace: two tries, and without an answer the copy stays. No reason to fail)
+          [[ -n $MISSING ]] || export ADDRESSES_ROUNDS=2 ADDRESSES_ALLOW_MISSING=1
+          read -ra again <<<"$MISSING $COPIES"
+          echo "::notice::address registers asked for by a second runner: ${again[*]}"
+          scripts/ci/measure.sh "address registers again" scripts/data/download-addresses.sh "${again[@]}"
+          mkdir -p data/addresses/jsonl
+          ls data/addresses/jsonl | tee data/addresses/jsonl/registers-again.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: registers-again
@@ -519,13 +526,14 @@ jobs:
 
   search:
     needs: [plan, layer, registers, registers-again]
-    # Never without the registers: "registers-again" may only be skipped when nothing was missing. The
+    # Never without the registers: "registers-again" may only be skipped when there was nothing to ask for. The
     # results by name, because a job that ran out of time is "cancelled", which failure() doesn't see.
     if: >-
       ${{ !cancelled() && needs.layer.result == 'success'
       && contains(fromJSON(needs.plan.outputs.parts), 'search') && needs.registers.result == 'success'
       && (needs.registers-again.result == 'success'
-      || (needs.registers-again.result == 'skipped' && needs.registers.outputs.missing == '')) }}
+      || (needs.registers-again.result == 'skipped' && needs.registers.outputs.missing == ''
+      && needs.registers.outputs.copies == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
