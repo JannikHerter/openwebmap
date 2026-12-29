@@ -143,6 +143,7 @@ describe("parseShared", () => {
 
   it("reads typed coordinates and geo links", () => {
     expect(parseShared("", "52.5163, 13.3777", "")).toEqual({ lngLat: [13.3777, 52.5163] });
+    expect(parseShared("", "Berlin\n52°30′N 13°15′E", "")).toEqual({ lngLat: [13.25, 52.5] });
     expect(parseShared("", "geo:49.61,6.13", "")).toEqual({ lngLat: [6.13, 49.61] });
     expect(parseShared("", "", "")).toBeUndefined();
   });

@@ -209,6 +209,7 @@ class IncomingTest {
     @Test
     fun `reads typed coordinates and geo links`() {
         assertEquals(spot(13.3777, 52.5163), parseShared("", "52.5163, 13.3777", ""))
+        assertEquals(spot(13.25, 52.5), parseShared("", "Berlin\n52°30′N 13°15′E"))
         assertEquals(spot(13.3777, 52.5163, "Brandenburger Tor"), parseShared("Brandenburger Tor", "52.5163, 13.3777", ""))
         assertEquals(spot(6.13, 49.61), parseShared("", "geo:49.61,6.13", ""))
         assertEquals(spot(6.13, 49.61), parseShared("", "", "geo:49.61,6.13"))
