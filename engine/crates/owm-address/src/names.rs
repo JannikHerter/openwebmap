@@ -76,6 +76,18 @@ pub fn extends(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && a.len() != b.len() && a.iter().zip(&b).all(same_word)
 }
 
+/// Whether one name is the other with one more word at its beginning or end: "Rizzijeva" and "Rizzijeva ulica".
+pub fn one_word_more(a: &str, b: &str) -> bool {
+    let (a, b) = (words(a), words(b));
+    let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+    if short.is_empty() || short.len() + 1 != long.len() {
+        return false;
+    }
+    let (first, last) = (&long[0], &long[long.len() - 1]);
+    let same = |part: &[(String, bool)]| short.iter().zip(part).all(same_word);
+    same(&long[1..]) && !is_number(&first.0) || same(&long[..short.len()]) && !is_number(&last.0)
+}
+
 /// Whether a name is another one with something before it: "Hansestadt Kyritz" and "Kyritz".
 pub fn titled(name: &str, town: &str) -> bool {
     let keys = |name: &str| words(name).into_iter().map(|w| w.0).collect::<Vec<_>>();
@@ -144,6 +156,20 @@ mod tests {
             ("Møllegade", "Moellegade"),
         ] {
             assert_eq!(key(a), key(b));
+        }
+    }
+
+    #[test]
+    fn a_name_with_one_word_more() {
+        for (a, b) in
+            [("Rizzijeva", "Rizzijeva ulica"), ("ulica Długa", "Długa"), ("Dr. Karl", "Doktor Karl Straße")]
+        {
+            assert!(one_word_more(a, b) && one_word_more(b, a), "{a} and {b}");
+        }
+        for (a, b) in
+            [("Souběžná", "Souběžná II"), ("Weg", "Weg"), ("Rue Neuve", "Rue de la Neuve"), ("", "Weg")]
+        {
+            assert!(!one_word_more(a, b) && !one_word_more(b, a), "{a} and {b}");
         }
     }
 
