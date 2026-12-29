@@ -159,10 +159,15 @@ impl Host {
         Ok((out.into_iter().flatten().collect(), t))
     }
 
-    /// For tests: the answers to a request and to another one of the same, which begins after some steps of
-    /// it and is answered before it goes on. `None` if the first one has its answer before that.
+    /// For tests: the answers to a request and to another one, which begins after some steps of the first
+    /// and is answered before that goes on. `None` if the first one has its answer before.
     #[cfg(test)]
-    pub fn overlapped(&mut self, request: &str, steps: usize) -> io::Result<Option<[(u16, String); 2]>> {
+    pub fn overlapped(
+        &mut self,
+        request: &str,
+        other: &str,
+        steps: usize,
+    ) -> io::Result<Option<[(u16, String); 2]>> {
         let (path, query) = request.split_once('?').unwrap_or((request, ""));
         let store = self.store.clone();
         let mut t = Traffic::default();
@@ -171,15 +176,16 @@ impl Host {
         let id = store.begin();
         for step in 0.. {
             if step == steps {
-                let mut other = self.pack.request(path, query);
+                let (path, query) = other.split_once('?').unwrap_or((other, ""));
+                let mut two = self.pack.request(path, query);
                 while second.is_none() {
-                    match other.step(&store) {
+                    match two.step(&store) {
                         Step::Done(answer) => second = Some(answer),
-                        Step::Load => assert!(self.load(&store, &mut t)?, "{request} waits for nothing"),
-                        Step::Failed => panic!("{request}: other failed, {steps}"),
+                        Step::Load => assert!(self.load(&store, &mut t)?, "{other} waits for nothing"),
+                        Step::Failed => panic!("{other} failed after {steps} of {request}"),
                     }
                 }
-                assert_eq!(self.pack.strays(), 0, "{request}: other, {steps}");
+                assert_eq!(self.pack.strays(), 0, "{other} after {steps} of {request}");
             }
             let state = one.step(&store);
             assert_eq!(self.pack.strays(), 0, "{request}: {step} of {steps}");
