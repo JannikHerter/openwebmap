@@ -1,7 +1,9 @@
 package org.openwebmap.app
 
 import android.app.Activity
+import android.app.DatePickerDialog
 import android.app.Instrumentation
+import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -170,6 +172,7 @@ import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
@@ -1057,6 +1060,38 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("startButton")
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
+    fun pickTheTripDateBeforeTheTime() {
+        // Keep the app's clock inside the system date picker's range.
+        val now = java.time.ZonedDateTime.now().withHour(10).withMinute(15).withSecond(0).withNano(0)
+        app.container.clock = { now.toInstant().toEpochMilli() }
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+        waitForTag("route-0")
+        saveScreen("route-leave-now")
+
+        fun pick(day: java.time.ZonedDateTime) {
+            tap("tripDate")
+            compose.runOnIdle {
+                val dialog = ShadowDialog.getLatestDialog() as DatePickerDialog
+                dialog.updateDate(day.year, day.monthValue - 1, day.dayOfMonth)
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            compose.waitForIdle()
+        }
+        pick(now)
+        assertNull(model.ui.value.tripTime)
+        val tomorrow = now.plusDays(1)
+        pick(tomorrow)
+        assertEquals(tomorrow.toInstant().toEpochMilli(), model.ui.value.tripTime)
+        assertFalse(model.ui.value.arriveBy)
+        tap("whenChip")
+        tap("timeNow")
+        assertNull(model.ui.value.tripTime)
+        compose.onNodeWithTag("tripDate").assertHasClickAction()
     }
 
     @Test

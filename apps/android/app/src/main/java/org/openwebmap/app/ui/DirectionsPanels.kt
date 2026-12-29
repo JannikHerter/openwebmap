@@ -268,6 +268,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // an Outing's time is its Approach's
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(
                 ui.tripTime, ui.arriveBy,
+                now = vm::now,
                 // the clock of the place the time is about: the start's, or for an arrival the destination's
                 zoneOf = { arriveBy -> (if (arriveBy) ui.to else ui.from)?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() },
                 onTime = vm::setTripTime,
@@ -596,10 +597,10 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
 
 /**
  * When to go (public transport, or a car trip planned ahead): one chip ("Leave now", "Depart 17:30", "Arrive by 9:00")
- * with a menu, and the day beside it once a time is chosen.
+ * with a menu, and the day beside it so either can be chosen first.
  */
 @Composable
-private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
+private fun WhenChip(time: Long?, arriveBy: Boolean, now: () -> Long, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
     val context = LocalContext.current
     val zone = zoneOf(arriveBy)
     var menu by remember { mutableStateOf(false) }
@@ -631,19 +632,25 @@ private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId
             }
         }
     }
-    if (time != null) {
+    val day = if (time == null) {
+        stringResource(R.string.timelineToday)
+    } else {
         val locale = LocalLocale.current.platformLocale
-        val dateLabel = stringResource(R.string.tripDate, mediumDate(context, time, zone))
-        AssistChip(
-            onClick = { pickDate(context, time, zone) { onTime(it, arriveBy) } },
-            label = { Text(Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale))) },
-            leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
-            shape = CircleShape,
-            modifier = Modifier.testTag("tripDate").semantics {
-                contentDescription = dateLabel
-            },
-        )
+        val pattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
+        Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(pattern, locale))
     }
+    val dateLabel = stringResource(R.string.tripDate, if (time == null) day else mediumDate(context, time, zone))
+    AssistChip(
+        onClick = {
+            // Read the current minute at the tap. Confirming today keeps "Leave now" and live traffic.
+            val current = time ?: now() / 60_000 * 60_000
+            pickDate(context, current, zone) { if (it != current) onTime(it, arriveBy) }
+        },
+        label = { Text(day) },
+        leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
+        shape = CircleShape,
+        modifier = Modifier.testTag("tripDate").semantics { contentDescription = dateLabel },
+    )
 }
 
 @Composable
