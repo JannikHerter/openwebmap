@@ -144,7 +144,8 @@ jobs:
           scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
           scripts/dev/wait-http.sh http://127.0.0.1:8003/status --timeout 300 || { docker logs without; exit 1; }
           node scripts/ci/truck-bounds.ts http://127.0.0.1:8002 http://127.0.0.1:8003 \
-            50.0547,6.0303 49.4958,5.9806 49.9660,5.9320 49.8120,6.4180 50.1210,6.0010 49.4810,6.0870
+            50.1210,6.0010 49.4810,6.0870 50.0100,6.0000 49.5080,6.0170 \
+            49.9700,5.9300 49.8080,6.4200 50.1000,6.0100 49.5400,5.8900
           docker logs router 2>&1 | grep "Lower bounds .*/truck.bounds: .* vertices"
           docker logs without 2>&1 | grep "No lower bounds, .*/truck.bounds"
           docker logs without 2>&1 | grep "Lower bounds .*/road.bounds: .* vertices"
