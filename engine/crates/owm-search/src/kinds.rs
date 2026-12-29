@@ -127,6 +127,10 @@ mod tests {
         assert!(of("airport").unwrap().contains(&("aeroway", "aerodrome")));
         assert!(of("krankenhaus").unwrap().contains(&("healthcare", "hospital")));
         assert!(of("kirche").unwrap().contains(&("amenity", "place_of_worship")));
+        // (not only the bus station, whose alias it is in the schema)
+        for word in ["stazione", "estación", "station"] {
+            assert!(of(&text::norm_phrase(word)).unwrap().contains(&("railway", "station")), "{word}");
+        }
         let school = of("school").unwrap();
         assert!(is_one(school, "amenity", "school") && is_one(school, "building", "school"));
         assert!(!is_one(school, "highway", "school") && !is_one(school, "building", "yes"));
