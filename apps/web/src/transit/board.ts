@@ -1,3 +1,5 @@
+import { namesOnePlace, sameName } from "../place/saved.ts";
+import type { Place } from "../search/photon.ts";
 import type { Departure, VehicleKind } from "./motis.ts";
 
 // What a stop's board shows of the rows it has. Android: core/api/Board.kt.
@@ -9,6 +11,46 @@ export const MORE_ROWS = 24;
 const LOADED_ROWS = 60;
 /** MOTIS refuses more than 200, and may add the rest of the last minute to what was asked for. */
 const MAX_ROWS = 150;
+
+// The map labels its kinds as amenities. Search can find the station building first.
+// public_transport=station can also be a bus station.
+const STATIONS = new Set([
+  "railway=station",
+  "building=train_station",
+  "amenity=train_station",
+  "amenity=station",
+]);
+
+/** Only a named railway station can look for trains beyond the local stops. */
+export const isTrainStation = (place: Place) =>
+  STATIONS.has(place.category ?? "") && place.name.trim() !== "";
+
+export interface BoardAnswer {
+  rows: Departure[];
+  asked: number;
+  /** Show more and line filters must reach the platforms that supplied the choices. */
+  wider: boolean;
+}
+
+/** Keep the stops around the pin. Further out, even another station can be close. */
+export function withTrains(place: Place, board: BoardAnswer, further: Departure[]): BoardAnswer {
+  // As on the card, "Connolly" and "Dublin Connolly" name one place. Abbreviations
+  // and other aliases from search must match in full.
+  const matches = (stop: string) =>
+    namesOnePlace(place.name, stop) ||
+    (place.localName && namesOnePlace(place.localName, stop)) ||
+    place.otherNames?.some((name) => sameName(name, stop));
+  const atStation = (d: Departure) => d.vehicle === "train" && matches(d.stopName);
+  const trains = further.filter(atStation);
+  if (!trains.length) return board;
+  // Show more can now reach a train on both boards. MOTIS groups its listings
+  // together in the wider answer.
+  const local = board.rows.filter((d) => !atStation(d));
+  const rows = local.length
+    ? [...local, ...trains].sort((a, b) => a.expected - b.expected).slice(0, MAX_ROWS)
+    : trains;
+  return { rows, asked: board.asked, wider: true };
+}
 
 /** What a board can be filtered by. */
 export interface BoardLine {

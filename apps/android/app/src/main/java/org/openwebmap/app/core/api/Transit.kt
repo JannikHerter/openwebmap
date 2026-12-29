@@ -1076,12 +1076,27 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
-    suspend fun board(at: LngLat, query: BoardQuery): List<Departure> {
+    suspend fun board(place: Place, query: BoardQuery): BoardAnswer {
+        val station = (query.kind == null || query.kind == VehicleKind.TRAIN) && isTrainStation(place)
+        val filtered = station && query.wider && query.kind == VehicleKind.TRAIN
+        val near = BoardAnswer(if (filtered) emptyList() else boardAt(place.lngLat, query, 150), query.n)
+        if (!station || (!query.wider && near.rows.any { it.vehicle == VehicleKind.TRAIN })) return near
+        val further = try {
+            boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250)
+        } catch (e: TransitException) {
+            // A failed second lookup mustn't take away the local board.
+            if (near.rows.isEmpty()) throw e
+            return near
+        }
+        return near.withTrains(place, further)
+    }
+
+    private suspend fun boardAt(at: LngLat, query: BoardQuery, radius: Int): List<Departure> {
         val res = get<MotisStopTimesResponse>(
             "/api/transit/v6/stoptimes",
             buildList {
                 add("center" to latLon(at))
-                add("radius" to "150")
+                add("radius" to radius.toString())
                 add("n" to query.n.toString())
                 add("language" to language())
                 query.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }

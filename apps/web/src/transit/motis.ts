@@ -6,6 +6,7 @@ import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { inClosedArea } from "../lib/region.ts";
 import type { Place } from "../search/photon.ts";
+import { type BoardAnswer, isTrainStation, withTrains } from "./board.ts";
 import { keepTransitCredits } from "./sources.ts";
 
 /**
@@ -1117,16 +1118,18 @@ export interface BoardQuery {
   kind?: VehicleKind;
   /** Rows, at most `MAX_ROWS` (board.ts). */
   n: number;
+  /** The mixed board found trains beyond the local stops. */
+  wider?: boolean;
 }
 
 /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
 export async function fetchBoard(
-  at: LngLat,
-  { arrivals, time, kind, n }: BoardQuery,
+  place: Place,
+  { arrivals, time, kind, n, wider }: BoardQuery,
   signal?: AbortSignal,
-): Promise<Departure[]> {
+): Promise<BoardAnswer> {
   const params = new URLSearchParams({
-    center: latLon(at),
+    center: latLon(place.lngLat),
     radius: "150",
     n: String(n),
     language,
@@ -1138,8 +1141,23 @@ export async function fetchBoard(
     // (else MOTIS lists the arrivals before the time)
     params.set("direction", "LATER");
   }
-  const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
-  return parseDepartures(res, arrivals);
+  const ask = async () => {
+    const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
+    return parseDepartures(res, arrivals);
+  };
+  const station = (!kind || kind === "train") && isTrainStation(place);
+  const filtered = station && wider && kind === "train";
+  const near = { rows: filtered ? [] : await ask(), asked: n, wider: false };
+  if (!station || (!wider && near.rows.some((d) => d.vehicle === "train"))) return near;
+  signal?.throwIfAborted();
+  params.set("radius", "250");
+  params.set("mode", MODES_OF.train);
+  const further = await ask().catch((err: unknown) => {
+    // A failed second lookup mustn't take away the local board.
+    if (!near.rows.length || signal?.aborted) throw err;
+    return [];
+  });
+  return withTrains(place, near, further);
 }
 
 /** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */

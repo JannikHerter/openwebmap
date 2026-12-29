@@ -4,8 +4,10 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
+import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
+  type BoardAnswer,
   type BoardFilter,
   type BoardLine,
   boardRows,
@@ -52,12 +54,13 @@ const KIND_LABEL = {
  * What leaves or arrives next at a stop/station (place card), refreshed every minute. Give it the
  * stop as key.
  */
-export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName?: string }) {
+export function Departures({ place }: { place: Place }) {
+  const { lngLat, name: cardName } = place;
   const [arrivals, setArrivals] = useState(false);
   const [{ time, kind, line }, setFilter] = useState<BoardFilter>({});
   const [limit, setLimit] = useState(FIRST_ROWS);
   /** By what was asked for: while an answer is on its way (or fails), an earlier one is there. */
-  const [answers, setAnswers] = useState<Record<string, { rows: Departure[]; asked: number }>>({});
+  const [answers, setAnswers] = useState<Record<string, BoardAnswer>>({});
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -70,6 +73,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   const askedKind = line?.vehicle ?? kind;
   const board = `${arrivals}|${time}|`;
   const key = `${board}${askedKind ?? ""}`;
+  const wider = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for what is asked for, `attempt` asks again
   useEffect(() => {
@@ -78,16 +82,17 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
-      const query = { arrivals, time, kind: askedKind, n: asked };
+      const query = { arrivals, time, kind: askedKind, n: asked, wider: wider.current };
       setLoading(true);
-      const rows = await fetchBoard(lngLat, query, signal).catch(() => null);
+      const answer = await fetchBoard(place, query, signal).catch(() => null);
       if (signal.aborted) return;
       setNow(Date.now());
       setLoading(false);
-      setFailed(rows ? undefined : key);
-      if (rows) {
-        setAnswers((all) => ({ ...all, [key]: { rows, asked } }));
-        setLines((known) => withLines(known, rows));
+      setFailed(answer ? undefined : key);
+      if (answer) {
+        wider.current ||= answer.wider;
+        setAnswers((all) => ({ ...all, [key]: answer }));
+        setLines((known) => withLines(known, answer.rows));
       }
     };
     // Drop past departures on return, even while the answer is on its way.
@@ -112,7 +117,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [key, asked, attempt]);
+  }, [key, asked, attempt, place]);
 
   const answer = answers[key];
   // of all kinds, until the one with more of this kind is there
