@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { MAX_SAVED } from "../place/saved.ts";
@@ -161,33 +162,26 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
           >
             {t("importAll")}
           </Tick>
-          <details>
-            <summary>{tn("sharedListPlaces", rough.length)}</summary>
-            {rough.map(({ item, index }) => (
-              <Tick
-                key={index}
-                checked={wanted.has(index)}
-                onChange={() => setWanted(toggled(wanted, index))}
-              >
-                {item.name}
-              </Tick>
-            ))}
-          </details>
+          <PlaceDetails items={rough}>
+            {(rows) =>
+              rows.map(({ item, index }) => (
+                <Tick
+                  key={index}
+                  checked={wanted.has(index)}
+                  onChange={() => setWanted(toggled(wanted, index))}
+                >
+                  {item.name}
+                </Tick>
+              ))
+            }
+          </PlaceDetails>
         </section>
       ) : null}
       {missing.length ? (
         <section>
           <h3>{tn("importMissing", missing.length)}</h3>
           <p className="hint">{t("importMissingHint")}</p>
-          <details>
-            <summary>{tn("sharedListPlaces", missing.length)}</summary>
-            <ul>
-              {missing.map((item, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
-                <Row key={i} item={item} />
-              ))}
-            </ul>
-          </details>
+          <ListDetails items={missing} />
         </section>
       ) : null}
       {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
@@ -215,21 +209,47 @@ function addToList(lists: Map<string, ImportItem[]>, name: string, item: ImportI
   else lists.set(name, [item]);
 }
 
-/** A place can be on many lists. Only draw its rows in the ones the user opens. */
-function ListDetails({ items }: { items: ImportItem[] }) {
-  const [open, setOpen] = useState(false);
+/** As in PlaceRows, show the first 50 places, then 200 more at a time. */
+const PAGE = 50;
+
+/** A closed group needs only its count. The selection always covers the whole group. */
+function PlaceDetails<T>({ items, children }: { items: T[]; children: (rows: T[]) => ReactNode }) {
+  const [limit, setLimit] = useState(0);
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details onToggle={(event) => setLimit(event.currentTarget.open ? PAGE : 0)}>
       <summary>{tn("sharedListPlaces", items.length)}</summary>
-      {open ? (
+      {limit ? children(items.slice(0, limit)) : null}
+      {limit && limit < items.length ? (
+        <button
+          type="button"
+          className="link-button"
+          onClick={(event) => {
+            // Keep the keyboard at the first new place when the button moves or disappears.
+            const group = event.currentTarget.closest("details");
+            flushSync(() => setLimit(limit + 4 * PAGE));
+            const next = group?.querySelectorAll<HTMLElement>("li, input")[limit];
+            next?.focus({ preventScroll: true });
+          }}
+        >
+          {t("showMorePlaces", { n: items.length - limit })}
+        </button>
+      ) : null}
+    </details>
+  );
+}
+
+function ListDetails({ items }: { items: ImportItem[] }) {
+  return (
+    <PlaceDetails items={items}>
+      {(rows) => (
         <ul>
-          {items.map((item, i) => (
+          {rows.map((item, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
             <Row key={i} item={item} />
           ))}
         </ul>
-      ) : null}
-    </details>
+      )}
+    </PlaceDetails>
   );
 }
 
@@ -259,7 +279,7 @@ function Tick({
 function Row({ item }: { item: ImportItem }) {
   const address = item.found ? item.found.address : item.extra.address;
   return (
-    <li>
+    <li tabIndex={-1}>
       <span dir="auto">{item.found?.name ?? item.name}</span>
       {address ? (
         <span className="muted" dir="auto">
