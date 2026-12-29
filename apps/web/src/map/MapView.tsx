@@ -21,7 +21,7 @@ import { t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
 import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
-import { trackSavedMap } from "../offline/savedMap.ts";
+import { glyphRequest, readGlyph, trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
@@ -485,6 +485,7 @@ export function MapView({
     if (!glReady || !container.current) return;
     if (!protocolRegistered) {
       gl.addProtocol("pmtiles", pmtilesTile);
+      gl.addProtocol("owm-glyph", readGlyph);
       reserveConnections();
       protocolRegistered = true;
     }
@@ -502,6 +503,7 @@ export function MapView({
     try {
       started = createMap({
         container: container.current,
+        transformRequest: glyphRequest,
         ...INITIAL_VIEW,
         // where a finger has moved the start map meanwhile
         ...firstMap()?.camera(),

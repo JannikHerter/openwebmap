@@ -352,6 +352,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the archive on recovery even if the server still has the same header. To avoid restarting
   the same slow downloads every ten seconds, requests started in the first ten seconds
   after a swap try saved tiles only on failure. Later requests get the one-second fallback again.
+  A street label can need characters missing from both the download and the fonts seen so far.
+  MapLibre waits for those characters before it draws the whole tile. Over a saved area and in
+  its preview, a font request that takes over a second fails so MapLibre draws the characters
+  with local fonts. Even if the connection recovers, MapLibre can keep using those fonts until
+  the page is reloaded. This deadline applies only to drawing. Saves and updates keep their own rules.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.

@@ -8,6 +8,7 @@ import { BASEMAP_SOURCE, buildStyle, SHIELD_TILES_SOURCE } from "../map/style.ts
 import { Icon } from "../ui/Icon.tsx";
 import "./coverage.css";
 import { type OfflineArea, savedArchive } from "./offline.ts";
+import { glyphRequest } from "./savedMap.ts";
 
 /** Leave the main map's camera, layers and URL alone while inspecting a download. */
 export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: () => void }) {
@@ -55,6 +56,7 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
       );
       const map = createMap({
         container: el,
+        transformRequest: (url, type) => glyphRequest(url, type, true),
         bounds: saved.bbox,
         fitBoundsOptions: { padding: 28 },
         attributionControl: { compact: true },
