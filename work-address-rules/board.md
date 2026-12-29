@@ -91,6 +91,9 @@ Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against 
   First fair test of the rules from documents: better in both, though the gain is small. The totals with the town's postcode (79db29f61) follow.
 - #1455: a road whose name has one word more. All 19 pull requests green and tested on main ef57697fb, waiting for the owner's yes to `merge-train`.
 - Tonight 23:05 (scheduled): all 26 regions with #1454.
+- 20th pull request (branch t3/address-rules-results-29-dec): where the town has no postcode of its own the municipality's is used. South of Zagreb: houses 22.4 -> 60.8 % (dump 20.6), held back 62.9 -> 82.3.
+  Moonshot 22's totals (neighbours only / town's / + municipality's / dump): Croatia streets 24,607 / 26,616 / 27,560 / 22,012 of 34,159, villages 3,659 / 4,107 / 9,088 / 5,729 of 11,656;
+  Slovakia streets 172,007 / 172,198 / 172,198 / 172,125 of 172,422, villages 164,157 / 165,377 / 165,377 / 163,678 of 165,926; Portugal 29,290 / 29,293 / 29,293 / 29,026 of 31,600. Its #1459 builds on this branch.
 
 ## Next
 1. #1234 (aa8d4f692) isn't in the 26 regions' run. It changes the list of postcodes (houses that state one or are in an area with one), and since Astra's review one address rule: where no municipality has a border, only houses in the same country speak. Scores of Tirol, Namur, Cottbus and Vysocina are the same. To be in the next full run. Known: likely typos in the list (Prague: 61 of 63 unknown codes stated by 4 objects or fewer), `gaps.py`.
