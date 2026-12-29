@@ -4270,14 +4270,25 @@ details[open] > summary:not(.plain)::after {
 /* centred between the side panel and the map buttons; from 1220px, when there is room,
    between the panel and the layer picker on the right */
 @media (min-width: 768px) {
-  .layer-stack {
+  .app:not(.view-navigating) :is(.layer-stack, .indoor-levels) {
     /* Between the scale and the category chips, clear of the home panel's scrollbar. */
     --legend-bottom: calc(var(--attrib-h, 34px) + var(--scale-row));
     bottom: var(--legend-bottom);
     max-height: calc(100dvh - var(--legend-bottom) - 80px);
-    inset-inline: calc(var(--panel-width) + 32px) var(--controls-space);
+    overflow-y: auto;
+  }
+
+  .layer-stack {
+    inset-inline: calc(var(--panel-width) + var(--legend-inset, 32px)) var(--controls-space);
     margin-inline: auto;
     max-width: 420px;
+  }
+
+  /* The floor picker's width depends on the language. Without anchors allow for a long label. */
+  .indoor-levels ~ .layer-stack {
+    --legend-inset: 108px;
+    inset-inline-start: calc(anchor(--floors end) + 6px);
+    overflow-wrap: anywhere;
   }
 
   /* A narrow card must not push Play past the edge of the scroll area. */
@@ -6465,7 +6476,9 @@ details[open] > summary:not(.plain)::after {
 }
 @media (min-width: 768px) {
   .indoor-levels {
-    inset-inline-start: calc(var(--panel-width) + 24px);
+    anchor-name: --floors;
+    inset-inline-start: calc(var(--panel-width) + 32px);
+    scrollbar-width: thin;
   }
 }
 @media (width < 768px) {
