@@ -140,7 +140,7 @@ jobs:
           name: plan
           path: planned/plan.txt
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 31 # (GitHub starts a run again for 30 days)
       - id: name
         env:
           GENERATION: ${{ inputs.generation }}
@@ -189,20 +189,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # What earlier tries got before they failed. A restore that fails costs a download, no more: every
-      # file is checked against its MD5.
+      # What earlier tries got: all of the group ("Re-run all jobs"), or a part before they failed. A
+      # restore that fails costs a download, no more: every file is checked against its MD5.
       - if: github.run_attempt > 1
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: extracts-cut-${{ matrix.group.id }}-*
+          pattern: extracts-{raw-${{ matrix.group.id }},cut-${{ matrix.group.id }}-*}
           path: kept
       - if: github.run_attempt > 1
         run: |
-          # (the largest of each file last, so that it stays)
+          # The largest of each country comes last, so that it stays. All as cut files: download.sh
+          # looks whether one is complete.
           mkdir -p data/osm kept
           find kept -name '*-latest.osm.pbf*' -printf '%s %p\n' | sort -n |
-            while read -r _ f; do mv "$f" data/osm/; done
+            while read -r _ f; do n=${f##*/}; mv "$f" "data/osm/${n%.part}.part"; done
           ls -la data/osm
       # Shorter than the job's: a step out of time fails the job, and region-update.sh starts it again.
       # One that is out of time itself counts as cancelled, which it doesn't.
