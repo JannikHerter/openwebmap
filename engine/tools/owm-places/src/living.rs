@@ -45,7 +45,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
@@ -1897,13 +1897,15 @@ mod tests {
         let names = ["Den Haag", "'s-Gravenhage"];
         let both = json!({"street": "Laan", "city": names[0], "city:ru": names[1], "other": names});
         assert_eq!(address(&store), both);
-        for town in ["Den Haag", "'s-Gravenhage"] {
-            let one = house(town);
+        // (`addr:town` says the same)
+        let other_tag = tags(&[("addr:housenumber", "1"), ("addr:street", "Laan"), ("addr:town", "'s-Gravenhage")]);
+        let all = [house("Den Haag"), node(2, 3000, 0, other_tag), house("'s-Gravenhage")];
+        for (one, as_on_map) in all.into_iter().zip([true, false, false]) {
             state.insert(one.id(), one.clone());
             change(&mut store, vec![vec![Change::Set(one)]], &settings);
             assert!(compare(&store, &built(&state, &clean, &settings)).unwrap().different.is_empty());
             // (the first is the municipality)
-            let other = if town == "Den Haag" { json!("Den Haag") } else { both["other"].clone() };
+            let other = if as_on_map { json!("Den Haag") } else { both["other"].clone() };
             assert_eq!(address(&store)["other"], other);
         }
         let _ = [at, clean].map(std::fs::remove_dir_all);

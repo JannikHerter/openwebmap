@@ -183,7 +183,7 @@ impl Knowledge<'_> {
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
     fn lines(&self, o: &Object, answer: &Answer) -> io::Result<Vec<Value>> {
         let mut parts = parts(answer, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
-        if let Some(town) = o.thing.tags.get("addr:city") {
+        if let Some(town) = o.thing.tags.first(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
             parts.calls_itself_in(town);
         }
         let own = self.views.importance(&o.thing.tags)?;
