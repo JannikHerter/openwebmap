@@ -230,7 +230,7 @@ class FakeHttp(private val context: Context) : Http {
                 }
             path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
             path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withSharedBikes(fixture(transitPlan))
-            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else changePlan(fixture(transitPlan))
             // where public transport gets one in time: a square per step, its edge in the north
             path == "/api/transit/v1/reach" -> {
                 if (noReach) return HttpResponse(404, "")
@@ -349,6 +349,9 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    @Volatile
+    var changePlan: (String) -> String = { it }
 
     /** Whether a plan with shared vehicles has any; its earlier and later pages always have some. */
     @Volatile

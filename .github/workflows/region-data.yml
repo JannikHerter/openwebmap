@@ -613,7 +613,7 @@ jobs:
           scripts/data/region-release.py seal described generation.json "${PARTS// /,}" \
             generation="$GENERATION" commit="$GITHUB_SHA" osm_date="$OSM_DATE" \
             run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            basemap_build="$BASEMAP_BUILD" countries="${COUNTRY_CODES[*]}" bbox="$TILES_BBOX" \
+            basemap_build="$BASEMAP_BUILD" countries="${COUNTRY_CODES[*]}" bbox="$TILES_BBOX" islands="$TILES_ISLANDS" \
             routing_inputs="${names[*]/%/-latest.osm.pbf}" geocoder_image="$GEOCODER_IMAGE"
           gh release upload "$GENERATION" generation.json --clobber
           gh release edit "$GENERATION" --draft=false --prerelease --latest=false

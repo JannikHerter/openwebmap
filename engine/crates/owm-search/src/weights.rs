@@ -59,6 +59,10 @@ pub struct Weights {
     /// the query names the result's city: final and selection bonus
     pub city: f64,
     pub sel_city: f64,
+    /// … only the municipality around its village: of two houses alike, the one in the town of that
+    /// name comes first
+    pub city_around: f64,
+    pub sel_city_around: f64,
     /// 1: results of the same name and sort (`sort_of`) in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
@@ -115,6 +119,15 @@ pub struct Weights {
     /// More than `far_typed`, or being called just "Kino" would outweigh the distance
     pub far_kind: f64,
     pub kind_by: f64,
+    /// … and what isn't tagged as one of the kind loses this much, wherever it is: "airport" is not the
+    /// "Airport Tavern". Not well-known places, nor a town of that name in the map's own country from
+    /// importance `kind_town` on (Çeşme; but in France "stade" is no town in Germany). A mere building=yes
+    /// can be one and loses `some_building`
+    pub other_kind: f64,
+    pub some_building: f64,
+    /// … and where the word is in the name of one of the kind says nothing (1; 0 = it does): the next
+    /// hospital, not the one whose name begins with "Krankenhaus"
+    pub kind_name: f64,
     /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain") and a village this
     /// important
     pub kind_town: f64,
@@ -161,6 +174,8 @@ impl Default for Weights {
             group_imp: 0.0,
             city: 0.15,
             sel_city: 4.0,
+            city_around: 0.05,
+            sel_city_around: 3.0,
             city_group: 1.0,
             street_group: 0.4,
             imp_prefix: 0.25,
@@ -180,6 +195,9 @@ impl Default for Weights {
             called_km: 75.0,
             far_kind: 1.0,
             kind_by: 300.0,
+            other_kind: 0.8,
+            some_building: 0.4,
+            kind_name: 1.0,
             kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
@@ -224,7 +242,9 @@ impl Weights {
                     "short_final" => w.short_final = v,
                     "group_imp" => w.group_imp = v,
                     "city" => w.city = v,
+                    "city_around" => w.city_around = v,
                     "sel_city" => w.sel_city = v,
+                    "sel_city_around" => w.sel_city_around = v,
                     "city_group" => w.city_group = v,
                     "street_group" => w.street_group = v,
                     "imp_prefix" => w.imp_prefix = v,
@@ -244,6 +264,9 @@ impl Weights {
                     "called_km" => w.called_km = v,
                     "far_kind" => w.far_kind = v,
                     "kind_by" => w.kind_by = v,
+                    "other_kind" => w.other_kind = v,
+                    "some_building" => w.some_building = v,
+                    "kind_name" => w.kind_name = v,
                     "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,

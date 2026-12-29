@@ -81,6 +81,33 @@ test("open now: a list of closed shops looks further for an open one (Sunday)", 
   expect(radii).toEqual(["1", "3", "8", "20"]);
 });
 
+test("open now finds the 51st pharmacy once, even when the first 50 are closed", async () => {
+  const pharmacies = Array.from({ length: 101 }, (_, i) =>
+    place(i + 1, `Pharmacy ${i + 1}`, [6.958 + i / 10000, 50.941], "amenity=pharmacy", {
+      opening_hours: i === 50 || i === 100 ? "24/7" : "Mo-Sa 08:00-20:00",
+    }),
+  );
+  const requests: string[] = [];
+  const app = await openApp("/#map=15/50.941/6.958", {
+    now: "2026-12-13T11:00:00Z",
+    position: null,
+    routes: nearby((params) => {
+      const limit = Number(params.get("limit"));
+      const includesPharmacies = params.getAll("osm_tag").includes("amenity:pharmacy");
+      requests.push(`${params.get("radius")}/${limit}/${includesPharmacies}`);
+      return includesPharmacies ? pharmacies.slice(0, limit) : [];
+    }),
+  });
+  await click(button("Pharmacies"));
+  await waitFor(() => expect(names(app)).toHaveLength(50));
+  await click(button("Open now"));
+  await waitFor(() => expect(names(app)).toEqual(["Pharmacy 51"]));
+  expect(app.map.data("owm-nearby").map((f) => f.properties.name)).toEqual(["Pharmacy 51"]);
+  expect(requests).toEqual(["1/50/true", "1/100/true", "1/50/false"]);
+  await click(button("Open now"));
+  await waitFor(() => expect(names(app)).toHaveLength(50));
+});
+
 test("nearby at Sunday 3 AM filters pins and rows, survives Back and clears", async () => {
   const food = (id: number, name: string, kind: string, opening_hours?: string) =>
     place(

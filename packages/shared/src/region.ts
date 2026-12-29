@@ -2,4 +2,6 @@
 // biome-ignore format: one line, however many countries
 export const REGION_CODES = ["de", "nl", "be", "lu", "at", "ch", "li", "fr", "mc", "dk", "cz", "si", "ad", "al", "am", "ba", "bg", "cy", "ee", "es", "fi", "fo", "gb", "ge", "gg", "gi", "gr", "hr", "hu", "ie", "im", "is", "it", "je", "lt", "lv", "md", "me", "mk", "mt", "no", "pl", "pt", "ro", "rs", "se", "sk", "sm", "tr", "va", "xk"] as const;
 export const REGION_BOX = [-24.6, 34.5, 46.8, 71.2] as const;
+// biome-ignore format: a box an island, or a group of them
+export const REGION_ISLANDS = [[-18.2, 27.6, -13.3, 29.5], [10.4, 74.3, 33.6, 80.9], [-31.3, 36.9, -24.7, 39.8], [-17.3, 30, -15.8, 33.2]] as const;
 export const ROAD_ROUTE_LIMIT_M = 5000000;

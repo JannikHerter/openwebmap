@@ -561,15 +561,15 @@ download_tiles() {
 slim_basemap() {
   local old
   old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
-  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
+  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$(tiles_area_name)${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
     [[ -z ${BASEMAP_BUILD:-} || $old == "$build" ]] && BASEMAP_BUILD="$old" basemap_build >/dev/null 2>&1; then
     build="$old"
     echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
   else
     drop_built_shields "$TILES_OUT"
     rm -f "$slim" "$slim".*
-    printf '%s\n' "$build" "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
-    echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
+    printf '%s\n' "$build" "$(tiles_area_name)${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
+    echo "==> Basemap from Protomaps build $build ($(tiles_area_name)), without what no app reads"
   fi
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
   if [[ -s $slim ]]; then
@@ -583,7 +583,7 @@ slim_basemap() {
     # (asks for room for the whole extract: a sixth more than the slim one takes, and the tiles that
     # are left out)
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
-    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
+    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "$TILES_BOXES"
   fi
   lean_pmtiles verify "$slim" || { drop_built_shields "$TILES_OUT" && rm -f "$slim"; exit 1; }
   check_schema "$slim"
@@ -591,7 +591,7 @@ slim_basemap() {
 
 # download_tiles' $build of $area as $tmp, whole
 extract_basemap() {
-  echo "==> Basemap extract from Protomaps build $build (${area#--})"
+  echo "==> Basemap extract from Protomaps build $build ($(tiles_area_name))"
   drop_built_shields "$TILES_OUT" # (from an extract before this one)
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
   lean_pmtiles extract "https://build.protomaps.com/$build" "$tmp" \

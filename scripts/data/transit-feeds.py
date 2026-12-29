@@ -74,7 +74,9 @@ The list is transit-feeds.jsonl, one feed per line:
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
     not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
-                  station is the same one at most this many metres away. Only its trains are compared
+                  station is the same one at most this many metres away. Only trains are compared by default
+    not_in_bus_lines  with not_in_m, compare these local bus lines ("LINE@operator") with the other
+                  file's buses and coaches instead
     same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
                   same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds, fetched by apps/transit/src/realtime.ts
@@ -157,6 +159,7 @@ LICENCES = {
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
     "OGL-ROU-1.0": ("OGL-ROU-1.0", "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
+    "IODL-2.0": ("IODL 2.0", "https://www.dati.gov.it/content/italian-open-data-license-v20"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
@@ -165,6 +168,8 @@ LICENCES = {
     "MZK-Pabianice-open-data": ("MZK-Pabianice open data", "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"),
     "ZIM-Slupsk-open-data": ("ZIM Słupsk open data", "https://zimslupsk.pl/otwarte-dane.html"),
     "MZK-Zielona-Gora-open-data": ("MZK Zielona Góra open data", "https://www.mzk.zgora.pl/dla-deweloperow"),
+    "AMB-open-data": ("AMB open data", "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html"),
+    "Catalunya-open-data": ("Llicència oberta d'ús d'informació - Catalunya", "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies"),
     "POLREGIO-open-data": ("POLREGIO open data", "https://polregio.pl/pl/bip/rozklad-jazdy/"),
     # the city's transport authority allows every use, changes and showing it to others included
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
@@ -305,9 +310,12 @@ def realtime(f):
     return f.get("rt", []) if f.get("rt_licence") in LICENCES else []
 
 
+NOTED_RT = ("rt_names_trips", "rt_unread")
+
+
 def noted(st):
-    """What stays noted of a feed whatever becomes of its file (look_for_trips)."""
-    return {k: st[k] for k in ("rt_names_trips", "rt_unread") if k in st}
+    """What stays noted of a feed whatever becomes of its file (look_for_trips, imported)."""
+    return {k: st[k] for k in (*NOTED_RT, "misplaced") if k in st}
 
 
 def names_trips(f, state):
@@ -383,8 +391,10 @@ def shell():
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
             if f.get("not_in_m"):
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
-        # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts")
+            for line in f.get("not_in_bus_lines", []):
+                print("prepare", f"{f['id']}|--not-in-bus-line|{line}")
+        # Keep trip ids that realtime can name. Föli gets its ids from the already merged timetable.
+        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts", ["foli-alerts", "foli"])
                 or f.get("rt_trips") is False and not names_trips(f, state)):
             print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
@@ -897,7 +907,12 @@ def join_days(url, part, alone, checks, end):
 
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
 # source is downloaded again, including in the trial import.
-PASSENGER_FILTERS = {"lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1}
+PASSENGER_FILTERS = {
+    "lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1, "it-sta": 1,
+    "fr-hdf-aisne": 1, "fr-hdf-nord-1": 1, "fr-hdf-nord-2": 1, "fr-hdf-nord-3a": 1,
+    "fr-hdf-nord-4": 1, "pt-metro-transportes-do-sul": 1,
+    "es-amb": 1, "es-catalonia-intercity-bus": 1,
+}
 
 
 def polregio_trips(z, files):
@@ -914,16 +929,52 @@ def polregio_trips(z, files):
             stops[r["stop_id"]] = pos
     stops = {k: pos for k, pos in stops.items() if pos in platforms and len(names[pos]) == 1}
 
+    return plausible_trips(z, files, stops)
+
+
+def sta_trips(z, files):
+    """STA lists all operators as one agency. Keep local rail (3), leaving the
+    other trains to ÖBB and Trenord. Trentino has B140, Switzerland 273 and 811."""
+    routes = {r["route_id"]: r for r in rows(z, files["routes.txt"])}
+    # ÖBB's through trains on 124 and 400 have different stops or times, and
+    # sometimes other numbers (e.g. STA's 16225 is ÖBB's 1883). See transit.md.
+    through = {"1826", "1827", "1828", "1829", "1840", "1856", "1863", "1864",
+               "1876", "1880", "1887", "16225", "16308", "16719"}
+    limits = {}
+    for r in rows(z, files["trips.txt"]):
+        route = r["route_id"]
+        kind = routes[route]["route_type"]
+        if kind == "2":
+            if not route.startswith("3-"):
+                continue
+            if route.startswith(("3-124-", "3-400-")) and r["trip_short_name"] in through:
+                continue
+        elif routes[route]["route_short_name"] in ("140", "273", "811", "B400", "SEV223"):
+            continue
+        limits[r["trip_id"]] = 120 if kind == "3" else 200
+    stops, parents = {}, {}
+    for r in rows(z, files["stops.txt"]):
+        stops[r["stop_id"]] = float(r["stop_lat"]), float(r["stop_lon"])
+        if r.get("parent_station"):
+            parents[r["stop_id"]] = r["parent_station"]
+    trips, used = plausible_trips(z, files, stops, limits)
+    return trips, used | {parents[s] for s in used if s in parents}
+
+
+def plausible_trips(z, files, stops, limits=None):
+    """Only complete trips between known stops, allowing one minute for rounded times."""
     def seconds(s):
         h, m, sec = map(int, s.split(":"))
         return h * 3600 + m * 60 + sec
 
     trips = collections.defaultdict(list)
     for r in rows(z, files["stop_times.txt"]):
+        if limits is not None and r["trip_id"] not in limits:
+            continue
         trips[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"],
                                     seconds(r["arrival_time"]), seconds(r["departure_time"])))
 
-    def usable(calls):
+    def usable(calls, kmh):
         if len(calls) < 2:
             return False
         previous = None
@@ -933,21 +984,48 @@ def polregio_trips(z, files):
             lat, lon = stops[stop]
             if previous:
                 y, x, left, last = previous
-                # Straight line even at 200 km/h, allowing one minute for rounded times.
                 km = 111 * math.hypot(lat - y, (lon - x) * math.cos(math.radians(lat)))
-                if seq == last or arrival < left or km > (arrival - left + 60) * 200 / 3600:
+                if seq == last or arrival < left or km > (arrival - left + 60) * kmh / 3600:
                     return False
             previous = lat, lon, departure, seq
         return True
 
-    keep = {t for t, calls in trips.items() if usable(calls)}
+    keep = {t for t, calls in trips.items() if usable(calls, 200 if limits is None else limits[t])}
     return keep, {stop for t in keep for _, stop, _, _ in trips[t]}
 
 
 def passenger_trips(z, files, fid):
     """Trips we can show as scheduled public transport, and optionally only their stops."""
+    if fid in ("es-amb", "es-catalonia-intercity-bus"):
+        # A booking can apply to just one stop. Don't suggest the trip as a walk-up service.
+        # AMB also lists some trips with no calls.
+        calls, omit = collections.Counter(), set()
+        for r in rows(z, files["stop_times.txt"]):
+            calls[r["trip_id"]] += 1
+            if r.get("pickup_type") in ("2", "3") or r.get("drop_off_type") in ("2", "3"):
+                omit.add(r["trip_id"])
+        demand = set()
+        if fid == "es-catalonia-intercity-bus":
+            # Some trips look regular even though the separate notes require a reservation,
+            # or restrict the days in ways the calendar doesn't express.
+            # Unlike the GTFS tables, a quoted note can span several lines.
+            with z.open(files["nota.txt"]) as raw:
+                omit.update(r["trip_id"] for r in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig")))
+            demand = {r["route_id"] for r in rows(z, files["routes.txt"])
+                      if re.search(r"\bTAD\b|demanda|clic\.cat", r["route_long_name"], re.I)}
+        return {r["trip_id"] for r in rows(z, files["trips.txt"])
+                if calls[r["trip_id"]] >= 2 and r["trip_id"] not in omit and r["route_id"] not in demand}, None
+    if fid.startswith("fr-hdf-"):
+        # Nord publishes the school circuits (901S etc.) alongside public lines (904, 904E).
+        # Aisne has reservation-only variants even though all their calls allow boarding.
+        pattern = r"5[0-9]{2}" if fid == "fr-hdf-aisne" else r"[89][0-9]{2}E?"
+        regular = {r["route_id"] for r in rows(z, files["routes.txt"])
+                   if re.fullmatch(pattern, r["route_short_name"].strip())}
+        return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["route_id"] in regular}, None
     if fid == "pl-polregio":
         return polregio_trips(z, files)
+    if fid == "it-sta":
+        return sta_trips(z, files)
     if fid == "lv-riga":
         # Depot trips can allow boarding at every stop even though they are marked non-revenue.
         return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["non_revenue_trip"] == "0"}, None
@@ -968,15 +1046,37 @@ def passenger_trips(z, files, fid):
     return keep, {stop for stop, regular in scheduled.items() if regular}
 
 
+def calendar_rows(lines, header, name, fid, validity):
+    """Keep the published days of service for MTS and AMB."""
+    if fid == "pt-metro-transportes-do-sul":
+        # MTS misspells its winter service in the exceptions for moveable holidays.
+        # Otherwise both Sunday and weekday trams would run on Good Friday.
+        service = header.index("service_id")
+        for row in lines:
+            if row and row[service] == "DS_inveno":
+                row[service] = "DS_inverno"
+            yield row
+    elif name == "calendar_dates.txt":
+        date = header.index("date")
+        yield from (r for r in lines if r and validity[0] <= r[date] <= validity[1])
+    else:
+        start, end = header.index("start_date"), header.index("end_date")
+        for row in lines:
+            if row and row[start] <= validity[1] and row[end] >= validity[0]:
+                row[start], row[end] = max(row[start], validity[0]), min(row[end], validity[1])
+                yield row
+
+
 def filter_passengers(path, fid):
     """Filter before checking and storing the file so the counts, MOTIS and the fallback import
     straight from the zip agree. Rīga puts its tables in a single folder whose name changes."""
     flat = path + ".flat"
     try:
         with zipfile.ZipFile(path) as src, zipfile.ZipFile(flat, "w") as dst:
+            mts = fid == "pt-metro-transportes-do-sul"
             files, folders = {}, set()
             for info in src.infolist():
-                if info.is_dir():
+                if info.is_dir() or (mts and info.filename.startswith("__MACOSX/._")):
                     continue
                 folder, _, name = info.filename.rpartition("/")
                 folders.add(folder)
@@ -984,12 +1084,19 @@ def filter_passengers(path, fid):
                         or "\\" in info.filename or ".." in (folder, name)):
                     raise Refused("file: expected one set of GTFS tables")
                 files[name] = info
-            trips, stops = passenger_trips(src, files, fid)
+            validity = None
+            if fid == "es-amb":
+                # AMB only confirms a few days of a multi-year calendar. Limit exceptions too.
+                info = next(rows(src, files["feed_info.txt"]))
+                validity = info["feed_start_date"], info["feed_end_date"]
+            trips, stops = (None, None) if mts else passenger_trips(src, files, fid)
             for name, info in files.items():
                 out = zipfile.ZipInfo(name, info.date_time)
                 out.compress_type = zipfile.ZIP_DEFLATED
                 with src.open(info) as raw, dst.open(out, "w") as target:
-                    if name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
+                    if (mts and name == "calendar_dates.txt") or (validity and name in ("calendar.txt", "calendar_dates.txt")):
+                        key = None
+                    elif trips is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
                         key, keep = "trip_id", trips
                     elif name == "stops.txt" and stops is not None:
                         key, keep = "stop_id", stops
@@ -1001,6 +1108,9 @@ def filter_passengers(path, fid):
                         writer = csv.writer(text)
                         header = next(lines)
                         writer.writerow(header)
+                        if key is None:
+                            writer.writerows(calendar_rows(lines, header, name, fid, validity))
+                            continue
                         col = header.index(key)
                         stop = header.index("stop_id") if stops is not None and name == "stop_times.txt" else None
                         writer.writerows(r for r in lines if r and r[col] in keep and (stop is None or r[stop] in stops))
@@ -1475,9 +1585,9 @@ def look_for_trips(feeds, state):
     nothing, but the first day of that is noted too: see unread."""
     for f in feeds:
         st = state.setdefault(f["id"], {})
-        if f.get("rt_trips") is not False and noted(st):
-            for k in noted(st):
-                del st[k]
+        if f.get("rt_trips") is not False and any(k in st for k in NOTED_RT):
+            for k in NOTED_RT:
+                st.pop(k, None)
             save_state(state)
         failed = False
         for url in realtime(f) if f.get("rt_trips") is False and not names_trips(f, state) else ():
@@ -1530,12 +1640,25 @@ def broken(fid, why):
     return 0
 
 
+def misplaced():
+    """What the import found at stops in a wrong place: feed → (calls, its line for the report). Written by import-transit.sh
+    from what transit-prepare-feed.py (11.) says."""
+    try:
+        with open(os.path.join(ROOT, "data/transit/build/misplaced.md"), encoding="utf-8", errors="replace") as f:
+            return {m[1]: (int(m[2]), m[0]) for m in re.finditer(r"^- \*\*(\S+)\*\*: (\d+) of .*$", f.read(), re.M)}
+    except FileNotFoundError:
+        return {}
+
+
 def imported():
-    state = load_state()
+    state, wrong = load_state(), misplaced()
     for f in active():
         if os.path.exists(zip_of(f["id"])):
             st = state.setdefault(f["id"], {})
             st["imported"] = True
+            # [day, calls at stops in a wrong place, how many there were in the last import before that day]
+            day, was, before = st.get("misplaced", (None, None, None))
+            st["misplaced"] = [today().isoformat(), wrong.get(f["id"], (0,))[0], before if day == today().isoformat() else was]
             for kept in ("prev", "alone"):
                 st.pop(kept, None)
                 if os.path.exists(f"{zip_of(f['id'])}.{kept}"):
@@ -1714,7 +1837,8 @@ def watched(feed, feeds, st):
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
     is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
-    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
+    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days, or
+    one suddenly has many stops in a wrong place. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
@@ -1788,7 +1912,15 @@ def report(out):
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
+    # (a new file with many more calls at stops in a wrong place: something happened to its positions)
+    wrong, jumped = {fid: line for fid, (_, line) in misplaced().items() if os.path.exists(zip_of(fid))}, []
+    for f in feeds:
+        _, calls, was = state.get(f["id"], {}).get("misplaced", (None, 0, None))
+        if f["id"] in wrong and was is not None and calls > max(100, 2 * was):
+            jumped.append((f["id"], calls, was))
     look += [fid for fid in named + blind if fid not in look]
+    if os.environ.get("TRANSIT_TRIAL") != "1":  # (not a pull request's fault)
+        look += [fid for fid, *_ in jumped if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
@@ -1798,11 +1930,16 @@ def report(out):
     for fid in blind:
         text += (f"\n**{fid}: its realtime couldn't be read since {state[fid]['rt_unread']}**, so nobody would notice if it names trips now. "
                  "Then they mustn't be merged: look, and take `rt_trips` out of transit-feeds.jsonl if it does.\n")
+    for fid, calls, was in jumped:
+        text += (f"\n**{fid}: {calls} calls at stops in a wrong place, {was} in the import before.** Its new file has wrong positions or "
+                 "times: look at its line below.\n")
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
+    if wrong:
+        text += "\n**Stops in a wrong place**, for their publishers:\n\n" + "\n".join(wrong.values()) + "\n"
     print(text, end="")
     if out:
         stale = os.path.join(out, ".stale-feeds")

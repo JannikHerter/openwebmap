@@ -80,3 +80,9 @@ export const MISSED_STOP_M = 200;
  * (docs/architecture.md, "Cut off by a closure", with the measurements).
  */
 export const CUT_OFF_M = 500;
+/**
+ * A stop outside our countries (or at sea) and this far from its route has none of our roads: the
+ * router took the nearest one, up to 35 km away, in another country (Kaliningrad's in Poland). In our
+ * countries such a stop is a hut or a glacier, and the road nearest to it the right answer.
+ */
+export const NO_ROAD_M = 5000;

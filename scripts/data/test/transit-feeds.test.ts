@@ -1,13 +1,10 @@
-// scripts/data/transit-feeds.py and transit-store.py: the list of public transport feeds, their
-// daily download from a server of this test, what happens to a file that breaks the import, the
-// daily report, and the store that keeps the last good copies (a GitHub of this test).
-import { execFile, execFileSync, spawn } from "node:child_process";
+// The feed processing tests use local fixtures. Changes to the published list only run transit-catalogue.test.ts.
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -17,198 +14,29 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { clientCredits, FILES, publishers } from "../transit-credits.ts";
-
-const SCRIPTS = resolve(import.meta.dirname, "..");
-const TODAY = "2026-12-23";
-
-interface Feed {
-  id: string;
-  country: string;
-  url: string;
-  fetch?: "server";
-  licence?: string;
-  licence_at?: string;
-  credit?: string;
-  credit_url?: string;
-  credit_times?: true;
-  notice?: string;
-  required?: boolean;
-  max_age_days?: number;
-  drop_agencies?: string[];
-  only_agencies?: string[];
-  replaces?: Record<string, string[]>;
-  replaces_lines?: Record<string, string[]>;
-  rail_class?: string;
-  rail_name?: string;
-  rail_lines?: string;
-  not_in?: string;
-  not_in_m?: number;
-  trip_transfers?: "drop";
-  filler_transfer?: number;
-  share_transfers?: true;
-  bus_class?: string;
-  bus_lines?: string;
-  headsigns?: string;
-  rt?: string[];
-  rt_licence?: string;
-  rt_trips?: false;
-  rt_adapter?: string | (string | null)[];
-  rt_licence_at?: string;
-  off?: string;
-  waits_for?: string;
-  positions?: { credit: string; credit_url: string; licence: string }[];
-}
-
-const python = (code: string, ...args: string[]) =>
-  execFileSync("python3", ["-I", "-c", code, ...args], { encoding: "utf8" });
-
-describe("transit-feeds.jsonl", () => {
-  const feeds = readFileSync(join(SCRIPTS, "transit-feeds.jsonl"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as Feed);
-
-  it("names them too of every feed whose file our server passes on", () => {
-    const passed = feeds.filter((f) => f.fetch);
-    expect(passed.map((f) => f.id)).toEqual([
-      "hr-zagreb",
-      "pl-warszawa",
-      "ro-ferotrafic",
-      "ro-rail",
-    ]);
-    for (const f of passed) {
-      // (it goes into a header: apps/transit/src/timetables.ts)
-      expect(f.url, f.id).toMatch(/^[!-~]+$/);
-      expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
-      expect(f.credit, f.id).toBeTruthy();
-      // prepared before it is passed on (PASSED_ON), so its own options would come too late
-      if (f.licence !== "ZTM-Warszawa-open-data") continue;
-      const own = /^(rail_|bus_class|headsigns|trip_transfers|filler_transfer)/;
-      expect(
-        Object.keys(f).filter((k) => own.test(k)),
-        f.id,
-      ).toEqual([]);
-    }
-  });
-
-  it("names the licence, its page and the credit of every feed that is on", () => {
-    const licences = JSON.parse(
-      python(
-        "import json, runpy, sys; print(json.dumps(list(runpy.run_path(sys.argv[1])['LICENCES'])))",
-        join(SCRIPTS, "transit-feeds.py"),
-      ),
-    ) as string[];
-    const on = feeds.filter((f) => !f.off);
-    expect(on.length).toBeGreaterThan(300);
-    for (const f of on) {
-      expect(licences, f.id).toContain(f.licence);
-      expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
-      expect(f.credit, f.id).toBeTruthy();
-      // a name for all its plain rail: only where that is all of one kind
-      if (f.rail_name) expect(f.rail_class, f.id).toMatch(/^1\d\d$/);
-      for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
-      if (Array.isArray(f.rt_adapter)) expect(f.rt_adapter, f.id).toHaveLength(f.rt?.length ?? 0);
-      if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
-      // share-alike: ODbL only with the French access point's conditions
-      // (docs/data-sources/transit-timetable.md)
-      if (f.licence?.startsWith("ODbL"))
-        expect(f.licence_at, f.id).toMatch(/^https:\/\/transport\.data\.gouv\.fr\/datasets\//);
-    }
-    // no key or token in an address
-    for (const f of feeds) {
-      expect([f.url, ...(f.rt ?? [])].join(" "), f.id).not.toMatch(/(api_?key|token|apikey)=/i);
-    }
-  });
-
-  it("takes only the bus companies from the file that has a copy of CP's trains", () => {
-    // (CP gives no licence for its timetable)
-    const only = feeds.find((f) => f.id === "pt-tamega-e-sousa")?.only_agencies ?? [];
-    expect(only).toHaveLength(4);
-    for (const name of only) expect(name).toMatch(/Transporte/);
-    expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
-  });
-
-  it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
-    // (a copy: in the checkout the options also depend on the timetables downloaded there)
-    for (const f of [
-      "transit-feeds.sh",
-      "transit-feeds.jsonl",
-      "sharing-feeds.py",
-      "sharing-feeds.jsonl",
-      "regions.sh",
-    ]) {
-      copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
-    }
-    const sh = execFileSync(
-      "bash",
-      [
-        "-c",
-        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "merged $(printf '%s\n' "\${TRANSIT_PREPARE[@]}" | grep -c same-trips)" "prepare \${#TRANSIT_PREPARE[@]}"`,
-        "_",
-        join(root, "scripts/data"),
-      ],
-      { encoding: "utf8", env: { PATH: process.env.PATH } },
-    );
-    // (France's 404 files and their realtime apart)
-    const ids = sh.trim().split("\n");
-    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual([
-      ..."de nl lu ch al-tirana at-oebb at-wiener-linien".split(" "),
-      ..."be-delijn be-sncb be-stib be-tec bg-aytos bg-sofia".split(" "),
-      ..."cy-famagusta cy-intercity cy-larnaca".split(" "),
-      ..."cy-limassol cy-nicosia cy-pafos cy-pame-express cz-brno cz-pid cz-pmdp dk ee".split(" "),
-      ..."es-euskadi-alavabus es-euskadi-arrasate es-euskadi-bilbobus".split(" "),
-      ..."es-euskadi-bizkaibus es-euskadi-dbus es-euskadi-ekialdebus".split(" "),
-      ..."es-euskadi-errenteria es-euskadi-euskotren es-euskadi-euskotren-bus".split(" "),
-      ..."es-euskadi-funicular es-euskadi-goierrialdea es-euskadi-guipuzkoana".split(" "),
-      ..."es-euskadi-hernaniko es-euskadi-irunbus es-euskadi-la-union".split(" "),
-      ..."es-euskadi-lasarte-muittu es-euskadi-onati es-euskadi-pesa-lurraldebus".split(" "),
-      ..."es-euskadi-tbh-lurraldebus es-euskadi-tolosaldea es-euskadi-tuvisa".split(" "),
-      ..."es-euskadi-udalbus-eibar es-euskadi-urbano-de-tolosa".split(" "),
-      ..."es-euskadi-xorrola-oiartzun es-euskadi-zarauzko-hiribusa es-fgc es-generalitat-valenciana es-madrid-bus".split(
-        " ",
-      ),
-      ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
-      ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
-      ..."hr-hz hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(" "),
-      ..."it-ferrara it-genova it-lecce it-lombardia-trenord it-milano it-roma".split(" "),
-      ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
-      ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-toscana-autolinee it-toscana-tft it-trento it-trento-extraurbano lt lv-riga lv-vivi mc-horaires-reseau-urbain no pl-gdansk pl-gdynia".split(
-        " ",
-      ),
-      ..."pl-koleje-malopolskie-ald pl-koleje-malopolskie-rail pl-krakow-a pl-krakow-m pl-krakow-t pl-legnica pl-lodz pl-mpk-wroclaw pl-pabianice pl-polregio pl-poznan pl-slupsk pl-szczecin pl-torun pl-transportgzm pl-zielona-gora".split(
-        " ",
-      ),
-      ..."pt-carris pt-carris-metropolitana pt-cascais pt-fertagus pt-madeira-siga".split(" "),
-      ..."pt-tamega-e-sousa ro-ferotrafic ro-rail rs-beograd rs-beograd-suburban rs-kragujevac rs-nis se".split(
-        " ",
-      ),
-      ..."si-nap sk-bratislava sk-dpmp sk-zsr".split(" "),
-      // realtime
-      ..."de de nl nl nl lu at-wiener-linien bg-sofia bg-sofia bg-sofia".split(" "),
-      ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
-      ..."cz-pid cz-pid es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
-      ..."es-renfe-cercanias es-renfe-cercanias hu-mor".split(" "),
-      ..."it-roma it-toscana-autolinee it-toscana-autolinee no no".split(" "),
-      ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-a pl-krakow-m pl-krakow-m".split(" "),
-      ..."pl-krakow-t pl-krakow-t pl-lodz pl-lodz pl-poznan pl-szczecin pl-szczecin pl-szczecin".split(
-        " ",
-      ),
-      "pt-carris-metropolitana",
-      "merged 368",
-      "prepare 459",
-    ]);
-    expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
-    for (const id of ["de", "nl", "lu", "ch"]) {
-      expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
-    }
-  });
-});
+import { clientCredits } from "../transit-credits.ts";
+import {
+  asked,
+  feedDir,
+  files,
+  gtfs,
+  holdRequests,
+  host,
+  imports,
+  list,
+  mainsCopy,
+  mostOpen,
+  open,
+  python,
+  root,
+  run,
+  SCRIPTS,
+  state,
+  TODAY,
+  zipPath,
+} from "./transit-fixture.ts";
 
 it("takes the coaches across borders only where the countries have eu, as coaches", async () => {
   list(
@@ -289,12 +117,14 @@ it("merges trips that are the same on other days, but not where realtime data na
     { id: "c", ...live, same_trips: "any-number" },
     { id: "d", ...live, rt_trips: false },
     { id: "e", same_trips: "any-number" },
+    { id: "f", ...live, rt: [rt, `${rt}/vm`], rt_adapter: ["foli-alerts", "foli"] },
   );
   const { out } = await run(["shell"]);
   expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
     "prepare a|--same-trips|merge",
     "prepare d|--same-trips|merge",
     "prepare e|--same-trips|any-number",
+    "prepare f|--same-trips|merge",
   ]);
 });
 
@@ -318,198 +148,6 @@ it("uses a feed's realtime only once its own licence was read", async () => {
   expect(out.split("\n").filter((l) => l.startsWith("rt "))).toEqual([
     "rt c|https://a.example/rt.pb|",
   ]);
-});
-
-describe("transit-credits.ts", () => {
-  it("keeps the publishers in the apps in step with the list", () => {
-    const { ts, page, kt } = clientCredits(publishers());
-    expect(readFileSync(FILES.ts, "utf8")).toBe(ts);
-    expect(readFileSync(FILES.page, "utf8")).toBe(page);
-    expect(readFileSync(FILES.kt, "utf8")).toBe(kt);
-  });
-
-  it("leaves them to the page once they don't fit into a line", () => {
-    const many = publishers("de fr gb");
-    expect(many.timetables.length).toBeGreaterThan(100);
-    const { ts, page, kt } = clientCredits(many);
-    expect(page.match(/ name: /g)?.length).toBeGreaterThan(100);
-    expect(ts).toContain(
-      "TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [];",
-    );
-    expect(kt).toContain("listOf()");
-  });
-});
-
-/** A GTFS zip: `trips` trips on every day of `from` to `to` (YYYYMMDD). */
-function gtfs(
-  trips: number,
-  from = "20261201",
-  to = "20270301",
-  files = {},
-  written = "1980-01-01",
-  prefix = "",
-): Buffer {
-  const all: Record<string, string> = {
-    "agency.txt": "agency_id,agency_name,agency_url,agency_timezone\nA,A,https://a,Europe/Berlin\n",
-    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50,8\ns2,B,50.1,8\n",
-    "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,1,3\n",
-    "calendar.txt":
-      "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
-      `d,1,1,1,1,1,1,1,${from},${to}\n`,
-    "trips.txt": `route_id,service_id,trip_id\n${Array.from({ length: trips }, (_, i) => `r,d,t${i}\n`).join("")}`,
-    "stop_times.txt":
-      "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nt0,8:00:00,8:00:00,s1,1\nt0,8:10:00,8:10:00,s2,2\n",
-    ...files,
-  };
-  return execFileSync(
-    "python3",
-    [
-      "-I",
-      "-c",
-      "import json, sys, zipfile\n" +
-        "with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:\n" +
-        "    for n, t in json.load(sys.stdin).items():\n" +
-        "        if t is not None: z.writestr(zipfile.ZipInfo(sys.argv[2]+n, (*map(int, sys.argv[1].split('-')), 0, 0, 0)), t)",
-      written,
-      prefix,
-    ],
-    { input: JSON.stringify(all) },
-  );
-}
-
-let root = "";
-let server: Server;
-let host = "";
-/** What the server has: path → file, its date and tag. No entry: 404. */
-let files: Record<
-  string,
-  {
-    body: Buffer;
-    date?: string;
-    etag?: string;
-    confirmed?: string;
-    source?: string;
-    status?: number;
-    slow?: boolean;
-    notes?: unknown;
-    /** It never answers. */
-    silent?: boolean;
-  }
-> = {};
-let asked: { path: string; ims?: string; etag?: string }[] = [];
-/** Set: requests wait for it. */
-let gate: Promise<void> | undefined;
-let open = 0;
-let mostOpen = 0;
-
-const feedDir = () => join(root, "data/transit/feeds");
-const zipPath = (id: string) => join(feedDir(), `${id}.gtfs.zip`);
-const state = () => JSON.parse(readFileSync(join(feedDir(), "state.json"), "utf8"));
-
-function list(...feeds: Partial<Feed>[]) {
-  const lines = feeds.map((f) =>
-    JSON.stringify({
-      country: "de",
-      url: `${host}/${f.id}.zip`,
-      credit: `${f.id} & Co`,
-      licence: "CC-BY-4.0",
-      ...f,
-    }),
-  );
-  writeFileSync(join(root, "scripts/data/transit-feeds.jsonl"), `${lines.join("\n")}\n`);
-}
-
-/** scripts/data of main as a trial has it: its list (now this test's) and its transit-store.py. */
-function mainsCopy(store = "") {
-  const folder = mkdtempSync(join(root, "main-"));
-  copyFileSync(join(root, "scripts/data/transit-feeds.jsonl"), join(folder, "transit-feeds.jsonl"));
-  writeFileSync(join(folder, "transit-store.py"), store);
-  return folder;
-}
-
-/** The config.yml of an import with these feeds, as import-transit.sh writes it. */
-function imports(...paths: string[]) {
-  mkdirSync(join(root, "data/transit/build"), { recursive: true });
-  const feeds = paths.map(
-    (p) => `    ${/([\w-]+)(\.gtfs\.zip)?$/.exec(p)?.[1]}:\n      path: ${p}\n`,
-  );
-  writeFileSync(
-    join(root, "data/transit/build/config.yml"),
-    `timetable:\n  datasets:\n${feeds.join("")}`,
-  );
-}
-
-function run(args: string[], env: Record<string, string> = {}, script = "transit-feeds.py") {
-  return new Promise<{ code: number; out: string }>((done) =>
-    execFile(
-      "python3",
-      ["-I", join(root, "scripts/data", script), ...args],
-      { env: { PATH: process.env.PATH ?? "", OWM_TODAY: TODAY, TRANSIT_COUNTRIES: "de", ...env } },
-      (err, stdout, stderr) =>
-        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
-    ),
-  );
-}
-
-beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), "owm-transit-feeds-"));
-  mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of [
-    "transit-feeds.py",
-    "transit-join-days.py",
-    "transit-prepare-feed.py",
-    "transit-store.py",
-    "transit-hosts.json",
-    "transit-transfer-times.py",
-  ]) {
-    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
-  }
-  files = {};
-  asked = [];
-  gate = undefined;
-  open = mostOpen = 0;
-  server = createServer(async (req, res) => {
-    const path = req.url ?? "";
-    asked.push({
-      path,
-      ims: req.headers["if-modified-since"],
-      etag: req.headers["if-none-match"] as string | undefined,
-    });
-    mostOpen = Math.max(mostOpen, ++open);
-    await gate;
-    const f = files[path];
-    // (slower than the tests' time for a connection)
-    if (f?.slow) await new Promise((done) => setTimeout(done, 1500));
-    open--;
-    if (!f) return res.writeHead(404).end();
-    if (f.status) return res.writeHead(f.status).end();
-    if (f.silent) return;
-    const confirmed = {
-      ...(f.confirmed && { "x-confirmed": f.confirmed }),
-      ...(f.notes !== undefined && { "x-notes": encodeURIComponent(JSON.stringify(f.notes)) }),
-      // (as our server: the publisher's address)
-      ...(path.startsWith("/served/") && {
-        "x-source": f.source ?? `${host}${path.slice("/served".length)}`,
-      }),
-    };
-    if (f.etag && req.headers["if-none-match"] === f.etag)
-      return res.writeHead(304, { ...confirmed }).end();
-    // curl's -z drops an answer that is not newer than the file, whatever the server says
-    res.writeHead(200, {
-      ...confirmed,
-      "content-length": f.body.length,
-      ...(f.date && { "last-modified": new Date(f.date).toUTCString() }),
-      ...(f.etag && { etag: f.etag }),
-    });
-    res.end(f.body);
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-afterEach(async () => {
-  server.closeAllConnections();
-  await new Promise((r) => server.close(r));
-  rmSync(root, { recursive: true, force: true });
 });
 
 /** A field of a protobuf message: text or another message. */
@@ -602,6 +240,44 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect(state().a.rt_names_trips).toBeUndefined();
   });
 
+  it("reports the stops in a wrong place, and calls for a look when they are many more than before", async () => {
+    list({ id: "a" }, { id: "b" });
+    for (const id of ["a", "b"]) files[`/${id}.zip`] = { body: gtfs(30), ...today };
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    /** An import on a day that found so many calls in a's file: its report. */
+    const imports = async (day: string, calls: number) => {
+      // (the day's new file)
+      files["/a.zip"] = { body: gtfs(30 + calls), date: day, etag: `"${day}"` };
+      await run(["download"], { OWM_TODAY: day });
+      const lines = calls
+        ? `- **a**: ${calls} of 9000 calls left out, at 2 stops in a wrong place: A\n`
+        : "";
+      writeFileSync(join(root, "data/transit/build/misplaced.md"), lines);
+      await run(["imported"], { OWM_TODAY: day });
+      return run(["report"], { OWM_TODAY: day });
+    };
+    const first = await imports("2026-12-21", 300);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain("- **a**: 300 of 9000 calls left out, at 2 stops");
+    // a few more are the timetable's change of days
+    expect((await imports("2026-12-22", 500)).code).toBe(0);
+    const many = await imports("2026-12-23", 1001);
+    expect(many.code, many.out).toBe(1);
+    expect(many.out).toContain(
+      "**a: 1001 calls at stops in a wrong place, 500 in the import before.**",
+    );
+    // no pull request can help it
+    const trial = await run(["report"], { OWM_TODAY: "2026-12-23", TRANSIT_TRIAL: "1" });
+    expect(trial.code, trial.out).toBe(0);
+    // the same day's second import still compares with the day before
+    expect((await imports("2026-12-23", 1001)).code).toBe(1);
+    expect((await imports("2026-12-24", 1001)).code).toBe(0);
+    const none = await imports("2026-12-25", 0);
+    expect(none.code).toBe(0);
+    expect(none.out).not.toContain("wrong place");
+    expect((await imports("2026-12-26", 101)).code).toBe(1);
+  });
+
   it("writes only plain characters of a message's id into the report", async () => {
     list({ id: "a", ...marked() });
     files["/a.zip"] = { body: gtfs(30), ...today };
@@ -613,8 +289,61 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
 });
 
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
+  const table = (id: string, name: string) =>
+    python(
+      "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
+      zipPath(id),
+      name,
+    );
+
+  it("keeps regular and express coaches without school or on-demand variants", async () => {
+    const nord = "fr-hdf-nord-1";
+    const aisne = "fr-hdf-aisne";
+    list({ id: nord }, { id: aisne });
+    for (const [id, lines] of [
+      [nord, ["904", "904S", "904E"]],
+      [aisne, ["500", "500_TAD"]],
+    ] as const) {
+      files[`/${id}.zip`] = {
+        body: gtfs(lines.length, undefined, undefined, {
+          "routes.txt":
+            "route_id,agency_id,route_short_name,route_type\n" +
+            lines.map((line, i) => `r${i},A,${line},3\n`).join(""),
+          "trips.txt": `route_id,service_id,trip_id\n${lines.map((_, i) => `r${i},d,t${i}\n`).join("")}`,
+        }),
+      };
+    }
+    const result = await run(["download"]);
+    expect(state()[nord].trips[0], result.out).toBe(2);
+    expect(state()[aisne].trips[0], result.out).toBe(1);
+  });
+
+  it("applies MTS holiday exceptions to winter weekdays even with the missing r", async () => {
+    const id = "pt-metro-transportes-do-sul";
+    list({ id });
+    files[`/${id}.zip`] = {
+      body: gtfs(2, undefined, undefined, {
+        "__MACOSX/._agency.txt": "metadata",
+        "trips.txt": "route_id,service_id,trip_id\nr,DS_inverno,t0\nr,DOM,t1\n",
+        "calendar.txt":
+          "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+          "DS_inverno,1,1,1,1,1,0,0,20261201,20270301\nDOM,0,0,0,0,0,0,1,20261201,20270301\n",
+        "calendar_dates.txt":
+          "service_id,exception_type,date\nDS_inveno,2,20261225\nDOM,1,20261225\n",
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()[id].trips.slice(0, 5), result.out).toEqual([1, 1, 1, 0, 1]);
+  });
+
   it("keeps only usable public trips and their calls in the downloaded files", async () => {
-    const ids = ["lv-riga", "es-generalitat-valenciana", "pl-polregio"];
+    const ids = [
+      "lv-riga",
+      "es-generalitat-valenciana",
+      "pl-polregio",
+      "es-amb",
+      "es-catalonia-intercity-bus",
+    ];
     list(...ids.map((id) => ({ id })));
     const times = (ends: string[]) =>
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n" +
@@ -626,6 +355,25 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       "stop_times.txt": times(["s2", "s2"]),
     };
     files["/lv-riga.zip"] = { body: gtfs(2, undefined, undefined, riga, undefined, "gtfs (4)/") };
+    files["/es-amb.zip"] = {
+      body: gtfs(3, undefined, undefined, {
+        "feed_info.txt": "feed_start_date,feed_end_date\n20261223,20261228\n",
+        "calendar_dates.txt": "service_id,date,exception_type\nd,20261225,2\nd,20270101,1\n",
+        "stop_times.txt": times(["s2", "s2"]).replace(
+          "t1,8:00:00,8:00:00,s1,1,0",
+          "t1,8:00:00,8:00:00,s1,1,2",
+        ),
+      }),
+    };
+    files["/es-catalonia-intercity-bus.zip"] = {
+      body: gtfs(4, undefined, undefined, {
+        "routes.txt":
+          "route_id,agency_id,route_long_name,route_type\nr,A,Bus,3\nd,A,Bus (TAD),3\nc,A,R2 Clic.cat,3\n",
+        "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\nc,d,t3\n",
+        "nota.txt": 'route_id,trip_id,nota\nr,t1,"Reserva\nprèvia"\n',
+        "stop_times.txt": times(["s2", "s2", "s2", "s2"]),
+      }),
+    };
     files["/es-generalitat-valenciana.zip"] = {
       body: gtfs(3, undefined, undefined, {
         "routes.txt":
@@ -645,19 +393,15 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       }),
     };
     const result = await run(["download"]);
+    expect(state()["es-amb"].last_day, result.out).toBe("2026-12-28");
+    expect(state()["es-amb"].trips.slice(0, 7)).toEqual([1, 1, 0, 1, 1, 1, 0]);
     for (const id of ids) {
       expect(state()[id]?.trips[0], result.out).toBe(1);
-      const table = (name: string) =>
-        python(
-          "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
-          zipPath(id),
-          name,
-        );
-      expect(table("stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      expect(table(id, "stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
         "t0,8:00:00,8:00:00,s1,1,0",
         "t0,8:10:00,8:10:00,s2,2,0",
       ]);
-      if (id === "pl-polregio") expect(table("stops.txt")).not.toMatch(/s[3-6],/);
+      if (id === "pl-polregio") expect(table(id, "stops.txt")).not.toMatch(/s[3-6],/);
     }
     list({ id: "lv-riga" });
     files["/lv-riga.zip"] = {
@@ -665,6 +409,43 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     };
     expect((await run(["download"])).out).toContain("expected one set of GTFS tables");
     expect(state()["lv-riga"].trips[0]).toBe(1);
+  });
+
+  it("keeps STA's regional services and station parents without competing timetables or impossible buses", async () => {
+    list({ id: "it-sta" });
+    files["/it-sta.zip"] = {
+      body: gtfs(9, undefined, undefined, {
+        "routes.txt":
+          "route_id,route_short_name,route_type\n3-200-S-27a-1,REG,2\n3-124-S-27a-1,REG,2\n" +
+          "3-400-T-27a-1,REG,2\n5-100-N-27a-1,RE,2\na,110,3\nb,140,3\nc,811,3\n",
+        "trips.txt":
+          "route_id,service_id,trip_id,trip_short_name\n3-200-S-27a-1,d,train,16287\n3-124-S-27a-1,d,oebb,1827\n" +
+          "3-400-T-27a-1,d,local,16243\n3-400-T-27a-1,d,through,16225\n" +
+          "5-100-N-27a-1,d,trenord,2691\na,d,bus,\na,d,fast,\nb,d,trentino,\nc,d,swiss,\n",
+        "stops.txt":
+          "stop_id,stop_name,stop_lat,stop_lon,parent_station\nx,A,46,11,p\np,A,46,11,\ny,B,46.024,11,\nz,C,46.01,11,\n",
+        // Same minute over 2.7 km even with rounding is too fast for a bus.
+        "stop_times.txt":
+          "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+          ["train", "oebb", "local", "through", "trenord", "bus", "fast", "trentino", "swiss"]
+            .map((t) => {
+              const time = t === "fast" ? "08:00:00" : "08:05:00";
+              return `${t},08:00:00,08:00:00,x,1\n${t},${time},${time},y,2\n`;
+            })
+            .join(""),
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()["it-sta"]?.trips[0], result.out).toBe(3);
+    expect(table("it-sta", "trips.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      "3-200-S-27a-1,d,train,16287",
+      "3-400-T-27a-1,d,local,16243",
+      "a,d,bus,",
+    ]);
+    const stops = table("it-sta", "stops.txt");
+    expect(stops).toContain("p,A,46,11,");
+    expect(stops).not.toContain("z,C");
+    expect(table("it-sta", "stop_times.txt").trim().split(/\r?\n/)).toHaveLength(7);
   });
 
   it("downloads a feed once, then asks only for a newer one", async () => {
@@ -746,10 +527,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     list(...ids.map((id) => ({ id })));
     const body = gtfs(3);
     for (const id of ids) files[`/${id}.zip`] = { body };
-    let release = () => {};
-    gate = new Promise((r) => {
-      release = r;
-    });
+    const release = holdRequests();
     const running = run(["download"]);
     await expect.poll(() => open, { timeout: 30_000 }).toBe(2);
     release();
@@ -807,7 +585,15 @@ good = takes.getsockname()
 full = socket.create_server(("127.0.0.1", 0), backlog=0)
 silent = full.getsockname()
 first = socket.create_connection(silent)
+# Refuse just this address ourselves. A real connection to an unrelated service
+# makes the entire file depend on what is listening on this machine.
 none = ("127.0.0.1", 1)
+connect = socket.socket.connect
+def dial(self, address):
+    if address == none:
+        raise ConnectionRefusedError()
+    return connect(self, address)
+socket.socket.connect = dial
 socket.create_connection(good).close()  # (it does)
 for found in ([silent], [silent, good], [silent, none], [none, silent], [silent, silent]):
     socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET, 0, 0, "", address) for address in found]
@@ -1988,7 +1774,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     list(...unchanged, { id: "moved", url: `${host}/gone.zip` }, { id: "new" });
     const at = (id: string) => `/transit/build/feeds/${id}`;
     imports(...["a", "b", "late", "moved", "new"].map(at));
-    asked = [];
+    asked.length = 0;
     const summary = join(root, "summary.md");
     const trial = await run(["trial", before, main], { GITHUB_STEP_SUMMARY: summary });
     expect(trial.code, trial.out).toBe(0);
@@ -2012,7 +1798,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     list(...unchanged);
     const calendar = "service_id,monday,start_date,end_date\nd\n";
     writeFileSync(zipPath("b"), gtfs(30, "", "", { "calendar.txt": calendar }));
-    asked = [];
+    asked.length = 0;
     const check = await run(["trial", before, main]);
     expect(check.code, check.out).toBe(0);
     expect(asked).toEqual([]);
@@ -2064,7 +1850,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(state().a.away).toBeUndefined();
     const saved = readFileSync(join(feedDir(), "state.json"), "utf8");
     const trial = async (env = {}) => {
-      asked = [];
+      asked.length = 0;
       const r = await run(["trial", before, main], env);
       expect(r.code, r.out).toBe(0);
       const now = state();
@@ -2095,7 +1881,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     writeFileSync(before, (await run(["shell"])).out);
     copyFileSync(join(root, "scripts/data/transit-feeds.jsonl"), join(main, "transit-feeds.jsonl"));
     await run(["download"]);
-    asked = [];
+    asked.length = 0;
     const moved = await run(["trial", before, main]);
     expect(moved.out).toMatch(/asks only for these feeds: none\. The other 1 .*\n\na: not asked, /);
     expect(asked).toEqual([]);
@@ -2106,7 +1892,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     delete files["/moved.zip"];
     await run(["download"]);
     const stored = readFileSync(join(feedDir(), "state.json"), "utf8");
-    asked = [];
+    asked.length = 0;
     const kept = await run(["trial", before, main]);
     expect(kept.out).toMatch(/asks only for these feeds: none\. The other 1 .*\n\na: not asked, /);
     expect(asked).toEqual([]);
@@ -2119,21 +1905,21 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     writeFileSync(join(feedDir(), "state.json"), JSON.stringify(older));
     const good = readFileSync(zipPath("a"));
     writeFileSync(zipPath("a"), "no zip");
-    asked = [];
+    asked.length = 0;
     await run(["trial", before, main], { TRANSIT_ASK_AGAIN: "1" });
     expect(asked.map((r) => r.path)).toEqual(["/moved.zip"]);
     expect(state().a.error).toContain("the stored file doesn't pass our check any more");
     writeFileSync(zipPath("a"), good);
     // a daily import that had no time to ask again doesn't forget the note
     writeFileSync(join(feedDir(), "state.json"), stored);
-    asked = [];
+    asked.length = 0;
     await run(["download"], { TRANSIT_DOWNLOAD_MINUTES: "0.01" });
     expect(asked).toEqual([]);
     expect(state().a.error).toContain("no time left");
     expect(state().a.away).toEqual(JSON.parse(stored).a.away);
     writeFileSync(join(feedDir(), "state.json"), stored);
     list({ ...a, url: `${host}/moved.zip`, max_age_days: 3 });
-    asked = [];
+    asked.length = 0;
     await run(["trial", before, main]);
     expect(asked.map((r) => r.path)).toEqual(["/moved.zip"]);
     // the import can't take that stored file either: the note stays without it
@@ -2185,28 +1971,6 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(check.out).toMatch(
       /^b loaded, but the import had trouble with it: unreadable: KeyError/m,
     );
-  });
-
-  it("takes the latest start already in effect from Wrocław’s out-of-order list", async () => {
-    const row = (date: string, id: number) =>
-      `<tr><td>OtwartyWroclaw_rozklad_jazdy_GTFS_${date}</td>
-       <td>2026-12-28 10:32</td><td>zip</td><td>9 MB</td>
-       <td><a href="/hdb/download/${id}/">ZIP</a></td></tr>`;
-    files["/hdb/ft/6/"] = {
-      body: Buffer.from(row("30112026", 10) + row("22122026", 9) + row("25122026", 11)),
-    };
-    files["/hdb/download/9/"] = { body: gtfs(3, "20261222", "20261224") };
-    const catalogue = readFileSync(join(SCRIPTS, "transit-feeds.jsonl"), "utf8");
-    const feed = catalogue
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Feed)
-      .find((f) => f.id === "pl-mpk-wroclaw");
-    list({ id: "a", url: feed?.url.replaceAll("https://open-data.cui.wroclaw.pl", host) });
-    expect((await run(["download"])).out).toContain("1 up to date, 0 failed");
-    expect(state().a.source).toBe(`${host}/hdb/download/9/`);
-    expect((await run(["report"], { OWM_TODAY: "2026-12-24" })).code).toBe(0);
-    expect((await run(["report"], { OWM_TODAY: "2026-12-25" })).code).toBe(1);
   });
 
   it("credits the time of writing and acquisition even after a later confirmation", async () => {

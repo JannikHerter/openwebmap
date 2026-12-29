@@ -54,6 +54,8 @@ test("aerial photos load from their publishers, today's and a past year's", {
   const isPhoto = async (tile: ReturnType<typeof tileOf>) =>
     expect((await tile).headers()["content-type"]).toMatch(/^image\//);
 
+  // Narrow desktop: MapLibre's attribution wraps and must leave the licence link above it clickable.
+  await page.setViewportSize({ width: 800, height: 720 });
   await page.goto("/#map=16/50.9413/6.9583");
   await mapReady(page);
   await openLayers(page);
