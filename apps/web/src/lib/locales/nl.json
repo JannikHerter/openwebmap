@@ -183,6 +183,8 @@
   "closedNow": "Gesloten",
   "closesAt": "sluit om {time}",
   "opensAt": "opent om {time}",
+  "closesOn": "sluit {day} om {time}",
+  "opensOn": "opent {day} om {time}",
   "wheelchair": "Rolstoeltoegankelijk",
   "accessibility": "Toegankelijkheid",
   "toiletAccess": "Rolstoeltoegankelijk toilet",

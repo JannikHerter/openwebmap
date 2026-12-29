@@ -4,7 +4,6 @@ import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
-import { formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
@@ -34,7 +33,7 @@ import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from
 import { admission } from "./admission.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
 import { facilityLine } from "./facilities.ts";
-import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
+import { evaluateOpeningHours, nextChangeText, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
@@ -181,6 +180,7 @@ export function PlaceCard({
   }, [place.id]);
   const isSaved = saved.some((p) => p.id === place.id);
   const tags = place.tags ?? {};
+  const change = opening && nextChangeText(opening);
   const website = tags.website ?? tags["contact:website"];
   const overture = overtureSource(place);
   // A shared link has no public hours until its OSM lookup finishes.
@@ -553,14 +553,7 @@ export function PlaceCard({
                         ? t("closedNow")
                         : t("openingHours")}
                   </span>
-                  {opening.nextChange && opening.state !== "unknown" ? (
-                    <span className="muted">
-                      {" · "}
-                      {t(opening.state === "open" ? "closesAt" : "opensAt", {
-                        time: formatTime(opening.nextChange),
-                      })}
-                    </span>
-                  ) : null}
+                  {change ? <span className="muted"> · {change}</span> : null}
                   <details className="oh-week">
                     <summary>{t("openingHours")}</summary>
                     <table>

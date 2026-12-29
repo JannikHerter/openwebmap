@@ -183,6 +183,8 @@
   "closedNow": "Kapalı",
   "closesAt": "{time} kapanır",
   "opensAt": "{time} açılır",
+  "closesOn": "{day} {time} kapanır",
+  "opensOn": "{day} {time} açılır",
   "wheelchair": "Tekerlekli sandalye erişimi",
   "accessibility": "Erişilebilirlik",
   "toiletAccess": "Tuvaletlere tekerlekli sandalyeyle erişim",
