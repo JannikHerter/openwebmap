@@ -22,7 +22,8 @@ import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion
 import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
 import { glyphRequest, readGlyph, trackSavedMap } from "../offline/savedMap.ts";
-import { desktopQuery, isMobile } from "../ui/layout.ts";
+import { useAppState } from "../state.tsx";
+import { desktopQuery, isMobile, useIsMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
@@ -392,9 +393,12 @@ function addWithoutValidation(map: MapLibreMap) {
 
 const FailureContext = createContext<"map" | "tiles" | null>(null);
 
-export function MapFailure() {
+export function MapFailure({ inSheet = false }: { inSheet?: boolean }) {
   const failure = useContext(FailureContext);
-  if (!failure) return null;
+  const { view } = useAppState();
+  // The phone's directions sheet can cover the middle of the map, especially with Options open.
+  const retryInSheet = useIsMobile() && view === "directions" && failure === "tiles";
+  if (!failure || inSheet !== retryInSheet) return null;
   return failure === "map" ? (
     <p className="map-failed" role="alert">
       {t("mapUnavailable")}
