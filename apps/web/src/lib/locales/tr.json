@@ -833,6 +833,7 @@
   "sacPartT1": "T1 yürüyüş",
   "sacPartT2": "T2 dağ yürüyüşü",
   "sacPartT3": "T3 veya daha zor",
+  "bikeMountainPath": "{level}. Bu rotanın bazı bölümlerinden bisikletle geçmek mümkün olmayabilir.",
   "hardestPath": "En zor patika: {level}",
   "noGradedPaths": "Dereceli dağ patikası yok",
   "modePartWay": "Kısmi",

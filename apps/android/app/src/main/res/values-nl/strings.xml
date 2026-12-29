@@ -699,6 +699,8 @@
     <string name="sacPartT1">T1 wandelen</string>
     <string name="sacPartT2">T2 bergwandelen</string>
     <string name="sacPartT3">T3 of zwaarder</string>
+    <string name="bikeMountainPath">%1$s. Delen van de route zijn mogelijk niet fietsbaar.</string>
+    <string name="bikeMountainPathShort">%1$s-pad mogelijk niet fietsbaar</string>
     <string name="hardestPath">Moeilijkste pad: %1$s</string>
     <string name="noGradedPaths">Geen beoordeelde bergpaden</string>
     <string name="modePartWay">Deels</string>

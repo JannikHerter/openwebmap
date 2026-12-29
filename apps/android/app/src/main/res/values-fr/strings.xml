@@ -699,6 +699,8 @@
     <string name="sacPartT1">T1 randonnée</string>
     <string name="sacPartT2">T2 randonnée en montagne</string>
     <string name="sacPartT3">T3 ou plus difficile</string>
+    <string name="bikeMountainPath">%1$s. Certains passages peuvent être impraticables à vélo.</string>
+    <string name="bikeMountainPathShort">%1$s peut être impraticable à vélo</string>
     <string name="hardestPath">Sentier le plus difficile : %1$s</string>
     <string name="noGradedPaths">Aucun sentier de montagne coté</string>
     <string name="modePartWay">Partiel</string>

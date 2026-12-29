@@ -16,6 +16,7 @@ import {
   within,
 } from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
+import { bodyOf } from "../test/drive.ts";
 import { askedRouter, type Straight, straightRoutes, straightTrip } from "../test/router.ts";
 
 const CAR = "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -90,6 +91,48 @@ const SUMMIT: LngLat = [10.9853, 47.4211];
 const TURN: LngLat = [11, 47.43];
 const HIKE = `/?dir=${VALLEY};${SUMMIT}&mode=pedestrian&walk=hike`;
 
+test("a bike route warns beside Start even about a short mountain path, only on the ride that takes it", async () => {
+  const hut: LngLat = [11.036, 47.454];
+  const trip = straightTrip([VALLEY, hut]);
+  const other = straightTrip([VALLEY, hut], { lines: [[VALLEY, [11.036, 47.458], hut]] });
+  const easy = later();
+  let checks = 0;
+  const app = await openApp(`/?dir=${VALLEY};${hut}&mode=bicycle`, {
+    routes: {
+      ...straightRoutes(() => ({ trip, alternates: [{ trip: other }] })),
+      "/api/route/trace_attributes": async (request) => {
+        const { filters, encoded_polyline } = await bodyOf(request);
+        if (!filters.attributes.includes("edge.sac_scale")) return { edges: [] };
+        checks++;
+        if (encoded_polyline !== trip.legs[0]?.shape) return easy.promise;
+        return {
+          edges: [
+            { length: trip.summary.length - 0.01, use: "cycleway", sac_scale: 1 },
+            { length: 0.01, use: "path", sac_scale: 5 },
+          ],
+        };
+      },
+    },
+  });
+  const summary = () => app.$(".route-summary")?.textContent;
+  await waitFor(() => expect(summary()).toContain("T5 · Demanding alpine hiking"));
+  expect(summary()).toContain("may be impassable by bike");
+  expect(parts(breakdown(app, "Difficulty (SAC scale)")).join()).toContain(
+    "T3 or harder 1 % · 10 m",
+  );
+  expect(app.$$(".route-option")).toHaveLength(2);
+  const initialChecks = checks; // React's StrictMode can start the first trace twice.
+  await click(app.$$(".route-option")[1]);
+  expect(summary()).not.toContain("T5");
+  await easy.resolve({ edges: [{ length: other.summary.length, use: "path", sac_scale: 1 }] });
+  await waitFor(() => expect(breakdown(app, "Way types")).toBeDefined());
+  expect(summary()).not.toContain("impassable");
+  expect(breakdown(app, "Difficulty (SAC scale)")).toBeUndefined();
+  await click(app.$$(".route-option")[0]);
+  await waitFor(() => expect(summary()).toContain("T5"));
+  expect(checks - initialChecks).toBe(1); // the other ride once, the first one from the cache
+});
+
 test("a hike takes mountain paths up to its SAC limit and shows its hardest path", async () => {
   const app = await openApp(`${HIKE}&sac=4`, {
     routes: {
@@ -109,6 +152,7 @@ test("a hike takes mountain paths up to its SAC limit and shows its hardest path
       "Hardest path: T3 · Demanding mountain hiking",
     ),
   );
+  expect(app.$(".route-summary")?.textContent).not.toContain("impassable");
   expect(parts(breakdown(app, "Difficulty (SAC scale)")).join()).toMatch(
     /T2 mountain hiking 33 %.*T3 or harder 0 % · 40 m/,
   );

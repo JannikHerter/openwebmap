@@ -2283,7 +2283,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // Only the choices of this preview. Late labels and travel times keep the same geometry.
     private val roadTraces = mutableMapOf<RoadTrace, Traced>()
 
-    /** Road types, surfaces, heights and traffic lights of a route; null offline or when unknown. */
+    /** Road types, surfaces, hiking grades, heights and traffic lights of a route. */
     suspend fun roadBreakdown(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
         val preview = _ui.value
         if (preview.routeLoad != RouteLoad.READY || preview.routeServer != server || preview.route?.shape !== route.shape) return null
@@ -2292,7 +2292,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val trace = roadTraces.getOrPut(key) {
             Traced(viewModelScope.async { traceRoads(route, server, hikeDifficulty) })
         }
-        // The chart and an electric car's plan can be waiting together. Cancel only when both leave.
+        // The chart shares its request with the EV plan or bike warning. Cancel when both leave.
         trace.readers++
         var result: RoadBreakdown? = null
         try {
@@ -2308,7 +2308,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun traceRoads(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
-        if (c.offlineActive) return null
+        if (c.offlineActive && route.bikeTrace == null) return null
         return try {
             c.computeForServer(server) { c.router.roadBreakdown(route, hikeDifficulty) }
         } catch (e: CancellationException) {

@@ -75,6 +75,30 @@ class RouteLabelsTest {
     private val router = Router(routing, { "en" }) { "" }
 
     @Test
+    fun `a bike preview checks the graph that routed, never the network or an overlapping download`() = runTest {
+        installed = listOf(city, state)
+        offline = true
+        val checked = mutableListOf<String>()
+        engine = RouteEngine { file, path, body ->
+            when {
+                path == route && file.name == city.files -> HttpResponse(400, fixture("route/error-442.json"))
+                path == route -> ok(fixture("route/koeln-bike.json"))
+                "edge.sac_scale" in body -> {
+                    checked += file.name
+                    ok("""{"edges":[{"length":1.0,"sac_scale":1},{"length":0.012,"sac_scale":5}]}""")
+                }
+                else -> names
+            }
+        }
+        val ride = router.routes(points, TravelMode.BIKE, RouteOptions()).first()
+        assertEquals(5, router.roadBreakdown(ride)?.hardestSac)
+        installed = listOf(city)
+        assertNull(router.roadBreakdown(ride))
+        assertEquals(listOf(state.files), checked)
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
     fun `one deadline for the car preview and no new wait for limits after the fallback times out`() = runTest {
         http.on(route) { awaitCancellation() }
         http.on(trace) { awaitCancellation() }

@@ -833,6 +833,7 @@
   "sacPartT1": "T1 randonnée",
   "sacPartT2": "T2 randonnée en montagne",
   "sacPartT3": "T3 ou plus difficile",
+  "bikeMountainPath": "{level}. Certains passages peuvent être impraticables à vélo.",
   "hardestPath": "Sentier le plus difficile : {level}",
   "noGradedPaths": "Aucun sentier de montagne coté",
   "modePartWay": "Partiel",

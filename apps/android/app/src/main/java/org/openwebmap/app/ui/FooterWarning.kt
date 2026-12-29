@@ -11,6 +11,9 @@ internal enum class FooterKind {
     /** Steps or an escalator on a step-free walk. */
     STEPS,
 
+    /** A bike route includes a path graded for mountain or alpine hiking. */
+    MOUNTAIN_PATH,
+
     /** Planned closures the router couldn't go around. */
     PLANNED_IMPOSSIBLE,
 
@@ -71,10 +74,12 @@ internal fun pickFooterWarning(
     wheelchairWalk: Boolean,
     motorway: Boolean,
     localDrive: Boolean,
+    mountainPath: Boolean,
 ): FooterKind? = when {
     timeRestricted -> FooterKind.TIME_RESTRICTED
     passesClosure -> FooterKind.PASSES_CLOSURE
     stepsOnStepFree -> FooterKind.STEPS
+    mountainPath -> FooterKind.MOUNTAIN_PATH
     plannedImpossible -> FooterKind.PLANNED_IMPOSSIBLE
     closure -> FooterKind.CLOSURE
     wheelchairWalk -> FooterKind.WHEELCHAIR_UNCHECKED

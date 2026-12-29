@@ -20,9 +20,10 @@ class FooterWarningTest {
         wheelchair: Boolean = false,
         motorway: Boolean = false,
         localDrive: Boolean = false,
+        mountainPath: Boolean = false,
     ) = pickFooterWarning(
         timeRestricted, passesClosure, trafficIncomplete, steps, plannedImpossible, closure,
-        evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway, localDrive,
+        evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway, localDrive, mountainPath,
     )
 
     @Test
@@ -78,6 +79,7 @@ class FooterWarningTest {
         assertEquals(FooterKind.BORDER, pick(crossesBorder = true))
         assertEquals(FooterKind.BORDER, pick(reports = 1, crossesBorder = true))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, crossesBorder = true))
+        assertEquals(FooterKind.MOUNTAIN_PATH, pick(mountainPath = true, crossesBorder = true))
     }
 
     @Test

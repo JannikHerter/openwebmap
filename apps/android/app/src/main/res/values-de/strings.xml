@@ -699,6 +699,8 @@
     <string name="sacPartT1">T1 Wandern</string>
     <string name="sacPartT2">T2 Bergwandern</string>
     <string name="sacPartT3">T3 oder schwerer</string>
+    <string name="bikeMountainPath">%1$s. Teile des Wegs sind mit dem Rad möglicherweise nicht befahrbar.</string>
+    <string name="bikeMountainPathShort">%1$s-Weg eventuell nicht befahrbar</string>
     <string name="hardestPath">Schwierigster Weg: %1$s</string>
     <string name="noGradedPaths">Keine bewerteten Bergwege</string>
     <string name="modePartWay">Nur teils</string>

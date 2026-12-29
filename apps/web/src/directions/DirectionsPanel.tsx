@@ -77,7 +77,7 @@ import { type MissedStop, missedStops, stopsToReach } from "./missedStops.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
-import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
+import { RoadBreakdownChart, sacLabel, useRoadBreakdown } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { RouteErrorText } from "./RouteErrorText.tsx";
 import { routeEnergy } from "./routeEnergy.ts";
@@ -1147,6 +1147,15 @@ export function DirectionsPanel() {
   }
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
   const { trip, onHeights } = useTripUse(electric ? route : undefined);
+  const hikeDifficulty =
+    mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
+      ? options.hikeDifficulty
+      : undefined;
+  const breakdown = useRoadBreakdown(route, hikeDifficulty, onHeights);
+  // T2 is the first mountain hiking grade. It describes the terrain, not bicycle access.
+  const bikeGrade =
+    mode === "bicycle" && route?.costing === "bicycle" ? (breakdown?.hardestSac ?? 0) : 0;
+  const mountainPath = bikeGrade >= 2 && bikeGrade <= 6;
   const energy = useMemo(
     () =>
       mode === "auto" && routeStatus === "ready"
@@ -1470,13 +1479,14 @@ export function DirectionsPanel() {
                   route={route}
                   missed={gaps[0]}
                   lastIndex={stops.length - 1}
-                  hike={
-                    mode === "pedestrian" &&
-                    !options.wheelchair &&
-                    options.walkType === "hike" &&
-                    options.hikeDifficulty < 6
-                  }
+                  hike={hikeDifficulty !== undefined && hikeDifficulty < 6}
                 />
+              ) : null}
+              {mountainPath ? (
+                <p className="fact bad small" role="alert">
+                  <Icon name="mountain" size={16} />
+                  <span>{t("bikeMountainPath", { level: sacLabel(bikeGrade) })}</span>
+                </p>
               ) : null}
               {route.crossesBorder ? <BorderNotice /> : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
@@ -1633,12 +1643,8 @@ export function DirectionsPanel() {
             <ElevationChart route={route} />
             <RoadBreakdownChart
               route={route}
-              onHeights={onHeights}
-              hikeDifficulty={
-                mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
-                  ? options.hikeDifficulty
-                  : undefined
-              }
+              data={breakdown}
+              showDifficulty={hikeDifficulty !== undefined || mountainPath}
             />
             <AlongRoute route={route} />
             <Maneuvers

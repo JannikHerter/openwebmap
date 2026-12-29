@@ -905,6 +905,7 @@
   "sacPartT1": "T1 مشي لمسافات",
   "sacPartT2": "T2 مشي جبلي",
   "sacPartT3": "T3 أو أصعب",
+  "bikeMountainPath": "{level}. قد يتعذّر عبور أجزاء من هذا المسار بالدراجة.",
   "hardestPath": "أصعب مسار: {level}",
   "noGradedPaths": "لا توجد مسارات جبلية مصنّفة",
   "modePartWay": "جزئي",

@@ -181,6 +181,7 @@ internal data class VResponse(
     @kotlinx.serialization.Transient val local: Boolean = false,
     /** Only the graph that found this trip and its alternatives can offer this lookup. */
     @kotlinx.serialization.Transient val phoneRoads: PhoneRoads? = null,
+    @kotlinx.serialization.Transient val bikeTrace: PhoneTrace? = null,
     val trip: VTrip? = null,
     val alternates: List<VAlternate>? = null,
     val error: String? = null,
@@ -1469,7 +1470,7 @@ class Router(
         if (purpose == Purpose.MODE_TIME) bikeTab?.remember(body, res)
         val onPhone = res as? PhoneRouteResponse
         val result = when {
-            res.local -> data.copy(local = true, phoneRoads = onPhone?.roads)
+            res.local -> data.copy(local = true, phoneRoads = onPhone?.roads, bikeTrace = if (mode == TravelMode.BIKE) onPhone?.trace else null)
             mode == TravelMode.CAR && live && res.missingTraffic != null -> data.copy(missingTraffic = res.missingTraffic)
             else -> data
         }
@@ -1830,6 +1831,7 @@ class Router(
                 nearbyStops = live.nearby,
                 busyRoads = live.busyRoads,
                 onPhone = live.local,
+                bikeTrace = live.bikeTrace,
                 departAt = schedule.firstOrNull()?.leave,
                 plannedLegs = schedule,
                 plannedAvoided = if (plannedCar != null && options.avoidPlanned && !avoidFailed) avoid.closures else null,
@@ -2265,7 +2267,7 @@ class Router(
         val route = toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
         return route.copy(
             timeRestricted = data.ignoredTime, passesClosure = data.passesClosure, trafficIncomplete = data.trafficIncomplete(route),
-            nearbyStops = data.nearby, onPhone = data.local,
+            nearbyStops = data.nearby, onPhone = data.local, bikeTrace = data.bikeTrace,
         )
     }
 
@@ -2700,6 +2702,8 @@ class Router(
      * `fetchRoadBreakdown`); null when a piece can't be matched.
      */
     suspend fun roadBreakdown(route: Route, hikeDifficulty: Int? = null): RoadBreakdown? = coroutineScope {
+        // An offline ride must never send the line to the server, even if its region has gone.
+        val post: suspend (String) -> HttpResponse? = route.bikeTrace ?: { body -> http.postJson("/api/route/trace_attributes", body) }
         // leg by leg: a hike up and back down matched as one line went astray at the turnaround
         val stops = stopShapeIndices(route.maneuvers)
         val chunks = chunkShape(route.shape, breaks = stops)
@@ -2707,8 +2711,7 @@ class Router(
         val pieces = chunks.map { points ->
             async {
                 try {
-                    traceResponse(
-                        "trace_attributes",
+                    matchedTrace(
                         buildJsonObject {
                             put("encoded_polyline", encodePolyline(points, 6))
                             put("shape_match", "walk_or_snap")
@@ -2723,6 +2726,7 @@ class Router(
                                 *(if (isMotorised(route.costing)) arrayOf("edge.mean_elevation", "edge.tunnel") else emptyArray()),
                             )
                         },
+                        post,
                     )?.let { runCatching { lenientJson.decodeFromString<KindsTrace>(it.body) }.getOrNull()?.edges }
                 } catch (_: ApiException) {
                     null
