@@ -5,7 +5,7 @@ import { phoneCameraBounds, regionBounds } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion } from "../lib/servedRegion.ts";
-import { loadGl } from "../map/gl.ts";
+import { createMap, loadGl } from "../map/gl.ts";
 import { pmtilesTile } from "../map/pmtiles.ts";
 import {
   litePixelRatio,
@@ -193,7 +193,7 @@ async function start() {
   );
   let map: MapLibreMap;
   try {
-    map = new gl.Map({
+    map = createMap({
       container,
       ...startCamera(content),
       ...(ratio !== undefined ? { pixelRatio: ratio } : {}),
@@ -226,7 +226,7 @@ async function start() {
   syncPixelRatio(map, lite);
   if (lite) sharpenAtRest(map);
   const style = () =>
-    buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });
+    buildStyle({ dark: isDark(), base: "map", terrain: false, tilted: false, lite });
   map.setStyle(style());
   // on the inline end, opposite the card (the top left in Arabic)
   map.addControl(

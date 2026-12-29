@@ -131,6 +131,7 @@ import org.openwebmap.app.core.api.climbM
 import org.openwebmap.app.core.api.Span
 import org.openwebmap.app.core.api.TripUse
 import org.openwebmap.app.core.api.Use
+import org.openwebmap.app.core.api.Charge
 import org.openwebmap.app.core.api.ChargePlan
 import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.fastestRouteIndex
@@ -154,6 +155,7 @@ import org.openwebmap.app.core.model.EV_START_PCT
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TRUCK_HEIGHT
@@ -175,6 +177,10 @@ import org.openwebmap.app.map.Sketch
 
 @Composable
 internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
+    if (ui.gpxPreview != null) {
+        TrackPreview(vm, ui.gpxPreview)
+        return
+    }
     val prefs = tripPrefs(ui, settings)
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
@@ -266,6 +272,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // an Outing's time is its Approach's
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(
                 ui.tripTime, ui.arriveBy,
+                now = vm::now,
                 // the clock of the place the time is about: the start's, or for an arrival the destination's
                 zoneOf = { arriveBy -> (if (arriveBy) ui.to else ui.from)?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() },
                 onTime = vm::setTripTime,
@@ -529,11 +536,11 @@ private fun TransitModes(vm: AppViewModel, preferred: Set<VehicleKind>) {
 @Composable
 private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = prefs.wheelchair,
                 onClick = { vm.setWheelchair(!prefs.wheelchair) },
-                label = { Text(stringResource(R.string.stepFree)) },
+                label = { Text(stringResource(R.string.preferStepFreeWalks)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
                 modifier = Modifier.testTag("stepFree"),
             )
@@ -555,7 +562,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,
-            onClick = { vm.setOptions(prefs.routeOptions.copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard)) },
+            onClick = { vm.setOptions { copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard) } },
             label = { Text(stringResource(R.string.transitBike)) },
             leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
             modifier = Modifier.testTag("bikeOnBoard"),
@@ -564,7 +571,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         if (!prefs.wheelchair) {
             FilterChip(
                 selected = prefs.routeOptions.parkRide,
-                onClick = { vm.setOptions(prefs.routeOptions.copy(parkRide = !prefs.routeOptions.parkRide)) },
+                onClick = { vm.setOptions { copy(parkRide = !prefs.routeOptions.parkRide) } },
                 label = { Text(stringResource(R.string.transitParkRide)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_car, null, size = 18.dp) },
                 modifier = Modifier.testTag("parkRide"),
@@ -574,7 +581,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         if (!prefs.wheelchair && !prefs.routeOptions.bikeOnBoard) {
             FilterChip(
                 selected = prefs.routeOptions.sharing,
-                onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
+                onClick = { vm.setOptions { copy(sharing = !prefs.routeOptions.sharing) } },
                 label = { Text(stringResource(R.string.useSharing)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
                 modifier = Modifier.testTag("sharing"),
@@ -582,7 +589,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         }
         val notes = listOfNotNull(
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
-            stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+            stringResource(R.string.preferStepFreeWalksNote).takeIf { prefs.wheelchair },
             stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
             stringResource(R.string.transitParkRideNote).takeIf { prefs.routeOptions.parkRide && !prefs.wheelchair },
         )
@@ -594,10 +601,10 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
 
 /**
  * When to go (public transport, or a car trip planned ahead): one chip ("Leave now", "Depart 17:30", "Arrive by 9:00")
- * with a menu, and the day beside it once a time is chosen.
+ * with a menu, and the day beside it so either can be chosen first.
  */
 @Composable
-private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
+private fun WhenChip(time: Long?, arriveBy: Boolean, now: () -> Long, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
     val context = LocalContext.current
     val zone = zoneOf(arriveBy)
     var menu by remember { mutableStateOf(false) }
@@ -629,19 +636,25 @@ private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId
             }
         }
     }
-    if (time != null) {
+    val day = if (time == null) {
+        stringResource(R.string.timelineToday)
+    } else {
         val locale = LocalLocale.current.platformLocale
-        val dateLabel = stringResource(R.string.tripDate, mediumDate(context, time, zone))
-        AssistChip(
-            onClick = { pickDate(context, time, zone) { onTime(it, arriveBy) } },
-            label = { Text(Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale))) },
-            leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
-            shape = CircleShape,
-            modifier = Modifier.testTag("tripDate").semantics {
-                contentDescription = dateLabel
-            },
-        )
+        val pattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
+        Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(pattern, locale))
     }
+    val dateLabel = stringResource(R.string.tripDate, if (time == null) day else mediumDate(context, time, zone))
+    AssistChip(
+        onClick = {
+            // Read the current minute at the tap. Confirming today keeps "Leave now" and live traffic.
+            val current = time ?: now() / 60_000 * 60_000
+            pickDate(context, current, zone) { if (it != current) onTime(it, arriveBy) }
+        },
+        label = { Text(day) },
+        leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
+        shape = CircleShape,
+        modifier = Modifier.testTag("tripDate").semantics { contentDescription = dateLabel },
+    )
 }
 
 @Composable
@@ -753,8 +766,8 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${o.truckHeightM?.let(::number) ?: "—"}") }, Modifier.testTag("truckHeight"))
                     FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${o.truckWeightT?.let(::number) ?: "—"}") }, Modifier.testTag("truckWeight"))
                 }
-                FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
-                FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
+                FilterChip(o.avoidTolls, { vm.setOptions { copy(avoidTolls = !o.avoidTolls) } }, { Text(stringResource(R.string.avoidTolls)) })
+                FilterChip(o.avoidHighways, { vm.setOptions { copy(avoidHighways = !o.avoidHighways) } }, { Text(stringResource(R.string.avoidHighways)) })
                 if (o.vehicle == Vehicle.CAR && !own) {
                     val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
                     ChoiceChip<CarFuel?>(
@@ -778,16 +791,16 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     ChoiceChip(
                         "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
                         EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
-                    ) { vm.setOptions(o.copy(evStartPct = it)) }
+                    ) { vm.setOptions { copy(evStartPct = it) } }
                     ChoiceChip(
                         "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
                         EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
-                    ) { vm.setOptions(o.copy(evReservePct = it)) }
+                    ) { vm.setOptions { copy(evReservePct = it) } }
                 }
                 if (o.vehicle.supportsEco) {
                     FilterChip(
                         o.eco,
-                        { vm.setOptions(o.copy(eco = !o.eco)) },
+                        { vm.setOptions { copy(eco = !o.eco) } },
                         { Text(stringResource(R.string.ecoRoute)) },
                         Modifier.testTag("eco"),
                         leadingIcon = { OwmIcon(R.drawable.ic_eco, null, size = 16.dp) },
@@ -795,13 +808,13 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 }
             }
             TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
-                vm.setOptions(o.copy(bikeType = it))
+                vm.setOptions { copy(bikeType = it) }
             }
             TravelMode.WALK -> {
                 val hike = !prefs.wheelchair && o.walkType == WalkType.HIKE
                 if (!prefs.wheelchair) {
                     ChoiceChip(stringResource(o.walkType.label), hike, WalkType.entries.map { it to stringResource(it.label) }, "walkType") {
-                        vm.setOptions(o.copy(walkType = it))
+                        vm.setOptions { copy(walkType = it) }
                     }
                 }
                 if (hike) {
@@ -810,7 +823,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                         true,
                         SAC_LEVELS.map { it to sacLabel(it) },
                         "hikeDifficulty",
-                    ) { vm.setOptions(o.copy(hikeDifficulty = it)) }
+                    ) { vm.setOptions { copy(hikeDifficulty = it) } }
                 } else {
                     FilterChip(
                         prefs.wheelchair,
@@ -830,7 +843,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 Modifier.testTag("routeSpeed"),
             )
         }
-        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions { copy(avoidFerries = !o.avoidFerries) } }, { Text(stringResource(R.string.avoidFerries)) })
     }
     when (editing) {
         null -> Unit
@@ -844,7 +857,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 else text.replace(',', '.').toDoubleOrNull()?.takeIf { it >= range.first && it <= range.last }
             },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(speeds = if (v == 0.0) o.speeds - mode else o.speeds + (mode to v))) }
+        ) { v -> vm.setOptions { copy(speeds = if (v == 0.0) speeds - mode else speeds + (mode to v)) } }
         OptionField.EV_RANGE -> NumberDialog(
             title = rangeLabel,
             initial = if (o.electric) rangeValue.toString() else "",
@@ -857,7 +870,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             onDismiss = { editing = null },
         ) { v ->
             // Confirming a rounded miles value unchanged must preserve the exact stored range.
-            if (v != rangeValue.toDouble()) vm.setOptions(o.copy(evRangeKm = (v * units.kmPerUnit).roundToInt()))
+            if (v != rangeValue.toDouble()) vm.setVehicleDetails { copy(evRangeKm = (v * units.kmPerUnit).roundToInt()) }
         }
         else -> {
             val height = editing == OptionField.HEIGHT
@@ -868,7 +881,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 hint = "${number(limits.start)}–${number(limits.endInclusive)}",
                 parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it in limits } },
                 onDismiss = { editing = null },
-            ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
+            ) { v -> vm.setVehicleDetails { if (height) copy(truckHeightM = v) else copy(truckWeightT = v) } }
         }
     }
 }
@@ -997,7 +1010,7 @@ private fun TripBasis(trip: TripUse, locale: Locale, modifier: Modifier = Modifi
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
 @Composable
-private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: RouteOptions, strings: AppStrings, locale: Locale) {
+private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, options: RouteOptions, strings: AppStrings, locale: Locale) {
     @Composable
     fun note(text: Int, error: Boolean = false, more: String = "") = Text(
         stringResource(text) + more,
@@ -1030,47 +1043,66 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
         !plan.ready || plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
         plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
         stops == null -> note(R.string.evNoCharger, error = true)
-        stops.isEmpty() -> {
-            val charges = chargePlan(emptyList(), use, options.battery, plan.charged)
-            // (in the order of the route, as the stops above)
-            val there = charges.others.map { stringResource(R.string.evFromTo, charge(it.arrive), charge(it.leave)) + "." }
-            note(R.string.evCovered, more = (there + arrival(charges)).joinToString("") { " $it" })
-            TripBasis(plan.trip, locale, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
             val charges = chargePlan(stops, use, options.battery, plan.charged)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
-                Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+            val existing = plan.charged
+            val staysFit = existing.indices.all { i ->
+                val at = charges.others[i]
+                at.extraMin == 0 && (at.minutes != null || existing[i].stayMin == null)
             }
-            stops.forEachIndexed { i, s ->
-                val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
-                val what = listOfNotNull(
-                    "${number(s.powerKw)} kW",
-                    stringResource(R.string.evAfter, displayDistance(s.alongM, locale)),
-                    charges.stops[i].minutes?.let { stringResource(R.string.evChargeMin, between(it, whole::format)) },
-                    stringResource(R.string.evFromTo, charge(charges.stops[i].arrive), charge(charges.stops[i].leave)),
-                ).joinToString(" · ")
-                Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            val unknown = charges.others.any { it.minutes == null }
+            @Composable
+            fun details(powerKw: Double?, alongM: Double, at: Charge, timed: Boolean = false) = listOfNotNull(
+                powerKw?.let { "${number(it)} kW" },
+                stringResource(R.string.evAfter, displayDistance(alongM, locale)),
+                at.minutes?.let { stringResource(R.string.evChargeMin, between(it, whole::format)) },
+                if (timed && at.minutes == null) null else stringResource(R.string.evFromTo, charge(at.arrive), charge(Span(at.leave, at.leaveHigh))),
+            ).joinToString(" · ")
+            if (stops.isEmpty()) {
+                if (staysFit) Text(stringResource(R.string.evCovered), Modifier.testTag("evNote"), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
+                    Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+                }
+                stops.forEachIndexed { i, s ->
+                    val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
+                    val what = details(s.powerKw, s.alongM, charges.stops[i])
+                    Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            val minutes = (charges.stops + charges.others).map { it.minutes }
-            val total = Span(minutes.sumOf { it?.low ?: 0 }, minutes.sumOf { it?.high ?: 0 })
-            val driveMin = (plan.route.timeS / 60).roundToInt()
-            Text(
-                if (null in minutes) stringResource(R.string.evTimeUnknown) + " " + arrival(charges)
-                else stringResource(R.string.evTotal, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) +
-                    " " + arrival(charges),
-                Modifier.padding(top = 6.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = vm::addEvStops, enabled = stopsNow + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
+            // Existing stops are already in the trip. Only suggestions get a number and an Add button.
+            existing.forEachIndexed { i, s ->
+                val at = charges.others[i]
+                Text(details(s.charger?.powerKw, s.alongM, at, s.stayMin != null), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                val warning = when {
+                    at.extraMin > 0 -> stringResource(R.string.evStayShort, whole.format(at.extraMin))
+                    s.stayMin != null && at.minutes == null -> stringResource(R.string.evStayUnknown)
+                    else -> null
+                }
+                if (warning != null) Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (unknown) note(R.string.evTimeUnknown, more = if (staysFit) " " + arrival(charges) else "")
+            else if (staysFit) {
+                val stays = via.sumOf { it.visit?.stayMin ?: 0 }
+                val total = charges.stoppedMinutes(existing, stays)
+                val driveMin = (plan.route.timeS / 60).roundToInt()
+                val label = if (stays > 0) R.string.evTotalStays else R.string.evTotal
+                Text(
+                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " " + arrival(charges),
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (stops.isNotEmpty()) TextButton(onClick = vm::addEvStops, enabled = via.size + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
                 OwmIcon(R.drawable.ic_plus, null, size = 16.dp)
                 Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
             }
-            Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (staysFit) Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TripBasis(plan.trip, locale, Modifier.padding(top = 4.dp))
             // the stations' publishers, linked (the BFE's terms ask for the source)
-            Text(licensed(chargingSourcesLine(stops.map { it.location.source })), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val sources = stops.map { it.location.source } + plan.charged.mapNotNull { it.charger?.source }
+            if (sources.isNotEmpty()) Text(licensed(chargingSourcesLine(sources)), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1087,7 +1119,7 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
     if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE } || o.avoidPlanned) {
         FilterChip(
             o.avoidPlanned,
-            { vm.setOptions(o.copy(avoidPlanned = !o.avoidPlanned)) },
+            { vm.setOptions { copy(avoidPlanned = !o.avoidPlanned) } },
             { Text(stringResource(R.string.avoidPlanned)) },
             Modifier.padding(horizontal = 16.dp).testTag("avoidPlanned"),
         )
@@ -1263,6 +1295,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, use, enabled) {
             if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel, use) else null
         }
+        // A driver can choose before the primary comparison arrives.
+        val selected = ui.route
+        val server = ui.routeServer
+        if (enabled && ui.selectedRoute > 0 && server != null && selected != null &&
+            selected.baselineTimeS == null && ui.routes.first().baselineTimeS != null
+        ) {
+            LaunchedEffect(IdentityKey(selected.shape), server) { vm.compareAlternative(ui.routes, ui.selectedRoute, server) }
+        }
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)
@@ -1305,7 +1345,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
                 EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
-            ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
+            ev?.let { EvStops(vm, it, ui.via, o, strings, locale) }
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),
@@ -1332,7 +1372,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 )
             }
         }
-        WeatherWarnings(ui.routeWarnings, strings.language)
+        ui.routeWarnings?.let { PointWarnings(it, strings.language) }
         ui.route?.takeIf { it.departAt != null }?.let { PlannedWorks(vm, it, ui, prefs, strings) }
         if (ui.incidents.isNotEmpty()) {
             Text(
@@ -1558,7 +1598,14 @@ private fun RouteCard(
                 )
             }
             // computed on the phone: nothing known of the traffic
-            if (!route.onPhone) {
+            if (route.trafficIncomplete) {
+                Text(
+                    stringResource(R.string.routeTrafficIncomplete),
+                    Modifier.testTag("routeTrafficIncomplete"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (!route.onPhone) {
                 when (traffic) {
                     is TrafficSummary.Delay -> Text(
                         stringResource(R.string.trafficDelay, traffic.minutes.toString()),
@@ -1692,7 +1739,12 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 
 /** The settings a trip is shown with: a trip opened from a link shows (and is planned with) the link's options. */
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
-    ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
+    ui.linkOptions?.let {
+        settings.copy(
+            routeOptions = it.copy(wheelchair = false, regionalOnly = false), wheelchair = it.wheelchair,
+            regionalOnly = it.regionalOnly, carFuel = ui.linkFuel ?: settings.carFuel,
+        )
+    } ?: settings
 
 /**
  * A walk or ride with an Outing: it starts when the Outing's Approach arrives, not now, and

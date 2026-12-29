@@ -2,6 +2,7 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
@@ -42,6 +43,8 @@ data class Place(
     @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Power and its publisher for a charging stop, including one in a trip link. */
+    @Transient val charger: Charger? = null,
     /** Dated register details stay with the nearby list and card only. */
     @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
@@ -53,6 +56,8 @@ data class Place(
     /** What charging there adds to the trip: nothing where the driver set how long they stay. */
     val chargingMinutes: Int get() = if (visit?.stayMin == null) plannedChargingMinutes else 0
 }
+
+data class Charger(val source: String, val powerKw: Double)
 
 /** How long a trip stays at a stop, and its times there (web: directions/visits.ts `Visit`). */
 data class Visit(
@@ -176,11 +181,14 @@ data class RouteOptions(
      * by public transport; docs/data-sources/transit.md#park-and-ride.
      */
     val parkRide: Boolean = false,
+    val transitFilters: TransitFilters = TransitFilters(),
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
+    /** Local and regional transport only. Like wheelchair, stored separately in Prefs. */
+    @kotlinx.serialization.Transient val regionalOnly: Boolean = false,
 ) {
     val invalidTruck: Boolean
         get() = vehicle == Vehicle.TRUCK &&
@@ -277,6 +285,8 @@ data class Route(
      * destination): this route passes it. Shown with a warning, never taken by itself.
      */
     val passesClosure: Boolean = false,
+    /** Some feeds had not reached the router when it chose these roads. */
+    val trafficIncomplete: Boolean = false,
     /** A live closure on the usual route, confirmed by routing again with closures ignored. */
     val avoidedClosure: TrafficEvent? = null,
     /**
@@ -295,6 +305,8 @@ data class Route(
     val elevation: ElevationProfile? = null,
     /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */
     val departAt: Long? = null,
+    /** The driving intervals of a planned route, excluding time at stops. */
+    val plannedLegs: List<PlannedLeg> = emptyList(),
     /** Planned ahead with "route around planned closures": how many it avoids. */
     val plannedAvoided: Int? = null,
     /** Those closures can't be avoided (the only way in): this is the normal route. */
@@ -312,6 +324,9 @@ data class Route(
     val trafficDelayS: Double?
         get() = baselineTimeS?.let { timeS - it }?.takeIf { it >= 60 }
 }
+
+/** Through [endIndex] of the route shape, from departure to arrival (epoch ms). */
+data class PlannedLeg(val endIndex: Int, val leave: Long, val arrive: Long)
 
 /** Heights along a route, a sample every 30 m, with what there is to climb. */
 data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int)

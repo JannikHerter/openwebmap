@@ -16,6 +16,7 @@
 #   scripts/data/download.sh layers <extract …>   only what the map layers need of these
 #                                      country extracts → data/layers/parts/, one after the
 #                                      other, each extract deleted once filtered
+#                                      (LAYERS_KEEP_EXTRACTS=1: kept in data/osm, for "merge")
 #   scripts/data/download.sh layers-merge  those parts → data/layers/layers.osm.pbf and the admin
 #                                      boundaries: the layer builds without the region's own
 #                                      extract (.github/workflows/region-data.yml)
@@ -155,6 +156,7 @@ download_dated() {
     if [[ $code == 0 ]]; then
       # (a complete one that wasn't checked yet: there is nothing to resume, the server refuses)
       if [[ -s $file.part && $(md5sum <"$file.part" | cut -d' ' -f1) == "$sum" ]]; then
+        echo "    complete already"
         mv "$file.part" "$file"
         return 0
       fi
@@ -166,6 +168,10 @@ download_dated() {
           return 0
         fi
         echo "$url: wrong MD5, downloading it again" >&2
+        rm -f "$file.part"
+      elif [[ $? == 33 ]]; then
+        # (longer than the file on the server, so it is of another one: every try would end here)
+        echo "$url: can't go on from $file.part, downloading it again" >&2
         rm -f "$file.part"
       fi
     fi
@@ -179,23 +185,32 @@ download_dated() {
 # are 36 GB, more than a machine that builds one layer wants to download or keep. An object on
 # a border is in both countries' files, so filtering each and merging gives what filtering
 # their merge does.
+# LAYERS_KEEP_EXTRACTS=1: the extracts stay in data/osm under the names "merge" reads. One that is
+# there already is only checked against its MD5, a cut one (.part) goes on. A damaged one or one of
+# another day is downloaded again.
 download_layers() {
-  local extract name dir="$DATA/layers/parts"
+  local extract name raw keep="${LAYERS_KEEP_EXTRACTS:-0}" dir="$DATA/layers/parts"
   source "$ROOT/scripts/data/filter-layer.sh"
   mkdir -p "$dir"
   for extract in "$@"; do
     [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $extract "* ]] || { echo "$extract isn't in regions.sh" >&2; return 1; }
     name=${extract##*/}
+    raw="$dir/$name.raw"
+    if [[ $keep == 1 ]]; then
+      raw="$DATA/osm/$name-latest.osm.pbf"
+      [[ ! -s $raw ]] || mv "$raw" "$raw.part"
+      download_dated "$extract" "$raw"
+    fi
     if [[ -s $dir/$name.osm.pbf && -s $dir/$name.timestamp ]]; then echo "==> $name: filtered already"; continue; fi
-    download_dated "$extract" "$dir/$name.raw"
+    [[ $keep == 1 ]] || download_dated "$extract" "$raw"
     echo "==> $(date +%H:%M:%S) $name: what the layers need"
-    osmium_run -v "$dir:/parts" -- sh -ec '
-      name=$1; shift
-      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$name.raw" >"$name.timestamp"
-      osmium tags-filter -F pbf "$name.raw" "$@" -f pbf -o "$name.part" --overwrite
-      mv "$name.part" "$name.osm.pbf"' sh "/parts/$name" "${LAYER_FILTERS[@]}"
-    ls -la "$dir/$name.raw" "$dir/$name.osm.pbf"
-    rm -f "$dir/$name.raw"
+    osmium_run -v "${raw%/*}:/raw:ro" -v "$dir:/parts" -- sh -ec '
+      raw=$1 name=$2; shift 2
+      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$raw" >"$name.timestamp"
+      osmium tags-filter -F pbf "$raw" "$@" -f pbf -o "$name.part" --overwrite
+      mv "$name.part" "$name.osm.pbf"' sh "/raw/${raw##*/}" "/parts/$name" "${LAYER_FILTERS[@]}"
+    ls -la "$raw" "$dir/$name.osm.pbf"
+    [[ $keep == 1 ]] || rm -f "$raw"
   done
 }
 
@@ -553,15 +568,15 @@ download_tiles() {
 slim_basemap() {
   local old
   old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
-  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
+  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$(tiles_area_name)${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
     [[ -z ${BASEMAP_BUILD:-} || $old == "$build" ]] && BASEMAP_BUILD="$old" basemap_build >/dev/null 2>&1; then
     build="$old"
     echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
   else
     drop_built_shields "$TILES_OUT"
     rm -f "$slim" "$slim".*
-    printf '%s\n' "$build" "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
-    echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
+    printf '%s\n' "$build" "$(tiles_area_name)${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
+    echo "==> Basemap from Protomaps build $build ($(tiles_area_name)), without what no app reads"
   fi
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
   if [[ -s $slim ]]; then
@@ -575,7 +590,7 @@ slim_basemap() {
     # (asks for room for the whole extract: a sixth more than the slim one takes, and the tiles that
     # are left out)
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
-    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
+    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "$TILES_BOXES"
   fi
   lean_pmtiles verify "$slim" || { drop_built_shields "$TILES_OUT" && rm -f "$slim"; exit 1; }
   check_schema "$slim"
@@ -583,7 +598,7 @@ slim_basemap() {
 
 # download_tiles' $build of $area as $tmp, whole
 extract_basemap() {
-  echo "==> Basemap extract from Protomaps build $build (${area#--})"
+  echo "==> Basemap extract from Protomaps build $build ($(tiles_area_name))"
   drop_built_shields "$TILES_OUT" # (from an extract before this one)
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
   lean_pmtiles extract "https://build.protomaps.com/$build" "$tmp" \

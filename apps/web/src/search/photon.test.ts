@@ -436,28 +436,11 @@ describe("mergeResults (search bias)", () => {
       mergeResults([fuel("own", [9.7, 48.2])], [], "petrol", 8, view, [], [], chain, kind);
     expect(petrol(true).map((p) => p.id)).toEqual(["km50", "own", "km120"]);
     expect(petrol(false).map((p) => p.id)).toEqual(["km50", "km120", "own"]);
-    // a well-known one around still comes before what is only named after it
-    const tavern = at("tavern", "Airport Tavern", [9.6, 48.2], { category: "amenity=pub" });
-    const stuttgart = at(
-      "stuttgart",
-      "Stuttgart Airport",
-      [9.22, 48.69],
-      known("aeroway=aerodrome"),
-    );
-    expect(ids("airport", [tavern, stuttgart], [])).toEqual(["stuttgart", "tavern"]);
-    // … also when only the search for airports has it, but after a nearer one
-    const only = { airports: [stuttgart] };
-    expect(ids("airport", [tavern], [stuttgart], only)).toEqual(["stuttgart", "tavern"]);
-    const laupheim = at("laupheim", "Laupheim Airport", [9.91, 48.22], known("aeroway=aerodrome"));
-    expect(ids("airport", [tavern, laupheim], [stuttgart], only)).toEqual([
-      "laupheim",
-      "stuttgart",
-      "tavern",
-    ]);
-    // (not one that only has a short word in its name)
-    const park = at("park", "Riverside Park", [9.48, 48.15], { category: "leisure=park" });
-    const airPark = at("airPark", "Air Park", [9.91, 48.22], known("aeroway=aerodrome"));
-    expect(ids("park", [park], [], { airports: [airPark] })).toEqual(["park"]);
+    // the geocoder's order stays: it knows which ones are of the kind, whatever they are called
+    const lukas = at("lukas", "Lukaskirche", [9.6, 48.2], { category: "amenity=place_of_worship" });
+    const busStop = at("busStop", "Kirche", [9.48, 48.15], { category: "highway=bus_stop" });
+    expect(ids("kirche", [lukas, busStop], [])).toEqual(["lukas", "busStop"]);
+    expect(ids("kirche", [lukas, busStop], [], { kind: false })).toEqual(["busStop", "lukas"]);
 
     // an airport is one of them as well: the search for airports knows no position
     const heathrow = at(
@@ -472,24 +455,75 @@ describe("mergeResults (search bias)", () => {
     expect(ids("flughafen", [field], [heathrow], { airports, kind: false })[0]).toBe("heathrow");
     const here = at("here", "Flughafen Riedlingen", [9.48, 48.15], known("aeroway=aerodrome"));
     expect(ids("flughafen", [field], [here], { airports: [here] })[0]).toBe("here");
+    // … not the best known one in the view before the next one
+    const next = at("next", "Segelflugplatz", [9.47, 48.156], { category: "aeroway=aerodrome" });
+    expect(ids("flughafen", [next, here], [], { airports: [here] })).toEqual(["next", "here"]);
+    // … once, not as its terminal too; a terminal whose airport isn't found stays
+    const terminal = at("terminal", "Terminal", [9.39, 48.06], { category: "aeroway=terminal" });
+    expect(ids("flughafen", [terminal, field], [])).toEqual(["field"]);
+    expect(ids("flughafen", [terminal, here], [])).toEqual(["terminal", "here"]);
+    // … also when only the search for airports has it
+    expect(ids("flughafen", [terminal], [], { airports: [field] })).toEqual(["field"]);
+    expect(ids("flughafen", [terminal, field], [], { kind: false })).toContain("terminal");
 
-    // a well-known one in the view leads as before
+    // a well-known one in the view leads only if the geocoder has it first
     const louvre = at("louvre", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
     const inView = at("inView", "Museum Schöne Stiege", [9.47, 48.156], known("tourism=museum"));
     const other = at("other", "Museum Biberach", [9.79, 48.1], { category: "tourism=museum" });
-    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["inView", "other"]);
+    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["other", "inView"]);
+    expect(ids("museum", [other, inView], [inView], { kind: false })[0]).toBe("inView");
 
-    // a town of just that name leads, one that only begins so doesn't
+    // a town of just that name is second, the word means both
     const town = (id: string, name: string) =>
       at(id, name, [26.31, 38.32], { kind: "city", category: "place=town" });
     const fountain = at("fountain", "Çeşme", [9.48, 48.15], { category: "amenity=fountain" });
-    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])[0]).toBe("town");
+    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])).toEqual(["fountain", "town"]);
     // (also when the search for it anywhere fails)
     const cesme = { ...town("town", "Çeşme"), tags: { wikidata: "Q1" } };
-    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["town", "fountain"]);
+    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["fountain", "town"]);
     const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
     const both = [spring, cesme];
-    expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
+    expect(ids("çeşme", both, [], { native: both })).toEqual(["spring", "town"]);
+    expect(ids("çeşme", [], [cesme])).toEqual(["town"]);
+    // … also one 40 km away that the geocoder has first around the map
+    const burg = { ...town("burg", "Burg"), lngLat: [9.47, 48.55] as LngLat };
+    const castle = at("castle", "Burg Derneck", [9.4, 48.33], { category: "historic=castle" });
+    for (const global of [[burg], [castle], []])
+      expect(ids("burg", [burg, castle], global)).toEqual(["castle", "burg"]);
+    const [abroad, home] = [
+      { ...burg, country: "be" },
+      { ...castle, country: "nl" },
+    ];
+    for (const global of [[abroad], []])
+      expect(ids("burg", [abroad, home], global)).toEqual(["castle", "burg"]);
+    expect(ids("burg", [abroad], [])).toEqual(["burg"]);
+    // … but not one the geocoder has after others
+    const stade = town("stade", "Stade");
+    const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);
+    const france = at("france", "Stade de France", [2.36, 48.92], known("leisure=stadium"));
+    const pitch = at("pitch", "Stade municipal", [9.6, 48.2]);
+    expect(ids("stade", [stadium, pitch], [france, stade])).toEqual(["stadium", "pitch", "stade"]);
+    expect(ids("stade", [stadium, pitch], [stade, france])).toEqual(["stadium", "stade", "pitch"]);
+    // … nor one in another country: Stade in Germany, for a map of France
+    const second = (country: string) =>
+      ids("stade", [{ ...stadium, country }, pitch], [{ ...stade, country: "de" }])[1];
+    expect([second("fr"), second("de")]).toEqual(["pitch", "stade"]);
+    // … nor one only 64 km away that the geocoder has after others
+    const nearTown = { ...town("nearTown", "Radnice"), lngLat: [9.47, 48.6] as LngLat };
+    expect(ids("radnice", [stadium], [france, nearTown])[0]).toBe("stadium");
+    // … nor a village, which Photon calls a "city" too, or a municipality, before the pool there
+    const pool = at("pool", "Piscina comunale", [9.48, 48.15], {
+      category: "leisure=swimming_pool",
+    });
+    for (const category of ["place=village", "boundary=administrative"]) {
+      const village = at("village", "Piscina", [9.47, 48.156], {
+        ...known(category),
+        kind: "city",
+      });
+      expect(ids("piscina", [pool, village], [pool, village])).toEqual(["pool", "village"]);
+    }
+    const piscinaTown = { ...town("piscina", "Piscina"), lngLat: [9.47, 48.156] as LngLat };
+    expect(ids("piscina", [pool, piscinaTown], [pool, piscinaTown])[0]).toBe("piscina");
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 
@@ -606,6 +640,40 @@ describe("station names", () => {
     );
     expect(merged[0]?.id).toBe("N2");
     expect(merged.filter((p) => p.id === "N2")).toHaveLength(1);
+  });
+
+  it("opens the station listed as historic even when its name is abbreviated", () => {
+    const tags = { wikidata: "Q704354" };
+    const listing = at("W22764481", "Dresden Hauptbahnhof", [13.731467, 51.040393], {
+      category: "historic=railway_station",
+      tags,
+    });
+    const station = at("N25397500", "Dresden Hbf", [13.732077, 51.040245], {
+      category: "railway=station",
+      tags,
+    });
+    const works = at("W394612097", "Dresden Hauptbahnhof: Erneuerung Hallendach", [13.736, 51.04], {
+      category: "landuse=construction",
+    });
+    const results = mergeResults([listing, station, works], [listing, station], listing.name, 8);
+    expect(results).toEqual([station, works]);
+    expect(mergeResults([listing], [station], listing.name, 1)).toEqual([station]);
+    expect(mergeResults([listing], [], listing.name, 8)).toEqual([listing]);
+  });
+
+  it("keeps a former station unless a nearby station shares its Wikidata item", () => {
+    const old = at("W1", "Bahnhof", [8, 50], { category: "historic=railway_station" });
+    const station = at("N2", old.name, [8.001, 50], { category: "railway=station" });
+    const listed = { ...old, tags: { wikidata: "Q1" } };
+    const other = { ...station, tags: { wikidata: "Q2" } };
+    const far = { ...station, tags: listed.tags, lngLat: [8.01, 50] as LngLat };
+    for (const pair of [
+      [old, station],
+      [listed, other],
+      [listed, far],
+    ]) {
+      expect(mergeResults(pair, [], old.name, 8)).toEqual(pair);
+    }
   });
 
   it("keeps a landmark beside the station named after it", () => {
@@ -1061,6 +1129,56 @@ describe("search", () => {
   });
   const collection = (...features: unknown[]) =>
     new Response(JSON.stringify({ type: "FeatureCollection", features }));
+
+  it("finds a named station missing among its shops with the existing filtered lookup", async () => {
+    const shop = feature(1, "Scribbler", "shop", "gift");
+    const station = feature(2, "Glasgow Central", "railway", "station");
+    const requests: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const { pathname, searchParams } = new URL(url, "http://x");
+      requests.push(searchParams);
+      if (pathname === "/api/search/brand") return collection();
+      if (!searchParams.has("osm_tag")) return collection(shop);
+      return searchParams.get("osm_tag") === "railway:station" ? collection(station) : collection();
+    });
+    const opts = { near: [9.5, 50.85] as LngLat, zoom: 5, brands: true };
+    const query = "Glasgow Central Station";
+    const { places } = await search(query, opts);
+    expect(places.map((p) => p.id)).toEqual(["N2", "N1"]);
+    expect(requests).toHaveLength(5);
+    const filtered = requests.filter((p) => p.has("osm_tag"));
+    expect(filtered.map((p) => p.get("q"))).toEqual(["Glasgow Central"]);
+    expect(filtered[0]?.get("lon")).toBeNull();
+    expect(filtered[0]?.get("limit")).toBe("5");
+    expect(hasCachedSearch(query, opts)).toBe(true);
+    expect((await search("Scribbler Glasgow Central Station", opts)).places).toEqual([places[1]]);
+    requests.length = 0;
+    await search("Naval Air Station", opts);
+    expect(requests.find((p) => p.has("osm_tag"))?.get("osm_tag")).toBe("aeroway:aerodrome");
+  });
+
+  it("only fills in a missing station beside a tenant, keeping literal names and existing results", () => {
+    const cafe = { ...place("1", "Costa", "house"), category: "amenity=cafe" };
+    const station = { ...place("2", "Edinburgh Waverley", "house"), category: "railway=station" };
+    const query = "Edinburgh Waverley Station";
+    const results = (local: Place[], extra: Place = station) =>
+      mergeResults(local, [], query, 8, undefined, [], [extra]);
+    expect(results([cafe])).toEqual([station, cafe]);
+    expect(results([cafe], { ...station, lngLat: [1, 1] })).toEqual([cafe]);
+    expect(results([cafe], { ...station, name: "Waverley" })).toEqual([cafe]);
+    expect(results([cafe, station])).toEqual([cafe, station]);
+    const named = { ...cafe, name: query };
+    expect(results([named])).toEqual([named]);
+    const bus = { ...cafe, category: "amenity=bus_station" };
+    expect(results([bus])).toEqual([bus]);
+    const taxi = { ...cafe, name: "Leicester Station", category: "amenity=taxi" };
+    const stationByTaxi = { ...station, name: "Leicester" };
+    expect(mergeResults([taxi], [], taxi.name, 8, undefined, [], [stationByTaxi])).toEqual([
+      stationByTaxi,
+      taxi,
+    ]);
+  });
+
   /** The text search finds a café called "IKEA"; `/brand` answers as `brandAnswer` does. */
   const stub = (brandAnswer: () => Promise<Response>) =>
     vi.stubGlobal("fetch", async (url: string) =>

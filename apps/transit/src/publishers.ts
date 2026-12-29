@@ -1343,6 +1343,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.sardegnamobilita.it/open-data/quadri-orari-trenitalia",
   },
   {
+    name: "STA – altoadigemobilità (Open Data Hub)",
+    licence: "CC0",
+    url: "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables",
+  },
+  {
     name: "Regione Toscana, Autolinee Toscane S.p.A.",
     licence: "CC BY 4.0",
     url: "https://dati.toscana.it/dataset/rt-oraritb/resource/325a671a-e8f6-4581-a0bc-1ec2c5efb371",
@@ -1602,6 +1607,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://pid.cz/o-systemu/opendata/",
   },
   {
+    name: "Eusko Jaurlaritza – Gobierno Vasco (Moveuskadi)",
+    licence: "CC BY 4.0",
+    url: "https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",
@@ -1620,6 +1630,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     name: "Renfe Operadora",
     licence: "CC BY 4.0",
     url: "https://data.renfe.com/dataset?res_format=GTFS-RT",
+  },
+  {
+    name: "Turun seudun joukkoliikenne (Föli), Turun kaupungin joukkoliikennetoimisto",
+    licence: "CC BY 4.0",
+    url: "https://data.foli.fi/doc/index",
   },
   {
     name: "Communauté de Communes du Sud Corse",

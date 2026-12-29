@@ -953,7 +953,16 @@ private:
         cost[v] = bounds.Get(node[v]);
         reached += std::isfinite(cost[v]);
       }
+      // Pair the searches. At this end the estimate for the other search must give the whole
+      // cost between the ends (zero if disconnected). Elsewhere it must never be too high.
+      const auto other_end = ends[e ^ 1];
+      LowerBounds other;
+      other.Init({file}, !to, {{node[other_end], 0.f}});
+      const auto between = bounds.Between(other);
+      wrong += bounds.Opposite(node[ends[e]], between) !=
+               (std::isfinite(cost[other_end]) ? cost[other_end] : 0.);
       for (uint32_t v = 0; v < vertex_count_; ++v) {
+        wrong += bounds.Opposite(node[v], between) > other.Get(node[v]);
         for (auto k = network.first[v]; k < network.first[v + 1]; ++k) {
           const auto& arc = network.arcs[k];
           if (arc.head == kNone) {

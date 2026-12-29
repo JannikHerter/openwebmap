@@ -9,24 +9,6 @@ const DAY = 86400;
 const fields = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
-function graz(csv: string) {
-  const [header, ...lines] = csv.trim().split(/\r?\n/);
-  if (header !== "XCoord;YCoord;OBJECTID;NAME;ANSCHRIFT;PLZ;ORT;KATEGORIE;PHI;LAM")
-    throw Error("Graz CSV columns changed");
-  return lines.flatMap((line) => {
-    const row = line.split(";");
-    if (row.length !== 10 || line.includes('"')) return [];
-    const p = Object.fromEntries(header.split(";").map((key, i) => [key, row[i]]));
-    const decimal = (s: string) => (/^\d+,\d+$/.test(s) ? Number(s.replace(",", ".")) : NaN);
-    return [
-      {
-        properties: p,
-        geometry: { type: "Point", coordinates: [decimal(p.LAM ?? ""), decimal(p.PHI ?? "")] },
-      },
-    ];
-  });
-}
-
 /** Reject partial exports. Keep only single sites in the register's own area. */
 export function parseFacilities(
   source: Register,
@@ -34,7 +16,7 @@ export function parseFacilities(
   date = "",
   expected?: number,
 ): Facility[] {
-  const data: unknown = source.id === "graz-toilets" ? { features: graz(body) } : JSON.parse(body);
+  const data: unknown = source.features ? { features: source.features(body) } : JSON.parse(body);
   const doc = fields(data);
   const rows = source.catalog ? data : doc.features;
   const count = expected ?? doc.numberMatched ?? doc.totalFeatures;
@@ -79,7 +61,7 @@ export function parseFacilities(
             id,
             lngLat,
             kind: source.kind,
-            credit: source.credit,
+            credit: source.resource ? `${source.credit} · ${date}` : source.credit,
             ...(source.duplicateM ? { duplicateM: source.duplicateM } : {}),
             ...attrs,
           },
@@ -102,7 +84,11 @@ async function download(url: string, agent: string, get: typeof fetch) {
     if (size > 5_000_000) throw Error("Oversized register");
     chunks.push(Buffer.from(chunk));
   }
-  return { body: Buffer.concat(chunks).toString(), modified: res.headers.get("last-modified") };
+  return {
+    size,
+    body: Buffer.concat(chunks).toString(),
+    modified: res.headers.get("last-modified"),
+  };
 }
 
 export class FacilityStore {
@@ -119,7 +105,7 @@ export class FacilityStore {
       provides: [kind],
       pollIntervalS: DAY,
       maxAgeS: 3 * DAY,
-      maxDataAgeS: (source.catalog ? 14 : 365) * DAY,
+      maxDataAgeS: (source.maxDataAgeDays ?? (source.catalog ? 14 : 365)) * DAY,
     });
     return { source, feed, items: [] as Facility[], until: 0 };
   });
@@ -131,7 +117,7 @@ export class FacilityStore {
 
   async refresh(agent: string, get = fetch) {
     const active = this.feeds();
-    // Serial, including the two datasets on each of the Berlin and Paris servers.
+    // Serial so a publisher only gets one request at a time.
     for (const record of this.sources) {
       const { source, feed } = record;
       if (
@@ -154,7 +140,12 @@ export class FacilityStore {
             )
               throw Error("Unexpected Paris metadata");
           }
-          const { body, modified } = await download(source.url, agent, get);
+          const resource = source.resource?.((await download(source.url, agent, get)).body);
+          const { body, modified, size } = await download(resource?.url ?? source.url, agent, get);
+          if (resource) {
+            if (size !== resource.size) throw Error("Incomplete facility download");
+            dataAt = resource.dataAt;
+          }
           if (source.id === "graz-toilets") dataAt = Date.parse(modified ?? "");
           const now = Date.now();
           const expiry =

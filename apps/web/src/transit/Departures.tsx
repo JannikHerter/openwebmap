@@ -58,6 +58,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   const [limit, setLimit] = useState(FIRST_ROWS);
   /** By what was asked for: while an answer is on its way (or fails), an earlier one is there. */
   const [answers, setAnswers] = useState<Record<string, { rows: Departure[]; asked: number }>>({});
+  const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [lines, setLines] = useState<BoardLine[]>([]);
@@ -72,29 +73,44 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for what is asked for, `attempt` asks again
   useEffect(() => {
-    let controller = new AbortController();
-    const load = () => {
-      controller.abort();
+    let controller: AbortController | undefined;
+    const load = async () => {
+      controller?.abort();
       controller = new AbortController();
+      const { signal } = controller;
       const query = { arrivals, time, kind: askedKind, n: asked };
-      fetchBoard(lngLat, query, controller.signal)
-        .then((rows) => {
-          setNow(Date.now());
-          setAnswers((all) => ({ ...all, [key]: { rows, asked } }));
-          setLines((known) => withLines(known, rows));
-          setFailed(undefined);
-        })
-        .catch((err: unknown) => {
-          if ((err as Error).name === "AbortError") return;
-          setNow(Date.now());
-          setFailed(key);
-        });
+      setLoading(true);
+      const rows = await fetchBoard(lngLat, query, signal).catch(() => null);
+      if (signal.aborted) return;
+      setNow(Date.now());
+      setLoading(false);
+      setFailed(rows ? undefined : key);
+      if (rows) {
+        setAnswers((all) => ({ ...all, [key]: { rows, asked } }));
+        setLines((known) => withLines(known, rows));
+      }
     };
-    load();
-    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS);
+    // Drop past departures on return, even while the answer is on its way.
+    // A short switch between tabs keeps the next refresh at the same time.
+    let due = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const at = Date.now();
+      setNow(at);
+      if (at >= due) {
+        due = at + REFRESH_MS;
+        void load();
+      }
+      timer = setTimeout(refresh, due - at);
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      clearInterval(timer);
-      controller.abort();
+      document.removeEventListener("visibilitychange", refresh);
+      clearTimeout(timer);
+      controller?.abort();
     };
   }, [key, asked, attempt]);
 
@@ -102,6 +118,9 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   // of all kinds, until the one with more of this kind is there
   const loaded = (answer ?? answers[board])?.rows ?? [];
   const rows = boardRows(loaded, { time, kind, line }, now);
+  // Only wait for replacements if the old board had trains matching this filter.
+  const expired =
+    loading && !rows.length && boardRows(loaded, { kind, line }, -Infinity).length > 0;
   const shown = rows.slice(0, limit);
   const more = answer && nextLimit(limit, rows.length, answer.rows.length, answer.asked);
 
@@ -264,7 +283,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       ) : (
         <p role="status" className="status muted">
           {t(
-            !answer || answer.asked < asked
+            !answer || answer.asked < asked || expired
               ? "searching"
               : arrivals
                 ? "noArrivals"

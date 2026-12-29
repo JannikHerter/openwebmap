@@ -17,8 +17,8 @@ sealed interface NearbyHours {
     }
 
     /** The moment meant (epoch ms). */
-    fun at(): Long = when (this) {
-        Now -> System.currentTimeMillis()
+    fun at(now: Long): Long = when (this) {
+        Now -> now
         is At -> millis
     }
 }

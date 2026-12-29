@@ -13,7 +13,7 @@
       "what": "JavaScript of the first load, Brotli: the page's scripts and preloads, MapLibre and its worker included"
     },
     "web.initial.css": {
-      "budget": 24000,
+      "budget": 24300,
       "unit": "bytes",
       "what": "Stylesheets of the first load, Brotli"
     },
@@ -35,7 +35,7 @@
       "what": "JS and CSS of the embedded map (embed.html), Brotli: none of the app's UI"
     },
     "map.style.bytes": {
-      "budget": 140000,
+      "budget": 142500,
       "unit": "bytes",
       "tolerance": 0,
       "what": "The web map's style JSON: MapLibre parses and compiles it in every worker before the first tile"

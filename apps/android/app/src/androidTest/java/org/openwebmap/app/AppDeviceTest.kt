@@ -483,6 +483,8 @@ class AppDeviceTest : AppTest() {
         // About 20 dp from the blue dot: inside its tap tolerance but clear of the dot itself.
         // Settings has already read the preferences in setUp. Update the running container.
         app.container.settings.update { it.copy(camera = Triple(6.9576, 50.9473, 10.5)) }
+        // The legend explains faded dots in view. Make the 17:00 Köln readings over two hours old.
+        app.container.clock = { java.time.Instant.parse("2026-11-20T19:15:00Z").toEpochMilli() }
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -492,7 +494,6 @@ class AppDeviceTest : AppTest() {
         Espresso.pressBack()
         waitForTag("airLegend")
         waitForText(app.getString(R.string.airHourlyNote))
-        // the Belgian reading is almost three hours old: faded, and the legend says what that means
         waitForText(app.getString(R.string.airOld))
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
         // (on a phone the legend sits over the middle of the map, as the radar's bar does: the

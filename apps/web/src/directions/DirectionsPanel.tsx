@@ -57,6 +57,7 @@ import {
   TransitResults,
   TransitWhen,
 } from "../transit/TransitPanel.tsx";
+import { TrackPreview } from "../trip/TrackDialog.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -65,16 +66,16 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
-import { ChargeFields, EnergyLine, EvStops } from "./EvStops.tsx";
+import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx";
 import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { missedStops, stopsToReach } from "./missedStops.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
-import { missedStops, stopsToReach } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
@@ -105,6 +106,7 @@ import {
 import { chosenVehicle, useVehicles } from "./vehicles.ts";
 import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
+import "./refreshRoute.css";
 
 /** The quickest of a list of connections (seconds), if any. */
 const shortest = (list: Array<{ durationS: number }>) =>
@@ -766,6 +768,13 @@ function AvoidedClosure({ event }: { event: TrafficEvent }) {
 
 function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
+  if (route.trafficIncomplete)
+    return (
+      <p className="fact warn">
+        <Icon name="warning" size={16} />
+        <span>{t("routeTrafficIncomplete")}</span>
+      </p>
+    );
   const uncovered = covered && route.countries?.some((c) => !covered.has(c));
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
@@ -1028,7 +1037,7 @@ export function DirectionsPanel() {
     routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") && !state.outing,
   );
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
-  const fastest = choices?.fastest ?? fastestIndex(routes);
+  const fastest = choices ? choices.fastest : fastestIndex(routes);
   const times = route?.legTimesS;
   const legs = useMemo<LegLabel[]>(() => {
     if (routeStatus !== "ready" || waypoints.length < 3 || times?.length !== waypoints.length - 1)
@@ -1132,6 +1141,7 @@ export function DirectionsPanel() {
   };
 
   // after every hook: the panel stays mounted while the rentals are shown
+  if (state.gpxPreview) return <TrackPreview tracks={state.gpxPreview} />;
   if (state.rentals) {
     return (
       <>
@@ -1398,7 +1408,12 @@ export function DirectionsPanel() {
             <button
               type="button"
               className="action primary start-button"
-              onClick={() => dispatch({ type: "startNavigation" })}
+              onClick={() =>
+                dispatch({
+                  type: "startNavigation",
+                  charging: trip && chargingVisits(waypoints, route, options, trip),
+                })
+              }
             >
               <Icon name="navigation" />
               <span>{t("start")}</span>
@@ -1433,6 +1448,7 @@ export function DirectionsPanel() {
               !following &&
               !route.timeRestricted &&
               !route.passesClosure &&
+              !route.trafficIncomplete &&
               !options.avoidPlanned &&
               !visits.slice(1, -1).some(isFixed) &&
               routeSpeed(mode, options) === undefined ? (

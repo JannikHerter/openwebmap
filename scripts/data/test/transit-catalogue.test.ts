@@ -17,6 +17,7 @@ import {
   run,
   SCRIPTS,
   state,
+  zipPath,
 } from "./transit-fixture.ts";
 
 describe("transit-feeds.jsonl", () => {
@@ -85,6 +86,15 @@ describe("transit-feeds.jsonl", () => {
     expect(only.join()).not.toMatch(/\bCP\b|comboios/i);
   });
 
+  it("compares individual Montélibus trips with Drôme instead of dropping seven lines", async () => {
+    list(...feeds.filter((f) => ["fr-montelibus", "fr-drome-26"].includes(f.id)));
+    const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "fr" });
+    expect(out).toContain(`prepare fr-montelibus|--not-in|${zipPath("fr-drome-26")}`);
+    expect(out).toContain("prepare fr-montelibus|--not-in-m|100");
+    expect(out.match(/^prepare fr-montelibus\|--not-in-bus-line\|/gm)).toHaveLength(7);
+    expect(out).not.toContain("prepare fr-montelibus|--drop-line|");
+  });
+
   it("gives the region the feeds of the countries with a timetable, and the coaches", () => {
     // (a copy: in the checkout the options also depend on the timetables downloaded there)
     for (const f of [
@@ -140,7 +150,7 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."it-sardegna-arst it-sardegna-aspo-olbia".split(" "),
       ..."it-sardegna-contributate it-sardegna-ctm".split(" "),
-      ..."it-sardegna-ferries it-sardegna-trenitalia it-toscana-autolinee it-toscana-tft".split(
+      ..."it-sardegna-ferries it-sardegna-trenitalia it-sta it-toscana-autolinee it-toscana-tft".split(
         " ",
       ),
       ..."it-trento it-trento-extraurbano it-venezia-actv-aut it-venezia-actv-nav".split(" "),
@@ -157,16 +167,17 @@ describe("transit-feeds.jsonl", () => {
       // realtime
       ..."de de nl nl nl lu at-wiener-linien bg-sofia bg-sofia bg-sofia".split(" "),
       ..."cy-famagusta cy-intercity cy-larnaca cy-limassol cy-nicosia cy-pafos".split(" "),
-      ..."cz-pid cz-pid es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
-      ..."es-renfe-cercanias es-renfe-cercanias hu-mor".split(" "),
+      ..."cz-pid cz-pid es-euskadi-euskotren es-euskadi-tuvisa".split(" "),
+      ..."es-fgc es-metro-bilbao es-metro-bilbao es-renfe".split(" "),
+      ..."es-renfe-cercanias es-renfe-cercanias fi fi hu-mor".split(" "),
       ..."it-roma it-toscana-autolinee it-toscana-autolinee no no".split(" "),
       ..."pl-gdansk pl-gdynia pl-krakow-a pl-krakow-a pl-krakow-m pl-krakow-m".split(" "),
       ..."pl-krakow-t pl-krakow-t pl-lodz pl-lodz pl-poznan pl-szczecin pl-szczecin pl-szczecin".split(
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 396",
-      "prepare 498",
+      "merged 395",
+      "prepare 499",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

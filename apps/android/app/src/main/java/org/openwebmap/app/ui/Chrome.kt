@@ -372,7 +372,7 @@ fun MapButtons(
     val compact = availableHeight != null && availableHeight < columnHeight
     val imageryLine: @Composable () -> Unit = {
         val line = imageryText(imagery).takeIf { imageryCreditShown || imagery?.credits.isNullOrEmpty() }
-        if (line != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+        if (line != null) {
             Surface(
                 Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
                 shape = LabelShape,
@@ -443,7 +443,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imageryLine() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE || imagery != null, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -745,6 +745,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, w
                 MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)") +
                     licensed(" · OPERA + Radar-DPC (${stringResource(R.string.attrRadarAdapted)}, CC BY-SA 4.0)", "https://dpc-radar.readthedocs.io/it/latest/"))
+                if (air) Text(licensed("AirGradient · ${stringResource(R.string.airSensor)} · ${stringResource(R.string.airSensorFiltered)} (CC BY-SA 4.0)", "https://www.airgradient.com/air-quality-api/"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0), ${stringResource(R.string.airAttributionEea)} (CC BY 4.0), Miljødirektoratet (NLOD 2.0), ARSO, FMI / mittausverkot, Datenquelle: Land Oberösterreich - data.ooe.gv.at, Amt für Umwelt und Energie Basel-Stadt, ČHMÚ, Ayuntamiento de Madrid, Arpae Emilia-Romagna (CC BY 4.0), LCSQA / Geod’air (Licence Ouverte 2.0), Naturvårdsverket / SMHI (CC0 1.0), SEPA / Košava (SODL), Federalni hidrometeorološki zavod (FHMZ) (zrak.fhmzbih.gov.ba), © Crown ${java.time.Year.now(java.time.ZoneOffset.UTC)} copyright Defra via uk-air.defra.gov.uk, licenced under the Open Government Licence v3.0 (OGL), Department of Labour Inspection (Cyprus) (CC BY-SA 4.0). ${stringResource(R.string.airProcessed)} ${stringResource(R.string.airDatabase)}"))
                 if (warnings) Text(licensed("${stringResource(R.string.wxWarnings)}: Deutscher Wetterdienst (CC BY 4.0), KNMI (CC BY 4.0), GeoSphere Austria (CC BY 4.0), MeteoLux (CC0), Fuente: AEMET, FMI (CC BY 4.0), ANM (CC BY 4.0), DHMZ (Otvorena dozvola), EUMETNET – MeteoAlarm (www.meteoalarm.org)"))
                 if (forecast) Text(licensed("${stringResource(R.string.layerTemperature)}, ${stringResource(R.string.layerWind)}: ${stringResource(R.string.wxModelSource)} Deutscher Wetterdienst (CC BY 4.0)"))

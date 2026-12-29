@@ -157,7 +157,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 | Shields (#729) | the Autobahn number is a hexagon, Swiss motorways are red |
 | Region (#712) | `curl -s https://openwebmap.org/tiles/region.json` names seven countries |
 | Matching in less memory (#744) | `grep -A3 '"grid"' data/valhalla/valhalla.json` has `"cache_size": 200` |
-| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Hamburg (356 km in a straight line, more than the 300 without bounds) works |
+| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds` (but for `truck.bounds`, which graphs from 2026 lack); a bike ride Köln–Hamburg (356 km in a straight line, more than the 300 without bounds) works |
 | Packed graph (#717) | `findmnt -t erofs` lists `data/valhalla/packed`; `ls -l data/valhalla/valhalla_tiles.tar` is a link |
 | Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
 
@@ -655,6 +655,41 @@ pass it on. A licence of the converter, or one that only Transitous' list names,
 
 What would change it: a stated licence or a written permission from Georgian Railway, the city of Tbilisi or Armenia's railway. Nobody has asked them yet.
 
+### Remote islands
+
+The Canary Islands, the Azores, Madeira (with the Selvagens) and Svalbard (with Bjørnøya) belong to countries we serve, but lie far outside
+the map's box. One box around everything would add half an ocean, the Sahara and Arctic Russia. So a row of `EUROPE_TABLE` can have more
+boxes after a semicolon, and more than one Geofabrik extract. `regions.sh` gives them as `TILES_ISLANDS`, and all boxes together as
+`TILES_BOXES`. Jan Mayen already lies in the large box.
+
+What Protomaps and Mapterhorn have for them, before slimming (`pmtiles extract --dry-run`, 2026-12-28, boxes about 0.1° larger):
+
+| | Basemap | Terrain, z0–12 |
+|---|---|---|
+| Canary Islands | 64 MB | 21 MB |
+| Azores | 24 MB | 6 MB |
+| Madeira | 13 MB | 3 MB |
+| Svalbard | 67 MB | 831 MB |
+| **all of them** | **167 MB** | **860 MB** |
+| one box around everything instead | 1.6 GB | 8.3 GB |
+
+- **Roads and places:** Geofabrik's extracts of Portugal and Norway have their islands. The Canaries are an extract of their own
+  (`africa/canary-islands`, 61 MB). The search dumps have all of them.
+- **`region.json`** has the boxes in a field of its own, `islands`. `bounds` stays the large box, so apps from before it work as they did. An old
+  Android app also shows the islands' detailed tiles, only with the world overview's coarse outlines drawn with them.
+- **Another `REGION_BBOX`** than the countries' own is taken alone, without islands. `REGION_ISLANDS` names others, or none when it is empty.
+- **Offline regions** for the islands are rows made by hand in `offline-regions.tsv`; a test fails for an island without one.
+- **Not there:** aerial photos (the overview mosaic is of the mainland, `imagery-coverage-land.ts`), weather warnings' outlines for Madeira and
+  the western Azores ([weather.md](data-sources/weather.md)), and timetables except Madeira's buses.
+
+**To put them live**, deploy first, then update the data: `region-update.sh` as every month. Until the data is there, the server's
+`region.json` has no `islands` and nothing changes for anybody. The terrain is downloaded again although it is new, because its box is a wider
+one: that step needs the most room.
+
+**To go back** to a release from before, as always: `GENERATION=data-europe51-… scripts/data/region-update.sh wait …`. A release's
+`generation.json` has the boxes it was made with, as `islands`. An older one has none, so its graph, map and offline regions are taken without
+them, whatever `regions.sh` lists by then. Go back with all parts: a map with the islands on a graph without them would offer routes that aren't there.
+
 ### Timetables
 
 A country gets its map, search and routing without its timetables: `TIMETABLES` in `scripts/data/regions.sh` lists the countries
@@ -682,6 +717,8 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
   With all countries in that trial it read next to nothing twice from disk. At 2.5 GB it answered as fast but read 7 GB again.
   With only the seven small countries 2.5 GB are enough, at 2 GB it read 3.7 GB again. With Great Britain (2026-12-28, 1,630 searches on a runner, with live data)
   3 GB still do: MOTIS' own memory grew from 0.8 to 1.0 GB and 0.3 GB were read again. But the searches elsewhere took 1.1 to 1.2 times the CPU, coaches 1.3 to 1.5 times.
+  With lower bounds that end 60 minutes beyond the closest start (2026-12-29, 330 searches with live data on three runners) searches that don't end in Great
+  Britain take 1.02 times the CPU of today's: the median is a little faster, the slowest 5 % are up to 17 % slower (up to 9 % when each pair of places counts once). The whole stack passes the load test at 5 times the busiest minute.
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in the list of gaps there if big parts are missing.
   Run `node scripts/data/coverage.ts` and deploy the changes before the next daily import. Until then the server refuses the whole upload if a new

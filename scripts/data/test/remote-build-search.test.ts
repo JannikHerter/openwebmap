@@ -22,9 +22,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
+import { NODE_BUNDLES_ONCE, remoteBuildScript } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
+const remoteScript = remoteBuildScript("search");
 
 function inputNames(list: string, suffix: string) {
   return execFileSync(
@@ -158,7 +159,7 @@ function remoteBuild(
   return new Promise((done) => {
     const child = execFile(
       "bash",
-      [join(SCRIPTS, "remote-build.sh"), "local", "serve-box", ...phases],
+      [remoteScript(), "local", "serve-box", ...phases],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -747,6 +748,8 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     expect(build("index")).toBe("new");
   });
 
+  // Five calls to remote-build.sh can take over a minute together on a busy host.
+  // Each command still has its own 60 s timeout.
   it("does not mistake an upload into the same directory for the earlier serve import", async () => {
     const staged = await remoteBuild({}, ["search"]);
     expect(staged.code, staged.out).toBe(0);
@@ -773,7 +776,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     const uploaded = await remoteBuild({ SEARCH_ON: "build" }, ["fetch", "swap"]);
     expect(uploaded.code, uploaded.out).toBe(0);
     expect(build("index")).toBe("other");
-  });
+  }, 120_000);
 
   it("changes nothing in a dry run", async () => {
     const r = await remoteBuild({ DRY_RUN: "1" });

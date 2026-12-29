@@ -6,7 +6,21 @@ for sources still missing, the evidence for each decision and the remaining cove
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
-samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
+samples along a route). While a place or route is on screen, both apps ask again every
+four minutes. Android pauses the repeats while offline. On return the apps catch up
+once if due. A warning drops off at its expiry even between requests. A map layer
+shows all of them as areas ([below](#on-the-map)).
+Browsers never contact the weather services.
+
+The point response has one `coverage` value per point in request order. The service looks
+up the country using the shared borders and checks the feeds the client can credit, using
+the same freshness limits as the map. Only `covered` at every sample and an empty list
+means no warnings were reported at those points (moderate or higher). A route is sampled,
+so this says nothing about stretches between points. `none` means no data, including
+before the first poll. `old` means a feed is overdue. `areas` and `coast` mean some
+warnings in that country could not be placed, possibly only at sea or on the coast.
+Unexpired warnings still appear with a note about the gap. A failed request or a response
+without coverage cannot confirm an empty list. The legacy `fetched` time is DWD’s only.
 
 | Country | Source | Licence | Status |
 |---|---|---|---|
@@ -122,7 +136,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 | Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
-| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
+| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start card, open places and routes ask every 4 |
 | The disclaimer about delays | The source lines keep the exact English text in every language. The [unsent draft](licence-requests.md#meteoalarms-area-outlines) asks whether we may translate it. |
 
 **Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
@@ -703,10 +717,14 @@ contained timestamps from November 2025, so a zero cannot establish that a site 
   for Belgium, EEA and other networks we apply [UBA's hourly thresholds](https://luftdaten.umweltbundesamt.de/api/air-data/v4/thresholds/json?use=airquality)
   to concentrations rounded to whole µg/m³. The highest component level sets the colour.
   This matched all 5,335 published component levels for the four pollutants in the German trial.
-- The nearest station across all feeds within 15 km wins. On both the place card
+- The nearest indexed station within 15 km wins. On both the place card
   (`/api/places/v1/air`) and the map the apps send `eea=1&national=1`. With only
   `eea=1` the service adds just E2a to UBA and IRCEL. Older clients without either
   flag understand only UBA and IRCEL credits.
+- An open place card checks for a reading every 15 minutes while visible and online,
+  even with the map layer off. On return it checks once if due. The card shows the date
+  and time at the place. An empty answer clears the reading. If a request fails, the
+  reading stays only until it is more than four hours old, even offline.
 - [Luchtmeetnet](https://www.luchtmeetnet.nl/informatie/download-data/open-data) lists
   CC BY-ND. We use E2a for Dutch observations because we process the values.
 
@@ -749,8 +767,8 @@ returned HTTP 403 on 2026-12-27. We extracted the EEA columns from
 [EEAaq's 2025-11-25 snapshot](https://github.com/PaoloMaranzano/EEAaq_R/blob/521f1f8bfe7ec7864af632638383419d1251bfaf/Support_files/stations.rds)
 (2024 reports, 2025 for Austria). Its [conversion](https://github.com/PaoloMaranzano/EEAaq_R/blob/main/R/get_stations.R)
 keeps the original coordinates and adds a municipality prefix to each local ID. We use the
-reporting country from the station's EoI code instead. The snapshot contains 6,761 selected sampling
-points at 2,554 stations. Keep fixed points with a known
+reporting country from the station's EoI code instead. The snapshot contains 6,789 selected sampling
+points at 2,562 stations, eight of them on the Azores, Madeira and Svalbard. Keep fixed points with a known
 opening date, no closure and unambiguous coordinates inside our region. The [EEA reporting guide](https://eeadata.github.io/AQ.Documentation.ReportingGuide/tables/SamplingPoint.html)
 requires ending a point on relocation. Demand an exact match on country, sampling point
 and pollutant after the opening day. Never infer a site from a station name or a nearby
@@ -948,12 +966,53 @@ csv.writer(sys.stdout).writerows(s.row_values(i) for i in range(s.nrows))' > dat
 node scripts/data/air-france.ts data/air-fr/points.csv > apps/places/src/air/france.jsonl
 ```
 
+### Outdoor sensors in Armenia
+
+The [AirGradient Map API](https://www.airgradient.com/air-quality-api/) supplies outdoor
+PM2.5 in µg/m³. Purple dots are indicative measurements at the sensor. Both apps show
+the hour ending in local time, the reading, contributor when supplied, a link to the
+monitor and the licence. Only the map asks for `sensors=1`, which adds a separate
+`sensors` array. These points have no index, warning, interpolation or place rating.
+
+**Rights.** [AirGradient](https://www.airgradient.com/map/data-sources) allows public API
+access and requires a separate licence check per monitor. The [location record](https://map-data.airgradient.com/map/api/v1/locations/1181)
+and [public monitor page](https://www.airgradient.com/map/locations/1181) identify the
+source, contributor and licence. We require AirGradient as both provider and source and
+only [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), which permits
+commercial use and redistribution. We filter the readings and convert bucket starts to
+ends. As with Cyprus, OpenWebMap licenses its rights in the combined database under
+CC BY-SA 4.0. Other publishers and the AirQuality.am pool are excluded.
+
+**Poll.** The [reader](../../apps/places/src/air/airgradient.ts) runs hourly in regions
+serving Armenia (`airgradient-am` in `/v1/sources`, disabled with `PLACES_AIR_SENSORS=0`).
+It requests current outdoor PM2.5 in the country box and checks the border, provider,
+sensor type and a reading from the last 15 minutes. It takes up to eight distinct IDs
+in ascending order, rechecks location and licence, then requests one day of hourly and
+15-minute buckets. At most 25 serial requests per hour, 64 KiB each and two minutes
+in total. On failure it keeps only monitors already checked in that poll and waits for
+the next poll. The service expires readings after two hours and ten minutes to allow
+for publication delay and the next poll in progress.
+
+**Quality check.** Allow five minutes for publication. Require the latest closed UTC hour
+and at least 18 complete hours in the last 24 so a newly connected sensor cannot appear
+on a single reading. Each hour needs four distinct quarters within the [catalogue](https://map-data.airgradient.com/map/api/v1/catalog/measurements)
+range of 0–1,000 µg/m³. Keep the published hour only if it lies within their range.
+Use UTC bucket starts from [history](https://map-data.airgradient.com/map/api/v1/docs)
+and geographic time zones for display. The metadata said Asia/Dubai for all seven sites.
+
+From 25 December 2026 00:00 to 28 December 14:00 UTC, six monitors supplied all 516
+hourly rows, but five lacked at least one quarter. A seventh supplied four hours, only
+three complete. Across the 514 complete hours the published value differed from the
+simple quarter mean by up to 3.95 µg/m³. The live poll at 15:00 UTC returned six points
+for the hour ending 14:00 UTC in 22 requests. Completeness cannot establish calibration,
+continuous sampling or how well a reading represents a neighbourhood.
+
 ### Map layer ("Air quality" in the layer picker)
 
 A dot per measuring station in the index colour, the five levels as a legend
 ([its parts](map-layers.md#legends-and-states)), and on click
 what was measured there (time, components, publisher, licence). `GET
-/api/places/v1/air/stations?eea=1&national=1` lists every station with a reading of at most 4 h
+/api/places/v1/air/stations?eea=1&national=1&sensors=1` lists every station with a reading of at most 4 h
 (`max-age=600`). It comes from the hourly polls above, so
 the layer adds **no requests to the publishers**; the browser refreshes it every 15 minutes
 while the layer is on and the tab is visible (the Android app: every 15 minutes while it is

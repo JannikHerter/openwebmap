@@ -8,6 +8,7 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Place
@@ -23,6 +24,25 @@ import java.time.Instant
 
 /** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
 class TripLinkTest {
+    @Test
+    fun `a bar in a stop's name stays with that stop when sharing a web trip again`() {
+        // lib/url.test.ts checks the other direction. Only the spelling of spaces differs.
+        val web = "https://owm.example/?dir=%3B7.000000%2C50.000000%3B8.000000%2C51.000000" +
+            "&names=%7CA%257CB+%2B+%25257C%7CC+%26+D&nameEsc=1&mode=auto"
+        val trip = directionsLinkIn(web)!!
+        assertEquals(listOf(null, "A|B + %7C", "C & D"), trip.stops.map { it?.name })
+        val link = directionsLink("https://owm.example", trip.stops, TravelMode.CAR, false, RouteOptions())
+        assertEquals(web.replace("+", "%20"), link)
+    }
+
+    @Test
+    fun `old links can have literal percent text or more bars than stops`() {
+        fun read(names: String) = directionsLinkIn("https://owm.example/?dir=7,50;8,51&names=$names")!!.stops.map { it?.name }
+        assertEquals(listOf("A%7C", "B"), read("A%257C|B"))
+        assertEquals(listOf("A | B", "C"), read("A+%7C+B%7CC"))
+        assertEquals(listOf("50.00000, 7.00000", "51.00000, 8.00000"), read("A|B|C"))
+    }
+
     @Test
     fun `moped links ignore the old fuel-saving flag and leave it out when shared`() {
         val scooter = RouteOptions(vehicle = Vehicle.SCOOTER, eco = true)
@@ -110,6 +130,20 @@ class TripLinkTest {
     }
 
     @Test
+    fun `a regional transit link keeps its restriction when shared again`() {
+        val trip = directionsLinkIn("https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&mode=transit&reg=1")!!
+        val options = routeOptionsFrom(trip.params, trip.mode, RouteOptions())
+        val shared = directionsLink("https://owm.example", trip.stops, TravelMode.CAR, true, options)
+        assertEquals("1", directionsLinkIn(shared)!!.params["reg"])
+        // A plain transit link uses the default. Another mode leaves this device's choice alone.
+        assertFalse(routeOptionsFrom(emptyMap(), "transit", options).regionalOnly)
+        assertFalse(routeOptionsFrom(mapOf("reg" to "0"), "transit", options).regionalOnly)
+        assertTrue(routeOptionsFrom(emptyMap(), "auto", options).regionalOnly)
+        assertFalse(routeOptionsFrom(trip.params, "auto", RouteOptions()).regionalOnly)
+        assertFalse("reg" in routeOptionParams(options, "auto").toMap())
+    }
+
+    @Test
     fun `a transit link keeps shared bikes and scooters`() {
         val p = routeOptionParams(RouteOptions(sharing = true, wheelchair = false), "transit")
         assertEquals(listOf("rent" to "1"), p)
@@ -191,9 +225,46 @@ class TripLinkTest {
     }
 
     @Test
+    fun `sharing a web trip again keeps the power and credit with the right charging stop`() {
+        val trip = directionsLinkIn(
+            "https://x.example/?dir=6,51;7,51;8,51;9,51;10,51&chg=1%2C3&chgKw=%2Cndw%3A22.5&mode=auto&ev=250",
+        )!!
+        val options = routeOptionsFrom(trip.params, trip.mode, RouteOptions())
+        val link = directionsLink("https://x.example", trip.stops, TravelMode.CAR, false, options)
+        assertTrue(link, "&chg=1%2C3&chgKw=%2Cndw%3A22.5&" in link)
+        val back = directionsLinkIn(link)!!
+        assertEquals(listOf(null, null, null, Charger("ndw", 22.5), null), back.stops.map { it?.charger })
+        assertEquals("amenity=charging_station", back.stops[1]?.category)
+    }
+
+    @Test
+    fun `charger indices refer to the original trip and powers to the original chg list`() {
+        val trip = directionsLinkIn(
+            "https://x.example/?dir=;bad;8,51;9,51;10,51&chg=0,1,bad,3,2,4&chgKw=ndw:50,ndw:60,ndw:70,bnetza:200,ndw:11,ndw:90",
+        )!!
+        assertEquals(listOf(null, Charger("ndw", 11.0), Charger("bnetza", 200.0), null), trip.stops.map { it?.charger })
+        val link = directionsLink("https://x.example", trip.stops, TravelMode.CAR, false, RouteOptions())
+        assertTrue(link, "&chg=1%2C2&chgKw=ndw%3A11%2Cbnetza%3A200&" in link)
+    }
+
+    @Test
+    fun `a missing or invalid rating keeps the stop without inventing a power or credit`() {
+        for (rating in listOf("unknown:150", "ndw:10.9", "ndw:Infinity", "ndw:1e400", "ndw:50f", "150", "")) {
+            val trip = directionsLinkIn("https://x.example/?dir=6,51;7,51;8,51;9,51&chg=1,2&chgKw=$rating")!!
+            for (stop in trip.stops.slice(1..2)) {
+                assertEquals("amenity=charging_station", stop?.category)
+                assertNull(stop?.charger)
+            }
+            val link = directionsLink("https://x.example", trip.stops, TravelMode.CAR, false, RouteOptions())
+            assertFalse(link, "chgKw" in link)
+        }
+    }
+
+    @Test
     fun `charging stops keep being charging stations`() {
         val trip = directionsLinkIn("https://x.example/?dir=6.96,50.94;9.0,51.5;13.4,52.5&names=K|Ionity|B&chg=1&mode=auto&ev=250")!!
         assertEquals("amenity=charging_station", trip.stops[1]!!.category)
+        assertNull(trip.stops[1]!!.charger)
         assertNull(trip.stops[0]!!.category)
         assertEquals(250, routeOptionsFrom(trip.params, trip.mode, RouteOptions()).evRangeKm)
     }

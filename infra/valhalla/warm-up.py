@@ -7,10 +7,10 @@ several at once, get the same from the disk in seconds:
 
 - each tile's first page: the first route that uses a file of lower bounds compares it with every
   tile of the graph (LowerBoundsFile::Open)
-- the arcs in the lower bounds for cars and trucks: a long drive looks at thousands of them, and
+- the arcs in the lower bounds for cars: a long drive looks at thousands of them, and
   the important ones are spread over the whole file
-- the graph's motorways (level 0). The other levels and the bounds for bikes are too large, and one
-  route needs only a small part of them.
+- the graph's motorways (level 0). The other levels and the bounds for bikes and
+  trucks are too large, and one route needs only a small part of them.
 
 What it reads are pages of files, in this container's memory limit like those Valhalla reads
 itself. It stops at a share of that limit, so that a small one isn't filled with them. Whatever goes

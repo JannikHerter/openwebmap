@@ -43,6 +43,7 @@ test("a route from a shared place fits clear of the directions panel", async ({
   page,
   context,
   devBuild,
+  isMobile,
 }) => {
   await page.route("**/api/route/route", (route) =>
     route.fulfill({ json: { trip: recorded.trip } }),
@@ -58,6 +59,36 @@ test("a route from a shared place fits clear of the directions panel", async ({
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible();
   if (devBuild) await mapIdle(page);
+  await expectReachableMarkers(page);
+
+  if (!isMobile) return;
+  // The publishers arrive after the fit. Most of the note lets taps through, so even a
+  // completely covered marker would pass the click check above.
+  await page.route("**/api/places/v1/imagery/**", (route) =>
+    route.request().url().includes("/sources?")
+      ? route.fulfill({
+          json: {
+            minZoom: 5,
+            sources: [{ attribution: "Luftbilder des Landesamts für Geoinformation (CC BY 4.0)" }],
+          },
+        })
+      : route.fulfill({ status: 204 }),
+  );
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Map layers" })
+    .getByRole("button", { name: "Close" })
+    .click();
+  const credit = page.locator(".imagery-credit");
+  await credit.getByRole("link", { name: "CC BY 4.0" }).click({ trial: true });
+  await expect
+    .poll(async () => {
+      const note = await credit.boundingBox();
+      const start = await page.locator(".marker.start").boundingBox();
+      return note && start && note.y - (start.y + start.height);
+    })
+    .toBeGreaterThan(0);
   await expectReachableMarkers(page);
 });
 

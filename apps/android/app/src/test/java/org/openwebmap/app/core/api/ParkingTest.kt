@@ -80,6 +80,7 @@ class ParkingTest {
         val big = BBox(6.9, 50.9, 7.0, 51.0)
         assertEquals(2, api.inBox(big).size)
         assertEquals("6.90000,50.90000,7.00000,51.00000", http.to("/api/places/v1/parking").single().param("bbox"))
+        assertEquals("1", http.to("/api/places/v1/parking").single().param("riders"))
         // a card's small box inside the list's: from the answer, only what lies in it
         assertEquals(listOf("rdw:1"), api.inBox(BBox(6.94, 50.93, 6.96, 50.95)).map { it.id })
         assertEquals(1, http.to("/api/places/v1/parking").size)

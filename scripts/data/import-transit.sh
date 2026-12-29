@@ -206,9 +206,11 @@ prepare_feed() { # feed id
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
-  rm -rf "$out" "$out.from"
+  rm -rf "$out" "$out.from" "$out.misplaced"
   python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${own[@]}" >&2 || rc=$?
   if [[ $rc == 0 ]]; then
+    # (for the report: the publisher can put these right)
+    sed -n "s/^ *\(.* stops in a wrong place: \)/- **$id**: \1/p" "$out.log" >"$out.misplaced" || true
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
@@ -267,6 +269,8 @@ prepare_feeds() {
       done < <(printf '%s\n' "${again[@]}" | sort -u)
     fi
   done
+  # (the folders are gone when transit-feeds.py writes the day's report)
+  find "$T/build/feeds" -maxdepth 1 -name '*.misplaced' -size +0 -print0 | sort -z | xargs -0r cat >"$T/build/misplaced.md"
 }
 
 # A full disk is no feed's fault: every feed would seem broken, one after the other.
@@ -576,6 +580,7 @@ build() {
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  python3 -I "$ROOT/scripts/data/transit-short-transfers.py" "$T/build" "${CONFIG_DATASETS[@]}"
   # Match live predictions and notices only to this import. A failed index loses
   # those updates, never a timetable or a day of other publishers' predictions.
   local calls="$T/build/data/gtfsrt.sqlite"

@@ -124,6 +124,12 @@ public:
   // example, and the search would settle an edge before it has found the best way to it.
   float Turn(const baldr::GraphId& edge);
 
+  // The cost between the two sets of ends in the empty network, in the file's units.
+  // Both searches use the same file and scale, in opposite directions. Zero if disconnected.
+  uint32_t Between(const LowerBounds& other) const;
+  // A lower bound on the other search's Get(node), from this search's cached cost there.
+  float Opposite(const baldr::GraphId& node, uint32_t between);
+
 private:
   static constexpr uint32_t kNone = LowerBoundsFile::kNone;
   static constexpr uint32_t kUnknown = kNone - 1;
@@ -165,7 +171,8 @@ private:
   std::vector<uint32_t> upwards_; // Get's, to keep its memory
 };
 
-// Finds the file for a request's costs, by the settings in thor.lower_bounds:
+// Finds the file for a request's costs, the first that fits and is there, by the settings in
+// thor.lower_bounds:
 //   directory        where the files are, none: search without bounds
 //   required_beyond  per costing, in meters (as the crow flies, over all stops): a longer route
 //                    without bounds would keep a thread and its memory busy for minutes, so it

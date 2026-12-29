@@ -90,6 +90,7 @@ import org.openwebmap.app.core.api.parseTime
 import org.openwebmap.app.core.geo.REGION_ZONE
 import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.model.FORECAST_HOUR_MS
 import org.openwebmap.app.core.text.plusCodeOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -125,6 +126,7 @@ import org.openwebmap.app.core.api.forCard
 import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.laterDepartureTimes
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
@@ -177,6 +179,7 @@ import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.ageMs
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import org.openwebmap.app.core.model.calledBy
+import org.openwebmap.app.core.model.findSaved
 import org.openwebmap.app.core.text.spokenNames
 import org.openwebmap.app.core.text.namesInBothScripts
 
@@ -214,7 +217,7 @@ internal fun PanelContent(
         Panel.RENTALS -> RentalsPanel(vm, ui)
         Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs, legLabels(ui, vm.strings)) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
-            key(trip) { TransitTripPanel(vm, trip, ui, prefs.regionalOnly) }
+            key(trip) { TransitTripPanel(vm, trip, ui, tripPrefs(ui, prefs).regionalOnly) }
         }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
@@ -679,7 +682,7 @@ private fun PlacePanel(
     val serverUrl = prefs.serverUrl
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val language = vm.strings.language
-    val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
+    val entry = remember(saved.saved, place) { findSaved(saved.saved, place) }
     val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() }) {
@@ -735,7 +738,7 @@ private fun PlacePanel(
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
         // the lists and a private note, once it is saved (web: SavedDetails)
-        if (entry != null) SavedDetails(vm, place, entry, saved.saved)
+        if (entry != null) SavedDetails(vm, entry, saved.saved)
         if (nearbyChips) {
             SectionTitle(nearbyTitle(place))
             ShortcutChips(vm, saved, near = place, withSearch = true, onMap = false)
@@ -781,7 +784,7 @@ private fun PlacePanel(
         hours?.let { value ->
             val zone = remember(place.lngLat) { zoneAt(place.lngLat) }
             // "open now" where the hours are simple enough to work out; the value itself always
-            if (place.facility?.report?.working != false) openState(value, zone)?.let { (open, text) ->
+            if (place.facility?.report?.working != false) openState(vm, value, zone)?.let { (open, text) ->
                 Text(
                     text,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
@@ -800,7 +803,7 @@ private fun PlacePanel(
                 remember(value, locale, holidays, closed) { displayHours(value, locale, holidays, closed) },
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
-            if (simple && showWeek) WeekHours(value, zone)
+            if (simple && showWeek) WeekHours(vm, value, zone)
         }
         reservation?.let { url ->
             val label = stringResource(R.string.reserveTable, url.host)
@@ -876,10 +879,25 @@ private fun PlacePanel(
             HorizontalDivider(Modifier.padding(top = 12.dp))
             PlaceMediaSection(vm, media, place, extras.server, extras.downloaded != null)
         }
-        if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
+        if (extras?.warnings != null || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
-        extras?.warnings?.let { WeatherWarnings(it, language, zoneAt(place.lngLat)) }
-        extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
+        extras?.warnings?.let { PointWarnings(it, language, zoneAt(place.lngLat)) }
+        if (extras != null && !place.isMyLocation) {
+            val owner = LocalLifecycleOwner.current
+            var at by remember { mutableLongStateOf(vm.now()) }
+            LaunchedEffect(place.id, place.lngLat, extras.server, owner) {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch { vm.followPlaceForecast(place, extras.server) }
+                    launch { vm.followPlaceAir(place, extras.server) }
+                    // An hour can end while the same forecast is still cached.
+                    while (true) {
+                        at = vm.now()
+                        delay(FORECAST_HOUR_MS - at % FORECAST_HOUR_MS)
+                    }
+                }
+            }
+            extras.forecast?.let { ForecastSection(it, place.id, zoneAt(place.lngLat), at) }
+        }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
@@ -1055,8 +1073,17 @@ private fun copyText(context: Context, text: String, @StringRes copied: Int = R.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
 }
 
+/** The list, filter chips and map all follow the clock only with "Open now". */
+@Composable
+internal fun UiState.rememberCategoryBase(vm: AppViewModel): List<Place> {
+    val now = if (nearbyHours == NearbyHours.Now) vm.openingTime() else null
+    return remember(categoryPlaces, nearbyHours, now, chargerFilters, categories) { categoryFilterBase(now ?: vm.now()) }
+}
+
 @Composable
 private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: String) {
+    val base = ui.rememberCategoryBase(vm)
+    val shown = ui.categoryShown(base)
     val locale = Locale.forLanguageTag(vm.strings.locale)
     // the live counts and prices asked again every two minutes while the list is looked at
     val owner = LocalLifecycleOwner.current
@@ -1094,12 +1121,12 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             Load.DONE -> when {
                 ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
-                ui.categoryShown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
+                shown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
             Load.IDLE -> Unit
         }
-        CategoryFilters(vm, ui)
+        CategoryFilters(vm, ui, base)
         // words of the search OpenStreetMap can't answer ("cheap"): said, not ignored
         for (note in ui.nearbyAsk?.notes.orEmpty()) Text(
             stringResource(note.text),
@@ -1107,7 +1134,6 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val shown = ui.categoryShown
         val language = vm.strings.language
         val media = rowMedia(vm, shown, server)
         LazyColumn(Modifier.testTag("categoryResults")) {
@@ -1134,7 +1160,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                                 val line = facilityLine(f)
                                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) place.tags["opening_hours"]?.let { openState(it, zoneAt(place.lngLat)) }?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) place.tags["opening_hours"]?.let { openState(vm, it, zoneAt(place.lngLat)) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1228,7 +1254,7 @@ private fun RowThumb(vm: AppViewModel, path: String, server: String) {
  * of the list has, and those switched on), and "Search this area" once the map was moved.
  */
 @Composable
-private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
+private fun CategoryFilters(vm: AppViewModel, ui: UiState, base: List<Place>) {
     Column {
         if (ui.categoryMoved) {
             TextButton(onClick = { vm.searchThisArea() }, modifier = Modifier.padding(horizontal = 8.dp).testTag("searchThisArea")) {
@@ -1295,7 +1321,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
                 )
             }
         }
-        NearbyFilterChips(vm, ui)
+        NearbyFilterChips(vm, ui, base)
     }
 }
 
@@ -1321,9 +1347,8 @@ private fun nearbyFilterLabel(filter: NearbyFilter, language: String): String? =
  * places it found (web: CategoryPanel.tsx `nearby-filters`; core/model/NearbyRank.kt).
  */
 @Composable
-private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
+private fun NearbyFilterChips(vm: AppViewModel, ui: UiState, base: List<Place>) {
     val language = vm.strings.language
-    val base = ui.categoryFilterBase
     val ask = ui.nearbyAsk
     val options = remember(base, ui.nearbyFilters, language, ask) {
         // not a second chip for what the search asked ("Vegan" twice), its own one on or off
@@ -1369,7 +1394,8 @@ internal class StepsState(val route: Route) {
     /** When the selected drive leaves, once its comparison with later departures was opened. */
     var departure by mutableStateOf<Long?>(null)
     var comparing by mutableStateOf(false)
-    var later by mutableStateOf<Map<Long, Double?>?>(null)
+    /** A missing key is still loading. A null value means the router had no estimate. */
+    val later = mutableStateMapOf<Long, Double?>()
 }
 
 /** The server to ask for later departures of the selected drive; null where they can't be compared. */
@@ -1377,7 +1403,7 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
     val route = ui.route ?: return null
     return ui.routeServer?.takeIf {
         it == prefs.serverUrl && !ui.offline && ui.routeLoad == RouteLoad.READY && ui.activeTrack == null &&
-            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure &&
+            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure && !route.trafficIncomplete &&
             (ui.linkOptions ?: prefs.routing).canCompareDepartures() && ui.via.none { it.visit?.isFixed == true }
     }
 }
@@ -1387,8 +1413,12 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
 internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
     val server = departureServer(ui, prefs) ?: return
     val departure = steps.departure ?: return
-    if (steps.later == null) LaunchedEffect(steps, server, departure) {
-        steps.later = vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, departure, ui.route?.nearbyStops ?: steps.route.nearbyStops)
+    LaunchedEffect(steps, server, departure) {
+        // Coming back online can restart the effect. Keep the rows already answered.
+        val pending = laterDepartureTimes(departure).filterNot { it in steps.later }
+        vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, pending, ui.route?.nearbyStops ?: steps.route.nearbyStops) { at, seconds ->
+            steps.later[at] = seconds
+        }
     }
 }
 
@@ -1458,8 +1488,9 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                         val later = steps.later
                         val stayS = staysS(ui.visits(prefs)).sum()
                         DepartureRow(drive, start, drive.timeS, strings, stayS, selected = true)
-                        if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
-                        else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings, stayS)
+                        for (at in laterDepartureTimes(start)) {
+                            DepartureRow(drive, at, later[at], strings, stayS, loading = at !in later)
+                        }
                         Text(
                             stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1495,14 +1526,21 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
 }
 
 @Composable
-private fun DepartureRow(route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false) {
+private fun DepartureRow(
+    route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false, loading: Boolean = false,
+) {
     val context = LocalContext.current
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
         val span = if (seconds == null) stringResource(R.string.departAt, localClock(context, at, route.startZone))
         else clockSpan(context, at, route.startZone, at + ((seconds + stayS) * 1000).toLong(), route.endZone)
         Text(span, Modifier.weight(1f), color = color)
-        Text(seconds?.let { formatDuration(it, strings) } ?: stringResource(R.string.noDepartureEstimate), color = color, fontWeight = FontWeight.Medium)
+        val duration = when {
+            loading -> stringResource(R.string.loading)
+            seconds == null -> stringResource(R.string.noDepartureEstimate)
+            else -> formatDuration(seconds, strings)
+        }
+        Text(duration, color = color, fontWeight = FontWeight.Medium)
     }
 }
 

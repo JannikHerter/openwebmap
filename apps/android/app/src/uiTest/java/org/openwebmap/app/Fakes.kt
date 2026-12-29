@@ -65,6 +65,12 @@ class FakeHttp(private val context: Context) : Http {
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     @Volatile
+    var placeForecast: String? = null
+
+    @Volatile
+    var placeAir: String? = null
+
+    @Volatile
     var reviews: String? = null
 
     /** While set, a place's reviews wait for it; false: the request fails. */
@@ -230,12 +236,13 @@ class FakeHttp(private val context: Context) : Http {
                 }
             path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
             path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withSharedBikes(fixture(transitPlan))
-            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else fixture(transitPlan)
+            path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else changePlan(fixture(transitPlan))
             // where public transport gets one in time: a square per step, its edge in the north
             path == "/api/transit/v1/reach" -> {
                 if (noReach) return HttpResponse(404, "")
                 val asked = query.toMap()
                 reachQueries += asked
+                onReachRequest()
                 if (nothingLeaves) return HttpResponse(200, """{"features":[],"none":"no-departures"}""")
                 val steps = asked.getValue("contours").split(",").map(String::toInt).sortedDescending().joinToString(",") { min ->
                     val (w, e, s, n) = listOf(6.94 - min * 0.002, 6.94 + min * 0.002, 50.94 - min * 0.001, 50.94 + min * 0.001)
@@ -291,7 +298,7 @@ class FakeHttp(private val context: Context) : Http {
                   {"id":"8","collection":"sequence","lngLat":[6.96041,50.9413],"url":"/api/places/v1/image/flat","sourceUrl":"https://api.panoramax.xyz/","license":"CC BY 4.0"}
                 ]}
             """.trimIndent()
-            path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            path == "/api/places/v1/forecast" -> placeForecast ?: fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
             path == "/api/places/v1/weather-map" -> forecastMap ?: return HttpResponse(503, "")
@@ -301,6 +308,7 @@ class FakeHttp(private val context: Context) : Http {
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56],"around":{"bounds":[-12,36,32,64]}}"""
             // two stations in Köln measured at 17:00, a Belgian one at 15:00 (old by the tests' clock)
             path == "/api/places/v1/air/stations" -> fixture("air-stations.json")
+            path == "/api/places/v1/air" -> placeAir ?: return HttpResponse(503, "")
             // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)
             path == "/api/places/v1/parking" ->
                 """{"sites":[{"id":"rdw:1","name":"Total","lngLat":[6.96215,50.93139],"capacity":300,"free":12,"source":"rdw","updated":"2026-12-01T10:00:00Z"}]}"""
@@ -349,6 +357,9 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var transitPlan = "transit-plan.json"
+
+    @Volatile
+    var changePlan: (String) -> String = { it }
 
     /** Whether a plan with shared vehicles has any; its earlier and later pages always have some. */
     @Volatile
@@ -403,6 +414,9 @@ class FakeHttp(private val context: Context) : Http {
     val reachQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     @Volatile
+    var onReachRequest: suspend () -> Unit = {}
+
+    @Volatile
     var noTransitRoute = false
 
     /** A server from before the area by public transport. */
@@ -419,6 +433,8 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
+    var beforeRouteReply: (suspend (String) -> Unit)? = null
+    @Volatile
     var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
     var routeFixture = "route-car.json"
@@ -426,6 +442,10 @@ class FakeHttp(private val context: Context) : Http {
     /** The country the router names for the route ("DE"), where its recording has none. */
     @Volatile
     var routeCountry: String? = null
+
+    /** The gateway's X-Owm-Traffic-Missing header on route responses. */
+    @Volatile
+    var missingTraffic: String? = null
 
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -504,6 +524,7 @@ class FakeHttp(private val context: Context) : Http {
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") {
             routesHeld?.await()
+            beforeRouteReply?.invoke(body)
             if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
         }
         if (path == "/api/route/trace_attributes" && "\"edge.speed_limit\"" in body) limitsHeld?.let {
@@ -523,7 +544,7 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> {
                 val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
-                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute())
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), missingTraffic = missingTraffic)
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
@@ -536,6 +557,7 @@ class FakeHttp(private val context: Context) : Http {
             }
             "/api/route/isochrone" -> {
                 isochroneMinutes += org.json.JSONObject(body).getJSONArray("contours").getJSONObject(0).getInt("time")
+                onReachRequest()
                 HttpResponse(200, fixture("isochrone.json"))
             }
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")

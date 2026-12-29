@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <mutex>
+#include <utility>
 
 using namespace valhalla::baldr;
 
@@ -27,9 +28,11 @@ namespace thor {
 const std::vector<LowerBoundsMetric>& LowerBoundsMetrics() {
   // The clients' profiles: apps/web/src/directions/valhalla.ts (its test compares them). A
   // request gets the first one that fits, so the ones with the higher costs come first.
-  // Cars, trucks and motorcycles share a file: their costs hardly differ on the roads of a long
-  // route. The bicycles' do: with one file for all four they would look at six times the roads.
+  // Its file may be missing (a graph built before it had one): then the next one that fits. Trucks
+  // stay in the cars' file for that. With only that one they look at twice the roads, as cars are
+  // faster on most of them. Bicycles differ more: one file for all four would mean six times.
   static const std::vector<LowerBoundsMetric> metrics = {
+      {"truck", true, {{"truck", "{}"}}},
       {"road", true, {{"auto", "{}"}, {"truck", "{}"}, {"motorcycle", "{}"}}},
       {"bicycle-city", false, {{"bicycle", R"({"bicycle_type":"Hybrid"})"}}},
       {"bicycle-electric",
@@ -121,7 +124,9 @@ FittingFile(const std::string& directory, const Options& options, GraphReader& r
       continue;
     }
     if (const auto scale = Scale(costing->second, reference.options()); scale > 0.f) {
-      return {LowerBoundsFile::Get(directory, *metric, reader), scale};
+      if (auto file = LowerBoundsFile::Get(directory, *metric, reader)) {
+        return {std::move(file), scale};
+      }
     }
   }
   return {};
@@ -249,7 +254,7 @@ std::shared_ptr<const LowerBoundsFile> LowerBoundsFile::Get(const std::string& d
     LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->tables_.header->vertices) + " vertices" +
              (file->tables_.packed ? ", packed" : ""));
   } else {
-    LOG_WARN("No lower bounds, long routes will be slow: " + path + " " + problem);
+    LOG_WARN("No lower bounds, long routes will be slow if no other file fits: " + path + " " + problem);
     file.reset();
   }
   return files[path] = file;
@@ -393,6 +398,29 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
       }
     });
   }
+}
+
+// A cheapest path in the hierarchy goes up from both ends to a common vertex.
+uint32_t LowerBounds::Between(const LowerBounds& other) const {
+  uint64_t best = kNone;
+  for (const auto& [vertex, cost] : from_ends_) {
+    const auto it = other.from_ends_.find(vertex);
+    if (it != other.from_ends_.end()) {
+      best = std::min(best, uint64_t{cost} + it->second);
+    }
+  }
+  return best == kNone ? 0 : static_cast<uint32_t>(best);
+}
+
+float LowerBounds::Opposite(const GraphId& node, uint32_t between) {
+  const auto vertex = VertexOf(node);
+  if (vertex == kNone) {
+    return 0.f;
+  }
+  // Going via this node can't be cheaper than the best way between the ends. Subtract
+  // the part we already know in integer units, before rounding to seconds.
+  const auto cost = Slot(vertex);
+  return cost < kFetched && cost < between ? (between - cost) * seconds_per_unit_ : 0.f;
 }
 
 float LowerBounds::Get(const GraphId& node) {
