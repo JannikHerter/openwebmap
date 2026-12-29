@@ -30,6 +30,10 @@ pub enum Target {
     Hn(u64),
 }
 
+/// Whether `debug=1` does anything: not in the browser's module, where nobody asks for it and its texts are
+/// bytes to download. `search-pack ask` has it for the same pack.
+const DEBUG: bool = !cfg!(target_arch = "wasm32");
+
 #[derive(Clone, Debug)]
 pub struct Hit {
     pub target: Target,
@@ -958,7 +962,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let mut more = scored.hits;
             for h in &mut more {
                 h.score -= w.split;
-                if let Some(d) = &mut h.debug {
+                if let (true, Some(d)) = (DEBUG, &mut h.debug) {
                     d.push_str(&format!("; written apart: {sraw:?} - {}", thousandths(w.split)));
                 }
             }
@@ -1062,7 +1066,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
                 h.score -= less;
-                if let Some(d) = &mut h.debug {
+                if let (true, Some(d)) = (DEBUG, &mut h.debug) {
                     d.push_str(&format!("; in other words: {rraw:?} - {}", thousandths(less)));
                 }
                 // (found as typed too, each word in another of its names: the better counts)
@@ -2359,7 +2363,7 @@ fn score(
             let kind = if short && !c.other { w.short_final } else { 0.0 };
             let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
             let s = text + c.called + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
-            let debug = p.debug.then(|| {
+            let debug = (DEBUG && p.debug).then(|| {
                 let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.called, imp, loc, addr, away, c.sel].map(thousandths);
                 let home = home_cc.unwrap_or("");
                 format!("score {s} = text {text} + rerank {rr} + importance {imp} + location {loc} + address {addr} - away {away}; home {home}; selection {sel}")
@@ -2397,7 +2401,7 @@ fn street_first(hits: &mut [Hit], before: &town::Before) {
         } else {
             continue;
         }
-        if let Some(d) = &mut h.debug {
+        if let (true, Some(d)) = (DEBUG, &mut h.debug) {
             d.push_str(&format!("; {note}: {}", thousandths(h.score - was)));
         }
     }
@@ -2706,7 +2710,7 @@ fn near_village(
                     .into_iter()
                     .map(|(km, here, mut h)| {
                         let score = best - w.split - 0.05 * km - (most - here);
-                        if let Some(d) = &mut h.debug {
+                        if let (true, Some(d)) = (DEBUG, &mut h.debug) {
                             let (km, more) = (thousandths(km), thousandths(score - h.score));
                             d.push_str(&format!("; {km} km from {}: {more}", village.join(" ")));
                         }
