@@ -843,7 +843,7 @@ mod tests {
 
     #[test]
     fn addresses_know_their_words_however_many_are_asked_for() {
-        let part = |n: String| PartOf { names: vec![(0, n)], words: OnceCell::new() };
+        let part = |n: String| PartOf { names: vec![(0, n)], ..PartOf::default() };
         let address =
             |i: u32| Address { parts: [i, 0, 0, 0, 0, 0], postcode: format!("10{i}"), ..Address::default() };
         let table = Addresses {
