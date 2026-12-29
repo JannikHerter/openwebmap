@@ -19,16 +19,20 @@ export class Asker<Question, Answer> {
   private start() {
     const worker = this.make();
     worker.onmessage = ({ data }: MessageEvent<FromWorker<Answer>>) => {
-      this.waiting.get(data.id)?.(data);
-      this.waiting.delete(data.id);
+      this.settle(data);
     };
     worker.onerror = () => {
       worker.terminate();
       this.worker = undefined;
-      for (const [id, answer] of this.waiting) answer({ id, error: "The worker failed" });
-      this.waiting.clear();
+      for (const id of this.waiting.keys()) this.settle({ id, error: "The worker failed" });
     };
     return worker;
+  }
+
+  private settle(answer: FromWorker<Answer>) {
+    const waits = this.waiting.get(answer.id);
+    this.waiting.delete(answer.id);
+    waits?.(answer);
   }
 
   /** Rejects with the worker's error, and as `fetch` does when the signal aborts. */
@@ -38,8 +42,8 @@ export class Asker<Question, Answer> {
       const id = ++this.last;
       const abort = () => {
         this.waiting.delete(id);
-        this.send({ id });
         reject(signal.reason);
+        this.worker?.postMessage({ id } satisfies ToWorker<Question>);
       };
       signal.addEventListener("abort", abort, { once: true });
       this.waiting.set(id, (answer) => {
@@ -47,13 +51,14 @@ export class Asker<Question, Answer> {
         if ("error" in answer) reject(new Error(answer.error));
         else resolve(answer.answer);
       });
-      this.send({ id, question });
+      try {
+        this.worker ??= this.start();
+        this.worker.postMessage({ id, question } satisfies ToWorker<Question>);
+      } catch (error) {
+        // no worker to be had, or a question that can't be sent
+        this.settle({ id, error: String(error) });
+      }
     });
-  }
-
-  private send(message: ToWorker<Question>) {
-    this.worker ??= this.start();
-    this.worker.postMessage(message);
   }
 }
 

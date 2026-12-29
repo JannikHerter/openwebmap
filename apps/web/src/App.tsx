@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RefreshRoute } from "./directions/RefreshRoute.tsx";
+import { RefreshRoute, RefreshRouteProvider } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { takeOverSearch } from "./first/handover.ts";
@@ -276,11 +276,21 @@ function UrlSync() {
       // a phone the trip can't be changed beside a card: there the entry's own is the newer one.
       const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
       const sameTrip =
-        restored.overTrip || (restored.view === "directions" && entry?.under !== lastPage.current);
-      if (overTrip && sameTrip && !isMobile())
+        overTrip &&
+        (restored.overTrip ||
+          (restored.view === "directions" && entry?.under !== lastPage.current));
+      const startRequest = sameTrip ? now.startRequest : undefined;
+      if (sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
+      // On a phone only the shortcut's GPS fix can have arrived behind the card.
+      else if (startRequest && waypoints[0] && !restored.waypoints[0])
+        restored = { ...restored, waypoints: [waypoints[0], ...restored.waypoints.slice(1)] };
       lastPage.current = pageOf(before);
-      dispatch({ type: "restore", snapshot: restored });
+      dispatch({
+        type: "restore",
+        snapshot: restored,
+        startRequest: restored.overTrip || !restored.waypoints[0] ? startRequest : undefined,
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -853,7 +863,9 @@ export function App() {
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
-          <Panel expanded={expanded} setExpanded={setExpanded} />
+          <RefreshRouteProvider>
+            <Panel expanded={expanded} setExpanded={setExpanded} />
+          </RefreshRouteProvider>
           <UrlSync />
           <PreloadViews />
         </SheetExpanded.Provider>

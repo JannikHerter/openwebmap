@@ -1,6 +1,10 @@
+import { abortable } from "../lib/http.ts";
 import { EngineHost } from "./host.ts";
 import { readRange } from "./read.ts";
 import { get, readRelease } from "./release.ts";
+
+/** For all that is loaded before the first question: the module is 200 kB. */
+const OPEN_MS = 30_000;
 
 export interface Opened {
   host: EngineHost;
@@ -21,11 +25,12 @@ export function openedEngine(code: string, datasets: readonly string[], store: n
   let engine: Promise<Opened> | undefined;
 
   async function open(): Promise<Opened> {
-    const [release, file] = await Promise.all([
-      readRelease(current, datasets),
-      get(new URL(code, self.location.href)),
+    const signal = AbortSignal.timeout(OPEN_MS);
+    const [release, bytes] = await Promise.all([
+      readRelease(current, datasets, signal),
+      get(new URL(code, self.location.href), { signal }).then((file) => file.arrayBuffer()),
     ]);
-    const module = await WebAssembly.compile(await file.arrayBuffer());
+    const module = await WebAssembly.compile(bytes);
     const host = await EngineHost.load(module, readRange, store);
     for (const [name, packs] of release.datasets) host.dataset(name, packs);
     return { host, live: release.live };
@@ -34,13 +39,16 @@ export function openedEngine(code: string, datasets: readonly string[], store: n
   return async <T>(signal: AbortSignal, use: (engine: Opened) => Promise<T>): Promise<T> => {
     engine ??= open();
     const asked = engine;
-    let opened = false;
+    const anew = () => {
+      if (engine === asked) engine = undefined;
+    };
+    asked.catch(anew);
+    // a question that is given up doesn't wait for it. The others do
+    const opened = await abortable(asked, signal);
     try {
-      const engine = await asked;
-      opened = true;
-      return await use(engine);
+      return await use(opened);
     } catch (error) {
-      if (engine === asked && !(opened && signal.aborted)) engine = undefined;
+      if (!signal.aborted) anew();
       throw error;
     }
   };

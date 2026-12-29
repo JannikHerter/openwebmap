@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { act, button, click, openApp, screen, waitFor } from "../test/app.tsx";
+import { act, button, click, goBack, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
@@ -79,13 +79,17 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
     [6.9571, 50.9402],
     [6.95830071, 50.94130081],
   ];
-  const gpx = `<gpx><trk><trkseg>${points
-    .map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
-    .join("")}</trkseg></trk></gpx>`;
+  // The planner wrote the last section first, repeating the point where they meet.
+  const section = (part: typeof points) =>
+    `<trk><trkseg>${part
+      .map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
+      .join("")}</trkseg></trk>`;
+  const gpx = `<gpx>${section(points.slice(2))}${section(points.slice(0, 3))}</gpx>`;
   const TRACE = "/api/route/trace_route";
   const routes = { ...driveRoutes, [TRACE]: { trip: recorded.trip } };
   const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });
   await openTools();
+  await click(button("Calculate a route from GPX"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
   Object.defineProperty(file, "files", {
     configurable: true,
@@ -118,6 +122,7 @@ test("a GPX too long to follow opens a visible error and leaves the trip alone",
   });
   await openTools();
   const before = stops();
+  await click(button("Calculate a route from GPX"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
   const gpx =
     '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="51" lon="9"/></trkseg></trk></gpx>';
@@ -131,4 +136,41 @@ test("a GPX too long to follow opens a visible error and leaves the trip alone",
   await click(button("Close"));
   expect(asked("/api/route/trace_route")).toEqual([]);
   expect(stops()).toEqual(before);
+});
+
+test("Trip tools can display an original GPX beyond the routing distance limit", async () => {
+  const { $, asked, map } = await openApp("/?dir=;&mode=bicycle", { mobile: true });
+  await openTools();
+  await click(button("Original GPX track"));
+  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
+  const gpx =
+    '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="51" lon="9"/></trkseg></trk></gpx>';
+  Object.defineProperty(file, "files", { value: [new File([gpx], "walk.gpx")] });
+  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
+  const preview = await screen.findByRole("region", { name: "Original GPX track" });
+  expect(within(preview).queryByRole("button", { name: "Directions" })).toBeNull();
+  await waitFor(() =>
+    expect(map.data("owm-routes")[0]?.geometry.coordinates).toEqual([
+      [9, 48],
+      [9, 51],
+    ]),
+  );
+  expect(asked("/api/route/*")).toEqual([]);
+
+  // After looking up a place along the track, keep the stretch the user zoomed in on.
+  await act(async () => {
+    map.jumpTo({ center: [9, 48], zoom: 16 });
+    map.features = [
+      {
+        layer: { id: "pois" },
+        geometry: { type: "Point", coordinates: [9, 48] },
+        properties: { kind: "cafe", name: "Cafe" },
+      },
+    ];
+    map.pointer("click", [9, 48]);
+  });
+  await screen.findByText("Cafe");
+  await goBack();
+  await screen.findByRole("region", { name: "Original GPX track" });
+  expect(map.getZoom()).toBe(16);
 });

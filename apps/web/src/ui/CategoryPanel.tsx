@@ -63,6 +63,7 @@ import {
   matchesParkingSite,
   parkingCredit,
 } from "../parking/parking.ts";
+import { onHoursChange } from "../place/currentHours.ts";
 import { byDrivingTime, useDrivingTimes } from "../place/drivingTimes.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
@@ -170,7 +171,7 @@ const openTime = (at: number, timeZone: string) =>
     minute: "2-digit",
   }).format(at);
 
-/** Open or closed at `at` (else now), for the places with opening hours. Rejects without the parser. */
+/** Open or closed at `at` (else now), for the places with opening hours. Rejects if what reads them did not load. */
 function openStatesOf(
   places: Place[],
   at?: number,
@@ -1222,6 +1223,24 @@ export function CategoryPanel() {
       });
     return () => controller.abort();
   }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
+
+  // Time passing changes the current rows and pins, never the chosen hour or search radius.
+  useEffect(() => {
+    if (at !== undefined || !openStates.size || !evaluated) return;
+    let cancelled = false;
+    const stop = onHoursChange(
+      results.map((p) => [p.lngLat, openStates.get(p.id)]),
+      async () => {
+        const states = await openStatesOf(results.filter((p) => openStates.has(p.id)));
+        if (tap.current) await tap.current;
+        if (!cancelled) setEvaluated((last) => (last === evaluated ? { ...last, states } : last));
+      },
+    );
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [at, evaluated, openStates, results, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(

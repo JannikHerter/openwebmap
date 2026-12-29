@@ -33,6 +33,7 @@ export function parkedPlace(spot: ParkingSpot): Place {
 
 /** "I parked here": a new spot, without the last one's note and end. Returns its place. */
 export function parkHere(lngLat: LngLat): Place {
+  cancelParkedLocation();
   const spot: ParkingSpot = { lngLat, at: new Date().toISOString() };
   writeStored(KEY, spot);
   return parkedPlace(spot);
@@ -44,6 +45,7 @@ export function editParked(change: {
   note?: string;
   until?: string | undefined;
 }): void {
+  if (change.lngLat) cancelParkedLocation();
   const spot = readParked();
   if (!spot) return;
   const { note, until, ...rest } = { ...spot, ...change };
@@ -78,17 +80,26 @@ export function useNow(): number {
   return now;
 }
 
-/** "Move" on the car's card is on: a tap on the map, or dragging the pin, puts the car there. */
-let moving = false;
+/** While Move is on, a tap on the map or dragging the pin puts the car there. */
+type ParkedMove = { locating?: "busy" | "failed" };
+let move: ParkedMove | undefined;
 const listeners = new Set<() => void>();
 
-export const isMovingParked = () => moving;
-export function setMovingParked(on: boolean): void {
-  moving = on;
+export const isMovingParked = () => move !== undefined;
+export const currentParkedMove = () => move;
+export function setParkedMove(next: ParkedMove | undefined): void {
+  move = next;
   for (const listener of listeners) listener();
 }
-export const useMovingParked = () =>
-  useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, isMovingParked);
+
+/** Choosing a spot by hand supersedes "Use my position" but leaves Move on. */
+export function cancelParkedLocation(): void {
+  if (move?.locating) setParkedMove({});
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+export const useMovingParked = () => useSyncExternalStore(subscribe, isMovingParked);
+export const useParkedMove = () => useSyncExternalStore(subscribe, currentParkedMove);

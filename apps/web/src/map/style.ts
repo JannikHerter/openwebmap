@@ -925,12 +925,19 @@ export function carryOverOverlays(
   const labelIndex = next.layers.findIndex(
     (l) => l.id === LABELS_START_LAYER || (driving3d && l.id === BUILDINGS_3D_LAYER),
   );
-  const base = [...next.layers];
+  // MapLibre keeps a layer's old minimum if the style diff omits it. Switching off
+  // the globe must reset the regional layers that withWorld raised to zoom 6.
+  const previousLayers = new Map(previous.layers.map((l) => [l.id, l]));
+  const base = next.layers.map((l) =>
+    l.minzoom === undefined && previousLayers.get(l.id)?.minzoom !== undefined
+      ? { ...l, minzoom: 0 }
+      : l,
+  );
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
   // Pitch and globe settings are applied on the live map. Resetting them here and
   // immediately setting them back makes MapLibre lay out all the visible tiles twice.
-  const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
+  const buildings = previousLayers.get(BUILDINGS_3D_LAYER);
   if (buildings?.type === "fill-extrusion" && buildings.layout?.visibility === "visible") {
     const index = base.findIndex((l) => l.id === BUILDINGS_3D_LAYER);
     const layer = base[index];

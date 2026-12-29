@@ -4,6 +4,7 @@
  * says which ranges it misses; this host loads them all at once, hands them over and asks again.
  */
 
+import { abortable } from "../lib/http.ts";
 import { type ByteRange, without } from "./ranges.ts";
 
 /** A file of the engine's data, as the manifest describes it. */
@@ -142,7 +143,8 @@ export class EngineHost {
         if (ranges.every((r) => asked.has(r.key))) throw new Error("The engine got no further");
         for (const r of ranges) asked.add(r.key);
         cost.roundTrips++;
-        await abortable(Promise.all(ranges.map((r) => this.fetch(r, cost))), signal);
+        const loaded = Promise.all(ranges.map((r) => this.fetch(r, cost)));
+        await (signal ? abortable(loaded, signal) : loaded);
       }
     } finally {
       this.wasm.owm_close(this.engine, job);
@@ -219,15 +221,5 @@ function nextTask(): Promise<void> {
   return new Promise((go) => {
     steps.push(go);
     tasks.port2.postMessage(null);
-  });
-}
-
-function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return work;
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener("abort", stop, { once: true });
-    if (signal.aborted) stop();
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
   });
 }

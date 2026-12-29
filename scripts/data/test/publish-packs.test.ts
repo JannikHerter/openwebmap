@@ -232,10 +232,19 @@ it("names a pack whose blocks aren't in its root by all of its bytes", () => {
   expect(run(["back"])).toBe("");
   expect(files()).toEqual(first);
 
+  // one of the same length in its place, whole in itself: not what the release before names
+  searchPack("search", "Trier");
+  expect(publish({ search: "search" })).toBe("");
+  const second = files();
+  searchPack("other", "Kiel");
+  writeFileSync(join(root, "data", first.search ?? ""), readFileSync(join(root, "other")));
+  expect(run(["back"])).toMatch(/isn't the pack/);
+  expect(files()).toEqual(second);
+
   searchPack("search", "Trier");
   const bytes = readFileSync(join(root, "search"));
   bytes[5000] = 1;
   writeFileSync(join(root, "search"), bytes);
   expect(publish({ search: "search" })).toMatch(/section houses: a sheet is damaged/);
-  expect(files()).toEqual(first);
+  expect(files()).toEqual(second);
 });

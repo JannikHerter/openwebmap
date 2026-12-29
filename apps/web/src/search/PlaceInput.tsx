@@ -48,6 +48,8 @@ interface Props {
   choiceKey: string | number;
   placeholder: string;
   onChange: (place: Place | null) => void;
+  /** Typing or choosing a result, even before a place is committed. */
+  onEdit?: () => void;
   /** Shown above the results when the input is empty and focused. */
   suggestions?: Place[];
   allowMyLocation?: boolean;
@@ -201,6 +203,7 @@ export function PlaceInput({
   choiceKey,
   placeholder,
   onChange,
+  onEdit,
   suggestions = [],
   allowMyLocation,
   autoFocus,
@@ -632,6 +635,7 @@ export function PlaceInput({
       return;
     }
     const id = ++choice.current;
+    onEdit?.();
     if (place.id.startsWith(NUMBER_PREFIX)) {
       const street = options.find((p) => place.id === `${NUMBER_PREFIX}${p.id}`);
       const next = street && withoutNumber(street, text);
@@ -714,6 +718,7 @@ export function PlaceInput({
           onClick={endQuiet}
           onChange={(e) => {
             choice.current++;
+            onEdit?.();
             endQuiet();
             // Handle a pasted link before the typeahead can send it to the geocoder.
             if (/https?:\/\//i.test(e.target.value)) {

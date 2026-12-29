@@ -260,6 +260,15 @@ test("results that come before the table of kinds wait for it, and so does Enter
   await waitFor(() => expect(pressed("Casino")).toBe("true"));
 });
 
+test("Enter before the table arrives finds parks in Dutch", async () => {
+  const table = lateTable();
+  await openApp("/", { stored: { language: "nl" } });
+  await fill(box("Zoek plaatsen en adressen"), "parken bij mij in de buurt");
+  await press("Enter");
+  await table.resolve();
+  await waitFor(() => expect(pressed("Park")).toBe("true"));
+});
+
 test("a table of kinds that comes during the search: the results wait for the town it asks for", async () => {
   const table = lateTable();
   const [named, town] = [later(), later()];
