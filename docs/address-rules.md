@@ -87,6 +87,7 @@ street say (where houses have a hamlet and no street: in the same hamlet), the r
 | a near one counts more: 1 ÷ (metres + 10) | assumed | |
 | nobody farther than 500 m is asked | experiment | Around Split 3 % of the houses and 11 % of the streets have no postcode then. A house of the same settlement up to 1 km away is right for 82 %, up to 2 km for 64 %, up to 5 km for 21 % of the houses, though nearly every settlement there has one postcode: in OSM some state another one than the register. And with 1 km an edited house would be felt in four times the area, everywhere. In the 26 regions nearly every house has a postcode |
 | a house or road that then has none gets its town's, if at least 9 of 10 objects of the town that state one state the same (`postcodes::fill`) | experiment | In Croatia every fifth house has nobody near who says it. Around Split, held back: houses 66.0 → 76.3 %, roads 53.9 → 66.7 %; filled in are 282 houses, 76 % of them right (from neighbours: 82 %). If at least 3 have to state one, it gets worse (houses 67.5 %), with 7 of 10 as with 9. With whatever comes most often it is the same for houses, but fewer of the new ones are right (72 %). No change in Namur, Tirol, Vysočina and Cottbus |
+| … else its municipality's, on the same condition | experiment | In some Croatian villages nobody states one. South of Zagreb: houses 22.4 → 60.8 %, held back 62.9 → 82.3 %, roads 36.3 → 72.9 %; filled in are 15,289 houses, 79 % of them right, as many as with the town's own there. Around Split 65 % of 89. If 5 of 10 were enough: 71 and 22 %. No change in Namur, Tirol, Vysočina and Cottbus |
 | a text that can't be a postcode of the country is no postcode | wiki, [Key:addr:postcode](https://wiki.openstreetmap.org/wiki/Key:addr:postcode) | shapes per country: see below |
 
 ### Town
@@ -301,8 +302,8 @@ It only finds the road (for its name in other languages); using it to choose str
 `postcodes.rs`: each postcode at the middle of the houses that state it or are in an area with it. Counted in whole numbers, so pieces and edits add up to the same
 list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
 
-The list also says which postcode a town has, for those of its houses that nobody near can tell ([above](#postcode)). A town can be large, so
-such an answer depends on more than what is near, and isn't one of `Evidence::ask`: whoever keeps the answers fills it in at the end, and again for a town whose
+The list also says which postcode a town or a municipality has, for those of its houses that nobody near can tell ([above](#postcode)). A town can be large, so
+such an answer depends on more than what is near, and isn't one of `Evidence::ask`: whoever keeps the answers fills it in at the end, and again for a town or municipality whose
 postcode has changed after an edit. What was filled in isn't counted in the list.
 
 An area with a postcode of its own ([boundary=postal_code](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code)) counts like one
@@ -620,4 +621,4 @@ Which place is the town there comes from documents only ([above](#the-town-in-co
 | Estonia | 73,022 | 88.7 % | 97.7 % | 97.9 % |
 | Portugal | 31,600 | 87.1 % | 90.3 % | 91.9 % |
 
-In Estonia 29 houses fewer than before have the right town anywhere in the answer, also as a place around (71,649 → 71,620). The postcode in Portugal is right for 92.7 % (dump 91.9 %); Estonia's register has almost none.
+In Estonia 29 houses fewer than before have the right town anywhere in the answer, also as a place around (71,649 → 71,620). The postcode in Portugal is right for 92.7 % (dump 91.9 %); Estonia's register has none.
