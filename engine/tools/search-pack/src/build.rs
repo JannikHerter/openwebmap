@@ -2059,8 +2059,7 @@ mod tests {
     #[test]
     fn a_place_on_the_line_between_areas_is_found_from_the_other_side() {
         let is_place = |l: &&str| l.contains(r#""type":"Place""#);
-        let mut places: String =
-            PLACES.lines().filter(|l| !is_place(l)).map(|l| format!("{l}\n")).collect();
+        let mut places: String = PLACES.lines().filter(|l| !is_place(l)).map(|l| format!("{l}\n")).collect();
         for i in 0..16 {
             // (eight of them to 5.625, then eight more)
             let lon = if i < 8 { 5.625 - 0.002 * (7 - i) as f64 } else { 5.625 + 0.004 * (i - 7) as f64 };
