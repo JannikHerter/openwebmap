@@ -120,6 +120,7 @@ pub fn take_with(
             "the store has the search's records: use owm-places, which updates them too".into(),
         ));
     }
+    store.kv.prepared = None;
     let mut taken = Taken { changes: changes.len(), ..Taken::default() };
     let first_zoom = store.kv.tiles.as_ref().map(|t| t.first_zoom);
     let mut touched = BTreeSet::new();

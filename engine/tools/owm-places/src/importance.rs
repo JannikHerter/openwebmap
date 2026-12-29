@@ -54,7 +54,7 @@ pub fn keep(store: &mut Store, file: impl BufRead) -> io::Result<()> {
         return Err(io::Error::other("no page views in the file"));
     }
     all.sort_unstable();
-    store.kv.records = None;
+    (store.kv.records, store.kv.prepared) = (None, None);
     let old = store.kv.numbers(Section::Views, 0, u64::MAX);
     // (one commit: whoever stops this halfway has the older table and its records)
     old.into_iter().try_for_each(|n| store.kv.put((Section::Views, n), vec![]))?;

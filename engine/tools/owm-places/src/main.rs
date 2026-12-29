@@ -12,6 +12,7 @@ mod objects;
 mod postcodes;
 mod records;
 mod score;
+mod shares;
 mod tags;
 
 use std::cell::RefCell;
@@ -22,6 +23,7 @@ use std::process::ExitCode;
 
 use owm_living::apply::Delta;
 use owm_living::follow::{Part, follow, next_file, open_base, take_with};
+use owm_living::kv::Section;
 use owm_living::store::{Store, compare};
 use serde_json::Value;
 
@@ -31,6 +33,9 @@ const USAGE: &str =
     "owm-places compute [--views <qrank.csv>] <country> <dump.jsonl> <osm.pbf> [<changes.osc.gz> …]
 owm-places records [--views <qrank.csv>] <store> [<records.jsonl or -> [<time>]]
                                                             the same inside a store of owm-living: `apply` keeps them up to date
+owm-places prepare [--views <qrank.csv>] <store>            for a large store, what `records` does on several machines: this once,
+owm-places share <n>/<of> <store> <file>                    this on each of them, with a copy of the prepared store,
+owm-places join <store> <files…>                            and then this once, with the files of all
 owm-places apply <store> <changes.osc.gz>…                  takes the region's daily files into the store
 owm-places follow <folder> <region.poly> <daily url> [once] keeps <folder>/live up to date with OSM: `owm-living follow`, with records
 owm-places mark <mark> <store>                              remembers in the folder <mark> how the store is now. It shares the
@@ -53,7 +58,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(|a| &**a).collect();
     let (views, args) = match &args[..] {
-        [what @ ("compute" | "records"), "--views", file, rest @ ..] => {
+        [what @ ("compute" | "records" | "prepare"), "--views", file, rest @ ..] => {
             (Some(*file), [&[*what], rest].concat())
         }
         all => (None, all.to_vec()),
@@ -70,7 +75,7 @@ fn main() -> ExitCode {
             dump::whole(Path::new(out), |each| compute::run(&region, home, views, each))
         })(),
         ["records", dir, out @ ..] if out.len() <= 2 => (|| {
-            let mut store = Store::open(Path::new(dir))?;
+            let mut store = open(dir)?;
             if let Some(file) = views {
                 importance::keep(&mut store, BufReader::with_capacity(1 << 20, File::open(file)?))?;
             }
@@ -92,8 +97,30 @@ fn main() -> ExitCode {
                 std::fs::rename(part, out)
             })
         })(),
+        ["prepare", dir] => (|| {
+            let mut store = open(dir)?;
+            if let Some(file) = views {
+                importance::keep(&mut store, BufReader::with_capacity(1 << 20, File::open(file)?))?;
+            }
+            living::prepare(&mut store)?;
+            store.kv.commit()?;
+            Ok(())
+        })(),
+        ["share", which, dir, out] => (|| {
+            let numbers = which.split_once('/').and_then(|(n, of)| Some((n.parse().ok()?, of.parse().ok()?)));
+            let (n, of) = numbers.ok_or_else(|| io::Error::other(format!("{which} isn't a share like 1/8")))?;
+            let store = open(dir)?;
+            dump::whole_from(Path::new(out), |out| shares::share(&store, &SETTINGS, n, of, out))
+        })(),
+        ["join", dir, files @ ..] if !files.is_empty() => (|| {
+            let mut store = open(dir)?;
+            let open = |file: &&str| Ok(BufReader::with_capacity(1 << 20, File::open(file)?));
+            shares::join(&mut store, files.iter().map(open).collect::<io::Result<_>>()?)?;
+            store.kv.commit()?;
+            Ok(())
+        })(),
         ["apply", dir, files @ ..] if !files.is_empty() => (|| {
-            let mut store = Store::open(Path::new(dir))?;
+            let mut store = open(dir)?;
             let base = open_base(&store)?;
             for file in files {
                 let start = std::time::Instant::now();
@@ -111,7 +138,7 @@ fn main() -> ExitCode {
             follow(Path::new(dir), Path::new(region), daily, true, Some(&update))
         }
         ["mark", mark, dir] => (|| {
-            let mut store = Store::open(Path::new(dir))?;
+            let mut store = open(dir)?;
             living::complete(&store)?;
             let mark = Mark::create(Path::new(mark))?;
             let now = mark.now(&mut store)?;
@@ -125,7 +152,7 @@ fn main() -> ExitCode {
             })
         }
         ["check", dir, new] => (|| {
-            let mut store = Store::open(Path::new(dir))?;
+            let mut store = open(dir)?;
             let sequence = store.kv.sequence;
             let mut fresh = Store { kv: store.kv.fork(Path::new(new), sequence)? };
             living::build(&mut fresh, &SETTINGS)?;
@@ -163,9 +190,31 @@ fn main() -> ExitCode {
     }
 }
 
+/// A store with data. `Store::open` makes a new one of a folder that has none, and from a mistyped path came records of nothing.
+fn open(dir: &str) -> io::Result<Store> {
+    let store = Store::open(Path::new(dir))?;
+    if store.kv.numbers(Section::Objects, 0, u64::MAX).is_empty() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{dir}: no store with OSM's data")));
+    }
+    Ok(store)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_without_a_store_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("owm-places-none-{}", std::process::id()));
+        for _ in 0..2 {
+            assert_eq!(open(dir.to_str().unwrap()).err().map(|e| e.kind()), Some(io::ErrorKind::NotFound));
+            // and one that is there, with other files
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("region.poly"), "x").unwrap();
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing was made there");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_day_is_taken_once_and_none_is_left_out() {

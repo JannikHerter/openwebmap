@@ -282,6 +282,8 @@ pub fn build_from(
     if !kv.keys().is_empty() {
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, "there is a store already"));
     }
+    // (changes can have removed everything from one that had them)
+    (kv.tiles, kv.records, kv.prepared) = (None, None, None);
     let mut writer = kv.start_pack()?;
     let sorter = |share: usize| Sorter::new(dir, memory / share);
     let mut positions = Positions::new(dir)?;

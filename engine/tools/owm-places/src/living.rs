@@ -5,8 +5,9 @@
 //! byte for byte what a new computation gives. This rests on `change::felt` of the address rules, which says where the
 //! addresses of others can differ after an object changed.
 
-use std::collections::hash_map::Entry;
+use std::collections::hash_map::{Entry, RandomState};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::BuildHasher;
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,7 +27,7 @@ use owm_living::bytes::{Reader as Bytes, Writer};
 use owm_living::cell::{Bounds, Cell, World};
 use owm_living::draw::Reader;
 use owm_living::follow::Part;
-use owm_living::kv::Section;
+use owm_living::kv::{PackWriter, Section};
 use owm_living::model::{Kind, ObjId, Pos, Relation, Tags};
 use owm_living::places;
 use owm_living::store::Store;
@@ -379,12 +380,15 @@ fn postcode_block((country, code): &Key) -> u64 {
     letters.fold(0, |all, b| all << 8 | b as u64)
 }
 
-type Sums = BTreeMap<Key, Sum>;
+pub type Sums = BTreeMap<Key, Sum>;
 
 fn read_sums(store: &Store, block: u64) -> io::Result<Sums> {
+    store.kv.get((Section::Postcodes, block))?.map_or(Ok(Sums::new()), |data| decode_sums(&data))
+}
+
+pub fn decode_sums(data: &[u8]) -> io::Result<Sums> {
     let mut sums = Sums::new();
-    let Some(data) = store.kv.get((Section::Postcodes, block))? else { return Ok(sums) };
-    let data = unpack(&data)?;
+    let data = unpack(data)?;
     let mut r = Bytes::new(&data);
     while !r.is_empty() && r.ok() {
         let key = (text(&mut r), text(&mut r));
@@ -398,7 +402,7 @@ fn read_sums(store: &Store, block: u64) -> io::Result<Sums> {
     if r.ok() { Ok(sums) } else { Err(broken("postcodes")) }
 }
 
-fn encode_sums<'a>(sums: impl Iterator<Item = (&'a Key, &'a Sum)>) -> io::Result<Vec<u8>> {
+pub fn encode_sums<'a>(sums: impl Iterator<Item = (&'a Key, &'a Sum)>) -> io::Result<Vec<u8>> {
     let mut out = Writer::default();
     for ((country, code), sum) in sums {
         out.bytes(country.as_bytes());
@@ -756,15 +760,35 @@ const OURS: [Section; 6] = [
     Section::PostcodeRecords,
 ];
 
+fn numbers(store: &Store, section: Section) -> Vec<u64> {
+    store.kv.numbers(section, 0, u64::MAX)
+}
+
 /// Makes all records, whatever is there. The caller commits.
 pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     let start = std::time::Instant::now();
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
-    let numbers = |store: &Store, section| store.kv.numbers(section, 0, u64::MAX);
+    prepare(store)?;
+    took("relations and villages");
+    let mut writer = store.kv.start_pack()?;
+    let mut counted = Sums::new();
+    make(store, &pieces(store), settings, |piece, block, sums| {
+        join(&mut counted, sums);
+        if block.is_empty() { Ok(()) } else { writer.add((Section::Records, piece.0), &block) }
+    })?;
+    took("records");
+    finish(store, writer, &counted)?;
+    took("postcodes");
+    Ok(())
+}
+
+/// The first part of [`build`]: where relations and villages are, which every piece asks for. The caller commits, and
+/// [`make`] and [`finish`] take only what was made from this very preparation.
+pub fn prepare(store: &mut Store) -> io::Result<()> {
     let old = OURS.map(|s| numbers(store, s).into_iter().map(move |n| (s, n)).collect::<Vec<_>>()).concat();
+    // (should this stop halfway, nobody takes what is left for complete)
+    (store.kv.records, store.kv.prepared) = (None, None);
     if !old.is_empty() {
-        // (should this stop halfway, nobody takes what is left for complete)
-        store.kv.records = None;
         old.into_iter().try_for_each(|key| store.kv.put(key, vec![]))?;
         store.kv.commit()?;
     }
@@ -799,7 +823,6 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
         homes.extend(found);
         Ok(())
     })?;
-    took("where the relations and villages are");
     homes.sort_unstable();
     let homes: Vec<_> = homes.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)).collect();
     let mut writer = store.kv.start_pack()?;
@@ -815,13 +838,30 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     };
     on_all_cores(store, &homes, encode, |home, block| writer.add((home[0].0, home[0].1.0), &block))?;
     store.kv.add_pack(writer)?;
-    took("relations and villages");
+    // (a number nobody else has: the standard library's own random keys)
+    store.kv.prepared = Some(RandomState::new().hash_one(store.kv.sequence));
+    Ok(())
+}
 
+/// Everywhere where something is.
+pub fn pieces(store: &Store) -> Vec<Cell> {
     let cells = [Section::Objects, Section::Shapes].map(|s| numbers(store, s)).concat();
     let pieces: BTreeSet<Cell> = cells.into_iter().map(|c| Cell(c).up_to(PIECE)).collect();
-    let pieces: Vec<Cell> = pieces.into_iter().collect();
-    let mut writer = store.kv.start_pack()?;
-    let mut counted = Sums::new();
+    pieces.into_iter().collect()
+}
+
+pub fn join(all: &mut Sums, some: Sums) {
+    some.into_iter().for_each(|(key, sum)| all.entry(key).or_default().join(&sum));
+}
+
+/// The second part of [`build`], by far the longest: the records of `pieces`, block by block in their order, and what
+/// they say about postcodes.
+pub fn make(
+    store: &Store,
+    pieces: &[Cell],
+    settings: &Settings,
+    mut each: impl FnMut(Cell, Vec<u8>, Sums) -> io::Result<()>,
+) -> io::Result<()> {
     let ask = |near: &mut Near, piece: &Cell| {
         let mut records = near.ask(*piece, settings, None)?;
         records.retain(|_, w| *w != Written::default());
@@ -831,16 +871,13 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
         }
         Ok((encode_records(*piece, &records)?, counted))
     };
-    on_all_cores(store, &pieces, ask, |piece, (block, some)| {
-        for (key, sum) in some {
-            counted.entry(key).or_default().join(&sum);
-        }
-        if block.is_empty() { Ok(()) } else { writer.add((Section::Records, piece.0), &block) }
-    })?;
-    took("records");
+    on_all_cores(store, pieces, ask, |piece, (block, sums)| each(*piece, block, sums))
+}
 
+/// The last part of [`build`]: the postcodes, with what all pieces together say about them.
+pub fn finish(store: &mut Store, mut writer: PackWriter, counted: &Sums) -> io::Result<()> {
     let (mut blocks, mut pieces) = (BTreeMap::<u64, Vec<_>>::new(), BTreeMap::<Cell, Vec<_>>::new());
-    for (key, sum) in &counted {
+    for (key, sum) in counted {
         let piece = sum.middle().map(piece_at).ok_or_else(|| broken("postcodes"))?;
         pieces.entry(piece).or_default().push((key, sum));
         blocks.entry(postcode_block(key)).or_default().push((key, sum));
@@ -856,8 +893,7 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
         if block.is_empty() { Ok(()) } else { writer.add((Section::PostcodeRecords, piece.0), &block) }
     })?;
     store.kv.add_pack(writer)?;
-    store.kv.records = Some(VERSION);
-    took("postcodes");
+    (store.kv.records, store.kv.prepared) = (Some(VERSION), None);
     Ok(())
 }
 
@@ -1120,6 +1156,12 @@ pub fn complete(store: &Store) -> io::Result<()> {
     Err(io::Error::other(format!("{dir} has {what} records, not version {VERSION}: `owm-places records` makes them")))
 }
 
+/// The number of the store's preparation. An error if [`prepare`] wasn't the last that happened to it.
+pub fn prepared(store: &Store) -> io::Result<u64> {
+    let first = || io::Error::other(format!("{}: `owm-places prepare` comes first", store.kv.dir().display()));
+    store.kv.prepared.ok_or_else(first)
+}
+
 /// The names of the countries whose borders are in these blocks of relations, by their code: a line for each border.
 fn named_countries(store: &Store, blocks: &[u64]) -> io::Result<BTreeMap<String, Vec<u8>>> {
     let mut all: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -1192,8 +1234,10 @@ mod tests {
     use super::*;
     use crate::importance;
     use crate::mark::Mark;
+    use crate::shares;
     use owm_living::apply::apply;
     use owm_living::build::build_from;
+    use owm_living::follow::take;
     use owm_living::model::{Member, Node, Object as Osm, Way};
     use owm_living::osc::Change;
     use owm_living::pbf::Header;
@@ -1359,6 +1403,105 @@ mod tests {
                 .unwrap();
         }
         store.kv.commit().unwrap();
+    }
+
+    /// Several machines make the same as one, whoever is ready first. Never from two preparations.
+    #[test]
+    fn shares_together_are_the_whole() {
+        let settings = Settings { home: "lu" };
+        let mut random = Random(3);
+        let mut state: BTreeMap<ObjId, Osm> = random.areas().into_iter().map(|o| (o.id(), o)).collect();
+        for _ in 0..200 {
+            let id = random.id();
+            state.insert(id, random.object(id));
+        }
+        let (one, other) = (folder("whole".into()), folder("shares".into()));
+        let mut whole = built(&state, &one, &settings);
+        let sequence = whole.kv.sequence;
+        let mut store = Store { kv: whole.kv.fork(&other, sequence).unwrap() };
+        let make = |store: &Store, n, of| {
+            let mut file = vec![];
+            shares::share(store, &settings, n, of, &mut file).map(|()| file)
+        };
+        assert!(make(&store, 1, 3).is_err(), "a store that has its records");
+        prepare(&mut store).unwrap();
+        store.kv.commit().unwrap();
+        drop(store);
+        let mut store = Store::open(&other).unwrap();
+        assert!(!compare(&whole, &store).unwrap().different.is_empty());
+        let [a, b, c] = [1, 2, 3].map(|n| make(&store, n, 3).unwrap());
+        let least = |file: &Vec<u8>| assert!(file.len() > 1000, "a share without records tests nothing");
+        [&a, &b, &c].into_iter().for_each(least);
+        assert!(make(&store, 4, 3).is_err() && make(&store, 0, 3).is_err());
+        let two = make(&store, 1, 2).unwrap();
+        for wrong in [vec![&a, &b], vec![&a, &b, &b], vec![&two, &b, &c], vec![&a, &b, &c[..c.len() - 1].to_vec()]] {
+            let files = wrong.into_iter().map(|f| &f[..]).collect();
+            assert!(shares::join(&mut store, files).is_err());
+        }
+        // prepared again, maybe with other page views, or changed since
+        let changed = folder("shares-changed".into());
+        let mut again = Store { kv: store.kv.fork(&changed, sequence).unwrap() };
+        assert_eq!(make(&again, 1, 3).unwrap(), a, "a copy, as on another machine");
+        prepare(&mut again).unwrap();
+        assert!(shares::join(&mut again, vec![&a[..], &b, &c]).is_err());
+        take(&mut again, None, vec![Change::Set(random.corner(61))], sequence + 1).unwrap();
+        assert!(make(&Store::open(&changed).unwrap(), 1, 3).is_err());
+
+        shares::join(&mut store, vec![&c[..], &a, &b]).unwrap();
+        store.kv.commit().unwrap();
+        complete(&store).unwrap();
+        assert!(prepared(&store).is_err());
+        assert_eq!(compare(&whole, &store).unwrap().different, []);
+        [one, other, changed].into_iter().for_each(|dir| std::fs::remove_dir_all(dir).unwrap());
+    }
+
+    /// The only house is removed, and another region built in the same folder: nothing says that it has its records.
+    #[test]
+    fn an_emptied_store_that_is_built_again_has_no_records() {
+        let settings = Settings { home: "lu" };
+        let dir = folder("emptied".into());
+        let Osm::Node(house) = Random(1).corner(1) else { panic!("a corner is a node") };
+        let tags = NODES[2].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let house = Osm::Node(Node { tags: Tags::new(tags), ..house });
+        let read = |wanted: &[Kind], each: &mut dyn FnMut(Osm)| {
+            wanted.contains(&Kind::Node).then(|| each(house.clone()));
+            Ok(Header::default())
+        };
+        let mut store = Store { kv: build_from(&read, &dir, 1 << 20).unwrap() };
+        build(&mut store, &settings).unwrap();
+        store.kv.commit().unwrap();
+        change(&mut store, vec![vec![Change::Delete(house.id())]], &settings);
+        assert!(store.kv.keys().is_empty() && store.kv.records.is_some());
+        drop(store);
+        let store = Store { kv: build_from(&read, &dir, 1 << 20).unwrap() };
+        assert!(!store.kv.keys().is_empty() && complete(&store).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A village without any border or other relation, in more shares than it has pieces.
+    #[test]
+    fn a_store_without_relations_can_be_shared() {
+        let settings = Settings { home: "lu" };
+        let mut random = Random(5);
+        let nodes = (1..=20).map(|id| random.object(ObjId { kind: Kind::Node, id }));
+        let state: BTreeMap<ObjId, Osm> = nodes.map(|o| (o.id(), o)).collect();
+        let (one, other) = (folder("few-whole".into()), folder("few-shares".into()));
+        let mut whole = built(&state, &one, &settings);
+        assert!(numbers(&whole, Section::Shapes).is_empty() && !numbers(&whole, Section::Records).is_empty());
+        let sequence = whole.kv.sequence;
+        let mut store = Store { kv: whole.kv.fork(&other, sequence).unwrap() };
+        prepare(&mut store).unwrap();
+        let of = pieces(&store).len() + 1;
+        let files: Vec<Vec<u8>> = (1..=of)
+            .map(|n| {
+                let mut file = vec![];
+                shares::share(&store, &settings, n, of, &mut file).map(|()| file).unwrap()
+            })
+            .collect();
+        shares::join(&mut store, files.iter().map(|f| &f[..]).collect()).unwrap();
+        store.kv.commit().unwrap();
+        assert_eq!(compare(&whole, &store).unwrap().different, []);
+        [one, other].into_iter().for_each(|dir| std::fs::remove_dir_all(dir).unwrap());
     }
 
     /// The rule everything rests on: a store that took edits is the same, byte by byte, as one built from nothing.
