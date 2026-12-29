@@ -169,11 +169,15 @@ fn further_tags_are_found_by_a_places_number() {
     let blocks = [0, 1, 2].map(block);
     let sizes = [0, 1, 2].map(|i| blocks[i].len() as u32);
     let list = details::write::list(&sizes);
-    let link = |number| details::link(&list, Link { at: 1000, len: 50 }, number);
     let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
+    let end = 1050 + (first + last) as u64;
+    let link_to = |number, end| details::link(&list, Link { at: 1000, len: 50 }, number, end);
+    let link = |number| link_to(number, end);
     assert_eq!(link(31), Some(Link { at: 1050, len: first }));
     assert_eq!((link(32), link(96)), (None, None));
     assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last }));
+    // (the last one reaches into the next area)
+    assert!(link_to(31, end - 1).is_some() && link_to(64, end - 1).is_none());
     for (number, tags) in &places {
         let block = &blocks[(number / IN_BLOCK) as usize];
         let mut found = details::tags(block, *number, &shared).unwrap();
@@ -188,7 +192,7 @@ fn further_tags_are_found_by_a_places_number() {
                 let mut b = block.clone();
                 b[i] = v;
                 for b in [&b[..], &b[..i]] {
-                    let _ = (details::tags(b, 31, &shared), details::link(b, Link::default(), 70));
+                    let _ = (details::tags(b, 31, &shared), details::link(b, Link::default(), 70, 1 << 40));
                 }
             }
         }
@@ -316,7 +320,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         (
             "links of details",
             details::write::list(&[9, 0]),
-            Box::new(|b| details::link(b, Link::default(), 5).is_some()),
+            Box::new(|b| details::link(b, Link::default(), 5, 1 << 40).is_some()),
         ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
         (
@@ -510,8 +514,11 @@ fn what_blocks_say_they_take_is_what_they_take() {
     let mut points = Vec::new();
     area::write::points(&mut points, &(0..30_000).map(|i| (i, 100, 100)).collect::<Vec<_>>());
     points.push(0);
+    let many = Area { places: 30_000, ..small };
+    // (the last one is a place of the next area)
+    assert!(area::PlacePoints::parse(&points, &Area { places: 29_999, ..small }).is_none());
     check("points of an area", &points, &|b| {
-        let points = area::PlacePoints::parse(b, &small).unwrap();
+        let points = area::PlacePoints::parse(b, &many).unwrap();
         let said = points.memory();
         (Box::new(points), said)
     });

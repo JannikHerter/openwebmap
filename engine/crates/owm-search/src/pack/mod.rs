@@ -463,14 +463,6 @@ struct Joined {
 #[derive(Default)]
 struct Pending(Cell<bool>);
 
-/// What is asked for because it may be needed next: it may be missing now, but not be damaged or too much.
-fn ahead<T>(a: Answer<T>) -> Answer<()> {
-    match a {
-        Err(Stop::Damaged) => Err(Stop::Damaged),
-        _ => Ok(()),
-    }
-}
-
 impl Pending {
     fn now<T>(&self, a: Answer<T>) -> Answer<Option<T>> {
         match a {
@@ -587,6 +579,12 @@ impl<'a> Searcher<'a> {
         let mut session = self.session.borrow_mut();
         session.memory = session.memory.saturating_add(memory);
         if session.memory > self.pack.limits.memory { Err(Stop::Damaged) } else { Ok(()) }
+    }
+
+    /// What is asked for because it may be needed next: it may be missing now. If it is damaged, that is for
+    /// what needs it to say, but too much memory ends the search here too.
+    fn ahead<T>(&self, _: Answer<T>) -> Answer<()> {
+        self.takes(0)
     }
 
     /// … and for the next search. (What is too much for this one doesn't stay either.)
@@ -718,7 +716,7 @@ impl<'a> Searcher<'a> {
         let number = place.id - self.pack.areas[area].first_id;
         let h = self.header(area)?;
         let list = self.store.linked(self.pack.id, "areas", h.details)?;
-        let link = details::link(&list, h.details, number).ok_or(Stop::Damaged)?;
+        let link = details::link(&list, h.details, number, self.pack.areas[area].end).ok_or(Stop::Damaged)?;
         let block = self.store.linked(self.pack.id, "areas", link)?;
         // (for a filter this may be read for thousands of places)
         self.worked((list.len() + block.len()) / 64);
@@ -943,9 +941,9 @@ impl<'a> Searcher<'a> {
             .collect();
         // what the ranking will ask for next, with the first load
         for (_, word, _) in &forms {
-            ahead(self.address_words(word, true))?;
+            self.ahead(self.address_words(word, true))?;
             if let (Some(c), None) = (self.guess.get(), kind) {
-                ahead(self.branch(&tree::country_word(c, word), true))?;
+                self.ahead(self.branch(&tree::country_word(c, word), true))?;
             }
         }
         // a word that no place has: nothing else has to be loaded to know that none fits
@@ -1123,7 +1121,7 @@ impl<'a> Searcher<'a> {
             if short {
                 let top = self.pack.areas[area].top;
                 if !self.is_apart::<Places>("areas", top.at) {
-                    ahead(self.store.linked(self.pack.id, "areas", top))?;
+                    self.ahead(self.store.linked(self.pack.id, "areas", top))?;
                 }
             }
             let Some(h) = pending.now(self.header(area))? else { continue };

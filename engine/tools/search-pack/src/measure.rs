@@ -63,8 +63,10 @@ pub struct Host {
     trace: bool,
     /// what each round trip of the last requests was for: sections and their kB
     trips: Vec<BTreeMap<String, usize>>,
+    /// arrives with a wrong byte
+    pub broken: Option<Range>,
     /// what the last requests loaded, before ranges are joined
-    loaded: Vec<Range>,
+    pub loaded: Vec<Range>,
 }
 
 impl Host {
@@ -86,6 +88,7 @@ impl Host {
             by_section: BTreeMap::new(),
             trace: false,
             trips: Vec::new(),
+            broken: None,
             loaded: Vec::new(),
         })
     }
@@ -153,20 +156,25 @@ impl Host {
         Ok((out.into_iter().flatten().collect(), t))
     }
 
-    /// For tests: the answer to a request that has another one of the same begin after some of its steps,
-    /// which is answered before it goes on. `None` if it has its answer before that.
+    /// For tests: the answers to a request and to another one of the same, which begins after some steps of
+    /// it and is answered before it goes on. `None` if the first one has its answer before that.
     #[cfg(test)]
-    pub fn overlapped(&mut self, request: &str, steps: usize) -> io::Result<Option<(u16, String)>> {
+    pub fn overlapped(&mut self, request: &str, steps: usize) -> io::Result<Option<[(u16, String); 2]>> {
         let (path, query) = request.split_once('?').unwrap_or((request, ""));
         let store = self.store.clone();
         let mut t = Traffic::default();
         let mut one = self.pack.request(path, query);
+        let mut second = None;
         let id = store.begin();
         for step in 0.. {
             if step == steps {
                 let mut other = self.pack.request(path, query);
-                while let Step::Load = other.step(&store) {
-                    assert!(self.load(&store, &mut t)?, "{request} waits for nothing");
+                while second.is_none() {
+                    match other.step(&store) {
+                        Step::Done(answer) => second = Some(answer),
+                        Step::Load => assert!(self.load(&store, &mut t)?, "{request} waits for nothing"),
+                        Step::Failed => panic!("{request}: other failed, {steps}"),
+                    }
                 }
                 assert_eq!(self.pack.strays(), 0, "{request}: other, {steps}");
             }
@@ -175,7 +183,7 @@ impl Host {
             match state {
                 Step::Done(answer) => {
                     store.end(id);
-                    return Ok((step >= steps).then_some(answer));
+                    return Ok(second.map(|other| [answer, other]));
                 }
                 Step::Load => assert!(self.load(&store, &mut t)?, "{request} waits for nothing"),
                 Step::Failed => panic!("{request} failed"),
@@ -211,7 +219,10 @@ impl Host {
             println!("  load {}: {now:?}", t.round_trips);
         }
         for r in merge(&wants, GAP, 4 << 20) {
-            let bytes = self.read(r)?;
+            let mut bytes = self.read(r)?;
+            if let Some(at) = self.broken.and_then(|b| b.offset.checked_sub(r.offset)) {
+                bytes.get_mut(at as usize).into_iter().for_each(|b| *b ^= 1);
+            }
             t.requests += 1;
             t.bytes += bytes.len();
             store.provide(r.pack, r.offset, &bytes);

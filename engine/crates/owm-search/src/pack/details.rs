@@ -15,8 +15,8 @@ use crate::model::Names;
 pub const IN_BLOCK: u32 = 32;
 
 /// The block of a place that has any, by its number after the area's first one. `list`: where the list
-/// was, the blocks follow it.
-pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
+/// was, the blocks follow it. `end`: where the area's last block ends (what is behind it is another area's).
+pub fn link(bytes: &[u8], list: Link, number: u32, end: u64) -> Option<Link> {
     let mut r = Reader(bytes);
     let mut at = list.at.checked_add(list.len as u64)?;
     let block = (number / IN_BLOCK) as usize;
@@ -24,7 +24,7 @@ pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
         // (a length of 0: no place there has any)
         let len: u32 = r.varint()?.try_into().ok()?;
         if i == block {
-            return (len > 0).then_some(Link { at, len });
+            return (len > 0 && at.checked_add(len as u64)? <= end).then_some(Link { at, len });
         }
         at = at.checked_add(len as u64)?;
     }
