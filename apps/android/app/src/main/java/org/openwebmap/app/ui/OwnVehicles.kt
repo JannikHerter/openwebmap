@@ -28,6 +28,8 @@ import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.OwnVehicle
+import org.openwebmap.app.core.model.TRUCK_HEIGHT
+import org.openwebmap.app.core.model.TRUCK_WEIGHT
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.text.DistanceUnits
@@ -49,17 +51,17 @@ internal fun VehicleChip(vm: AppViewModel, prefs: Prefs) {
             // starts from what is set now, so that nothing has to be typed twice
             "add" -> editing = OwnVehicle(
                 id = "v" + System.currentTimeMillis().toString(36), kind = o.vehicle, fuel = prefs.carFuel.takeUnless { o.evRangeKm > 0 },
-                rangeKm = o.evRangeKm, batteryKwh = o.evBatteryKwh, maxKw = o.evMaxKw, plugs = o.evPlugs, heightM = o.truckHeightM, weightT = o.truckWeightT,
+                rangeKm = o.evRangeKm, batteryKwh = o.evBatteryKwh, maxKw = o.evMaxKw, plugs = o.evPlugs, heightM = o.truckHeightM ?: 0.0, weightT = o.truckWeightT ?: 0.0,
             )
-            else -> prefs.vehicles.firstOrNull { it.id == key }?.let { vm.chooseVehicle(it, o) }
-                ?: vm.setOptions(o.anyVehicle(Vehicle.valueOf(key)))
+            else -> prefs.vehicles.firstOrNull { it.id == key }?.let(vm::chooseVehicle)
+                ?: vm.setOptions { anyVehicle(Vehicle.valueOf(key)) }
         }
     }
     editing?.let { vehicle ->
         VehicleDialog(
             vehicle, prefs.distanceUnits,
-            onSave = { vm.saveVehicle(it, o) },
-            onDelete = if (vehicle in prefs.vehicles) ({ vm.deleteVehicle(vehicle, o) }) else null,
+            onSave = vm::saveVehicle,
+            onDelete = if (vehicle in prefs.vehicles) ({ vm.deleteVehicle(vehicle) }) else null,
             onDismiss = { editing = null },
         )
     }
@@ -109,8 +111,8 @@ private fun VehicleDialog(vehicle: OwnVehicle, units: DistanceUnits, onSave: (Ow
             )
         }
         kind == Vehicle.TRUCK -> {
-            val h = parse(height)?.takeIf { it in 1.5..5.0 }
-            val w = parse(weight)?.takeIf { it in 2.0..60.0 }
+            val h = parse(height)?.takeIf { it in TRUCK_HEIGHT }
+            val w = parse(weight)?.takeIf { it in TRUCK_WEIGHT }
             if (h == null || w == null) null else edited.copy(heightM = h, weightT = w)
         }
         else -> edited

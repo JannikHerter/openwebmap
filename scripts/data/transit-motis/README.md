@@ -56,8 +56,8 @@ built with the time as nigiri reads it, and only then it is raised (`apply_given
 - **Everybody's time for a station isn't passed on to its platforms**, as before the patch. Of our 434 files (2026-12-27) that concerns one:
   8 changes between the platforms of two neighbouring stations in Saint-Nazaire (`fr-yceo`) may be 2 to 3 minutes shorter than the
   stations' time (computed from the file, not looked up in a timetable).
-- **Known limit:** MOTIS can't tell for whom a time is. So at those stops everybody else still gets the shorter time, as
-  without the patch, and a trip that needs *more* than everybody doesn't get it. Changing that means changing the search itself.
+- MOTIS itself gives everybody the shorter time. The transit service checks who may use it on plans (below).
+  A trip that needs *more* than everybody still doesn't get that longer minimum.
 - Only the direction that the file gives. The way back has its own row or none.
 - Between stops of two files there is no given time. MOTIS keeps no time over 255 minutes: two Swedish stops ask for 5 and 10 hours.
 - In a group of more than two linked stops, ways of more than 15 minutes (`max_footpath_length`) aren't built, as before. But where there is a shorter one, it gets the
@@ -68,6 +68,22 @@ importer has changed: an import into a folder with an older `tt.bin` keeps that 
 The daily import on GitHub starts empty. Elsewhere the new times come with the next changed file.
 The patch has tests (`loader.build_footpaths_not_shorter_than_given`); the image build doesn't run them, but
 `scripts/ci/smoke-transit-walks.py` checks the given time on a tiny feed.
+
+### Which trips can make a short change
+
+The import keeps a second file, `short-transfers.sqlite`, beside the timetable. From the same prepared feeds it
+takes only changes with both a general minimum and a shorter rule for certain trips or routes
+(`transit-short-transfers.py`). In the transit service, `short-transfers.ts` checks the time between getting off
+and boarding, including any walk, using live times when available. It picks the
+[most specific matching rule](https://gtfs.org/documentation/schedule/reference/#transferstxt) in that direction.
+The service keeps every valid journey, including short connections the file promises.
+
+When a too-short connection hides a later one, the service asks MOTIS once more with the missing minimum,
+checks those trips too and adds alternatives within the same page. When no trip on the first page works,
+it takes the new page, which can reach further. This extra search needs the longer time
+at *every* change. It can miss an alternative that itself needs a short connection elsewhere. The searches for
+backup plans after a missed change have a shared deadline, so only the check runs there. Reach areas
+and older imports without the second file still use MOTIS' shortest time.
 
 ## The same train in two feeds
 
@@ -94,7 +110,13 @@ otherwise a stop is the closest of the train's remaining ones. Both only up to 6
 apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
 stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled. The later one still counts when the other
 feed numbers its stops or cancels the whole train, and between two feeds when a third one's copy stayed.
-An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
+An update that numbers its stops or assigns a platform explicitly works as before.
+
+SNCF sometimes marks a platform as skipped and gives the station immediately afterwards at the same time.
+Before choosing the service day or matching stops, `nigiri-days.patch` counts these two entries as one call,
+using the scheduled stop ID and the second entry's prediction. This works whichever copy stayed. Both IDs must
+belong to the same station, with at least one matching arrival or departure timestamp and no conflicting one.
+Distance or an equal delay alone would also match separate calls (`rt.merged_copy_update_platform_change`).
 
 nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
 images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
@@ -128,11 +150,14 @@ for all GTFS-RT feeds, and makes no copy (VDV AUS and SIRI, which we have none o
 The same happened without an alert, when a train had a real-time copy from a delay and was then cancelled in the same round, by the same
 feed or another one: `cancel_run` only set a flag on the copy, which the search doesn't read. `nigiri-rt.patch` closes the trip's stops in
 the copy too, as nigiri does with a skipped stop. Boards still list the train as cancelled. Other trips of the same block (`block_id`: one
-stays seated) share the copy and are still offered. (The flag is the whole copy's,
-so boards show them as cancelled until they get an update of their own, as before the patch.) A cancellation without a copy takes the whole block out, as nigiri does it.
+stays seated) share the copy and are still offered. When only part of the block is cancelled, nigiri records which
+sections are cancelled. At the shared stop the board (`motis.patch`) checks the incoming section for arrivals and
+the outgoing section for departures. Plans check each leg's departure. A trip lookup returns all the vehicle's
+stops but reports the cancellation of the requested trip. A later delay for one trip leaves the other's cancellation in place.
+A cancellation without a live copy still takes the whole block out, as in upstream nigiri.
 If a feed reports on the train again after that, in the same round, the last message counts: the stops it names are open again (one alone isn't enough
 for a train), and a train without a copy gets a new one with all its stops. Tests:
-`cancel_after_delay.*`.
+`cancel_after_delay.*` and `motis.stop_times_cancel_one_trip_of_block`. The server needs a new image. The timetable format stays the same.
 
 ## The day of a live trip
 

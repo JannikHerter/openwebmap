@@ -20,6 +20,7 @@
     "./limits": "./src/limits.ts",
     "./place-kinds": "./src/place-kinds.ts",
     "./polyline": "./src/polyline.ts",
+    "./projections": "./src/projections.ts",
     "./region": "./src/region.ts",
     "./served-region": "./src/served-region.ts",
     "./signs": "./src/signs.ts",

@@ -1,4 +1,9 @@
-import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
+import type {
+  ForecastResponse,
+  TrafficSummaryResponse,
+  WarningsResponse,
+  WeatherWarning,
+} from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { Fragment, useEffect, useState } from "react";
 import { formatDateTimeAt, formatTimeAt } from "../lib/format.ts";
@@ -22,6 +27,7 @@ import {
   WarningNotes,
   WarningText,
   warningLabel,
+  warningNote,
   warningTime,
 } from "../weather/WeatherWarnings.tsx";
 import {
@@ -217,31 +223,36 @@ const SEVERITY_RANK: Record<WeatherWarning["severity"], number> = {
  * last one's while its name loads. None while the card names a state: a warning is for a
  * district, not for all of Lower Saxony.
  */
-function useWarnings(view: View | undefined, shownKey: string | undefined): WeatherWarning[] {
+function useWarnings(
+  view: View | undefined,
+  shownKey: string | undefined,
+): WarningsResponse | undefined {
   const local = view && nameLevel(view.zoom) !== "state";
   const point = view && local ? warningsPoint(view.center) : undefined;
   const key = point?.join(",");
   const area = view && local ? namePoint(view.center, view.zoom).key : undefined;
-  const [fetched, setFetched] = useState<{ area: string; warnings: WeatherWarning[] }>();
+  const [fetched, setFetched] = useState<{ area: string; key: string; answer: WarningsResponse }>();
   const tick = useRefresh(WARNINGS_REFRESH_MS);
   // `area` too: zooming from town to district names another area at the same point
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the point
   useEffect(() => {
-    if (!point || !area) return;
+    if (!point || !area || !key) return;
     const controller = new AbortController();
+    const show = (answer: WarningsResponse) => {
+      if (!controller.signal.aborted) setFetched({ area, key, answer });
+    };
     fetchWarnings([point], controller.signal)
-      .then((w) =>
-        setFetched({
-          area,
-          warnings: [...w].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
-        }),
-      )
-      .catch((err: Error) => err.name !== "AbortError" && setFetched(undefined));
+      .then(show)
+      .catch(() => show({ warnings: [] }));
     return () => controller.abort();
   }, [key, area, tick]);
-  if (!fetched || fetched.area !== area || fetched.area !== shownKey) return [];
-  // one that ended since it was fetched isn't shown until the next refresh
-  return fetched.warnings.filter((w) => !w.expires || Date.parse(w.expires) > Date.now());
+  if (!fetched || fetched.area !== area || fetched.area !== shownKey) return;
+  const warnings = fetched.answer.warnings
+    .filter((w) => !w.expires || Date.parse(w.expires) > Date.now())
+    .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  // Within the same town keep a warning open, but never carry "none here" to another point.
+  if (!warnings.length && fetched.key !== key) return;
+  return { ...fetched.answer, warnings };
 }
 
 /**
@@ -333,7 +344,9 @@ function TrafficRow({
   );
 }
 
-function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZone: string }) {
+function WarningRow({ answer, timeZone }: { answer: WarningsResponse; timeZone: string }) {
+  const { warnings } = answer;
+  const note = warningNote(answer);
   const [first] = warnings;
   if (!first) return null;
   return (
@@ -374,6 +387,7 @@ function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZo
       ))}
       {/* each publisher once: at a border the row has warnings of two */}
       <WarningCredits warnings={warnings} />
+      {note ? <p className="muted small">{note}</p> : null}
     </details>
   );
 }
@@ -399,7 +413,11 @@ export function AreaCard() {
   // with (the service sends only hours ahead), and the credit says which one
   useRefresh(60_000);
   const now = forecast?.hours.find((h) => Date.parse(h.time) > Date.now());
-  const warnings = useWarnings(view, shown?.key);
+  const answer = useWarnings(view, shown?.key);
+  // Keep the map clear for long presses. Coverage goes in the warning details or, when
+  // there is no warning to open, in the weather button's details.
+  const note = answer && !answer.warnings.length ? warningNote(answer) : undefined;
+  const gap = note && answer?.coverage?.[0] !== "covered";
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);
   const zoneAt = useZoneAt();
@@ -409,31 +427,37 @@ export function AreaCard() {
     <section className="area-card" aria-label={t("areaCard")}>
       <div className="area-head">
         <h2 className="area-name">{name}</h2>
-        {forecast && now ? (
-          // a tap shows whose forecast it is, as under every forecast (CC BY 4.0)
+        {now || note ? (
           <button
             type="button"
             className="area-weather"
+            title={note}
             aria-expanded={credit}
             onClick={() => setCredit(!credit)}
           >
-            {temp(now.tempC)}
-            <Icon name={`sky-${now.sky}`} size={20} />
-            <span className="visually-hidden">
-              {t(SKY[now.sky])},{" "}
-              {t("areaForecastAt", { time: formatTimeAt(Date.parse(now.time), timeZone) })}
-            </span>
+            {now ? (
+              <>
+                {temp(now.tempC)}
+                <Icon name={`sky-${now.sky}`} size={20} />
+                <span className="visually-hidden">
+                  {t(SKY[now.sky])},{" "}
+                  {t("areaForecastAt", { time: formatTimeAt(Date.parse(now.time), timeZone) })}
+                </span>
+              </>
+            ) : null}
+            {gap || !now ? <Icon name="info" size={20} /> : null}
+            {note ? <span className="visually-hidden"> {note}</span> : null}
           </button>
         ) : null}
       </div>
-      {credit && forecast ? (
+      {credit && forecast && now ? (
         <p className="area-credit muted small">
           {/* the next full hour's forecast (they are hourly): at 10:01, the one for 11:00 */}
-          {formatTimeAt(Date.parse(now?.time ?? forecast.issued), timeZone)} ·{" "}
-          <ForecastSource forecast={forecast} />
+          {formatTimeAt(Date.parse(now.time), timeZone)} · <ForecastSource forecast={forecast} />
         </p>
       ) : null}
-      <WarningRow warnings={warnings} timeZone={timeZone} />
+      {credit && note ? <p className="area-credit muted small">{note}</p> : null}
+      {answer ? <WarningRow answer={answer} timeZone={timeZone} /> : null}
       {summary ? <TrafficRow summary={summary} countrycode={shown?.countrycode} /> : null}
     </section>
   );

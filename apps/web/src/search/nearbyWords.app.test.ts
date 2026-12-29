@@ -89,15 +89,63 @@ test("a category word lists the places nearby, Back from one returns to the filt
   await waitFor(() => expect(app.$(".home-panel")).not.toBeNull());
 });
 
+test("a fresh Nearby search follows a pan, adding a category keeps the search centre", async () => {
+  const cologne: LngLat = [6.958, 50.941];
+  const berlin: LngLat = [13.405, 52.52];
+  const pharmacies = new Set<string>();
+  const app = await openApp("/#map=15/50.941/6.958", {
+    position: null,
+    routes: {
+      "/api/search/reverse": (_, { searchParams: q }) => {
+        const tags = q.getAll("osm_tag");
+        if (tags.includes("shop:supermarket"))
+          return found([place(1, "Market", "shop=supermarket", cologne)]);
+        if (!tags.includes("amenity:pharmacy")) return found([]);
+        pharmacies.add(`${q.get("lon")},${q.get("lat")}`);
+        return found([place(2, "Apotheke", "amenity=pharmacy", berlin)]);
+      },
+    },
+  });
+  const pan = (center: LngLat) =>
+    act(async () => {
+      app.map.jumpTo({ center, zoom: 15 }, { originalEvent: new MouseEvent("mouseup") });
+    });
+  await click(button("Supermarkets"));
+  await waitFor(() => expect(names(app)).toEqual(["Market"]));
+  await pan(berlin);
+  await search("pharmacies");
+  await click(await option(/^Pharmacies/));
+  await waitFor(() => expect(names(app)).toEqual(["Apotheke"]));
+  expect(pharmacies).toEqual(new Set(["13.405000,52.520000"]));
+  expect(screen.queryByRole("button", { name: "Search this area" })).toBeNull();
+
+  await pan(cologne);
+  await click(button("Cafés"));
+  await waitFor(() =>
+    expect(app.asked("/api/search/reverse").at(-1)?.searchParams.getAll("osm_tag")).toContain(
+      "amenity:cafe",
+    ),
+  );
+  expect(pharmacies).toEqual(new Set(["13.405000,52.520000"]));
+});
+
+const store = (id: number, city: string, at: LngLat, opening_hours: string) =>
+  place(id, "IKEA", "shop=furniture", at, {
+    type: "house",
+    city,
+    extra: { brand: "IKEA", opening_hours },
+  });
+const stores = [
+  store(1, "Ulm", [10.0249, 48.3903], "Mo-Fr 13:00-17:00"),
+  store(2, "Sindelfingen", [9.0036, 48.6935], "24/7"),
+];
+const ikea = {
+  "/api/search/brand": (_: Request, { searchParams }: URL) =>
+    found(searchParams.get("q")?.toLowerCase() === "ikea" ? stores : []),
+};
+
 test("typing a chain's name offers all its stores, nearest first", async () => {
-  const store = (id: number, city: string, at: LngLat) =>
-    place(id, "IKEA", "shop=furniture", at, { type: "house", city, extra: { brand: "IKEA" } });
-  const stores = [store(1, "Ulm", [10.0249, 48.3903]), store(2, "Sindelfingen", [9.0036, 48.6935])];
-  const routes = {
-    "/api/search/brand": (_: Request, { searchParams }: URL) =>
-      found(searchParams.get("q")?.toLowerCase() === "ikea" ? stores : []),
-  };
-  const app = await openApp("/#map=12/48.1554/9.4746", { routes, position: null });
+  const app = await openApp("/#map=12/48.1554/9.4746", { routes: ikea, position: null });
   await search("ikea");
   const all = await option(/^IKEA.*All locations/);
   // it comes first, then the nearest store
@@ -115,11 +163,50 @@ test("typing a chain's name offers all its stores, nearest first", async () => {
   );
 
   // a route to "IKEA": the nearest store first, no "All locations" (the field picks a place)
-  await openApp("/?dir=9.4746,48.1554;&names=Riedlingen|#map=12/48.1554/9.4746", { routes });
+  await openApp("/?dir=9.4746,48.1554;&names=Riedlingen|#map=12/48.1554/9.4746", { routes: ikea });
   await fill(box("Destination"), "ikea");
   await option(/Ulm/);
   expect(options()[0]).toContain("Ulm");
   expect(screen.queryByRole("option", { name: /All locations/ })).toBeNull();
+});
+
+test("Back keeps the selected chain store in view when Open now finishes filtering", async () => {
+  const app = await openApp("/#map=12/48.1554/9.4746", {
+    now: "2026-12-21T11:50:00Z", // Monday, 12:50 in Germany
+    position: null,
+    routes: ikea,
+  });
+  await search("ikea");
+  await click(await option(/^IKEA.*All locations/));
+  await click(button("Open now"));
+  await waitFor(() => expect(addresses(app)).toEqual([expect.stringContaining("Sindelfingen")]));
+
+  // Give each row a height so restoring the old scrollTop would leave the wrong store here.
+  const rows = () => app.$$(".category .place-list > li");
+  const plain = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const row = rows().findIndex((li) => li.contains(this));
+    if (row < 0) return plain.call(this);
+    return new DOMRect(0, 200 + row * 60 - (this.closest(".panel-body")?.scrollTop ?? 0), 300, 60);
+  };
+  await click(app.$(".category .list-item"));
+  await waitFor(() => expect(app.$(".place-card h2")?.textContent).toBe("IKEA"));
+
+  // The nearer store opens while the card is up. Hold the new hours until after Back.
+  vi.setSystemTime(new Date("2026-12-21T12:10:00Z"));
+  const hours = await import("../place/openingHours.ts");
+  const evaluate = hours.evaluateOpenStates;
+  const held = later<void>();
+  const lookup = vi.spyOn(hours, "evaluateOpenStates").mockImplementationOnce(async (...args) => {
+    await held.promise;
+    return evaluate(...args);
+  });
+  await goBack();
+  await waitFor(() => expect(lookup).toHaveBeenCalled());
+  expect(rows()).toHaveLength(0);
+  await held.resolve();
+  await waitFor(() => expect(addresses(app)[1]).toContain("Sindelfingen"));
+  expect(rows()[1]?.getBoundingClientRect().top).toBe(200);
 });
 
 /** A supermarket of the chain "Casino", which is also the word for a kind of place. */
@@ -171,6 +258,15 @@ test("results that come before the table of kinds wait for it, and so does Enter
   await table.resolve();
   // the kind's list, not the chain's or a store
   await waitFor(() => expect(pressed("Casino")).toBe("true"));
+});
+
+test("Enter before the table arrives finds parks in Dutch", async () => {
+  const table = lateTable();
+  await openApp("/", { stored: { language: "nl" } });
+  await fill(box("Zoek plaatsen en adressen"), "parken bij mij in de buurt");
+  await press("Enter");
+  await table.resolve();
+  await waitFor(() => expect(pressed("Park")).toBe("true"));
 });
 
 test("a table of kinds that comes during the search: the results wait for the town it asks for", async () => {
