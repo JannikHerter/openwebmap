@@ -51,9 +51,11 @@ pub enum Section {
     PostcodeRecords = 15,
     /// By Wikidata item, 4096 to a block: how often people read about it (`owm-places`, importance.rs).
     Views = 16,
+    /// By town: how many of its houses have which postcode, and the pieces with houses that have none.
+    Towns = 17,
 }
 
-pub const SECTIONS: [Section; 16] = [
+pub const SECTIONS: [Section; 17] = [
     Section::Objects,
     Section::Relations,
     Section::NodeCells,
@@ -70,6 +72,7 @@ pub const SECTIONS: [Section; 16] = [
     Section::Postcodes,
     Section::PostcodeRecords,
     Section::Views,
+    Section::Towns,
 ];
 
 pub type Key = (Section, u64);
