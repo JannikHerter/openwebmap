@@ -7,6 +7,7 @@ import {
   MAX_NOTE,
   MAX_OWN_LABEL,
   type PlaceLabel,
+  type SavedPlace,
   withLabel,
   withNote,
   withOwnLabel,
@@ -104,9 +105,8 @@ const LIST_CHIPS = 12;
  * Home, work or a label of the user's own, the lists and a private note of a place on the place
  * card. A label can be set for any place (that saves it); lists and note once it is saved.
  */
-export function SavedDetails({ place }: { place: Place }) {
+export function SavedDetails({ place, entry }: { place: Place; entry: SavedPlace | undefined }) {
   const [saved, setSaved] = useSaved();
-  const entry = saved.find((p) => p.id === place.id);
   const [note, setNote] = useState(entry?.note ?? "");
   // another tab, or the place card of another place
   useEffect(() => setNote(entry?.note ?? ""), [entry?.note]);
@@ -160,7 +160,7 @@ export function SavedDetails({ place }: { place: Place }) {
                   className={`chip-button${own.includes(name) ? " active" : ""}`}
                   aria-pressed={own.includes(name)}
                   onClick={() =>
-                    setSaved((prev) => withOnList(prev, place.id, name, !own.includes(name)))
+                    setSaved((prev) => withOnList(prev, entry.id, name, !own.includes(name)))
                   }
                 >
                   {name}
@@ -175,7 +175,7 @@ export function SavedDetails({ place }: { place: Place }) {
               onSave={(text) =>
                 setSaved((prev) => {
                   const name = listNamed(listNames(prev), text);
-                  return name ? withOnList(prev, place.id, name, true) : prev;
+                  return name ? withOnList(prev, entry.id, name, true) : prev;
                 })
               }
             />
@@ -188,7 +188,7 @@ export function SavedDetails({ place }: { place: Place }) {
               maxLength={MAX_NOTE}
               placeholder={t("placeNoteHint")}
               onChange={(e) => setNote(e.target.value)}
-              onBlur={() => setSaved((prev) => withNote(prev, place.id, note))}
+              onBlur={() => setSaved((prev) => withNote(prev, entry.id, note))}
             />
           </label>
         </>

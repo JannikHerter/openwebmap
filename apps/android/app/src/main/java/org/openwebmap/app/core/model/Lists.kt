@@ -168,8 +168,14 @@ fun withUndone(now: List<SavedPlace>, before: List<SavedPlace>, after: List<Save
     val was = before.associateBy { it.place.id }
     val labels = now.mapNotNull { it.label }.toSet()
     val here = now.mapTo(HashSet()) { it.place.id }
+    // Saved again from a link instead of search ("w1" for "W1"). Only a new id can be
+    // a re-save: if both spellings existed before, Undo must bring back the missing one.
+    val removed = before.filter {
+        it.place.id !in kept && it.place.id !in here && it.place.osmType != null && it.place.osmId != null
+    }.associateByTo(HashMap()) { it.place.osmType to it.place.osmId }
     val places = now.mapTo(ArrayList(now.size)) { p ->
         val old = was[p.place.id]
+            ?: removed.remove(p.place.osmType to p.place.osmId)?.also { here.add(it.place.id) }
         val changed = kept[p.place.id]
         when {
             old == null || changed == old -> p

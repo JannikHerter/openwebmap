@@ -178,6 +178,7 @@ import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.ageMs
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import org.openwebmap.app.core.model.calledBy
+import org.openwebmap.app.core.model.findSaved
 import org.openwebmap.app.core.text.spokenNames
 import org.openwebmap.app.core.text.namesInBothScripts
 
@@ -680,7 +681,7 @@ private fun PlacePanel(
     val serverUrl = prefs.serverUrl
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val language = vm.strings.language
-    val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
+    val entry = remember(saved.saved, place) { findSaved(saved.saved, place) }
     val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() }) {
@@ -736,7 +737,7 @@ private fun PlacePanel(
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
         // the lists and a private note, once it is saved (web: SavedDetails)
-        if (entry != null) SavedDetails(vm, place, entry, saved.saved)
+        if (entry != null) SavedDetails(vm, entry, saved.saved)
         if (nearbyChips) {
             SectionTitle(nearbyTitle(place))
             ShortcutChips(vm, saved, near = place, withSearch = true, onMap = false)

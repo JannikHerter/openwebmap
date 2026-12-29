@@ -212,6 +212,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
+import org.openwebmap.app.core.model.findSaved
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
@@ -3143,12 +3144,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSaved(place: Place) {
-        val mine = places.value.saved.firstOrNull { it.place.id == place.id }
+        val mine = findSaved(places.value.saved, place)
         when {
             mine == null -> changeSaved { withSaved(it, place) }
             // its lists, note and label go with it: more than the star can bring back
-            mine != SavedPlace(mine.place) -> changeWithUndo(R.string.placeRemoved, place.name) { withoutSaved(it, place.id) }
-            else -> changeSaved { withoutSaved(it, place.id) }
+            mine != SavedPlace(mine.place) -> changeWithUndo(R.string.placeRemoved, place.name) { withoutSaved(it, mine.place.id) }
+            else -> changeSaved { withoutSaved(it, mine.place.id) }
         }
     }
 

@@ -44,7 +44,7 @@ import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
-import { type SavedPlace, withSaved } from "./saved.ts";
+import { findSaved, type SavedPlace, withSaved } from "./saved.ts";
 import { changeWithUndo, useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
 import { VenueBusyness } from "./VenueBusyness.tsx";
@@ -179,7 +179,8 @@ export function PlaceCard({
   useEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
   }, [place.id]);
-  const isSaved = saved.some((p) => p.id === place.id);
+  const mine = findSaved(saved, place);
+  const isSaved = !!mine;
   const tags = place.tags ?? {};
   const change = opening && nextChangeText(opening);
   const website = tags.website ?? tags["contact:website"];
@@ -353,11 +354,13 @@ export function PlaceCard({
           className={`action${isSaved ? " active" : ""}`}
           aria-pressed={isSaved}
           onClick={() => {
-            const mine = saved.find((p) => p.id === place.id);
-            const remove = (prev: SavedPlace[]) => prev.filter((p) => p.id !== place.id);
-            if (!mine) setSaved((prev) => withSaved(prev, place));
+            if (!mine) {
+              setSaved((prev) => withSaved(prev, place));
+              return;
+            }
+            const remove = (prev: SavedPlace[]) => prev.filter((p) => p.id !== mine.id);
             // its lists, note and label go with it: more than the star can bring back
-            else if (mine.list || mine.note || mine.label || mine.ownLabel)
+            if (mine.list || mine.note || mine.label || mine.ownLabel)
               changeWithUndo(t("placeRemoved", { name: place.name }), remove);
             else setSaved(remove);
           }}
@@ -407,7 +410,7 @@ export function PlaceCard({
 
       {tour ? <DesignTour goal={place} onClose={() => setTourTo(undefined)} /> : null}
 
-      {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} />}
+      {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} entry={mine} />}
 
       {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
       {embed ? (
