@@ -6,14 +6,14 @@ import { appendFileSync } from "node:fs";
 function independent(path: string) {
   return (
     /^apps\/(traffic|transit|geocoder|signs|tiles)\/(src|test)\//.test(path) ||
-    /^apps\/android\/app\/src\/(main\/java|test|androidTest)\//.test(path) ||
+    /^apps\/android\/app\/src\/(main\/java|test\/java|androidTest)\//.test(path) ||
     /^engine\/.*\.(rs|toml|lock)$/.test(path) ||
     /^docs\/.*\.md$/.test(path)
   );
 }
 
 export function webChecks(paths: string[]) {
-  // Web tests also import Places code and compare the style against Android's assets.
+  // Web tests also import Places code and read Android's assets and shared fixtures.
   const other = paths.filter((path) => !independent(path));
   return {
     tests: other.length > 0,

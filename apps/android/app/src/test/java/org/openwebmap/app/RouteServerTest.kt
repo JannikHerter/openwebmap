@@ -55,7 +55,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         vm.directionsTo(to)
         finishPreview()
         val preview = checkNotNull(vm.ui.value.route)
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
         assertTrue(http.to(events).isNotEmpty())
         http.requests.clear()
         vm.selectRoute(0)
@@ -68,7 +68,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         finishPreview()
         assertSame(preview, vm.ui.value.route)
         assertNull(vm.ui.value.routeServer)
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
         assertNull(vm.ui.value.along)
         assertTrue(http.to(warnings).isEmpty())
         assertTrue(http.to(events).isEmpty())
@@ -81,7 +81,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         vm.loadRoutes()
         finishPreview()
         assertEquals("https://second.example", vm.ui.value.routeServer)
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
     }
 
     @Test
@@ -280,10 +280,10 @@ class RouteServerTest : ViewModelTestBase() {
         http.on(warnings) { ok(fixture("places/warnings.json")) }
         vm.directionsTo(to)
         idle()
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
         container.settings.update { it.copy(serverUrl = "https://second.example") }
         idle()
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
         val held = CompletableDeferred<Unit>()
         http.on(warnings) {
             withContext(NonCancellable) { held.await() }
@@ -298,7 +298,7 @@ class RouteServerTest : ViewModelTestBase() {
         held.complete(Unit)
         idle()
         assertSame(preview, vm.ui.value.route)
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
     }
 
     private fun suggestCharger() {

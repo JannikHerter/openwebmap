@@ -1029,8 +1029,14 @@ export interface WeatherMapResponse {
   colors: Record<"temperature" | "wind", Array<[value: number, color: string]>>;
 }
 
+/** One result per requested point, in order. Only `covered` confirms a current, complete feed. */
+export type WarningCoverage = "covered" | WarningGap["why"];
+
 export interface WarningsResponse {
+  /** Absent on older servers. An empty warning list alone says nothing about coverage. */
+  coverage?: WarningCoverage[];
   warnings: WeatherWarning[];
+  /** Last DWD fetch only. */
   fetched?: string;
 }
 

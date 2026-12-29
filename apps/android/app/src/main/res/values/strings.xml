@@ -727,6 +727,9 @@
     <string name="evFromTo">%1$s → %2$s charge</string>
     <string name="evArrive">Arrive with ≈ %1$s charge.</string>
     <string name="evBelowReserve">The charge may drop below what you want to keep.</string>
+    <string name="evStayShort">Stay too short. Allow about %1$s more min of charging to keep your reserve.</string>
+    <string name="evStayUnknown">Charger power unknown. Check whether your stay is long enough.</string>
+    <string name="evTotalStays">%1$s at stops. Total ≈ %2$s.</string>
     <string name="evTimeUnknown">Charging time and trip total unavailable. Charger power is missing.</string>
     <string name="evNoStop">The range covers this trip without charging.</string>
     <string name="evPlanning">Looking for chargers on the way…</string>
@@ -787,6 +790,11 @@
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="wxWarnings">Weather warnings</string>
+    <string name="wxNoneHere">No weather warnings reported here.</string>
+    <string name="wxNoneSampled">No weather warnings reported at the points checked.</string>
+    <string name="wxUnavailable">Weather warning data unavailable.</string>
+    <string name="wxOutdated">Weather warnings may be out of date.</string>
+    <string name="wxIncomplete">Some weather warnings may be missing.</string>
     <string name="wxMapTime">Time of the warnings</string>
     <string name="wxMapLevels">Severity, from moderate to extreme</string>
     <string name="wxMapModerate">Moderate</string>

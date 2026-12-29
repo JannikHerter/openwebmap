@@ -180,7 +180,13 @@ fun directionsLink(
     q += "dir" to stops.joinToString(";") { w ->
         if (w == null || w.isMyLocation) "" else "%.6f,%.6f".format(Locale.ROOT, w.lngLat.lon, w.lngLat.lat)
     }
-    q += "names" to stops.joinToString("|") { w -> if (w == null || w.isMyLocation) "" else w.name }
+    // Web: lib/tripNames.ts. Leave one slot per stop even for older readers.
+    val names = stops.map { w -> if (w == null || w.isMyLocation) "" else w.name }
+    val needsEscape = names.any { '|' in it }
+    q += "names" to names.joinToString("|") {
+        if (needsEscape) it.replace("%", "%25").replace("|", "%7C") else it
+    }
+    if (needsEscape) q += "nameEsc" to "1"
     val charging = stops.indices.filter { i -> i > 0 && i < stops.size - 1 && stops[i]?.category == "amenity=charging_station" }
     if (charging.isNotEmpty()) {
         q += "chg" to charging.joinToString(",")

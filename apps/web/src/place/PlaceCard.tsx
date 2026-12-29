@@ -222,8 +222,8 @@ export function PlaceCard({
       try {
         await navigator.share({ title: place.name, url });
         return;
-      } catch {
-        // cancelled — fall back to copying
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
     }
     try {
