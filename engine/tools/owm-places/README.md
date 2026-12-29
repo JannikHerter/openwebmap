@@ -19,6 +19,7 @@ input always makes the same bytes: the order is that of the OSM ids, and there a
 | `changes <dump before> <dump> <changes>` | The objects whose records were added, changed or removed |
 | `score <our dump> <dump> <differences>` | Compares record by record: the share that is equal, by kind and field, and of those with the same street, town and postcode ("letter"). It prints which fields count. Every difference is a line in a file |
 | `records [--views <qrank.csv>] <store> [<dump> [<time>]]` | The same inside a store of [`owm-living`](../owm-living): makes all records if there are none of this version or there are new page views, and writes them as a dump, or to a pipe if it is `-`. `<time>`: how old the data is, for the dump's header |
+| `prepare [--views <qrank.csv>] <store>`, `share <n>/<of> <store> <file>`, `join <store> <files…>` | What `records` does, on several machines: see [a large store](#a-large-store) |
 | `apply <store> <changes.osc.gz> …` | Takes the region's daily files into the store, records included. Each has to be the next one: their names are the numbers |
 | `follow <folder> <region.poly> <daily url> [once]` | `owm-living follow` with records: keeps `<folder>/live` up to date with OSM |
 | `mark <mark> <store>` | Remembers in the folder `<mark>` how the store is now, for `since` |
@@ -53,6 +54,24 @@ After a new version of the rules or the format (`VERSION`) `records` makes them 
 The page views for the importance are in the store too (60 MB): of all Wikidata items, because the next edit can link any of
 them. They stay as they are until `records --views` brings newer ones, which makes all records again.
 When following, stop `follow` and run it on `base`: `live` has them from the next day on.
+
+## A large store
+
+All records of twelve countries take one GitHub runner three hours, and Europe's would take longer than a job may run there. So the work
+can be split: `prepare` once, then on each machine a copy of the prepared store and `share 1/4 …`, `share 2/4 …`, then `join` with the
+files of all. The store is then the same, byte for byte, as after `records`. `join` refuses shares of another store, sequence number or
+version, and a set that isn't whole.
+
+All of Europe (47 extracts of 25 December 2026, without Belarus, Russia and Ukraine), on runners with 4 cores and 16 GB:
+
+| Step | Time | Memory |
+|---|---|---|
+| `prepare` | 51 min | 2.6 GB |
+| four times `share`, two at a time | 1:02 to 1:22 h each | 3.0 to 4.7 GB |
+| `join` | 4 min | 3.4 GB |
+| writing the dump (`records <store> -`) | 8 min | 0.7 GB |
+
+That makes 141,785,172 records, 7.0 GB in the store.
 
 ## The dump
 
