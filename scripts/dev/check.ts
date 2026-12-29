@@ -42,6 +42,7 @@ if (
     ],
     "apps/web": [
       "apps/android/app/src/test/resources/fixtures",
+      "engine",
       "apps/android/app/src/main/assets/style",
       "apps/android/app/src/main/assets/offline/sprites",
       "apps/places/src",

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Engine lab: a route computed here</title>
+    <!-- development only (docs/engine-routing.md#lab): not part of the build -->
+    <style>
+      html,
+      body,
+      #map {
+        block-size: 100%;
+        margin: 0;
+      }
+      #panel {
+        position: absolute;
+        inset-block-start: 12px;
+        inset-inline-start: 12px;
+        inline-size: 330px;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 2px 12px #0004;
+        font: 14px/1.5 system-ui, sans-serif;
+      }
+      #panel p {
+        margin: 4px 0;
+      }
+      #panel table {
+        inline-size: 100%;
+        border-spacing: 0;
+      }
+      #panel td:not(:first-child) {
+        text-align: end;
+        font-variant-numeric: tabular-nums;
+      }
+      .here {
+        color: #1d4ed8;
+        font-weight: 600;
+      }
+      .server {
+        color: #c2410c;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div id="panel"></div>
+    <script type="module" src="/src/engine/lab.ts"></script>
+  </body>
+</html>

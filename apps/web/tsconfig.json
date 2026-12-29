@@ -16,6 +16,7 @@
     "dictionaries.ts",
     "first-texts.ts",
     "dictionaries.test.ts",
+    "engine-plugin.ts",
     "security-txt.ts",
     "security-txt.test.ts",
     "maplibre-label-direction.ts",

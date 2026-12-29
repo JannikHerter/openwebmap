@@ -29,6 +29,16 @@
       "tolerance": 0.11,
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },
+    "web.core": {
+      "budget": 20800,
+      "unit": "bytes",
+      "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
+    },
+    "web.routes": {
+      "budget": 173000,
+      "unit": "bytes",
+      "what": "The routing engine as WebAssembly, Brotli: loaded for driving times in a list, off for everyone so far (docs/engine-routing.md)"
+    },
     "web.embed.initial": {
       "budget": 434000,
       "unit": "bytes",

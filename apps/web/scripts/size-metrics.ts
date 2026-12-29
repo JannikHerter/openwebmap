@@ -6,7 +6,7 @@
  * Bytes are Brotli at the build's own quality (vite.config.ts `precompress`): what the
  * gateway sends.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { BASEMAP_SOURCE, buildStyle, type StyleOptions } from "../src/map/style.ts";
@@ -14,7 +14,7 @@ import { fillShieldTemplate, shieldTemplate, withLocalShields } from "./native-s
 
 export type Metrics = Record<string, number>;
 
-const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
+const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm)$/;
 
 /**
  * What the gateway sends for one file of the build: its Brotli copy (written by the build for
@@ -93,6 +93,13 @@ export function webMetrics(dist: string): Metrics {
     "web.initial.css": sum(initial.filter((f) => f.endsWith(".css"))),
     "web.initial.files": initial.length,
     "web.app.total": sum(appFiles(dist)),
+    "web.core": sum(appFiles(dist).filter((f) => f.endsWith(".wasm"))),
+    // (off for everyone: the service worker doesn't keep it)
+    "web.routes": sum(
+      readdirSync(join(dist, "assets"))
+        .filter((f) => /^route-.*\.wasm$/.test(f))
+        .map((f) => `assets/${f}`),
+    ),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }
