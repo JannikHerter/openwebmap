@@ -1,5 +1,5 @@
 # Europe 29's shorter lower bounds for the searches forward (OWM_PING_FAR, OWM_TIME_FAR): answers, CPU, lines visited, how far each phase's bounds go.
-# TT_RUN: a run of gb-variants.yml. <timetable>-x: no switch (the bounds' graph of its own, as in the PR), -ctl the same again, -old without tt_bounds.bin (today's live search),
+# TT_RUN: a run of gb-variants.yml. <timetable>-x: no switch (the bounds' graph of its own, as in the PR), -ctl the same again, -old without tt_bounds.bin (the live search until 29 December, 17:24),
 # -0m<minutes>: both 0 percent, and OWM_FAR_MORE minutes beyond the closest start, -<percent>: both switches, -t0: only the search by time.
 name: Trial - shorter bounds for Great Britain
 on:
@@ -9,11 +9,11 @@ on:
 permissions: { contents: read, actions: read }
 concurrency: { group: gb-far-more, cancel-in-progress: true }
 defaults: { run: { shell: bash } }
-env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52557843874", IMAGE_NAME: "image-far", MOTIS_SHA: "not released yet" }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52557843874", IMAGE_NAME: "image-far", MOTIS_SHA: "1531f57855a6c4c11877f64666f2098f4cead7a08205479d30f36abe38c318d2" }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 90 }
+    with: { jobs: 3, minutes: 90 }
   far:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
@@ -23,8 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: cpu-now, slot: 0, servers: "now-old now-x now-0 now-0m15 now-0m30 now-0m60" }
-          - { part: cpu-gb, slot: 1, servers: "gb-x gb-0 gb-0m15 gb-0m30 gb-0m60 now-old" }
+          - { part: cpu-now, slot: 0, servers: "now-x now-ctl now-0 now-0m15 now-0m30 now-0m60" }
+          - { part: cpu-gb, slot: 1, servers: "gb-x gb-0 gb-0m15 gb-0m30 gb-0m60 now-x" }
+          - { part: check-gb, slot: 2, servers: "gb-x gb-0 gb-0m15 gb-0m30 gb-0m60" }
     env: { PART: "${{ matrix.part }}", SERVERS: "${{ matrix.servers }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,7 +60,7 @@ jobs:
           if [[ $PART == live ]]; then   # MOTIS takes the machine's day for the live data
             sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s "@$(($(find "$W/rt" -type f -printf '%T@\n' | sort -n | tail -1 | cut -d. -f1) + 60))"; fi
           for n in $SERVERS; do
-            d=${n%%-*}; p=$((++port)); e=(); case ${n#*-} in old) d=$n ;; t0) e=(-e OWM_TIME_FAR=0) ;; ctl) d=${d}-old ;; 0m*) e=(-e OWM_PING_FAR=0 -e OWM_TIME_FAR=0 -e "OWM_FAR_MORE=${n#*-0m}") ;; [0-9]*) e=(-e "OWM_PING_FAR=${n#*-}" -e "OWM_TIME_FAR=${n#*-}") ;; esac
+            d=${n%%-*}; p=$((++port)); e=(); case ${n#*-} in old) d=$n ;; t0) e=(-e OWM_TIME_FAR=0) ;; 0m*) e=(-e OWM_PING_FAR=0 -e OWM_TIME_FAR=0 -e "OWM_FAR_MORE=${n#*-0m}") ;; [0-9]*) e=(-e "OWM_PING_FAR=${n#*-}" -e "OWM_TIME_FAR=${n#*-}") ;; esac
             docker run -d --name "$n" --cpus 3 --memory 5g --memory-swap 5g "${e[@]}" -v "$W/$d:/data" -w /data -p "127.0.0.1:$p:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$n"
             echo "$n: ${e[*]} $(docker logs "$n" 2>&1 | grep -i tt_bounds || echo 'no word about tt_bounds')" | tee -a "$W/logs/bounds.txt"
