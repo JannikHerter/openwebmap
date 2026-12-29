@@ -215,7 +215,6 @@ pub fn whole_rings(lines: Vec<Vec<Pos>>) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
     (whole, loose)
 }
 
-<<<<<<< ours
 /// The widest gap in a border that is closed, and the share of a ring that its gaps together can be. Of Europe's
 /// administrative borders 134 had all their lines and didn't close (25 December 2026). Those that somebody had broken lacked up
 /// to 6 % of their length and 600 m, those that nobody had finished most often more than a fifth.
@@ -337,7 +336,8 @@ pub fn rings_over_gaps(mut lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
     }
     lines.extend(pairs.iter().map(|pair| pair.map(|e| pieces[e / 2].ends[e % 2]).to_vec()));
     rings(lines)
-=======
+}
+
 /// (trial) The ends where lines don't go on, and the shortest ways between two of them, in metres: greedily, each end once.
 pub fn gaps(lines: &[Vec<Pos>]) -> (usize, f64, Vec<f64>) {
     let metres = |a: &Pos, b: &Pos| {
@@ -371,7 +371,6 @@ pub fn gaps(lines: &[Vec<Pos>]) -> (usize, f64, Vec<f64>) {
         }
     }
     (loose.len(), length, out)
->>>>>>> theirs
 }
 
 /// Joins lines where exactly two of them meet.
