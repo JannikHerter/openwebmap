@@ -1,3 +1,4 @@
+import { setImmediate as settle } from "node:timers/promises";
 import type { StreetPicture } from "@openwebmap/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mayFetchAhead, PictureAhead, type Standing } from "./ahead.ts";
@@ -13,9 +14,6 @@ function setup() {
     fail: () => Promise<void>;
   }> = [];
   const files: Array<{ url: string; signal: AbortSignal; fail: () => Promise<void> }> = [];
-  const settle = async () => {
-    for (let i = 0; i < 5; i++) await Promise.resolve();
-  };
   const ahead = new PictureAhead(
     (url, signal) =>
       new Promise((resolve, reject) => {
