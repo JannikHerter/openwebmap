@@ -24,7 +24,6 @@ What keeps it quiet and honest:
 """
 
 import json
-import os
 import sys
 import time
 from datetime import datetime, timezone

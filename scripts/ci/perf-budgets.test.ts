@@ -32,7 +32,7 @@ describe("performance budgets", () => {
     const rows = evaluate(
       budgets,
       { "web.initial.js": 130_000, "web.initial.files": 12, "android.apk.debug": 1 },
-      { "web.initial.js": 99_000 },
+      { "web.initial.js": 99_000, "web.initial.files": 10 },
     );
     expect(failures(rows, true)).toEqual([
       "web.initial.js is 130.0 kB, over its budget of 100.0 kB (the most with the tolerance: " +
@@ -44,6 +44,7 @@ describe("performance budgets", () => {
     expect(change(tiny[0] as (typeof tiny)[0])).toBe("−0.4 kB");
     expect(textTable(rows)).toContain("OVER BUDGET");
     expect(markdownTable(rows)).toContain("| ❌ | `web.initial.js` | 130.0 kB | 100.0 kB |");
+    expect(markdownTable(rows)).toContain("| ✅ | `web.initial.files` | 12 | 12 | +2 (+20.0 %) |");
   });
 
   it("fails a metric without a budget, and a missing one only when all are required", () => {
