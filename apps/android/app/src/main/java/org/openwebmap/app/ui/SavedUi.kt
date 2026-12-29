@@ -442,7 +442,7 @@ fun SavedDetails(vm: AppViewModel, entry: SavedPlace, saved: List<SavedPlace>) {
             value = note,
             onValueChange = {
                 editingNote = true
-                draft = it.take(MAX_NOTE)
+                draft = it.take(MAX_NOTE).ifBlank { "" }
             },
             label = { Text(stringResource(R.string.placeNote)) },
             placeholder = { Text(stringResource(R.string.placeNoteHint)) },
