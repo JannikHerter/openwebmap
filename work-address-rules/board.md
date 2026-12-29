@@ -42,7 +42,7 @@ Importance in the search (run 51683788053): landmarks 86.3 → 88.4 %; other que
 ## Pull requests, in merge order (none merged)
 #877 rules (base main since 25 Dec: #814 is in main with #876), #900 town names and one row per place, #909 moved borders, #924 postcode areas,
 #926 long rivers, #1002 first blind test and its fixes, #1013 houses along `addr:interpolation`, #1029 a postcode's town, #1062 hamlets: all reviewed and green. #1112 written names, level 11, second measurement: approved after 2 rounds, merge after the numbers of 26 Dec, 23:05.
-They are no GitHub stack on purpose: GitHub refuses to change a base in one, and the merge train needs main as base.
+They are a GitHub stack (1188) now; the merge train takes the lowest open one first.
 
 ## Sealed countries, first and blind (run 51702600135, night to 25 Dec, rules of 874f6d6be)
 The dump is better in 33 of 183 numbers. Table: docs/address-rules.md, sums: `scores/`. Causes and fixes, found in open regions only:
@@ -75,6 +75,15 @@ Moonshot 22, all twelve countries in one file (run 52178931871): fr 19.8 million
 #1147 Astra's review of the chain, judge and rules, with the results above. #1176 whole streets without an address (Luxembourg: street 91.5 -> 94.1 %, Nominatim 91.9).
 #1187 the country from a province's code, if a file has only a part of the country's border. #1218 every border of level 11 counts in Germany (first run 52093829222, sums in `scores/level-11/`: Sachsen's houses 91.75 -> 95.40, POIs 88.07 -> 94.77).
 Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against the registers, houses in both: ours better in postcode and town in all three regions.
+
+## 28 and 29 Dec: which place is the town, per country
+- All 15 pull requests got main and a compile fix on 28 Dec; checks green on 29 Dec, 8:50. Waiting for the owner: may they get `merge-train`?
+- Moonshot 22's totals for four new countries: ahead in Estonia, Slovakia and Portugal, behind in Croatia (town shown: 29,263 of 34,156, dump 31,826).
+- #1441: in Croatia the settlement is the town (ordinance NN 137/2025). Around Split, houses, town shown: 75.31 -> 97.40 (dump 93.34), held back 66.80 -> 90.20 (79.73).
+  Slovakia: the municipality is right (95 to 99 % write it).
+- #1443: 16 more countries, from documents only, no map: village in bg ee lt lv md mk pl rs ua, the post's town in fi gb ie is no pt se. Nothing decisive found for al ba es gr me ro xk.
+- Croatia and Slovakia are open for looking since 29 Dec (a third held back). Estonia and Portugal: totals only. Poland, Italy, Spain, Finland, Iceland and the rest: unseen, no rows and no map.
+- Whole Croatia and Slovakia, before and after: run 52480077628 (52478684813 never ran: actions weren't pinned by commit; `two.yml` and `all-4.yml` are now).
 
 ## Next
 1. #1234 (aa8d4f692) isn't in the 26 regions' run. It changes the list of postcodes (houses that state one or are in an area with one), and since Astra's review one address rule: where no municipality has a border, only houses in the same country speak. Scores of Tirol, Namur, Cottbus and Vysocina are the same. To be in the next full run. Known: likely typos in the list (Prague: 61 of 63 unknown codes stated by 4 objects or fewer), `gaps.py`.
