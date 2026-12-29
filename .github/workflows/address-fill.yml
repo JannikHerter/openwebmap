@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -21,7 +21,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    env: { COUNTRIES: "ee sk hr pt", NEW: beaef416ab62cde1d5c97b06243e01065d9e2da3 }
+    env: { COUNTRIES: "ee sk hr pt", NEW: a52504f49249d6075cc92fc10c596bc596fb503e }
     steps:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,6 +140,8 @@ jobs:
               if not o or not t: n[kind, "only ours" if o else "only theirs" if t else "neither near"] += 1; continue
               n[kind, "both"] += 1
               towns = {fold(x) for x in list(a["city"].values()) + [a.get("loc")] if x}
+              # (Slovakia's register has a district of its two largest cities in the municipality's place: "Bratislava-Devín")
+              if cc == "sk": towns |= {fold(m[1]) for m in (re.match("(Bratislava|Košice)-", x or "") for x in a["city"].values()) if m}
               says = lambda r: not towns.isdisjoint(r[4])
               n[kind, "town or other", "ours right"] += says(o) or not towns.isdisjoint(o[6]); n[kind, "town or other", "theirs right"] += says(t) or not towns.isdisjoint(t[6])
               for what, x, y, right in (("postcode", o[2], t[2], a.get("pc")), ("town", o[3], t[3], None)):
