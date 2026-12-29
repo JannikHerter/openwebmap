@@ -1,0 +1,167 @@
+name: Trial - four countries again, with the postcode of the town
+# Estonia, Slovakia, Croatia and Portugal, each from its own extract of 26 December, with the rules of address-again.yml and the town's postcode for houses that have none:
+# the official registers judge both, next to GraphHopper's dumps. Of Estonia and Portugal only sums: no rule may be made with them.
+# To run it: change `asked` and the commit below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-fill.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  judge:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env: { COUNTRIES: "ee sk hr pt", NEW: beaef416ab62cde1d5c97b06243e01065d9e2da3 }
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: registers
+        with: { path: registers, key: registers-ee-sk-hr-pt-2026-12-16 }
+      - name: The registers, at most 400,000 addresses of each
+        if: steps.registers.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          ADDRESSES_DIR=$PWD/addresses scripts/data/download-addresses.sh $(printf 'ov-%s ' $COUNTRIES)
+          mkdir registers
+          for c in $COUNTRIES; do
+            zstd -dcq addresses/jsonl/ov-$c.jsonl.zst > all.jsonl; n=$(wc -l < all.jsonl)
+            python3 -I -c '
+          import sys, zlib
+          share = min(1, 400000 / int(sys.argv[1]))
+          for l in sys.stdin.buffer:
+              if zlib.crc32(l) < share * 2**32: sys.stdout.buffer.write(l)' $n < all.jsonl > registers/$c.jsonl
+            echo "$c: $n, taken $(wc -l < registers/$c.jsonl)"; head -2 registers/$c.jsonl
+          done
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.registers.outputs.cache-hit != 'true'
+        with: { path: registers, key: registers-ee-sk-hr-pt-2026-12-16 }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: dumps
+        with: { path: data/photon, key: photon-ee-sk-hr-pt-2026-53 }
+      - if: steps.dumps.outputs.cache-hit != 'true'
+        run: OWM_COUNTRIES=$COUNTRIES scripts/data/download.sh photon; ls -l data/photon
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.dumps.outputs.cache-hit != 'true'
+        with: { path: data/photon, key: photon-ee-sk-hr-pt-2026-53 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.NEW }}", path: new, persist-credentials: false }
+      - name: The program and its tests
+        run: |
+          set -o pipefail
+          (cd new/engine && cargo test --release --locked -p owm-living -p owm-places -p owm-address 2>&1 | grep -E '^error|^ +-->|test result: .* [1-9][0-9]* passed|FAILED|panicked')
+          for p in new; do (cd $p/engine && cargo build --release --locked -p owm-places -p owm-living 2>&1 | tail -1); done
+      - name: The records of each country
+        run: |
+          set -o pipefail; mkdir -p out ours
+          while read -r c name md5; do
+            curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/europe/$name-261226.osm.pbf"
+            echo "$md5  map.osm.pbf" | md5sum -c
+            new/engine/target/release/owm-living build map.osm.pbf store 1024 | tail -1
+            for p in new; do
+              cp -r store store-$p; /usr/bin/time -f "%E, %U s of all cores, %M KB: $c, $p" -a -o out/times.txt $p/engine/target/release/owm-places records store-$p 2>&1 | tail -1
+              $p/engine/target/release/owm-places records store-$p - | zstd -q -T4 -o ours/$c-$p.jsonl.zst; rm -r store-$p
+            done
+            rm -r store map.osm.pbf
+          done <<'LIST'
+          ee estonia fed9a24f7c621d76c38f96b3b08165fa
+          hr croatia 90bebaf47f31e5b1b688f7d8ee8c255a
+          pt portugal 51afb103a5ba86ade8f6b0a11edfc385
+          sk slovakia 307d038aef64d610a93ae4128edcfc23
+          LIST
+          cat out/times.txt; ls -l ours
+      - name: The judge
+        run: |
+          set -o pipefail
+          cat > judge.py <<'JUDGE'
+          """judge.py <register.jsonl> <ours.jsonl.zst> <theirs.jsonl.zst> <rows.tsv | ->: houses of an official register that both of our records and
+          of a dump have (same number, same street, within 60 m): postcode and town of each against the register, and who is right where they differ. With - only the sums (a region that is held back). Like who-is-right.py, with less memory."""
+          import collections, functools, json, math, re, subprocess, sys, unicodedata
+          @functools.lru_cache(1 << 18)
+          def fold(s): return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower().replace("ß", "ss")) if c.isalnum())
+          sets = {}
+          one_number, one_street = re.compile('"housenumber":"((?:[^"\\\\]|\\\\.)*)"'), re.compile('"street":"((?:[^"\\\\]|\\\\.)*)"')
+          def text(s): return s and sys.intern(s)
+          def houses(path):
+              out = collections.defaultdict(list)
+              for line in subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE, text=True).stdout:
+                  # (most lines are of houses that nobody asks for: seen without reading all of the line)
+                  number, street = one_number.findall(line), one_street.findall(line)
+                  if not number: continue
+                  if len(number) == 1 and len(street) < 2 and "\\" not in "".join(number + street) and (street or '"street"' not in line):
+                      if not any((fold(s), fold(n)) in wanted for s in ("", *street, *(street[0].split(" - ") if street else ())) for n in number[0].split(";")): continue
+                  for p in json.loads(line)["content"]:
+                      a = p.get("address") or {}
+                      if p.get("housenumber") and (p.get("country_code") or "").lower() == cc:
+                          lon, lat = p["centroid"]
+                          says = frozenset(fold(v) for key, v in a.items() if key.split(":")[0] in ("city", "locality", "district", "suburb") and isinstance(v, str))
+                          says = sets.setdefault(says, says)
+                          # the municipality of a village is in "other": the search finds it there, but doesn't show it
+                          more = frozenset(fold(v) for key, vs in a.items() if key.split(":")[0] == "other" for v in (vs if isinstance(vs, list) else re.split("[,;]", vs)))
+                          more = sets.setdefault(more, more)
+                          row = (lon, lat, text(p.get("postcode")), text(a.get("city")), says, f"{p.get('object_type')}{p.get('object_id')}", more)
+                          # ("Rue Neuve - Nieuwstraat": Brussels' register has each language for itself)
+                          # ("": by number and place alone, see in_village)
+                          for street in {"", a.get("street") or "", *(a.get("street") or "").split(" - ")}:
+                              for n in p["housenumber"].split(";"):
+                                  k = fold(street), fold(n)
+                                  if k in wanted: out[k].append(row)
+              return out
+          def near(rows, lon, lat):
+              k = math.cos(math.radians(lat))
+              d = [(math.hypot((r[0] - lon) * k, r[1] - lat) * 111320, i) for i, r in enumerate(rows)]
+              m = min(d, default=(1e9, 0)); return rows[m[1]] if m[0] <= 60 else None
+          register = [json.loads(line) for line in open(sys.argv[1])]; cc = register[0]["c"]
+          # A village without street names: our register files have the village in the street's place. Such a house is looked for by number and place
+          # only, so that the names it then has are not what found it. Counted for itself.
+          in_village = lambda a: fold(a["s"]["default"]) in (fold(a.get("loc")), fold(a["city"]["default"]))
+          keys_of = lambda a: [("", fold(a["n"]))] if in_village(a) else [(fold(s), fold(a["n"])) for s in sorted(set(a["s"].values()))]
+          wanted = {k for a in register for k in keys_of(a)}
+          ours, theirs = houses(sys.argv[2]), houses(sys.argv[3])
+          n = collections.Counter(); held = sys.argv[4] == "-"; rows = open("/dev/null" if held else sys.argv[4], "w"); pairs = collections.Counter()
+          for a in register:
+              kind = "village" if in_village(a) else "street"
+              n[kind, "register"] += 1; k = next((k for k in keys_of(a) if k in theirs or k in ours), None)
+              if not k: n[kind, "street or number in neither"] += 1; continue
+              o, t = near(ours.get(k, []), a["lon"], a["lat"]), near(theirs.get(k, []), a["lon"], a["lat"])
+              if not o or not t: n[kind, "only ours" if o else "only theirs" if t else "neither near"] += 1; continue
+              n[kind, "both"] += 1
+              towns = {fold(x) for x in list(a["city"].values()) + [a.get("loc")] if x}
+              says = lambda r: not towns.isdisjoint(r[4])
+              n[kind, "town or other", "ours right"] += says(o) or not towns.isdisjoint(o[6]); n[kind, "town or other", "theirs right"] += says(t) or not towns.isdisjoint(t[6])
+              for what, x, y, right in (("postcode", o[2], t[2], a.get("pc")), ("town", o[3], t[3], None)):
+                  ro, rt = (fold(x) == fold(right), fold(y) == fold(right)) if what == "postcode" else (says(o), says(t))
+                  n[kind, what, "ours right"] += ro; n[kind, what, "theirs right"] += rt
+                  if fold(x) != fold(y) or ro != rt:
+                      verdict = "both right" if ro and rt else "ours" if ro else "theirs" if rt else "neither"
+                      n[kind, what, "differ", verdict] += 1; pairs[what, verdict, x, y, right or a.get("loc") or next(iter(a["city"].values()))] += 1
+                      print(what, verdict, x, y, right or sorted(towns), next(iter(a["s"].values())), a["n"], o[5], t[5], sep="\t", file=rows)
+          for k, v in sorted(n.items(), key=str): print(v, k)
+          for k, v in [] if held else pairs.most_common(24): print(v, *k, sep=" | ")
+
+          JUDGE
+          for c in $COUNTRIES; do
+            case $c in ee) dump=baltics;; sk) dump=slovakia;; hr) dump=croatia;; pt) dump=portugal;; esac
+            for p in new; do
+              rows=out/$c-$p.tsv; case $c in ee|pt) rows=-;; esac
+              echo "== $c, $p rules"; python3 -I judge.py registers/$c.jsonl ours/$c-$p.jsonl.zst data/photon/$dump.jsonl.zst $rows | grep -v ' | '
+            done
+          done | tee out/judge.txt
+          zstd -10 -q --rm out/*.tsv
+          { echo '```'; cat out/judge.txt out/times.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: address-fill, path: out/, retention-days: 30 }
