@@ -4,7 +4,7 @@
 // Changed: another language, and it reads OSM's files itself instead of being called by osm2pgsql.
 //! An extract of OSM, brought up to date with change files, and the shapes of its objects.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -215,51 +215,127 @@ pub fn whole_rings(lines: Vec<Vec<Pos>>) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
     (whole, loose)
 }
 
-/// The widest gap in a border that is closed, and the share of the border that all of them together can be. Of Europe's
+/// The widest gap in a border that is closed, and the share of a ring that its gaps together can be. Of Europe's
 /// administrative borders 134 had all their lines and didn't close (25 December 2026). Those that somebody had broken lacked up
 /// to 6 % of their length and 600 m, those that nobody had finished most often more than a fifth.
-const GAP_METRES: f64 = 5_000.0;
-const GAP_SHARE: f64 = 0.1;
+const GAP_MM: u64 = 5_000_000;
+const RING_TO_GAPS: u64 = 10;
+/// In more pieces than this it is no border with some gaps. There are 105 ways to join four.
+const MOST_PIECES: usize = 4;
 
-fn metres(a: &Pos, b: &Pos) -> f64 {
-    let shorter = libm::cos(f64::from(a.lat) / 1e7 * std::f64::consts::PI / 180.0);
-    let (x, y) = (f64::from(a.lon - b.lon) * shorter, f64::from(a.lat - b.lat));
-    libm::sqrt(x * x + y * y) / 1e7 * 111_320.0
+/// In whole millimetres, and the same in both directions: sums don't depend on the order. Never short across the date line.
+fn millimetres(a: &Pos, b: &Pos) -> u64 {
+    let degrees = |v: i64| v as f64 / 1e7;
+    let middle = degrees(i64::from(a.lat) + i64::from(b.lat)) / 2.0;
+    let x = degrees(i64::from(a.lon) - i64::from(b.lon)) * libm::cos(middle * std::f64::consts::PI / 180.0);
+    let y = degrees(i64::from(a.lat) - i64::from(b.lat));
+    (libm::sqrt(x * x + y * y) * 111_320_000.0) as u64
 }
 
-/// Lines that don't close because small pieces are missing, with a straight line in each gap. When somebody splits a way
-/// and forgets the new piece in the border, a country has a hole of some hundred metres for some hours, and that must not
-/// leave its houses without a country. The ends that are nearest to each other belong together.
+/// Lines that hang together, with two ends where nothing goes on.
+struct Piece {
+    ends: [Pos; 2],
+    length: u64,
+}
+
+/// Those of the lines that aren't closed yet, in an order that says nothing about that of the lines. `None` where more than
+/// two of them meet: what is a ring there is one more question, and the length of a ring that only touches says nothing.
+fn pieces(lines: &[Vec<Pos>]) -> Option<Vec<Piece>> {
+    let ends = |l: &[Pos]| [l[0], l[l.len() - 1]];
+    let lines: Vec<_> = lines.iter().filter(|l| l.first() != l.last()).collect();
+    let mut at: HashMap<Pos, Vec<usize>> = HashMap::new();
+    for (n, l) in lines.iter().enumerate() {
+        ends(l).iter().for_each(|end| at.entry(*end).or_default().push(n));
+    }
+    if at.values().any(|meet| meet.len() > 2) {
+        return None;
+    }
+    let (mut left, mut out) = (vec![true; lines.len()], vec![]);
+    for start in 0..lines.len() {
+        let (mut loose, mut length, mut next) = (vec![], 0, vec![start]);
+        while let Some(n) = next.pop() {
+            if !std::mem::take(&mut left[n]) {
+                continue;
+            }
+            length += lines[n].windows(2).map(|w| millimetres(&w[0], &w[1])).sum::<u64>();
+            for end in ends(lines[n]) {
+                next.extend(&at[&end]);
+                loose.extend((at[&end].len() == 1).then_some(end));
+            }
+        }
+        loose.sort_by_key(|p| (p.lat, p.lon));
+        if let [a, b] = loose[..] {
+            out.push(Piece { ends: [a, b], length });
+        }
+    }
+    out.sort_by_key(|p| p.ends.map(|e| (e.lat, e.lon)));
+    Some(out)
+}
+
+/// All ways to make pairs of these.
+fn pairings(of: &[usize]) -> Vec<Vec<[usize; 2]>> {
+    let Some((first, rest)) = of.split_first() else { return vec![vec![]] };
+    let with = |n: usize| {
+        let others: Vec<usize> = rest.iter().copied().filter(|o| *o != rest[n]).collect();
+        pairings(&others).into_iter().map(move |mut all| {
+            all.push([*first, rest[n]]);
+            all
+        })
+    };
+    (0..rest.len()).flat_map(with).collect()
+}
+
+/// How many rings these pairs of ends make, and how long all their gaps are. `None` if a gap is too wide, for itself or for its
+/// ring. The ends of piece n are 2n and 2n + 1.
+fn closed_by(pairs: &[[usize; 2]], pieces: &[Piece]) -> Option<(usize, u64)> {
+    let mut other = vec![(0, 0); 2 * pieces.len()];
+    let mut all = 0;
+    for [a, b] in pairs {
+        let gap = millimetres(&pieces[a / 2].ends[a % 2], &pieces[b / 2].ends[b % 2]);
+        if gap > GAP_MM {
+            return None;
+        }
+        (other[*a], other[*b]) = ((*b, gap), (*a, gap));
+        all += gap;
+    }
+    let (mut seen, mut rings) = (vec![false; pieces.len()], 0);
+    for start in 0..pieces.len() {
+        let (mut end, mut length, mut gaps) = (2 * start, 0, 0);
+        while !std::mem::replace(&mut seen[end / 2], true) {
+            length += pieces[end / 2].length;
+            let (next, gap) = other[end ^ 1];
+            gaps += gap;
+            end = next;
+        }
+        if gaps * RING_TO_GAPS > length {
+            return None;
+        }
+        rings += (length > 0) as usize;
+    }
+    Some((rings, all))
+}
+
+/// The rings of lines that don't close because small pieces are missing, with a straight line in each gap. When somebody
+/// splits a way and forgets the new piece in the border, a country has a hole of some hundred metres for some hours, and that
+/// must not leave its houses without a country.
+///
+/// Of all ways to join the pieces it is the one with the shortest gaps. `None` if the pieces could also be more rings than that
+/// makes: two islands, each with a gap, can be nearer to each other than their gaps are wide, and between them lies
+/// something else.
 ///
 /// Only for a relation of which all lines are there. Where an extract ends, two ends near each other can be the neck of a
 /// neighbour's land, and a line across it would make an area of what is not in it.
-pub fn bridged(mut lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
-    let mut meet: BTreeMap<(i32, i32), usize> = BTreeMap::new();
-    for l in lines.iter().filter(|l| l.first() != l.last()) {
-        [l[0], l[l.len() - 1]].iter().for_each(|end| *meet.entry((end.lat, end.lon)).or_default() += 1);
-    }
-    let mut loose: Vec<Pos> =
-        meet.into_iter().filter(|(_, n)| n % 2 == 1).map(|((lat, lon), _)| Pos { lon, lat }).collect();
-    // (a border in a hundred pieces is no border with a gap, and looking at all pairs would take long)
-    if loose.is_empty() || loose.len() > 100 {
+pub fn rings_over_gaps(mut lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
+    let pieces = pieces(&lines).filter(|p| (1..=MOST_PIECES).contains(&p.len()))?;
+    let ends: Vec<usize> = (0..2 * pieces.len()).collect();
+    let ways = pairings(&ends).into_iter().filter_map(|pairs| Some((closed_by(&pairs, &pieces)?, pairs)));
+    let ways: Vec<_> = ways.collect();
+    let ((rings_made, _), pairs) = ways.iter().min_by_key(|((_, gaps), pairs)| (*gaps, pairs))?;
+    if ways.iter().any(|((rings, _), _)| rings > rings_made) {
         return None;
     }
-    let length: f64 = lines.iter().flat_map(|l| l.windows(2)).map(|w| metres(&w[0], &w[1])).sum();
-    let mut left = length * GAP_SHARE;
-    while !loose.is_empty() {
-        let pairs = (0..loose.len()).flat_map(|b| (0..b).map(move |a| (a, b)));
-        let (gap, a, b) = pairs
-            .map(|(a, b)| (metres(&loose[a], &loose[b]), a, b))
-            .min_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))))?;
-        left -= gap;
-        if gap > GAP_METRES || left < 0.0 {
-            return None;
-        }
-        // (b is after a)
-        let end = loose.remove(b);
-        lines.push(vec![loose.remove(a), end]);
-    }
-    Some(lines)
+    lines.extend(pairs.iter().map(|pair| pair.map(|e| pieces[e / 2].ends[e % 2]).to_vec()));
+    rings(lines)
 }
 
 /// Joins lines where exactly two of them meet.
@@ -297,27 +373,96 @@ mod tests {
         all.iter().map(|&(lon, lat)| Pos { lon, lat }).collect()
     }
 
+    /// 0.001° each: about 111 m.
+    fn far(all: &[(i32, i32)]) -> Vec<Pos> {
+        all.iter().map(|&(lon, lat)| Pos { lon: lon * 10_000, lat: lat * 10_000 }).collect()
+    }
+
+    /// The same for each order and direction of the lines.
+    fn closed(lines: &[Vec<Pos>]) -> Option<Vec<Vec<Pos>>> {
+        let all = rings_over_gaps(lines.to_vec());
+        let turned = lines.iter().rev().map(|l| l.iter().rev().copied().collect()).collect();
+        let points = |all: &Option<Vec<Vec<Pos>>>| {
+            all.as_ref().map(|all| {
+                all.iter().flatten().map(|p| (p.lon, p.lat)).collect::<std::collections::BTreeSet<_>>()
+            })
+        };
+        assert_eq!(points(&all), points(&rings_over_gaps(turned)));
+        all
+    }
+
     #[test]
     fn a_small_gap_in_a_border_is_closed_with_a_straight_line() {
-        // a square of 1° (about 111 km), its last side in two pieces with something missing between them
-        let deg = 10_000_000;
+        // a square of 111 km, with something missing in its last side
         let open = |gap: i32| {
-            let from = line(&[(0, 0), (deg, 0), (deg, deg), (0, deg), (0, deg / 2 + gap)]);
-            vec![from, line(&[(0, deg / 2), (0, 0)])]
+            vec![far(&[(0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 500 + gap)]), far(&[(0, 500), (0, 0)])]
         };
-        assert_eq!(rings(open(5_000)), None);
-        let all = rings(bridged(open(5_000)).unwrap()).unwrap();
-        assert_eq!((all.len(), all[0].len()), (1, 7), "56 metres");
-        assert_eq!(bridged(open(deg / 10)), None, "11 km is too far");
-        let small = |l: Vec<Pos>| l.into_iter().map(|p| Pos { lon: p.lon / 1000, lat: p.lat / 1000 }).collect();
-        let field: Vec<Vec<Pos>> = open(deg * 9 / 20).into_iter().map(small).collect();
-        assert_eq!(bridged(field), None, "50 metres are too much of a field's border");
+        assert_eq!(rings(open(5)), None);
+        let all = closed(&open(5)).unwrap();
+        assert_eq!((all.len(), all[0].len()), (1, 7));
+        assert_eq!(closed(&open(50)), None, "5.6 km is too far");
+        let field = [far(&[(0, 0), (2, 0), (2, 2), (0, 2), (0, 1)])];
+        assert_eq!(closed(&field), None, "111 metres are too much of a field's border");
+        assert_eq!(closed(&[far(&[(0, 0), (1000, 0), (0, 1000), (0, 0)])]), None, "nothing is open");
+        // three gaps, two of them nearer to each other than one of them is to being small
+        let broken = [
+            far(&[(0, 0), (1000, 0), (1000, 1000), (0, 1000), (0, 520)]),
+            far(&[(0, 515), (0, 501)]),
+            far(&[(0, 500), (0, 300)]),
+            far(&[(0, 299), (0, 0)]),
+        ];
+        assert_eq!(closed(&broken[1..]), None);
+        assert_eq!(closed(&broken).unwrap()[0].len(), 11, "each point once, and the first again");
         // a way that leads out of the border and was added by mistake
-        let ring = line(&[(0, 0), (deg, 0), (deg, deg), (0, deg)]);
-        let spur = vec![ring, line(&[(0, deg), (0, 0)]), line(&[(0, 0), (-900, -900), (-900, -5_000)])];
-        let all = rings(bridged(spur).unwrap()).unwrap();
-        assert!(all.iter().any(|r| r.len() == 5), "{all:?}");
-        assert_eq!(bridged(vec![line(&[(0, 0), (deg, 0), (0, deg), (0, 0)])]), None, "nothing is open");
+        let spur = [
+            far(&[(0, 0), (1000, 0), (1000, 1000), (0, 0)]),
+            far(&[(0, 0), (-1, -1)]),
+            far(&[(-1, -1), (-2, -3)]),
+        ];
+        assert_eq!(closed(&spur), None, "alone it is no border");
+        let spur = [
+            far(&[(0, 0), (1000, 0), (1000, 1000)]),
+            far(&[(1000, 1000), (0, 0)]),
+            far(&[(0, 0), (9, 1), (3, 1)]),
+        ];
+        assert_eq!(closed(&spur), None, "and three meet in one point");
+    }
+
+    #[test]
+    fn a_border_whose_gaps_can_mean_two_things_stays_open() {
+        // two islands 2 apart, each with a gap of 8 on the side of the other
+        let islands = |apart: i32| {
+            let east = |x: i32| 40 + apart + x;
+            [
+                far(&[(40, 24), (40, 40), (0, 40), (0, 0), (40, 0), (40, 16)]),
+                far(&[
+                    (east(0), 24),
+                    (east(0), 40),
+                    (east(40), 40),
+                    (east(40), 0),
+                    (east(0), 0),
+                    (east(0), 16),
+                ]),
+            ]
+        };
+        assert_eq!(closed(&islands(2)), None);
+        assert_eq!(closed(&islands(20)).unwrap().len(), 2, "far enough from each other");
+        // two sides of an enclave in a whole border: they say nothing about where it is
+        let around = far(&[(0, 0), (180, 0), (180, 180), (0, 180), (0, 0)]);
+        let sides = [far(&[(50, 50), (50, 59)]), far(&[(68, 50), (68, 59)])];
+        assert_eq!(closed(&[&[around.clone()], &sides[..]].concat()), None);
+        // but one that has nearly all of its border is known
+        let enclave = far(&[(50, 50), (50, 68), (68, 68), (68, 50), (52, 50)]);
+        assert_eq!(closed(&[around, enclave]).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn no_line_goes_around_the_world() {
+        let east = Pos { lon: 1_799_990_000, lat: 0 };
+        let west = Pos { lon: -1_799_990_000, lat: 0 };
+        assert!(millimetres(&east, &west) > GAP_MM);
+        let (a, b) = (Pos { lon: 1_700_000_000, lat: 5 }, Pos { lon: -1_700_000_000, lat: 5 });
+        assert_eq!(rings_over_gaps(vec![vec![east, a], vec![b, west]]), None);
     }
 
     #[test]
