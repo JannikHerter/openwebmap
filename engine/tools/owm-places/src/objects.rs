@@ -147,14 +147,17 @@ impl Raw {
         // what is whole, the holes apart
         let (mut lines, mut missing) = (vec![], false);
         let (mut outer, mut holes, mut broken, mut seen) = (vec![], vec![], vec![], HashSet::new());
-        for member in r.members.iter().filter(|m| m.object.kind == Kind::Way) {
+        let ways = || r.members.iter().filter(|m| m.object.kind == Kind::Way);
+        // (whatever else it is listed as)
+        let inner: HashSet<i64> = ways().filter(|m| m.role == "inner").map(|m| m.object.id).collect();
+        for member in ways() {
             let way = way(member.object.id)?;
             let whole = way.as_ref().is_some_and(is_whole);
             missing |= !whole;
             let there = way.iter().flat_map(|w| &w.nodes).filter_map(|n| n.1).collect::<Vec<_>>();
-            // (a line that is listed twice would be a way there and back: a ring with nothing in it, and a hole in a hole)
+            // (a line that is listed twice would be a way there and back: a ring with nothing in it)
             let first = seen.insert(member.object.id);
-            let hole = member.role == "inner";
+            let hole = inner.contains(&member.object.id);
             if first && hole && !whole && !there.is_empty() {
                 broken.push(there);
             }
@@ -162,7 +165,8 @@ impl Raw {
             if first && whole {
                 if hole { &mut holes } else { &mut outer }.push(line.clone());
             }
-            if first {
+            // (a hole that is listed twice is no hole in a hole, but two areas can have an open line between them)
+            if first || line.first() != line.last() {
                 lines.push(line);
             }
         }
@@ -287,7 +291,8 @@ mod tests {
     /// The longitude of a point that isn't in the file.
     const UNKNOWN: i32 = i32::MAX;
 
-    /// Whether each place is in a border of these lines, one of which (0) isn't there. A letter before the points: `i` for a hole.
+    /// Whether each place is in a border of these lines, one of which (0) isn't there. A letter before the points: `i` for a hole,
+    /// `b` for a line that is one only where it is listed again.
     fn has(lines: &[(char, &[(i32, i32)])], places: &[(i32, i32)]) -> Vec<bool> {
         has_with(lines, &[], places)
     }
@@ -310,10 +315,15 @@ mod tests {
             Some(Way { id, version: 1, tags: Tags::default(), nodes })
         };
         let role = |id: usize| if id > 0 && lines[id - 1].0 == 'i' { "inner" } else { "outer" };
-        let member = |id| Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role(id).into() };
+        let again = |id: usize| if id > 0 && lines[id - 1].0 == 'b' { "inner" } else { role(id) };
+        let mut seen = HashSet::new();
+        let mut member = |id: usize| {
+            let role = if seen.insert(id) { role(id) } else { again(id) };
+            Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role.into() }
+        };
         let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
         let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-        let members: Vec<Member> = listed.map(member).collect();
+        let members: Vec<Member> = listed.map(&mut member).collect();
         let answers = |members: Vec<Member>| {
             let border = Relation { id: 1, version: 1, tags: tags.clone(), members };
             let raw =
@@ -394,6 +404,19 @@ mod tests {
         // one side of a hole that begins where the land has its gap: it isn't the missing piece of the land
         let side = ('i', &[(8900, 4600), (8900, 4400)][..]);
         assert_eq!(has_of(&[land, side], [1, 2].into_iter(), &places), [false; 4]);
+        let side = ('b', side.1);
+        assert_eq!(has_of(&[land, side], [1, 2, 2].into_iter(), &places), [false; 4]);
+    }
+
+    #[test]
+    fn two_areas_can_list_the_line_between_them_twice() {
+        let lines = [
+            ('o', &[(1000, 0), (0, 0), (0, 1000), (1000, 1000)][..]),
+            ('o', &[(1000, 0), (1000, 1000)][..]),
+            ('o', &[(1000, 0), (2000, 0), (2000, 1000), (1000, 1000)][..]),
+        ];
+        let places = [(500, 400), (1500, 400), (2500, 400)];
+        assert_eq!(has_of(&lines, [1, 2, 3, 2].into_iter(), &places), [true, true, false]);
     }
 
     #[test]
