@@ -86,11 +86,26 @@ pub(crate) fn names_memory(names: &Keyed) -> usize {
     names.iter().map(|(_, n)| size_of::<(u32, String)>() + 8 * n.len()).sum()
 }
 
+/// The same of a list of words, or other texts.
+pub fn texts_memory(list: &[String]) -> usize {
+    list.iter().map(|t| size_of::<String>() + t.len()).sum()
+}
+
+/// … of the places of a block, with their two lists and the table by id, without their addresses.
+pub fn places_memory(places: &[Rc<Place>]) -> usize {
+    places.iter().map(|p| 64 + p.memory()).sum()
+}
+
+/// … and their addresses, if no other block has these.
+pub fn addresses_memory(places: &[Rc<Place>]) -> usize {
+    places.first().map_or(0, |p| p.table.memory())
+}
+
 impl Addresses {
-    /// Bytes it takes in memory, about.
+    /// Bytes it takes in memory, about, also for the words asked for.
     pub fn memory(&self) -> usize {
         let parts = self.parts.iter().map(|p| size_of::<PartOf>() + names_memory(&p.names));
-        parts.chain(self.list.iter().map(|a| size_of::<Address>() + 8 * a.postcode.len())).sum()
+        parts.chain(self.list.iter().map(|a| size_of::<Address>() + ASKED + 8 * a.postcode.len())).sum()
     }
 
     fn part(&self, i: u32) -> Option<&PartOf> {
@@ -205,14 +220,10 @@ impl Place {
     pub fn memory(&self) -> usize {
         size_of::<Place>()
             + names_memory(&self.names)
+            + self.number.as_ref().map_or(0, String::len)
             + self.street.as_ref().map_or(0, names_memory)
             + names_memory(&self.extra)
             + self.points.len() * size_of::<[f32; 2]>()
-    }
-
-    /// … and its addresses.
-    pub fn addresses_memory(&self) -> usize {
-        self.table.memory()
     }
 
     fn words(&self) -> &Words {
@@ -398,7 +409,7 @@ pub(crate) fn string(r: &mut Reader) -> Option<String> {
 
 /// Memory that the strings of one block may take which repeat another one or its beginning: a
 /// damaged block could do that with a long one for a byte or two each time. (A good one's take about
-/// ten times its bytes. The shelf counts bytes, so all that it keeps has a limit too.)
+/// ten times its bytes. What it takes in the end is counted: `memory`.)
 pub(crate) fn room(bytes: usize) -> usize {
     bytes.saturating_mul(64).min(16 << 20)
 }

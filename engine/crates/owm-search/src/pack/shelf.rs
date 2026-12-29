@@ -12,8 +12,8 @@ use std::rc::Rc;
 use crate::map::HashMap;
 use crate::sort::sort;
 
-/// Bytes of blocks (unpacked, before they are taken apart) that are kept.
-const KEPT: usize = 6 << 20;
+/// Bytes of memory that are kept, about: of all that the blocks were made into, not of the blocks.
+const KEPT: usize = 32 << 20;
 
 /// A section, where in it, and what was made of it.
 type Key = (&'static str, u64, TypeId);
@@ -37,7 +37,7 @@ impl Shelf {
         self.with_size(section, at).map(|k| k.0)
     }
 
-    /// … and the bytes of its block.
+    /// … and the bytes of memory it takes.
     pub fn with_size<T: 'static>(&self, section: &'static str, at: u64) -> Option<(Rc<T>, usize)> {
         let mut kept = self.kept.borrow_mut();
         let k = kept.get_mut(&(section, at, TypeId::of::<T>()))?;

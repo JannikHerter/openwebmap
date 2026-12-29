@@ -188,6 +188,15 @@ pub fn read_entries(r: &mut Reader, mut before: u64) -> Option<Vec<Entry>> {
     Some(out)
 }
 
+/// Bytes that they take in memory, about.
+pub fn memory(list: &[Entry]) -> usize {
+    let texts = |e: &Entry| match &e.kind {
+        Kind::Leaf { to, .. } => e.key.len() + to.len(),
+        _ => e.key.len(),
+    };
+    list.iter().map(|e| size_of::<Entry>() + texts(e)).sum()
+}
+
 #[cfg(feature = "write")]
 pub fn write_entries(out: &mut Vec<u8>, list: &[Entry], mut before: u64) {
     owm_store::put_varint(out, list.len() as u64);
@@ -243,6 +252,11 @@ impl Page {
             read_entries(&mut r, before)
         };
         Some(Page { above: list()?, entries: list()? })
+    }
+
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        memory(&self.above) + memory(&self.entries)
     }
 
     #[cfg(feature = "write")]
