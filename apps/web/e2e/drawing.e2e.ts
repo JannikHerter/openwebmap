@@ -277,9 +277,18 @@ async function pixelsOf(page: Page, layers: RegExp): Promise<number> {
 function openWater(page: Page) {
   return page.evaluate(() => {
     const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
-    for (let y = 10; y < innerHeight; y += 10)
+    // Shadows let clicks through to the canvas. Leave room for the controls'
+    // 16 px blur and 4 px offset, including at the corners.
+    const canvas = map.getCanvas();
+    const offsets = [0, -24, 24];
+    const clear = (x: number, y: number) =>
+      offsets.every((dx) =>
+        offsets.every((dy) => document.elementFromPoint(x + dx, y + dy) === canvas),
+      );
+    // Start below the phone's area card, which can still grow after map idle.
+    for (let y = Math.floor(innerHeight / 2); y < innerHeight; y += 10)
       for (let x = 10; x < innerWidth; x += 10) {
-        if (document.elementFromPoint(x, y) !== map.getCanvas()) continue;
+        if (!clear(x, y)) continue;
         const near = map.queryRenderedFeatures([
           [x - 5, y - 5],
           [x + 5, y + 5],
