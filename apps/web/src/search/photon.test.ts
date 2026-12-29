@@ -820,6 +820,32 @@ describe("station names", () => {
     expect(names).toEqual(["N4", "N3"]);
   });
 
+  it("keeps a nearby landmark ahead of a distant airfield sharing its words", () => {
+    const paris = { center: [2.353, 48.856] as LngLat, radiusKm: 10 };
+    const cathedral = at("W1", "Cathedral of Notre Dame", [2.35, 48.853], {
+      category: "amenity=place_of_worship",
+      tags: { wikidata: "Q2981" },
+    });
+    const field = at("N2", "Altisurface de Notre-Dame-de-la-Salette", [5.963, 44.842], {
+      category: "aeroway=aerodrome",
+    });
+    const hotel = at("N3", "Hôtel Notre Dame", [2.351, 48.852]);
+    const ids = (airport: Place, global: Place[] = [cathedral], view = paris) =>
+      mergeResults([cathedral, hotel], global, "Notre Dame", 8, view, [], [airport]).map(
+        (p) => p.id,
+      );
+    expect(ids(field)).toEqual(["W1", "N2", "N3"]);
+    // From the next town, the landmark is just outside the view.
+    expect(ids(field, [cathedral], { ...paris, center: [2.1, 48.85] })[0]).toBe("W1");
+    expect(ids(field, [])).toEqual(["W1", "N2", "N3"]); // the optional global lookup failed
+    const city = place("R4", "Notre Dame", "city");
+    expect(ids(field, [city])).toEqual(["R4", "N2", "W1", "N3"]);
+    // A close airport, its whole name or a well-known airport still wins.
+    expect(ids({ ...field, lngLat: [2.55, 49.01] })[0]).toBe("N2");
+    expect(ids({ ...field, name: "Notre Dame" })[0]).toBe("N2");
+    expect(ids({ ...field, tags: { wikidata: "Q2" } })[0]).toBe("N2");
+  });
+
   it("'Schiphol' is the airport; 'Frankfurt' the city, then its airport", () => {
     const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
     const hamlet = { ...at("R1", "Schiphol", [4.76, 52.31]), kind: "district" };
