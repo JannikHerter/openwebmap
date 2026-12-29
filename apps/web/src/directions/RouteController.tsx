@@ -82,16 +82,12 @@ export function RouteController() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end that ride
   useEffect(() => forgetTabRide, [stops, state.routeAttempt, state.outing]);
 
-  // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
-  // opened with (on mount), only what the user changes afterwards, and not a designed
-  // Tour's (its trip only: `beforeTour`)
+  // A shared trip, pinned route or Tour can have different options from the device's.
   const deviceOptions = state.beforeTour?.options ?? options;
-  const firstOptions = useRef(true);
+  const lastOptions = useRef(deviceOptions);
   useEffect(() => {
-    if (firstOptions.current) {
-      firstOptions.current = false;
-      return;
-    }
+    if (lastOptions.current === deviceOptions) return;
+    lastOptions.current = deviceOptions;
     storeRouteOptions(deviceOptions);
   }, [deviceOptions]);
 

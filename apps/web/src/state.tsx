@@ -253,11 +253,10 @@ export interface AppState {
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour, a two-wheeler link or a pinned route changed for its trip only:
-   * the options and time from before, back on the next trip and kept on this device
-   * (Android: `linkOptions`).
+   * Device settings to resume after a shared trip, a designed Tour, a two-wheeler link
+   * or a pinned route. On a shared trip we still remember the user's own edits.
    */
-  beforeTour?: { options: RouteOptions; transitTime: TransitTime };
+  beforeTour?: { options: RouteOptions; transitTime: TransitTime; linked?: true };
   /**
    * Hikes by public transport (outing/HikesPanel.tsx): Stages of the waymarked routes a trip
    * reaches, or, with `route`, the Stages of that route around `at` (picked on the map).
@@ -680,10 +679,17 @@ function home(state: AppState): AppState {
   return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
 }
 
-/** The options and time from before a designed Tour (`beforeTour`) again. */
+/** Resume the device settings when leaving a trip with its own options. */
 function afterTour(state: AppState): AppState {
   const { beforeTour, ...rest } = state;
-  return beforeTour ? { ...rest, ...beforeTour } : state;
+  if (!beforeTour) return state;
+  const { options, transitTime } = beforeTour;
+  return { ...rest, options, transitTime };
+}
+
+/** Design and start a new Tour with our own settings when coming from a shared trip. */
+export function forNewTour(state: AppState): AppState {
+  return state.beforeTour?.linked ? afterTour(state) : state;
 }
 
 interface AddPlaceDraft {
@@ -780,17 +786,17 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...rest, view: "directions", waypoints };
     }
     case "planTour": {
-      const { track: _track, picking: _picking, ...rest } = clearRoutes(state);
+      const { track: _track, picking: _picking, ...rest } = clearRoutes(forNewTour(state));
       return {
         ...rest,
         view: "directions",
         waypoints: action.waypoints,
         mode: "pedestrian",
-        options: { ...state.options, walkType: "hike", wheelchair: false },
+        options: { ...rest.options, walkType: "hike", wheelchair: false },
         outing: action.outing,
         // the Outing leaves when the Tour was designed to
         transitTime: { arriveBy: false, time: action.leave },
-        beforeTour: state.beforeTour ?? { options: state.options, transitTime: state.transitTime },
+        beforeTour: rest.beforeTour ?? { options: rest.options, transitTime: rest.transitTime },
         ...(action.track ? { track: action.track } : {}),
       };
     }
@@ -1136,8 +1142,19 @@ export function reducer(state: AppState, action: Action): AppState {
       // options that ask nothing new keep the routes: nothing would fetch them again
       const next = { ...state, options: { ...state.options, ...action.options } };
       const before = state.beforeTour;
-      if (before && action.edited && action.edited === before.options.ownVehicle)
-        next.beforeTour = { ...before, options: { ...before.options, ...action.options } };
+      // Only the fields the user changed can become defaults. The rest may be from a link.
+      if (
+        before &&
+        (before.linked || (action.edited && action.edited === before.options.ownVehicle))
+      ) {
+        const updated = { ...before.options, ...action.options };
+        // Changing another car's range or a truck's size must leave a named vehicle intact.
+        const choseVehicle = action.options.vehicle || action.edited;
+        next.beforeTour = {
+          ...before,
+          options: choseVehicle ? updated : withOwnVehicle(updated, before.options),
+        };
+      }
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
     case "openRentals":
@@ -1408,13 +1425,16 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds, fuel and vehicle apply to every trip.
+      // Back restores the trip with this device's personal speeds.
       const device = state.beforeTour?.options ?? state.options;
       const { speeds, carFuel } = device;
       const tour = action.snapshot.beforeTour;
-      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
-      // (a Tour's or a pinned route's vehicle is its own)
-      const options = tour ? planned : withOwnVehicle(planned, device);
+      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds };
+      // The engine chosen for a link's car can differ from our own vehicle's.
+      if (!tour?.linked || !device.ownVehicle) planned.carFuel = carFuel;
+      // A reloaded trip can still be ours. Use later edits to that same vehicle.
+      const ours = tour?.linked && planned.ownVehicle && planned.ownVehicle === device.ownVehicle;
+      const options = tour && !ours ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
@@ -1443,7 +1463,11 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       if (tour) {
         const before = { ...tour.options, speeds, carFuel };
-        next.beforeTour = { ...tour, options: withOwnVehicle(before, device) };
+        // Back to a link may follow another edit. Keep the current defaults for the next trip.
+        next.beforeTour = {
+          ...tour,
+          options: tour.linked ? device : withOwnVehicle(before, device),
+        };
       }
       if (next.view === "addPlace") {
         const form = action.snapshot.addPlaceForm?.form;
