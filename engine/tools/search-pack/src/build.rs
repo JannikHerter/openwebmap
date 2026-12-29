@@ -2349,9 +2349,17 @@ mod tests {
         let village = "Niederkleinmusterdorf";
         let there = "lon=4.39&lat=50.99";
         let mut asks = vec![near(village, there), near(village, &format!("{there}&details=0"))];
-        for q in ["Ke", "Ke%20St", "Dorp%20Kerkst", "Kerkstraat%2015%20Steenhuffel", "Steenhuffel%20Xqzz"] {
-            asks.push(near(q, "lon=4.31&lat=51.01"));
-        }
+        let queries = [
+            "Ke",
+            "Ke%20St",
+            "Dorp%20Kerkst",
+            "Kerkstraat%2015%20Steenhuffel",
+            "Steenhuffel%20Xqzz",
+            // (the second word is nowhere, whatever is known of the first one)
+            "z%20xx",
+            "n%20xx",
+        ];
+        asks.extend(queries.map(|q| near(q, "lon=4.31&lat=51.01")));
         let ask = "/reverse?lon=4.2&lat=50.4&radius=50&limit=50&osm_tag=amenity:restaurant";
         asks.extend([8, 9, 10, 12].map(|k| (ask.to_string(), 1 << k)));
         for (ask, tagged) in asks {
