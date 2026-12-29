@@ -1261,6 +1261,7 @@ fn write_area(
         reach: [0; 4],
         header: Link::default(),
         top: top_link,
+        end: 0,
     };
     let corners = sheets.boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
     let mut further = HashMap::new();
@@ -2233,6 +2234,16 @@ mod tests {
                 assert_eq!((answers[0].0, first(&answers[0].1)), (200, Some(house)), "{ask}");
             }
         }
+        // the same where areas list no street, so that it is found by the sheets of houses near the village
+        let limits = Limits { buckets: 0, ..limits };
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let mut host = Host::open(file, 1 << 24, limits).unwrap();
+        for (q, house) in [("14%20Heilige%20Kruis", 90_071), ("17%20Steenhuffel", 90_052)] {
+            let ask = format!("/api?q=Kerkstraat%20{q}&limit=5");
+            let (answers, _) = host.round(&[ask]).unwrap();
+            let v: Value = serde_json::from_str(&answers[0].1).unwrap();
+            assert_eq!(v["features"][0]["properties"]["osm_id"], house, "{q}");
+        }
         // a search that would take more memory than it may is refused, whatever it asks for: names and
         // places, houses in lists of streets, points, lists of a tag. What the search before it left counts too
         for ask in [
@@ -2263,6 +2274,24 @@ mod tests {
             }
             let e = open(t.memory - 1).round(&ask).unwrap_err();
             assert!(e.to_string().ends_with("the pack is damaged"), "{ask:?}: {e}");
+            // (what was too much doesn't stay in memory)
+            for eighths in 0..8 {
+                let most = t.memory * eighths / 8;
+                let mut host = open(most);
+                host.round(&ask).unwrap_err();
+                assert!(host.pack.kept() <= most, "{ask:?}: {} of {most}", host.pack.kept());
+            }
+            // another search begins and ends between two steps of this one, which goes on with what it holds
+            for shelf in [0, t.memory / 2] {
+                let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+                let mut host = Host::open(file, 0, Limits { shelf, ..Limits::default() }).unwrap();
+                let mut steps = 0;
+                while let Some(answer) = host.overlapped(&ask[0], steps).unwrap() {
+                    assert_eq!(answer, first[0]);
+                    steps += 1;
+                }
+                assert!(steps > 1, "{ask:?}");
+            }
         }
         // the lists of a tag, those of the nearest areas first, and only so many bytes of them and the headers
         let near = |tagged: usize| {

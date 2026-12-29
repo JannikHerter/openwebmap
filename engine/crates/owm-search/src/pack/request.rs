@@ -28,6 +28,12 @@ impl SearchPack {
         Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
     }
 
+    /// For tests: bytes of memory that stay for the next search.
+    #[cfg(feature = "write")]
+    pub fn kept(&self) -> usize {
+        self.shelf.memory()
+    }
+
     /// For tests: lists of places that stay although the header they share their addresses with doesn't,
     /// so that nobody counts those.
     #[cfg(feature = "write")]

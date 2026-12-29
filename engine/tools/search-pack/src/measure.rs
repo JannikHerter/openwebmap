@@ -153,6 +153,37 @@ impl Host {
         Ok((out.into_iter().flatten().collect(), t))
     }
 
+    /// For tests: the answer to a request that has another one of the same begin after some of its steps,
+    /// which is answered before it goes on. `None` if it has its answer before that.
+    #[cfg(test)]
+    pub fn overlapped(&mut self, request: &str, steps: usize) -> io::Result<Option<(u16, String)>> {
+        let (path, query) = request.split_once('?').unwrap_or((request, ""));
+        let store = self.store.clone();
+        let mut t = Traffic::default();
+        let mut one = self.pack.request(path, query);
+        let id = store.begin();
+        for step in 0.. {
+            if step == steps {
+                let mut other = self.pack.request(path, query);
+                while let Step::Load = other.step(&store) {
+                    assert!(self.load(&store, &mut t)?, "{request} waits for nothing");
+                }
+                assert_eq!(self.pack.strays(), 0, "{request}: other, {steps}");
+            }
+            let state = one.step(&store);
+            assert_eq!(self.pack.strays(), 0, "{request}: {step} of {steps}");
+            match state {
+                Step::Done(answer) => {
+                    store.end(id);
+                    return Ok((step >= steps).then_some(answer));
+                }
+                Step::Load => assert!(self.load(&store, &mut t)?, "{request} waits for nothing"),
+                Step::Failed => panic!("{request} failed"),
+            }
+        }
+        unreachable!()
+    }
+
     fn load(&mut self, store: &Store, t: &mut Traffic) -> io::Result<bool> {
         let wants = store.take_wants();
         if wants.is_empty() {
