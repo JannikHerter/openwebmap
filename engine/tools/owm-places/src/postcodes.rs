@@ -14,7 +14,7 @@ use owm_living::model::Pos;
 /// Country and postcode.
 pub type Key = (String, String);
 
-/// Where a postcode is stated: at a house, or for a whole area.
+/// Where a postcode is: at a house, or in a whole area.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Place {
     pub at: Spot,
@@ -27,7 +27,7 @@ pub fn is_area(tags: &Tags) -> bool {
     tags.get("boundary") == Some("postal_code")
 }
 
-/// What an object says about a postcode.
+/// The postcode an object is counted for.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Stated {
     pub key: Key,
@@ -35,9 +35,10 @@ pub struct Stated {
     pub home: Home,
 }
 
-/// The postcode an object says it has, if it can be one in its country, where, and in which town.
+/// The postcode an object is counted for, where, and in which town: that of an address, whoever says it, and that of an
+/// area.
 pub fn stated(thing: &Thing, answer: &Answer) -> Option<Stated> {
-    let (code, at) = owm_address::postcodes::stated(thing, &answer.country)?;
+    let (code, at) = owm_address::postcodes::counted(thing, answer)?;
     let area = thing.bounds().filter(|_| is_area(&thing.tags) && matches!(thing.shape, Shape::Area(_)));
     let size = area.map_or([0; 2], |b| [b.max.x - b.min.x, b.max.y - b.min.y]);
     Some(Stated { key: (answer.country.clone(), code), place: Place { at, size }, home: Home::of(answer) })

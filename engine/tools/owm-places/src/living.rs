@@ -45,7 +45,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 21;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
@@ -1848,6 +1848,58 @@ mod tests {
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "{names:?}: {:?}", difference.different);
             assert_eq!(addresses(&store), written(names[0].1, names[2].1));
+        }
+        let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
+    /// The Netherlands' register writes the official name. A result shows the one on the map, and is found with both.
+    #[test]
+    fn a_house_is_found_with_the_official_name_of_its_town() {
+        let tags = |all: &[(&str, &str)]| {
+            Tags::new(all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+        };
+        let node = |id, x, y, tags| {
+            Osm::Node(Node { id, version: 1, pos: Pos { lon: 43_000_000 + x, lat: 520_700_000 + y }, tags })
+        };
+        let house = |town| {
+            node(2, 3000, 0, tags(&[("addr:housenumber", "1"), ("addr:street", "Laan"), ("addr:city", town)]))
+        };
+        let border = [
+            ("type", "boundary"),
+            ("boundary", "administrative"),
+            ("admin_level", "8"),
+            ("name", "Den Haag"),
+            ("official_name", "'s-Gravenhage"),
+        ];
+        // (as it is on the map: in a language that the records leave out)
+        let city = [("place", "city"), ("name", "Den Haag"), ("name:vo", "'s-Gravenhage")];
+        let corners = [(11, -90_000, -90_000), (12, 90_000, -90_000), (13, 90_000, 90_000), (14, -90_000, 90_000)];
+        let ring = Way { id: 1, version: 1, tags: tags(&[]), nodes: [11, 12, 13, 14, 11].map(|n| (n, None)).into() };
+        let members = vec![Member { object: ObjId { kind: Kind::Way, id: 1 }, role: "outer".into() }];
+        let border = Relation { id: 1, version: 1, tags: tags(&border), members };
+        let all = [Osm::Way(ring), Osm::Relation(border), node(3, 0, 0, tags(&city)), house("'s-Gravenhage")].into_iter();
+        let all = all.chain(corners.map(|(id, x, y)| node(id, x, y, tags(&[]))));
+        let mut state: BTreeMap<_, _> = all.map(|o| (o.id(), o)).collect();
+        let settings = Settings { home: "nl" };
+        let (at, clean) = (folder("official".into()), folder("official-clean".into()));
+        let mut store = built(&state, &at, &settings);
+        let address = |store: &Store| {
+            let mut out = vec![];
+            export(store, "", &mut out).unwrap();
+            let lines = String::from_utf8(out).unwrap();
+            let mut lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
+            lines.find(|l| dump::id(&l["content"][0]) == "N2").unwrap()["content"][0]["address"].clone()
+        };
+        let both = json!({"street": "Laan", "city": "Den Haag", "other": ["Den Haag", "'s-Gravenhage"]});
+        assert_eq!(address(&store), both);
+        for town in ["Den Haag", "'s-Gravenhage"] {
+            let one = house(town);
+            state.insert(one.id(), one.clone());
+            change(&mut store, vec![vec![Change::Set(one)]], &settings);
+            assert!(compare(&store, &built(&state, &clean, &settings)).unwrap().different.is_empty());
+            // (the first is the municipality)
+            let other = if town == "Den Haag" { json!("Den Haag") } else { both["other"].clone() };
+            assert_eq!(address(&store)["other"], other);
         }
         let _ = [at, clean].map(std::fs::remove_dir_all);
     }
