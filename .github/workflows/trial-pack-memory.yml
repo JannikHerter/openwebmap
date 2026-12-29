@@ -30,6 +30,7 @@ jobs:
           ls -l files
         shell: bash -o pipefail {0}
       - name: Words for a kind of place
+        if: hashFiles('trial/no-kinds') == ''
         run: |
           bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 2 2> server.log &
           bin/search-pack serve --pack files/new.pack --listen 127.0.0.1:2332 --workers 1 2> pack.log &
@@ -37,21 +38,27 @@ jobs:
           node trial/kinds.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 code/engine/crates/owm-search/src/kinds.txt | tee result.txt
           bin/search-pack typing --pack files/new.pack --queries kinds.jsonl --every 1 --worst 8 | tee -a result.txt
         shell: bash -o pipefail {0}
-      - name: Typing, the module before and now (both on this pack, at the same time)
-        if: false
+      - name: Typing, the module built in several ways (all on this pack, at the same time)
         run: |
-          read -r before now < trial/wasm-runs
-          gh run download "$before" -n format5 -D before; gh run download "$now" -n format5 -D now; gh run download "$(cat trial/pack-run)" -n pack -D old; mv old/pairs.json .; rm -r old
-          mv "$(find before -name new.wasm)" before.wasm; mv "$(find now -name new.wasm)" now.wasm; ls -l ./*.wasm
-          for net in fast slow; do for turn in 1 2; do
+          gh run download "$(cat trial/pack-run)" -n pack -D old; mv old/pairs.json .; rm -r old
+          # (the module's crate stands on this branch, the search in `code`)
+          for c in owm-search owm-store; do rm -rf "engine/crates/$c"; cp -r "code/engine/crates/$c" "engine/crates/$c"; done
+          export CARGO_TARGET_DIR=$PWD/target; (cd engine && rustup target add wasm32-unknown-unknown)
+          one() { # NAME RUSTFLAGS CONFIG…
+            local name=$1 flags=$2; shift 2; local args=(); for c in "$@"; do args+=(--config "$c"); done
+            (cd engine && RUSTFLAGS="$flags" CARGO_TARGET_DIR=$RUNNER_TEMP/v-$name cargo build -q -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search "${args[@]}")
+            cp "$RUNNER_TEMP/v-$name/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$name.wasm"; echo "SIZE $name $(stat -c %s "$name.wasm") $(brotli -q 11 -c "$name.wasm" | wc -c)" >> result.txt
+          }
+          one base "" & one inline10 "-Cllvm-args=-inline-threshold=10" & one zsearch "" 'profile.wasm.package.owm-search.opt-level="z"' & one allz "" 'profile.wasm.opt-level="z"' & wait
+          grep SIZE result.txt; ls base.wasm inline10.wasm zsearch.wasm allz.wasm
+          for turn in 1 2 3; do
             jobs=
-            for m in before now; do NET=$net DETAILS=1 CASES="as it is,only round trips" node trial/sim.mjs $m.wasm files/new.pack pairs.json times-$net-$m.json > "typing-$net-$m-$turn.md" & jobs="$jobs $!"; done
+            for m in base inline10 zsearch allz; do NET=fast DETAILS=1 CASES="as it is,only round trips" node trial/sim.mjs $m.wasm files/new.pack pairs.json times-$m-$turn.json > "typing-$m-$turn.md" & jobs="$jobs $!"; done
             for j in $jobs; do wait "$j" || failed=1; done
-          done; done
+          done
           tail -n +1 typing-*.md | grep -v "^$" | tee -a result.txt
-          node -e 'const { readFileSync } = require("node:fs"); for (const net of ["fast", "slow"]) { const [a, b] = ["before", "now"].map((m) => Object.values(JSON.parse(readFileSync(`times-${net}-${m}.json`)).all)[0].flat().map((x) => x.answers)); console.log(net, a.filter((x, i) => x !== b[i]).length, "of", a.length, "last answers differ"); }' | tee -a result.txt
           [ -z "$failed" ]
         shell: bash -o pipefail {0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: memory, path: "result.txt\ntyping-*.md\nkinds.jsonl\nfiles/build.txt\n*.log" }
+        with: { name: memory, path: "result.txt\ntyping-*.md\ntimes-*.json\n*.wasm\nkinds.jsonl\nfiles/build.txt\n*.log" }
