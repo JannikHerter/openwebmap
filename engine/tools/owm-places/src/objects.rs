@@ -233,10 +233,11 @@ impl Object {
         Object { thing, center, bounds: (center, center), admin_level, rows }
     }
 
-    /// Whether anything is written about it: a record of its own, of houses along it, or that its postcode exists.
+    /// Whether anything is written about it: a record of its own, of houses along it, or that it has a postcode. It can have
+    /// one without a tag that says it, from the area it is in (`postcodes::stated`).
     pub fn is_asked(&self) -> bool {
         let tags = &self.thing.tags;
-        !self.rows.is_empty() || tags.get("addr:postcode").is_some() || is_area(tags) || has_houses(tags)
+        !self.rows.is_empty() || thing::uses(tags).witness || is_area(tags) || has_houses(tags)
     }
 }
 

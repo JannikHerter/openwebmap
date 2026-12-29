@@ -127,6 +127,23 @@ impl Parts {
         }
     }
 
+    /// The town that it names itself, if it isn't called that here: "'s-Gravenhage" for "Den Haag". A letter to it says so,
+    /// and the search has to find it with that. A name in some language isn't enough: the search leaves out most of them.
+    pub fn calls_itself_in(&mut self, town: &str) {
+        let places = self.parts.iter().filter(|(field, _)| **field != "street");
+        let there = || {
+            places
+                .clone()
+                .filter_map(|(_, names)| names.get(""))
+                .chain(self.context.get("").into_iter().flatten())
+        };
+        let town = town.trim();
+        // (only with other capitals: "DenHaag" is another word to search for)
+        if !there().any(|name| name == town) && !there().any(|name| name.to_lowercase() == town.to_lowercase()) {
+            self.also("", town);
+        }
+    }
+
     pub fn json(&self) -> Map<String, Value> {
         let mut out = Map::new();
         for (field, names) in &self.parts {
@@ -280,6 +297,23 @@ mod tests {
         let expected = json!({"street": "Rue A", "street:de": "A-Straße", "city": "Town", "other": ["XX-T", "Old town"]});
         assert_eq!(all[0]["address"], expected);
         assert_eq!(all[0]["bbox"], json!([6.0, 49.5000003, 6.0000001, 49.5]));
+    }
+
+    #[test]
+    fn a_house_is_found_with_the_town_it_names() {
+        let other = |town: &str| {
+            let mut parts = Parts::default();
+            parts.add("house", "street", &[("name", "Voorburg")]);
+            parts.add("house", "city", &[("name", "Den Haag"), ("name:de", "Haag")]);
+            parts.calls_itself_in(town);
+            parts.json().get("other").cloned()
+        };
+        assert_eq!(other(" 's-Gravenhage"), Some(json!("'s-Gravenhage")));
+        assert_eq!(other("Voorburg"), Some(json!("Voorburg")));
+        // it is called that already
+        assert_eq!([other("Den Haag"), other("DEN HAAG"), other(" ")], [None, None, None]);
+        // only in one language, which the search may not read, or as another word
+        assert_eq!([other("Haag"), other("DenHaag")], [Some(json!("Haag")), Some(json!("DenHaag"))]);
     }
 
     #[test]
