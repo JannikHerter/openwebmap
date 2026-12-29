@@ -35,6 +35,7 @@ function publish(id: number, name: string, file: string, content: string, digest
 /** `cuts`: what the server does with each download, "all", or after how many bytes it hangs up. */
 function run(name: string, cuts: string[] = []) {
   writeFileSync(join(root, "list"), `${artifacts.join("\n")}\n`);
+  writeFileSync(join(root, "dead"), "");
   writeFileSync(join(root, "cuts"), cuts.map((c) => `${c}\n`).join(""));
   const script = join(import.meta.dirname, "download-artifact.sh");
   const r = spawnSync("bash", [script, name, "out/here"], {
@@ -68,13 +69,14 @@ cat list`,
   stub(
     "curl",
     `cd "${root}"; out=""; url=\${!#}
-if [[ $* == *redirect_url* ]]; then id=\${url%/zip}; echo "https://blob/\${id##*/}"; cat >/dev/null; exit; fi
+if [[ $* == *redirect_url* ]]; then id=\${url%/zip}; echo x >>asked; echo "https://blob/\${id##*/}?$(wc -l <asked)"; cat >/dev/null; exit; fi
 resume=0
 while (($#)); do case $1 in -o) out=$2 ;; -C) resume=1 ;; esac; shift; done
-f="web/\${url##*/}"; from=0; [[ $resume == 0 || ! -f $out ]] || from=$(stat -c %s "$out")
+if grep -qxF "$url" dead; then printf 403; exit 22; fi
+address=$url; url=\${url%%[?]*}; f="web/\${url##*/}"; from=0; [[ $resume == 0 || ! -f $out ]] || from=$(stat -c %s "$out")
 echo "\${url##*/} from $from" >>log
 cut="$(head -1 cuts)"; sed -i 1d cuts
-case \${cut:-all} in expired) printf 403; exit 22 ;; no-range) ((from == 0)) || exit 33; cut=all ;; 416) printf 416; exit 22 ;; esac
+case \${cut:-all} in expired) echo "$address" >>dead; printf 403; exit 22 ;; no-range) ((from == 0)) || exit 33; cut=all ;; 416) printf 416; exit 22 ;; esac
 [[ $resume == 1 ]] || rm -f "$out"
 case \${cut:-all} in
   all) tail -c +$((from + 1)) "$f" >>"$out" ;;
@@ -122,7 +124,7 @@ it("goes on where a download was cut, after a pause", () => {
   ]);
 });
 
-it("keeps what it has when the address is no longer good", () => {
+it("keeps what it has when the address is no longer good, and asks for a new one", () => {
   publish(5, "graph", "tiles", "all of Europe");
   const r = run("graph", ["10", "expired", "all"]);
   expect(r.code, r.out).toBe(0);

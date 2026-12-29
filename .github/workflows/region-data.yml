@@ -235,7 +235,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Every large download has a limit of its own, shorter than its job's: a step out of time fails the
+      # Every download has a limit of its own, shorter than its job's: a step out of time fails the
       # job, and region-update.sh starts it again. A job that is out of time itself counts as cancelled, which it doesn't.
       - timeout-minutes: 45
         env: &token { GH_TOKEN: "${{ github.token }}" }
@@ -328,9 +328,12 @@ jobs:
           node-version: 24
       - timeout-minutes: 45
         env: *token
-        run: scripts/ci/download-artifact.sh 'layer-[!d]*' data
-      - env: *token
-        run: scripts/ci/download-artifact.sh shield-builder data/tools
+        # (each by its name: nothing after this notices that one is missing)
+        run: |
+          for layer in places routes transit boundaries small; do
+            scripts/ci/download-artifact.sh "layer-$layer" data
+          done
+          scripts/ci/download-artifact.sh shield-builder data/tools
       - run: |
           scripts/ci/measure.sh "join the layers" scripts/data/build-overlays.sh join
           scripts/ci/measure.sh "pack layers" scripts/data/region-release.py pack layers data part \
@@ -536,9 +539,11 @@ jobs:
         env: *token
         run: scripts/ci/download-artifact.sh layer-places data
       # (each by its name: a pattern would also find what an earlier attempt's registers-again left)
-      - env: *token
+      - timeout-minutes: 30
+        env: *token
         run: scripts/ci/download-artifact.sh registers data/addresses/jsonl
       - if: needs.registers-again.result == 'success'
+        timeout-minutes: 30
         env: *token
         run: scripts/ci/download-artifact.sh registers-again data/addresses/jsonl
       - env:
