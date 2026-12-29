@@ -54,7 +54,9 @@ pub struct Host {
     root: u64,
     pub store: Rc<Store>,
     id: PackId,
-    pack: SearchPack,
+    pub pack: SearchPack,
+    /// another request begins before each step, as when somebody types on
+    pub crowded: bool,
     /// bytes by section
     pub by_section: BTreeMap<String, (usize, usize)>,
     /// prints each round trip
@@ -80,6 +82,7 @@ impl Host {
             store,
             id,
             pack: SearchPack::new(id, limits),
+            crowded: false,
             by_section: BTreeMap::new(),
             trace: false,
             trips: Vec::new(),
@@ -121,6 +124,9 @@ impl Host {
         let result = 'load: loop {
             let started = Instant::now();
             for (job, out) in jobs.iter_mut().zip(&mut out).filter(|j| j.1.is_none()) {
+                if self.crowded {
+                    self.pack.request("", "");
+                }
                 match job.step(&store) {
                     Step::Done(a) => *out = Some(a),
                     Step::Load => {}

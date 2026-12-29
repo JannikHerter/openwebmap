@@ -120,6 +120,8 @@ pub struct Limits {
     /// bytes of memory that a search may take, about. None on a sound pack comes near it: a damaged one
     /// may have any number of places in small blocks, and is refused then.
     pub memory: usize,
+    /// … and what stays of searches for the next ones, counted the same way
+    pub shelf: usize,
 }
 
 impl Default for Limits {
@@ -152,6 +154,7 @@ impl Default for Limits {
             work: 400_000,
             tagged: 4 << 20,
             memory: 256 << 20,
+            shelf: 32 << 20,
         }
     }
 }
@@ -626,13 +629,28 @@ impl<'a> Searcher<'a> {
     }
 
     /// The places of a block of an area.
-    fn bucket(&self, h: &Header, link: Link) -> Answer<Rc<Places>> {
+    fn bucket(&self, h: &Rc<Header>, link: Link) -> Answer<Rc<Places>> {
         if let Some(p) = self.session.borrow().held.get(KNOWN_BUCKETS, link.at) {
             return Ok(p);
         }
-        // (their addresses are the header's)
+        // (their addresses are the header's and count with it: on the shelf they stand next to that one only.
+        // It may have dropped it since this search began, and another search may have made a new one)
+        let beside = match self.shelf.get::<Header>("areas", h.at) {
+            Some(there) => Rc::ptr_eq(&there, h),
+            None => {
+                self.shelf.put("areas", h.at, h.clone(), h.memory());
+                true
+            }
+        };
         let parse = |b: &[u8]| h.places(b, &self.pack.shared).map(place::counted);
-        let places = self.unpacked("areas", link, parse, |p| place::places_memory(p))?;
+        let places = if beside {
+            self.unpacked("areas", link, parse, |p| place::places_memory(p))?
+        } else {
+            let bytes = self.store.linked(self.pack.id, "areas", link)?;
+            let places = parse(&bytes).ok_or(Stop::Damaged)?;
+            self.takes(place::places_memory(&places))?;
+            Rc::new(places)
+        };
         Ok(self.known(&places, KNOWN_BUCKETS, link.at))
     }
 
@@ -1090,7 +1108,7 @@ impl<'a> Searcher<'a> {
         for area in self.pack.around(at.0, at.1, places) {
             if short {
                 let top = self.pack.areas[area].top;
-                if self.shelf.get::<Places>("areas", top.at).is_none() {
+                if !self.shelf.has::<Places>("areas", top.at) {
                     let _ = self.store.linked(self.pack.id, "areas", top);
                 }
             }
@@ -1649,12 +1667,15 @@ impl<'a> Searcher<'a> {
             if bytes > self.pack.limits.tagged || wanted.is_empty() {
                 break;
             }
-            // (while a nearer one is missing, a farther one is only asked for: once the nearer ones are there,
-            // it may be too much, and what this pass made of it would count all the same)
+            // (while a nearer one is missing, a farther one is only asked for: once the nearer ones are
+            // there, it may be too much, and what this pass made of it would count all the same)
             let h = if nearer {
                 pending.now(self.header(i))?
             } else {
-                pending.now(self.store.linked(self.pack.id, "areas", header))?;
+                let held = self.session.borrow().held.has::<Header>("areas", header.at);
+                if !held && !self.shelf.has::<Header>("areas", header.at) {
+                    pending.now(self.store.linked(self.pack.id, "areas", header))?;
+                }
                 None
             };
             let Some(h) = h else {

@@ -11,7 +11,7 @@ use openwebmap_geocoder::engine::Engine;
 use owm_search::countries::indexed_names;
 use owm_search::index::Index;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
-use owm_search::pack::area::{Area, REACH, height, listed, tag_word, write as area_write};
+use owm_search::pack::area::{Area, REACH, listed, tag_word, write as area_write};
 use owm_search::pack::details::{IN_BLOCK, write as details_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
@@ -961,7 +961,8 @@ impl Street {
 /// The words of a street and how high its numbers go, for `area::Starts`.
 fn beginning(s: &SourceStreet) -> (Vec<String>, u8) {
     let words = s.place.info.n.values().flat_map(|n| text::words(n)).collect();
-    (words, s.houses.iter().map(|h| height(&text::norm_housenumber(&h.house.number))).max().unwrap_or(0))
+    let highest = |h: &SourceHouse| area_write::highest(&text::norm_housenumber(&h.house.number));
+    (words, s.houses.iter().map(highest).max().unwrap_or(0))
 }
 
 /// The sheets of an area's houses: the number of the first, the box of each, its streets.
@@ -2180,6 +2181,7 @@ mod tests {
         street(90_040, "Oude Hendolfstraat", "Londerzeel", [4.3, 51.0], &["15", "33"]);
         street(90_050, "Kerkstraat", "Londerzeel", [4.302, 51.002], &["15", "17"]);
         street(90_060, "Kerkstraat", "Oostende", [2.93, 51.22], &["15"]);
+        street(90_070, "Kerkstraat", "Meise", [4.401, 51.001], &["12-16"]);
         // (letters for the towns: no number of theirs is one of a house)
         for i in 0..600u32 {
             let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
@@ -2215,6 +2217,8 @@ mod tests {
             ("Kerkstraat 17 Steenhuffel", 90_052),
             ("Steenhuffel, Kerkstraat 15", 90_051),
             ("Kerkstraat 15 Zandvoorde", 90_061),
+            // (the highest number is 16, the first one 12)
+            ("Kerkstraat 14 Heilige Kruis", 90_071),
         ] {
             let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
             let near = "lon=4.31&lat=51.01&zoom=13";
@@ -2249,6 +2253,14 @@ mod tests {
             let (cold, warm) = (t.memory, u.memory);
             assert!(cold > 1000 && warm <= cold && warm * 4 > cold * 3, "{ask:?}: {cold} {warm}");
             assert_eq!(open(t.memory).round(&ask).unwrap().0, first);
+            // while others begin, and nothing stays for the next search: no addresses are left behind
+            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+            let mut crowded = Host::open(file, 1 << 24, Limits { shelf: 0, ..Limits::default() }).unwrap();
+            crowded.crowded = true;
+            for others in [&ask[..], &[ask[0].clone(), "/api?q=Kerkstraat".into(), "/api?q=Dorp".into()]] {
+                assert_eq!(crowded.round(others).unwrap().0[0], first[0]);
+                assert_eq!(crowded.pack.strays(), 0, "{others:?}");
+            }
             let e = open(t.memory - 1).round(&ask).unwrap_err();
             assert!(e.to_string().ends_with("the pack is damaged"), "{ask:?}: {e}");
         }
@@ -2279,17 +2291,21 @@ mod tests {
         let ask = |at: &str| [format!("/reverse?{at}&radius=50&limit=50&osm_tag=amenity:restaurant")];
         let here = ask("lon=4.2&lat=50.4");
         for k in 8..18 {
-            let open = || {
+            // (also when the store has no room for blocks that nobody uses: the shelf knows more than it)
+            let open = |budget: usize| {
                 let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
-                Host::open(file, 1 << 24, Limits { tagged: 1 << k, ..Limits::default() }).unwrap()
+                Host::open(file, budget, Limits { tagged: 1 << k, ..Limits::default() }).unwrap()
             };
-            let (first, cold) = open().round(&here).unwrap();
-            for other in ["lon=3.4&lat=50.1", "lon=3.4&lat=50.6", "lon=5&lat=50.1", "lon=5&lat=50.6"] {
-                let mut host = open();
+            let (first, cold) = open(1 << 24).round(&here).unwrap();
+            let others = ["lon=3.4&lat=50.1", "lon=3.4&lat=50.6", "lon=5&lat=50.1", "lon=5&lat=50.6"];
+            for (other, budget) in others.iter().flat_map(|o| [(o, 1 << 24), (o, 0)]) {
+                let mut host = open(budget);
                 host.round(&ask(other)).unwrap();
                 let (again, warm) = host.round(&here).unwrap();
                 assert_eq!(first, again, "{k} {other}");
                 assert!(warm.memory <= cold.memory, "{k} {other}: {} {}", cold.memory, warm.memory);
+                assert!(warm.bytes <= cold.bytes, "{k} {other} {budget}: {} {}", cold.bytes, warm.bytes);
+                assert!(warm.round_trips <= cold.round_trips, "{k} {other} {budget}");
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();

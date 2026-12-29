@@ -532,10 +532,17 @@ fn what_blocks_say_they_take_is_what_they_take() {
             cut: false,
         };
         check("words", &words::write(&words.iter().map(word).collect::<Vec<_>>()), &|b| {
-            let words = words::parse(b).unwrap();
-            let said = words.iter().map(Word::memory).sum();
+            let words: Vec<Rc<Word>> = words::parse(b).unwrap().into_iter().map(Rc::new).collect();
+            let said = words.iter().map(|w| w.memory()).sum();
             (Box::new(words), said)
         });
+    }
+}
+
+#[test]
+fn a_house_with_several_numbers_is_as_high_as_the_last() {
+    for (number, highest) in [("12-16", "16"), ("1234/12", "1234"), ("8a-c", "8"), ("315", "315"), ("", "")] {
+        assert_eq!(area::write::highest(number), area::height(highest), "{number}");
     }
 }
 

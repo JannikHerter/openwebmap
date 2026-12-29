@@ -23,9 +23,10 @@ pub struct Word {
 }
 
 impl Word {
-    /// Bytes it takes in memory, about.
+    /// Bytes it takes in memory, about, with what counts who holds it.
     pub fn memory(&self) -> usize {
-        size_of::<Word>() + self.word.len() + self.areas.len() * size_of::<(u32, u8)>()
+        let areas = self.areas.len() * size_of::<(u32, u8)>();
+        size_of::<Word>() + 3 * size_of::<usize>() + self.word.len() + areas
     }
 }
 
