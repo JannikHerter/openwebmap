@@ -23,10 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: check-now, slot: 0, servers: "now-x now-100 now-50 now-0 now-t0" }
-          - { part: check-gb, slot: 1, servers: "gb-x gb-100 gb-50 gb-0 gb-t0" }
-          - { part: cpu-now, slot: 2, servers: "now-x now-ctl now-100 now-50 now-0 now-t0 now-old" }
-          - { part: cpu-gb, slot: 3, servers: "gb-x gb-ctl gb-100 gb-50 gb-0 gb-t0 now-x" }
+          - { part: check-gb, slot: 0, servers: "gb-x gb-10 gb-20 gb-35" }
+          - { part: cpu-now, slot: 1, servers: "now-old now-x now-10 now-20 now-35 now-0" }
+          - { part: cpu-gb, slot: 2, servers: "gb-x gb-10 gb-20 gb-35 gb-0 now-old" }
+          - { part: live, slot: 3, servers: "now-old now-ctl now-20 gb-20 gb-0 gb-x" }
     env: { PART: "${{ matrix.part }}", SERVERS: "${{ matrix.servers }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +38,7 @@ jobs:
           docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | tee "$W/logs/image.txt"; grep -q "^$MOTIS_SHA " "$W/logs/image.txt"
           sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
           for x in $(tr ' ' '\n' <<<"$SERVERS" | sed 's/-.*//' | sort -u); do gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/$x.tar.zst"; rm "$W/dl/$x.tar.zst"; ls -l "$W/$x/tt_bounds.bin"; done
+          if [[ $PART == live ]]; then gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n tt-rt -D "$W/dl"; tar -C "$W" --zstd -xf "$W/dl/rt.tar.zst"; ls "$W/rt" | wc -l; fi
           sudo apt-get install -y -qq python3-yaml >/dev/null 2>&1 || true; lscpu | grep Model; df -h / | tail -1
       - name: Ask
         run: |
@@ -57,19 +58,28 @@ jobs:
           P
           for x in $SERVERS; do if [[ $x == *-old && ! -d $W/$x ]]; then cp -al "$W/${x%-*}" "$W/$x"; rm "${W:?}/${x:?}/tt_bounds.bin"; fi; done
           sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; args=(); port=18200
+          if [[ $PART == live ]]; then   # MOTIS takes the machine's day for the live data
+            sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s "@$(($(find "$W/rt" -type f -printf '%T@\n' | sort -n | tail -1 | cut -d. -f1) + 60))"; fi
           for n in $SERVERS; do
-            d=${n%%-*}; p=$((++port)); e=(); case ${n#*-} in old) d=$n ;; t0) e=(-e OWM_TIME_FAR=0) ;; [0-9]*) e=(-e "OWM_PING_FAR=${n#*-}" -e "OWM_TIME_FAR=${n#*-}") ;; esac
+            d=${n%%-*}; p=$((++port)); e=(); case ${n#*-} in old) d=$n ;; t0) e=(-e OWM_TIME_FAR=0) ;; ctl) d=${d}-old ;; [0-9]*) e=(-e "OWM_PING_FAR=${n#*-}" -e "OWM_TIME_FAR=${n#*-}") ;; esac
             docker run -d --name "$n" --cpus 3 --memory 5g --memory-swap 5g "${e[@]}" -v "$W/$d:/data" -w /data -p "127.0.0.1:$p:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$n"
             echo "$n: ${e[*]} $(docker logs "$n" 2>&1 | grep -i tt_bounds || echo 'no word about tt_bounds')" | tee -a "$W/logs/bounds.txt"
             args+=("$n=$p=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$n").scope"); done
+          if [[ $PART == live ]]; then
+            for x in $SERVERS; do timeout 600 bash -c "until docker logs $x 2>&1 | grep -c 'rt update. finished' >/dev/null; do sleep 2; done" || true; echo "$x: $(docker logs "$x" 2>&1 | grep "update stats" | grep -c "total_entities=[1-9]" || true) messages with something in them"; done
+            cat trial/q40slow.txt trial/q-dear.txt | python3 -I trial/dates.py >q; MARKS=1 TODAY=1 LOAD=0 python3 -I trial/europe.py "$W/logs" q 60 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+          else
           { head -300 trial/q600.txt; cat trial/q-hard.txt trial/q-cross.txt; grep ^coach trial/q600.txt; } >all
           # check: every question once. cpu: every other one, without `via` (our apps don't ask it), three counted turns
           if [[ $PART == check-* ]]; then cp all q0; TURNS=1; else grep -v ^via all | awk '{ k = $1; if (n[k]++ % 2 == 0) print }' >q0; TURNS=4; fi
           export WORK=1 PERF=0 MARKS=1 TURNS; python3 -I trial/dates.py <q0 >q; cut -d' ' -f1 q | sort | uniq -c
           python3 -I trial/europe.py "$W/logs" q 300 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
           python3 -I trial/far.py "$W/logs/work.json" "$W/logs/answers.json" | tee "$W/logs/far.txt"
+          fi
           free -m; for x in $SERVERS; do echo "$x: $(docker logs "$x" 2>&1 | grep -cE 'PONG EXCEPTION|page search failed' || true) times no way back found, own memory $(awk '/^anon /{print int($2/1048576)}' "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$x").scope/memory.stat") MiB"; done | tee "$W/logs/servers.txt"
+      - if: always()
+        run: if [[ -f $W/clock ]]; then read -r t u <"$W/clock"; sudo date -u -s "@$((t + $(cut -d. -f1 /proc/uptime) - u))"; fi
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: "far-${{ matrix.part }}", path: "${{ env.W }}/logs", retention-days: 5, if-no-files-found: error }
