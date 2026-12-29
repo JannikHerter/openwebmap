@@ -49,7 +49,7 @@ import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, proxyUrl, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
-import { inBounds, region, servedCountries } from "./region.ts";
+import { inRegion, servedCountries } from "./region.ts";
 import {
   isReviewId,
   type ReviewMirror,
@@ -677,9 +677,9 @@ export function createApp(
       );
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
-    if (!deps.warnings) return c.json({ warnings: [] });
+    if (!deps.warnings) return c.json({ warnings: [], coverage: points.map(() => "none") });
     const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
-    const res = deps.warnings.at(points);
+    const res = deps.warnings.at(points, Date.now(), credited);
     // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
     c.header("cache-control", "public, max-age=60");
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
@@ -1023,7 +1023,7 @@ export function createApp(
   app.get("/v1/street/viewpoints", async (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
-    if (lat === undefined || lon === undefined || !inBounds(region(), lat, lon))
+    if (lat === undefined || lon === undefined || !inRegion(lat, lon))
       return c.json({ error: "map centre outside the region" }, 400);
     try {
       const pictures = await street.viewpoints(lon, lat, c.req.query("close") === "1");

@@ -209,7 +209,7 @@ function regionLists(): { served: string[]; timetables: string[] } {
 }
 
 /** Notices only or partial predictions even when the timetable covers the country. */
-const PARTIAL_REALTIME = new Set(["cz", "de", "hu", "lu", "no", "pt"]);
+const PARTIAL_REALTIME = new Set(["cz", "de", "fi", "hu", "lu", "no", "pt"]);
 
 interface Feed {
   country: string;

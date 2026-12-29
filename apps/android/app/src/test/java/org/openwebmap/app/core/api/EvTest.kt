@@ -138,6 +138,45 @@ class EvTest {
     private fun percent(plan: ChargePlan) = percent(plan.stops)
 
     @Test
+    fun `a stay limits charging and only adds its minutes once`() {
+        val next = ChargingStop(charger("a", 7.0, 150.0), 300_000.0, 150.0)
+        val stop = ChargingPlace(200_000.0, 0, Charger("bnetza", 50.0), stayMin = 5)
+        fun plan(at: ChargingPlace) = chargePlan(listOf(next), steady(400_000.0), battery(250, kwh = 50.0), listOf(at))
+        // At 50 kW the 20 kWh take 28.24 minutes. Five minutes add only 3.54 kWh.
+        val short = plan(stop)
+        assertEquals(24, short.others.single().extraMin)
+        assertEquals(0.271, short.others.single().leave, 0.001)
+        assertEquals(Span(0.0, 0.0), short.stops.single().arrive)
+        val longer = stop.copy(stayMin = 45)
+        val enough = plan(longer)
+        assertEquals(0, enough.others.single().extraMin)
+        assertEquals(0.6, enough.others.single().leave, 1e-9)
+        assertEquals(Span(0.2, 0.2), enough.stops.single().arrive)
+        // The next charger needs ten minutes. The first charge fits inside the 45-minute stay.
+        assertEquals(Span(55, 55), enough.stoppedMinutes(listOf(longer), 45))
+        val unknown = plan(longer.copy(charger = null))
+        assertNull(unknown.others.single().minutes)
+        assertEquals(0.2, unknown.others.single().leave, 1e-9)
+        assertEquals(Span(0.0, 0.0), unknown.stops.single().arrive)
+    }
+
+    @Test
+    fun `checks the unrounded time including slower charging past 80 percent`() {
+        val stop = ChargingPlace(62_500.0, 0, Charger("bnetza", 200.0), stayMin = 5)
+        val car = battery(250, kwh = 50.0).copy(chargeKw = 105.0)
+        val plan = chargePlan(emptyList(), steady(225_000.0), car, listOf(stop))
+        assertEquals(1, plan.others.single().extraMin)
+        assertEquals(0.847, plan.others.single().leave, 0.0005)
+        assertTrue(plan.arrive.low < 0.2)
+        // The lower-use drive reaches the target. Show the range, not a drop from the higher arrival.
+        val line = doubleArrayOf(0.0, 225_000.0)
+        val varied = Use(line, doubleArrayOf(0.0, 135_000.0), line)
+        val at = chargePlan(emptyList(), varied, car, listOf(stop)).others.single()
+        assertTrue(at.arrive.high > at.leave)
+        assertEquals(at.arrive.high, at.leaveHigh, 1e-9)
+    }
+
+    @Test
     fun `charges what the next leg needs`() {
         val loc = charger("a", 7.0, 150.0)
         // 400 km with 250: 50 left at 200 km, the next 100 km need 20 kWh at 127.5 kW
@@ -345,7 +384,10 @@ class EvTest {
         checkArrival(45, car)
         checkArrival(55, car.copy(evStartPct = 90))
         checkArrival(0, car.copy(evRangeKm = 500))
-        checkArrival(15, car, accepted.copy(visit = Visit(stayMin = 15)))
+        val timed = accepted.copy(visit = Visit(stayMin = 15))
+        checkArrival(15, car, timed)
+        val stations = chargingPlaces(drive, listOf(shop, timed))
+        assertTrue(chargePlan(emptyList(), use, car.battery, stations).others.single().extraMin > 0)
         checkArrival(0, car, accepted.copy(charger = null))
     }
 
