@@ -1680,10 +1680,13 @@ impl<'a> Searcher<'a> {
             lists.push(Rc::new(self.nearest(&areas, cells)?));
         }
         let mut nearer = true;
-        'areas: for i in areas {
+        // (whole areas only, so that nothing is left out that is nearer than the next one. The nearest counts
+        // whatever it takes)
+        for &i in &areas {
             let header = self.pack.areas[i].header;
             bytes += header.len as usize;
-            if bytes > self.pack.limits.tagged || wanted.is_empty() {
+            let too_much = |bytes: usize| bytes > self.pack.limits.tagged && i != areas[0];
+            if too_much(bytes) || wanted.is_empty() {
                 break;
             }
             // (while a nearer one is missing, a farther one is only asked for: once the nearer ones are
@@ -1700,6 +1703,7 @@ impl<'a> Searcher<'a> {
                 nearer = false;
                 continue;
             };
+            let mut links = Vec::new();
             for t in &wanted {
                 let (word, prefix) = match (&t.key, &t.value, t.kind) {
                     (Some(k), Some(v), TagKind::Include) => (area::tag_word(&format!("{k}={v}")), false),
@@ -1707,15 +1711,17 @@ impl<'a> Searcher<'a> {
                     (None, ..) => (area::tag_word(""), true),
                 };
                 for b in h.with_word(&word, prefix) {
-                    if !taken.insert(b.link.at) {
-                        continue;
+                    if taken.insert(b.link.at) {
+                        bytes += b.link.len as usize;
+                        links.push(b.link);
                     }
-                    bytes += b.link.len as usize;
-                    if bytes > self.pack.limits.tagged {
-                        break 'areas;
-                    }
-                    lists.extend(pending.now(self.bucket(&h, b.link))?);
                 }
+            }
+            if too_much(bytes) {
+                break;
+            }
+            for link in links {
+                lists.extend(pending.now(self.bucket(&h, link))?);
             }
         }
         pending.check()?;

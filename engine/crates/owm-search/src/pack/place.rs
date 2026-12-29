@@ -56,13 +56,19 @@ const ASKED: usize = 16;
 #[derive(Debug, Default)]
 struct PartOf {
     names: Keyed,
+    /// further words of addresses, folded by the writer (a second time could change them: "Zoeendaal",
+    /// "zoendaal", "zondaal")
+    folded: bool,
     /// as `text::words` makes them
     words: OnceCell<Vec<String>>,
 }
 
 impl PartOf {
     fn words(&self) -> &[String] {
-        self.words.get_or_init(|| words_of(&self.names))
+        self.words.get_or_init(|| match self.folded {
+            true => self.names.iter().flat_map(|(_, n)| text::words_folded(n, true)).collect(),
+            false => words_of(&self.names),
+        })
     }
 }
 
@@ -222,7 +228,8 @@ impl Place {
             + names_memory(&self.names)
             + self.number.as_ref().map_or(0, String::len)
             + self.street.as_ref().map_or(0, names_memory)
-            + names_memory(&self.extra)
+            // (nobody asks for the words of these)
+            + self.extra.iter().map(|(_, v)| size_of::<(u32, String)>() + v.len()).sum::<usize>()
             + self.points.len() * size_of::<[f32; 2]>()
     }
 
@@ -459,7 +466,7 @@ pub(crate) fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
 pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     let mut out = Addresses { country_words: shared.country_words.clone(), ..Addresses::default() };
     for _ in 0..r.count()? {
-        out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, words: OnceCell::new() });
+        out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, ..PartOf::default() });
     }
     for _ in 0..r.count()? {
         let country = r.count()?.try_into().ok()?;
@@ -469,6 +476,9 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
             if *p as usize > out.parts.len() {
                 return None;
             }
+        }
+        if let Some(further) = (parts[5] as usize).checked_sub(1) {
+            out.parts[further].folded = true;
         }
         out.list.push(Address { parts, postcode: string(r)?, country, ..Address::default() });
     }

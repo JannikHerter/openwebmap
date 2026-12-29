@@ -125,7 +125,7 @@ impl Input<'_> {
     fn address(&self, i: u32, info: &Info, d: &Doc) -> FullAddress {
         let parts = info.a.map(|p| if p == 0 { Names::new() } else { self.e.part(p).unwrap_or_default() });
         let around = self.around(info, &parts, d);
-        let known: HashSet<String> = around.iter().flat_map(|n| text::words(n)).collect();
+        let known: HashSet<String> = around.iter().flat_map(|n| text::words_folded(n, true)).collect();
         let more = self.context.of(i).split(' ').filter(|w| !known.contains(*w));
         FullAddress {
             more: more.collect::<Vec<_>>().join(" "),
@@ -2102,6 +2102,8 @@ mod tests {
             // (an arrondissement)
             ("Dinant", "7", ""),
             ("Spiere-Helkijn - Espierres-Helchin", "8", ""),
+            // (folded twice it would be "zondaal")
+            ("Zoeendaal", "8", ""),
         ];
         for (i, (name, level, address)) in towns.into_iter().enumerate() {
             let kind = r#""osm_key":"place","osm_value":"town","address_type":"city","importance":0.4"#;
@@ -2119,6 +2121,7 @@ mod tests {
             ("Rue Basse", "5", 0.00001, r#""city":"Jambes","county":"Namur","other":["Namur"]"#),
             ("Rue Basse", "5", 0.00001, r#""city":"Namur","county":"Namur""#),
             ("Rue Basse", "5", 0.2, r#""city":"Dinant","county":"Namur""#),
+            ("Rue Quokka", "3", 0.00001, r#""city":"Ougrée","other":["Zoeendaal"]"#),
         ]
         .into_iter()
         .enumerate()
@@ -2166,6 +2169,10 @@ mod tests {
             "Rue Basse 5 Namur Namur",
             "Rue Basse 5, Jambes, Namur",
             "Rue Basse 5 Dinant",
+            "Rue Quokka 3 Zoeendaal",
+            "Rue Quokka Zoeendaal",
+            "Rue Quokka Zoendaal",
+            "Rue Quokka Zondaal",
             "Seraing",
             "Dinant",
         ] {
@@ -2394,13 +2401,14 @@ mod tests {
         };
         let (all, _) = near(4 << 20);
         assert!(all.len() > 20);
-        assert_eq!(near(0), (Vec::new(), 0));
+        // (the nearest area always, and it is a small part of all)
+        let (nearest, least) = near(0);
+        assert!(!nearest.is_empty() && nearest.len() < 10 && nearest[0] == all[0], "{nearest:?} {all:?}");
         let mut sizes = BTreeSet::new();
         for k in 8..16 {
             let (some, loaded) = near(1 << k);
-            assert!(loaded <= 2 << k, "{loaded} for {}", 1 << k);
-            // (the nearest place of all is in the nearest area)
-            assert!(some.is_empty() || some[0] == all[0], "{some:?} {all:?}");
+            assert!(loaded <= least + (1 << k), "{loaded} for {}", 1 << k);
+            assert!(some.len() >= nearest.len() && some[0] == all[0], "{some:?} {all:?}");
             sizes.insert(some.len());
         }
         assert!(sizes.len() > 3 && sizes.last() <= Some(&all.len()), "{sizes:?} of {}", all.len());
