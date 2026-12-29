@@ -98,6 +98,13 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   mostly had an open road about as near as the closed one, where the way through the closure
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
+- **Stops without a road** (web and Android): the router puts a stop on the nearest way within 35 km, and a ferry line counts as one. So
+  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes and the best order of stops the apps send
+  `search_filter.exclude_ferry` with every stop, but not where someone is while on the way, nor where a detour leaves the route: that can be on
+  a ferry. Matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
+  misses by 5 km or more (`NO_ROAD_M`) gets "no route", unless a closure is the reason: Kaliningrad was routed from a road 33 km away. In a
+  served country the nearest road stays the answer at any distance: a hut, a glacier. So it does for a stop in between, with the note about
+  its last metres below, and for a round trip's points, which can be at sea.
 - **The last metres** (web and Android): the router ends a trip on the nearest way it may use. Where
   that leaves 200 m or more (`MISSED_STOP_M`) to the start, a stop or the destination, the
   directions say how far, and that the time doesn't include it, and the map dots the rest in a
@@ -156,10 +163,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   then router order. If the motorway speed adjustment failed on any stretch of a shown
   route, the first route stays selected and none is marked fastest. Distance alone decides
   the shortest route, with ties in router order. The list keeps the router's order. Its first
-  route is compared with the best route without traffic. If an alternative is fastest, the web app also
-  times that one's own roads without traffic (`trace_route`) and compares it with the quicker
-  of the two, so the preselected route has a traffic line as well. A later update to the road
-  labels leaves the driver's choice alone.
+  route is compared with the best route without traffic. Selecting an alternative times its own
+  roads without traffic (`trace_route`) once per preview. For the fastest alternative the
+  apps use the quicker of the two times, so a detour around a jam counts too. For any
+  other alternative they use only its own time, so a longer drive by itself adds no
+  traffic delay. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
@@ -873,6 +881,12 @@ only `radius`. If Photon rejects the new parameters, the app retries without the
 In both cases the app steps through the remaining radii itself. Searches split across
 several tag requests always step together on the client.
 
+Increasing the radius cannot help when the nearest 50 are all closed. If a full reply
+has fewer than three confirmed open places, both apps ask once for the nearest 100 at
+the same radius. They also try less common kinds separately, for example takeaways
+among restaurants. The apps merge by place ID and check the time locally. Only
+`/reverse` with `osm_tag` accepts a limit up to 100. Older servers may repeat the first 50.
+
 `osm_extra=cuisine:pizza,italian` keeps only places
 whose extra tag has one of the values (`|` between alternatives, e.g.
 `diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
@@ -1037,8 +1051,9 @@ might return the following JSON.
   `scripts/data/region-clients.ts`). They ask once per start and never wait for the answer: the
   web app after the first map is drawn, the phone once the map's style is loaded, the car when
   it connects. A change applies to the open map. The embed asks too, but keeps nothing.
-- `bounds` is where the detailed map is: the world overview is drawn only outside it, and the camera
-  stays near it. `countries` explains a missing route ("OpenWebMap doesn't cover this country
+- `bounds` is where the detailed map is, and `islands` has a box more for each group of islands far from it
+  ([Remote islands](rollout-europe.md#remote-islands); not every server's file has the field): the world overview is drawn only outside them, and the camera
+  stays near them. `countries` explains a missing route ("OpenWebMap doesn't cover this country
   yet"): the router is asked first. `roadLimitM` is Valhalla's limit for cars
   (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10

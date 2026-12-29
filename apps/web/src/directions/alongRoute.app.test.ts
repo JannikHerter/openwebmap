@@ -95,13 +95,19 @@ test("a chain typed is searched by name, a kind of place by its tags", async () 
     },
   });
   const typed = within(await along()).getByRole("searchbox") as HTMLInputElement;
-  for (const text of ["Lidl", "Tankstelle"]) {
+  for (const text of ["Spielplatz", "Lidl", "Zoo Berlin", "Spielplatz in Köln", "Tankstelle"]) {
     fireEvent.change(typed, { target: { value: text } });
     expect(names(app)).toEqual([]);
     await act(async () => void fireEvent.submit(typed));
     await waitFor(() => expect(names(app)).toEqual(["Halfway"]));
   }
-  expect(asked).toEqual(["Lidl ", "null amenity:fuel"]);
+  expect(asked).toEqual([
+    "null leisure:playground,leisure:indoor_play",
+    "Lidl ",
+    "Zoo Berlin ",
+    "Spielplatz in Köln ",
+    "null amenity:fuel",
+  ]);
   screen.getByText("1 of 90, spread over the whole route.");
   // a kind chosen replaces what was typed
   await click(within(await along()).getByRole("button", { name: "Cafés" }));

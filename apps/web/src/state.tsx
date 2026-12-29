@@ -227,6 +227,8 @@ export interface AppState {
    * live position; URL, history and "end navigation" use this so the planned trip survives.
    */
   plannedWaypoints?: Array<Place | null>;
+  /** Automatic stays for this drive only. Reroutes keep the waypoint objects still ahead. */
+  charging?: ReadonlyMap<Place, Visit>;
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
@@ -389,8 +391,9 @@ export type Action =
    * Ask the router again with the same trip: after a failure, or to refresh it (traffic,
    * departures from now). `here`: a fresh position for the stops at "my location".
    */
-  | { type: "retryRoutes"; here?: LngLat }
+  | { type: "retryRoutes"; here?: LngLat; locationError?: Place["locationRefreshError"] }
   | { type: "routesLoaded"; routes: Route[] }
+  | { type: "routeCompared"; shape: LngLat[]; baselineTimeS: number }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
@@ -426,7 +429,7 @@ export type Action =
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
-  | { type: "startNavigation" }
+  | { type: "startNavigation"; charging?: AppState["charging"] }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
   | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
@@ -602,11 +605,17 @@ export function routeRequestKey(state: AppState): string {
  * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
  * it is nothing to ask the router about.
  */
-function visitsOf({ waypoints, transitTime }: AppState): Pick<TripTime, "visits"> {
+function visitsOf(state: AppState): Pick<TripTime, "visits"> {
+  const { waypoints, transitTime } = state;
+  // Start keeps the chosen route. Include charging when asking for a new one from here.
+  const charging =
+    waypoints !== state.plannedWaypoints || state.plannedTransitTime ? state.charging : undefined;
   const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
   const visits = waypoints.map((w, i) => {
-    if (!w?.visit || i === 0 || i === waypoints.length - 1) return null;
-    const { arriveBy, ...visit } = w.visit;
+    if (!w || i === 0 || i === waypoints.length - 1) return null;
+    const stop = charging?.get(w) ?? w.visit;
+    if (!stop) return null;
+    const { arriveBy, ...visit } = stop;
     const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
     return Object.keys(moves).length ? moves : null;
   });
@@ -1144,25 +1153,38 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, rentals: { ...state.rentals, selectedRoute: action.index } }
         : state;
     case "retryRoutes": {
-      const { here } = action;
+      const { here, locationError } = action;
+      // Keep the warning with the stop, so moving or replacing it also moves or clears it.
+      const waypoints =
+        here || locationError
+          ? state.waypoints.map((w) =>
+              w?.isMyLocation
+                ? { ...w, lngLat: here ?? w.lngLat, locationRefreshError: locationError }
+                : w,
+            )
+          : state.waypoints;
       // Refresh only the preview unless the underlying trip also has a new GPS position.
       const next = state.rentals ? reducer(state, { type: "openRentals" }) : state;
-      if (state.rentals && !here) return next;
+      if (state.rentals && !here) return { ...next, waypoints };
       return {
         ...next,
-        ...(here
-          ? {
-              // The route still on screen belongs to the previous GPS position.
-              routeStatus: state.routeStatus === "ready" ? "loading" : state.routeStatus,
-              waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
-            }
-          : {}),
+        waypoints,
+        // The route still on screen belongs to the previous GPS position.
+        routeStatus: here && state.routeStatus === "ready" ? "loading" : state.routeStatus,
         ...(state.sharing && { sharing: { ...state.sharing, behind: [] } }),
         routeAttempt: (state.routeAttempt ?? 0) + 1,
       };
     }
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
+    case "routeCompared":
+      // Cache it for this preview only. Even a refresh of the same drive has a new shape.
+      return {
+        ...state,
+        routes: state.routes.map((r) =>
+          r.shape === action.shape ? { ...r, baselineTimeS: action.baselineTimeS } : r,
+        ),
+      };
     case "routesEnriched":
       // only onto the routes they belong to (a newer request has replaced or cleared them
       // otherwise); the alternatives we found ourselves come after them
@@ -1319,6 +1341,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "navigating" as const,
         plannedWaypoints: state.waypoints,
+        charging: action.charging,
       };
       // Driving now: the route (and every reroute) must use today's traffic and closures, not
       // those of the time the trip was planned for. The new route replaces it when it's there.
@@ -1330,7 +1353,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "stopNavigation": {
-      const { plannedWaypoints, plannedTransitTime, ...rest } = state;
+      const { plannedWaypoints, plannedTransitTime, charging: _charging, ...rest } = state;
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
       const back = rerouted
@@ -1353,6 +1376,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
+        charging: _charging,
         rentals: _rentals,
         atSharing: _at,
         tripImport: _pending,

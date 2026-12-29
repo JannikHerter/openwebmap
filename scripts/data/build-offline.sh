@@ -267,15 +267,16 @@ take_search() { # id build bbox
   mv "$file.part" "$file"
 }
 
-# the regions of the countries we serve (regions.sh): id, name, box, and the countries whose
-# whole land it is, if any
+# the regions of the countries we serve, on the map that is live here: one from before the islands
+# came has none
+if [[ -z ${REGION_ISLANDS+set} && -s data/tiles/region.json ]]; then
+  REGION_ISLANDS="$(python3 -I -c 'import json, sys
+print(";".join(",".join(map(str, box)) for box in json.load(open(sys.argv[1])).get("islands", [])))' data/tiles/region.json)"
+fi
 regions=$(
   # shellcheck source=regions.sh
   source "$scripts/regions.sh"
-  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " '
-    /^#/ || !NF { next }
-    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
-        print $1 "\t" $2 "\t" $3 "\t" $5; next } }' "$scripts/offline-regions.tsv"
+  offline_regions "$scripts/offline-regions.tsv"
 )
 if [[ -n ${REGION:-} ]]; then
   # one entry per region: a second one of an id would be built and listed twice
@@ -407,10 +408,10 @@ export ROUTING_SRC MAP_SRC POIS_SRC
 keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
 publish() { # <region or ""> <the builds of this run>
-  python3 -I - "$scripts/offline-virtual.py" "$OUT" "$regions" "$1" "$2" "${keep_sources[@]}" <<'PY'
+  python3 -I - "$scripts/offline-virtual.py" "$scripts/offline-regions.tsv" "$OUT" "$regions" "$1" "$2" "${keep_sources[@]}" <<'PY'
 import glob, json, os, re, runpy, sys
 fmt = runpy.run_path(sys.argv[1])["search_format"]
-out, definitions, only, completed, *sources_now = sys.argv[2:]
+table, out, definitions, only, completed, *sources_now = sys.argv[2:]
 current = dict(pair.split(".", 1) for pair in completed.split())
 def fsize(path):
     # a file, or its recipe (offline-virtual.py: the size is in its first line)
@@ -430,6 +431,10 @@ except (OSError, ValueError, KeyError):
 alone = only and before is not None
 before = before or []
 named = {line.split("\t")[0] for line in lines}
+# (one of the table's isn't such an extra: the map here has it no more, after going back to an older
+# one. Its files read the newer map and graph, which would stay on the disk for them)
+with open(table, encoding="utf-8") as f:
+    named |= {line.split("\t")[0] for line in f}
 # what the list said of each build: a build's box and name are those it was cut with, also
 # when offline-regions.tsv has been edited since (only a new build takes the new box)
 said = {(r["id"], r["built"]): r for r in before}

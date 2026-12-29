@@ -1305,6 +1305,11 @@ open class AppFlowTest : AppTest() {
             assertTrue(ready !== vm.ui.value.route)
             assertTrue(ready.shape === vm.ui.value.route?.shape)
             assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
+            // The chosen route takes 2698 s, its own trace without traffic 400 s.
+            waitForText(app.getString(R.string.trafficDelay, "38"))
+            compose.onNodeWithTag("route-1").assertTextContains(app.getString(R.string.trafficDelay, "38"), substring = true)
+            assertNotNull(vm.ui.value.route?.trafficDelayS)
+            assertTrue(vm.ui.value.route === vm.ui.value.ev?.route)
             compose.onNodeWithTag("startButton").assertIsEnabled()
         } finally {
             labels.complete(Unit)
@@ -3079,6 +3084,23 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("numberOk").performClick()
         compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":5" in it } }
         assertEquals(5.0, app.container.settings.prefs.value.routing.routeSpeed(TravelMode.WALK))
+    }
+
+    @Test
+    @RecordedOnly("the charging stop is on the recorded drive to Düsseldorf")
+    fun aSharedChargingStopShowsItsTimeAndSourceWithoutAddingItAgain() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        val trip = "https://openwebmap.org/?dir=6.918302,50.951226;6.817258,51.082026;6.773406,51.227679" +
+            "&names=Köln%7CCharger%7CDüsseldorf&chg=1&chgKw=bnetza%3A150&mode=auto&ev=100&evs=50"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.evCovered))
+        waitForText("150 kW")
+        waitForText(app.getString(R.string.evChargeMin, "5"))
+        waitForText("Bundesnetzagentur")
+        assertEquals(0, shown("evAddStops"))
+        assertTrue(vm().tripLink()!!.contains("chgKw=bnetza%3A150"))
+        scrollToInSheet("evStops")
+        saveScreen("shared-charging-stop", "evStops")
     }
 
     @Test

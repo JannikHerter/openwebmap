@@ -633,7 +633,7 @@ class MapController(
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
-        val region = servedRegion.value.bounds
+        val region = servedRegion.value.boxes
         syncMinZoom()
         val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
@@ -1683,8 +1683,8 @@ class MapController(
         return FeatureCollection.fromFeatures(features)
     }
 
-    private fun traveledFeatures(part: List<LngLat>) = FeatureCollection.fromFeatures(
-        listOfNotNull(part.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) }),
+    private fun traveledFeatures(parts: List<List<LngLat>>) = FeatureCollection.fromFeatures(
+        parts.map { Feature.fromGeometry(line(it)) },
     )
 
     private fun congestionFeatures() = FeatureCollection.fromFeatures(
@@ -2070,7 +2070,7 @@ class MapController(
      */
     private fun syncBackdrop() {
         val style = style ?: return
-        val show = !servedRegion.value.bounds.contains(visibleBounds)
+        val show = !servedRegion.value.contains(visibleBounds)
         if (show == backdropShown) return
         backdropShown = show
         val value = if (show) Property.VISIBLE else Property.NONE

@@ -196,6 +196,8 @@ import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.battery
 import org.openwebmap.app.core.api.chargePlan
+import org.openwebmap.app.core.api.chargingPlaces
+import org.openwebmap.app.core.api.withChargingMinutes
 import org.openwebmap.app.core.api.planChargingStops
 import org.openwebmap.app.core.api.coveredBy
 import org.openwebmap.app.core.api.stopShapeIndices
@@ -4703,16 +4705,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: RoutingException) {
                 null
             }
-            // the trip was changed meanwhile: that order is of another one
-            if (_ui.value.via != s.via || _ui.value.to != to) return@launch
+            // A new charging estimate belongs to the same trip. Keep it when applying the order.
+            val current = _ui.value.via
+            fun stops(via: List<Place>) = via.map { it.copy(plannedChargingMinutes = 0) }
+            if (stops(current) != stops(s.via) || _ui.value.to != to) return@launch
             // (start and destination stay where they are, or the answer is no use)
             if (order == null || order.first() != 0 || order.last() != order.lastIndex) {
                 _ui.update { it.copy(optimizeLoad = Load.ERROR) }
                 return@launch
             }
-            val via = order.drop(1).dropLast(1).map { s.via[it - 1] }
+            val via = order.drop(1).dropLast(1).map { current[it - 1] }
             _ui.update { it.copy(optimizeLoad = Load.IDLE, via = via) }
-            if (via != s.via) loadRoutes(keepShown = true)
+            if (via != current) loadRoutes(keepShown = true)
         }
     }
 
@@ -4948,6 +4952,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Keep the card, pinned time and charging plan on the same route as details arrive. */
+    private fun UiState.withRouteDetails(shown: List<Route>): UiState =
+        copy(routes = shown, ev = ev?.copy(route = shown[selectedRoute]))
+
+    suspend fun compareAlternative(routes: List<Route>, index: Int, server: String) {
+        if (c.offlineActive) return
+        val options = routing
+        val baseline = c.computeForServer(server) { c.router.alternativeWithoutTrafficS(routes, index, options) } ?: return
+        _ui.update { ui ->
+            val route = ui.routes.getOrNull(index) ?: return@update ui
+            if (ui.routeServer != server || route.shape !== routes[index].shape) return@update ui
+            ui.withRouteDetails(ui.routes.toMutableList().apply { this[index] = route.copy(baselineTimeS = baseline) })
+        }
+    }
+
     fun selectRoute(index: Int) {
         if (index !in _ui.value.routes.indices) return
         if (keepsRoutesShown(_ui.value.routeLoad, _ui.value.routes.size, prefs.value.transit)) return
@@ -4981,32 +5000,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val before = s.ev?.takeIf { it.route.shape === route.shape }
         fun show(plan: EvPlan) = _ui.update {
             val current = it.route
-            if (current != null && current.shape === route.shape) it.copy(ev = plan.copy(route = current)) else it
+            if (current == null || current.shape !== route.shape) return@update it
+            // Keep the accepted estimate until the new route has its heights and weather.
+            // Start can take these minutes into guidance while those requests are pending.
+            val via = if (!plan.ready && before == null) it.via
+                else it.via.withChargingMinutes(plan.charged, plan.trip.use, battery)
+            it.copy(ev = plan.copy(route = current), via = via)
         }
-        suspend fun planFor(ready: Boolean, trip: () -> TripUse) = withContext(c.compute) {
-            trip().let { EvPlan(route, it, needed = !it.use.coveredBy(battery), ready = ready) }
-        }
-        _ui.update { it.copy(ev = before?.copy(load = Load.LOADING, stops = null)) }
+        if (before == null) _ui.update { it.copy(ev = null) }
         evJob = viewModelScope.launch {
-            // another battery changes nothing about the way
-            val known = before?.takeIf { it.ready }?.trip
-            var plan = planFor(ready = known != null || server == null) { known ?: TripUse(route) }
+            // A battery edit can update the clock immediately, even when the station feed is down.
+            val charged = before?.charged ?: withContext(c.compute) { chargingPlaces(route, s.via) }
+            fun planFor(trip: TripUse, ready: Boolean) =
+                EvPlan(route, trip, needed = !trip.use.coveredBy(battery), ready = ready, charged = charged)
+            val trip = before?.trip ?: withContext(c.compute) { TripUse(route) }
+            var plan = planFor(trip, ready = before?.ready == true || server == null)
             show(if (plan.ready && !plan.needed) plan.copy(load = Load.DONE) else if (server == null) plan.copy(load = Load.ERROR) else plan)
             if (server == null) return@launch
             if (!plan.ready) {
                 val warmth = async { c.computeForServer(server) { warmthAlong(route, route.departAt ?: System.currentTimeMillis(), c.placeInfo::forecast) } }
                 val heights = roadBreakdown(route, server)?.heights.orEmpty()
                 val met = warmth.await()
-                plan = planFor(ready = true) { TripUse(route, heights, met) }
+                plan = planFor(withContext(c.compute) { TripUse(route, heights, met) }, ready = true)
                 show(if (plan.needed) plan else plan.copy(load = Load.DONE))
             }
             if (!plan.needed) return@launch
             val found = try {
                 c.computeForServer(server) {
-                    val charged = s.via.filter { it.category == "amenity=charging_station" }
-                        .map { p -> ChargingPlace(alongOf(route.shape, p.lngLat), p.plannedChargingMinutes.takeIf { it > 0 }) }
                     val stops = planChargingStops(c.charging, route.shape, plan.trip.use, battery, charged.map { it.alongM }, server)
-                    plan.copy(load = Load.DONE, stops = stops, charged = charged)
+                    plan.copy(load = Load.DONE, stops = stops)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -5053,7 +5075,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val route = _ui.value.route
         _ui.update { it.copy(along = search.takeIf { route != null }) }
         if (search == null || route == null) return
-        val query = search.category?.let { AlongQuery(it.osmTags) } ?: alongQuery(search.text.orEmpty())
         val server = c.settings.serverUrl
         val options = routing
         fun show(change: (AlongSearch) -> AlongSearch) = _ui.update {
@@ -5063,7 +5084,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         alongJob = viewModelScope.launch {
             try {
-                val found = c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, query) }
+                val found = c.computeForServer(server) {
+                    val query = search.category?.let { AlongQuery(it.osmTags) }
+                        ?: alongQuery(search.text.orEmpty(), c.strings.language)
+                    searchAlongRoute(c.geocoder, route.shape, query)
+                }
                 show { it.copy(load = Load.DONE, places = found.places, total = found.total, complete = found.complete) }
                 // (the phone's own router has no answer to this)
                 if (route.onPhone) return@launch
@@ -5271,7 +5296,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val shown = if (nav.value != null) routes.take(it.routes.size) else routes
                         // Keep the selection and work in progress for its exact geometry, even
                         // when the user chose an alternative before the primary labels arrived.
-                        it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
+                        // Walking and cycling reuse the exact list cached for the mode tab.
+                        if (lone || mode != TravelMode.CAR) return@update it.withRouteDetails(shown)
+                        // The explanation of an avoided closure can arrive after a comparison.
+                        it.withRouteDetails(shown.mapIndexed { i, route ->
+                            val old = it.routes.getOrNull(i)
+                            if (i > 0 && old?.baselineTimeS != null && old.shape === route.shape)
+                                route.copy(baselineTimeS = old.baselineTimeS)
+                            else route
+                        })
                     }
                     // Alternatives only follow a lone route, so nobody has chosen between them yet.
                     // Keep a trip already being inspected in Steps or a search along that route.

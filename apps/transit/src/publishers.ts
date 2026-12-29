@@ -1627,6 +1627,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://data.renfe.com/dataset?res_format=GTFS-RT",
   },
   {
+    name: "Turun seudun joukkoliikenne (Föli), Turun kaupungin joukkoliikennetoimisto",
+    licence: "CC BY 4.0",
+    url: "https://data.foli.fi/doc/index",
+  },
+  {
     name: "Communauté de Communes du Sud Corse",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-a-citadina-porto-vecchio-horaires-theoriques-et-temps-reel",

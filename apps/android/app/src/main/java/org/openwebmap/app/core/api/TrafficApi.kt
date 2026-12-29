@@ -188,7 +188,7 @@ internal fun eventOnRoute(event: TrafficEvent, route: LineIndex, during: (Double
  * Whether the route drives along a closed road (`closedRoads`), in its direction. Follows the
  * route, not the road: a route can use the same road there and back.
  */
-private fun drivesAlong(route: List<LngLat>, road: List<LngLat>): Boolean {
+internal fun drivesAlong(route: List<LngLat>, road: List<LngLat>): Boolean {
     if (road.size < 2) return false
     val line = LineIndex(road)
     val needed = minOf(SHARED_M, lineLength(road) / 2)

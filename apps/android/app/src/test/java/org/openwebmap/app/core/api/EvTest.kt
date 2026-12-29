@@ -7,7 +7,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.stopsAlong
+import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Visit
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Route
@@ -292,15 +296,57 @@ class EvTest {
     }
 
     @Test
+    fun `an added station gives the same charging estimate as a suggestion even without saved minutes`() {
+        val use = steady(350_000.0)
+        val battery = battery(250, kwh = 50.0)
+        for ((kw, minutes) in listOf(50.0 to 40, 150.0 to 15)) {
+            val stop = ChargingStop(charger("a", 7.0, kw), 200_000.0, kw)
+            val waypoint = stop.waypoint("Charger")
+            assertEquals(Charger("bnetza", kw), waypoint.charger)
+            val existing = ChargingPlace(stop.alongM, 0, waypoint.charger)
+            val charge = chargePlan(emptyList(), use, battery, listOf(existing)).others.single()
+            assertEquals(Span(minutes, minutes), charge.minutes)
+            assertEquals(chargePlan(listOf(stop), use, battery).stops.single(), charge)
+        }
+    }
+
+    @Test
     fun `a station that was a stop already counts as charging, its time only when it is known`() {
         val stop = ChargingStop(charger("a", 7.0, 150.0), 300_000.0, 150.0)
-        val plan = chargePlan(listOf(stop), steady(500_000.0), battery(250, kwh = 50.0), listOf(ChargingPlace(150_000.0, null)))
+        val plan = chargePlan(listOf(stop), steady(500_000.0), battery(250, kwh = 50.0), listOf(ChargingPlace(150_000.0, 0)))
         // 100 km left at 150 km, charged to 200 for the next 150; then the full 250 for the last 200
         assertEquals(listOf(Triple(20, 100, 30)), percent(plan))
         assertEquals(listOf(Triple(40, 80, null)), percent(plan.others))
         assertFalse(plan.below(20))
         assertTrue(plan.below(25))
-        assertEquals(Span(9, 9), chargePlan(listOf(stop), steady(500_000.0), battery(250), listOf(ChargingPlace(150_000.0, 9))).others.single().minutes)
+    }
+
+    @Test
+    fun `an accepted charge changes the arrival clock with the battery unless a stay was set`() {
+        val line = listOf(0, 100, 200, 350).map { LngLat(0.0, it / 111.195) }
+        val use = flat(line)
+        val stop = ChargingStop(ChargeLocation("c", listOf(0.0, line[2].lat)), use.cum[2], 150.0)
+        val accepted = stop.waypoint("Charger", chargePlan(listOf(stop), use, battery(250)).minutes.single())
+        assertEquals(10, accepted.chargingMinutes)
+        val drive = Route(
+            "drive", TravelMode.CAR, shape = line, maneuvers = emptyList(), lengthM = use.cum.last(),
+            timeS = 12_000.0, legTimesS = listOf(3000.0, 4000.0, 5000.0),
+        )
+        val shop = Place("shop", "Shop", line[1], visit = Visit(stayMin = 5))
+        val car = RouteOptions(evRangeKm = 250, evBatteryKwh = 77.0, evMaxKw = 100.0)
+        fun checkArrival(minutes: Int, options: RouteOptions, at: Place = accepted) {
+            val via = listOf(shop, at)
+            val updated = via.withChargingMinutes(chargingPlaces(drive, via), use, options.battery)
+            val points = listOf(Place("a", "Start", line.first())) + updated + Place("b", "End", line.last())
+            val arrival = 12_000_000L + (minutes + 5) * 60_000L
+            assertEquals(arrival, routeTimes(drive, visitsOf(points, true), null, 0)!!.last().arrive)
+            assertEquals(arrival, NavState(drive, points, options).arrivesAt(0))
+        }
+        checkArrival(45, car)
+        checkArrival(55, car.copy(evStartPct = 90))
+        checkArrival(0, car.copy(evRangeKm = 500))
+        checkArrival(15, car, accepted.copy(visit = Visit(stayMin = 15)))
+        checkArrival(0, car, accepted.copy(charger = null))
     }
 
     @Test
@@ -347,6 +393,8 @@ class EvTest {
         // (the arrivals of navigation's progress: the same stops, numbered 1..n, or none)
         assertEquals(6_000.0, stopsAlong(route, 1)!!.single(), 50.0)
         assertNull(stopsAlong(route, 2))
+        val via = listOf(Place("c", "Station", line[6], category = "amenity=charging_station"))
+        assertEquals(6_000.0, chargingPlaces(route, via).single().alongM, 50.0)
         // the nearest point of the line is passed at 2 km already
         assertEquals(2_000.0, alongOf(line, line[6]), 50.0)
     }
