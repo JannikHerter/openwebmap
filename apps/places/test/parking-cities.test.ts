@@ -4,6 +4,7 @@ import { publicUtrecht } from "../src/parking/directories.ts";
 import { local } from "../src/parking/readings.ts";
 import utrechtIds from "../src/parking/utrecht.json" with { type: "json" };
 import { ParkingStore } from "../src/parking.ts";
+import { createApp } from "../src/server.ts";
 
 // Small invented examples in the publishers' formats. All clocks refer to Sunday morning.
 const stamp = "2026-12-27T09:00:00+00:00";
@@ -274,6 +275,122 @@ describe("public parking counters", () => {
       `<d2LogicalModel><payloadPublication><headerInformation><informationStatus>real</informationStatus></headerInformation><parkingTable>${row(0)}${row(50)}</parkingTable></payloadPublication></d2LogicalModel>`,
     );
     expect(sites()).toMatchObject([{ free: 50 }]);
+  });
+
+  it("serves only STAR's ordinary rider quota, withdraws closures and keeps no history", async () => {
+    const { refresh, store, history, poll } = setup("star");
+    const row = {
+      idparc: "A",
+      nom: "Nord",
+      coordonnees: { lon: -1.65, lat: 48.1 },
+      lastupdate: stamp,
+      etatouverture: "OUVERT",
+      etatremplissage: "LIBRE",
+      capaciteparking: 90,
+      capacitesoliste: 70,
+      jrdinfosoliste: 12,
+      capacitecovoiturage: 0,
+      jrdinfocovoiturage: 22,
+      jrdinfoelectrique: 5,
+      jrdinfopmr: 3,
+    };
+    const app = createApp({
+      parking: store,
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+    });
+    const url = `/v1/parking?cachedBbox=${poll.source.bounds.join(",")}`;
+    const snapshot = async () => (await app.request(`${url}&riders=1`)).json();
+    await refresh([
+      row,
+      { ...row, idparc: "B", etatremplissage: "COMPLET", jrdinfosoliste: 0 },
+      { ...row, idparc: "C", etatremplissage: "COMPLET" },
+      { ...row, idparc: "D", etatremplissage: "" },
+      { ...row, idparc: "E", jrdinfosoliste: 71 },
+      { ...row, idparc: "F", jrdinfosoliste: null },
+    ]);
+    expect(await (await app.request(url)).json()).toEqual({ sites: [] });
+    expect(await snapshot()).toMatchObject({
+      sites: [
+        {
+          id: "city:star.A",
+          name: "P+R Nord",
+          standardSpacesFor: "STAR",
+          capacity: 70,
+          free: 12,
+          publisher: "STAR – Keolis Rennes (ODbL 1.0), modified · 2026-12-27",
+          licenseUrl: "https://opendatacommons.org/licenses/odbl/1-0/",
+        },
+        { id: "city:star.B", free: 0 },
+      ],
+    });
+    expect(history.size).toBe(0);
+    const closed = { ...row, etatouverture: "FERME" };
+    await refresh([closed]);
+    expect(await snapshot()).toEqual({ sites: [] });
+    expect(poll.feed.status.itemCount).toBe(0);
+    vi.setSystemTime(now + 15 * 60_000);
+    await expect(refresh([closed])).rejects.toThrow();
+  });
+
+  it("leaves STAR alone until its shared daily quota resets, then resumes polling", async () => {
+    const { poll } = setup("star");
+    const reset_time = "2026-12-28T00:00:00Z";
+    const ask = vi.fn(async () => Response.json({ errorcode: 10003, reset_time }, { status: 429 }));
+    await expect(poll.refresh(ask, "test")).rejects.toThrow("429");
+    vi.setSystemTime(Date.parse(reset_time) - 1);
+    await poll.refresh(ask, "test");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(poll.feed.status.lastError).toContain("429");
+    vi.setSystemTime(Date.parse(reset_time));
+    await poll.refresh(
+      async () => Response.json([{ etatouverture: "FERME", lastupdate: reset_time }]),
+      "test",
+    );
+    expect(poll.feed.status.lastSuccessAt).toBe("2026-12-28T00:00:00.000Z");
+  });
+
+  it("dates Strasbourg by the SIRAC clock and respects the sign even before zero", async () => {
+    const { refresh, sites, store } = setup("strasbourg");
+    const row = {
+      ident: 1,
+      nom_parking: "Parking Nord",
+      position: { lon: 7.72, lat: 48.57 },
+      parking_relais: "oui",
+      ts: "2026-12-27T09:52:30+00:00",
+      etat: 1,
+      infousager: "20",
+      total: 80,
+      libre: 23,
+    };
+    await refresh([
+      row,
+      { ...row, ident: 2, infousager: "COMPLET", libre: 3 },
+      { ...row, ident: 3, etat: 3, libre: 0, infousager: "COMPLET" },
+      { ...row, ident: 4, etat: 0, libre: 0 },
+      { ...row, ident: 5, etat: 2 },
+      { ...row, ident: 6, infousager: "COMPLET", libre: -1 },
+      { ...row, ident: 7, ts: "2026-12-27T09:40:00+00:00" },
+      { ...row, ident: 8, ts: "2026-12-27T10:05:00+00:00" },
+    ]);
+    expect(sites()).toMatchObject([
+      {
+        id: "city:strasbourg.1",
+        name: "P+R Nord",
+        free: 23,
+        updated: "2026-12-27T08:52:30.000Z",
+        publisher: "Eurométropole de Strasbourg (Licence Ouverte 1.0), modified · 2026-12-27",
+      },
+      { id: "city:strasbourg.2", free: 0 },
+      { id: "city:strasbourg.3", free: 0 },
+    ]);
+    vi.setSystemTime(now + 13 * 60_000);
+    expect((await store.inBbox(7.7, 48.5, 7.8, 48.6)).sites).toEqual([]);
+    vi.setSystemTime(Date.parse("2026-07-12T08:00:00Z"));
+    await refresh([{ ...row, ts: "2026-07-12T09:52:30+00:00" }]);
+    expect(sites()[0]?.updated).toBe("2026-07-12T07:52:30.000Z");
   });
 
   it("respects Nantes's full threshold, skips subscriber-only counts and keeps it out of history", async () => {

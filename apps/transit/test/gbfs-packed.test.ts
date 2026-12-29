@@ -89,7 +89,10 @@ describe("GbfsStore.near", () => {
     expect(before.pickupsNear(50, 8, 50_000)).toHaveLength(3);
   });
 
-  it("keeps two large cities built in turns, and never builds one nobody asks for", async () => {
+  // Packing 34 MB of feeds can take over 5 s on a busy machine.
+  it("keeps two large cities built in turns, and never builds one nobody asks for", {
+    timeout: 60_000,
+  }, async () => {
     const store = new GbfsStore({ now: () => NOW });
     const info = {
       systemId: "s",

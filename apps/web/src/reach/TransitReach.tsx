@@ -49,7 +49,9 @@ export function TransitReach({
           }}
         />
       </label>
-      {none === "no-stops" ? (
+      {none === "no-modes" ? (
+        <p className="status">{t("reachNoModes")}</p>
+      ) : none === "no-stops" ? (
         <p className="status">{outside ? t("transitNotIn", named) : t("reachNoStops")}</p>
       ) : none === "no-departures" ? (
         <p className="status">{t("reachNoDepartures")}</p>

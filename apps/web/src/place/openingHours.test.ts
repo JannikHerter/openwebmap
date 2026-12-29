@@ -27,16 +27,25 @@ it("says when the answers have to wait for a download", async () => {
     { id: "season", value: "Mo-Su 09:00-18:00; Apr-Oct Mo-Su 09:00-20:00", lngLat: cologne },
     { id: "christmas", value: "Mo-Su 09:00-18:00; Dec 24 off", lngLat: cologne },
   ];
+  const local = new Date(2027, 3, 27, 17, 59, 59);
   const complete = await evaluate(items, at, pending);
   expect(pending).toHaveBeenCalledTimes(1);
   // it is there now
   expect(await evaluate(items, at, pending)).toEqual(complete);
   expect(pending).toHaveBeenCalledTimes(1);
-  expect(complete.get("closed")).toEqual({ state: "closed" });
-  expect(complete.get("cafe")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 18) });
+  expect(complete.get("closed")).toEqual({ state: "closed", at: local });
+  expect(complete.get("cafe")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 18),
+  });
   expect(complete.get("shop")).toEqual(complete.get("cafe"));
   expect(complete.get("winter")?.state).toBe("closed");
-  expect(complete.get("season")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 20) });
+  expect(complete.get("season")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 20),
+  });
 });
 
 describe("opening hours on public holidays", () => {
@@ -73,7 +82,7 @@ describe("opening hours on the place's clock", () => {
         [{ id: "zoo", value, lngLat: berlin }],
         new Date(`${at}+01:00`),
       );
-      expect(states.get("zoo")).toEqual({ state, nextChange: new Date(next) });
+      expect(states.get("zoo")).toEqual({ state, at: new Date(at), nextChange: new Date(next) });
     }
   });
 
@@ -124,6 +133,7 @@ describe("nights past midnight", () => {
       );
       expect(states.get("bar"), `${value} ${at}`).toEqual({
         state,
+        at: new Date(at),
         ...(next ? { nextChange: new Date(next) } : {}),
       });
     }

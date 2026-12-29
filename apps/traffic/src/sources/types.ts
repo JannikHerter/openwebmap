@@ -55,6 +55,8 @@ export interface SourceSnapshot {
 
 export interface SourceContext {
   userAgent: string;
+  /** Omit for an in-memory replay. */
+  stateDir?: string;
   matcher: Matcher;
   log: (msg: string) => void;
   now: () => number;

@@ -2,6 +2,8 @@
 # tight lower bounds for long routes (lower-bounds/, ADR 0023). speed-penalty.patch switches off
 # Valhalla's penalty for roads faster than a request's top_speed: the apps' eco option sends 100,
 # and the faster a motorway is in the graph, the further an eco car went round it. Mopeds keep it.
+# bicycle-ferry.patch looks for a faster ride when the best one takes a ferry
+# (docs/architecture.md, "Bikes and ferries").
 #   docker build infra/valhalla
 #
 # glibc keeps the memory a request freed inside the worker thread's arena: a long-running
@@ -30,9 +32,9 @@ RUN apt-get update \
 WORKDIR /src
 RUN git -c advice.detachedHead=false clone --quiet --depth 1 --branch "${BASE##*:}" \
   --recurse-submodules --shallow-submodules https://github.com/valhalla/valhalla.git .
-COPY speed-penalty.patch /patch/
+COPY speed-penalty.patch bicycle-ferry.patch /patch/
 COPY lower-bounds /patch
-RUN git apply /patch/valhalla.patch /patch/speed-penalty.patch \
+RUN git apply /patch/valhalla.patch /patch/speed-penalty.patch /patch/bicycle-ferry.patch \
   && cp /patch/lower_bounds.h /patch/lower_bounds_format.h valhalla/thor/ \
   && cp /patch/lower_bounds.cc src/thor/ \
   && cp /patch/build_lower_bounds.cc src/valhalla_build_lower_bounds.cc \

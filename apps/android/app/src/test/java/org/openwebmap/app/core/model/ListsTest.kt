@@ -92,6 +92,15 @@ class ListsTest {
     }
 
     @Test
+    fun `respects later additions and removals when undoing a merge`() {
+        val merged = withRenamedList(saved, "Food", "holiday").saved
+        val added = withOnList(withOnList(merged, "a", "Köln", true), "b", "Köln", true)
+        assertEquals(listOf("a 🏖️ Holiday Food Köln", "b Food Köln", "c"), byId(withUndone(added, saved, merged)))
+        val off = withOnList(added, "a", "🏖️ Holiday", false)
+        assertEquals(listOf("a Köln Food", "b Food Köln", "c"), byId(withUndone(off, saved, merged)))
+    }
+
+    @Test
     fun `deletes a list with or without the places that are nowhere else`() {
         val all = saved + place("h", "Food").copy(label = PlaceLabel.HOME) + place("m", "Food").copy(ownLabel = "Mum")
         assertEquals(listOf("a 🏖️ Holiday", "b", "c", "h", "m"), byId(withoutList(all, "Food", false)))
