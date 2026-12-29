@@ -1,8 +1,8 @@
 import { type Core, loadCore, loadedCore } from "../engine/core.ts";
 import { Writer } from "../engine/wire.ts";
-import { HOUR } from "../lib/format.ts";
+import { formatTime, formatWeekday, sameDay } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { locale } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
 import { loadCountryAt } from "../lib/region.ts";
 import { loadZones } from "../lib/zone.ts";
 
@@ -27,6 +27,8 @@ export interface PlaceHours {
 
 export interface OpenState {
   state: "open" | "closed" | "unknown";
+  /** Time of evaluation and the next change, both on the place's clock. */
+  at: Date;
   nextChange?: Date;
 }
 
@@ -90,6 +92,15 @@ export function placeNow(now: Date | number, timeZone: string): Date {
     p.minute ?? 0,
     p.second ?? 0,
   );
+}
+
+/** "opens 9:00 AM" today, "opens Mon at 9:00 AM" on another day. */
+export function nextChangeText({ state, at, nextChange }: OpenState): string | undefined {
+  if (!nextChange || state === "unknown") return undefined;
+  const time = formatTime(nextChange);
+  return sameDay([+at], [+nextChange])
+    ? t(state === "open" ? "closesAt" : "opensAt", { time })
+    : t(state === "open" ? "closesOn" : "opensOn", { day: formatWeekday(nextChange), time });
 }
 
 const MINUTE = 60_000;
@@ -165,14 +176,6 @@ async function withCountry(place: PlaceHours): Promise<PlaceHours> {
   return country ? { ...place, region: { ...place.region, country } } : place;
 }
 
-const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
-/** Of a clock on the wall: no day, so none where the clocks change. */
-const timeFmt = new Intl.DateTimeFormat(locale, {
-  hour: HOUR,
-  minute: "2-digit",
-  timeZone: "UTC",
-});
-
 /** So many minutes after the midnight `now`'s day began with. */
 function minutesInto(now: Date, minutes: number): Date {
   const t = new Date(now);
@@ -196,13 +199,15 @@ export async function evaluateOpeningHours(
   const [answer] = askHours(core, [{ ...place, timeZone }], at, true);
   if (!answer) return undefined;
   const now = placeNow(at, timeZone);
+  // (of a clock on the wall: no day, so none where the clocks change)
   const clock = (minutes: number) =>
-    minutes >= 24 * 60 ? "24:00" : timeFmt.format(minutes * 60_000);
+    minutes >= 24 * 60 ? "24:00" : formatTime(minutes * MINUTE, "UTC");
   return {
     state: answer.state,
+    at: now,
     ...(answer.next !== undefined && { nextChange: minutesInto(now, answer.next) }),
     week: answer.week.map((ranges, d) => ({
-      label: dayFmt.format(minutesInto(now, (d * 24 + 12) * 60)),
+      label: formatWeekday(minutesInto(now, (d * 24 + 12) * 60)),
       ranges:
         ranges
           .map(({ from, to, sure }) => `${clock(from)}–${clock(to)}${sure ? "" : "?"}`)
@@ -236,10 +241,11 @@ export async function evaluateOpenStates(
     const now = clocks.get(zoned[i]?.timeZone ?? "");
     if (!answer || !item || !now) return;
     const { state, next } = answer;
-    out.set(
-      item.id,
-      next === undefined ? { state } : { state, nextChange: minutesInto(now, next) },
-    );
+    out.set(item.id, {
+      state,
+      at: now,
+      ...(next !== undefined && { nextChange: minutesInto(now, next) }),
+    });
   });
   return out;
 }

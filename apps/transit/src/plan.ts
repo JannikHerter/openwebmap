@@ -902,17 +902,17 @@ async function planTrips(
   };
   /** Those of MOTIS' first trips: most stay in the plan. */
   let ahead: WaysAhead | undefined;
-  /** The plan with what each missed change costs, if asked for: last, over all its trips. */
-  const weighed = async (res: MotisPlan): Promise<MotisPlan> => {
+  /** The trips with what each missed change costs, if asked for: last, over the whole plan. */
+  const weighed = async (res: MotisPlan): Promise<MotisItinerary[]> => {
     const ways = waysOn(res);
-    if (!ways) return res;
+    if (!ways) return res.itineraries;
     // no trip is recommended where walking is quicker than all of them
     const suggesting = firstPage && !quickestOnFoot(res);
     const { search, stop } = ways;
     const o = { query: routed, arriveBy, firstPage: suggesting, search, signal: stop, ahead };
     const itineraries = await suggest(res.itineraries, o);
     signal?.throwIfAborted();
-    return { ...res, itineraries };
+    return itineraries;
   };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
@@ -953,7 +953,7 @@ async function planTrips(
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
     const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
-    return weighed({ ...res, itineraries });
+    return { ...res, itineraries: await weighed({ ...res, itineraries }) };
   }
   const shown = async (found: MotisPlan) => {
     let res = found;
@@ -977,19 +977,8 @@ async function planTrips(
         );
       }
     }
-    const [chosen, filled] = await Promise.all([
-      weighed(res),
-      fillTransfers(deps.valhalla, res.itineraries, signal),
-    ]);
-    // (`weighed` leaves out trips and changes rides, not walks)
-    const walks = new Map<MotisLeg, MotisLeg | undefined>();
-    for (const [i, it] of res.itineraries.entries())
-      for (const [k, leg] of it.legs.entries()) walks.set(leg, filled[i]?.legs[k]);
-    const itineraries = chosen.itineraries.map((it) => ({
-      ...it,
-      legs: it.legs.map((leg) => walks.get(leg) ?? leg),
-    }));
-    return { ...chosen, itineraries };
+    const itineraries = await fillTransfers(deps.valhalla, res.itineraries, weighed(res), signal);
+    return { ...res, itineraries };
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again

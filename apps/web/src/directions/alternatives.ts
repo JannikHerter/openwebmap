@@ -12,20 +12,30 @@ import type { Maneuver, StreetMode } from "./valhalla.ts";
 /** The travel modes alternatives are looked for in. */
 export type AlternativeMode = StreetMode;
 
-/** Compare final estimates (including motorway speed), without moving the router's
- * traffic baseline off route zero. Break ties with the other measure, then router order. */
-export function routeChoices(routes: Array<{ timeS: number; lengthM: number }>) {
+/** If any stretch kept the router's speed instead of the driver's, the times can't
+ * decide a winner, even to break a distance tie. Keep router order on ties. */
+export function routeChoices(
+  routes: Array<{ timeS: number; lengthM: number; speedIncomplete?: boolean }>,
+) {
+  const comparable = !routes.some((r) => r.speedIncomplete);
   let fastest = 0;
   let shortest = 0;
   routes.forEach(({ timeS, lengthM }, i) => {
     const quick = routes[fastest];
     const short = routes[shortest];
-    if (quick && (timeS < quick.timeS || (timeS === quick.timeS && lengthM < quick.lengthM)))
+    if (
+      comparable &&
+      quick &&
+      (timeS < quick.timeS || (timeS === quick.timeS && lengthM < quick.lengthM))
+    )
       fastest = i;
-    if (short && (lengthM < short.lengthM || (lengthM === short.lengthM && timeS < short.timeS)))
+    if (
+      short &&
+      (lengthM < short.lengthM || (comparable && lengthM === short.lengthM && timeS < short.timeS))
+    )
       shortest = i;
   });
-  return { fastest, shortest };
+  return { fastest: comparable ? fastest : undefined, shortest };
 }
 
 /** What the comparison needs of a route. */

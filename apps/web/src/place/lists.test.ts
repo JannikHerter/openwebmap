@@ -98,6 +98,18 @@ describe("renaming and deleting a list", () => {
     expect(withUndone(next, saved, next)).toEqual(saved);
   });
 
+  it("respects later additions and removals when undoing a merge", () => {
+    const merged = withRenamedList(saved, "Food", "holiday").saved;
+    const added = withOnList(withOnList(merged, "a", "Köln", true), "b", "Köln", true);
+    expect(byId(withUndone(added, saved, merged))).toEqual([
+      "a 🏖️ Holiday Food Köln",
+      "b Food Köln",
+      "c",
+    ]);
+    const off = withOnList(added, "a", "🏖️ Holiday", false);
+    expect(byId(withUndone(off, saved, merged))).toEqual(["a Köln Food", "b Food Köln", "c"]);
+  });
+
   it("deletes it with or without the places that are nowhere else", () => {
     const home = place("h", { list: "Food", label: "home" });
     const mum = place("m", { list: "Food", ownLabel: "Mum" });

@@ -5,9 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
+import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
@@ -110,6 +113,28 @@ class TripToolsTest {
         val times = Router(http, { "en" }) { "" }.travelTimes(listOf(start, start), listOf(start, start), TravelMode.BIKE, RouteOptions())
         assertEquals(listOf(listOf(60.0, null), listOf(120.0, null)), times)
         assertEquals("bicycle", http.requests.single().json["costing"].text)
+    }
+
+    @Test
+    fun `routes a gap in a split trace without adding a stop or losing the destination`() = runTest {
+        val points = (0..3).map { LngLat(7.0 + it / 1000.0, 51.0) }
+        fun trip(i: Int): String {
+            val shape = encodePolyline(points.subList(i, i + 2), 6)
+            return """{"legs":[{"shape":"$shape","maneuvers":[{"type":4}]}],"summary":{"length":0.07,"time":15}}"""
+        }
+        val http = FakeHttp()
+        http.on("/api/route/trace_route") { ok("""{"trip":${trip(0)},"alternates":[{"trip":${trip(2)}}]}""") }
+        http.on("/api/route/route") { ok("""{"trip":${trip(1)}}""") }
+        val router = Router(http, { "en" }) { "" }
+        val route = router.trackRoute(points, TravelMode.BIKE, RouteOptions())
+        assertEquals(points, route.shape)
+        assertEquals(210.0, route.lengthM, 0.01)
+        assertEquals(listOf(45.0), route.legTimesS)
+        assertEquals(null, route.maneuvers.single().stop)
+
+        http.on("/api/route/route") { HttpResponse(400, """{"error_code":442}""") }
+        val failure = runCatching { router.trackRoute(points, TravelMode.BIKE, RouteOptions()) }.exceptionOrNull()
+        assertTrue(failure is RoutingException && failure.noRoute)
     }
 
     @Test

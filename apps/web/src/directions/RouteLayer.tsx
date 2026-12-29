@@ -43,15 +43,15 @@ const GAP_SOURCE = "owm-route-gap";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const NO_CONGESTION: CongestionSpan[] = [];
 
-function drawPart(map: maplibregl.Map, source: string, line: LngLat[] | undefined) {
-  updateOverlay(
-    map,
-    source,
-    [`${source}-casing`, source],
-    line
-      ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }
-      : EMPTY,
-  );
+function drawPart(map: maplibregl.Map, source: string, lines: LngLat[][] | undefined) {
+  updateOverlay(map, source, [`${source}-casing`, source], {
+    type: "FeatureCollection",
+    features: (lines ?? []).map((coordinates) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "LineString", coordinates },
+    })),
+  });
 }
 
 export function showTraveled(map: maplibregl.Map, line?: TraveledLine, previous?: TraveledLine) {
@@ -308,9 +308,10 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   // (beside a small card the trip can be changed: the new route is fitted then too)
   const inDirections = usePanelView() === "directions";
   const dispatch = useDispatch();
-  const fittedFor = useRef<string | undefined>(undefined);
+  const fittedFor = useRef<string | typeof state.gpxPreview>(undefined);
   const visible = (tripShown(state) && !rentals) || view === "navigating";
-  const active = visible && routes.length > 0;
+  const preview = visible ? state.gpxPreview : undefined;
+  const active = visible && (routes.length > 0 || !!preview);
   const congestion = useRouteTraffic(
     visible ? routes[selectedRoute] : undefined,
     view === "navigating" ? TRAFFIC_REFRESH_MS : undefined,
@@ -421,7 +422,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       })
     )
       return;
-    drawn.current = active ? { map, routes, selectedRoute, stopsKey } : undefined;
+    drawn.current = active && !preview ? { map, routes, selectedRoute, stopsKey } : undefined;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
@@ -436,6 +437,17 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
           }))
         : [],
     };
+    if (preview) {
+      for (const track of preview)
+        for (const coordinates of track.segments) {
+          if (coordinates.length >= 2)
+            data.features.push({
+              type: "Feature",
+              properties: { index: 0, selected: true, walk: false },
+              geometry: { type: "LineString", coordinates },
+            });
+        }
+    }
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
     updateOverlay(map, SOURCE, ROUTE_LAYERS, data);
@@ -464,7 +476,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       }
     }
     updateOverlay(map, LABELS, ["owm-route-stops", "owm-route-time"], labels);
-  }, [map, routes, selectedRoute, visible, active, stopsKey]);
+  }, [map, routes, selectedRoute, visible, active, stopsKey, preview]);
 
   // A new route can also make the layers visible again via updateOverlay.
   // biome-ignore lint/correctness/useExhaustiveDependencies: after each redraw above
@@ -517,6 +529,13 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
 
   useEffect(() => {
     if (!map) return;
+    if (preview && inDirections) {
+      if (fittedFor.current === preview) return;
+      fittedFor.current = preview;
+      fittedBounds.current = bboxOf(preview.flatMap((t) => t.segments.flat()));
+      fit(600);
+      return;
+    }
     const first = routes[0];
     if (visible && first && inDirections) {
       const key = endsKey + routes.map((r) => r.id + r.lengthM).join("|");
@@ -543,7 +562,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       fittedFor.current = undefined;
       fittedBounds.current = undefined;
     }
-  }, [map, routes, inDirections, visible, fit, endsKey]);
+  }, [map, routes, inDirections, visible, fit, endsKey, preview]);
 
   useTripRefit(map, view, fittedBounds, fit);
 

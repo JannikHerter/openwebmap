@@ -396,11 +396,14 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
-  runners) when the web app changes, before a merge on the [merge train](#merge-train) or once the
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile) when the web app
+  changes, before a merge on the [merge train](#merge-train) or once the
   pull request is labelled `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
-  backend: the stack's data don't fit a hosted runner. Here run only the specs your change
-  touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
+  backend. The stack's data don't fit a hosted runner. Three runners split the test bundle's
+  tests. A fourth builds and serves this checkout's production app for `@production` tests
+  (loading chunks and saving maps with the service worker). It fails if any of them skip.
+  Here run only the specs your change touches (`test:e2e e2e/<file>.e2e.ts -g <name>`,
+  seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
@@ -755,7 +758,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
 ```
 
 Each country gets up to 96 names, their five-character prefixes where possible,
-and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+and up to 96 street addresses inside `TILES_BOXES`. The output shows the actual
 sample counts and fails if a country has no usable samples. Alternate queries
 in each group use a map location 2 km away. Check recall at 1 and 5 for each
 country and category and inspect any losses. Keep the four-country suite above
@@ -820,13 +823,17 @@ the download). Watch the size: `web.core` and `web.plan` in the [budgets](#perfo
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
 kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
 `packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`), to the
-Android app's `KindData.kt`, and only the words to the ranking's `kinds.txt` (engine/crates/owm-search); a
+Android app's `KindData.kt`, and the words with their tags to the ranking's `kinds.txt` (engine/crates/owm-search); a
 test fails when they differ.
 
 - The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
   says how to get its package.
 - Which kinds, our own words for them, and words that must not name one are in
   `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `ALSO_TAGGED` there has further tags of a kind that only the ranking counts as one (a stadium mapped as its pitch).
+- `RANKING_WORDS` there are words only the ranking knows as a kind ("kirche"): the apps offer nothing for them.
+  They may be short, a town's name too ("Burg") or only a part of a kind ("Kapelle"), what the apps' words may not be.
+  Leave out a word that mostly means something else there ("Porto", "bar", "Dom").
 - `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
   `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
   `NEVER_KINDS` (never: "Massa").
@@ -1424,8 +1431,74 @@ web app built into its image ([The Docker stack](#the-docker-stack): main's), or
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
 
+To run the production-only tests on this checkout, as in CI, use the following commands.
+Playwright starts and stops Vite preview on the checkout's own port. Only the backend
+requests go to the gateway. Omit `OWM_GATEWAY` to use the local stack.
+
+```bash
+pnpm --filter @openwebmap/web build
+OWM_GATEWAY=https://openwebmap.org OWM_E2E_PREVIEW=1 OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e --grep @production
+```
+
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
+
+### Replaying a closure, missed train, import or drive
+
+From a prepared worktree, including after a reboot, run:
+
+```bash
+CONTAINER_ENGINE=podman scripts/dev/replay.sh
+```
+
+With Docker, omit the variable and check that its daemon is running. On a new machine run
+`scripts/dev/setup-worktree.sh` in the worktree, set up [the Android SDK and JDK
+21](android.md#building-and-running) and cache the image from the first `ARG BASE` of
+`infra/valhalla/Dockerfile` (e.g. `podman pull ghcr.io/valhalla/valhalla-scripted:3.9.3`).
+The [core runner](android.md#core-tests-without-gradle) uses Gradle's cached dependencies.
+Run the Android group first to populate those if needed. No shared stack, running app, phone
+or downloaded map is used. Use only synthetic inputs or permitted fixtures, never someone's
+tracks or export. The four groups can also run separately, for example
+`scripts/dev/replay.sh web`.
+
+| Group | What to look for |
+|---|---|
+| `traffic` | On a six-node graph built for this run, Valhalla takes Bridge east, then Bypass, then Bridge again. Westbound and without current speeds the route never changes. |
+| `web` | Vitest runs the transit service's change tests and the web app. Follow the open trip through three refreshes, use the actual import controls, drive off course, and return from nearby results with card Back and browser Back. The nearby tests also keep or clear filters and search a new map area. |
+| `core` | Kotlin replays the same train updates and a drive past a stop, checks speech and new waypoints, and runs the importer cases. |
+| `android` | Robolectric runs the picker and navigation flows, parking reminders and offline store. A delayed alarm fires while stopped. After a partial download, metered Wi-Fi blocks the retry and unmetered Wi-Fi resumes at byte three. |
+
+**What changes during each replay**
+
+- The traffic unit tests already check parsing, matching, expiry and archive slots. The
+  separate [route check](../apps/traffic/scripts/replay-closure.ts) gives the Autobahn poller
+  a scheduled closure, advances its clock through the start and end, and lets the real
+  matcher and writer change one directed edge. A single router reads that private archive
+  throughout. The only mount is a fresh directory, removed with the container at the end.
+  No feed is contacted. A live check still needs [a current event and the deployed
+  graph](data-sources/traffic.md#verifying).
+- The existing Köln plan and individual delay cases supply the timetable and trip ids.
+  [The updates](../apps/android/app/src/test/resources/fixtures/transit/updates.json) are
+  synthetic, Germany, 20 November 2026. At 17:40 UTC the change has two minutes to spare.
+  At 17:41 RB 48 is six minutes late, at 17:42 it is cancelled, at 17:43 it is on time
+  again. The service computes the change and recommendation. The clients refresh that same
+  connection and its timestamp. The gateway sends `/v6/trip` directly to MOTIS, whose replies
+  are simulated here. Checking publisher freshness, GTFS-RT matching and the region's
+  current timetable still needs the feeds and MOTIS.
+- Both apps already read GPX and ZIP files in parser tests. The UI tests choose North from
+  Settings and South from Trip tools, with no waypoints to save. A Takeout ZIP is cancelled,
+  reopened and imported once despite duplicate rows. Web also runs out of storage before a
+  successful retry. The tests supply a File to the web input and a document result to the
+  Android activity. Neither client registers a GPX file-open or file-share target here.
+  The native picker, Android providers and Safari's stream and file handling need separate
+  checks on those systems.
+- Existing GPS and overview tests cover lost signal, background time and re-centring.
+  Both clients now take the same three off-route fixes and recorded route change in overview.
+  In a second drive a GPS gap after a stop must leave the stop out of the reroute and the
+  spoken arrival must occur only once. The Android activity also stops and resumes while
+  guidance continues. The harnesses check camera state and speech requests. Real satellite
+  reception, rendered frames, audible speech, alarm delivery under vendor power management
+  and a radio handoff still need hardware.
 
 ### Web tests
 
@@ -1447,12 +1520,13 @@ await click(button("Directions"));
 await waitFor(() => expect($(".route-summary")).not.toBeNull());
 ```
 
-A request without an answer in `routes` gets a 503. Hold an answer back with `later()`, move time with
-`openApp(…, { now })` and `tick(ms)`, the device with `device.move()`. `src/test/drive.ts` has a recorded
-drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a tap finds,
-`map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
-*not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
-can't succeed fail sooner while you write one.
+A request without an answer in `routes` gets a 503, except the few with an empty answer in `NOTHING`
+(`src/test/app.tsx`): search, the served region and the map's live traffic. Hold an answer back with
+`later()`, move time with `openApp(…, { now })` and `tick(ms)`, the device with `device.move()`.
+`src/test/drive.ts` has a recorded drive, `app.map` is the stub map: `map.data(source)`, `map.features`
+for what a tap finds, `map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check
+that something does *not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500`
+makes a wait that can't succeed fail sooner while you write one.
 
 **Test files share processes** (`isolate: false`): a full run costs half of one process per file.
 `apps/web/scripts/vitest-setup.ts` has each file start from scratch all the same: fresh modules, a
