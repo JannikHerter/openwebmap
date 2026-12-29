@@ -770,6 +770,9 @@ class TransitTest {
         }
         assertEquals("42", api.board(station, BoardQuery()).rows.single().line)
         assertEquals(2, http.requests.size)
+        // After the card has found trains, let it keep its previous board and show the error.
+        val refresh = runCatching { api.board(station, BoardQuery(wider = true)) }
+        assertTrue(refresh.exceptionOrNull() is TransitException)
     }
 
     @Test

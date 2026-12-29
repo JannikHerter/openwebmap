@@ -13,6 +13,7 @@ import {
   boardRows,
   FIRST_ROWS,
   isLine,
+  isTrainStation,
   kindsOf,
   nextLimit,
   rowsToAsk,
@@ -74,8 +75,12 @@ export function Departures({ place }: { place: Place }) {
   const board = `${arrivals}|${time}|`;
   const key = `${board}${askedKind ?? ""}`;
   const wider = useRef(false);
+  // A shared link can gain station names on lookup. Other details don't change the board.
+  const station = isTrainStation(place)
+    ? JSON.stringify([cardName, place.localName ?? cardName, place.otherNames])
+    : undefined;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for what is asked for, `attempt` asks again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` and `station` stand for what is asked for, `attempt` asks again
   useEffect(() => {
     let controller: AbortController | undefined;
     const load = async () => {
@@ -117,7 +122,7 @@ export function Departures({ place }: { place: Place }) {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [key, asked, attempt, place]);
+  }, [key, asked, attempt, station]);
 
   const answer = answers[key];
   // of all kinds, until the one with more of this kind is there

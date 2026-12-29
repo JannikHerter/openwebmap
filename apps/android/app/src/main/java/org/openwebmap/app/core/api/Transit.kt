@@ -1084,8 +1084,8 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         val further = try {
             boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250)
         } catch (e: TransitException) {
-            // A failed second lookup mustn't take away the local board.
-            if (near.rows.isEmpty()) throw e
+            // Keep a first local answer. After a match the card needs the error to keep its trains.
+            if (query.wider || near.rows.isEmpty()) throw e
             return near
         }
         return near.withTrains(place, further)

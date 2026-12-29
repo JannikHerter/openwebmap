@@ -58,6 +58,7 @@ import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.FIRST_ROWS
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.boardRows
+import org.openwebmap.app.core.api.isTrainStation
 import org.openwebmap.app.core.api.kindsOf
 import org.openwebmap.app.core.api.nextLimit
 import org.openwebmap.app.core.api.rowsToAsk
@@ -106,7 +107,9 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     val board = BoardQuery(arrivals, filter.time)
     val query = board.copy(kind = filter.line?.vehicle ?: filter.kind)
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(place, query, asked, attempt, owner) {
+    // Filling in an address doesn't change the board.
+    val station = if (isTrainStation(place)) listOf(place.name, place.localName ?: place.name) + place.otherNames else null
+    LaunchedEffect(place.lngLat, station, query, asked, attempt, owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val answer = vm.board(place, server, query.copy(n = asked, wider = wider))

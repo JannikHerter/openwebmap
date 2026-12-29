@@ -1153,8 +1153,8 @@ export async function fetchBoard(
   params.set("radius", "250");
   params.set("mode", MODES_OF.train);
   const further = await ask().catch((err: unknown) => {
-    // A failed second lookup mustn't take away the local board.
-    if (!near.rows.length || signal?.aborted) throw err;
+    // Keep a first local answer. After a match the card needs the error to keep its trains.
+    if (wider || !near.rows.length || signal?.aborted) throw err;
     return [];
   });
   return withTrains(place, near, further);

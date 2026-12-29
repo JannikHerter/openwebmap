@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { box, button, click, fill, openApp, press, screen, tick, waitFor } from "../test/app.tsx";
+import { box, button, click, fill, later, openApp, screen, tick, waitFor } from "../test/app.tsx";
 import recorded from "./fixtures/stoptimes-koeln-hbf.json" with { type: "json" };
 
 const BOARD = "/api/transit/v6/stoptimes";
@@ -37,7 +37,7 @@ async function openStation(
     },
   });
   await fill(box("Search places and addresses"), name);
-  await press("Enter");
+  await click((await screen.findAllByRole("option"))[0]);
   await screen.findByRole("article", { name });
   return {
     destinations: () => app.$$(".departure-headsign").map((el) => el.firstChild?.textContent),
@@ -81,12 +81,14 @@ test("a train found beyond the local buses stays on the board through a refresh 
   const train = row("Paris Montparnasse Hall 1 - 2", "Bordeaux", "HIGHSPEED_RAIL");
   const bus = row("Gare Montparnasse", "Opéra", "BUS", 51);
   let local = [bus];
+  let down = false;
   const { destinations, query } = await openStation(
     "Gare Montparnasse",
     "Paris Montparnasse Hall 1 & 2",
     [2.3191085, 48.8400624],
     (q) => {
-      if (q.get("radius") === "250") return { stopTimes: [train, suburban] };
+      if (q.get("radius") === "250")
+        return down ? new Response("", { status: 503 }) : { stopTimes: [train, suburban] };
       if (q.get("mode")?.includes("SUBURBAN")) return { stopTimes: [suburban] };
       return { stopTimes: local };
     },
@@ -96,10 +98,33 @@ test("a train found beyond the local buses stays on the board through a refresh 
   local = [row("Gare Montparnasse", "Bastille", "BUS", 52), suburban];
   await tick(60_000);
   await waitFor(() => expect(destinations()).toEqual(["Bordeaux", "Bastille", "Rambouillet"]));
+  // Once matched, the trains are part of the board that a failed refresh must keep.
+  down = true;
+  await tick(60_000);
+  await screen.findByText(/Couldn’t be updated/);
+  expect(destinations()).toEqual(["Bordeaux", "Bastille", "Rambouillet"]);
+  down = false;
   await click(button("Train"));
   expect(query().radius).toBe("250");
   await waitFor(() => expect(destinations()).toEqual(["Bordeaux", "Rambouillet"]));
   await click(button("Bus"));
   await waitFor(() => expect(destinations()).toEqual(["Bastille"]));
   expect(query().radius).toBe("150");
+});
+
+test("getting the details of a shared bus stop doesn't ask for its board again", async () => {
+  const info = later();
+  const { asked } = await openApp("/?place=6.9,50.9&name=Markt&cat=highway=bus_stop&osm=n42", {
+    now: NOW,
+    routes: {
+      "/api/search/api": () => info.promise,
+      [BOARD]: { stopTimes: [row("Markt", "Town", "BUS")] },
+    },
+  });
+  await screen.findByText("Town");
+  const before = asked(BOARD).length;
+  const properties = { osm_type: "N", osm_id: 42, name: "Marktplatz" };
+  await info.resolve({ features: [{ geometry: { coordinates: [6.9, 50.9] }, properties }] });
+  await screen.findByText("Marktplatz");
+  expect(asked(BOARD)).toHaveLength(before);
 });
