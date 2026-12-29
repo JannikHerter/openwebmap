@@ -1,0 +1,19 @@
+name: Trial - size of the search module
+on: { push: { branches: [t3/trial-search-size] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  size:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { CARGO_TERM_COLOR: never }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          (cd engine && cargo --version && rustup target list --installed)
+          bash trial/variants.sh
+        shell: bash -o pipefail {0}
