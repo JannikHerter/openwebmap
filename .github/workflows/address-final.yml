@@ -1,0 +1,173 @@
+name: Trial - search in all served countries with our own addresses
+# Two indexes of the twelve served countries, of GraphHopper's dumps and of our own records with the newest rules, and the same questions
+# to both: the eval's (drawn from the dumps, so they favour them), the same drawn from our records, landmarks, and addresses of the
+# official registers, which come from neither. The search is main's.
+# To run it: change `asked` below, or start an old run again (only its failed jobs: gh run rerun --failed).
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-final.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  # a run whose artifact `own-twelve` is taken instead of computing it ('' computes it)
+  RECORDS_RUN: ''
+  STORE_RUN: '52020745889'
+  RULES: 50f36ae549c5c82014ebec308e021f50031371d8
+  SEARCH: 7eeb50ae51a49e16072d2a0bdb0a84316fa6ea2c
+  OWM_COUNTRIES: de nl be lu at ch li fr mc dk cz si
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 330 }
+  records:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - if: env.RECORDS_RUN == ''
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g; nproc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.RECORDS_RUN == ''
+        with: { ref: "${{ env.RULES }}", persist-credentials: false }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qrank
+        if: env.RECORDS_RUN == ''
+        with: { path: qrank.csv.gz, key: qrank-2026-12 }
+      - if: env.RECORDS_RUN == '' && steps.qrank.outputs.cache-hit != 'true'
+        run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
+      - name: All records
+        if: env.RECORDS_RUN == ''
+        run: |
+          set -o pipefail
+          (cd engine && cargo build --release --locked -p owm-places -p owm-living 2>&1 | tail -1)
+          time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n store-twelve -D store; engine/target/release/owm-living info store; df -h /
+          mkdir -p out ours; gzip -dc qrank.csv.gz > qrank.csv
+          timed() { /usr/bin/time -f "%E, %U s of all cores, %M KB: $1" -a -o out/times.txt "${@:2}"; }
+          timed "all records" engine/target/release/owm-places records --views qrank.csv store 2>&1 | tail -5; du -sh store; df -h /
+          timed "writing them out" engine/target/release/owm-places records store - | tee >(zstd -q -T2 -o ours/twelve.jsonl.zst) | LC_ALL=C grep -aoP '"country_code":"[a-z]{2}"' | sort | uniq -c | sort -rn > out/countries.txt
+          sleep 5; ls -l ours; head -20 out/countries.txt; cat out/times.txt
+          for c in $OWM_COUNTRIES; do [ "$(awk -v c="\"country_code\":\"$c\"" '$2 == c { print $1 }' out/countries.txt)" -gt 1000 ] || { echo "$c: hardly a record"; exit 1; }; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.RECORDS_RUN == ''
+        with: { name: own-twelve, path: ours/, compression-level: 0, retention-days: 7, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.RECORDS_RUN == ''
+        with: { name: final-records, path: out/, retention-days: 30 }
+  index:
+    needs: [slots, records]
+    strategy:
+      fail-fast: false
+      matrix: { of: [dump, ours] }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.of == 'dump' && 1 || 0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.SEARCH }}", persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: cargo build --release --locked
+        working-directory: apps/geocoder
+      - name: The dumps, and the eval's questions of them
+        if: matrix.of == 'dump'
+        run: |
+          set -o pipefail; mkdir -p out/questions data
+          scripts/data/download.sh photon 2>&1 | grep -a '^==>'; ls -l data/photon
+          node apps/geocoder/eval/gen.ts --dumps data/photon --countries de,nl,be,lu --out out/questions/four.jsonl | tail -3
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files austria,switzerland-liechtenstein,france-monacco,denmark,czech-republic,slovenia --n 200 --out out/questions/europe.jsonl | tail -3
+          node apps/geocoder/eval/landmarks.ts --out out/questions/landmarks.jsonl | tail -3
+      - name: Our records, and the same questions of them
+        if: matrix.of == 'ours'
+        run: |
+          set -o pipefail; mkdir -p out/questions
+          gh run download "${RECORDS_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n own-twelve -D ours; ls -l ours
+          cat > draw.py <<'P'
+          """draw.py <folder> <n> < our records: one of n lines, in a file per country as GraphHopper's dumps have them. The eval's question
+          makers read a line's start and end only (apps/geocoder/eval/dump.ts), so the fields get the dumps' order. Nothing else is changed."""
+          import json, os, subprocess, sys, zlib
+          FIRST = ["place_id", "object_type", "object_id", "osm_type", "osm_id", "osm_key", "osm_value", "categories", "rank_address", "address_type",
+                   "importance", "names", "name", "housenumber"]
+          LAST = ["address", "extra", "postcode", "country_code", "centroid", "bbox", "geometry"]
+          FILE = {"de": "germany", "nl": "netherlands", "be": "belgium", "lu": "luxemburg", "at": "austria", "ch": "switzerland-liechtenstein",
+                  "li": "switzerland-liechtenstein", "fr": "france-monacco", "mc": "france-monacco", "dk": "denmark", "cz": "czech-republic", "si": "slovenia"}
+          def ordered(place):
+              middle = [k for k in place if k not in FIRST and k not in LAST]
+              return {k: place[k] for k in FIRST + middle + LAST if k in place}
+          folder, share = sys.argv[1], int(sys.argv[2]); os.mkdir(folder)
+          out = {f: subprocess.Popen(["zstd", "-q", "-3", "-o", f"{folder}/{f}.jsonl.zst"], stdin=subprocess.PIPE) for f in sorted(set(FILE.values()))}
+          for line in sys.stdin.buffer:
+              if not line.startswith(b'{"type":"Place"'):
+                  for p in out.values(): p.stdin.write(line)
+                  continue
+              if zlib.crc32(line) % share: continue
+              row = json.loads(line); row["content"] = [ordered(p) for p in row["content"]]
+              f = FILE.get((row["content"][0].get("country_code") or "").lower())
+              if f: out[f].stdin.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+          for p in out.values(): p.stdin.close()
+          sys.exit(max(p.wait() for p in out.values()))
+          P
+          zstd -dcq ours/twelve.jsonl.zst | python3 -I draw.py drawn 8; ls -l drawn
+          node apps/geocoder/eval/gen-europe.ts --dumps drawn --files germany,netherlands,belgium,luxemburg,austria,switzerland-liechtenstein,france-monacco,denmark,czech-republic,slovenia --n 200 --out out/questions/from-ours.jsonl | tail -3
+          rm -r drawn
+      - name: The index
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
+          files=(ours/*.zst); [ "${{ matrix.of }}" = ours ] || files=(data/photon/*.zst)
+          zstd -dcq "${files[@]}" | /usr/bin/time -f "%E, %M KB: index ${{ matrix.of }}" -a -o out/times.txt apps/geocoder/target/release/geocoder build --out index --tmp tmp --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+            --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -5
+          du -sb index | sed 's/index/index ${{ matrix.of }}/' | tee out/size.txt; cat out/times.txt; df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "final-index-${{ matrix.of }}", path: index/, compression-level: 0, retention-days: 7, include-hidden-files: true, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "final-questions-${{ matrix.of }}", path: out/, retention-days: 30, if-no-files-found: error }
+  ask:
+    needs: [slots, index]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.SEARCH }}", persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: cargo build --release --locked
+        working-directory: apps/geocoder
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: registers
+        with: { path: samples.jsonl, key: final-register-samples-1 }
+      - name: The registers
+        if: steps.registers.outputs.cache-hit != 'true'
+        run: ADDRESSES_ALLOW_MISSING=1 ADDRESSES_ROUNDS=1 scripts/data/download-addresses.sh 2>&1 | tail -40; ls -l data/addresses/jsonl
+      - name: The same questions to both
+        run: |
+          set -o pipefail; mkdir -p out index
+          for i in dump ours; do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n "final-index-$i" -D "index/$i"
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n "final-questions-$i" -D out/$i
+          done; cat out/*/{times,size}.txt; free -g
+          engines=(); port=2401
+          for i in dump ours; do
+            apps/geocoder/target/release/geocoder serve --index "index/$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            curl -fsS --retry 90 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
+          done
+          for q in out/*/questions/*.jsonl; do s=$(basename "$q" .jsonl); echo "== $s"; node apps/geocoder/eval/run.ts --queries "$q" "${engines[@]}" --by-country --out "out/$s-report.json"; done | tee out/eval.txt
+          port=2401
+          for i in dump ours; do
+            echo "== $i"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --per-source 1000 --samples samples.jsonl --out "out/registers-$i.json" $(ls data/addresses/jsonl/*.jsonl* 2>/dev/null || true); port=$((port + 1))
+          done | tee out/registers.txt
+          cp samples.jsonl out/
+      - if: always()
+        run: |
+          { echo '```'; cat out/{eval,registers}.txt out/*/{times,size}.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: address-final, path: out/, retention-days: 30 }
