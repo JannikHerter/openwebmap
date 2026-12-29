@@ -113,6 +113,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -178,6 +179,7 @@ import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.NoRenderer
+import org.openwebmap.app.uitest.keepPicture
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.Shadows.shadowOf
@@ -1631,6 +1633,7 @@ open class AppFlowTest : AppTest() {
         waitForTag("continueTrip")
         assertNull(app.container.navigation.state.value)
         compose.onNodeWithText(app.getString(R.string.continueTo, "Rudolfplatz")).assertIsDisplayed()
+        compose.onNode(isDialog()).keepPicture("AppFlowTest/continue-trip")
         compose.onNodeWithTag("continueTrip").performClick()
         waitForTag("navFooter")
         assertEquals("Rudolfplatz", app.container.navigation.state.value!!.destination!!.name)
