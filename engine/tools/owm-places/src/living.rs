@@ -551,7 +551,8 @@ impl Counted {
     pub fn count(&mut self, piece: Cell, written: &Written, by: i64) {
         if let Some(one) = &written.stated {
             let sum = self.postcodes.entry(one.key.clone()).or_default();
-            if by > 0 { sum.add(one) } else { sum.remove(one) }
+            let count = if by > 0 { Sum::add } else { Sum::remove };
+            count(sum, one);
             let (country, code) = &one.key;
             if let Some(town) = &one.home.town {
                 self.towns.entry((country.clone(), town.clone())).or_default().has(code, by);
@@ -1370,7 +1371,8 @@ pub fn since(before: &Store, now: &Store) -> io::Result<Changes> {
             // (only here: all that is without a postcode in these pieces would be too much to keep)
             if lines[0] != lines[1] {
                 for (side, lines) in lines.iter().enumerate() {
-                    note(&mut changes, id_of(*id).to_string(), side, lines.as_deref().unwrap_or("").as_bytes());
+                    let lines = lines.as_deref().unwrap_or("").as_bytes();
+                    note(&mut changes, id_of(*id).to_string(), side, lines);
                 }
             }
         }
@@ -2168,11 +2170,12 @@ mod tests {
             assert!(!lines.contains(['\0', '\u{1}']) && !lines.contains("u0001"));
             let lines = lines.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
             let lines = lines.filter(|l| dump::records(l).any(|r| r["object_id"].as_i64() >= Some(50)));
-            lines.map(|l| (dump::id(&l["content"][0]), dump::records(&l).map(|r| r["postcode"].clone()).collect())).collect()
+            let codes = |l: &Value| dump::records(l).map(|r| r["postcode"].clone()).collect();
+            lines.map(|l| (dump::id(&l["content"][0]), codes(&l))).collect()
         };
         let all = |code: Value| {
-            let two = |v: Value| vec![v.clone(), v];
-            [("N50", code.clone()), ("N51", code), ("N52", Value::Null)].map(|(id, v)| (id.to_owned(), two(v))).into()
+            let two = |(id, v): (&str, Value)| (id.to_owned(), vec![v.clone(), v]);
+            [("N50", code.clone()), ("N51", code), ("N52", Value::Null)].map(two).into()
         };
         assert_eq!(codes(&store), all("4790".into()));
         let changes = [

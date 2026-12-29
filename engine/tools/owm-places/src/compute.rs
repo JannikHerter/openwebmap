@@ -285,12 +285,7 @@ pub fn countries<'a>(relations: impl Iterator<Item = &'a Relation>) -> Value {
 
 /// `home`: the country of what lies in no country's border. Empty if the extract has the border of its country.
 /// `views`: QRank's lines.
-pub fn run(
-    region: &Region,
-    home: &str,
-    views: impl BufRead,
-    mut out: impl Write,
-) -> io::Result<()> {
+pub fn run(region: &Region, home: &str, views: impl BufRead, mut out: impl Write) -> io::Result<()> {
     let start = std::time::Instant::now();
     let (all, groups) = collect(region)?;
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
@@ -333,7 +328,8 @@ pub fn run(
     silent.iter().try_for_each(|written| out.write_all(written.lines(code)?.as_bytes()))?;
     took("records");
     let tags = |id| Some(&know.by_id.get(&id)?.tags);
-    counted.postcodes.iter().filter_map(|(key, houses)| postcode(key, houses, tags)).try_for_each(|line| dump::write(&line, &mut out))?;
+    let mut lines = counted.postcodes.iter().filter_map(|(key, houses)| postcode(key, houses, tags));
+    lines.try_for_each(|line| dump::write(&line, &mut out))?;
     took("postcodes");
     Ok(())
 }
