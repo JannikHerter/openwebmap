@@ -210,6 +210,43 @@ test("finds a place before the app is there, and opens it with the app", async (
   expect(location.search).toContain("osm=r62578");
 });
 
+test("the first box opens the station once, even when its historic listing comes first", async () => {
+  await openPage();
+  const extra = { wikidata: "Q704354" };
+  const features = [
+    {
+      geometry: { coordinates: [13.731467, 51.040393] },
+      properties: {
+        name: "Dresden Hauptbahnhof",
+        osm_type: "W",
+        osm_id: 22764481,
+        osm_key: "historic",
+        osm_value: "railway_station",
+        extra,
+      },
+    },
+    {
+      geometry: { coordinates: [13.732077, 51.040245] },
+      properties: {
+        name: "Dresden Hbf",
+        osm_type: "N",
+        osm_id: 25397500,
+        osm_key: "railway",
+        osm_value: "station",
+        extra,
+      },
+    },
+  ];
+  vi.stubGlobal("fetch", async () => Response.json({ features }));
+  type("Dresden Hauptbahnhof");
+  const rows = () => document.querySelectorAll<HTMLElement>("#first-list [role=option]");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]?.textContent).toBe("Dresden Hbf");
+  rows()[0]?.click();
+  expect(location.search).toContain("osm=n25397500");
+  expect(location.search).toContain("cat=railway%3Dstation");
+});
+
 test("Enter before the results opens the best one for what is typed", async () => {
   await openPage();
   const answers: Array<() => void> = [];

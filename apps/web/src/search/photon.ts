@@ -5,6 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel, servesFood } from "../place/osmLabels.ts";
+import { isStation, STATION_M, stationsForListings } from "./stationListings.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -76,10 +77,15 @@ interface PhotonProperties {
   extra?: Record<string, string>;
 }
 
+export interface PhotonFeature {
+  geometry: { coordinates: LngLat };
+  properties: PhotonProperties;
+}
+
 interface PhotonResponse {
   /** The query is the word for a kind of place ("museum", in any language): only when it is. */
   kind_word?: boolean;
-  features: Array<{ geometry: { coordinates: LngLat }; properties: PhotonProperties }>;
+  features: PhotonFeature[];
 }
 
 const OSM_TYPES = { N: "node", W: "way", R: "relation" } as const;
@@ -134,7 +140,7 @@ const FACILITIES = new Set([
   "leisure=playground",
 ]);
 
-export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
+export function placeFromPhoton(f: PhotonFeature): Place {
   const p = f.properties;
   const category = p.osm_key && p.osm_value ? `${p.osm_key}=${p.osm_value}` : undefined;
   const name = tidyName(
@@ -248,8 +254,6 @@ const PART_OF_STATION = new Set([
   "building=train_station",
 ]);
 
-const STATION = new Set(["railway=station", "public_transport=station"]);
-
 const STATION_TYPE =
   /^(air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police)$/i;
 
@@ -275,7 +279,7 @@ function missingStation(query: string, name: string, filtered: Place[], results:
   if (!first) return;
   const called = (p: Place, text: string) =>
     normalize(p.name) === text || (!!p.localName && normalize(p.localName) === text);
-  const matches = (p: Place) => STATION.has(p.category ?? "") && called(p, name);
+  const matches = (p: Place) => isStation(p) && called(p, name);
   // A service may carry the station's name, or appear a second time as its address.
   const service =
     stationService(first) ||
@@ -731,12 +735,13 @@ export function mergeResults(
   // departures, and it is what people searching a station name mean. A landmark beside the
   // station it named stays itself.
   const candidates = [...global, ...biased, ...native];
-  const stations = candidates.filter((p) => STATION.has(p.category ?? ""));
+  const stations = candidates.filter(isStation);
   const asStation = (p: Place) =>
-    STATION.has(p.category ?? "") || !OF_STATION.test(p.category ?? "")
+    isStation(p) || !OF_STATION.test(p.category ?? "")
       ? p
       : (stations.find(
-          (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
+          (s) =>
+            normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < STATION_M,
         ) ?? p);
   const stationName = filtered.length ? stationQuery(q) : undefined;
   const airports = stationName ? [] : filtered;
@@ -789,7 +794,9 @@ export function mergeResults(
     : [...lead, ...exact, ...airport, ...local, ...settlements];
   // of a kind of place, whatever else is far away comes after all that is around
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
-  const rest = order.map((p) => asAirport(asStation(p))).filter((p) => p.id !== town?.id);
+  const rest = stationsForListings(order, stations)
+    .map((p) => asAirport(asStation(p)))
+    .filter((p) => p.id !== town?.id);
   const close = rest.filter((p) => !tooFar(p));
   const station =
     stationName && !kind && !brand.length
@@ -1098,7 +1105,7 @@ export async function search(
 async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
   const nearby = recentAnswer(urls.local, opts.signal);
-  if (!opts.near) return { places: townCenters((await nearby).places) };
+  if (!opts.near) return { places: townCenters(stationsForListings((await nearby).places)) };
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;

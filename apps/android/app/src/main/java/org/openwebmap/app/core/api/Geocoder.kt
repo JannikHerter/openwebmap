@@ -217,7 +217,28 @@ private val PART_OF_STATION = setOf(
     "railway=train_station_entrance", "railway=yard", "railway=service_station",
     "building=train_station",
 )
-private val STATION = setOf("railway=station", "public_transport=station")
+internal val STATION = setOf("railway=station", "public_transport=station")
+private const val STATION_M = 500.0
+private val WIKIDATA_ITEM = Regex("Q[0-9]+")
+
+/**
+ * A historic station can be a former one. Match only the same Wikidata item nearby, even
+ * when the working station uses a shorter name ("Hbf"). Web: stationsForListings.
+ */
+private fun stationsForListings(
+    places: List<Place>,
+    stations: List<Place> = places.filter { it.category in STATION },
+): List<Place> {
+    fun listed(p: Place) = p.category == "historic=railway_station"
+    if (stations.isEmpty() || places.none(::listed)) return places
+    return places.map { p ->
+        val item = p.tags["wikidata"]
+        if (!listed(p) || item == null || !WIKIDATA_ITEM.matches(item)) p
+        else stations.firstOrNull {
+            it.tags["wikidata"] == item && distanceM(it.lngLat, p.lngLat) < STATION_M
+        } ?: p
+    }.distinct()
+}
 
 /**
  * What has a station's name because it is part of the station: its building, its heritage
@@ -409,6 +430,9 @@ private fun townCenters(places: List<Place>, candidates: List<Place> = places): 
     return if (centers.isEmpty()) places else places.map { centers[it.id] ?: it }.distinctBy { it.id }
 }
 
+/** Without a map center or when the other requests were skipped, keep the geocoder's order. */
+private fun singleAnswer(places: List<Place>) = townCenters(stationsForListings(places))
+
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
@@ -551,7 +575,7 @@ fun mergeResults(
     fun asStation(p: Place): Place =
         if (stations.isEmpty() || p.category in STATION || !OF_STATION.containsMatchIn(p.category ?: "")) p
         else stations.firstOrNull {
-            name(it) == name(p) && distanceM(it.lngLat, p.lngLat) < 500
+            name(it) == name(p) && distanceM(it.lngLat, p.lngLat) < STATION_M
         } ?: p
     val stationName = if (filtered.isEmpty()) null else stationQuery(q)
     val airports = if (stationName != null) emptyList() else filtered
@@ -585,7 +609,8 @@ fun mergeResults(
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
-    val (far, close) = order.map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
+    val (far, close) = stationsForListings(order, stations)
+        .map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
     val station = if (stationName != null && !kind && brand.isEmpty()) missingStation(q, stationName, filtered, close) else null
     // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
     val head = station ?: close.firstOrNull { !outside(it) } ?: close.firstOrNull()
@@ -715,7 +740,7 @@ class Geocoder(
     internal suspend fun preview(key: SuggestionKey): List<Place> {
         val q = expandAbbreviations(key.text)
         val base = listOf("q" to q, "limit" to key.limit.toString(), "lang" to lang)
-        val near = key.center ?: return townCenters(search(base, via = serverOnly).places)
+        val near = key.center ?: return singleAnswer(search(base, via = serverOnly).places)
         val local = search(base + bias(near, key.zoom), via = serverOnly)
         return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom), kind = local.kind)
     }
@@ -738,7 +763,7 @@ class Geocoder(
         val base = listOf("q" to q, "limit" to limit.toString(), "lang" to lang)
         if (near == null) {
             val result = search(base)
-            return Found(townCenters(result.places), result.fromPhone)
+            return Found(singleAnswer(result.places), result.fromPhone)
         }
         // Strong location bias when zoomed in, weak when looking at the whole country; two
         // levels tighter than the view (see the web app).
@@ -769,7 +794,7 @@ class Geocoder(
         if (phoneAnswers()) {
             val local = search(base + bias)
             // If the server answered after all, we skipped its other queries.
-            return if (local.fromPhone) phoneMode(local) else Found(townCenters(local.places), complete = false)
+            return if (local.fromPhone) phoneMode(local) else Found(singleAnswer(local.places), complete = false)
         }
         // A successful empty answer is different from a missing one (null).
         suspend fun optional(fetch: suspend () -> List<Place>?): List<Place>? =
