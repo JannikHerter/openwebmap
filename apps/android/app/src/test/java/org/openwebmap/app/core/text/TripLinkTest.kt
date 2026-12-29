@@ -25,6 +25,25 @@ import java.time.Instant
 /** Port of the trip parts of the web app's lib/url.test.ts, both ways (the phone makes and reads the links). */
 class TripLinkTest {
     @Test
+    fun `a bar in a stop's name stays with that stop when sharing a web trip again`() {
+        // lib/url.test.ts checks the other direction. Only the spelling of spaces differs.
+        val web = "https://owm.example/?dir=%3B7.000000%2C50.000000%3B8.000000%2C51.000000" +
+            "&names=%7CA%257CB+%2B+%25257C%7CC+%26+D&nameEsc=1&mode=auto"
+        val trip = directionsLinkIn(web)!!
+        assertEquals(listOf(null, "A|B + %7C", "C & D"), trip.stops.map { it?.name })
+        val link = directionsLink("https://owm.example", trip.stops, TravelMode.CAR, false, RouteOptions())
+        assertEquals(web.replace("+", "%20"), link)
+    }
+
+    @Test
+    fun `old links can have literal percent text or more bars than stops`() {
+        fun read(names: String) = directionsLinkIn("https://owm.example/?dir=7,50;8,51&names=$names")!!.stops.map { it?.name }
+        assertEquals(listOf("A%7C", "B"), read("A%257C|B"))
+        assertEquals(listOf("A | B", "C"), read("A+%7C+B%7CC"))
+        assertEquals(listOf("50.00000, 7.00000", "51.00000, 8.00000"), read("A|B|C"))
+    }
+
+    @Test
     fun `moped links ignore the old fuel-saving flag and leave it out when shared`() {
         val scooter = RouteOptions(vehicle = Vehicle.SCOOTER, eco = true)
         assertEquals(listOf("veh" to "scooter"), routeOptionParams(scooter, "auto"))

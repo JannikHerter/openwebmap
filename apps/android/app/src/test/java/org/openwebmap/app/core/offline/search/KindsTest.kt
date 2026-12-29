@@ -22,6 +22,14 @@ class KindsTest {
     fun `tells the word for a kind of place from a name`() {
         for (word in listOf("Kino", "hastane", "Krankenhaus", "Apteka", "çeşme", "Café", "swimming pool", "مستشفى", "أطباء", "Kirche", "church"))
             assertTrue(word, isKind(normPhrase(word)))
-        for (word in listOf("Burg", "Strand", "Kirchen", "bar", "kin", "kino saulgau", "")) assertFalse(word, isKind(normPhrase(word)))
+        // short ones and names of towns only if the ranking is to know them
+        for (word in listOf("Burg", "Strand", "zoo", "Kapelle", "Hafen")) assertTrue(word, isKind(normPhrase(word)))
+        for (word in listOf("Porto", "Berg", "Kirchen", "bar", "kin", "kino saulgau", "")) assertFalse(word, isKind(normPhrase(word)))
+    }
+
+    @Test
+    fun `tells what every town has from sights`() {
+        for ((k, v) in listOf("shop" to "bakery", "amenity" to "hospital", "building" to "civic", "tourism" to "hotel")) assertTrue("$k=$v", everyday(k, v))
+        for ((k, v) in listOf("tourism" to "museum", "historic" to "castle", "building" to "church", "aeroway" to "aerodrome")) assertFalse("$k=$v", everyday(k, v))
     }
 }

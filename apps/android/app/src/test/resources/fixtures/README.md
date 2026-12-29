@@ -1,5 +1,16 @@
 # Fixtures of the Android unit tests
 
+The [offline replays](../../../../../../../docs/development.md#replaying-a-closure-missed-train-import-or-drive)
+also use four made-up inputs shared with the web tests.
+
+- `two-tracks.gpx` has two independent tracks and no waypoints. The points are synthetic test coordinates.
+- `takeout.zip` is a synthetic DEFLATE archive. `Takeout/Saved/Ausflüge.csv` is UTF-8 with a BOM
+  and CRLF, two identical Café pins and a malformed link. `Takeout/Photos/ignore.txt` is unrelated.
+- `route/missed-turn.csv` is seconds since entering overview, longitude, latitude. The last fix
+  is the start of the recorded reroute below.
+- `transit/updates.json` changes the first ride of the recorded plan below, once a minute.
+  The timestamps and trip ids anchor the simulation to that timetable.
+
 Real answers of a local OpenWebMap stack (gateway on `localhost:8080`), recorded on 2026-11-27
 with `curl` and trimmed to the fields the app reads (plus a few it must ignore). The requests
 are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like all JSON here.

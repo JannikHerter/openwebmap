@@ -758,6 +758,34 @@ PY
     expect(files(readdirSync(out), "two")).toHaveLength(complete);
     expect(files(readdirSync(out), "luxembourg")).toHaveLength(complete);
 
+    // back to a map from before the islands: theirs leaves the list, with its files and the archive
+    // only they read (an extra one stays, as above)
+    const list = JSON.parse(readFileSync(join(out, "regions.json"), "utf8"));
+    const like = list.regions.find((r: { id: string }) => r.id === "two");
+    writeFileSync(
+      join(out, "regions.json"),
+      JSON.stringify({ regions: [...list.regions, { ...like, id: "madeira" }] }),
+    );
+    for (const f of files(readdirSync(out), "two")) {
+      const content = readFileSync(join(out, f));
+      const recipe = f.endsWith(".pmtiles.virtual");
+      writeFileSync(
+        join(out, f.replace(/^two/, "madeira")),
+        recipe
+          ? content
+              .toString("latin1")
+              .replace(/\.sources\/[^"]+\.pmtiles/, ".sources/newer.pmtiles")
+          : content,
+        recipe ? "latin1" : undefined,
+      );
+    }
+    writeFileSync(join(out, ".sources/newer.pmtiles"), "the newer map");
+    const back = build({ REGION_ISLANDS: "" });
+    expect(back.status, back.stdout + back.stderr).toBe(0);
+    expect(listed().map((r) => r.id)).toEqual(["luxembourg", "two"]);
+    expect(files(readdirSync(out), "madeira")).toEqual([]);
+    expect(existsSync(join(out, ".sources/newer.pmtiles"))).toBe(false);
+
     // a region whose files somebody deleted leaves the list with the next run of another one
     for (const f of files(readdirSync(out), "two")) rmSync(join(out, f));
     const without = build({ REGION: "" });
