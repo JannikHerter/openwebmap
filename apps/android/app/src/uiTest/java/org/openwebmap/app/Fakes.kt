@@ -217,6 +217,8 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
+            path == "/api/places/v1/charging/along" && query.none { it.first == "minKw" } ->
+                """{"locations":[{"id":"A","operator":"City power","lngLat":[6.95,50.94],"source":"bnetza"}]}"""
             path == "/api/search/along" -> alongResponse ?:
                 org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
             path == "/api/search/reverse" -> fixture("reverse-dom.json")

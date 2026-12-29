@@ -910,6 +910,12 @@ request, and ask with a wider `within` by as much as it may be off. A server wit
 (Photon, an older one) answers 404: then they search around 14 points of the route as before, and
 say so when that leaves gaps.
 
+For charging stations the apps also ask [the public feeds](data-sources/charging.md) through
+`/v1/charging/along`, once per 25 km or in longer stretches to keep each search to 18 requests.
+They keep the mapped station where the lists overlap and only add sites within 1.5 km of the
+original route. The list shows up to 40 places spread over the route and credits the feeds it
+uses. Android Auto searches the next 100 km first and only searches farther to fill empty rows.
+
 What a stop costs comes from the router: one `sources_to_targets` matrix from a point of the route
 15 km before a group of places to them and on to a point 15 km after them (less on foot and by
 bike), minus the way without a stop. Only that part of the trip changes, so no route is computed,
