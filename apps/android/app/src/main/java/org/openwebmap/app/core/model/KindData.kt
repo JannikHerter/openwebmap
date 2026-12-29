@@ -352,6 +352,10 @@ internal val KIND_ALSO_TAGGED = mapOf(
     "natural=beach" to "leisure=beach_resort",
     "tourism=camp_site" to "tourism=caravan_site",
     "tourism=museum" to "tourism=gallery",
+    "amenity=nursing_home" to "amenity=social_facility",
+    "historic=monument" to "historic=memorial",
+    "shop=watches" to "craft=clockmaker craft=watchmaker",
+    "craft=watchmaker" to "craft=clockmaker shop=watches",
 )
 
 /** Tags and words that only the search's ranking knows. */
@@ -380,4 +384,11 @@ internal val KIND_RANKING_WORDS = listOf(
     "amenity=parking,building=parking\tparkhaus|parkhäuser|tiefgarage|parkeergarage|parkeergarages|parking garage|multi-storey car park",
     "tourism=hotel,tourism=hostel,tourism=guest_house,tourism=apartment\thostal|hostales",
     "amenity=veterinary\tvet|vets",
+    "amenity=kindergarten\tgarderie",
+    "amenity=school\tmaternelle|école maternelle",
+    "tourism=hostel,tourism=hotel\tpansiyon|butik otel",
+    "tourism=apartment\tferienwohnung|ferienwohnungen",
+    "shop=hardware\tbouwmarkt|bouwmarkten",
+    "amenity=restaurant\tchurrasqueira",
+    "craft=caterer\ttraiteur",
 )

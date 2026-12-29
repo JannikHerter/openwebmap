@@ -165,6 +165,11 @@ export const ALSO_TAGGED: Record<string, string> = {
   "natural=beach": "leisure=beach_resort",
   "tourism=camp_site": "tourism=caravan_site",
   "tourism=museum": "tourism=gallery",
+  // (what OSM tags them today)
+  "amenity=nursing_home": "amenity=social_facility",
+  "historic=monument": "historic=memorial",
+  "shop=watches": "craft=clockmaker craft=watchmaker",
+  "craft=watchmaker": "craft=clockmaker shop=watches",
 };
 
 /**
@@ -328,6 +333,14 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
     words: "hostal|hostales",
   },
   { tags: ["amenity=veterinary"], words: "vet|vets" },
+  // the apps' words for one kind that are as often tagged as another
+  { tags: ["amenity=kindergarten"], words: "garderie" },
+  { tags: ["amenity=school"], words: "maternelle|école maternelle" },
+  { tags: ["tourism=hostel", "tourism=hotel"], words: "pansiyon|butik otel" },
+  { tags: ["tourism=apartment"], words: "ferienwohnung|ferienwohnungen" },
+  { tags: ["shop=hardware"], words: "bouwmarkt|bouwmarkten" },
+  { tags: ["amenity=restaurant"], words: "churrasqueira" },
+  { tags: ["craft=caterer"], words: "traiteur" },
 ];
 
 /**
