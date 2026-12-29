@@ -574,10 +574,10 @@ export function mergeResults(
   const mayLead = (p: Place) => !kind || (calledSo(p) && near(p));
   // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
   // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
-  // (also one the geocoder has first around the map, 40 km away)
-  const town = [...global.slice(0, 1), ...biased.slice(0, 1)].find(
-    (p) => kind && calledSo(p) && !near(p) && (!home || !p.country || p.country === home),
-  );
+  const outside = (p: Place) => kind && calledSo(p) && !near(p);
+  const town = global
+    .slice(0, 1)
+    .find((p) => outside(p) && (!home || !p.country || p.country === home));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
@@ -749,10 +749,12 @@ export function mergeResults(
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
   const rest = order.map((p) => asAirport(asStation(p))).filter((p) => p.id !== town?.id);
   const close = rest.filter((p) => !tooFar(p));
+  // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
+  const head = close.find((p) => !outside(p)) ?? close[0];
   for (const p of [
-    ...close.slice(0, 1),
+    ...(head ? [head] : []),
     ...(town ? [town] : []),
-    ...close.slice(1),
+    ...close,
     ...rest.filter(tooFar),
   ]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;

@@ -422,9 +422,9 @@ fun mergeResults(
     fun mayLead(p: Place) = !kind || (calledSo(p) && near(p))
     // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
     // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
-    // (also one the geocoder has first around the map, 40 km away)
-    val town = (global.take(1) + biased.take(1)).firstOrNull {
-        kind && calledSo(it) && !near(it) && (home == null || it.country == null || it.country == home)
+    fun outside(p: Place) = kind && calledSo(p) && !near(p)
+    val town = global.firstOrNull()?.takeIf {
+        outside(it) && (home == null || it.country == null || it.country == home)
     }
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
@@ -557,7 +557,9 @@ fun mergeResults(
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
     val (far, close) = order.map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
-    for (p in close.take(1) + listOfNotNull(town) + close.drop(1) + far) {
+    // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
+    val head = close.firstOrNull { !outside(it) } ?: close.firstOrNull()
+    for (p in listOfNotNull(head, town) + close + far) {
         val looks = "${name(p)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id

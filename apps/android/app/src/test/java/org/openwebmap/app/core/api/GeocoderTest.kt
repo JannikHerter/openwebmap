@@ -308,6 +308,11 @@ class GeocoderTest {
         for (global in listOf(listOf(burg), listOf(castle), emptyList())) {
             assertEquals(listOf("castle", "burg"), ids("burg", listOf(burg, castle), global))
         }
+        val abroad = listOf(burg.copy(country = "be"))
+        for (global in listOf(abroad, emptyList())) {
+            assertEquals(listOf("castle", "burg"), ids("burg", abroad + castle.copy(country = "nl"), global))
+        }
+        assertEquals(listOf("burg"), ids("burg", abroad, emptyList()))
         // … but not one the geocoder has after others
         val stade = at("stade", "Stade", 26.31, 38.32, "place=town", kind = "city")
         val stadium = listOf(at("stadium", "Stade Lucien Desprats", 9.48, 48.2, "leisure=stadium"))

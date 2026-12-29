@@ -490,6 +490,13 @@ describe("mergeResults (search bias)", () => {
     const castle = at("castle", "Burg Derneck", [9.4, 48.33], { category: "historic=castle" });
     for (const global of [[burg], [castle], []])
       expect(ids("burg", [burg, castle], global)).toEqual(["castle", "burg"]);
+    const [abroad, home] = [
+      { ...burg, country: "be" },
+      { ...castle, country: "nl" },
+    ];
+    for (const global of [[abroad], []])
+      expect(ids("burg", [abroad, home], global)).toEqual(["castle", "burg"]);
+    expect(ids("burg", [abroad], [])).toEqual(["burg"]);
     // … but not one the geocoder has after others
     const stade = town("stade", "Stade");
     const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);
