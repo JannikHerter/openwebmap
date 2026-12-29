@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import androidx.core.graphics.withRotation
 import kotlin.math.ceil
 
 /**
@@ -57,9 +58,8 @@ class VehicleView(context: Context) : ImageView(context) {
     // Android computes the opaque area above a SurfaceView from a view's transformed
     // top left and its unrotated size. Rotating the view 90° loses the entire icon.
     override fun onDraw(canvas: Canvas) {
-        val saved = canvas.save()
-        canvas.rotate(heading, width / 2f, height / 2f)
-        super.onDraw(canvas)
-        canvas.restoreToCount(saved)
+        canvas.withRotation(heading, width / 2f, height / 2f) {
+            super.onDraw(this)
+        }
     }
 }
