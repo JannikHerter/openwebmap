@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -6,19 +7,19 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use address_lab::judge::{ASKED, Register, Score, Table, count, held_back, same_place};
+use address_lab::judge::{ASKED, Register, Score, Table, Truth, best, count, held_back, same_place};
 use address_lab::osm;
-use address_lab::row::{self, CITY, FIELDS, Row, Sort};
+use address_lab::row::{self, CITY, FIELDS, Row, STREET, Sort};
 use owm_address::answer::{Rules, numbers};
 use owm_address::change::{changed, felt};
 use owm_address::country::Role;
-use owm_address::evidence::{Size, centre, middle};
-use owm_address::geo::{Bounds, Spot, metres_per_unit, units};
+use owm_address::evidence::{Settlement, Size, centre, middle};
+use owm_address::geo::{Bounds, Spot, distance2, length, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::key;
 use owm_address::postcodes::Postcodes;
 use owm_address::thing::{Id, Shape, Tags, Thing, uses};
-use owm_address::{Evidence, Named};
+use owm_address::{Answer, Evidence, Named};
 use serde_json::Value;
 
 const USAGE: &str = "address-lab: addresses for an OSM extract, and how good they are
@@ -26,7 +27,8 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   score <register.tsv> <dump.jsonl>            Photon's dump against a register
   compare <register.tsv> <store> <country> <dump.jsonl> [<misses>]   our rules and the dump on the same objects;
                                                where we are wrong goes to a file, never from the held-back third
-                                               (at the end also rule=value, and counts=<file> for `sum`)
+                                               (at the end also rule=value, counts=<file> for `sum`, and
+                                               places=<file> with the names of all places if this is a part of a register)
   sum <counts>…                                the scores of several pieces of a country (country.ts) as one
   fit <register.tsv> <store> <country> <dump.jsonl> <rule=value,value,…>…
                                                one rule changed at a time: how often are we right?
@@ -34,14 +36,17 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   slim <dump.jsonl>                            a dump with only what is read here, each name once: a tenth of the size
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
+  borders <store>                              each country's border: how much of it the file has, and whether it closes
   lines <store> <country>                      the houses along lines of `addr:interpolation`, with their answers
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   moves <store> <country> <rounds>             moves pieces of borders: does only change what `felt` says?
   twins <store> <country>                      borders and settlements that are the same place
   towns <store> <country>                      whether addresses name the municipality or the place in it
+  level <store> <level> <register.tsv>         are borders of a level the register's places? Only sums, by what else has their name
   spelled <store>                              streets that houses and roads spell differently
   postcodes <store> <country> [<register.tsv>]   the list of postcodes, each at the middle of its houses, with its town;
-                                               with a register: how often is that right?
+                                               with a register: how often is that right, and how often the town at
+                                               the middle, for all postcodes with 20 addresses or more?
   roads <store>                                which kinds of road houses name as their street";
 
 fn main() -> ExitCode {
@@ -60,6 +65,10 @@ fn main() -> ExitCode {
         ["postcodes", store, country] => list_postcodes(store, country, None),
         ["postcodes", store, country, register] => list_postcodes(store, country, Some(register)),
         ["tag", store, key] => tag(store, key),
+        ["level", store, level, register] => level_is_place(store, level, register),
+        ["borders", store] => {
+            osm::borders(Path::new(store)).map(|lines| lines.iter().for_each(|l| println!("{l}")))
+        }
         ["lines", store, country] => lines(store, country),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["moves", store, country, rounds] => moves(store, country, rounds),
@@ -96,7 +105,10 @@ fn score(register: &str, dump: &str) -> io::Result<()> {
     let register = Register::read(open(register)?)?;
     let mut tables = [Table::new(), Table::new()];
     row::read_dump(open(dump)?, |row, _| {
-        let verdict = register.judge(&row, &register.witnesses(&row));
+        // (there is no map here that says what it is)
+        let number: Vec<String> = row.number.iter().cloned().collect();
+        let witnesses = register.witnesses(row.sort, row.at, &number, &row.parts[STREET]);
+        let verdict = register.judge(&row, &witnesses);
         count(&mut tables[usize::from(held_back(row.at))], row.sort, &verdict);
     })?;
     for (name, table) in ["seen", "held back"].iter().zip(&tables) {
@@ -225,6 +237,77 @@ fn towns(store: &str, country: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Of the register's addresses in a border of this level, how many are in a place of its name? By what else has the name: a settlement
+/// in it at most 7.5 km from its middle, or the houses in it. Whether it lies in a border of the next level is asked at its middle.
+fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
+    let level: u8 = level.parse().map_err(|_| io::Error::other("a level is a number"))?;
+    let register = Register::read(open(register)?)?;
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let evidence = Evidence::new(&things, &groups);
+    let of = |at| {
+        evidence
+            .around(at)
+            .into_iter()
+            .filter(|a| a.level == level && a.postcode.is_none())
+            .collect::<Vec<_>>()
+    };
+    // how many houses in each border have an address with a place, and how many of those name the border
+    let mut written: BTreeMap<Id, (u64, u64)> = BTreeMap::new();
+    for w in &evidence.witnesses {
+        let texts: Vec<_> = [w.town, w.part, w.place].into_iter().flatten().collect();
+        if texts.is_empty() {
+            continue;
+        }
+        // (a name that nothing on the map has isn't in the list of words)
+        let keys: Vec<_> =
+            texts.iter().filter_map(|t| evidence.words.find(&key(evidence.words.text(*t)))).collect();
+        for a in of(w.at) {
+            let n = written.entry(a.id).or_default();
+            n.0 += 1;
+            n.1 += u64::from(keys.iter().any(|k| a.keys.contains(k)));
+        }
+    }
+    // each border with a name: what kind it is
+    let mut kinds: BTreeMap<Id, (&str, &str, &str)> = BTreeMap::new();
+    let mut sums: BTreeMap<(&str, &str, &str), [u64; 4]> = BTreeMap::new();
+    for a in evidence.areas.iter().filter(|a| a.level == level && a.postcode.is_none() && a.name.is_some()) {
+        let inside = |s: &Settlement| {
+            s.id != a.id && evidence.is_in(s.at, a) && s.keys.iter().any(|k| a.keys.contains(k))
+        };
+        let place = evidence.settlements_near(a.middle, 7_500.0).iter().any(|(_, s)| inside(s));
+        let (all, its) = written.get(&a.id).copied().unwrap_or_default();
+        let named = match its * 100 / all.max(1) {
+            _ if its == 0 => "no house names it",
+            0..5 => "under 5 % of the houses name it",
+            5..50 => "5 to 50 % name it",
+            _ => "most name it",
+        };
+        let larger = evidence.around(a.middle).iter().any(|b| b.level == level - 1 && b.postcode.is_none());
+        let within = if larger { "in one of the next level" } else { "in none of the next level" };
+        let kind = (if place { "place inside" } else { "no place" }, within, named);
+        kinds.insert(a.id, kind);
+        let sum = sums.entry(kind).or_default();
+        sum[0] += 1;
+        sum[1] += all;
+    }
+    for t in register.list.iter().filter(|t| !t.place.is_empty()) {
+        for a in of(t.at) {
+            let (Some(kind), Some(name)) = (kinds.get(&a.id), a.name) else { continue };
+            let sum = sums.entry(*kind).or_default();
+            sum[2] += 1;
+            sum[3] += u64::from(same_place(&[evidence.words.text(name).to_string()], &t.place));
+        }
+    }
+    println!(
+        "borders  houses that name a place  the register's addresses  in its place of the border's name"
+    );
+    for ((place, within, named), [borders, houses, all, right]) in sums {
+        let share = 100.0 * right as f64 / all.max(1) as f64;
+        println!("{borders:7}  {houses:24}  {all:24}  {share:6.2} %  {place}, {within}, {named}");
+    }
+    Ok(())
+}
+
 /// Streets that houses name and no road within 500 m has, and the road within 150 m that is spelled most alike: which
 /// spellings do people mix? Not from the held-back third.
 fn spelled(store: &str) -> io::Result<()> {
@@ -263,46 +346,93 @@ fn spelled(store: &str) -> io::Result<()> {
     out.flush()
 }
 
+/// How many answers are held at once: they are bigger than what is asked about.
+const BATCH: usize = 100_000;
+
 /// The list of postcodes: country, postcode, x, y, the names of its town and of what is around. With a register: how often the
-/// town is the municipality or the village most of the register's addresses with the postcode are in.
+/// town is the municipality or the village most of the register's addresses with the postcode are in, by our rule (where most of its
+/// objects are) and by the simple one (at its middle).
 fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Result<()> {
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     let (evidence, rules) = (Evidence::new(&things, &groups), Rules::default());
     let by_id: HashMap<Id, &Tags> = things.iter().map(|t| (t.id, &t.tags)).collect();
     let asked: Vec<_> = things.iter().filter(|t| uses(&t.tags).witness || uses(&t.tags).area).collect();
-    let answers = in_parallel(&asked, |t| evidence.ask(&rules, t, country));
     let mut all = Postcodes::default();
-    for (t, answer) in asked.into_iter().zip(answers) {
-        answer.iter().for_each(|a| all.add(t, a));
+    for batch in asked.chunks(BATCH) {
+        let answers = in_parallel(batch, |t| evidence.ask(&rules, t, country));
+        batch.iter().zip(answers).for_each(|(t, a)| a.iter().for_each(|a| all.add(t, a)));
     }
     let names = |n: &Named| match n {
         Named::Object(id) => row::shown(by_id[id]),
         Named::Text(text) => vec![text.clone()],
     };
+    let town = |a: &Answer| a.town.as_ref().map_or(Vec::new(), |t| names(&t.0));
+    let list = all.iter(|id| by_id[&id].get("name"));
     let mut out = BufWriter::new(io::stdout().lock());
-    let register = register.map(|r| Register::read(open(r)?)).transpose()?;
-    let truth = register.as_ref().map(Register::postcode_towns);
-    let mut counts = [(0, 0); 2];
-    for (at, answer) in all.iter(|id| by_id[&id].get("name")) {
-        let code = answer.postcode.map_or(String::new(), |p| p.0);
-        let town = answer.town.map_or(Vec::new(), |t| names(&t.0));
-        let Some(truth) = &truth else {
+    let Some(register) = register else {
+        for (Spot { x, y }, answer) in list {
             let around: Vec<_> = answer.parts.iter().map(|p| names(&p.1).join("|")).collect();
-            let (country, Spot { x, y }) = (answer.country, at);
-            writeln!(out, "{country}\t{code}\t{x}\t{y}\t{}\t{}", town.join("|"), around.join("\t"))?;
-            continue;
-        };
-        let Some(right) = truth.get(&*code.replace(' ', "")) else { continue };
-        let (held, right) = (held_back(at), same_place(&town, right));
-        let (of, n) = &mut counts[usize::from(held)];
-        (*of, *n) = (*of + 1, *n + u32::from(right));
-        if !right && !held {
-            writeln!(out, "{code}\t{}", town.join("|"))?;
+            let (town, around) = (town(&answer).join("|"), around.join("\t"));
+            let code = answer.postcode.map_or(String::new(), |p| p.0);
+            writeln!(out, "{}\t{code}\t{x}\t{y}\t{town}\t{around}", answer.country)?;
+        }
+        return out.flush();
+    };
+    // (the same digits are another postcode abroad)
+    let list = list.filter(|(_, a)| a.country == country).filter_map(|(at, a)| {
+        let code = a.postcode.as_ref()?.0.clone();
+        let own = Tags::new([("boundary", "postal_code"), ("postal_code", &*code)]);
+        let middle = Thing { id: Id::Node(0), tags: own, shape: Shape::Point(at) };
+        let simple = evidence.ask(&rules, &middle, country).map_or(Vec::new(), |a| town(&a));
+        Some((code.replace(' ', ""), (at, [town(&a), simple])))
+    });
+    let list: BTreeMap<String, (Spot, [Vec<String>; 2])> = list.collect();
+    let register = Register::read(open(register)?)?;
+    let kinds = ["both right", "only where most are", "only at the middle", "both wrong", "not in the list"];
+    let mut counts = [[0; 5]; 2];
+    // (typos, but also what is true and beyond the end of the register or missing in it)
+    let known: BTreeSet<&str> = register.list.iter().map(|t| &*t.postcode).collect();
+    let mut ours = [[0; 2]; 2];
+    for (code, (at, _)) in &list {
+        let [all, unknown] = &mut ours[usize::from(held_back(*at))];
+        (*all, *unknown) = (*all + 1, *unknown + u32::from(!known.contains(&**code)));
+    }
+    let mut far = [Vec::new(), Vec::new()];
+    for (code, (at, right)) in register.postcode_towns() {
+        if let Some((ours, _)) = list.get(code) {
+            let km = distance2(*ours, at).sqrt() * metres_per_unit(at) / 1000.0;
+            far[usize::from(held_back(at))].push(km);
+        }
+        let kind = list.get(code).map_or(4, |(_, towns)| {
+            let [most, middle] = [0, 1].map(|n| same_place(&towns[n], &right));
+            usize::from(!most) * 2 + usize::from(!middle)
+        });
+        // (0 both, 1 only most, 2 only middle, 3 none)
+        counts[usize::from(held_back(at))][kind] += 1;
+        if kind > 0 && !held_back(at) {
+            let towns =
+                list.get(code).map_or(String::new(), |t| t.1.iter().map(|t| t.join("|") + "\t").collect());
+            writeln!(out, "{code}\t{}\t{towns}{}", kinds[kind], right.join("|"))?;
         }
     }
-    if truth.is_some() {
-        let [(seen, right), (held, held_right)] = counts;
-        writeln!(out, "town right: {right} of {seen} seen, {held_right} of {held} held back")?;
+    for (((name, counts), mut far), [all, unknown]) in
+        ["seen", "held back"].iter().zip(counts).zip(far).zip(ours)
+    {
+        let counts: Vec<String> = kinds.iter().zip(counts).map(|(kind, n)| format!("{kind} {n}")).collect();
+        writeln!(out, "{name}: {}", counts.join(", "))?;
+        writeln!(out, "  {unknown} of the list's {all} are no address's in the register")?;
+        far.sort_by(f64::total_cmp);
+        if far.is_empty() {
+            continue;
+        }
+        let share = |part: usize| far[(far.len() * part).div_ceil(100) - 1];
+        let over = |km: f64| far.iter().filter(|f| **f > km).count();
+        let (half, most) = (share(50), share(90));
+        let (two, five) = (over(2.0), over(5.0));
+        writeln!(
+            out,
+            "  from the middle of the register's: half within {half:.2} km, 90 % within {most:.2}, over 2 km {two}, over 5 km {five}"
+        )?;
     }
     out.flush()
 }
@@ -520,35 +650,98 @@ struct Case {
     register: Register,
     /// What the dump says about the objects the register knows something about.
     rows: BTreeMap<Id, Row>,
+    /// Its further rows about the same object: a house in Czechia has one with its street and one with its village.
+    more: BTreeMap<Id, Vec<Row>>,
+    /// How many objects of the dump there are of each sort, and how many of them the register can't judge. Of [`Sort::Other`],
+    /// which aren't asked about: how many aren't on the map.
+    alone: BTreeMap<Sort, [u64; 2]>,
     things: Vec<Thing>,
     evidence: Evidence,
 }
 
-fn load(register: &str, store: &str, dump: &str) -> io::Result<Case> {
+/// The register's addresses that can say something about an object.
+fn speak<'a>(register: &'a Register, row: &Row, thing: &Thing) -> Vec<&'a Truth> {
+    register.witnesses(row.sort, row.at, &numbers(&thing.tags), &row::shown(&thing.tags))
+}
+
+fn load(register: &str, places: Option<&str>, store: &str, dump: &str) -> io::Result<Case> {
     let start = Instant::now();
     let step = |name: &str| eprintln!("{:6.1} s: {name}", start.elapsed().as_secs_f64());
-    let register = Register::read(open(register)?)?;
+    let mut register = Register::read(open(register)?)?;
+    places.map(|p| register.add_places(open(p)?)).transpose()?;
     step("the register");
-    let mut rows: BTreeMap<Id, Row> = BTreeMap::new();
+    let mut read: BTreeMap<Id, Vec<Row>> = BTreeMap::new();
+    // (those far from any address are only counted)
+    let mut far: BTreeSet<Id> = BTreeSet::new();
     row::read_dump(open(dump)?, |row, _| {
-        if let (false, Some(id)) = (register.witnesses(&row).is_empty(), id(&row.id)) {
-            rows.insert(id, row);
+        let Some(id) = id(&row.id) else { return };
+        if register.is_near(row.at) {
+            read.entry(id).or_default().push(row);
+        } else {
+            far.insert(id);
         }
     })?;
-    step("the dump");
-    let (things, groups) = osm::read(Path::new(store), |id, t| uses(t).any() || rows.contains_key(&id))?;
-    step("the store");
-    // a shop in a building has the building's number in a dump: it is still a shop
-    for t in things.iter().filter(|t| numbers(&t.tags).is_empty()) {
-        if let Some(row) = rows.get_mut(&t.id).filter(|r| r.sort == Sort::House) {
-            row.sort = Sort::Poi;
+    far.retain(|id| !read.contains_key(id));
+    let (mut rows, mut more) = (BTreeMap::new(), BTreeMap::new());
+    for (id, all) in read {
+        let (first, others) = one_place(all);
+        rows.insert(id, first);
+        if !others.is_empty() {
+            more.insert(id, others);
         }
     }
-    rows.retain(|_, r| r.sort != Sort::Poi || !register.witnesses(r).is_empty());
+    step("the dump");
+    // what an object is decides what it is asked about, so that has to be the map's word, not the dump's: there a shop in a
+    // building has the building's number
+    let sorts = RefCell::new(BTreeMap::new());
+    let (things, groups) = osm::read(Path::new(store), |id, t| {
+        if rows.contains_key(&id) || far.contains(&id) {
+            sorts.borrow_mut().insert(id, row::sort(t));
+        }
+        uses(t).any() || rows.contains_key(&id)
+    })?;
+    step("the store");
+    let (sorts, by_id) = (sorts.into_inner(), things.iter().map(|t| (t.id, t)).collect::<HashMap<_, _>>());
+    let mut alone: BTreeMap<Sort, [u64; 2]> = BTreeMap::new();
+    // (an outline without its lines, at the edge of an extract, is no object either)
+    let gone = rows
+        .keys()
+        .filter(|id| !by_id.contains_key(id))
+        .chain(far.iter().filter(|id| !sorts.contains_key(id)));
+    let gone = gone.count() as u64;
+    alone.insert(Sort::Other, [gone; 2]);
+    for sort in far.iter().filter_map(|id| sorts.get(id)) {
+        let [all, left] = alone.entry(*sort).or_default();
+        (*all, *left) = (*all + 1, *left + u64::from(*sort != Sort::Other));
+    }
+    rows.retain(|id, row| {
+        let (Some(sort), Some(thing)) = (sorts.get(id), by_id.get(id)) else { return false };
+        row.sort = *sort;
+        let judged = !speak(&register, row, thing).is_empty();
+        let [all, left] = alone.entry(*sort).or_default();
+        // (of what isn't asked about, `left` are those that aren't on the map)
+        (*all, *left) = (*all + 1, *left + u64::from(!judged && *sort != Sort::Other));
+        judged
+    });
+    more.retain(|id, others| {
+        let Some(row) = rows.get(id) else { return false };
+        others.iter_mut().for_each(|r| r.sort = row.sort);
+        true
+    });
     step("which rows to judge");
     let evidence = Evidence::new(&things, &groups);
     step("the evidence");
-    Ok(Case { register, rows, things, evidence })
+    Ok(Case { register, rows, more, alone, things, evidence })
+}
+
+/// The dump's rows about one object, which can be in any order: all at the same place, and none twice.
+fn one_place(mut rows: Vec<Row>) -> (Row, Vec<Row>) {
+    let at = rows.iter().map(|r| (r.at.x, r.at.y)).min().unwrap_or_default();
+    rows.iter_mut().for_each(|r| r.at = Spot { x: at.0, y: at.1 });
+    rows.sort_by(|a, b| a.content().cmp(&b.content()));
+    rows.dedup_by(|a, b| a.content() == b.content());
+    let others = rows.split_off(1);
+    (rows.remove(0), others)
 }
 
 fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
@@ -560,6 +753,8 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
         "road_weight" => rules.road_weight = value,
         "unknown" => rules.unknown = value,
         "next" => rules.next = value,
+        "taken" => rules.taken = value,
+        "house_road" => rules.house_road = value,
         "silent" => rules.silent = value,
         "along" => rules.along = value as usize,
         "denied" => rules.denied = value,
@@ -577,7 +772,7 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
 }
 
 fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> io::Result<()> {
-    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let Case { register, rows, things, evidence, .. } = load(register, None, store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     // houses mostly say themselves where they are: a tenth of them is plenty
     let few = |n: usize, row: &Row| !held_back(row.at) && (row.sort != Sort::House || n.is_multiple_of(10));
@@ -593,7 +788,7 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
         let judged = in_parallel(&list, |(id, theirs)| {
             let answer = evidence.ask(&rules, by_id.get(id)?, country)?;
             let ours = row::ours(theirs, by_id[id], &answer, &by_id);
-            Some(register.judge(&ours, &register.witnesses(theirs)))
+            Some(register.judge(&ours, &speak(&register, theirs, by_id[id])))
         });
         let mut table = Table::new();
         for ((_, row), verdict) in list.iter().zip(judged) {
@@ -619,29 +814,36 @@ fn compare(
     set: &[&str],
 ) -> io::Result<()> {
     let start = Instant::now();
-    let Case { register, rows, things, evidence } = load(register, store, dump)?;
+    let option = |name: &str| set.iter().find_map(|r| r.strip_prefix(name));
+    let Case { register, rows, more, alone, things, evidence } =
+        load(register, option("places="), store, dump)?;
     let by_id: HashMap<Id, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     let mut rules = Rules::default();
-    for rule in set.iter().filter(|r| !r.starts_with("counts=")) {
+    for rule in set.iter().filter(|r| !r.starts_with("counts=") && !r.starts_with("places=")) {
         change(&mut rules, rule)?;
     }
     let mut misses = BufWriter::new(File::create(misses)?);
-    let mut result = Tables::default();
-    let Tables { tables, whys } = &mut result;
-    let mut gone = 0;
+    let [road, area] = widest(&things);
+    let widest = [road, area, elsewhere(&rows, &by_id)];
+    let mut result = Tables { alone, widest, ..Tables::default() };
+    let Tables { tables, whys, .. } = &mut result;
     let list: Vec<(&Id, &Row)> = rows.iter().collect();
-    let judged = in_parallel(&list, |(id, theirs)| {
-        let thing = by_id.get(id)?;
-        let answer = evidence.ask(&rules, thing, country)?;
-        let ours = row::ours(theirs, thing, &answer, &by_id);
-        let witnesses = register.witnesses(theirs);
-        Some((answer, register.judge(theirs, &witnesses), register.judge(&ours, &witnesses), ours))
+    // (an answer is bigger than what is asked about)
+    let judged = list.chunks(BATCH).flat_map(|batch| {
+        in_parallel(batch, |(id, theirs)| {
+            let thing = by_id[id];
+            let answer = evidence.ask(&rules, thing, country).unwrap_or_default();
+            let ours = row::ours(theirs, thing, &answer, &by_id);
+            let witnesses = speak(&register, theirs, thing);
+            // (whatever it is found by, it is found: the dump is right if one of its rows is)
+            let others = more.get(*id).into_iter().flatten();
+            let theirs = others.fold(register.judge(theirs, &witnesses), |verdict, row| {
+                best(verdict, register.judge(row, &witnesses))
+            });
+            (answer, theirs, register.judge(&ours, &witnesses), ours)
+        })
     });
-    for ((id, theirs), judged) in list.iter().zip(judged) {
-        let Some((answer, a, b, ours)) = judged else {
-            gone += 1;
-            continue;
-        };
+    for ((id, theirs), (answer, a, b, ours)) in list.iter().zip(judged) {
         let back = usize::from(held_back(theirs.at));
         count(&mut tables[back][0], theirs.sort, &a);
         count(&mut tables[back][1], theirs.sort, &b);
@@ -663,14 +865,14 @@ fn compare(
             continue;
         }
         let mut wrong = Vec::new();
+        let witnesses = speak(&register, theirs, by_id[id]);
         if b[5] == Some(Err(false)) {
-            for field in register.false_places(&ours, &register.witnesses(theirs)) {
+            for field in register.false_places(&ours, &witnesses) {
                 wrong.push(if field == CITY { format!("city: {}", why[2].1) } else { FIELDS[field].into() });
             }
             whys.entry((theirs.sort, 5, wrong.join(" + "))).or_default().wrong += 1;
         }
         for (f, _) in b.iter().enumerate().filter(|(_, v)| matches!(v, Some(Err(_)))) {
-            let witnesses = register.witnesses(theirs);
             let t = witnesses[0];
             let known = why.iter().find(|w| w.0 == f).map_or("", |w| w.1);
             let why = if f == 5 { &wrong.join(" + ") } else { known };
@@ -692,11 +894,8 @@ fn compare(
             )?;
         }
     }
-    eprintln!(
-        "answers, {:.1} s; {gone} objects of the dump aren't in the store",
-        start.elapsed().as_secs_f64()
-    );
-    if let Some(file) = set.iter().find_map(|r| r.strip_prefix("counts=")) {
+    eprintln!("{:6.1} s: the answers", start.elapsed().as_secs_f64());
+    if let Some(file) = option("counts=") {
         result.write(file)?;
     }
     result.print();
@@ -710,6 +909,40 @@ struct Tables {
     tables: [[Table; 2]; 2],
     /// How often each rule is right.
     whys: BTreeMap<(Sort, usize, String), Score>,
+    /// As in [`Case`].
+    alone: BTreeMap<Sort, [u64; 2]>,
+    /// Kilometres: the longest piece of a road between two points, and the widest border or settlement that a piece of a country only
+    /// gets if one of its points is near (`country.ts`), and the farthest from the dump's place for an object to the map's.
+    widest: [f64; 3],
+}
+
+/// See [`Tables::widest`]: a piece has the objects that the dump has in it, and our rules ask from the map's middle.
+fn elsewhere(rows: &BTreeMap<Id, Row>, by_id: &HashMap<Id, &Thing>) -> f64 {
+    let km = rows.iter().filter_map(|(id, row)| {
+        let middle = centre(by_id[id])?;
+        Some(distance2(row.at, middle).sqrt() * metres_per_unit(middle) / 1000.0)
+    });
+    km.fold(0.0, f64::max)
+}
+
+/// See [`Tables::widest`].
+fn widest(things: &[Thing]) -> [f64; 2] {
+    let mut widest = [0.0_f64; 2];
+    for t in things {
+        let (Shape::Lines(lines) | Shape::Area(lines)) = &t.shape else { continue };
+        let (u, Some(first)) = (uses(&t.tags), lines.iter().flatten().next()) else { continue };
+        let km = metres_per_unit(*first) / 1000.0;
+        let large = t.tags.get("admin_level").and_then(|l| l.parse::<u8>().ok()).is_some_and(|l| l <= 7);
+        if u.road || u.witness {
+            let pieces = lines.iter().flat_map(|l| l.windows(2));
+            let longest = pieces.map(|w| distance2(w[0], w[1])).fold(0.0, f64::max).sqrt();
+            widest[0] = widest[0].max(longest * km);
+        }
+        if (u.area && !large) || u.settlement {
+            widest[1] = widest[1].max(length(lines) * km);
+        }
+    }
+    widest
 }
 
 impl Tables {
@@ -724,6 +957,11 @@ impl Tables {
             table.iter().try_for_each(|((sort, field), s)| line(n, *sort, *field, "", s))?;
         }
         self.whys.iter().try_for_each(|((sort, field, why), s)| line(4, *sort, *field, why, s))?;
+        self.alone.iter().try_for_each(|(sort, [all, left])| {
+            line(5, *sort, 0, "", &Score { right: all - left, wrong: 0, missing: *left })
+        })?;
+        let metres = self.widest.map(|km| (km * 1000.0) as u64);
+        line(6, Sort::Other, 0, "", &Score { right: metres[0], wrong: metres[1], missing: metres[2] })?;
         out.flush()
     }
 
@@ -734,6 +972,15 @@ impl Tables {
             let n = |at: usize| f.get(at).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
             let (table, field) = (n(0) as usize, n(2) as usize);
             let sort = [Sort::House, Sort::Poi, Sort::Street, Sort::Other][n(1) as usize % 4];
+            if table == 6 {
+                self.widest = std::array::from_fn(|i| self.widest[i].max(n(4 + i) as f64 / 1000.0));
+                continue;
+            }
+            if table == 5 {
+                let [all, left] = self.alone.entry(sort).or_default();
+                (*all, *left) = (*all + n(4) + n(6), *left + n(6));
+                continue;
+            }
             let score = match table {
                 0..4 => self.tables[table / 2][table % 2].entry((sort, field)).or_default(),
                 _ => self.whys.entry((sort, field, f[3].to_string())).or_default(),
@@ -761,6 +1008,20 @@ impl Tables {
                 );
             }
         }
+        println!("not judged, because no address of the register can be meant");
+        for (sort, [all, left]) in self.alone.iter().filter(|(sort, _)| **sort != Sort::Other) {
+            let share = 100.0 * *left as f64 / (*all).max(1) as f64;
+            println!("  {:6} {left:9} of {all:9} {share:7.2} %", format!("{sort:?}"));
+        }
+        let [all, gone] = self.alone.get(&Sort::Other).copied().unwrap_or_default();
+        println!("  not asked about: {} places, land and water, {gone} not in the extract", all - gone);
+        let [road, area, middle] = self.widest;
+        println!(
+            "  the dump's place for an object is at most {middle:.1} km from the map's middle of it (has to be under 0.7)"
+        );
+        println!(
+            "  a road has a point every {road:.1} km (has to be under 14), a border below the counties or a settlement is {area:.1} km wide (under 80)"
+        );
         println!("which rule is how often right");
         for ((sort, field, why), s) in self.whys.iter().filter(|w| w.1.all() > 0) {
             println!(
@@ -811,4 +1072,30 @@ fn id(text: &str) -> Option<Id> {
         b'R' => Id::Relation(number),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_about_one_object_are_the_same_in_any_order() {
+        let row = |x: u32, postcode: &str| Row {
+            id: "N42".into(),
+            sort: Sort::House,
+            at: Spot { x, y: 5 },
+            country: "cz".into(),
+            number: Some("7".into()),
+            postcode: Some(postcode.into()),
+            parts: Default::default(),
+            places: Vec::new(),
+        };
+        let mut rows = [row(3, "12346"), row(3, "12345"), row(9, "12345")];
+        for _ in 0..3 {
+            rows.rotate_left(1);
+            let (first, others) = one_place(rows.to_vec());
+            let all: Vec<_> = [first].into_iter().chain(others).map(|r| (r.at.x, r.postcode)).collect();
+            assert_eq!(all, [(3, Some("12345".to_string())), (3, Some("12346".to_string()))]);
+        }
+    }
 }

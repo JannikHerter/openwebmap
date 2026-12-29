@@ -66,7 +66,7 @@ impl Thing {
         let read = move |k: &str| {
             (named && (is_name(k) || k == "name:suffix"))
                 || k.starts_with("addr:")
-                || k.starts_with("ISO3166-1")
+                || k.starts_with("ISO3166-")
                 || matches!(k, "place" | "boundary" | "admin_level" | "highway" | "postal_code" | "ref")
         };
         self.tags.iter().filter(move |(k, _)| read(k))

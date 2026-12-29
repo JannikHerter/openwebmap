@@ -68,6 +68,84 @@ fn a_shop_is_on_the_street_of_the_houses_beside_it() {
 }
 
 #[test]
+fn a_street_has_each_number_once() {
+    // nobody names the lane that this house is at; the high street's houses are as near, and it has a number 5 already
+    let street = |five: &str| {
+        let things = [
+            road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
+            road(2, (0.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+            point(1, (100.0, 15.0), "addr:housenumber=9, addr:street=High Street"),
+            point(2, (160.0, 15.0), &format!("addr:housenumber={five}, addr:street=High Street")),
+        ];
+        let house = point(9, (100.0, 27.0), "addr:housenumber=5A");
+        street(&ask("de", &things, &[], &house)).map(str::to_string)
+    };
+    for (other, name) in
+        [("7", "High Street"), ("5a", "Back Lane"), ("5 a;7", "Back Lane"), ("3,5A", "Back Lane")]
+    {
+        assert_eq!(street(other).as_deref(), Some(name), "{other}");
+    }
+    // the bonus for the next number doesn't depend on which of several is written first
+    for beside in ["9;20", "20;9"] {
+        let things = [
+            road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
+            road(2, (0.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+            point(1, (100.0, 15.0), &format!("addr:housenumber={beside}, addr:street=High Street")),
+        ];
+        for own in ["5", "5;30", "30;5"] {
+            let house = point(9, (100.0, 27.0), &format!("addr:housenumber={own}"));
+            assert_eq!(
+                self::street(&ask("de", &things, &[], &house)),
+                Some("High Street"),
+                "{own} beside {beside}"
+            );
+        }
+    }
+    // a shop in the same house has its address: that is no other house
+    let things = [
+        road(1, (0.0, 300.0), 0.0, "highway=residential, name=High Street"),
+        road(2, (0.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+        point(1, (110.0, 27.0), "shop=bakery, addr:housenumber=5, addr:street=High Street"),
+    ];
+    let house = point(9, (100.0, 27.0), "addr:housenumber=5");
+    assert_eq!(self::street(&ask("de", &things, &[], &house)), Some("High Street"));
+}
+
+#[test]
+fn the_entrances_of_a_long_house_are_the_same_house() {
+    for wall in [-10.0, 10.0] {
+        let things = [
+            road(1, (-300.0, 300.0), -15.0, "highway=residential, name=High Street"),
+            road(2, (-300.0, 300.0), 50.0, "highway=residential, name=Back Lane"),
+            point(1, (30.0, wall), "entrance=yes, addr:housenumber=5, addr:street=High Street"),
+        ];
+        let house = area(Id::Way(9), (-50.0, -10.0), (50.0, 10.0), "building=yes, addr:housenumber=5");
+        assert_eq!(street(&ask("de", &things, &[], &house)), Some("High Street"));
+    }
+}
+
+#[test]
+fn a_czech_house_has_a_number_of_its_street() {
+    // 123/5 and 88/5 can't be on one street, 123/5 and 123/7 can: the 123 is the village's
+    let street = |other: &str| {
+        let (village, own) = other.split_once('/').unwrap();
+        let tags = format!(
+            "addr:housenumber={other}, addr:conscriptionnumber={village}, addr:streetnumber={own}, addr:street=Hlavní"
+        );
+        let things = [
+            road(1, (0.0, 300.0), 0.0, "highway=residential, name=Hlavní"),
+            road(2, (0.0, 300.0), 50.0, "highway=residential, name=Zadní"),
+            point(1, (100.0, 15.0), "addr:housenumber=9, addr:street=Hlavní"),
+            point(2, (160.0, 15.0), &tags),
+        ];
+        let house = "addr:housenumber=123/5, addr:conscriptionnumber=123, addr:streetnumber=5";
+        street(&ask("cz", &things, &[], &point(9, (100.0, 27.0), house))).map(str::to_string)
+    };
+    assert_eq!(street("88/5").as_deref(), Some("Zadní"));
+    assert_eq!(street("123/7").as_deref(), Some("Hlavní"));
+}
+
+#[test]
 fn a_back_road_whose_houses_name_another_street_loses() {
     let mut town = vec![
         road(1, (-200.0, 200.0), 0.0, "highway=residential, name=Hauptstraße"),
@@ -81,6 +159,32 @@ fn a_back_road_whose_houses_name_another_street_loses() {
         town.push(point(n, place, &format!("addr:housenumber={}, addr:street=Hauptstraße", 2 * n + 2)));
     }
     assert_eq!(street(&ask("de", &town, &[], &shop)), Some("Hauptstraße"));
+}
+
+#[test]
+fn a_road_has_the_name_of_the_side() {
+    let what = "highway=residential, name=Rue Haute - Rue Basse, name:left=Rue Haute, name:right=Rue Basse";
+    let town = [
+        road(1, (-200.0, 200.0), 0.0, what),
+        point(1, (0.0, 9.0), "addr:housenumber=4, addr:street=Rue Haute, addr:postcode=1000"),
+        point(2, (80.0, -9.0), "addr:housenumber=5, addr:street=Rue Basse, addr:postcode=1180"),
+    ];
+    let side = |north: f64| {
+        let answer = ask("be", &town, &[], &shop(0.0, north));
+        assert_eq!(answer.street.as_ref().unwrap().0.road, Some(Id::Way(1)));
+        (street(&answer).unwrap().to_string(), postcode(&answer).unwrap().to_string())
+    };
+    assert_eq!(side(7.0), ("Rue Haute".into(), "1000".into()));
+    assert_eq!(side(-7.0), ("Rue Basse".into(), "1180".into()));
+    // the next house with this side's name is much farther than the one across the road
+    let far = [
+        town[0].clone(),
+        point(1, (-55.0, 9.0), "addr:housenumber=4, addr:street=Rue Haute"),
+        point(2, (0.0, -2.0), "addr:housenumber=5, addr:street=Rue Basse"),
+    ];
+    assert_eq!(street(&ask("be", &far, &[], &shop(0.0, 2.0))), Some("Rue Haute"));
+    // also where nobody on this side says it
+    assert_eq!(street(&ask("be", &town[..2], &[], &shop(0.0, -7.0))), Some("Rue Basse"));
 }
 
 #[test]
@@ -182,6 +286,21 @@ fn only_what_stands_on_a_street_has_one() {
 }
 
 #[test]
+fn a_house_without_a_street_asks_its_own_hamlet_first() {
+    let hof = |id, east: f64, number: u32, code: &str| {
+        let what = format!("addr:housenumber={number}, addr:place=Hof, addr:postcode={code}");
+        point(id, (east, 0.0), &what)
+    };
+    let mut town = vec![hof(1, 60.0, 1, "3830")];
+    for n in 2..7 {
+        let place = (10.0 * n as f64, 15.0);
+        town.push(point(n, place, &format!("addr:housenumber={n}, addr:street=Ring, addr:postcode=3812")));
+    }
+    let asked = point(9, (30.0, 0.0), "addr:housenumber=2, addr:place=Hof");
+    assert_eq!(postcode(&ask("at", &town, &[], &asked)), Some("3830"));
+}
+
+#[test]
 fn a_house_without_a_street_speaks_for_its_hamlet_only() {
     let mut town = border_street();
     let hamlet = "addr:place=Weiler, addr:housenumber=3, addr:postcode=1111";
@@ -245,7 +364,7 @@ fn a_long_river_is_in_no_town_but_in_a_city_state() {
 
     // a part of the city that is longer than its border here says; the line between two cities; an island
     let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
-    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
+    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=12, name=Au")), (true, true));
     let mut line = river(12_000.0, "");
     line.tags = tags("boundary=administrative, admin_level=8, name=Trier - Konz");
     assert_eq!(is_in(8, &line), (false, false));
@@ -319,24 +438,17 @@ fn a_town_keeps_its_written_name() {
     assert_eq!(answer("dk", &[farm, municipality]), (written, Some(mapped)));
 }
 
-/// Germany's smallest borders are villages in one state and statistical districts in another.
+/// Germany's smallest borders are the register's villages, also where no settlement has their name.
 #[test]
-fn a_border_of_level_11_counts_if_a_place_has_its_name() {
+fn a_border_of_level_11_is_a_part_of_the_town() {
     let border = |level: u8, name: &str| {
         let what = format!("boundary=administrative, admin_level={level}, name={name}");
         area(Id::Relation(level.into()), (-900.0, -900.0), (900.0, 900.0), &what)
     };
     let house = point(9, (0.0, 0.0), "addr:housenumber=1, addr:street=Weg");
-    let is_part = |name: &str| {
-        let village = point(1, (100.0, 0.0), "place=village, name=Dorf");
-        let things = [border(8, "Stadt"), border(11, name), village, house.clone()];
-        let part = (Role::Neighbourhood, Named::Object(Id::Relation(11)));
-        ask("de", &things, &[], &house).parts.contains(&part)
-    };
-    assert!(is_part("Dorf") && !is_part("Statistischer Bezirk 3"));
-    // nor does it stand for a smaller one of its name
-    let (outer, inner) = (border(11, "Nord"), border(12, "Nord"));
-    assert_eq!(ask("de", &[outer, inner.clone()], &[], &inner).same_as, None);
+    let things = [border(8, "Stadt"), border(10, "Süd"), border(11, "Oberdorf"), house.clone()];
+    let parts = ask("de", &things, &[], &house).parts;
+    assert!(parts.contains(&(Role::Neighbourhood, Named::Object(Id::Relation(11)))));
 }
 
 #[test]
@@ -366,6 +478,64 @@ fn the_posts_town_is_that_of_the_same_postcode_however_it_is_written() {
     assert_eq!(town("dk", "8000", "", &[]), post);
     let same = point(3, (60.0, 0.0), "addr:housenumber=5, addr:postcode=8000, addr:city=Aarhus C");
     assert_eq!(town("dk", "8000", "", &[same]), Named::Text("Aarhus C".into()));
+}
+
+#[test]
+fn the_post_does_not_stop_at_a_municipality() {
+    let area = |id, w: f64, e: f64, what: &str| area(Id::Relation(id), (w, -3000.0), (e, 3000.0), what);
+    let town = [
+        area(1, -3000.0, 0.0, "boundary=administrative, admin_level=8, name=Westen"),
+        area(2, 0.0, 3000.0, "boundary=administrative, admin_level=8, name=Osten"),
+        point(1, (8.0, 0.0), "addr:housenumber=2, addr:street=Weg, addr:postcode=9495, addr:city=Triesen"),
+        point(2, (-60.0, 0.0), "addr:housenumber=9, addr:street=Weg, addr:postcode=9490, addr:city=Vaduz"),
+    ];
+    let shop = |what: &str| point(9, (-8.0, 0.0), &format!("shop=bakery, name=Brot, addr:street=Weg{what}"));
+    let shown = |things: &[Thing], what: &str| {
+        let town = ask("ch", things, &[], &shop(what)).town.map(|t| t.0);
+        town.map(|t| if let Named::Text(t) = t { t } else { "an object".into() })
+    };
+    assert_eq!(shown(&town, ", addr:postcode=9495").as_deref(), Some("Triesen"));
+    // without a postcode a house in the same municipality is the better witness
+    assert_eq!(shown(&town, "").as_deref(), Some("Vaduz"));
+    // abroad the same digits are another postcode
+    let country = area(3, -9000.0, 0.0, "boundary=administrative, admin_level=2, name=Schweiz, ISO3166-1=CH");
+    assert_ne!(shown(&[&town[..], &[country]].concat(), ", addr:postcode=9495").as_deref(), Some("Triesen"));
+    // also if only a province says where that is
+    let what = "boundary=administrative, admin_level=4, name=St. Gallen, ISO3166-2=CH-SG";
+    let province = area(3, -9000.0, 0.0, what);
+    let with_province = [&town[..], std::slice::from_ref(&province)].concat();
+    assert_ne!(shown(&with_province, ", addr:postcode=9495").as_deref(), Some("Triesen"));
+    // where no municipality has a border, a house abroad is no witness either, with a postcode or without
+    let country = area(3, -9000.0, 0.0, "boundary=administrative, admin_level=2, name=Schweiz, ISO3166-1=CH");
+    let silent = point(1, (8.0, 0.0), "addr:housenumber=2, addr:street=Weg, addr:city=Triesen");
+    for abroad in [town[2].clone(), silent] {
+        let answer =
+            |more: &[Thing]| ask("ch", &[std::slice::from_ref(&abroad), more].concat(), &[], &shop(""));
+        assert_eq!(answer(&[]).town.unwrap().0, Named::Text("Triesen".into()));
+        for land in [&country, &province] {
+            let answer = answer(std::slice::from_ref(land));
+            assert_eq!((&answer.postcode, &answer.town), (&None, &None));
+        }
+    }
+}
+
+#[test]
+fn a_province_says_its_country() {
+    // in Luxembourg the village is the town, in Austria the municipality
+    let village = Named::Object(Id::Node(100));
+    let town = |border: &str| {
+        let border = area(
+            Id::Relation(3),
+            (-9000.0, -9000.0),
+            (9000.0, 9000.0),
+            &format!("boundary=administrative, {border}"),
+        );
+        ask("at", &[&border_street()[..], &[border]].concat(), &[], &shop(0.0, 8.0)).town.unwrap().0
+    };
+    assert_ne!(town("admin_level=4, name=Mitte"), village);
+    assert_eq!(town("admin_level=4, name=Mitte, ISO3166-2=LU-ME"), village);
+    // the country's own border comes first
+    assert_ne!(town("admin_level=2, name=Land, ISO3166-1=AT, ISO3166-2=LU-ME"), village);
 }
 
 #[test]
@@ -700,6 +870,30 @@ fn a_border_and_the_settlement_it_is_named_after_are_one_place() {
 
     let line = Thing { shape: Shape::Lines(vec![vec![at(0.0, 0.0), at(50.0, 0.0)]]), ..town[0].clone() };
     assert_eq!(ask("at", &[], &[], &line).kind, Kind::Other);
+}
+
+#[test]
+fn two_villages_of_one_name_are_two_places() {
+    // the municipality Berg with the village Berg, and in it a hamlet Berg with a border of its own
+    let municipality = "boundary=administrative, admin_level=8, name=Berg";
+    let map = [
+        area(Id::Relation(1), (-5000.0, -5000.0), (5000.0, 5000.0), municipality),
+        area(
+            Id::Relation(2),
+            (2000.0, 2000.0),
+            (4000.0, 4000.0),
+            "boundary=administrative, admin_level=9, name=Berg",
+        ),
+        point(1, (0.0, 0.0), "place=village, name=Berg"),
+        point(2, (3000.0, 3000.0), "place=hamlet, name=Berg"),
+    ];
+    let [large, small, village, hamlet] = [0, 1, 2, 3].map(|n| ask("de", &map, &[], &map[n]));
+    assert_eq!((large.same_as, large.seat), (None, Some(map[2].id)));
+    assert_eq!((small.same_as, small.seat), (None, Some(map[3].id)));
+    assert_eq!((village.same_as, hamlet.same_as), (Some(map[0].id), Some(map[1].id)));
+    // without the village the hamlet is what both are named after
+    let small = ask("de", &[map[0].clone(), map[1].clone(), map[3].clone()], &[], &map[1]);
+    assert_eq!(small.same_as, Some(map[0].id));
 }
 
 #[test]
