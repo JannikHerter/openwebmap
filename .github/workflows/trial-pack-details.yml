@@ -31,9 +31,9 @@ jobs:
           if [ -e trial/debug.mjs ]; then node trial/edit.mjs ./debug.mjs; (cd engine/tools/search-pack && cargo test --locked big_town 2>&1 | grep -v Compiling | tail -4000 > ../../../debug.txt); grep -B40 "found false" debug.txt | head -150; exit 1; fi
           for v in new; do
             [ $v = new ] || { use "$(cat trial/old)"; git checkout "$(cat trial/old)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/crc.rs engine/crates/owm-store/src/pack.rs; }
-            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
+            (cd engine && RUSTFLAGS="-Cllvm-args=-inline-threshold=10" cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
             cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; (cd engine/tools/search-module && cargo build --profile wasm --target wasm32-unknown-unknown --locked 2>&1 | tail -5) || bad=1; brotli -q 11 -c target/wasm32-unknown-unknown/wasm/search_module.wasm | wc -c; brotli -q 11 -c files/$v.wasm | wc -c
-            (cd engine && cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip="debuginfo"' 2>&1 | tail -1); cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v-names.wasm; node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
+            (cd engine && RUSTFLAGS="-Cllvm-args=-inline-threshold=10" cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip="debuginfo"' 2>&1 | tail -1); cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v-names.wasm; node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
             (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30) && cp target/release/search-pack bin/$v || bad=1
           done
           (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
