@@ -39,10 +39,21 @@ Options looked at:
   it stops after 500,000 (`thor.one_way_patience` in `valhalla.json`) and takes the way it has. If it has none, the search
   from both ends takes over, for one route as before. That one knows live speeds and closures too. It checks limits by
   time of day with an estimated time on the part it searches from the destination, as for trips over 500 km.
-- **One file per kind of costs** (`LowerBoundsMetrics`): one for cars, trucks and motorcycles, whose costs
-  hardly differ on the roads of a long route, and one for each of the apps' four kinds of bike. One file for all
+- **One file per kind of costs** (`LowerBoundsMetrics`): one for cars and motorcycles, one for trucks, and one for each of the apps' four kinds of bike. One file for all
   bikes would have to hold for the cheapest of them on every road, and the search looked at six times as many
   roads with it. `apps/web`'s `valhalla.test.ts` checks that the profiles are still the ones the apps send.
+- **Trucks got a file of their own in December 2026**, when the graph began to follow speed limits: cars became faster on
+  country roads, trucks didn't, and bounds that hold for the cheaper of the two were far below a truck's real cost.
+  Counted on the graph of 51 countries, 78 truck trips of 76–3,500 km (sum; GitHub runner, everything in memory):
+
+  | | Road pieces settled, best route only | The same with alternatives | Computing time |
+  |---|---|---|---|
+  | The graph before, shared file | 100 % | 100 % | 100 % |
+  | The new graph, shared file | 171 % | 118 % | 115 % |
+  | The new graph, file of their own | 77 % | 94 % | 90 % |
+
+  63 of the 78 routes cost the same with either file, the others up to 1.3 % less with their own (one 0.02 % more). It takes 3.9 GB of disk and
+  12 min of build on 4 cores. Trucks are still in the cars' file: where theirs is missing, a request takes the next one that fits.
 - **A request uses a file if none of its options makes a road cheaper** than in the file's profile (`NothingCheaper`):
   avoiding motorways, tolls or ferries, a truck's size, excluded places all fit. For a rider who is faster than the
   profile the bounds are scaled. Everything else is searched as before. Beyond the old limits
