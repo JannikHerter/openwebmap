@@ -46,7 +46,7 @@ use crate::postcodes::{Key, Place, Stated, Sum, Town, TownSum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 29;
 /// The lowest bits of a preparation's number say the version of the program that made it.
 const VERSION_BITS: u64 = 0xffff;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
@@ -216,12 +216,12 @@ pub struct Written {
     /// The lines with a zero in its place, which no line has, and a one where a postcode is missing.
     rest: Arc<str>,
     stated: Option<Stated>,
-    /// The town of each record without a postcode.
-    pub silent: Vec<Town>,
+    /// Of each record without a postcode the places whose postcode it can get: of the first that has one.
+    pub silent: Vec<Vec<Town>>,
 }
 
 impl Written {
-    pub fn new(lines: &[Value], stated: Option<Stated>, silent: Vec<Town>) -> io::Result<Written> {
+    pub fn new(lines: &[Value], stated: Option<Stated>, silent: Vec<Vec<Town>>) -> io::Result<Written> {
         let mut text = vec![];
         lines.iter().try_for_each(|line| dump::write(line, &mut text))?;
         let text = String::from_utf8(text).map_err(io::Error::other)?;
@@ -232,7 +232,7 @@ impl Written {
         Ok(Written { address: address.into(), rest: rest.into(), stated, silent })
     }
 
-    /// Its lines, where `code` gives the postcode of a town.
+    /// Its lines, where `code` gives the postcode of a town or a municipality.
     pub fn lines(&self, mut code: impl FnMut(&Town) -> io::Result<Option<String>>) -> io::Result<String> {
         let all = self.rest.replace('\0', &self.address);
         if self.silent.is_empty() {
@@ -240,9 +240,12 @@ impl Written {
         }
         let mut parts = all.split(IN_STORE);
         let mut out = parts.next().unwrap_or_default().to_owned();
-        for (part, town) in parts.zip(&self.silent) {
-            if let Some(code) = code(town)? {
-                out.push_str(&format!(",\"postcode\":{}", Value::from(code)));
+        for (part, places) in parts.zip(&self.silent) {
+            for place in places {
+                if let Some(code) = code(place)? {
+                    out.push_str(&format!(",\"postcode\":{}", Value::from(code)));
+                    break;
+                }
             }
             out.push_str(part);
         }
@@ -312,10 +315,10 @@ fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
     if records.is_empty() {
         return Ok(vec![]);
     }
-    // the addresses, the homes and the towns in the order they come, then the objects with the numbers of theirs
+    // the addresses, the homes and the places that postcodes come from in the order they come, then the objects with the numbers of theirs
     let (mut numbers, mut places) = (HashMap::<&str, usize>::new(), BTreeMap::<&Home, usize>::new());
     let (mut addresses, mut homes, mut out) = (vec![], vec![], Writer::default());
-    let (mut lack, mut towns) = (BTreeMap::<&Town, usize>::new(), vec![]);
+    let (mut lack, mut lacked) = (BTreeMap::<&Vec<Town>, usize>::new(), vec![]);
     for written in records.values() {
         numbers.entry(&written.address).or_insert_with(|| {
             addresses.push(&written.address);
@@ -327,10 +330,10 @@ fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
                 homes.len() - 1
             });
         }
-        for town in &written.silent {
-            lack.entry(town).or_insert_with(|| {
-                towns.push(town);
-                towns.len() - 1
+        for places in &written.silent {
+            lack.entry(places).or_insert_with(|| {
+                lacked.push(places);
+                lacked.len() - 1
             });
         }
     }
@@ -338,8 +341,11 @@ fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
     addresses.into_iter().for_each(|a| out.bytes(a.as_bytes()));
     out.u(homes.len() as u64);
     homes.into_iter().for_each(|h| write_home(&mut out, h));
-    out.u(towns.len() as u64);
-    towns.into_iter().for_each(|t| write_town(&mut out, t));
+    out.u(lacked.len() as u64);
+    for places in lacked {
+        out.u(places.len() as u64);
+        places.iter().for_each(|t| write_town(&mut out, t));
+    }
     for (id, written) in records {
         let silent = !written.silent.is_empty();
         out.u((id.kind as u64) << 2 | (silent as u64) << 1 | written.stated.is_some() as u64);
@@ -353,7 +359,7 @@ fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
         }
         if silent {
             out.u(written.silent.len() as u64);
-            written.silent.iter().for_each(|town| out.u(lack[town] as u64));
+            written.silent.iter().for_each(|places| out.u(lack[places] as u64));
         }
     }
     pack(&out.0).map_err(|e| io::Error::other(format!("records of piece {}: {e}", piece.0)))
@@ -371,7 +377,8 @@ fn decode_records(block: &[u8]) -> io::Result<Records> {
     let text = |bytes: &[u8]| std::str::from_utf8(bytes).map(Arc::<str>::from).map_err(|_| broken("records"));
     let addresses = (0..r.count()).map(|_| text(r.bytes())).collect::<io::Result<Vec<_>>>()?;
     let homes = (0..r.count()).map(|_| read_home(&mut r)).collect::<io::Result<Vec<_>>>()?;
-    let towns = (0..r.count()).map(|_| read_town(&mut r)).collect::<io::Result<Vec<_>>>()?;
+    let places = |r: &mut Bytes| (0..r.count()).map(|_| read_town(r)).collect::<io::Result<Vec<_>>>();
+    let lacked = (0..r.count()).map(|_| places(&mut r)).collect::<io::Result<Vec<_>>>()?;
     while !r.is_empty() && r.ok() {
         let head = r.u();
         let id = ObjId { kind: kind(head >> 2)?, id: r.i() };
@@ -385,9 +392,9 @@ fn decode_records(block: &[u8]) -> io::Result<Records> {
         } else {
             None
         };
-        let town = |n: u64| towns.get(n as usize).cloned().ok_or_else(|| broken("records"));
+        let places = |n: u64| lacked.get(n as usize).cloned().ok_or_else(|| broken("records"));
         let count = if head & 2 == 2 { r.count() } else { 0 };
-        let silent = (0..count).map(|_| town(r.u())).collect::<io::Result<_>>()?;
+        let silent = (0..count).map(|_| places(r.u())).collect::<io::Result<_>>()?;
         records.insert(id, Written { address, rest, stated, silent });
     }
     if r.ok() { Ok(records) } else { Err(broken("records")) }
@@ -556,11 +563,11 @@ impl Counted {
             let count = if by > 0 { Sum::add } else { Sum::remove };
             count(sum, one);
             let (country, code) = &one.key;
-            if let Some(town) = &one.home.town {
-                self.towns.entry((country.clone(), town.clone())).or_default().has(code, by);
+            for place in one.home.places() {
+                self.towns.entry((country.clone(), place)).or_default().has(code, by);
             }
         }
-        for town in &written.silent {
+        for town in written.silent.iter().flatten() {
             self.towns.entry(town.clone()).or_default().lacks(piece.0, by);
         }
     }
@@ -2155,6 +2162,16 @@ mod tests {
     /// the town: `since` says so, though nothing was made again there.
     #[test]
     fn a_house_without_a_postcode_has_that_of_its_town() {
+        far_houses_get_a_postcode(false);
+    }
+
+    /// The same where nobody in the village says one, but the municipality around both places has a border.
+    #[test]
+    fn a_house_without_a_postcode_has_that_of_its_municipality() {
+        far_houses_get_a_postcode(true);
+    }
+
+    fn far_houses_get_a_postcode(border: bool) {
         let node = |id, x: i32, tags: &[(&str, &str)]| {
             let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
             Osm::Node(Node { id, version: 1, pos: Pos { lon: 61_000_000 + x, lat: 496_000_000 }, tags })
@@ -2169,8 +2186,23 @@ mod tests {
         let far = [far(50, -550_000, "Ort"), far(51, 1_000_000, "Ort"), far(52, 1_000_100, "Dorf")];
         let state = [village].into_iter().chain((2..12).map(|id| house(id, "4790"))).chain(far);
         let mut state: BTreeMap<_, _> = state.map(|o| (o.id(), o)).collect();
+        if border {
+            let mut random = Random(1);
+            for (id, x, y) in [(61, -2_400_000, -90_000), (62, 2_400_000, -90_000), (63, 0, 90_000)] {
+                let Osm::Node(corner) = random.corner(id) else { panic!("a corner is a node") };
+                let pos = Pos { lon: 61_000_000 + x, lat: 496_000_000 + y };
+                state.insert(ObjId { kind: Kind::Node, id }, Osm::Node(Node { pos, ..corner }));
+            }
+            let way = ObjId { kind: Kind::Way, id: 1 };
+            let nodes = [61, 62, 63, 61].map(|id| (id, None)).to_vec();
+            state.insert(way, Osm::Way(Way { id: 1, version: 1, tags: Tags::default(), nodes }));
+            let tags = RELATIONS[0].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            let members = vec![Member { object: way, role: "outer".into() }];
+            let area = Relation { id: 1, version: 1, tags: Tags::new(tags), members };
+            state.insert(ObjId { kind: Kind::Relation, id: 1 }, Osm::Relation(area));
+        }
         let settings = Settings { home: "lu" };
-        let (at, clean, mark) = (folder("own".into()), folder("own-clean".into()), folder("own-mark".into()));
+        let [at, clean, mark] = ["", "-clean", "-mark"].map(|name| folder(format!("own-{border}{name}")));
         let mut store = built(&state, &at, &settings);
         let codes = |store: &Store| -> BTreeMap<String, Vec<Value>> {
             let mut out = vec![];
@@ -2184,7 +2216,7 @@ mod tests {
         };
         let all = |code: Value| {
             let two = |(id, v): (&str, Value)| (id.to_owned(), vec![v.clone(), v]);
-            [("N50", code.clone()), ("N51", code), ("N52", Value::Null)].map(two).into()
+            [("N50", code.clone()), ("N51", code.clone()), ("N52", if border { code } else { Value::Null })].map(two).into()
         };
         assert_eq!(codes(&store), all("4790".into()));
         let changes = [
@@ -2211,7 +2243,7 @@ mod tests {
             assert_eq!(with_another_code(&before, &store).unwrap(), pieces.into_iter().collect(), "{code:?}");
             let changes = since(&before, &store).unwrap();
             let far = ["N50", "N51", "N52"].map(|id| changes.contains_key(id));
-            assert_eq!(far, [last != code, last != code, false], "{code:?}");
+            assert_eq!(far, [last != code, last != code, border && last != code], "{code:?}");
             last = code;
         }
         let _ = [at, clean, mark].map(std::fs::remove_dir_all);

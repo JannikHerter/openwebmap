@@ -16,7 +16,7 @@ use owm_living::model::Pos;
 /// Country and postcode.
 pub type Key = (String, String);
 
-/// A town as its houses name it, in its country: the key of `owm_address::postcodes::Towns`.
+/// A town or a municipality as its houses name it, in its country: the key of `owm_address::postcodes::Towns`.
 pub type Town = (String, Named);
 
 fn bump<K: Ord>(counts: &mut BTreeMap<K, u64>, key: K, by: u64) {
@@ -32,7 +32,7 @@ fn bump<K: Ord>(counts: &mut BTreeMap<K, u64>, key: K, by: u64) {
     }
 }
 
-/// What a town's houses say about its postcode. Without those that are zero, and it can be joined as [`Sum`].
+/// What the houses of a town or a municipality say about its postcode. Without those that are zero, and it can be joined as [`Sum`].
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct TownSum {
     /// How many have which.

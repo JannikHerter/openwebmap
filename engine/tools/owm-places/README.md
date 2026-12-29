@@ -39,11 +39,11 @@ can be felt (`Thing::reach`) and where an object's own address comes from (`Thin
 **What is stored is a pure function of the OSM data.** After any edits it has to be, byte for byte, what a new store gets.
 A test with random edits checks it, and `check` a real store. In Luxembourg after four days: 206,529 blocks, none differ.
 
-A house without a postcode, near which nobody says one, gets that of its town if nearly all houses there have the same. The
-town's other houses can be far away, and one edit there could change all of them. So its record is stored without a postcode,
-with the name of the town. The store counts for each town which postcodes its houses have, and in which pieces some have
-none. `records` and `since` put the postcode in when they write a record. If a town has another postcode now, `since` also
-looks at the pieces where nothing else changed.
+A house without a postcode, near which nobody says one, gets that of its town if nearly all houses there have the same, or
+else that of its municipality. The other houses there can be far away, and one edit there could change all of them. So its
+record is stored without a postcode, with the names of the two. The store counts for each of these places which postcodes its
+houses have, and in which pieces some have none. `records` and `since` put the postcode in when they write a record. If a
+place has another postcode now, `since` also looks at the pieces where nothing else changed.
 
 A reader that wants only what changed, like a search index, keeps a mark: `owm-places mark <mark> <store>` puts a fork of the
 store there, which shares its files and takes no space. `since` compares the two, and only then the new one takes the old

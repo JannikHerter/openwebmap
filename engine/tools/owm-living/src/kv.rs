@@ -51,7 +51,7 @@ pub enum Section {
     PostcodeRecords = 15,
     /// By Wikidata item, 4096 to a block: how often people read about it (`owm-places`, importance.rs).
     Views = 16,
-    /// By town: how many of its houses have which postcode, and the pieces with houses that have none.
+    /// By town and municipality: how many of its houses have which postcode, and the pieces with houses that have none.
     Towns = 17,
 }
 

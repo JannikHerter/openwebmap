@@ -183,10 +183,11 @@ impl Knowledge<'_> {
     }
 
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line. `silent` gets
-    /// the town of each record that has no postcode and can get its town's.
-    fn lines(&self, o: &Object, answer: &Answer, silent: &mut Vec<Town>) -> io::Result<Vec<Value>> {
-        let of_town = owm_address::postcodes::lacks(answer);
-        let postcode = answer.postcode.as_ref().map(|p| &*p.0).or(of_town.as_ref().map(|_| NO_POSTCODE));
+    /// of each record without a postcode the places whose postcode it can get.
+    fn lines(&self, o: &Object, answer: &Answer, silent: &mut Vec<Vec<Town>>) -> io::Result<Vec<Value>> {
+        let places = owm_address::postcodes::lacks(answer);
+        let lacks = !places.is_empty();
+        let postcode = answer.postcode.as_ref().map(|p| &*p.0).or(lacks.then_some(NO_POSTCODE));
         let mut parts = parts(answer, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
         if let Some(town) = o.thing.tags.first(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
             parts.calls_itself_in(town);
@@ -223,7 +224,9 @@ impl Knowledge<'_> {
             head.line(&answer.numbers)
         };
         let lines: Vec<Value> = rows.into_iter().filter_map(line).collect();
-        silent.extend(of_town.iter().flat_map(|t| lines.iter().flat_map(dump::records).map(|_| t.clone())));
+        if lacks {
+            silent.extend(lines.iter().flat_map(dump::records).map(|_| places.clone()));
+        }
         Ok(lines)
     }
 }
