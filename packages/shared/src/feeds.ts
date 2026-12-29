@@ -23,6 +23,10 @@ export class Feed {
     this.info = info;
   }
 
+  get pollIntervalS(): number {
+    return this.info.pollIntervalS;
+  }
+
   /** When it was last asked (ms), 0: never. */
   get attemptedAt(): number {
     return this.triedAt;

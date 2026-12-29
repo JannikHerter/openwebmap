@@ -1,7 +1,8 @@
+import { clean } from "./fields.ts";
 import { type PointState, timeOf } from "./live-states.ts";
 import { notPublic } from "./not-public.ts";
 import { CsvRows, evseKey, looksLikeId, looksLikePerson, type PieceParser } from "./parse.ts";
-import { clean, MAX_AC_KW, type OnStation, type Plug } from "./site-collector.ts";
+import { MAX_AC_KW, type OnStation, type Plug } from "./site-collector.ts";
 
 /**
  * France's charge points ("Base nationale consolidée IRVE", transport.data.gouv.fr, Licence Ouverte

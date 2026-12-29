@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSy
 import { join } from "node:path";
 import type { ChargeConnectors, ChargePrice, PlugType } from "@openwebmap/shared";
 import { feedOf } from "../feeds.ts";
+import { clean } from "./fields.ts";
 import { PackedLocations } from "./packed.ts";
 import { evseKey, type FeedLocation } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
@@ -109,9 +110,6 @@ const PLUGS: Record<string, PlugType> = {
   iec62196T1: "type1",
   iec62196T1COMBO: "ccs",
 };
-
-const clean = (v: unknown, max = 200) =>
-  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
 
 const text = (t: Texts | undefined) => clean(t?.values?.[0]?.value);
 

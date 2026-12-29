@@ -1,14 +1,5 @@
-import {
-  appendFileSync,
-  closeSync,
-  existsSync,
-  openSync,
-  readSync,
-  renameSync,
-  statSync,
-} from "node:fs";
+import { closeSync, existsSync, openSync, readSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ChargePrice } from "@openwebmap/shared";
 import { feedOf } from "../feeds.ts";
 import {
@@ -21,10 +12,12 @@ import {
   parseOcpdbTariffs,
   type RawEvse,
   type RawLocation,
+  type RawTariff,
 } from "./ocpdb.ts";
 import { OcpdbSites } from "./ocpdb-sites.ts";
 import { evseKey, JsonArrayItems } from "./parse.ts";
 import { type ChargingStore, readInPieces } from "./store.ts";
+import { writeSites } from "./write-sites.ts";
 
 /**
  * Polls MobiData BW's OCPDB (see ocpdb.ts) politely:
@@ -236,13 +229,9 @@ export class OcpdbFeed {
       if (!sources.length) throw new Error("ocpdb: no open sources");
       const uids = sources.map((s) => s.uid).join(",");
       const tariffs = new Map<string, ChargePrice>();
-      await this.each<Parameters<typeof parseOcpdbTariffs>[0]["items"]>(
-        `/ocpi/3.0/tariffs?source_uids=${uids}`,
-        (items) => {
-          for (const [id, price] of parseOcpdbTariffs({ items: items as never }))
-            tariffs.set(id, price);
-        },
-      );
+      await this.each<RawTariff>(`/ocpi/3.0/tariffs?source_uids=${uids}`, (items) => {
+        for (const [id, price] of parseOcpdbTariffs({ items })) tariffs.set(id, price);
+      });
       const sites = new OcpdbSites();
       // of a site two hubs carry, a live one with prices wins
       const ranks: number[] = [];
@@ -384,19 +373,7 @@ export class OcpdbFeed {
     try {
       // in pieces: the 38 MB as one string took 150 to 230 MB more memory at each save. Requests
       // are answered between them; a state that a poll changes meanwhile is newer than `cursor`
-      const fd = openSync(`${file}.part`, "w");
-      try {
-        appendFileSync(fd, `${JSON.stringify(head).slice(0, -1)},${SITES_KEY}`);
-        for (let i = 0; i < sites.order.length; i += 500) {
-          const rows = sites.order.subarray(i, i + 500);
-          const part = Array.from(rows, (row) => sites.siteJson(row));
-          appendFileSync(fd, `${i ? "," : ""}${part.join(",")}`);
-          await nextTurn();
-        }
-        appendFileSync(fd, "]}");
-      } finally {
-        closeSync(fd);
-      }
+      await writeSites(`${file}.part`, sites, `${JSON.stringify(head).slice(0, -1)},${SITES_KEY}`);
       renameSync(`${file}.part`, file);
     } catch {
       // the cache is a convenience: a read-only or full disk must not cost the fresh data
