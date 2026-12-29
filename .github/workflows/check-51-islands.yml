@@ -9,7 +9,7 @@ env:
   NEW: "data-europe51-20261229"
   RUN: "52466546264"
   PASSES: "7"
-  IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:41a9b4e087cfeb3eb84ebf7e8c212ec6fc920dd0
+  IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:4212a8562fcf266b2877c377093b6786403758c4
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
