@@ -185,7 +185,7 @@ impl Knowledge<'_> {
     /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line. `silent` gets
     /// the town of each record that has no postcode and can get its town's.
     fn lines(&self, o: &Object, answer: &Answer, silent: &mut Vec<Town>) -> io::Result<Vec<Value>> {
-        let of_town = postcodes::silent(answer);
+        let of_town = owm_address::postcodes::lacks(answer);
         let postcode = answer.postcode.as_ref().map(|p| &*p.0).or(of_town.as_ref().map(|_| NO_POSTCODE));
         let mut parts = parts(answer, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
         if let Some(town) = o.thing.tags.first(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {

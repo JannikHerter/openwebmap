@@ -198,7 +198,8 @@ fn raws(store: &Store, section: Section, cell: Cell) -> io::Result<BTreeMap<ObjI
 /// What a piece has: its objects with what is written about them.
 type Records = BTreeMap<ObjId, Written>;
 
-/// Stands where a record has no postcode and can get its town's. No text of OSM's has this letter.
+/// Stands where a record has no postcode and can get its town's (`owm_address::postcodes::fill`). That happens when it is
+/// written out: the postcode of a town can change with an edit far away. No text of OSM's has this letter.
 pub const NO_POSTCODE: &str = "\u{1}";
 /// The same as it is in a line, and in the store.
 const IN_LINE: &str = r#","postcode":"\u0001""#;

@@ -7,7 +7,6 @@ use std::collections::btree_map::Entry;
 
 use owm_address::Answer;
 use owm_address::Named;
-use owm_address::answer::Kind;
 use owm_address::geo::{Bounds, Spot, units};
 use owm_address::postcodes::Home;
 use owm_address::thing::{Shape, Tags, Thing};
@@ -17,16 +16,8 @@ use owm_living::model::Pos;
 /// Country and postcode.
 pub type Key = (String, String);
 
-/// A town as its houses name it, in its country.
+/// A town as its houses name it, in its country: the key of `owm_address::postcodes::Towns`.
 pub type Town = (String, Named);
-
-/// The town whose postcode a house or a road gets that has none: those that `owm_address::postcodes::fill` fills. It is done
-/// when a record is written out, because the postcode of a town can change with an edit far away.
-pub fn silent(answer: &Answer) -> Option<Town> {
-    let on_a_letter = matches!(answer.kind, Kind::House | Kind::Street);
-    let town = Some(answer).filter(|a| on_a_letter && a.postcode.is_none()).and_then(|a| Home::of(a).town)?;
-    Some((answer.country.clone(), town))
-}
 
 fn bump<K: Ord>(counts: &mut BTreeMap<K, u64>, key: K, by: u64) {
     match counts.entry(key) {
@@ -220,54 +211,5 @@ mod tests {
         sum.add(&one(at, [600_000, 400_000], "Ort"));
         let b = sum.bounds().unwrap();
         assert_eq!([(b.max.x - b.min.x) / 10_000, (b.max.y - b.min.y) / 10_000], [69, 46]);
-    }
-
-    /// [`silent`] says of which town `fill` takes the postcode. Should they ever differ, a house would get a wrong one or none.
-    #[test]
-    fn the_silent_are_those_that_are_filled() {
-        use owm_address::postcodes::{Towns, fill};
-        use owm_address::thing::Id;
-        let kinds = [
-            Kind::House,
-            Kind::Street,
-            Kind::Locality,
-            Kind::District,
-            Kind::City,
-            Kind::County,
-            Kind::State,
-            Kind::Country,
-            Kind::Other,
-        ];
-        let (text, place) = (Named::Text("Nykøbing F".into()), Id::Node(1));
-        let towns = [("dk", text.clone()), ("dk", Named::Object(place)), ("de", text.clone())];
-        // each town has a postcode that no other has
-        let towns: Vec<Town> = towns.into_iter().map(|(c, t)| (c.into(), t)).collect();
-        let codes: Towns = towns.iter().cloned().zip(["1", "2", "3"].map(String::from)).collect();
-        let mut filled = 0;
-        for kind in kinds {
-            for country in ["dk", "de", "fr"] {
-                for (town, town_place) in
-                    [(None, None), (Some(text.clone()), None), (Some(text.clone()), Some(place))]
-                {
-                    for postcode in [None, Some(("9".to_owned(), "own"))] {
-                        let before = Answer {
-                            kind,
-                            country: country.into(),
-                            town: town.clone().map(|t| (t, "own")),
-                            town_place,
-                            postcode,
-                            ..Answer::default()
-                        };
-                        let mut after = before.clone();
-                        fill(&mut after, &codes);
-                        let given = silent(&before).and_then(|town| codes.get(&town).cloned());
-                        filled += given.is_some() as usize;
-                        let expected = given.or(before.postcode.map(|p| p.0));
-                        assert_eq!(after.postcode.map(|p| p.0), expected, "{kind:?} in {country}");
-                    }
-                }
-            }
-        }
-        assert_eq!(filled, 2 * 3, "houses and streets: two forms in Denmark, one in Germany");
     }
 }
