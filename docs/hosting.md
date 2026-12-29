@@ -1135,7 +1135,7 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                             ├─► layer-data ─► layer: places, routes, transit, boundaries, small ─► layers
                                             │                   └─► search (with "places" and the job "registers")
                                             └─► region-osm ─► graph ─► routing   ("routing": the lower bounds)
-                                                                   └► packs     (only when asked for)
+                                                                    └► packs     (only when asked for)
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
      search → layers → terrain → graph → (you look at it) → basemap → offline regions → packs

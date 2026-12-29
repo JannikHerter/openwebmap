@@ -2,11 +2,13 @@
 import { expect, test } from "vitest";
 import {
   type App,
+  act,
   box,
   button,
   change,
   click,
   fill,
+  goBack,
   openApp,
   option,
   screen,
@@ -14,6 +16,7 @@ import {
 } from "../test/app.tsx";
 import { bodyOf } from "../test/drive.ts";
 import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+import { type OwnVehicle, vehicleOptions } from "./vehicles.ts";
 
 const TRIP = "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf";
 const routes = straightRoutes();
@@ -22,11 +25,71 @@ const planned = ({ $ }: App) => waitFor(() => expect($(".route-summary")).not.to
 const count = ({ $ }: App) => $(".options-toggle .chip-value")?.textContent;
 const openOptions = ({ $ }: App) => click($(".options-toggle"));
 const param = (name: string) => new URLSearchParams(location.search).get(name);
+const vehicle = () => screen.getByLabelText<HTMLSelectElement>("Vehicle").value;
 /** The costing options the app asked routes with, for one costing. */
 const askedAs = async (app: App, costing: string) =>
   (await askedRouter(app)).flatMap((b) =>
     b.costing === costing ? b.costing_options[costing] : [],
   );
+
+test("Back from a place on a shared car trip keeps the car for that trip alone", async () => {
+  const saved = { vehicle: "scooter", avoidFerries: true };
+  const app = await openApp(TRIP, {
+    mobile: true,
+    routes,
+    stored: { "route-options": saved },
+  });
+  await planned(app);
+  expect(localStorage.getItem("owm:route-options")).toBe(JSON.stringify(saved));
+  await act(async () => app.map.pointer("click", [6.91, 51]));
+  expect(app.$(".place-card")).not.toBeNull();
+  await goBack();
+  await planned(app);
+  await openOptions(app);
+  expect(vehicle()).toBe("car");
+  expect(localStorage.getItem("owm:route-options")).toBe(JSON.stringify(saved));
+  await click(button("Back"));
+  await click(button("Directions"));
+  await openOptions(app);
+  expect(vehicle()).toBe("scooter");
+  expect(screen.getByLabelText<HTMLInputElement>("Avoid ferries").checked).toBe(true);
+});
+
+test("changing tolls on a shared truck trip remembers only that choice for my own car", async () => {
+  const leaf: OwnVehicle = {
+    id: "leaf",
+    name: "Leaf",
+    kind: "car",
+    fuel: "electric",
+    rangeKm: 240,
+    batteryKwh: 39,
+    maxKw: 50,
+    plugs: ["type2"],
+    heightM: 4,
+    weightT: 18,
+  };
+  const app = await openApp(`${TRIP}&veh=truck&th=3.1&tw=3.5&avoid=highways`, {
+    routes,
+    stored: { "route-options": vehicleOptions(leaf), vehicles: [leaf] },
+  });
+  await planned(app);
+  await openOptions(app);
+  await click(screen.getByLabelText("Avoid tolls"));
+  await planned(app);
+  expect(await askedAs(app, "truck")).toContainEqual(
+    expect.objectContaining({ height: 3.1, weight: 3.5, use_tolls: 0, use_highways: 0 }),
+  );
+  expect(param("avoid")).toBe("tolls,highways");
+  await click(button("Back"));
+  await click(button("Directions"));
+  await openOptions(app);
+  expect(vehicle()).toBe("leaf");
+  const again = await openApp("/?view=directions", { routes, keepStorage: true });
+  await openOptions(again);
+  expect(vehicle()).toBe("leaf");
+  expect(screen.getByLabelText<HTMLInputElement>("Avoid tolls").checked).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>("Prefer to avoid motorways").checked).toBe(false);
+});
 
 test("the bike type is sent to the router, counted and remembered on this device", async () => {
   const app = await openApp(`${TRIP}&mode=bicycle`, { routes });
@@ -129,8 +192,9 @@ test("a wheelchair walk from a hike's link can still be switched off", async () 
   expect(screen.getByLabelText<HTMLSelectElement>("Hardest paths").value).toBe("3");
 });
 
-async function routeFromHere() {
+async function routeFromHere(mobile = false) {
   const app = await openApp("/?dir=;6.7735,51.2277&names=|Düsseldorf&mode=auto", {
+    mobile,
     routes,
     position: [6.9603, 50.9375],
   });
@@ -140,16 +204,20 @@ async function routeFromHere() {
   return app;
 }
 
-test("refresh asks for the route again from where the user is now", async () => {
-  const app = await routeFromHere();
+test("refresh uses the new position even while a place card covers the trip on a phone", async () => {
+  const app = await routeFromHere(true);
   const starts = async () => (await askedRouter(app)).map((b) => b.locations[0].lon);
   expect(new Set(await starts())).toEqual(new Set([6.9603]));
   // from here already: nothing to say about where navigation starts
   expect(app.$(".start-from-here")).toBeNull();
-  // a few kilometres on: the start moves along with the refresh
-  await app.device.move([6.9, 51]);
+  await app.device.move(null);
   await click(button("Refresh route"));
+  await act(async () => app.map.pointer("click", [6.87, 51.1]));
+  expect(app.$(".place-card")).not.toBeNull();
+  expect(app.$(".directions-panel")).toBeNull();
+  await app.device.move([6.9, 51]);
   await waitFor(async () => expect(await starts()).toContain(6.9));
+  await click(button("Back"));
   await waitFor(() => expect(screen.queryByText("Finding routes…")).toBeNull());
   await planned(app);
   expect(box("Start").value).toBe("Your location");

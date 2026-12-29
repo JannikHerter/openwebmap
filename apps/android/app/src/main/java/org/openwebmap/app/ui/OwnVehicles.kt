@@ -53,15 +53,15 @@ internal fun VehicleChip(vm: AppViewModel, prefs: Prefs) {
                 id = "v" + System.currentTimeMillis().toString(36), kind = o.vehicle, fuel = prefs.carFuel.takeUnless { o.evRangeKm > 0 },
                 rangeKm = o.evRangeKm, batteryKwh = o.evBatteryKwh, maxKw = o.evMaxKw, plugs = o.evPlugs, heightM = o.truckHeightM ?: 0.0, weightT = o.truckWeightT ?: 0.0,
             )
-            else -> prefs.vehicles.firstOrNull { it.id == key }?.let { vm.chooseVehicle(it, o) }
-                ?: vm.setOptions(o.anyVehicle(Vehicle.valueOf(key)))
+            else -> prefs.vehicles.firstOrNull { it.id == key }?.let(vm::chooseVehicle)
+                ?: vm.setOptions { anyVehicle(Vehicle.valueOf(key)) }
         }
     }
     editing?.let { vehicle ->
         VehicleDialog(
             vehicle, prefs.distanceUnits,
-            onSave = { vm.saveVehicle(it, o) },
-            onDelete = if (vehicle in prefs.vehicles) ({ vm.deleteVehicle(vehicle, o) }) else null,
+            onSave = vm::saveVehicle,
+            onDelete = if (vehicle in prefs.vehicles) ({ vm.deleteVehicle(vehicle) }) else null,
             onDismiss = { editing = null },
         )
     }

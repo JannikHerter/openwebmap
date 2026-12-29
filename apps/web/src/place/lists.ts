@@ -39,8 +39,8 @@ export const listsOf = (p: Pick<SavedPlace, "list" | "moreLists">): string[] => 
   ...new Set([...(p.list ? [p.list] : []), ...(p.moreLists ?? [])]),
 ];
 
-/** The place on exactly these lists. */
-export function withLists(p: SavedPlace, lists: string[]): SavedPlace {
+/** The place (or its imported fields) on exactly these lists. */
+export function withLists<T extends Partial<SavedPlace>>(p: T, lists: string[]) {
   const { list: _list, moreLists: _more, ...rest } = p;
   const [list, ...moreLists] = [...new Set(lists)].slice(0, MAX_LISTS);
   return { ...rest, ...(list ? { list } : {}), ...(moreLists.length ? { moreLists } : {}) };

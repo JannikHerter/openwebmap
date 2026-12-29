@@ -618,6 +618,7 @@ function toRoute(
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)
       if (!lastLeg && isArrival(m.type)) {
+        if (id === "track") continue; // a gap in a trace is not a stop
         maneuver.instruction = tSpeech("arriveAtStop", { n: legIndex + 1 });
         delete maneuver.verbalPre;
         delete maneuver.verbalAlert;
@@ -648,7 +649,7 @@ function toRoute(
     maneuvers,
     lengthM: trip.summary.length * 1000,
     timeS: trip.summary.time,
-    legTimesS: trip.legs.map(({ summary }) => summary?.time),
+    legTimesS: id === "track" ? [trip.summary.time] : trip.legs.map(({ summary }) => summary?.time),
     ...(ends && when && { plannedLegs: plannedLegs(trip, ends, when) }),
     ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
@@ -1297,9 +1298,67 @@ export async function fetchTrackRoute(
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
   }
+  const trip = data.alternates?.length
+    ? await connectTrace(data.trip, data.alternates, mode, options, signal)
+    : data.trip;
   const speed = mode === "auto" && routeSpeed(mode, options);
-  if (speed) await adjustMotorwayTime(data.trip, speed, false, signal);
-  return toRoute(data.trip, "track", costingFor(mode, options), await bordersFor([data.trip]));
+  if (speed) await adjustMotorwayTime(trip, speed, false, signal);
+  return toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
+}
+
+/**
+ * A split trace puts the rest of the track in "alternates", in travel order. Route
+ * short gaps between the matched ends. Bound the work and refuse a partial trip if
+ * the router cannot connect them, or moves either end away from the matched road.
+ */
+async function connectTrace(
+  first: ValhallaTrip,
+  rest: { trip: ValhallaTrip }[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<ValhallaTrip> {
+  const failed = new RoutingError("Disconnected track", true);
+  if (rest.length > 4) throw failed;
+  const trips = [first];
+  let previous = first;
+  for (const { trip } of rest) {
+    const from = decodePolyline(previous.legs.at(-1)?.shape ?? "", 6).at(-1);
+    const to = decodePolyline(trip.legs[0]?.shape ?? "", 6)[0];
+    if (!from || !to || distanceM(from, to) > 2000) throw failed;
+    const ends = [from, to];
+    const { trip: link } = await request(
+      ends,
+      mode,
+      mode === "auto" ? { ...options, speeds: {} } : options,
+      false,
+      "single",
+      signal,
+      undefined,
+      [],
+      false,
+      false,
+      { elevation: mode !== "auto" },
+    );
+    if (
+      !link?.legs[0]?.shape ||
+      link.summary.length > 5 ||
+      missedBy(ends, link).some((m) => m > 20)
+    )
+      throw failed;
+    trips.push(link, trip);
+    previous = trip;
+  }
+  return {
+    legs: trips.flatMap((t) => t.legs),
+    summary: {
+      length: trips.reduce((n, t) => n + t.summary.length, 0),
+      time: trips.reduce((n, t) => n + t.summary.time, 0),
+      has_toll: trips.some((t) => t.summary.has_toll),
+      has_highway: trips.some((t) => t.summary.has_highway),
+      has_ferry: trips.some((t) => t.summary.has_ferry),
+    },
+  };
 }
 
 /**
