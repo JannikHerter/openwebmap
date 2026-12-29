@@ -1095,6 +1095,56 @@ describe("search", () => {
   });
   const collection = (...features: unknown[]) =>
     new Response(JSON.stringify({ type: "FeatureCollection", features }));
+
+  it("finds a named station missing among its shops with the existing filtered lookup", async () => {
+    const shop = feature(1, "Scribbler", "shop", "gift");
+    const station = feature(2, "Glasgow Central", "railway", "station");
+    const requests: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const { pathname, searchParams } = new URL(url, "http://x");
+      requests.push(searchParams);
+      if (pathname === "/api/search/brand") return collection();
+      if (!searchParams.has("osm_tag")) return collection(shop);
+      return searchParams.get("osm_tag") === "railway:station" ? collection(station) : collection();
+    });
+    const opts = { near: [9.5, 50.85] as LngLat, zoom: 5, brands: true };
+    const query = "Glasgow Central Station";
+    const { places } = await search(query, opts);
+    expect(places.map((p) => p.id)).toEqual(["N2", "N1"]);
+    expect(requests).toHaveLength(5);
+    const filtered = requests.filter((p) => p.has("osm_tag"));
+    expect(filtered.map((p) => p.get("q"))).toEqual(["Glasgow Central"]);
+    expect(filtered[0]?.get("lon")).toBeNull();
+    expect(filtered[0]?.get("limit")).toBe("5");
+    expect(hasCachedSearch(query, opts)).toBe(true);
+    expect((await search("Scribbler Glasgow Central Station", opts)).places).toEqual([places[1]]);
+    requests.length = 0;
+    await search("Naval Air Station", opts);
+    expect(requests.find((p) => p.has("osm_tag"))?.get("osm_tag")).toBe("aeroway:aerodrome");
+  });
+
+  it("only fills in a missing station beside a tenant, keeping literal names and existing results", () => {
+    const cafe = { ...place("1", "Costa", "house"), category: "amenity=cafe" };
+    const station = { ...place("2", "Edinburgh Waverley", "house"), category: "railway=station" };
+    const query = "Edinburgh Waverley Station";
+    const results = (local: Place[], extra: Place = station) =>
+      mergeResults(local, [], query, 8, undefined, [], [extra]);
+    expect(results([cafe])).toEqual([station, cafe]);
+    expect(results([cafe], { ...station, lngLat: [1, 1] })).toEqual([cafe]);
+    expect(results([cafe], { ...station, name: "Waverley" })).toEqual([cafe]);
+    expect(results([cafe, station])).toEqual([cafe, station]);
+    const named = { ...cafe, name: query };
+    expect(results([named])).toEqual([named]);
+    const bus = { ...cafe, category: "amenity=bus_station" };
+    expect(results([bus])).toEqual([bus]);
+    const taxi = { ...cafe, name: "Leicester Station", category: "amenity=taxi" };
+    const stationByTaxi = { ...station, name: "Leicester" };
+    expect(mergeResults([taxi], [], taxi.name, 8, undefined, [], [stationByTaxi])).toEqual([
+      stationByTaxi,
+      taxi,
+    ]);
+  });
+
   /** The text search finds a café called "IKEA"; `/brand` answers as `brandAnswer` does. */
   const stub = (brandAnswer: () => Promise<Response>) =>
     vi.stubGlobal("fetch", async (url: string) =>

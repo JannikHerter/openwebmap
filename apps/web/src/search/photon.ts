@@ -4,7 +4,7 @@ import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
-import { kindLabel } from "../place/osmLabels.ts";
+import { kindLabel, servesFood } from "../place/osmLabels.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -249,6 +249,46 @@ const PART_OF_STATION = new Set([
 ]);
 
 const STATION = new Set(["railway=station", "public_transport=station"]);
+
+const STATION_TYPE =
+  /^(air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police)$/i;
+
+/** A name followed by "Station". Leave searches for a kind of station alone. */
+function stationQuery(query: string): string | undefined {
+  const words = query.trim().split(/\s+/);
+  if (words.pop()?.toLowerCase() !== "station") return;
+  const last = words.at(-1);
+  if (!last || STATION_TYPE.test(last)) return;
+  return words.join(" ");
+}
+
+const stationService = (p: Place) =>
+  /^amenity=(atm|telephone|taxi|bicycle_rental)$/.test(p.category ?? "");
+
+/**
+ * Shops can have "Station" in their address when the station's name lacks it. Only add
+ * the missing station beside the first result, with the entire name before "Station".
+ * The filtered search can drop words too, including a shop's name.
+ */
+function missingStation(query: string, name: string, filtered: Place[], results: Place[]) {
+  const first = results[0];
+  if (!first) return;
+  const called = (p: Place, text: string) =>
+    normalize(p.name) === text || (!!p.localName && normalize(p.localName) === text);
+  const matches = (p: Place) => STATION.has(p.category ?? "") && called(p, name);
+  // A service may carry the station's name, or appear a second time as its address.
+  const service =
+    stationService(first) ||
+    (first.category === "place=house" &&
+      first.address &&
+      results.some(
+        (p) => p.name === first.name && p.address === first.address && stationService(p),
+      ));
+  const shop = first.category?.startsWith("shop=") || servesFood(first.category);
+  if (!service && (!shop || called(first, query.replace(/\s+/g, " ")))) return;
+  if (results.some(matches)) return;
+  return filtered.find((p) => matches(p) && distanceM(p.lngLat, first.lngLat) < 500);
+}
 
 /**
  * What has a station's name because it is part of the station: its building, its heritage
@@ -540,10 +580,10 @@ export function mergeResults(
    */
   native: Place[] = [],
   /**
-   * An airport for the query (a query filtered to aerodromes): "Schiphol" means Amsterdam
-   * Airport Schiphol, which Photon ranks below the hamlet, station and tunnels of that name.
+   * A lookup filtered to stations for a station name, otherwise to aerodromes: "Schiphol"
+   * means Amsterdam Airport Schiphol, which Photon ranks below the hamlet of that name.
    */
-  airports: Place[] = [],
+  filtered: Place[] = [],
   /**
    * The nearest stores of the chain the query names (geocoder `/brand`, nearest first): "IKEA"
    * means the IKEA stores near the map, not the tower or bus stop called "IKEA".
@@ -698,6 +738,8 @@ export function mergeResults(
       : (stations.find(
           (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
         ) ?? p);
+  const stationName = filtered.length ? stationQuery(q) : undefined;
+  const airports = stationName ? [] : filtered;
   // … and the airport itself instead of its terminal, if both are among the answers to "airport"
   const airfields = kind
     ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
@@ -749,8 +791,12 @@ export function mergeResults(
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
   const rest = order.map((p) => asAirport(asStation(p))).filter((p) => p.id !== town?.id);
   const close = rest.filter((p) => !tooFar(p));
+  const station =
+    stationName && !kind && !brand.length
+      ? missingStation(q, stationName, filtered, close)
+      : undefined;
   // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
-  const head = close.find((p) => !outside(p)) ?? close[0];
+  const head = station ?? close.find((p) => !outside(p)) ?? close[0];
   for (const p of [
     ...(head ? [head] : []),
     ...(town ? [town] : []),
@@ -952,7 +998,7 @@ interface SearchUrls {
   local: string;
   global?: string;
   native?: string;
-  airports?: string;
+  filtered?: string;
   brand?: string;
 }
 
@@ -971,6 +1017,7 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
   biased.set("location_bias_scale", "0.3");
   // Far and native-name matches need a few letters to mean anything.
   const length = query.trim().length;
+  const station = stationQuery(q);
   const urls = {
     local: photonUrl(biased),
     // At this zoom the position only says which country we look at: "Freiburg" is the German one
@@ -993,9 +1040,17 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
       length >= 3
         ? photonUrl(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
         : undefined,
-    // A word of an airport's name or its code. "Bonn" also offers Köln/Bonn Airport.
-    airports:
-      length >= 5 || queryAsAirportCode(query)
+    // One filtered lookup: the named station, else an airport by name or code.
+    filtered: station
+      ? photonUrl(
+          new URLSearchParams({
+            ...base,
+            q: station,
+            limit: "5",
+            osm_tag: "railway:station",
+          }),
+        )
+      : length >= 5 || queryAsAirportCode(query)
         ? photonUrl(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
         : undefined,
     // A chain's nearest stores: two letters already name one ("dm").
@@ -1062,11 +1117,11 @@ async function onlineSearch(query: string, opts: SearchOptions) {
       return [];
     }
   };
-  const [{ places: local, kind }, global, native, airports, found] = await Promise.all([
+  const [{ places: local, kind }, global, native, filtered, found] = await Promise.all([
     nearby,
     optional(urls.global),
     optional(urls.native),
-    optional(urls.airports),
+    optional(urls.filtered),
     optional(urls.brand),
   ]).finally(() => clearTimeout(timer));
   // about half the width of the view: what the user is looking at
@@ -1079,7 +1134,7 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
   const limit = opts.limit ?? 8;
-  const places = mergeResults(local, global, q, limit, view, native, airports, stores, kind);
+  const places = mergeResults(local, global, q, limit, view, native, filtered, stores, kind);
   const brand = brandMatch(q, stores);
   const shown = new Set(stores.map((p) => p.id));
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };

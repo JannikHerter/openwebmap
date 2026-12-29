@@ -1,5 +1,8 @@
 import { label, type RequiredLanguageId } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { servesFood } from "./osmLabels.ts";
+
+export { servesFood };
 
 /**
  * What a place offers (vegan food, seats outside, card payment) and its links, from its OSM
@@ -224,13 +227,6 @@ export function placeAttributes(
   }
   if (tags.smoking === "no") add("nonSmoking", "info");
   return out;
-}
-
-const SERVES_FOOD = /^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|food_court)$/;
-
-/** Restaurants, cafés, bars and the like: the places a menu link belongs to. */
-export function servesFood(category: string | undefined): boolean {
-  return !!category && SERVES_FOOD.test(category);
 }
 
 /** A web address from a tag: http(s), or a bare domain ("example.com/karte"); else undefined. */
