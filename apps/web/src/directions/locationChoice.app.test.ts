@@ -9,12 +9,14 @@ import {
   fill,
   fix,
   focused,
+  goBack,
   openApp,
   option,
   screen,
   tick,
   waitFor,
 } from "../test/app.tsx";
+import { straightRoutes } from "../test/router.ts";
 
 /** Hold the browser's GPS replies until after the next user action. */
 function holdLocation() {
@@ -22,7 +24,7 @@ function holdLocation() {
   navigator.geolocation.getCurrentPosition = (success, error) => {
     replies.push((allowed) => {
       if (allowed) success(fix([13.405, 52.52]));
-      else error?.({ code: 1 } as GeolocationPositionError);
+      else error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
     });
   };
   navigator.geolocation.watchPosition = (success, error) => {
@@ -51,6 +53,78 @@ const focusSettled = () => tick(250);
 
 const TO_BERLIN = "/?dir=;13.405,52.52&names=|Berlin";
 
+const shortcuts = {
+  saved: [{ id: "office", name: "Office", lngLat: [13.39, 52.51], label: "work" }],
+  recent: [{ id: "museum", name: "Museum", lngLat: [13.4, 52.52] }],
+};
+
+test("a late fix for Work cannot plan a different trip after Back", async () => {
+  const { asked, $ } = await openApp("/", { stored: shortcuts });
+  const reply = holdLocation();
+  await click($(".shortcuts .list-item"));
+  expect(box("Destination").value).toBe("Office");
+  await click(button("Back"));
+  await click(button("Directions"));
+  await click(box("Destination"));
+  await click(await option("Museum"));
+  await reply("allow");
+  expect(box("Start").value).toBe("");
+  expect(asked("/api/route/route")).toHaveLength(0);
+});
+
+test("reopening Work after browser Back waits for its own position", async () => {
+  const { $ } = await openApp("/", { stored: shortcuts });
+  const reply = holdLocation();
+  await click($(".shortcuts .list-item"));
+  await goBack();
+  await click($(".shortcuts .list-item"));
+  await reply("allow");
+  expect(box("Start").value).toBe("");
+  await reply("allow");
+  expect(box("Start").value).toBe("Your location");
+});
+
+test.each(["before", "after"])(
+  "Work keeps a fix that arrives %s Back closes a place card",
+  async (when) => {
+    const { $, map } = await openApp("/", { mobile: true, stored: shortcuts });
+    const reply = holdLocation();
+    await click($(".shortcuts .list-item"));
+    await act(async () => map.pointer("contextmenu", [13.381, 52.518]));
+    await click(button("What's here?"));
+    if (when === "before") await reply("allow");
+    await goBack();
+    if (when === "after") await reply("allow");
+    expect(box("Start").value).toBe("Your location");
+    expect(box("Destination").value).toBe("Office");
+  },
+);
+
+test("a pinned route's fix leaves a station being typed into Start alone", async () => {
+  await openApp("/", {
+    stored: { "pinned-routes": ["dir=;13.413,52.521&names=|Alexanderplatz&mode=bicycle"] },
+  });
+  const reply = holdLocation();
+  await click(button("Alexanderplatz Bike · Your location"));
+  await fill(box("Start"), "Berlin Haupt");
+  await reply("allow");
+  expect(box("Start").value).toBe("Berlin Haupt");
+});
+
+test("Walk back still fills Start after adding a stop on the way to the car", async () => {
+  await openApp("/?parked=1", {
+    stored: { ...shortcuts, parking: { lngLat: [13.39, 52.51], at: "2026-03-10T11:30:00Z" } },
+  });
+  const reply = holdLocation();
+  await click(button("Walk back"));
+  await click(button("Add stop"));
+  await click(box("Stop"));
+  await click(await option("Museum"));
+  await reply("allow");
+  expect(box("Start").value).toBe("Your location");
+  expect(box("Stop").value).toBe("Museum");
+});
+
 test("a late fix cannot reopen Directions after Back", async () => {
   const { reply, $ } = await chooseStart();
   await click(button("Back"));
@@ -77,6 +151,27 @@ test("a late fix cannot replace a waypoint moved into the field", async () => {
   expect(box("Start").value).toBe("Berlin");
   await reply("allow");
   expect(box("Start").value).toBe("Berlin");
+});
+
+test("after swapping stops a late denial cannot end the new refresh or show a warning", async () => {
+  const { reply, $ } = await chooseStart("/?dir=;13.37,52.525&names=|Berlin Hbf", {
+    routes: straightRoutes(),
+  });
+  const refresh = () => button("Refresh route");
+  const busy = () => refresh().getAttribute("aria-busy");
+  await reply("allow");
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  await click(refresh());
+  await click(button("Swap start and destination"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect(busy()).toBe("false");
+
+  await click(refresh());
+  await reply("deny");
+  expect(busy()).toBe("true");
+  expect($(".location-fallback")).toBeNull();
+  await reply("allow");
+  await waitFor(() => expect(busy()).toBe("false"));
 });
 
 test("removing Start invalidates its fix even when the new Start is empty too", async () => {

@@ -145,6 +145,43 @@ const percent = ({ stops, arrive }: ReturnType<typeof chargePlan>) => ({
 });
 
 describe("chargePlan", () => {
+  it("only credits what fits in a stay and carries it to the next charger", () => {
+    const plan = (stayMin: number, powerKw?: number) =>
+      chargePlan(
+        [
+          { alongM: 200_000, powerKw, stayMin },
+          { alongM: 300_000, powerKw: 150 },
+        ],
+        steady(400_000),
+        battery(250, 100, 20, { evBatteryKwh: 50 }),
+      );
+    // At 50 kW the 20 kWh take 28.24 minutes. Five minutes add only 3.54 kWh.
+    const short = plan(5, 50);
+    expect(short.stops[0]?.extraMin).toBe(24);
+    expect(short.stops[0]?.leave).toBeCloseTo(0.271);
+    expect(short.stops[1]?.arrive).toEqual([0, 0]);
+    const long = plan(45, 50);
+    expect(long.stops[0]?.extraMin).toBeUndefined();
+    expect(long.stops[0]?.leave).toBe(0.6);
+    expect(long.stops[1]?.arrive).toEqual([0.2, 0.2]);
+    const unknown = plan(45);
+    expect(unknown.stops[0]?.minutes).toBeUndefined();
+    expect(unknown.stops[0]?.leave).toBe(0.2);
+    expect(unknown.stops[1]?.arrive).toEqual([0, 0]);
+  });
+
+  it("checks the unrounded time including slower charging past 80%", () => {
+    // 75 to 85% needs 2.5 kWh at each rate, just over 5 min combined.
+    const plan = chargePlan(
+      [{ alongM: 62_500, powerKw: 200, stayMin: 5 }],
+      steady(225_000),
+      battery(250, 100, 20, { evBatteryKwh: 50, evMaxKw: 150 }),
+    );
+    expect(plan.stops[0]?.extraMin).toBe(1);
+    expect(plan.stops[0]?.leave).toBeCloseTo(0.847, 3);
+    expect(plan.arrive[0]).toBeLessThan(0.2);
+  });
+
   it("uses a manual stop for the next leg without inventing its charging time", () => {
     const plan = chargePlan(
       [{ alongM: 100_000 }, { alongM: 180_000, powerKw: 150 }],

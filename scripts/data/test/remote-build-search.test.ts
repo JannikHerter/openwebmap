@@ -22,9 +22,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
+import { NODE_BUNDLES_ONCE, remoteBuildScript } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
+const remoteScript = remoteBuildScript("search");
 
 function inputNames(list: string, suffix: string) {
   return execFileSync(
@@ -158,7 +159,7 @@ function remoteBuild(
   return new Promise((done) => {
     const child = execFile(
       "bash",
-      [join(SCRIPTS, "remote-build.sh"), "local", "serve-box", ...phases],
+      [remoteScript(), "local", "serve-box", ...phases],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,

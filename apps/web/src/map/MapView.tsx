@@ -1,3 +1,4 @@
+import { regionBoxes } from "@openwebmap/shared/served-region";
 import type * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import { createMap, gl, glLoaded, loadGl } from "./gl.ts";
@@ -138,7 +139,10 @@ function MapStyle({
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
   const applied = useRef<string | undefined>(undefined);
-  applied.current ??= JSON.stringify([initialStyleOptions(map.getCanvas()), startRegion.bounds]);
+  applied.current ??= JSON.stringify([
+    initialStyleOptions(map.getCanvas()),
+    regionBoxes(startRegion),
+  ]);
 
   useEffect(() => {
     // Only after the camera has settled: changing the style (terrain) mid-animation would
@@ -182,7 +186,7 @@ function MapStyle({
       imageryYear: layers.imageryYear,
       globe: layers.globe,
     };
-    const key = JSON.stringify([options, region.bounds]);
+    const key = JSON.stringify([options, regionBoxes(region)]);
     if (key === applied.current) return;
     applied.current = key;
     // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes

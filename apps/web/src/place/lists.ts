@@ -163,10 +163,24 @@ export function withoutList(saved: SavedPlace[], list: string, andPlaces: boolea
   return saved.flatMap((p) => (listsOf(p).includes(list) ? offList(p, list, andPlaces) : [p]));
 }
 
+/** A deletion or merge takes one name off a place that stays saved. Only a merge can add one. */
+function undoLists(now: string[], before: string[], after: string[]): string[] {
+  const added = after.find((name) => !before.includes(name));
+  const lists = now.filter((name) => name !== added);
+  const removed = before.find((name) => !after.includes(name));
+  if (!removed || lists.includes(removed) || lists.length >= MAX_LISTS) return lists;
+
+  // A merge can move a list the place was already on. Restore the order too if all that
+  // happened since was adding more lists. Otherwise keep any renames and removals in place.
+  if (after.every((name, i) => now[i] === name)) return [...before, ...now.slice(after.length)];
+  lists.splice(before.indexOf(removed), 0, removed);
+  return lists;
+}
+
 /**
  * Takes back what a change made of the places (`before` → `after`), and only that: what was saved
- * or changed since (`now`) stays. A removed place goes back where it was, a changed one gets its
- * lists back. One that was saved again meanwhile gets back what it has none of now. A Home or
+ * or changed since (`now`) stays. A removed place goes back where it was. A place that stayed
+ * saved gets back just the list it lost. One saved again gets back what it lacks now. A Home or
  * Work given to another place meanwhile stays there.
  */
 export function withUndone(
@@ -182,7 +196,10 @@ export function withUndone(
     const current = next.get(p.id);
     const changed = kept.get(p.id);
     if (changed) {
-      if (current && changed !== p) next.set(p.id, withLists(current, listsOf(p)));
+      if (current && changed !== p) {
+        const lists = undoLists(listsOf(current), listsOf(p), listsOf(changed));
+        next.set(p.id, withLists(current, lists));
+      }
       continue;
     }
     const { label, ...rest } = p;

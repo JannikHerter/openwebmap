@@ -630,8 +630,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
   fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
   Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
-  A single GPX with tracks or routes and no places opens the same track picker as Trip tools
-  and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
+  For a single GPX with tracks or routes and no places, the map shows all the original
+  segments locally, as in Trip tools. If the user asks for directions, they choose a mode
+  and, for independent tracks, a section (see docs/architecture.md, “Trip tools”).
+  A ZIP is read as a stream, from the start to the
   end, since a file from the picker may have no other access. Reading one with many photos
   takes a while and can be cancelled. If the ZIP reader throws on an entry, the review
   warns that places may be missing. Android tries to reopen the ZIP, read the central
@@ -898,10 +900,14 @@ places service (or any server on the app's address) offer a later version of the
 ### Links
 
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
-their route options and time; the options are the trip's, not stored as the phone's, as in
-the web app), live locations (`/?live=…#k=…`), saved places from another device
+their route options and time), live locations (`/?live=…#k=…`), saved places from another device
 (`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
 GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
+
+The link's route options belong to that trip. If you turn on **Avoid tolls** on a shared
+truck route, the phone remembers that choice and keeps your own car for the next trip.
+Editing another vehicle's range, engine or dimensions leaves your named vehicle alone.
+You can still choose or edit one of your own vehicles.
 
 On supported launchers, **Add route to home screen** asks Android to pin the trip. The
 launcher gets the destination label, mode icon and a random ID. The trip link stays in private
@@ -1613,6 +1619,7 @@ the app's folder on the shared storage (Android removes them with the app):
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
   server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
+  For `bicycle-ferry.patch` no option does the same, so a ride within one region may still take a needless ferry offline.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).
@@ -1649,7 +1656,7 @@ it in place during a run. `update-region.sh` does not run
 it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
 (`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
 region built with `REGION=…` (the test region below) stays in the list on later runs until
-its two files are deleted. Each build writes what it was cut with beside its files
+its two files are deleted. One of `offline-regions.tsv` that the live map no longer has, after going back to an older one, leaves it. Each build writes what it was cut with beside its files
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
 

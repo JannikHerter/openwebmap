@@ -55,7 +55,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         vm.directionsTo(to)
         finishPreview()
         val preview = checkNotNull(vm.ui.value.route)
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
         assertTrue(http.to(events).isNotEmpty())
         http.requests.clear()
         vm.selectRoute(0)
@@ -68,7 +68,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         finishPreview()
         assertSame(preview, vm.ui.value.route)
         assertNull(vm.ui.value.routeServer)
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
         assertNull(vm.ui.value.along)
         assertTrue(http.to(warnings).isEmpty())
         assertTrue(http.to(events).isEmpty())
@@ -81,7 +81,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         vm.loadRoutes()
         finishPreview()
         assertEquals("https://second.example", vm.ui.value.routeServer)
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
     }
 
     @Test
@@ -265,7 +265,7 @@ class RouteServerTest : ViewModelTestBase() {
         assertTrue(plan.trip.use.low.last() > TripUse(plan.route).use.high.last())
         // the chart of its road types takes the same answer, and another charge changes nothing on the way
         runBlocking { assertEquals(plan.trip.heights, vm.roadBreakdown(plan.route, container.settings.serverUrl)?.heights) }
-        vm.setOptions(container.settings.prefs.value.routeOptions.copy(evStartPct = 10))
+        vm.setOptions { copy(evStartPct = 10) }
         idle()
         assertTrue(vm.ui.value.ev?.trip === plan.trip)
         assertEquals(true, vm.ui.value.ev?.needed)
@@ -280,10 +280,10 @@ class RouteServerTest : ViewModelTestBase() {
         http.on(warnings) { ok(fixture("places/warnings.json")) }
         vm.directionsTo(to)
         idle()
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
         container.settings.update { it.copy(serverUrl = "https://second.example") }
         idle()
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
         val held = CompletableDeferred<Unit>()
         http.on(warnings) {
             withContext(NonCancellable) { held.await() }
@@ -298,7 +298,7 @@ class RouteServerTest : ViewModelTestBase() {
         held.complete(Unit)
         idle()
         assertSame(preview, vm.ui.value.route)
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
     }
 
     private fun suggestCharger() {
@@ -338,12 +338,12 @@ class RouteServerTest : ViewModelTestBase() {
         assertNull(vm.ui.value.routeServer)
         val preview = vm.ui.value.route
         val slower = OwnVehicle("own", fuel = null, rangeKm = 10, batteryKwh = 77.0, maxKw = 50.0)
-        vm.chooseVehicle(slower, vm.prefs.value.routing)
+        vm.chooseVehicle(slower)
         idle()
         val minutes = vm.ui.value.via.single().chargingMinutes
         assertTrue(minutes > accepted.chargingMinutes)
         assertEquals(minutes, vm.ui.value.visits(vm.prefs.value)[1]?.stayMin)
-        vm.setOptions(vm.prefs.value.routing.copy(evRangeKm = 200))
+        vm.setOptions { copy(evRangeKm = 200) }
         idle()
         assertSame(preview, vm.ui.value.route)
         assertEquals(0, vm.ui.value.via.single().chargingMinutes)

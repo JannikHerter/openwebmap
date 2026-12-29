@@ -727,6 +727,9 @@
     <string name="evFromTo">%1$s → %2$s charge</string>
     <string name="evArrive">Arrive with ≈ %1$s charge.</string>
     <string name="evBelowReserve">The charge may drop below what you want to keep.</string>
+    <string name="evStayShort">Stay too short. Allow about %1$s more min of charging to keep your reserve.</string>
+    <string name="evStayUnknown">Charger power unknown. Check whether your stay is long enough.</string>
+    <string name="evTotalStays">%1$s at stops. Total ≈ %2$s.</string>
     <string name="evTimeUnknown">Charging time and trip total unavailable. Charger power is missing.</string>
     <string name="evNoStop">The range covers this trip without charging.</string>
     <string name="evPlanning">Looking for chargers on the way…</string>
@@ -787,6 +790,11 @@
     <string name="wxSourceMeteoalarm">Source: EUMETNET – MeteoAlarm (terms equivalent to CC BY 4.0)</string>
     <string name="wxMeteoalarmDelay" translatable="false">Time delays between this website and the www.meteoalarm.org website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to www.meteoalarm.org.</string>
     <string name="wxWarnings">Weather warnings</string>
+    <string name="wxNoneHere">No weather warnings reported here.</string>
+    <string name="wxNoneSampled">No weather warnings reported at the points checked.</string>
+    <string name="wxUnavailable">Weather warning data unavailable.</string>
+    <string name="wxOutdated">Weather warnings may be out of date.</string>
+    <string name="wxIncomplete">Some weather warnings may be missing.</string>
     <string name="wxMapTime">Time of the warnings</string>
     <string name="wxMapLevels">Severity, from moderate to extreme</string>
     <string name="wxMapModerate">Moderate</string>
@@ -1005,7 +1013,7 @@
         <item quantity="one">Import %d place</item>
         <item quantity="other">Import %d places</item>
     </plurals>
-    <string name="importTracks">This file has tracks but no places to save.</string>
+    <string name="importTracks">Directions use mapped roads and trails. The route may differ from the original GPX.</string>
     <string name="importShapes">Lines, tracks and areas in the file can’t be saved as places.</string>
     <string name="importTooBig">A file is too big to read. For Google Takeout, choose only “Saved” and “Maps (your places)”.</string>
     <string name="importDamaged">Part of a file couldn’t be read, so places may be missing. If it is a ZIP file, unpack it and choose the files in it.</string>
@@ -1231,9 +1239,11 @@
     <string name="meetingSearching">Searching…</string>
     <string name="meetingNone">No cafés or restaurants found around the middle.</string>
     <string name="meetingFailed">The meeting point could not be calculated.</string>
+    <string name="trackOriginal">Original GPX track</string>
+    <string name="trackOriginalHint">The line follows the file exactly. Directions may take a different path.</string>
     <string name="trackFollow">GPX track</string>
     <string name="trackPick">Choose a track to follow</string>
-    <string name="trackChoose">Follow a GPX file</string>
+    <string name="trackChoose">Calculate a route from GPX</string>
     <string name="trackActive">Following your GPX track.</string>
     <string name="trackNotShared">Shared links contain the start and end only.</string>
     <string name="trackClear">Stop</string>

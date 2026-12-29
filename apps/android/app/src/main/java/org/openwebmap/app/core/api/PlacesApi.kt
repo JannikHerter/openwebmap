@@ -254,7 +254,11 @@ data class WeatherWarning(
 }
 
 @Serializable
-private data class WarningsResponse(val warnings: List<WeatherWarning> = emptyList())
+data class WarningsResponse(
+    val warnings: List<WeatherWarning>,
+    /** One per point. Older servers omit it, so an empty answer cannot confirm coverage. */
+    val coverage: List<String> = emptyList(),
+)
 
 @Serializable
 data class AirComponent(val code: String = "", val value: Double = 0.0, val unit: String = "")
@@ -494,15 +498,16 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
      * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
-     * this app can credit ([WARNING_SOURCES]). None when the service has no answer.
+     * this app can credit ([WARNING_SOURCES]). A failed request has unknown coverage.
      */
-    suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
-        if (points.isEmpty()) return emptyList()
+    suspend fun warnings(points: List<LngLat>): WarningsResponse {
+        if (points.isEmpty()) return WarningsResponse(emptyList())
         val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
-        return get<WarningsResponse>(
+        val answer = get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
-        )?.warnings.orEmpty()
+        ) ?: return WarningsResponse(emptyList())
+        return if (answer.coverage.size == points.size) answer else answer.copy(coverage = emptyList())
     }
 
     /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */

@@ -364,8 +364,12 @@ describe("build-routing.sh", () => {
     expect((await buildRouting({}, "swap")).out).toContain("no finished build");
     writeFileSync(stamp, "netherlands-latest.osm.pbf");
     expect((await buildRouting({}, "swap")).out).toContain("different extracts");
-    writeFileSync(stamp, inputs);
+    // (going back to a published graph: regions.sh has got another file since)
+    const published = { STAGED_ROUTING_INPUTS: "netherlands-latest.osm.pbf" };
     writeFileSync(join(next, "admins.sqlite"), "broken");
+    expect((await buildRouting(published, "swap")).out).toContain("cannot check admins.sqlite");
+    writeFileSync(stamp, inputs);
+    expect((await buildRouting(published, "swap")).out).toContain("different extracts");
     // The remote wrapper must not roll a healthy live graph back to an older
     // generation if the staged graph was rejected before the first rename.
     mkdirSync(join(root, "data/valhalla-old"));
