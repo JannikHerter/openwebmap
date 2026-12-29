@@ -234,6 +234,8 @@ export interface AppState {
   plannedWaypoints?: Array<Place | null>;
   /** Automatic stays for this drive only. Reroutes keep the waypoint objects still ahead. */
   charging?: ReadonlyMap<Place, Visit>;
+  /** Stops of the route that were behind already when navigation started (a continued trip). */
+  reachedBefore?: number;
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
@@ -434,7 +436,7 @@ export type Action =
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
-  | { type: "startNavigation"; charging?: AppState["charging"] }
+  | { type: "startNavigation"; charging?: AppState["charging"]; reached?: number }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
   | {
@@ -1384,6 +1386,7 @@ export function reducer(state: AppState, action: Action): AppState {
         view: "navigating" as const,
         plannedWaypoints: state.waypoints,
         charging: action.charging,
+        reachedBefore: action.reached,
       };
       // Driving now: the route (and every reroute) must use today's traffic and closures, not
       // those of the time the trip was planned for. The new route replaces it when it's there.

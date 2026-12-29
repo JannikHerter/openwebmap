@@ -673,10 +673,18 @@ function overviewPadding() {
   };
 }
 
-export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
+export function Navigation({
+  onDriving3d,
+  onDriven,
+}: {
+  onDriving3d: (on: boolean) => void;
+  /** How far the trip is on the route with this line (KeptNavigation.tsx stores it). */
+  onDriven: (at: { shape: LngLat[] | undefined; reached: number; arrived: boolean }) => void;
+}) {
   const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
-  const { routes, selectedRoute, waypoints, routeStatus, options, charging } = useAppState();
+  const { routes, selectedRoute, waypoints, routeStatus, options, charging, reachedBefore } =
+    useAppState();
   const dispatch = useDispatch();
   const selected = routes[selectedRoute];
   const destination = waypoints.at(-1);
@@ -748,7 +756,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // how many of the trip's stops are reached on this route (`stopsReached`): what "stop
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
-  const reached = useRef<{ shape: unknown; n: number; fix?: Fix }>({ shape: undefined, n: 0 });
+  const reached = useRef<{ shape: unknown; n: number; fix?: Fix }>({
+    shape: route?.shape,
+    n: reachedBefore ?? 0,
+  });
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   /** The car has been on the planned route since navigation started. */
@@ -1411,6 +1422,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     fromEndM <= Math.max(ARRIVAL_RADIUS_M, fix?.accuracyM ?? 0);
   if (arrivedNow && route && arrivedOn !== route) setArrivedOn(route);
   const arrived = arrivedNow || (route !== undefined && arrivedOn === route);
+  useEffect(
+    () => onDriven({ shape, reached: behind, arrived }),
+    [onDriven, shape, behind, arrived],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival, even if units change
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just

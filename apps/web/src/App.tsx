@@ -27,6 +27,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
+import { tripWaits } from "./nav/tripWaits.ts";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
 import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
@@ -90,7 +91,9 @@ const SignChecks = lazyNamed(() => import("./signs/SignChecks.tsx"), "SignChecks
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
-const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
+const KeptNavigation = lazyNamed(() => import("./nav/KeptNavigation.tsx"), "KeptNavigation");
+// in the same file, which the trip had loaded: it is there offline too
+const ContinueTrip = lazyNamed(() => import("./nav/KeptNavigation.tsx"), "ContinueTrip");
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
@@ -783,6 +786,8 @@ export function App() {
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
   const [{ speedSigns }] = useMapLayers();
+  // decided at the start (not over another question)
+  const [askAboutTrip] = useState(() => tripWaits() && !tripImport);
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
@@ -836,7 +841,7 @@ export function App() {
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
-            {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
+            {view === "navigating" ? <KeptNavigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
@@ -858,6 +863,7 @@ export function App() {
           <TransferImport />
           <SavedNotice />
           {tripImport ? <DirectionsImport trip={tripImport} /> : null}
+          <ErrorBoundary>{askAboutTrip ? <ContinueTrip /> : null}</ErrorBoundary>
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
