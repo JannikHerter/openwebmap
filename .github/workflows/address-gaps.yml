@@ -1,0 +1,33 @@
+name: Trial - how often are Europe's borders open, and how wide?
+# On 25 December three pieces of 200, 600 and 40 metres were missing in the border of Slovakia, and a region of it was without a country.
+# This lists every administrative border in Europe's store (52236240077) that doesn't close, with its gaps in metres.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-gaps.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 30 }
+  gaps:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: fdd03e0d073d3ea78bebe079e5b9fdcbb517aa84, persist-credentials: false }
+      - run: |
+          (cd engine && cargo build --release --locked -p owm-places 2>&1 | tail -1); mkdir out
+          time gh run download 52236240077 --repo "$GITHUB_REPOSITORY" -n store-without-tiles -D store; rm -rf store/tiles; ls store
+          /usr/bin/time -f "%E, %U s of all cores, %M KB" engine/target/release/owm-places gaps store/old > out/gaps.tsv; wc -l out/gaps.tsv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: address-gaps, path: out/, retention-days: 30 }
