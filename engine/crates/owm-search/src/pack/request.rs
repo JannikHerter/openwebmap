@@ -88,12 +88,12 @@ impl Job for Request {
         let missed = store.missed();
         match self.answer(store) {
             Ok(a) => Step::Done(a),
+            // (what takes too much memory ends at once, also while something is missing)
+            Err(_) if self.memory() > self.pack.limits.memory => Step::Failed,
             Err(Stop::Miss) => Step::Load,
             // (once the rest is there, the answer may not need what is damaged: it doesn't depend on what
-            // arrives first. What takes too much memory ends at once)
-            Err(Stop::Damaged) if store.missed() > missed && self.memory() <= self.pack.limits.memory => {
-                Step::Load
-            }
+            // arrives first)
+            Err(Stop::Damaged) if store.missed() > missed => Step::Load,
             Err(Stop::Damaged) => Step::Failed,
         }
     }

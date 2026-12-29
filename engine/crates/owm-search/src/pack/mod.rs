@@ -947,12 +947,16 @@ impl<'a> Searcher<'a> {
             }
         }
         // a word that no place has: nothing else has to be loaded to know that none fits
-        let unsure = Pending::default();
+        // (one such word is enough, also if what tells it of another one is missing or damaged)
+        let mut unsure = Ok(());
         for i in 0..ask.words.len() {
-            let mut own = forms.iter().filter(|f| f.0 == i);
-            let nowhere = own.try_fold(true, |all, (_, word, prefix)| {
-                Ok(all && unsure.now(self.is_nowhere(word, *prefix))?.unwrap_or(false))
-            })?;
+            let nowhere = forms.iter().filter(|f| f.0 == i).all(|(_, word, prefix)| {
+                self.is_nowhere(word, *prefix).unwrap_or_else(|stop| {
+                    unsure = Err(stop);
+                    false
+                })
+            });
+            self.takes(0)?;
             if nowhere {
                 let out = Rc::new(Found { all: true, ..Found::default() });
                 self.session.borrow_mut().asked.insert(key, out.clone());
@@ -1061,7 +1065,7 @@ impl<'a> Searcher<'a> {
         out.dedup_by_key(|p| p.id);
         if out.is_empty() {
             // (because of a word that no place has? The answer may not depend on what is loaded)
-            unsure.check()?;
+            unsure?;
         }
         let work = lists.iter().map(|l| l.len()).sum();
         let out = Rc::new(Found { places: out, all, work, at_hand, counted: Cell::default() });
