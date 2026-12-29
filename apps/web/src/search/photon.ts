@@ -552,7 +552,7 @@ export function mergeResults(
   /**
    * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
    * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-   * exactly that name in the same country still leads, if the geocoder has it first.
+   * exactly that name in the view leads; one in the same country is second, if the geocoder has it first.
    */
   kind = false,
 ): Place[] {
@@ -560,9 +560,7 @@ export function mergeResults(
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   const around = (p: Place) =>
     near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
-  // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
-  // means it and it is in our country, that of the nearest place found: Çeşme, "fountain", in Turkey,
-  // but in Spain "piscina" is no village in Italy)
+  // our country: that of the nearest place found
   const home =
     kind && view
       ? biased
@@ -570,14 +568,15 @@ export function mergeResults(
           .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
           .sort((a, b) => a.m - b.m)[0]?.country
       : undefined;
-  // (Photon calls a village a "city" too: with a pool in Piscina, that is what is meant)
-  const mayLead = (p: Place) =>
-    !kind ||
-    (MAJOR_KINDS.has(p.kind ?? "") &&
-      p.category !== "place=village" &&
-      normalize(p.name) === q &&
-      ((TOWNS.has(p.category ?? "") && near(p)) ||
-        ((!global[0] || p.id === global[0].id) && (!home || !p.country || p.country === home))));
+  // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
+  // "city" too: with a pool in Piscina, that is what is meant)
+  const calledSo = (p: Place) => TOWNS.has(p.category ?? "") && normalize(p.name) === q;
+  const mayLead = (p: Place) => !kind || (calledSo(p) && near(p));
+  // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
+  // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
+  const town = global
+    .slice(0, 1)
+    .filter((p) => kind && calledSo(p) && !near(p) && (!home || !p.country || p.country === home));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
@@ -743,7 +742,8 @@ export function mergeResults(
   // of a kind of place, whatever else is far away comes after all that is around
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
   const shownAs = order.map((p) => asAirport(asStation(p)));
-  for (const p of [...shownAs.filter((p) => !tooFar(p)), ...shownAs.filter(tooFar)]) {
+  const close = shownAs.filter((p) => !tooFar(p));
+  for (const p of [...close.slice(0, 1), ...town, ...close.slice(1), ...shownAs.filter(tooFar)]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);

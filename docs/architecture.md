@@ -715,11 +715,11 @@ An index of many countries needs five more rules, none of them about single plac
   the distance grows with it, and with the continent in view names that only begin so lose nothing. Nor does
   anything in a city the query names ("aok hof").
 - **The word for a kind of place asks for one around the map.** When the whole search is one ("kino", "hastane":
-  `kinds.txt`, [the apps' table](development.md#the-kinds-of-place-the-search-knows)), whatever is called so loses 0.35
-  each time its distance grows e-fold, from 10 km beyond the view on, however well known it is: 0.24 at 10 km, 0.8
-  at 100 and 1.6 at 1,000 with a street in view. So the castle 19 km away comes before the best known one 115 km away,
-  and with none near, one 100 km away before one 1,400 km away. A town of exactly that name (Çeşme, "fountain") loses it only
-  abroad, and up to 1.0 more from 600 km on; one whose name only begins so ("Kirchen (Sieg)") up to 1.0 from 30 to 330 km. A well-known town
+  `kinds.txt`, [the apps' table](development.md#the-kinds-of-place-the-search-knows)), whatever is called so loses 0.7
+  each time its distance grows e-fold, from 40 km beyond the view on, however well known it is: 0.15 at 10 km, 0.9
+  at 100 and 2.3 at 1,000 with a street in view. So the castle 19 km away comes before the best known one 115 km away,
+  and with none near, one 100 km away before one 1,400 km away. A town of exactly that name (Radnice, "town hall") loses it from
+  50 to 100 km away on, and up to 1.0 more from 600 km on; one whose name only begins so ("Kirchen (Sieg)") up to 1.0 from 30 to 330 km. A well-known town
   whose shown name begins so (Bergen, "berge") nothing.
   What is in every town (a bakery, a school, a hotel: `kinds::everyday`) counts with 0.3 of its importance, or a bakery with an
   article in Wikipedia would beat the one around the corner; a castle, a church or a museum keeps all of it.
@@ -728,12 +728,13 @@ An index of many countries needs five more rules, none of them about single plac
   within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
   often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey.
   The apps offer the kind itself first ("Hospitals nearby").
-- **What isn't of that kind loses up to 0.8**, wherever it is, by the tags in `kinds.txt`: "airport" in the middle of
+- **What isn't of that kind loses up to 1.2**, wherever it is, by the tags in `kinds.txt`: "airport" in the middle of
   Edinburgh is the airport, not the stops called "Airport (Stance 5)", and "kirche" the Lukaskirche, not the bus stop
   "Kirche". So much because a name that begins with the word has 0.42 more than one that ends with it, and an exact one
-  0.72. Less for well-known places (nothing from importance 0.6), 0.4 for a mere `building=yes`, and nothing for a town
-  called so in the map's own country, from importance 0.4 on: Çeşme in Turkey is the resort, but "stade" in France no
-  town in Germany. A village or a suburb always loses all of it, however much its article is read: Piscina in Sardinia is
+  0.72. Less for well-known places (nothing from importance 0.6), 0.6 for a mere `building=yes`, and nothing for a town
+  called so within 50 km. With zoom 4 and below, where the apps ask what is meant anywhere, nor for one in the map's own country
+  from importance 0.4 on: Çeşme in Turkey, but "stade" in France is no town in Germany. The apps show that one second.
+  Not first: Burg and Radnice are as important as Çeşme, and there the castle or the town hall around is meant. A village or a suburb always loses all of it, however much its article is read: Piscina in Sardinia is
   no swimming pool. Among places of the kind it doesn't count where the word is in the name: "krankenhaus" is the next
   hospital, "SRH Krankenhaus Sigmaringen", not the one that begins so 48 km away. Words
   such as "kirche" or "mosque" are kinds for the ranking only: the index doesn't have a place of worship's religion, so
@@ -754,7 +755,7 @@ in Berlin), if one within 100 km leads the biased answer then; a sight keeps its
 When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
 Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
 without a position ("airport" → Heathrow), nor the best known in the view: with a whole town on the map that was the bakery with an article.
-Only a town of exactly that name leads, in the view or, in the same country, when the geocoder has it first (Çeşme),
+Only a town of exactly that name in the view leads; one in the same country that the geocoder has first anywhere is second (Çeşme),
 and the geocoder's order of the others stays: the apps don't know which are of the kind. A terminal it finds for "flughafen"
 is shown as its airport, once, if that is within 5 km (`asAirport`).
 

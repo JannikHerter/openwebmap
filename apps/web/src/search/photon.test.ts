@@ -470,27 +470,29 @@ describe("mergeResults (search bias)", () => {
     expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["other", "inView"]);
     expect(ids("museum", [other, inView], [inView], { kind: false })[0]).toBe("inView");
 
-    // a town of just that name leads, one that only begins so doesn't
+    // a town of just that name is second, the word means both
     const town = (id: string, name: string) =>
       at(id, name, [26.31, 38.32], { kind: "city", category: "place=town" });
     const fountain = at("fountain", "Çeşme", [9.48, 48.15], { category: "amenity=fountain" });
-    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])[0]).toBe("town");
+    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])).toEqual(["fountain", "town"]);
     // (also when the search for it anywhere fails)
     const cesme = { ...town("town", "Çeşme"), tags: { wikidata: "Q1" } };
-    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["town", "fountain"]);
+    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["fountain", "town"]);
     const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
     const both = [spring, cesme];
-    expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
-    // … but not one the geocoder has after others (the one in Germany, for a map of France)
+    expect(ids("çeşme", both, [], { native: both })).toEqual(["spring", "town"]);
+    expect(ids("çeşme", [], [cesme])).toEqual(["town"]);
+    // … but not one the geocoder has after others
     const stade = town("stade", "Stade");
     const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);
     const france = at("france", "Stade de France", [2.36, 48.92], known("leisure=stadium"));
-    expect(ids("stade", [stadium], [france, stade])).toEqual(["stadium", "stade"]);
-    expect(ids("stade", [stadium], [stade, france])).toEqual(["stade", "stadium"]);
-    // … nor one in another country
-    const lead = (country: string) =>
-      ids("stade", [{ ...stadium, country }], [{ ...stade, country: "de" }])[0];
-    expect([lead("fr"), lead("de")]).toEqual(["stadium", "stade"]);
+    const pitch = at("pitch", "Stade municipal", [9.6, 48.2]);
+    expect(ids("stade", [stadium, pitch], [france, stade])).toEqual(["stadium", "pitch", "stade"]);
+    expect(ids("stade", [stadium, pitch], [stade, france])).toEqual(["stadium", "stade", "pitch"]);
+    // … nor one in another country: Stade in Germany, for a map of France
+    const second = (country: string) =>
+      ids("stade", [{ ...stadium, country }, pitch], [{ ...stade, country: "de" }])[1];
+    expect([second("fr"), second("de")]).toEqual(["pitch", "stade"]);
     // … nor one only 64 km away that the geocoder has after others
     const nearTown = { ...town("nearTown", "Radnice"), lngLat: [9.47, 48.6] as LngLat };
     expect(ids("radnice", [stadium], [france, nearTown])[0]).toBe("stadium");

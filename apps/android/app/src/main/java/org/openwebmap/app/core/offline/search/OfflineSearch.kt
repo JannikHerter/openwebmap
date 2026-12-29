@@ -505,17 +505,17 @@ internal object W {
     /** … also for a village whose name only begins with what a shop or a doctor this near is called (search.rs) */
     const val CALLED_KM = 75.0
     /** the word for a kind of place asks for one around the map: this much less with each e-fold of the distance, from KIND_KM on (search.rs) */
-    const val FAR_KIND = 0.35
-    const val KIND_KM = 10.0
+    const val FAR_KIND = 0.7
+    const val KIND_KM = 40.0
     /** … a town the word begins up to 1 less, in full this far beyond FAR_SPOT_KM (search.rs) */
     const val KIND_BY = 300.0
     /** … and this part of its importance for what every town has (search.rs) */
     const val KIND_IMP = 0.3
 
     /** … and what isn't tagged as one of the kind this much less, a mere building=yes SOME_BUILDING */
-    const val OTHER_KIND = 0.8
-    const val SOME_BUILDING = 0.4
-    /** … but from FAR_KM on for a town of exactly that name (Çeşme, "fountain") and a village this important (search.rs) */
+    const val OTHER_KIND = 1.2
+    const val SOME_BUILDING = 0.6
+    /** … but not a town of exactly that name at home (Çeşme, "fountain") this important, asked for anywhere (search.rs) */
     const val KIND_TOWN = 0.4
     /** none of these for places (of a kind asked for: towns) this important, in part from KNOWN to KNOWN_BY above it */
     const val KNOWN = 0.45
@@ -2242,13 +2242,14 @@ class OfflineSearch(val index: RegionIndex) {
                 (v == "city" || v == "town") && vw.name?.startsWith(q.norm) == true -> Town.BEGUN
                 else -> Town.NO
             }
-            // (a town shown by that name isn't too much either: a larger one at home, a small one near)
+            // (a town shown by that name isn't too much either: near, and a larger one at home when asked for
+            // what is meant anywhere)
             val named = town == Town.CALLED && vw.name == q.norm
             // (as far away as one of the kind would be: Radnice in Czechia isn't nearer than the next "radnice")
             val farTown = if (kind && town == Town.CALLED) farKind(away) * (1.0 - ramp(imp, W.KNOWN, W.KNOWN_BY)) else 0.0
             val unlike = (otherKind(k, v, imp) + farTown) * when {
                 !named -> 1.0
-                imp >= W.KIND_TOWN && !abroad(info) -> 0.0
+                bias == null && imp >= W.KIND_TOWN && !abroad(info) -> 0.0
                 else -> ramp(away, 50.0, 50.0)
             }
             val alike = oneOfKind(k, v)

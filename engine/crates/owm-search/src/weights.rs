@@ -127,15 +127,17 @@ pub struct Weights {
     /// around the corner, not the one with an article in Wikipedia
     pub kind_imp: f64,
     /// … and what isn't tagged as one of the kind loses this much, wherever it is: "airport" is not the
-    /// "Airport Tavern". Not well-known places (but a village), nor a town of that name in the map's own country from
-    /// importance `kind_town` on (Çeşme; but in France "stade" is no town in Germany). A mere building=yes
-    /// can be one and loses `some_building`
+    /// "Airport Tavern". Not well-known places (but a village), nor a town of just that name up to 50 km away. A mere
+    /// building=yes can be one and loses `some_building`
     pub other_kind: f64,
     pub some_building: f64,
     /// … and where the word is in the name of one of the kind says nothing (1; 0 = it does): the next
     /// hospital, not the one whose name begins with "Krankenhaus"
     pub kind_name: f64,
-    /// … but from `far_km` on for a town of exactly that name (Çeşme, "fountain"), if it is this important
+    /// neither this nor the distance for a town of exactly that name in the map's own country, from this
+    /// importance on, when the map's position only says the country (zoom ≤ 4): Çeşme ("fountain") in Turkey.
+    /// That is how the apps ask for what is meant anywhere, and they show it second. Around the map it is the
+    /// fountain, the "radnice" (town hall) in Praha, the castle ("burg"): towns called so are as important
     pub kind_town: f64,
     /// none of these for places as important as this (Kraków, Lisbon; after the word for a kind of
     /// place only for towns), in part from `known` to `known_by` above it
@@ -199,12 +201,12 @@ impl Default for Weights {
             far_km: 600.0,
             far_spot_km: 30.0,
             called_km: 75.0,
-            far_kind: 0.35,
-            kind_km: 10.0,
+            far_kind: 0.7,
+            kind_km: 40.0,
             kind_by: 300.0,
             kind_imp: 0.3,
-            other_kind: 0.8,
-            some_building: 0.4,
+            other_kind: 1.2,
+            some_building: 0.6,
             kind_name: 1.0,
             kind_town: 0.4,
             known: 0.45,

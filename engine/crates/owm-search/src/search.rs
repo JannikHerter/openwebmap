@@ -2106,7 +2106,8 @@ fn score(
             ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
             _ => Town::No,
         };
-        // (a town shown by that name isn't too much either: a larger one at home, a small one near)
+        // (a town shown by that name isn't too much either: near, and a larger one at home when asked for
+        // what is meant anywhere)
         let named = matches!(town, Town::Called) && vw.name.as_ref() == Some(&q.norm);
         // (as far away as one of the kind would be: Radnice in Czechia isn't nearer than the next "radnice")
         let unlike = other_kind((k, v), imp)
@@ -2116,7 +2117,7 @@ fn score(
                 0.0
             };
         let unlike = match away {
-            (_, false) if named && imp >= w.kind_town => 0.0,
+            (_, false) if named && bias.is_none() && imp >= w.kind_town => 0.0,
             (km, _) if named => unlike * ramp(km, 50.0, 50.0),
             _ => unlike,
         };

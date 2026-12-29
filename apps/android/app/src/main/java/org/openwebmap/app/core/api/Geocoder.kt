@@ -402,7 +402,7 @@ fun mergeResults(
     /**
      * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the
      * ones around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-     * exactly that name in the same country still leads, if the geocoder has it first.
+     * exactly that name in the view leads; one in the same country is second, if the geocoder has it first.
      */
     kind: Boolean = false,
 ): List<Place> {
@@ -412,15 +412,18 @@ fun mergeResults(
     fun name(p: Place) = names.getOrPut(p.name) { normalize(p.name) }
     fun near(p: Place) = view == null || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000
     fun around(p: Place) = near(p) || (view != null && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000)
-    // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
-    // means it and it is in our country, that of the nearest place found: Çeşme, "fountain", in Turkey,
-    // but in Spain "piscina" is no village in Italy)
+    // our country: that of the nearest place found
     val home = if (!kind || view == null) null
     else biased.filter { it.country != null && around(it) }.minByOrNull { distanceM(it.lngLat, view.center) }?.country
-    // (Photon calls a village a "city" too: with a pool in Piscina, that is what is meant)
-    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && p.category != "place=village" && name(p) == q &&
-        (p.category in TOWNS && near(p) || (global.isEmpty() || p.id == global[0].id) &&
-            (home == null || p.country == null || p.country == home)))
+    // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
+    // "city" too: with a pool in Piscina, that is what is meant)
+    fun calledSo(p: Place) = p.category in TOWNS && name(p) == q
+    fun mayLead(p: Place) = !kind || (calledSo(p) && near(p))
+    // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
+    // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
+    val town = global.take(1).filter {
+        kind && calledSo(it) && !near(it) && (home == null || it.country == null || it.country == home)
+    }
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
@@ -550,7 +553,7 @@ fun mergeResults(
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
     val (far, close) = order.map { asAirport(asStation(it)) }.partition(::tooFar)
-    for (p in close + far) {
+    for (p in close.take(1) + town + close.drop(1) + far) {
         val looks = "${name(p)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id

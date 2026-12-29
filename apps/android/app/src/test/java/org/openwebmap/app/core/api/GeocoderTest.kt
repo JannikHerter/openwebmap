@@ -289,25 +289,27 @@ class GeocoderTest {
         assertEquals(listOf("other", "inView"), ids("museum", listOf(other, inView), listOf(inView, louvre)))
         assertEquals("inView", ids("museum", listOf(other, inView), listOf(inView), kind = false)[0])
 
-        // a town of just that name leads, one that only begins so doesn't
+        // a town of just that name is second, the word means both
         val fountain = at("fountain", "Çeşme", 9.48, 48.15, "amenity=fountain")
         val cesme = at("town", "Çeşme", 26.31, 38.32, "place=town", kind = "city")
-        assertEquals("town", ids("çeşme", listOf(fountain), listOf(cesme))[0])
+        assertEquals(listOf("fountain", "town"), ids("çeşme", listOf(fountain), listOf(cesme)))
         // (also when the search for it anywhere fails)
         val known = cesme.copy(tags = mapOf("wikidata" to "Q1"))
-        assertEquals(listOf("town", "fountain"), ids("çeşme", listOf(known, fountain), emptyList()))
+        assertEquals(listOf("fountain", "town"), ids("çeşme", listOf(known, fountain), emptyList()))
         val both = listOf(at("spring", "Çeşme", 9.79, 48.1, "amenity=fountain"), known)
-        assertEquals(listOf("town", "spring"), ids("çeşme", both, emptyList(), native = both))
-        // … but not one the geocoder has after others (the one in Germany, for a map of France)
+        assertEquals(listOf("spring", "town"), ids("çeşme", both, emptyList(), native = both))
+        assertEquals(listOf("town"), ids("çeşme", emptyList(), listOf(known)))
+        // … but not one the geocoder has after others
         val stade = at("stade", "Stade", 26.31, 38.32, "place=town", kind = "city")
         val stadium = listOf(at("stadium", "Stade Lucien Desprats", 9.48, 48.2, "leisure=stadium"))
         val france = at("france", "Stade de France", 2.36, 48.92, "leisure=stadium", "Q1")
-        assertEquals(listOf("stadium", "stade"), ids("stade", stadium, listOf(france, stade)))
-        assertEquals(listOf("stade", "stadium"), ids("stade", stadium, listOf(stade, france)))
-        // … nor one in another country
-        fun lead(country: String) =
-            ids("stade", stadium.map { it.copy(country = country) }, listOf(stade.copy(country = "de")))[0]
-        assertEquals(listOf("stadium", "stade"), listOf(lead("fr"), lead("de")))
+        val pitch = at("pitch", "Stade municipal", 9.6, 48.2, "leisure=pitch")
+        assertEquals(listOf("stadium", "pitch", "stade"), ids("stade", stadium + pitch, listOf(france, stade)))
+        assertEquals(listOf("stadium", "stade", "pitch"), ids("stade", stadium + pitch, listOf(stade, france)))
+        // … nor one in another country: Stade in Germany, for a map of France
+        fun second(country: String) =
+            ids("stade", stadium.map { it.copy(country = country) } + pitch, listOf(stade.copy(country = "de")))[1]
+        assertEquals(listOf("pitch", "stade"), listOf(second("fr"), second("de")))
         // … nor one only 64 km away that the geocoder has after others
         val nearTown = at("nearTown", "Radnice", 9.47, 48.6, "place=town", kind = "city")
         assertEquals("stadium", ids("radnice", stadium, listOf(france, nearTown))[0])
