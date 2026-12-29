@@ -1154,15 +1154,33 @@ open class AppFlowTest : AppTest() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
         tap("stepsButton")
         waitForTag("compareDepartures")
-        fun planned() = fakeHttp().routeRequests.count { "\"date_time\":{\"type\":1" in it }
+        fun later(body: String) = "\"date_time\":{\"type\":1" in body
+        val http = fakeHttp()
+        fun planned() = http.routeRequests.count(::later)
         assertEquals(0, planned())
+        // The same recorded 402-second drive for every time, including the selected one.
+        val duration = "7 ${app.getString(R.string.minAbbr)}"
+        fun rows(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
+        // Hold each answer until we have seen all the earlier ones on screen.
+        val replies = List(3) { CompletableDeferred<Unit>() }
+        http.beforeRouteReply = { if (later(it)) replies[planned() - 1].await() }
+        try {
+            tap("compareDepartures")
+            for ((i, reply) in replies.withIndex()) {
+                compose.waitUntil(20_000) { planned() >= i + 1 }
+                assertEquals(i + 1, planned())
+                assertEquals(i + 1, rows(duration))
+                assertEquals(3 - i, rows(app.getString(R.string.loading)))
+                reply.complete(Unit)
+            }
+        } finally {
+            replies.forEach { it.complete(Unit) }
+            http.beforeRouteReply = null
+        }
         fun checkTimes() {
-            // The same recorded 402-second drive for every time, including the selected one.
-            val duration = "7 ${app.getString(R.string.minAbbr)}"
-            compose.waitUntil(20_000) { compose.onAllNodesWithText(duration, useUnmergedTree = true).fetchSemanticsNodes().size == 4 }
+            compose.waitUntil(20_000) { rows(duration) == 4 }
             assertEquals(3, planned())
         }
-        tap("compareDepartures")
         checkTimes()
         saveScreen("compare-departures")
         tap("compareDepartures")
