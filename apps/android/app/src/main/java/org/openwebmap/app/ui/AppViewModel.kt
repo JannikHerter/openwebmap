@@ -576,15 +576,13 @@ data class UiState(
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
     val itinerary: TransitItinerary? = null,
-    /**
-     * The route options of a trip opened from a link, for that trip only: they aren't stored as
-     * this device's (web: the options of a URL are not remembered until changed). Null: the
-     * settings' own.
-     */
+    /** The trip's options when they differ from the phone's, including edits made on this trip. */
     val linkOptions: RouteOptions? = null,
+    /** Fuel chosen for a different car on a shared trip. The phone's fuel belongs to its named car. */
+    val linkFuel: CarFuel? = null,
     /**
      * A designed Tour, a two-wheeler intent or a truck link that needs correction keeps its
-     * options on this trip even when edited. Other links' options are taken over when changed.
+     * options on this trip even when edited. For other links the phone remembers just the edits.
      */
     val tripOnly: Boolean = false,
     /**
@@ -1336,7 +1334,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     modeTimes = emptyMap(), modeTimesFor = null,
                     via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
-                ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
+                    linkOptions = null, linkFuel = null, tripOnly = false,
+                )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.RENTALS -> next.copy(rentals = null, rentalLoad = Load.IDLE)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
@@ -3487,7 +3486,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = from, to = to, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(), ev = null,
                 following = false, // a moving position must not pull the map away from the route
                 routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
-                transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
+                transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
+                linkOptions = null, linkFuel = null, tripOnly = false,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -3597,26 +3597,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The route options of the trip: a link's, or the settings' own. */
     private val routing: RouteOptions get() = _ui.value.linkOptions ?: prefs.value.routing
 
-    /** A change of the options: from then on they are this device's, the link's ones included (as the web app's). */
-    fun setOptions(options: RouteOptions) {
+    /**
+     * Apply the same choice to the trip and to the phone separately. For instance, choosing
+     * "avoid tolls" on a shared truck trip should also avoid tolls in my car, but keep my car.
+     */
+    fun setOptions(change: RouteOptions.() -> RouteOptions) = editOptions(!_ui.value.tripOnly, change)
+
+    /** A generic vehicle's engine, range or dimensions must not change a named vehicle on the phone. */
+    private val rememberVehicleDetails: Boolean
+        get() = !_ui.value.tripOnly && (_ui.value.linkOptions == null || prefs.value.vehicle == null)
+
+    fun setVehicleDetails(change: RouteOptions.() -> RouteOptions) = editOptions(rememberVehicleDetails, change)
+
+    private fun editOptions(remember: Boolean, change: RouteOptions.() -> RouteOptions) {
+        val trip = _ui.value
         val old = routing
-        val link = _ui.value.linkOptions
-        if (link != null && _ui.value.tripOnly) {
-            _ui.update { it.copy(linkOptions = options.copy(wheelchair = link.wheelchair)) }
-            loadRoutes(keepShown = true)
-            return
-        }
-        c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
-        _ui.update { it.copy(linkOptions = null) }
+        if (trip.linkOptions != null) _ui.update { it.copy(linkOptions = old.change()) }
+        if (remember) c.settings.update { it.copy(routeOptions = it.routeOptions.change()) }
         // the battery changes where to charge, not the way (web: state.tsx `routeRequestKey`)
-        if (options.withBatteryOf(old) == old) planEv() else loadRoutes(keepShown = true)
+        if (!trip.tripOnly && routing.withBatteryOf(old) == old) planEv() else loadRoutes(keepShown = true)
     }
 
     /** Changing fuel alone keeps the selected route. Leaving electric also clears charging plans. */
     fun setCarFuel(fuel: CarFuel) {
-        c.settings.update { it.copy(carFuel = fuel) }
-        val options = _ui.value.linkOptions ?: prefs.value.routeOptions
-        if (options.electric) setOptions(options.copy(evRangeKm = 0))
+        val remember = rememberVehicleDetails
+        useFuel(fuel, remember)
+        if (routing.electric || (remember && prefs.value.routeOptions.electric)) editOptions(remember) { copy(evRangeKm = 0) }
+    }
+
+    private fun useFuel(fuel: CarFuel?, remember: Boolean) {
+        if (remember && fuel != null) c.settings.update { it.copy(carFuel = fuel) }
+        _ui.update { it.copy(linkFuel = if (remember) null else fuel) }
     }
 
     fun setTripPrices(prices: TripPrices) = c.settings.update { it.copy(tripPrices = prices) }
@@ -3630,27 +3641,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return openPrice(c.fuel.inBox(box ?: return null) ?: return null, energy, country)
     }
 
-    /** One of the user's own vehicles drives the trip that `options` belong to. */
-    fun chooseVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+    /** One of the user's own vehicles drives this trip. */
+    fun chooseVehicle(vehicle: OwnVehicle) {
         val fuel = vehicle.fuel?.takeIf { vehicle.kind == Vehicle.CAR }
-        if (fuel != null) c.settings.update { it.copy(carFuel = fuel) }
-        setOptions(vehicle.applyTo(options))
+        useFuel(fuel, !_ui.value.tripOnly || prefs.value.routeOptions.ownVehicle == vehicle.id)
+        setOptions(vehicle::applyTo)
     }
 
     /** Keeps a new or changed vehicle on this phone and chooses it. */
-    fun saveVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+    fun saveVehicle(vehicle: OwnVehicle) {
         c.settings.update { p ->
             val known = p.vehicles.any { it.id == vehicle.id }
             p.copy(vehicles = if (known) p.vehicles.map { if (it.id == vehicle.id) vehicle else it } else p.vehicles + vehicle)
         }
         changeAfterThisTrip(vehicle) { vehicle.applyTo(it) }
-        chooseVehicle(vehicle, options)
+        chooseVehicle(vehicle)
     }
 
-    fun deleteVehicle(vehicle: OwnVehicle, options: RouteOptions) {
+    fun deleteVehicle(vehicle: OwnVehicle) {
         c.settings.update { p -> p.copy(vehicles = p.vehicles.filter { it.id != vehicle.id }) }
         changeAfterThisTrip(vehicle) { it.anyVehicle(vehicle.kind) }
-        setOptions(options.anyVehicle(vehicle.kind))
+        val kind = vehicle.kind
+        setOptions { anyVehicle(kind) }
     }
 
     /**
@@ -3663,14 +3675,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setWheelchair(on: Boolean) {
-        val link = _ui.value.linkOptions
-        if (link != null && _ui.value.tripOnly) {
-            _ui.update { it.copy(linkOptions = link.copy(wheelchair = on)) }
-            loadRoutes()
-            return
-        }
-        c.settings.update { if (link != null) it.copy(routeOptions = link, wheelchair = on) else it.copy(wheelchair = on) }
-        _ui.update { it.copy(linkOptions = null) }
+        if (!_ui.value.tripOnly) c.settings.update { it.copy(wheelchair = on) }
+        _ui.update { it.copy(linkOptions = it.linkOptions?.copy(wheelchair = on)) }
         loadRoutes()
     }
 
@@ -3716,7 +3722,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
-                tripOnly = options.invalidTruck,
+                linkFuel = null, tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -5455,7 +5461,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
             phonePlan = PhonePlan(
                 s.from, s.via, to, s.routes, s.selectedRoute, s.routesFrom, s.routeServer,
-                s.linkOptions, s.tripOnly, s.track, s.tripTime, s.arriveBy, s.outing,
+                s.linkOptions, s.linkFuel, s.tripOnly, s.track, s.tripTime, s.arriveBy, s.outing,
             ),
         )
     }
@@ -5474,7 +5480,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = plan.from, via = plan.via, to = plan.to,
                 routes = plan.routes, selectedRoute = plan.selectedRoute, routesFrom = plan.routesFrom,
                 routeServer = server, routeLoad = RouteLoad.READY,
-                linkOptions = plan.linkOptions, tripOnly = plan.tripOnly, track = plan.track,
+                linkOptions = plan.linkOptions, linkFuel = plan.linkFuel, tripOnly = plan.tripOnly, track = plan.track,
                 tripTime = plan.tripTime, arriveBy = plan.arriveBy, outing = plan.outing,
             )
         }

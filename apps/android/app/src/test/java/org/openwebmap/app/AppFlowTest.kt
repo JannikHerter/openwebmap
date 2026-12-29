@@ -2584,6 +2584,91 @@ open class AppFlowTest : AppTest() {
         assertEquals(TravelMode.WALK, vm().ui.value.route?.mode)
     }
 
+    private fun openSharedTripOptions(params: String) {
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&$params"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        tap("optionsChip")
+    }
+
+    @Test
+    fun avoidingTollsOnASharedTruckTripKeepsMyCar() {
+        val leaf = OwnVehicle("v1", "Leaf", fuel = null, rangeKm = 240, batteryKwh = 39.0, plugs = setOf(EvPlug.CHADEMO))
+        val mine = leaf.applyTo(RouteOptions(avoidHighways = true))
+        app.container.settings.update { it.copy(vehicles = listOf(leaf), routeOptions = mine) }
+        openSharedTripOptions("mode=auto&veh=truck&th=3.8&tw=20")
+        tap(hasText(app.getString(R.string.avoidTolls)))
+        compose.waitUntil(10_000) {
+            fakeHttp().routeRequests.any { "\"costing\":\"truck\"" in it && "\"height\":3.8" in it && "\"use_tolls\":0.0" in it }
+        }
+        val shared = Uri.parse(vm().tripLink()!!)
+        assertEquals("truck", shared.getQueryParameter("veh"))
+        assertEquals("tolls", shared.getQueryParameter("avoid"))
+        assertEquals(mine.copy(avoidTolls = true), Settings(app).prefs.value.routeOptions)
+        // Turning it on for the truck must not turn it off for the car.
+        tap(hasText(app.getString(R.string.avoidHighways)))
+        assertTrue(Settings(app).prefs.value.routeOptions.avoidHighways)
+
+        pressBack()
+        waitForTag("searchBar")
+        assertNull(vm().ui.value.linkOptions)
+        compose.onNodeWithContentDescription(app.getString(R.string.directions)).performClick()
+        tap("optionsChip")
+        scrollToInSheet("vehicle").assertTextContains("Leaf")
+    }
+
+    @Test
+    fun editingAnotherCarsRangeAndEngineKeepsMyCarUntilIChooseOne() {
+        val golf = OwnVehicle("v1", "Golf")
+        val leaf = OwnVehicle("v2", "Leaf", fuel = null, rangeKm = 240)
+        app.container.settings.update { it.copy(vehicles = listOf(golf, leaf), routeOptions = golf.applyTo(it.routeOptions)) }
+        openSharedTripOptions("mode=auto&ev=400&avoid=ferries")
+        tap("evRange")
+        enterText("numberField", "350", replace = true)
+        tap("numberOk")
+        assertEquals("350", Uri.parse(vm().tripLink()!!).getQueryParameter("ev"))
+        assertEquals(golf, Settings(app).prefs.value.vehicle)
+        tap("carEngine")
+        tap("carEngine-DIESEL")
+        tap("startButton")
+        waitForTag("navBanner")
+        pressBack()
+        waitForTag("directionsPanel")
+        tap("optionsChip")
+        scrollToInSheet("carEngine").assertTextContains(app.getString(R.string.carEngine, app.getString(R.string.engineDiesel)))
+        assertEquals(golf, Settings(app).prefs.value.vehicle)
+
+        tap("vehicle")
+        tap("vehicle-v2")
+        val saved = Settings(app).prefs.value
+        assertEquals(leaf, saved.vehicle)
+        assertFalse(saved.routeOptions.avoidFerries)
+        assertEquals("ferries", Uri.parse(vm().tripLink()!!).getQueryParameter("avoid"))
+    }
+
+    @Test
+    fun editingASharedWalkKeepsThePhonesWheelchairSetting() {
+        app.container.settings.update { it.copy(wheelchair = true) }
+        openSharedTripOptions("mode=pedestrian")
+        tap(hasText(app.getString(R.string.avoidFerries)))
+        compose.onNodeWithTag("wheelchair").assertIsNotSelected()
+        val saved = Settings(app).prefs.value
+        assertTrue(saved.wheelchair)
+        assertTrue(saved.routeOptions.avoidFerries)
+    }
+
+    @Test
+    fun choosingStepFreeWalksDoesNotAdoptTheSharedTripsOtherOptions() {
+        openSharedTripOptions("mode=pedestrian&avoid=ferries")
+        tap("wheelchair")
+        val shared = Uri.parse(vm().tripLink()!!)
+        assertEquals("1", shared.getQueryParameter("wc"))
+        assertEquals("ferries", shared.getQueryParameter("avoid"))
+        val saved = Settings(app).prefs.value
+        assertTrue(saved.wheelchair)
+        assertFalse(saved.routeOptions.avoidFerries)
+    }
+
     @Test
     @RecordedOnly("counts requests to the router while correcting a shared truck")
     fun aTruckLinkWaitsForBothDimensionsBeforeRouting() {
@@ -2616,16 +2701,15 @@ open class AppFlowTest : AppTest() {
         waitForTag("route-0")
         val vm = vm()
         assertEquals(TravelMode.CAR, vm.ui.value.route?.mode)
-        val options = org.openwebmap.app.ui.tripPrefs(vm.ui.value, vm.prefs.value).routeOptions
-        compose.runOnIdle { vm.setOptions(options.copy(avoidTolls = !options.avoidTolls)) }
+        compose.runOnIdle { vm.setOptions { copy(avoidTolls = true) } }
         assertEquals(Vehicle.MOTORCYCLE, vm.ui.value.linkOptions?.vehicle)
         assertEquals(true, vm.ui.value.linkOptions?.wheelchair)
         assertEquals(Vehicle.CAR, app.container.settings.prefs.value.routing.vehicle)
         // but the own car changed during it, and then deleted, is so after it
         val changed = leaf.copy(rangeKm = 220)
-        compose.runOnIdle { vm.saveVehicle(changed, options) }
+        compose.runOnIdle { vm.saveVehicle(changed) }
         assertEquals(changed, app.container.settings.prefs.value.vehicle)
-        compose.runOnIdle { vm.deleteVehicle(changed, options) }
+        compose.runOnIdle { vm.deleteVehicle(changed) }
         assertEquals("" to 0.0, app.container.settings.prefs.value.routeOptions.let { it.ownVehicle to it.evBatteryKwh })
     }
 

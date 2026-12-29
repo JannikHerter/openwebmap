@@ -562,7 +562,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,
-            onClick = { vm.setOptions(prefs.routeOptions.copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard)) },
+            onClick = { vm.setOptions { copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard) } },
             label = { Text(stringResource(R.string.transitBike)) },
             leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
             modifier = Modifier.testTag("bikeOnBoard"),
@@ -571,7 +571,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         if (!prefs.wheelchair) {
             FilterChip(
                 selected = prefs.routeOptions.parkRide,
-                onClick = { vm.setOptions(prefs.routeOptions.copy(parkRide = !prefs.routeOptions.parkRide)) },
+                onClick = { vm.setOptions { copy(parkRide = !prefs.routeOptions.parkRide) } },
                 label = { Text(stringResource(R.string.transitParkRide)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_car, null, size = 18.dp) },
                 modifier = Modifier.testTag("parkRide"),
@@ -581,7 +581,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         if (!prefs.wheelchair && !prefs.routeOptions.bikeOnBoard) {
             FilterChip(
                 selected = prefs.routeOptions.sharing,
-                onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
+                onClick = { vm.setOptions { copy(sharing = !prefs.routeOptions.sharing) } },
                 label = { Text(stringResource(R.string.useSharing)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
                 modifier = Modifier.testTag("sharing"),
@@ -766,8 +766,8 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${o.truckHeightM?.let(::number) ?: "—"}") }, Modifier.testTag("truckHeight"))
                     FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${o.truckWeightT?.let(::number) ?: "—"}") }, Modifier.testTag("truckWeight"))
                 }
-                FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
-                FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
+                FilterChip(o.avoidTolls, { vm.setOptions { copy(avoidTolls = !o.avoidTolls) } }, { Text(stringResource(R.string.avoidTolls)) })
+                FilterChip(o.avoidHighways, { vm.setOptions { copy(avoidHighways = !o.avoidHighways) } }, { Text(stringResource(R.string.avoidHighways)) })
                 if (o.vehicle == Vehicle.CAR && !own) {
                     val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
                     ChoiceChip<CarFuel?>(
@@ -791,16 +791,16 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     ChoiceChip(
                         "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
                         EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
-                    ) { vm.setOptions(o.copy(evStartPct = it)) }
+                    ) { vm.setOptions { copy(evStartPct = it) } }
                     ChoiceChip(
                         "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
                         EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
-                    ) { vm.setOptions(o.copy(evReservePct = it)) }
+                    ) { vm.setOptions { copy(evReservePct = it) } }
                 }
                 if (o.vehicle.supportsEco) {
                     FilterChip(
                         o.eco,
-                        { vm.setOptions(o.copy(eco = !o.eco)) },
+                        { vm.setOptions { copy(eco = !o.eco) } },
                         { Text(stringResource(R.string.ecoRoute)) },
                         Modifier.testTag("eco"),
                         leadingIcon = { OwmIcon(R.drawable.ic_eco, null, size = 16.dp) },
@@ -808,13 +808,13 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 }
             }
             TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
-                vm.setOptions(o.copy(bikeType = it))
+                vm.setOptions { copy(bikeType = it) }
             }
             TravelMode.WALK -> {
                 val hike = !prefs.wheelchair && o.walkType == WalkType.HIKE
                 if (!prefs.wheelchair) {
                     ChoiceChip(stringResource(o.walkType.label), hike, WalkType.entries.map { it to stringResource(it.label) }, "walkType") {
-                        vm.setOptions(o.copy(walkType = it))
+                        vm.setOptions { copy(walkType = it) }
                     }
                 }
                 if (hike) {
@@ -823,7 +823,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                         true,
                         SAC_LEVELS.map { it to sacLabel(it) },
                         "hikeDifficulty",
-                    ) { vm.setOptions(o.copy(hikeDifficulty = it)) }
+                    ) { vm.setOptions { copy(hikeDifficulty = it) } }
                 } else {
                     FilterChip(
                         prefs.wheelchair,
@@ -843,7 +843,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 Modifier.testTag("routeSpeed"),
             )
         }
-        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions { copy(avoidFerries = !o.avoidFerries) } }, { Text(stringResource(R.string.avoidFerries)) })
     }
     when (editing) {
         null -> Unit
@@ -857,7 +857,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 else text.replace(',', '.').toDoubleOrNull()?.takeIf { it >= range.first && it <= range.last }
             },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(speeds = if (v == 0.0) o.speeds - mode else o.speeds + (mode to v))) }
+        ) { v -> vm.setOptions { copy(speeds = if (v == 0.0) speeds - mode else speeds + (mode to v)) } }
         OptionField.EV_RANGE -> NumberDialog(
             title = rangeLabel,
             initial = if (o.electric) rangeValue.toString() else "",
@@ -870,7 +870,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             onDismiss = { editing = null },
         ) { v ->
             // Confirming a rounded miles value unchanged must preserve the exact stored range.
-            if (v != rangeValue.toDouble()) vm.setOptions(o.copy(evRangeKm = (v * units.kmPerUnit).roundToInt()))
+            if (v != rangeValue.toDouble()) vm.setVehicleDetails { copy(evRangeKm = (v * units.kmPerUnit).roundToInt()) }
         }
         else -> {
             val height = editing == OptionField.HEIGHT
@@ -881,7 +881,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 hint = "${number(limits.start)}–${number(limits.endInclusive)}",
                 parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it in limits } },
                 onDismiss = { editing = null },
-            ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
+            ) { v -> vm.setVehicleDetails { if (height) copy(truckHeightM = v) else copy(truckWeightT = v) } }
         }
     }
 }
@@ -1119,7 +1119,7 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
     if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE } || o.avoidPlanned) {
         FilterChip(
             o.avoidPlanned,
-            { vm.setOptions(o.copy(avoidPlanned = !o.avoidPlanned)) },
+            { vm.setOptions { copy(avoidPlanned = !o.avoidPlanned) } },
             { Text(stringResource(R.string.avoidPlanned)) },
             Modifier.padding(horizontal = 16.dp).testTag("avoidPlanned"),
         )
@@ -1739,7 +1739,9 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 
 /** The settings a trip is shown with: a trip opened from a link shows (and is planned with) the link's options. */
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
-    ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
+    ui.linkOptions?.let {
+        settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair, carFuel = ui.linkFuel ?: settings.carFuel)
+    } ?: settings
 
 /**
  * A walk or ride with an Outing: it starts when the Outing's Approach arrives, not now, and
