@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { type SavedPlace, useSaved, withDetails, withSaved } from "../place/saved.ts";
+import { withNote, withSaved } from "../place/saved.ts";
+import { useSaved } from "../place/savedStore.ts";
+import type { Place } from "../search/photon.ts";
 import { type AddPlace, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import {
@@ -44,13 +46,15 @@ export function AddPlacePanel() {
 function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
   const dispatch = useDispatch();
   const [saved, setSaved] = useSaved();
-  const [name, setName] = useState(addPlace?.name ?? "");
-  const [kindId, setKindId] = useState("");
-  const [hours, setHours] = useState("");
-  const [website, setWebsite] = useState("");
-  const [phone, setPhone] = useState("");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [draft, setDraft] = useState(addPlace.draft);
+  const { name, kindId, hours, website, phone, note } = draft;
+  const { form, error } = addPlace;
+  // Keep typing local. When the panel goes away, save its last edit for Back/Forward.
+  const saveDraft = useEffectEvent(() => {
+    if (!addPlace.sent && draft !== addPlace.draft)
+      dispatch({ type: "addPlaceDraft", form, draft });
+  });
+  useLayoutEffect(() => () => saveDraft(), []);
   const sending = !!addPlace.sending;
 
   const kind = MISSING_KINDS.find((k) => k.id === kindId);
@@ -61,9 +65,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
 
   const send = async () => {
     if (!kind || problem || !addPlace.placed || sending) return;
-    const { form } = addPlace;
-    setError(undefined);
-    dispatch({ type: "addPlaceSending", form, sending: true });
+    dispatch({ type: "addPlaceSending", form });
     try {
       const res = await fetch("/api/places/v1/notes", {
         method: "POST",
@@ -97,11 +99,14 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
         });
         return;
       }
-      setError(res.status === 429 ? t("reportTooMany") : t("reportFailed"));
+      dispatch({
+        type: "addPlaceFailed",
+        form,
+        error: res.status === 429 ? "reportTooMany" : "reportFailed",
+      });
     } catch {
-      setError(t("reportFailed"));
+      dispatch({ type: "addPlaceFailed", form, error: "reportFailed" });
     }
-    dispatch({ type: "addPlaceSending", form, sending: false });
   };
 
   const sent = addPlace.sent;
@@ -127,18 +132,16 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             onClick={() => {
               // a reminder on this device of what was reported, with the note's link (a pin
               // saved there before gets the link after its own note)
-              const reported: SavedPlace = {
+              const reported: Place = {
                 id,
                 name: sent.name,
                 lngLat: addPlace.lngLat,
                 ...(sent.category ? { category: sent.category } : {}),
-                note: savedNote,
               };
               setSaved((prev) => {
-                const before = prev.find((p) => p.id === id);
-                if (!before) return withSaved(prev, reported);
-                const note = before.note ? `${before.note}\n${savedNote}` : savedNote;
-                return withDetails(prev, id, { note });
+                const before = prev.find((p) => p.id === id)?.note;
+                const next = withSaved(prev, reported);
+                return next && withNote(next, id, before ? `${before}\n${savedNote}` : savedNote);
               });
             }}
           >
@@ -187,12 +190,16 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             value={name}
             required
             maxLength={MISSING_MAX.name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           />
         </label>
         <label className="report-text">
           {t("addPlaceKind")}
-          <select value={kindId} required onChange={(e) => setKindId(e.target.value)}>
+          <select
+            value={kindId}
+            required
+            onChange={(e) => setDraft({ ...draft, kindId: e.target.value })}
+          >
             <option value="" disabled>
               {t("addPlaceChoose")}
             </option>
@@ -214,7 +221,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             value={hours}
             maxLength={MISSING_MAX.hours}
             placeholder={t("addPlaceHoursExample")}
-            onChange={(e) => setHours(e.target.value)}
+            onChange={(e) => setDraft({ ...draft, hours: e.target.value })}
           />
         </label>
         <label className="report-text">
@@ -229,7 +236,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             value={website}
             maxLength={MISSING_MAX.website}
             placeholder="https://"
-            onChange={(e) => setWebsite(e.target.value)}
+            onChange={(e) => setDraft({ ...draft, website: e.target.value })}
           />
         </label>
         <label className="report-text">
@@ -239,7 +246,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             dir="ltr"
             value={phone}
             maxLength={MISSING_MAX.phone}
-            onChange={(e) => setPhone(e.target.value)}
+            onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
           />
         </label>
         <label className="report-text">
@@ -253,7 +260,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             rows={2}
             maxLength={MISSING_MAX.note}
             required={!!kind && kind.tags.length === 0}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => setDraft({ ...draft, note: e.target.value })}
           />
         </label>
         <p className="dialog-note">{t("addPlaceHint")}</p>
@@ -262,7 +269,7 @@ function AddPlaceForm({ addPlace }: { addPlace: AddPlace }) {
             {problem === "website" ? t("addPlaceBadWebsite") : t("addPlaceBadPhone")}
           </p>
         ) : null}
-        {error ? <p className="status error">{error}</p> : null}
+        {error ? <p className="status error">{t(error)}</p> : null}
         <div className="report-actions">
           {/* (while sending: the answer says whether the note went out; leaving by back is
               still possible, the note goes out anyway) */}

@@ -156,7 +156,7 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
     val d = data ?: return
     if (d.signals.isNotEmpty() && !walking) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeSignals"), verticalAlignment = Alignment.CenterVertically) {
-            OwmIcon(R.drawable.ic_traffic_light, null, size = 16.dp)
+            OwmIcon(R.drawable.ic_traffic, null, size = 16.dp)
             Text(
                 if (d.signals.size == 1) stringResource(R.string.trafficLightOne) else stringResource(R.string.trafficLights, d.signals.size.toString()),
                 Modifier.padding(start = 8.dp),

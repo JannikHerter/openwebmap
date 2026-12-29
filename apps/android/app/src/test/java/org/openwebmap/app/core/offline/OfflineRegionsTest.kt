@@ -669,6 +669,33 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `a lane trace with no matching road tries the phone without delaying live times`() = runTest {
+        val path = "/api/route/trace_route"
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = fixture("trace/koeln-car-lanes.json")
+        val connection = RoutingHttp(
+            http, regions = { listOf(koeln) }, tilesOf = { tiles },
+            engine = { _, _, _ -> ok(lanes) }, offlineFirst = { false }, nowMs = { now },
+        )
+        val router = Router(connection, { "en" }) { "" }
+        val noSegment = """{"code":"NoSegment","message":"One of the supplied input coordinates could not snap to street segment."}"""
+        http.on(path) { HttpResponse(400, noSegment) }
+        assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
+        http.on(path) { ok(serverRoute) }
+        assertEquals(10.0, router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+        assertEquals(2, http.to(path).size)
+
+        // A server failure still pauses both kinds of trace, even with the same body.
+        http.on(path) { HttpResponse(503, noSegment) }
+        assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
+        http.on(path) { ok(serverRoute) }
+        assertNull(router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+        assertEquals(3, http.to(path).size)
+        now += RoutingHttp.SERVER_DOWN_MS
+        assertEquals(10.0, router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+    }
+
+    @Test
     fun `unusable lane replies and offline mode still get lanes from the phone`() = runTest {
         val path = "/api/route/trace_route"
         val route = routeFixture("route/koeln-car.json")
@@ -795,7 +822,7 @@ class OfflineRegionsTest {
             avoid = { from ->
                 // asked from where the route starts
                 assertEquals(dom, from)
-                avoid
+                avoid.map { listOf(it) }
             },
         )
         return routing to bodies
@@ -819,18 +846,40 @@ class OfflineRegionsTest {
     }
 
     @Test
-    fun `with no way round the closures known of, the phone's router gives the way through`() = runTest {
-        // the destination lies behind one
-        val (routing, bodies) = phoneWith(closed) { body ->
-            if ("exclude_locations" in body) HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
-            else HttpResponse(200, "through")
+    fun `the phone keeps the other closure and the request's own exclusions on the way through`() = runTest {
+        val own = LngLat(6.9, 50.9)
+        val blocked = LngLat(6.95, 50.9389)
+        val other = LngLat(6.951, 50.9392)
+        // These two are nearer the stops, but the way through takes neither.
+        val nearby = listOf(LngLat(6.958, 50.943), LngLat(6.94, 50.937))
+        val (routing, bodies) = phoneWith((nearby + blocked + other).map { ExcludedSpot(it.lon, it.lat) }) { body ->
+            val spots = excluded(body)
+            when {
+                blocked in spots -> HttpResponse(400, """{"error_code":442}""")
+                other in spots -> ok("detour")
+                else -> ok(serverRoute)
+            }
         }
-        val response = routing.postJson("/api/route/route", request)
-        assertEquals("through", response.body)
-        assertTrue(response.local)
+        val body = request.dropLast(1) + ""","exclude_locations":[{"lon":6.9,"lat":50.9}]}"""
+        val response = routing.postJson("/api/route/route", body)
         assertTrue(response.retriedWithoutClosures)
-        assertEquals(2, bodies.size)
-        assertEquals(emptyList<LngLat>(), excluded(bodies.last()))
+        assertEquals("detour", response.body)
+        assertEquals(listOf(own) + nearby + other, excluded(bodies.last()))
+        assertEquals(4, bodies.size)
+    }
+
+    @Test
+    fun `the phone bounds retries even when there is no way round any closure`() = runTest {
+        val reports = List(40) { ExcludedSpot(6.95 + it * 0.00001, 50.9389) }
+        for (reachable in listOf(false, true)) {
+            val (routing, bodies) = phoneWith(reports) { body ->
+                if (reachable && "exclude_locations" !in body) ok(serverRoute) else HttpResponse(400, """{"error_code":442}""")
+            }
+            val response = routing.postJson("/api/route/route", request)
+            assertEquals(reachable, response.ok)
+            assertTrue(response.local)
+            assertEquals(if (reachable) 4 else 2, bodies.size)
+        }
     }
 
     @Test

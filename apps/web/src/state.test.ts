@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/valhalla.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
@@ -43,7 +44,7 @@ describe("reducer", () => {
       waypoints: [place(6), place(8)],
       categories: ["cafe" as const],
     };
-    const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
+    const card = reducer(trip, { type: "showPlace", place: place(7) });
     const list = { ...trip, view: "category" as const };
     const inVenue = reducer(trip, { type: "showPlace", place: place(7), fromDirectory: true });
     const directory = { ...card, directory: { query: "garden", kind: null } };
@@ -88,14 +89,13 @@ describe("reducer", () => {
     expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
   });
 
-  it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
+  it("a late answer belongs to its own form, even after another one opens", () => {
     const at: [number, number] = [6.95, 50.94];
     const first = reducer(initialState, { type: "openAddPlace", lngLat: at });
-    const form = first.addPlace?.form ?? 0;
-    const sending = reducer(first, { type: "addPlaceSending", form, sending: true });
+    const form = first.addPlace?.form ?? -1;
+    const sending = reducer(first, { type: "addPlaceSending", form });
     expect(sending.addPlace?.sending).toBe(true);
-    // back there later: a form waiting for an answer that went to the page of then
-    expect(snapshotOf(sending).addPlace?.sending).toBeUndefined();
+    const snapshot = structuredClone(snapshotOf(sending));
     // closed while sending, another one opened: a new form
     const second = reducer(reducer(sending, { type: "closeAddPlace" }), {
       type: "openAddPlace",
@@ -103,11 +103,12 @@ describe("reducer", () => {
     });
     expect(second.addPlace?.form).not.toBe(form);
     const sent = { url: "https://www.openstreetmap.org/note/7", name: "A" };
-    expect(reducer(second, { type: "addPlaceSent", form, sent })).toBe(second);
-    expect(reducer(second, { type: "addPlaceSending", form, sending: false })).toBe(second);
+    const answered = reducer(second, { type: "addPlaceSent", form, sent });
+    expect(answered.addPlace).toBe(second.addPlace);
+    expect(reducer(answered, { type: "restore", snapshot }).addPlace?.sent).toEqual(sent);
     // the pin stays while its note is on its way
-    const own = second.addPlace?.form ?? 0;
-    const busy = reducer(second, { type: "addPlaceSending", form: own, sending: true });
+    const own = second.addPlace?.form ?? -1;
+    const busy = reducer(second, { type: "addPlaceSending", form: own });
     expect(reducer(busy, { type: "moveAddPlace", lngLat: at }).addPlace?.lngLat).toEqual([
       6.96, 50.95,
     ]);
@@ -179,6 +180,18 @@ describe("reducer", () => {
     expect(
       reducer(changed, { type: "restore", snapshot: snapshotOf(driving) }).options.speeds,
     ).toEqual(speeds);
+    // an own vehicle edited or deleted there is so on the device, another one is for that trip
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const owner = reducer(reopened, { type: "home" });
+    const ours = reducer(owner, { type: "setOptions", options: leaf });
+    const there = reducer(ours, { type: "restore", snapshot: snapshotOf(tour) });
+    const after = (options: Partial<RouteOptions>, edited?: string) =>
+      reducer(reducer(there, { type: "setOptions", options, edited }), { type: "home" }).options;
+    expect(after({ ...leaf, evRangeKm: 220 }, "leaf")).toMatchObject({ ...leaf, evRangeKm: 220 });
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    expect(after(none, "leaf")).toMatchObject(none);
+    expect(after(none)).toMatchObject(leaf);
     // and back from it to before: no Tour any more
     expect(
       reducer(back, { type: "restore", snapshot: snapshotOf(driving) }).beforeTour,
@@ -341,6 +354,44 @@ describe("reducer", () => {
     expect(arrived.plannedWaypoints).toEqual([place(6), named]);
   });
 
+  it("a stop keeps its stay when its address comes, when it moves and when it is dragged", () => {
+    const pin = { ...place(7), isPin: true };
+    const visit = { stayMin: 45 };
+    const trip = reducer(
+      { ...initialState, view: "directions", mode: "pedestrian", waypoints: [place(6), pin, null] },
+      { type: "setVisit", index: 1, visit },
+    );
+    const named = reducer(trip, { type: "nameWaypoint", pin, place: { ...pin, name: "Bonn" } });
+    expect(named.waypoints[1]).toEqual({ ...pin, name: "Bonn", visit });
+    const dragged = { type: "setWaypoint", index: 1, place: place(8) } as const;
+    expect(reducer(named, { ...dragged, moved: true }).waypoints[1]).toEqual({
+      ...place(8),
+      visit,
+    });
+    // another place there: the stay was for the first
+    expect(reducer(named, dragged).waypoints[1]).toEqual(place(8));
+    const moved = reducer(named, {
+      type: "reorderWaypoints",
+      order: [1, 0, 2],
+      basedOn: tripKey(named),
+    });
+    expect(moved.waypoints[0]?.visit).toEqual(visit);
+    expect(reducer(moved, { type: "setVisit", index: 0 }).waypoints[0]).not.toHaveProperty("visit");
+  });
+
+  it("only a drive is planned again for a stay: a walk takes as long at any time", () => {
+    const trip = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), place(7), place(8)],
+      routes: [{} as never],
+      routeStatus: "ready" as const,
+    };
+    const set = { type: "setVisit", index: 1, visit: { stayMin: 45 } } as const;
+    expect(reducer({ ...trip, mode: "pedestrian" }, set).routes).toBe(trip.routes);
+    expect(reducer({ ...trip, mode: "auto" }, set).routes).toEqual([]);
+  });
+
   it("removing the stop being chosen on the map cancels the pick, even at the end", () => {
     const waypoints = [place(6), place(7), place(8)];
     for (const index of [1, 2]) {
@@ -473,6 +524,18 @@ describe("reducer", () => {
     const changed = reducer(electric, { type: "setOptions", options: { avoidTolls: true } });
     const ready = reducer(changed, { type: "routesLoaded", routes: [{} as never] });
     expect(reducer(ready, { type: "restore", snapshot: snapshotOf(driving) }).routes).toEqual([]);
+    // an own vehicle belongs to the device: added, edited or deleted, it isn't the trip's of then
+    const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
+    const own = reducer(electric, { type: "setOptions", options: leaf });
+    expect(reducer(own, { type: "restore", snapshot: snapshotOf(driving) }).options).toMatchObject(
+      leaf,
+    );
+    const { ownVehicle, evRangeKm, evBatteryKwh } = DEFAULT_ROUTE_OPTIONS;
+    const none = { ownVehicle, evRangeKm, evBatteryKwh };
+    const deleted = reducer(own, { type: "setOptions", options: none });
+    expect(reducer(deleted, { type: "restore", snapshot: snapshotOf(own) }).options).toMatchObject(
+      none,
+    );
   });
 
   it("keeps a pin address that arrived while its stops were being reordered", () => {
@@ -736,6 +799,7 @@ describe("fewer transfers", () => {
       type: "itinerariesLoaded",
       requestedAt: Date.parse("2026-11-20T18:09:45Z"),
       itineraries: itineraries.slice(1),
+      cursors: { earlier: "before" },
     });
     expect(loaded.selectedRoute).toBe(0);
     const paged = reducer(loaded, {
@@ -776,6 +840,39 @@ describe("preferred transit modes", () => {
     );
   const order = (state: AppState) => transitOrder(state).map(([index]) => index);
 
+  it.each(["depart at", "leave now"])(
+    "respects the original minute after paging earlier (%s)",
+    (when) => {
+      const at = Date.parse("2026-11-20T10:00:45Z");
+      const early = { ...bus, id: "early", start: Date.parse("2026-11-20T09:55Z") };
+      const onTime = { ...bus, id: "on time", start: Date.parse("2026-11-20T10:05Z") };
+      const train = { ...direct, start: onTime.start + 60_000 };
+      const loaded = reducer(
+        {
+          ...initialState,
+          mode: "transit",
+          transitTime: when === "leave now" ? { arriveBy: false } : { arriveBy: false, time: at },
+        },
+        {
+          type: "itinerariesLoaded",
+          requestedAt: when === "leave now" ? onTime.start + 45_000 : early.start,
+          itineraries: [train, onTime],
+          cursors: { earlier: "before" },
+        },
+      );
+      const paged = reducer(loaded, {
+        type: "itinerariesLoaded",
+        page: "earlier",
+        itineraries: [early],
+      });
+      const chosen = prefer(paged);
+      expect(chosen.itineraries[chosen.selectedRoute]?.id).toBe(onTime.id);
+      expect(order(chosen)).toEqual([1, 0, 2]);
+      const manual = reducer(chosen, { type: "selectRoute", index: 0 });
+      expect(manual.itineraries[manual.selectedRoute]).toBe(early);
+    },
+  );
+
   it("puts mixed trips with any selected mode first, not cancelled or late ones", () => {
     const depart = prefer({});
     expect(order(depart)).toEqual([2, 3, 0, 1]);
@@ -794,6 +891,15 @@ describe("preferred transit modes", () => {
     const both = prefer({ fewerTransfers: true });
     expect(order(both)).toEqual([3, 2, 0, 1]);
     expect(both.selectedRoute).toBe(3);
+  });
+
+  it("selects a trip with a shared vehicle only when no other uses the modes", () => {
+    const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
+    const byBike = { ...metro, legs: [...metro.legs, rental] };
+    const chosen = (...trips: AppState["itineraries"]) =>
+      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
+    expect(chosen(direct, byBike)).toBe(1);
+    expect(chosen(direct, byBike, bus)).toBe(2);
   });
 });
 

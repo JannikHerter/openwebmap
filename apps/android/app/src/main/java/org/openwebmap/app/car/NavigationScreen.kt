@@ -108,8 +108,11 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     null -> null
                 }
                 val where = listOfNotNull(state.destination?.name?.forCar()?.takeIf { it.isNotEmpty() }, side)
-                val info = MessageInfo.Builder(carContext.getString(R.string.arrived))
-                    .setImage(maneuverCarIcon(carContext, state.route.maneuvers.lastOrNull()?.type ?: 4))
+                val message = state.destinationGapM?.let {
+                    carContext.getString(R.string.routeEndsShort, formatDistance(it, env.locale, env.distanceUnits))
+                } ?: carContext.getString(R.string.arrived)
+                val info = MessageInfo.Builder(message)
+                    .setImage(maneuverCarIcon(carContext, state.maneuvers.lastOrNull()?.type ?: 4))
                 if (where.isNotEmpty()) info.setText(where.joinToString(" · "))
                 template.setNavigationInfo(info.build())
             }
@@ -152,7 +155,10 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (progress != null && !state.arrived) {
             val line = if (carContext.carAppApiLevel >= API_NOTICES) tripLine(state) else null
             template.setDestinationTravelEstimate(
-                travelEstimate(progress.remainingM, state.remainingS, env.distanceUnits, line?.first, line?.second, state.destination?.lngLat),
+                travelEstimate(
+                    progress.remainingM, state.remainingS, env.distanceUnits, line?.first, line?.second, state.destination?.lngLat,
+                    arrivesAt = state.arrivesAt(System.currentTimeMillis()),
+                ),
             )
         }
         return template.build()

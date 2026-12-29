@@ -1,5 +1,5 @@
 import type { StreetPicture } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { allowedSource, allowFederatedHosts } from "../src/proxy.ts";
 import { createApp } from "../src/server.ts";
 import {
@@ -103,6 +103,31 @@ describe("parseStreetItem", () => {
     expect(tileSource(tiled, 7, 3)).toBe("https://nl.panoramax.xyz/derivates/18/4f/tiles/7_3.jpg");
     expect(tileSource(tiled, 8, 0)).toBeUndefined();
     expect(parseStreetItem(item, proxied)?.tiles).toBeUndefined();
+  });
+
+  it("loads the sign and panel at full resolution on IGN's direct storage URLs", () => {
+    const root =
+      "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e1/40/83/d7/8149-49d9-858c-285b5514ace1";
+    const ign = {
+      ...item,
+      properties: {
+        ...item.properties,
+        license: "etalab-2.0",
+        "tiles:tile_matrix_sets": {
+          geovisio: { tileMatrix: [{ matrixWidth: 16, matrixHeight: 8 }] },
+        },
+      },
+      assets: { sd: { href: `${root}/sd.jpg` } },
+      asset_templates: { tiles: { href: `${root}/tiles/{TileCol}_{TileRow}.jpg` } },
+    };
+    expect(parseStreetItem(ign, proxied)).toMatchObject({
+      url: proxied(ign.assets.sd.href),
+      tiles: { cols: 16, rows: 8 },
+      license: "etalab-2.0",
+    });
+    expect(tileSource(ign, 15, 7)).toBe(`${root}/tiles/15_7.jpg`);
+    expect(allowedSource(`${root}/hd.jpg`)).toBe(false);
+    expect(allowedSource(ign.assets.sd.href.replace("/derivates/", "/main-pictures/"))).toBe(false);
   });
 
   it("ignores malformed neighbour ids", () => {
@@ -230,6 +255,10 @@ const commonsPage = (pageid: number, lat: number, lon: number, extra: object = {
       descriptionurl: `https://commons.wikimedia.org/wiki/File:${pageid}.jpg`,
       extmetadata: {
         DateTimeOriginal: { value: "Taken on 12 May 2022, 15:51:35" },
+        Credit: {
+          value:
+            "This file comes from <b>Mapillary</b>, a service for sharing geotagged photos. All photos are under a CC BY-SA 4.0 license meaning the individual photographer must be credited for each image.",
+        },
         Artist: { value: 'eserte <span class="noprint"><a href="//commons"><img></a></span>' },
         LicenseShortName: { value: "CC BY-SA 4.0" },
       },
@@ -319,13 +348,16 @@ describe("Commons 360° pictures", () => {
     });
   });
 
-  it("credits the first line of the author field", () => {
+  it("drops files with unsupported licences or extra credit instructions before signing", () => {
     const page = commonsPage(3, 52.5, 13.4);
     const meta = page.imageinfo[0]?.extmetadata as Record<string, { value: string }>;
-    meta.Artist = {
-      value: '<a href="//commons">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)',
-    };
-    expect(parseCommonsPanorama(page, proxied)?.author).toBe("A. Author.");
+    const sign = vi.fn(proxied);
+    meta.Permission = { value: "Link to my website" };
+    expect(parseCommonsPanorama(page, sign)).toBeUndefined();
+    delete meta.Permission;
+    meta.LicenseShortName = { value: "GFDL" };
+    expect(parseCommonsPanorama(page, sign)).toBeUndefined();
+    expect(sign).not.toHaveBeenCalled();
   });
 
   it("skips partial panoramas and files without a position", () => {
@@ -339,6 +371,16 @@ describe("Commons 360° pictures", () => {
 
   it("searches {{Pano360}} files around the point", () => {
     const url = decodeURIComponent(commonsSearchUrl(13.3895, 52.5139, 30));
+    expect(new URL(url).searchParams.get("iiextmetadatafilter")?.split("|")).toEqual(
+      expect.arrayContaining([
+        "Artist",
+        "LicenseShortName",
+        "Permission",
+        "Attribution",
+        "Credit",
+        "DateTimeOriginal",
+      ]),
+    );
     expect(url).toContain("hastemplate:Pano360 nearcoord:30m,52.51390,13.38950");
   });
 });

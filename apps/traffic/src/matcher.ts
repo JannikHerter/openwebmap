@@ -5,6 +5,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
 import { packMatch, unpackMatch } from "./packed-match.ts";
 import { type CoordPool, hasGap, lineLengthM, type StoredCoords, toPositions } from "./polyline.ts";
+import { placePoint, type RoadPoint, roadPointKey } from "./road-point.ts";
 import { placeStretch, type Stretch, stretchKey } from "./stretch.ts";
 import type { LocatedEdge, MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 
@@ -14,6 +15,8 @@ const MATCH_VERSION = 1;
 const LOCATE_VERSION = 1;
 /** Same for stretches given by their two ends (the rules in `stretch.ts`). */
 const STRETCH_VERSION = 1;
+/** Same for points with a driving direction (the rules in `road-point.ts`). */
+const POINT_VERSION = 1;
 /** Failed matches are retried after this long (e.g. after the routing graph was updated). */
 const FAILED_TTL_MS = 24 * 3600_000;
 
@@ -180,6 +183,19 @@ export class Matcher {
     });
   }
 
+  /** The edge a point with a driving direction lies on (`road-point.ts`), cached like matches. */
+  async placePoint(point: RoadPoint): Promise<MatchResult | undefined> {
+    return this.resolve(pointKey(point), async () => {
+      const result = await placePoint(this.valhalla, point);
+      return result && { result, accepted: true };
+    });
+  }
+
+  /** `cached`, for `placePoint`. */
+  cachedPoint(point: RoadPoint): MatchResult | undefined | null {
+    return this.lookup(pointKey(point));
+  }
+
   /** The cached answer for a key, or `ask`'s (one of `concurrency` at a time), then cached. */
   private async resolve(
     key: string,
@@ -256,11 +272,11 @@ export class Matcher {
    * graph is rebuilt, so cached matches of an older build must not be used: they would put
    * speeds and closures on the wrong roads. Returns true if the cache was cleared.
    */
-  setGraphVersion(version: string): boolean {
+  setGraphVersion(version: string, replaced = false): boolean {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'graph'").get() as
       | { value: string }
       | undefined;
-    if (row?.value === version) return false;
+    if (!replaced && row?.value === version) return false;
     this.generation++;
     this.located.clear();
     this.db.exec("DELETE FROM packed; DELETE FROM locates");
@@ -299,6 +315,8 @@ export class Matcher {
     this.waiting.shift()?.();
   }
 }
+
+const pointKey = (point: RoadPoint) => `point${POINT_VERSION}|${roadPointKey(point)}`;
 
 function keyOf(req: MatchRequest, options: string): string {
   const hash = createHash("sha1");

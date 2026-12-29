@@ -46,7 +46,8 @@ assemble the file when it is asked for.
    hard link, which kept the whole previous graph on the disk until the regions were built again,
    and can't be made to a graph that is packed itself, [ADR 0022](0022-packed-data-files.md)). The monthly update renames new archives into place (`swap-staged.sh`,
    `download.sh`); the links keep the old ones for the builds that are still listed, and the
-   next `build-offline.sh` lists new builds and removes the links nothing names any more. A
+   next `build-offline.sh` lists each region's new build when it is ready and removes the older one, and at the
+   end the links nothing names any more. A
    build's file never changes under its name: a recipe whose source has another size or time
    is answered 404 (an archive overwritten in place), never with other bytes.
 4. **Served by the places service** (`apps/places/src/offline-files.ts`, `/v1/offline/<file>`):

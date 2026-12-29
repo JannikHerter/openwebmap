@@ -12,11 +12,58 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("links both Madrid registers and their licence", () => {
+    for (const [title, dataset] of [
+      ["Fuentes de agua para beber", "300051-0-fuentes"],
+      ["Aseos públicos fijos con publicidad", "300103-0-aseos-publicos-operativos"],
+    ]) {
+      expect(
+        licenseParts(
+          `Ayuntamiento de Madrid (${title}, datos filtrados y convertidos, CC BY 4.0) · 2026-12-28`,
+        ),
+      ).toEqual([
+        "Ayuntamiento de Madrid (",
+        { text: title, url: `https://datos.madrid.es/dataset/${dataset}/information` },
+        ", datos filtrados y convertidos, ",
+        { text: "CC BY 4.0", url: BY4 },
+        ") · 2026-12-28",
+      ]);
+    }
+  });
+
   it("knows the fuel prices' licences", () => {
+    expect(licenseUrl("etalab-2.0")).toBe(licenseUrl("Licence Ouverte 2.0"));
+    expect(licenseUrl("MIT")).toBe("https://opensource.org/license/mit");
+    expect(licenseUrl("CeCarburant")).toBe("https://cecarburant.ro");
+    expect(licenseUrl("www.cyfuel.online")).toBe("https://www.cyfuel.online/data/prices.json");
     expect(licenseUrl("Licence Ouverte 2.0")).toBe(
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
     );
+    // (an older text)
+    const v1 = "https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf";
+    expect(licenseUrl("Licence Ouverte 1.0")).toBe(v1);
+    expect(licenseParts("JCDecaux (Licence Ouverte 1.0)")[1]).toEqual({
+      text: "Licence Ouverte 1.0",
+      url: v1,
+    });
     expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
+  });
+
+  it("knows Romania's open licence, and doesn't take it for the UK's", () => {
+    const url = "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf";
+    expect(licenseUrl("OGL-ROU-1.0")).toBe(url);
+    expect(licenseParts("Informatică Feroviară (OGL-ROU-1.0)")).toEqual([
+      "Informatică Feroviară (",
+      { text: "OGL-ROU-1.0", url },
+      ")",
+    ]);
+    expect(licenseUrl("OGL-ROU-1.0.1")).toBeUndefined();
+  });
+
+  it("knows the Catalan government's licence", () => {
+    const url = "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies";
+    expect(licenseUrl("Llicència oberta d'ús d'informació - Catalunya")).toBe(url);
+    expect(licenseUrl("Llicència oberta d’ús d’informació – Catalunya")).toBe(url);
   });
 
   it("links each of several licences", () => {
@@ -34,11 +81,21 @@ describe("licenseParts", () => {
   it("knows the spellings the feeds and Commons use", () => {
     const urls = (text: string) =>
       licenseParts(text).flatMap((p) => (typeof p === "string" ? [] : [[p.text, p.url]]));
+    const austria = "Datenquelle: Land Oberösterreich - data.ooe.gv.at";
+    const basel = "Amt für Umwelt und Energie Basel-Stadt";
+    expect(urls(`${austria}, ${basel} (CC BY 4.0)`)).toEqual([
+      [austria, "https://www.data.gv.at/katalog/datasets/505a4929-6fb4-4dea-b7ea-048b5789ae29"],
+      [basel, "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station"],
+      ["CC BY 4.0", BY4],
+    ]);
     expect(urls("© Jane · CC BY-SA 3.0 de · Wikimedia Commons")).toEqual([
       ["CC BY-SA 3.0 de", "https://creativecommons.org/licenses/by-sa/3.0/de/"],
     ]);
     expect(urls("CC BY-SA 3.0 igo")).toEqual([
       ["CC BY-SA 3.0 igo", "https://creativecommons.org/licenses/by-sa/3.0/igo/"],
+    ]);
+    expect(urls("Tper (CC BY 3.0 IT)")).toEqual([
+      ["CC BY 3.0 IT", "https://creativecommons.org/licenses/by/3.0/it/"],
     ]);
     expect(urls("CC BY-SA 2.5 nl")).toEqual([
       ["CC BY-SA 2.5 nl", "https://creativecommons.org/licenses/by-sa/2.5/nl/"],
@@ -77,6 +134,28 @@ describe("licenseParts", () => {
       ],
       ["Opendata BY ASK", "https://opendata.swiss/en/terms-of-use#terms_by_ask"],
     ]);
+    expect(
+      urls(
+        "Velospot / Swiss Federal Office of Energy, “Locations and availability of shared mobility services in real time” (Opendata BY)",
+      ),
+    ).toEqual([
+      [
+        "Locations and availability of shared mobility services in real time",
+        "https://opendata.swiss/en/dataset/standorte-und-verfugbarkeit-von-shared-mobility-angeboten",
+      ],
+      ["Opendata BY", "https://opendata.swiss/en/terms-of-use#terms_by"],
+    ]);
+    expect(urls("Fintraffic / digitraffic.fi (CC BY 4.0), modified")).toEqual([
+      ["digitraffic.fi", "https://www.digitraffic.fi/en/"],
+      ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"],
+    ]);
+    expect(urls("Open Government Licence v3.0.")[0]?.[1]).toBe(
+      "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    );
+    expect(urls("Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified")[0]).toEqual([
+      "ev.vialietuva.lt",
+      "https://ev.vialietuva.lt/en/data-provision",
+    ]);
   });
 
   it("links MeteoAlarm's site, as its terms ask", () => {
@@ -99,6 +178,10 @@ describe("licenseParts", () => {
     expect(licenseUrl("Estonian open data licence")).toBe(
       "https://geoportaal.maaruum.ee/opendata-licence",
     );
+    expect(licenseParts("Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)")[1]).toEqual({
+      text: "Føroyakort terms",
+      url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    });
   });
 
   it("knows the address registers' licences", () => {
@@ -107,6 +190,30 @@ describe("licenseParts", () => {
     for (const name of ["Licence Ouverte 2.0", "Licence Ouverte / Open Licence version 2.0"])
       expect(licenseParts(`adresse.data.gouv.fr (${name})`)[1]).toEqual({ text: name, url });
     expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
+  });
+
+  it("knows the licences of Serbia's, Iceland's, Madrid's and Warsaw's timetables", () => {
+    expect(licenseUrl("Licence Mobilités")).toBe("https://cloud.fabmob.io/s/CJCEzKosfqqNBEx");
+    expect(licenseUrl("CRTM open data")).toBe("https://www.crtm.es/licencia-de-uso");
+    expect(licenseUrl("Koleje Małopolskie open data")).toBe(
+      "https://bip.malopolska.pl/malopolskiekoleje,p,YWN0aXZlOjI5MzQxNjc.html",
+    );
+    expect(licenseUrl("MZK-Pabianice open data")).toBe(
+      "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/",
+    );
+    expect(licenseUrl("ZIM Słupsk open data")).toBe("https://zimslupsk.pl/otwarte-dane.html");
+    expect(licenseUrl("MZK Zielona Góra open data")).toBe(
+      "https://www.mzk.zgora.pl/dla-deweloperow",
+    );
+    expect(licenseUrl("AMB open data")).toBe(
+      "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html",
+    );
+    expect(licenseUrl("POLREGIO open data")).toBe("https://polregio.pl/pl/bip/rozklad-jazdy/");
+    expect(licenseUrl("ZTM open data")).toBe(
+      "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/",
+    );
+    expect(licenseUrl("SODL")).toBe("https://data.gov.rs/sr/terms/");
+    expect(licenseUrl("Strætó open data")).toBe("https://www.straeto.is/en/open-data");
   });
 
   it("knows the Overture places' licences", () => {

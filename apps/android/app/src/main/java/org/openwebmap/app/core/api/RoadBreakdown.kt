@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 
 /*
@@ -23,6 +24,8 @@ data class RoadBreakdown(
     val hardestSac: Int,
     /** Traffic lights on the way, in metres along the route. */
     val signals: List<Double>,
+    /** Height of the road on the way (cars; for the use of an electric one). */
+    val heights: List<Height>,
 )
 
 @Serializable
@@ -42,7 +45,21 @@ internal data class EdgeKinds(
     /** A traffic light at the end of the edge, in the direction of travel. */
     val traffic_signal: Boolean? = null,
     val end_node: VNode? = null,
+    /** Metres above the sea; in a tunnel those of the mountain over it. */
+    val mean_elevation: Double? = null,
+    val tunnel: Boolean? = null,
 )
+
+/** The height in the middle of each edge (from `offsetM`), but not in tunnels. */
+internal fun heightsOf(edges: List<EdgeKinds>, offsetM: Double): List<Height> {
+    var along = offsetM
+    return edges.mapNotNull { e ->
+        val length = (e.length ?: 0.0) * 1000
+        val middle = along + length / 2
+        along += length
+        e.mean_elevation?.takeIf { e.tunnel != true }?.let { Height(middle, it) }
+    }
+}
 
 @Serializable
 internal data class KindsTrace(val edges: List<EdgeKinds>? = null)
@@ -74,30 +91,58 @@ val ROAD_KEYS_CAR = listOf("motorway", "main", "local")
 /** A stop this far from where the route reaches it was moved by the router: the UI says so. */
 const val MISSED_STOP_M = 200.0
 
-/** A stop the route misses: its position in the trip's points (0 = the start) and by how far. */
-data class MissedStop(val index: Int, val meters: Double)
+/**
+ * A car's stop this far from its route may have been cut off by a live closure (Router.kt asks the
+ * router). Nearer it is a walk from where a car can get to: a park, a pedestrian zone, or a closed
+ * street with an open one beside it, where the way through the closure would be worse
+ * (docs/architecture.md, "Cut off by a closure", with the measurements).
+ */
+const val CUT_OFF_M = 500.0
 
 /**
- * The stop the route misses most, when by `MISSED_STOP_M` or more (web: routeDetails.ts
- * `missedStop`). The router takes the nearest way the trip may use, which can be far away: a
- * hike limited to T1 turns round 2 km below the Zugspitzplatt. `stops` are the trip's points
- * (start first, destination last); a null one isn't checked.
+ * A stop outside our countries (or at sea) and this far from its route has none of our roads: the
+ * router took the nearest one, up to 35 km away, in another country (Kaliningrad's in Poland). In our
+ * countries such a stop is a hut or a glacier, and the road nearest to it the right answer.
  */
-fun missedStop(route: Route, stops: List<LngLat?>): MissedStop? {
+const val NO_ROAD_M = 5000.0
+
+/**
+ * A stop the route doesn't get to: its position in the trip's points (0 = the start), what is left,
+ * and that as a straight line, from where the route reaches it to the stop itself.
+ */
+data class MissedStop(val index: Int, val meters: Double, val line: List<LngLat>)
+
+/**
+ * The stops the route misses by `MISSED_STOP_M` or more, the worst first (web: routeDetails.ts
+ * `missedStops`). The router takes the nearest way the trip may use, which can be far away: a
+ * hike limited to T1 turns round 2 km below the Zugspitzplatt, a drive ends at the edge of a
+ * forest. `stops` are the trip's points (start first, destination last); a null one isn't checked.
+ */
+fun missedStops(route: Route, stops: List<LngLat?>): List<MissedStop> {
     val reached = buildList {
         add(0 to route.shape.firstOrNull())
         for (m in route.maneuvers) m.stop?.let { add(it to route.shape.getOrNull(m.beginShapeIndex)) }
         add(stops.lastIndex to route.shape.lastOrNull())
     }
-    var worst: MissedStop? = null
-    for ((index, at) in reached) {
-        val stop = stops.getOrNull(index) ?: continue
-        if (at == null) continue
-        val meters = distanceM(at, stop)
-        if (meters >= MISSED_STOP_M && meters > (worst?.meters ?: 0.0)) worst = MissedStop(index, meters)
-    }
-    return worst
+    return reached.mapNotNull { (index, at) ->
+        val stop = stops.getOrNull(index) ?: return@mapNotNull null
+        if (at == null) return@mapNotNull null
+        MissedStop(index, distanceM(at, stop), listOf(at, stop)).takeIf { it.meters >= MISSED_STOP_M }
+    }.sortedByDescending { it.meters }
 }
+
+/**
+ * A stop for `missedStops` (web: `stopsToReach`). A round trip's are points on a circle, called
+ * [roundTripPoint]: any way near them will do.
+ */
+fun Place.toReach(roundTripPoint: String): LngLat? = lngLat.takeUnless { isPin && name == roundTripPoint }
+
+/**
+ * What is left of the way to the stops and the destination during a trip, to be dotted on the map
+ * (web: RouteLayer.tsx). The start is behind.
+ */
+fun gapsAhead(route: Route, waypoints: List<Place>, roundTripPoint: String = ""): List<List<LngLat>> =
+    missedStops(route, waypoints.mapIndexed { i, w -> if (i == 0) null else w.toReach(roundTripPoint) }).map { it.line }
 
 /** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
 val SAC_KEYS = listOf("sac0", "sac1", "sac2", "sac3")
@@ -156,5 +201,6 @@ internal fun roadBreakdownOf(pieces: List<Pair<Double, List<EdgeKinds>>>, costin
         difficulty = breakdownOf(edges, SAC_KEYS, ::sacPart),
         hardestSac = hardestSac(edges),
         signals = pieces.flatMap { (offset, e) -> signalPositions(e, offset) },
+        heights = pieces.flatMap { (offset, e) -> heightsOf(e, offset) },
     )
 }

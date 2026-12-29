@@ -303,7 +303,10 @@ find_images() {
   for svc in "${STACK_SERVICES[@]}"; do
     img="$OWM_IMAGES/$svc:$target"
     docker image inspect "$img" >/dev/null 2>&1 && continue
-    if out=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null); then
+    # Docker 29 can reject an OCI manifest here even when it can pull the image.
+    # Let the normal pull below decide before we switch the stack.
+    if out=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null) ||
+      [[ ${out##*$'\n'} == "unsupported manifest format: "* ]]; then
       pull+=("$img")
     # (denied: a service's first image, its package doesn't exist yet)
     elif [[ $out == *"manifest unknown"* || $out == *"not found"* || $out == *denied* ]]; then
@@ -420,6 +423,12 @@ if [[ ! -s $overture ]]; then
   need recommended "the Overture places for search (data/overture/search/places.jsonl)" "scripts/data/build-overture.sh, then scripts/data/import-geocoder.sh"
 elif [[ $overture -nt $DATA/geocoder/index/meta.json ]]; then
   need recommended "the Overture places in the search index (places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
+fi
+facilities="$DATA/facilities/places.jsonl"
+if [[ ! -s $facilities ]]; then
+  need recommended "unnamed facilities for Nearby (data/facilities/places.jsonl)" "scripts/data/build-facilities.sh, then scripts/data/import-geocoder.sh"
+elif [[ $facilities -nt $DATA/geocoder/index/meta.json ]]; then
+  need recommended "the Nearby facilities in the search index (facilities/places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
 fi
 names="$DATA/worship/names/names.jsonl"
 if [[ ! -s $names ]]; then

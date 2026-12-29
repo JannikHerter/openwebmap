@@ -1,7 +1,7 @@
 import type { FuelMaxPrices, FuelPrices, FuelSource, FuelStation } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatAgo } from "../lib/format.ts";
-import { locale, t } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
 import { loadCountryAt } from "../lib/region.ts";
 import { cardFeed } from "../place/nearbyFeed.ts";
 import { countryName, type Place } from "../search/photon.ts";
@@ -12,35 +12,17 @@ import {
   assignStations,
   FUEL_KINDS,
   fetchFuel,
+  formatDay,
   formatFuelPrice,
   fuelLabel,
   isFeedStation,
+  MAX_SOURCES,
   maxPricesAt,
   reportedAt,
 } from "./fuel.ts";
 
-/** Who publishes the maximum prices, named as their licences ask. */
-export const MAX_SOURCES: Record<FuelMaxPrices["source"], { name: string; url: string }> = {
-  statbel: {
-    name: "FPS Economy / Statbel (CC BY 4.0)",
-    url: "https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum",
-  },
-  statec: {
-    name: "STATEC (CC0)",
-    url: "https://lustat.statec.lu/vis?df[ds]=ds-release&df[id]=DSD_PRIX_ESSENCE@DF_E5301&df[ag]=LU1",
-  },
-};
-
 /** The name § 7 MTSKraftV asks us to mark the German stations' prices with. */
 export const MTSK_SOURCE = "Markttransparenzstelle für Kraftstoffe (MTS-K)";
-
-const dayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
-
-/** "2026-12-05" → "5 Dec" / "5. Dez." */
-export function formatDay(day: string): string {
-  const [y, m, d] = day.split("-").map(Number);
-  return dayFmt.format(new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
-}
 
 /** `station` and `source`: an open feed's, each price with its time. */
 function PriceRows({
@@ -59,10 +41,10 @@ function PriceRows({
           <span>
             {fuelLabel(kind, station, source)}
             {station && source ? (
-              <span className="muted small"> {reportedAt(station, kind)}</span>
+              <span className="muted small"> {reportedAt(station, kind, source)}</span>
             ) : null}
           </span>
-          <strong>{formatFuelPrice(prices[kind] as number)}</strong>
+          <strong>{formatFuelPrice(prices[kind] as number, station?.currency)}</strong>
         </li>
       ))}
     </ul>
@@ -70,7 +52,7 @@ function PriceRows({
 }
 
 /**
- * A fuel station's prices (FR, IT, PT; DE: MTS-K, once approved) or, in Belgium and
+ * A fuel station's prices or, in Belgium and
  * Luxembourg, the official maximum prices. Refreshed every 2 minutes while the card is open.
  */
 export function FuelInfo({ place }: { place: Place }) {

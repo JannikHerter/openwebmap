@@ -45,6 +45,8 @@ describe("third-party licences", () => {
     expect(olc?.license).toBe("Apache-2.0");
     expect(olc?.texts.join()).toContain("Copyright 2014 Google Inc.");
     expect(olc?.texts.join()).toContain("Apache License");
+    const names = join(import.meta.dirname, "../../packages/shared/src/place-kinds.json");
+    expect(collectLicenses([names])[0]?.texts.join()).toContain("Copyright (c) iD Contributors");
     expect(collectLicenses([join(import.meta.dirname, "src/main.tsx")])).toEqual([]);
   });
 
