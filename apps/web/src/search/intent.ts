@@ -120,6 +120,7 @@ export const CUISINES: Record<CuisineId, { values: string[]; names: string[] }> 
 
 /** The words of the kinds of place without a category ("Spielplatz"), see placeKinds.ts. */
 export interface KindWords {
+  language: string;
   /** Normalized phrase → what it asks for; the app's own language first. */
   phrases: ReadonlyMap<string, ListedId>;
   /** The app's language's alone: only these are completed ("Reserved" to no "reservedele"). */
@@ -141,6 +142,7 @@ type Meaning =
   /** A preposition before a place ("in", "bei", "près de"); `near`: alone it means near me. */
   | { kind: "loc"; near?: boolean }
   | { kind: "note"; id: NoteId }
+  | { kind: "join" }
   | { kind: "stop" };
 
 const FILTER_WORDS: Record<FilterId, string[]> = {
@@ -665,6 +667,8 @@ interface Item {
   from: number;
   to: number;
   meaning?: Meaning;
+  /** A whole category word, excluding completions and words only in other languages' tables. */
+  localKind?: boolean;
 }
 
 const STOP: Meaning = { kind: "stop" };
@@ -692,7 +696,8 @@ function scan(tokens: Token[], kinds?: KindWords): Item[] {
       // ("café with a view"): the same once normalized
       const meaning = key === "a" && tokens[i]?.raw !== "à" ? STOP : meaningOf(key, kinds);
       if (meaning) {
-        items.push({ from: i, to: i + len, meaning });
+        const localKind = meaning.kind === "category" && (!meaning.table || kinds?.own.has(key));
+        items.push({ from: i, to: i + len, meaning, localKind });
         i += len;
         continue outer;
       }
@@ -808,6 +813,13 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
 
   for (let k = 0; k < items.length; k++) {
     const it = items[k] as Item;
+    // "of" is also English, "en" French. Only join two whole category words before
+    // the location. In "Museum of Chocolate", "Chocolate" would complete to "chocolaterie".
+    if (kinds?.language === "nl" && it.to === it.from + 1) {
+      const word = tokens[it.from]?.norm;
+      if ((word === "en" || word === "of") && items[k - 1]?.localKind && items[k + 1]?.localKind)
+        it.meaning = { kind: "join" };
+    }
     const m = it.meaning;
     if (!m) {
       unknown = true;
@@ -896,7 +908,8 @@ function named(
 }
 
 const joins = (it: Item, tokens: Token[]) =>
-  it.to === it.from + 1 && JOINING.has(tokens[it.from]?.norm ?? "");
+  it.meaning?.kind === "join" ||
+  (it.to === it.from + 1 && JOINING.has(tokens[it.from]?.norm ?? ""));
 
 /** Words of a town's name at most, as in "Freiburg im Breisgau". */
 const TOWN_WORDS = 3;
