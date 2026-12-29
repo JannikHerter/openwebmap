@@ -1012,7 +1012,7 @@
   "evStopsN": "Arrêts de recharge : {n}",
   "evAfter": "après {distance}",
   "evAddStops": "Les ajouter à l'itinéraire",
-  "evAssumes": "Part avec {start} de batterie et prévoit la consommation la plus élevée : même alors, il reste au moins {reserve} à chaque borne et à destination. Vérifiez la disponibilité avant de partir.",
+  "evAssumes": "Le calcul suppose une charge de {start} au départ et retient la consommation la plus élevée. Vous souhaitez garder au moins {reserve} à chaque borne et à destination. Vérifiez la disponibilité des bornes avant de partir.",
   "evBasis": "La consommation dépend de la vitesse sur chaque route, de {climb} et de {temp}. Votre autonomie est comprise comme celle du constructeur (WLTP). La charge, le vent et la conduite la changent aussi.",
   "evClimb": "{up} m de montée",
   "evClimbUnknown": "zéro montée (altitudes inconnues)",

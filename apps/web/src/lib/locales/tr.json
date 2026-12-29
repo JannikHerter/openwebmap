@@ -1012,7 +1012,7 @@
   "evStopsN": "Şarj molaları: {n}",
   "evAfter": "{distance} sonra",
   "evAddStops": "Güzergâha ekle",
-  "evAssumes": "{start} şarjla başlar ve yüksek tüketime göre planlar: o durumda bile her istasyonda ve varışta en az {reserve} kalır. Yola çıkmadan önce müsaitliği kontrol edin.",
+  "evAssumes": "Plan, yola {start} şarjla çıktığınızı varsayar ve yüksek tüketim tahminini kullanır. Hedefiniz her şarj istasyonunda ve varışta en az {reserve} şarjınızın kalmasıdır. Yola çıkmadan önce istasyonların müsaitliğini kontrol edin.",
   "evBasis": "Tüketim her yoldaki hıza, {climb} ve {temp} değerlerine göre hesaplanır. Menziliniz üreticinin değeri (WLTP) sayılır. Yük, rüzgâr ve sürüş tarzı da onu değiştirir.",
   "evClimb": "{up} m tırmanış",
   "evClimbUnknown": "tırmanışsız yol (yükseklikler bilinmiyor)",
