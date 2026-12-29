@@ -701,7 +701,7 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Etwa %1$s Laden: %2$s mit den Stopps.</string>
     <string name="evAddStops">Zur Route hinzufügen</string>
-    <string name="evAssumes">Beginnt mit %1$s Akku und plant mit dem höheren Verbrauch: Auch dann bleiben an jeder Ladestation und am Ziel mindestens %2$s. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evAssumes">Die Planung rechnet mit %1$s Akkuladung beim Start und dem höheren Verbrauch. Sie möchten an jeder Ladestation und am Ziel mindestens %2$s behalten. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
     <string name="evBasis">Der Verbrauch ergibt sich aus dem Tempo auf jeder Straße, %1$s und %2$s. Ihre Reichweite gilt als Herstellerangabe (WLTP). Auch Beladung, Wind und Fahrweise ändern ihn.</string>
     <string name="evClimb">%1$s m bergauf</string>
     <string name="evClimbUnknown">keinen Steigungen (Höhen nicht bekannt)</string>

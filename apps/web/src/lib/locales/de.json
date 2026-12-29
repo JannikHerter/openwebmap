@@ -1012,7 +1012,7 @@
   "evStopsN": "Ladestopps: {n}",
   "evAfter": "nach {distance}",
   "evAddStops": "Zur Route hinzufügen",
-  "evAssumes": "Beginnt mit {start} Akku und plant mit dem höheren Verbrauch: Auch dann bleiben an jeder Ladestation und am Ziel mindestens {reserve}. Prüfen Sie die Verfügbarkeit vor der Fahrt.",
+  "evAssumes": "Die Planung rechnet mit {start} Akkuladung beim Start und dem höheren Verbrauch. Sie möchten an jeder Ladestation und am Ziel mindestens {reserve} behalten. Prüfen Sie die Verfügbarkeit vor der Fahrt.",
   "evBasis": "Der Verbrauch ergibt sich aus dem Tempo auf jeder Straße, {climb} und {temp}. Ihre Reichweite gilt als Herstellerangabe (WLTP). Auch Beladung, Wind und Fahrweise ändern ihn.",
   "evClimb": "{up} m bergauf",
   "evClimbUnknown": "keinen Steigungen (Höhen nicht bekannt)",

@@ -546,7 +546,7 @@ With "Electric car" and a range in the route options (URL `ev=<km>`), the direct
 plans charging stops (`apps/web/src/directions/ev.ts`):
 
 - The driver says how full the battery is at the start ("Charge at departure", 100 % unless
-  changed) and how much must be left at every charger and at the destination ("Keep at least",
+  changed) and how much they want left at every charger and at the destination ("Keep at least",
   20 %). The reserve is remembered on the device, the charge is not: it is today's. A link has
   both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
 - A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
@@ -557,8 +557,9 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
 - With less than twice the reserve at the start, up to half of the charge may be used to get to
   the first charger, if there is none before. The plan says when the charge may drop below the
   reserve.
-- What the car uses on the way is a range ([below](#what-a-trip-uses)). The stops are planned for
-  its upper end, so the reserve is kept on a drive that uses much too.
+- What the car uses on the way is a range ([below](#what-a-trip-uses)). The planner uses its
+  upper end to aim for the requested reserve. A charger already on the route can also be
+  within reach even if the car arrives there below the reserve.
 - Each stop shows the charge on arrival as a range and the one to drive on with, in steps of 5 %,
   and the time in steps of 5 minutes. Charging takes what the next leg needs, at the charger's
   power up to 150 kW, above 80 % at 50 kW at most.

@@ -701,7 +701,7 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Ongeveer %1$s laden: %2$s met de stops.</string>
     <string name="evAddStops">Aan de route toevoegen</string>
-    <string name="evAssumes">Begint met %1$s accu en rekent met het hogere verbruik: ook dan blijft bij elke lader en op de bestemming minstens %2$s over. Controleer de beschikbaarheid voor vertrek.</string>
+    <string name="evAssumes">De planning gaat uit van %1$s bij vertrek en het hogere verbruik. Je wilt bij elke laadpaal en op je bestemming minstens %2$s overhouden. Controleer voor vertrek of de laadpalen beschikbaar zijn.</string>
     <string name="evBasis">Het verbruik volgt uit de snelheid op elke weg, %1$s en %2$s. Je bereik geldt als opgave van de fabrikant (WLTP). Ook belading, wind en rijstijl veranderen het.</string>
     <string name="evClimb">%1$s m omhoog</string>
     <string name="evClimbUnknown">geen hellingen (hoogtes niet bekend)</string>
