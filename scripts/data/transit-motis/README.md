@@ -506,6 +506,10 @@ if it's broken or from another timetable, it searches the timetable's graphs as 
 `tt.bin` keeps its format and its graphs (realtime updates compare with them), and an image without the patches ignores the
 file. So image and timetable can be switched, and switched back, on their own.
 
+Measured on GitHub's runners (2026-12-29, 420 trips, CPU time against the same timetable without the file): 3 to 5 % less with
+29 countries, 5 % less with Great Britain as well. All answers are the same, also with recorded live data (330). The file has
+106 MB (129 MB). MOTIS' own memory doesn't grow, nor does the import's.
+
 Tests: `routing.bounds_graph_*`, `routing.lower_bounds_same_as_dijkstra`, and `scripts/ci/smoke-transit-walks.py` for the import.
 
 ## Equal arrival and departure times once

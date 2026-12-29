@@ -105,10 +105,10 @@ index f5e494fd..ea700d35 100644
    std::vector<dist_t> lb_;  // final, incl. those from the parents
 diff --git a/src/routing/bounds_graph.cc b/src/routing/bounds_graph.cc
 new file mode 100644
-index 00000000..3af229e7
+index 00000000..7ef30b3e
 --- /dev/null
 +++ b/src/routing/bounds_graph.cc
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,293 @@
 +#include "nigiri/routing/bounds_graph.h"
 +
 +#include <algorithm>
@@ -212,9 +212,7 @@ index 00000000..3af229e7
 +
 +    auto to = g.begin_[u];
 +    for (auto i = g.begin_[u]; i != g.end_[u]; ++i) {
-+      auto const& s = state[target(g.data_[i])];
-+      auto const w = minutes(g.data_[i]);
-+      if (s.dist_ >= w && s.first_ >= w) {
++      if (state[target(g.data_[i])].first_ >= minutes(g.data_[i])) {
 +        g.data_[to++] = g.data_[i];
 +      }
 +    }
@@ -296,6 +294,12 @@ index 00000000..3af229e7
 +registry& get_registry() {
 +  static auto x = registry{};
 +  return x;
++}
++
++cista::wrapped<bounds_graph> read(std::filesystem::path const& p) {
++  utl::verify(std::filesystem::file_size(p) != 0U, "bounds graph: empty file");
++  // PRIVATE: the pages stay those of the file, so the kernel can drop them.
++  return cista::read_mmap<bounds_graph>(p, cista::mmap::protection::PRIVATE);
 +}
 +
 +}  // namespace
@@ -382,10 +386,7 @@ index 00000000..3af229e7
 +
 +used_bounds_graph::used_bounds_graph(timetable const& tt,
 +                                     std::filesystem::path const& p)
-+    // PRIVATE: the pages stay those of the file, so the kernel can drop them.
-+    : used_bounds_graph{
-+          tt, cista::read_mmap<bounds_graph>(
-+                  p, cista::mmap::protection::PRIVATE)} {}
++    : used_bounds_graph{tt, read(p)} {}
 +
 +used_bounds_graph::~used_bounds_graph() {
 +  auto& r = get_registry();
