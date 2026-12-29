@@ -21,6 +21,7 @@ import { type AppState, initialState, reachChoice, type TransitTime } from "../s
 import { parseLngLat } from "./geo.ts";
 import { t } from "./i18n.ts";
 import { incomingFromSearch } from "./incoming.ts";
+import { setTripNames, tripNamesFrom } from "./tripNames.ts";
 
 /**
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
@@ -28,6 +29,7 @@ import { incomingFromSearch } from "./incoming.ts";
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
  *       (from the start page's search with &extent=west,north,east,south, read once)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
+ *       (with nameEsc=1, "|" and "%" inside names are escaped before joining, see tripNames.ts)
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
  *   ?dir=…&stay=1-45&after=1-2026-11-20T10:00Z&by=2-2026-11-20T12:30Z   (at the stops, by their
@@ -156,7 +158,8 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
   }
   const dir = params.get("dir");
   if (dir) {
-    const names = (params.get("names") ?? "").split("|");
+    const parts = dir.split(";");
+    const names = tripNamesFrom(params, parts.length);
     // stops that are charging stations (an electric car charges there: `chg=1,2`)
     // Keep chg compatible with older links and Android. chgKw follows the same order,
     // with an empty entry for a manual stop whose power we don't know.
@@ -173,7 +176,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
           : undefined,
       );
     }
-    const waypoints = dir.split(";").map((part, i): Place | null => {
+    const waypoints = parts.map((part, i): Place | null => {
       const lngLat = parseLngLat(part);
       if (!lngLat) return null;
       const visit = visitFrom(params, i);
@@ -348,6 +351,7 @@ export function urlFromState(state: AppState): string {
     "dir",
     "mode",
     "names",
+    "nameEsc",
     "chg",
     "chgKw",
     "stay",
@@ -402,7 +406,10 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
         )
         .join(";"),
     );
-    params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
+    setTripNames(
+      params,
+      trip.map((w) => (w && !w.isMyLocation ? w.name : "")),
+    );
     const charging = trip.flatMap((w, i) =>
       w?.category === "amenity=charging_station" && i > 0 && i < trip.length - 1 ? [i] : [],
     );

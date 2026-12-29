@@ -1,7 +1,7 @@
 import type { AirStation } from "@openwebmap/shared";
 import { Feed } from "@openwebmap/shared/feeds";
 import { readCapped } from "../proxy.ts";
-import { type Bounds, inBounds, region, servedCountries } from "../region.ts";
+import { type Bounds, inRegion, servedCountries } from "../region.ts";
 import { bosnia, serbia } from "./balkans.ts";
 import { france } from "./france.ts";
 import { MAX_AGE_MS, nearestAir, PHENOMENA, POLL_MS } from "./hourly.ts";
@@ -362,15 +362,14 @@ export class NationalAir {
   }
 
   recent() {
-    const now = this.now(),
-      bounds = region();
+    const now = this.now();
     const stations = new Map<string, AirStation>();
     const primary = new Set<string>();
     for (const [country, list] of this.snapshots) {
       if (!enabled(country)) continue;
       for (const s of list) {
         const age = now - Date.parse(s.measuredAt);
-        if (age < 0 || age > MAX_AGE_MS || !inBounds(bounds, s.lat, s.lon)) continue;
+        if (age < 0 || age > MAX_AGE_MS || !inRegion(s.lat, s.lon)) continue;
         // These networks have their own identifiers and more precise
         // coordinates. Use EEA as a whole-country fallback, never guess a station match.
         if (country === "SI" || country === "FI" || country === "CY") primary.add(country);

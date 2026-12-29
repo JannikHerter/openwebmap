@@ -391,7 +391,8 @@ wait_for_valhalla() {
 swap() {
   [[ -s "$READY/valhalla_tiles.tar" && -s "$READY/traffic.tar" && -s "$READY/region.inputs" ]] ||
     { echo "no finished build in $READY" >&2; exit 1; }
-  [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
+  # (a published graph says itself what it was built from: regions.sh can have another list since)
+  [[ $(<"$READY/region.inputs") == "${STAGED_ROUTING_INPUTS:-${OSM_INPUTS[*]}}" ]] ||
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
   # (a graph brings the list it was built with; none when nothing is closed)
   local closed; closed="$(cat "$READY/region.closed-ferries" 2>/dev/null || true)"

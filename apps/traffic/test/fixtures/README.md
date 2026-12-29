@@ -5,6 +5,11 @@ publisher, licence and quirks). Feeds whose licence allows republishing are real
 without a stated licence are **hand-written**: the feed's structure with invented ids, times,
 texts, coordinates and location codes, so the repo doesn't republish their data.
 
+The [closure replay](../../../../docs/development.md#replaying-a-closure-missed-train-import-or-drive)
+uses a hand-written road network and an invented Autobahn response. Rebuild the tiny input
+with `osmium cat detour.opl -o detour.osm.pbf --overwrite` in this directory if the roads change.
+Only the PBF is needed to run it.
+
 | File | Source | Licence |
 |---|---|---|
 | `attiki-sites.json`, `attiki-speeds.xml` | [Attiki Odos via Greece’s National Access Point](https://data.nap.gov.gr/dataset/traffic-data-from-vehicle-detection-sensors-in-attiki-odos), ten detectors and readings, 2026-12-27 09:08 UTC, subset with the catalogue total adjusted | Attiki Odos, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
