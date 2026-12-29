@@ -71,15 +71,15 @@ if (mode === "cpu") {
   for (const c of Object.keys(country)) { const v = got.filter((x) => x.c === c).sort((a, b) => rel(a) - rel(b)); add("country", v.length > 1 ? [v[0], v.at(-1)] : v); }
   add("sample", got.filter((_, i) => i % 12 === 0));
   const decode = (s) => { let i = 0, la = 0, lo = 0; const o = []; while (i < s.length) { for (const w of [0, 1]) { let b, sh = 0, r = 0; do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5; } while (b >= 32); const d = r & 1 ? ~(r >> 1) : r >> 1; if (w) lo += d; else la += d; } o.push({ lat: la / 1e6, lon: lo / 1e6 }); } return o; };
-  const ATTR = ["edge.way_id", "edge.speed", "edge.speed_limit", "edge.road_class", "edge.use", "edge.length", "edge.density", "edge.curvature", "edge.roundabout", "edge.surface", "edge.internal_intersection", "edge.names", "edge.traffic_signal", "edge.begin_shape_index", "shape"];
+  const ATTR = ["edge.way_id", "edge.speed", "edge.speed_limit", "edge.speed_type", "edge.road_class", "edge.use", "edge.length", "edge.density", "edge.curvature", "edge.roundabout", "edge.surface", "edge.internal_intersection", "edge.names", "edge.traffic_signal", "edge.begin_shape_index", "shape"];
   const trace = async (url, shapes) => {
     const edges = []; let missing = 0;
-    for (const s of shapes) { const pts = decode(s); for (let i = 0; i < pts.length - 1; i += 3000) {
-      const j = await post(url, "trace_attributes", { shape: pts.slice(i, i + 3001), costing: "auto", costing_options: OPTIONS.auto, shape_match: "walk_or_snap", units: "kilometers", filters: { attributes: ATTR, action: "include" } });
+    for (const s of shapes) { const pts = decode(s); for (let i = 0; i < pts.length - 1; i += 700) {
+      const j = await post(url, "trace_attributes", { shape: pts.slice(i, i + 701), costing: "auto", costing_options: OPTIONS.auto, shape_match: "walk_or_snap", units: "kilometers", filters: { attributes: ATTR, action: "include" } });
       if (!j.edges) missing++; else edges.push(...j.edges); } }
     return { edges, missing };
   };
-  const byWay = (t) => { const m = new Map(); for (const e of t.edges) { const w = m.get(e.way_id) ?? { ...e, km: 0, h: 0 }; w.km += e.length; w.h += e.length / Math.max(e.speed, 1); m.set(e.way_id, w); } return m; };
+  const byWay = (t) => { const m = new Map(); for (const e of t.edges) { const w = m.get(e.way_id) ?? { ...e, km: 0, h: 0, edges: [] }; w.edges.push(e); w.km += e.length; w.h += e.length / Math.max(e.speed, 1); m.set(e.way_id, w); } return m; };
   const CLASS = ["motorway", "trunk", "primary", "secondary", "tertiary"];
   const rule = (e, avg) => { // speed-limits.patch, WithLimit
     const cl = CLASS.indexOf(e.road_class), ramp = e.use === "ramp"; let L = e.speed_limit === "unlimited" ? 130 : e.speed_limit;
@@ -94,7 +94,7 @@ if (mode === "cpu") {
     const t = {}; for (const [k, u, s] of [["oldOld", 0, 0], ["oldNew", 1, 0], ["newOld", 0, 1], ["newNew", 1, 1]]) t[k] = await trace(URLS[u], x.r[s].shapes);
     const min = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.edges.reduce((n, e) => n + e.length / Math.max(e.speed, 1), 0) * 60])), km = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.edges.reduce((n, e) => n + e.length, 0)]));
     // the same roads on both graphs: the live route's and the new one's ways
-    const ways = []; for (const [o, n] of [["oldOld", "oldNew"], ["newOld", "newNew"]]) { const [a, b] = [byWay(t[o]), byWay(t[n])]; for (const [id, e] of b) { const f = a.get(id); if (!f || f.km < 0.02 || Math.abs(f.km / e.km - 1) > 0.05) continue; const v0 = f.km / f.h, v1 = e.km / e.h; ways.push({ side: n, id, c: x.c, class: e.road_class, use: e.use, limit: e.speed_limit ?? null, limit0: f.speed_limit ?? null, density: e.density, curve: e.curvature ?? 0, surface: e.surface, name: e.names?.[0], km: e.km, v0, v1, want: rule(e, v0), dmin: (e.km / v1 - e.km / v0) * 60 }); } }
+    const ways = []; for (const [o, n] of [["oldOld", "oldNew"], ["newOld", "newNew"]]) { const [a, b] = [byWay(t[o]), byWay(t[n])]; for (const [id, e] of b) { const f = a.get(id); if (!f || f.km < 0.02 || Math.abs(f.km / e.km - 1) > 0.05) continue; const v0 = f.km / f.h, v1 = e.km / e.h; ways.push({ side: n, id, c: x.c, class: e.road_class, use: e.use, limit: e.speed_limit ?? null, limit0: f.speed_limit ?? null, density: e.density, curve: e.curvature ?? 0, surface: e.surface, name: e.names?.[0], km: e.km, v0, v1, want: e.km / e.edges.reduce((n, d) => n + d.length / rule(d, v0), 0), tagged: e.speed_type === "tagged" && !e.speed_limit, straight: Math.max(v0, 90 ** 0.7 * v0 ** 0.3), dmin: (e.km / v1 - e.km / v0) * 60 }); } }
     const groups = {}; for (const w of ways.filter((w) => w.side === "newNew")) { const k = `${w.class}${w.use === "road" ? "" : ` ${w.use}`}, limit ${w.limit ?? `none, density ${w.density > 3 ? "town" : "country"}`}`; const g = (groups[k] ??= { km: 0, h0: 0, h1: 0, off: 0 }); g.km += w.km; g.h0 += w.km / w.v0; g.h1 += w.km / w.v1; if (Math.abs(w.v1 - w.want) > 4) g.off += w.dmin; }
     all.push(...ways); return { why, c: x.c, name: label(x.p), p: x.p, trip: x.r.map((r) => ({ km: r.km, min: r.min, ferry: r.ferry })), min, km, groups, missing: Object.values(t).map((v) => v.missing) };
   }, 4);
