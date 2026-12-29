@@ -433,14 +433,15 @@ impl Kv {
                 text += &format!("base {fingerprint} {path}\n");
             }
         }
+        for pack in &self.packs {
+            text += &format!("pack {}\n", pack.name);
+        }
+        // (at the end: a copy that was cut off has neither, and isn't taken for complete)
         if let Some(records) = self.records {
             text += &format!("records {records}\n");
         }
         if let Some(prepared) = self.prepared {
             text += &format!("prepared {prepared}\n");
-        }
-        for pack in &self.packs {
-            text += &format!("pack {}\n", pack.name);
         }
         let new = self.dir.join("manifest.new");
         let mut file = File::create(&new)?;

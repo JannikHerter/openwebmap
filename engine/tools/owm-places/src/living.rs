@@ -1426,6 +1426,8 @@ mod tests {
         assert!(make(&store, 1, 3).is_err(), "a store that has its records");
         prepare(&mut store).unwrap();
         store.kv.commit().unwrap();
+        drop(store);
+        let mut store = Store::open(&other).unwrap();
         assert!(!compare(&whole, &store).unwrap().different.is_empty());
         let [a, b, c] = [1, 2, 3].map(|n| make(&store, n, 3).unwrap());
         let least = |file: &Vec<u8>| assert!(file.len() > 1000, "a share without records tests nothing");
@@ -1451,6 +1453,29 @@ mod tests {
         assert!(prepared(&store).is_err());
         assert_eq!(compare(&whole, &store).unwrap().different, []);
         [one, other, changed].into_iter().for_each(|dir| std::fs::remove_dir_all(dir).unwrap());
+    }
+
+    /// The only house is removed, and another region built in the same folder: nothing says that it has its records.
+    #[test]
+    fn an_emptied_store_that_is_built_again_has_no_records() {
+        let settings = Settings { home: "lu" };
+        let dir = folder("emptied".into());
+        let Osm::Node(house) = Random(1).corner(1) else { panic!("a corner is a node") };
+        let tags = NODES[2].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let house = Osm::Node(Node { tags: Tags::new(tags), ..house });
+        let read = |wanted: &[Kind], each: &mut dyn FnMut(Osm)| {
+            wanted.contains(&Kind::Node).then(|| each(house.clone()));
+            Ok(Header::default())
+        };
+        let mut store = Store { kv: build_from(&read, &dir, 1 << 20).unwrap() };
+        build(&mut store, &settings).unwrap();
+        store.kv.commit().unwrap();
+        change(&mut store, vec![vec![Change::Delete(house.id())]], &settings);
+        assert!(store.kv.keys().is_empty() && store.kv.records.is_some());
+        drop(store);
+        let store = Store { kv: build_from(&read, &dir, 1 << 20).unwrap() };
+        assert!(!store.kv.keys().is_empty() && complete(&store).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A village without any border or other relation, in more shares than it has pieces.

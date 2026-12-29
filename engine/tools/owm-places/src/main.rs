@@ -109,9 +109,8 @@ fn main() -> ExitCode {
         ["share", which, dir, out] => (|| {
             let numbers = which.split_once('/').and_then(|(n, of)| Some((n.parse().ok()?, of.parse().ok()?)));
             let (n, of) = numbers.ok_or_else(|| io::Error::other(format!("{which} isn't a share like 1/8")))?;
-            let mut out = BufWriter::with_capacity(1 << 20, File::create(out)?);
-            shares::share(&open(dir)?, &SETTINGS, n, of, &mut out)?;
-            out.into_inner().map_err(|e| e.into_error())?.sync_all()
+            let store = open(dir)?;
+            dump::whole_from(Path::new(out), |out| shares::share(&store, &SETTINGS, n, of, out))
         })(),
         ["join", dir, files @ ..] if !files.is_empty() => (|| {
             let mut store = open(dir)?;
