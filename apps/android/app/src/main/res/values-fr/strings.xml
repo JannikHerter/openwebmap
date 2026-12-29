@@ -775,6 +775,11 @@
     <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapté de ANM. À titre indicatif. Consultez les alertes officielles.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>
+    <string name="wxNoneHere">Aucune alerte météo signalée ici.</string>
+    <string name="wxNoneSampled">Aucune alerte météo signalée aux points vérifiés.</string>
+    <string name="wxUnavailable">Données d’alerte météo indisponibles.</string>
+    <string name="wxOutdated">Les alertes météo ne sont peut-être plus à jour.</string>
+    <string name="wxIncomplete">Certaines alertes météo peuvent manquer.</string>
     <string name="wxMapTime">Moment des alertes</string>
     <string name="wxMapLevels">Gravité, de modérée à extrême</string>
     <string name="wxMapModerate">Modérée</string>

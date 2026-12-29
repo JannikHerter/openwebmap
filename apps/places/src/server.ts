@@ -677,9 +677,9 @@ export function createApp(
       );
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
-    if (!deps.warnings) return c.json({ warnings: [] });
+    if (!deps.warnings) return c.json({ warnings: [], coverage: points.map(() => "none") });
     const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
-    const res = deps.warnings.at(points);
+    const res = deps.warnings.at(points, Date.now(), credited);
     // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
     c.header("cache-control", "public, max-age=60");
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
