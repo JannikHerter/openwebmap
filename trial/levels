@@ -1,7 +1,3 @@
-t3/try-search-old-order
-t3/try-search-old-nowhere
-t3/try-search-old-ahead
-t3/try-search-old-heights
-t3/try-search-old-header
-t3/try-search-old-limit
-t3/try-search-old-line
+t3/try-search-diag-new
+t3/try-search-diag-nowhere
+t3/try-search-diag-ahead

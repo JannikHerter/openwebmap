@@ -6,6 +6,7 @@ jobs:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
     with: { jobs: 2, minutes: 20 } # (only the tests; with the packs 45)
   format5:
+    if: false
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
@@ -97,6 +98,7 @@ jobs:
             git worktree add -q "$RUNNER_TEMP/level" "origin/$b"
             echo "== $b $(git rev-parse --short "origin/$b")"
             cd "$RUNNER_TEMP/level"
+            case $b in *diag-*) (cd engine/tools/search-pack && cargo test --release --locked a_house_near_a_village -- --nocapture 2>&1 | grep -E "DIAG|^test result|panicked|^error" | cut -c1-300); cd "$GITHUB_WORKSPACE"; git worktree remove --force "$RUNNER_TEMP/level"; continue;; esac
             case $b in *old-*) (cd engine/tools/search-pack && cargo test --locked 2>&1 | grep -E "^test result|FAILED|panicked|^error" | cut -c1-300); cd "$GITHUB_WORKSPACE"; git worktree remove --force "$RUNNER_TEMP/level"; continue;; esac
             (cd engine && cargo fmt -p owm-store --check && cargo clippy --locked -p owm-search -p owm-store --no-deps --all-features --all-targets -- -D warnings -A clippy::collapsible_if 2>&1 | tail -30 && cargo test -p owm-search -p owm-store --all-features 2>&1 | grep -E "^test result|FAILED|panicked|error" ) || { echo "FAILED engine $b"; bad=1; }
             [ ! -d engine/tools/search-pack ] || (cd engine/tools/search-pack && cargo fmt --check && cargo clippy --locked --no-deps --all-targets -- -D warnings 2>&1 | tail -30 && cargo test --locked 2>&1 | tail -60 ) || { echo "FAILED tool $b"; bad=1; }
