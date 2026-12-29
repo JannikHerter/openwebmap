@@ -289,6 +289,11 @@ How often that isn't enough: `address-lab spelled` lists the houses whose `addr:
 - 85 % of their pairs of letters are the same. Data: of the pairs above 0.85 in the list nearly all are one street ("Rue Capitaine
   Fernémont", "Rue du Capitaine Fernémont"), below 0.8 many aren't ("Lindengasse", "Liniengasse").
 
+If no road is probably the same, the one within 200 m whose name is the written one with **one word more** at its beginning or end: "Rizzijeva" is "Rizzijeva ulica" (ulica: street), and
+"Hauptstraße" can be "Frauendorfer Hauptstraße". Not if roads of two names are, and not if the word is a number. Experiment: around Pula, where houses often leave the word out, the street of houses is
+right for 82.6 instead of 76.6 %. There 157 of the new links lead to a road whose name isn't exactly the register's; those looked at are the right road in a shorter spelling. In
+Tirol 10 and around Cottbus 2 do, and nothing is gained; around Split 0.02 points are. In Namur and Vysočina it changes nothing.
+
 It only finds the road (for its name in other languages); using it to choose streets for objects without an address made that 0.1 to 0.3 points worse.
 
 ### The list of postcodes

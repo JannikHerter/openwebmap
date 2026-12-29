@@ -10,7 +10,7 @@ use crate::evidence::{
 use crate::geo::{
     Bounds, Spot, covers, distance2, inside, is_left, length, lines_distance2, metres_per_unit, units,
 };
-use crate::names::{abbreviates, alike, extends, key, numbered, titled};
+use crate::names::{abbreviates, alike, extends, key, numbered, one_word_more, titled};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, area_postcode, uses};
 
@@ -543,7 +543,14 @@ impl<'a> Case<'a> {
         });
         let road = road.or_else(|| {
             let near = self.e.roads_near(self.at, STEPS[1]);
-            near.into_iter().find(|(_, r)| alike(name, self.e.words.text(r.name))).map(|(_, r)| r.id)
+            let text = |r: &Road| self.e.words.text(r.name);
+            if let Some((_, r)) = near.iter().find(|(_, r)| alike(name, text(r))) {
+                return Some(r.id);
+            }
+            // (if several have the name and a word more, it doesn't say which)
+            let mut longer = near.iter().filter(|(_, r)| one_word_more(name, text(r)));
+            let (_, first) = longer.next()?;
+            longer.all(|(_, r)| key(text(r)) == key(text(first))).then_some(first.id)
         });
         Street { name: name.to_string(), road }
     }

@@ -126,12 +126,18 @@ pub fn town_code<'a>(codes: &BTreeMap<&'a str, u64>) -> Option<&'a str> {
 /// So whoever keeps answers fills them at the end, and after an edit those of every town whose [`town_code`] is another one now. What is
 /// filled in here isn't [`counted`].
 pub fn fill(answer: &mut Answer, towns: &Towns) {
-    let on_a_letter = matches!(answer.kind, Kind::House | Kind::Street);
-    if answer.postcode.is_some() || !on_a_letter || towns.is_empty() {
-        return;
+    let code = lacks(answer).and_then(|town| towns.get(&town));
+    if let Some(code) = code {
+        answer.postcode = Some((code.clone(), "town's"));
     }
-    let code = Home::of(answer).town.and_then(|town| towns.get(&(answer.country.clone(), town)));
-    answer.postcode = code.map(|code| (code.clone(), "town's"));
+}
+
+/// Whether [`fill`] would give an answer the postcode of its town, if the town has one: the town's key in [`Towns`]. A house or a road can
+/// lack one, a village or a lake has none.
+pub fn lacks(answer: &Answer) -> Option<(String, Named)> {
+    let on_a_letter = matches!(answer.kind, Kind::House | Kind::Street);
+    let town = Home::of(answer).town.filter(|_| on_a_letter && answer.postcode.is_none())?;
+    Some((answer.country.clone(), town))
 }
 
 /// The answer for a postcode with houses here and there, as [`Postcodes::iter`] gives it.
@@ -248,6 +254,9 @@ mod tests {
         let of = |country, town, id| Answer { kind: Kind::House, ..within(country, town, id) };
         let silent = of("be", village.clone(), 8);
         assert_eq!(filled(silent.clone()).as_deref(), Some("6830"));
+        assert_eq!(lacks(&silent), Some(("be".into(), village.clone())));
+        assert_eq!(lacks(&Answer { kind: Kind::City, ..silent.clone() }), None);
+        assert_eq!(lacks(&with(&house(1, "6840"), &silent)), None);
         assert_eq!(filled(of("be", city, 9)), None);
         assert_eq!(filled(of("lu", village, 8)), None);
         assert_eq!(filled(Answer { kind: Kind::City, ..silent.clone() }), None);

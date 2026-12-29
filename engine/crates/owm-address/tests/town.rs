@@ -728,6 +728,28 @@ fn where_the_village_is_the_town_a_citys_district_is_not() {
 }
 
 #[test]
+fn a_road_with_one_word_more_is_the_written_one_if_no_other_is() {
+    let house = point(9, (0.0, 8.0), "addr:housenumber=1, addr:street=Rizzijeva");
+    let ulica = road(1, (-90.0, 90.0), 0.0, "highway=residential, name=Rizzijeva ulica");
+    let link = |more: &[Thing]| {
+        let things = [&[house.clone(), ulica.clone()], more].concat();
+        let street = ask("hr", &things, &[], &house).street.unwrap().0;
+        assert_eq!(street.name, "Rizzijeva");
+        street.road
+    };
+    assert_eq!(link(&[]), Some(Id::Way(1)));
+    // (another piece of it)
+    assert_eq!(
+        link(&[road(2, (90.0, 150.0), 0.0, "highway=residential, name=Rizzijeva ulica")]),
+        Some(Id::Way(1))
+    );
+    assert_eq!(link(&[road(2, (-90.0, 90.0), 60.0, "highway=residential, name=Mala Rizzijeva")]), None);
+    // (150 m away, but called as written)
+    let same = road(2, (-90.0, 90.0), 150.0, "highway=residential, name=Rizzijeva");
+    assert_eq!(link(&[same]), Some(Id::Way(2)));
+}
+
+#[test]
 fn bratislava_and_kosice_have_a_level_of_their_own() {
     let border = |id, half: f64, what: &str| {
         let what = format!("boundary=administrative, {what}");
