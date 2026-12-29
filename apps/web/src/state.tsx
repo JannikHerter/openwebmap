@@ -166,6 +166,8 @@ export interface AppState {
   /** External directions being confirmed. Kept out of the URL and history. */
   tripImport?: TripImport;
   waypoints: Array<Place | null>;
+  /** The shortcut's GPS request for Start, including a fix received under an open card. */
+  startRequest?: symbol;
   /** Initial search in the destination field of a navigation link. */
   destinationQuery?: string;
   mode: TravelMode;
@@ -324,7 +326,7 @@ export type Action =
   | { type: "showSettings" }
   /** The saved places by list, or one list (place/SavedPanel.tsx). */
   | { type: "showSaved"; list?: string }
-  | { type: "openDirections"; to?: Place; from?: Place }
+  | { type: "openDirections"; to?: Place; from?: Place; startRequest?: symbol }
   | { type: "openNavigation"; link: NavigationLink }
   | { type: "importDirections"; trip?: TripImport }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
@@ -342,8 +344,8 @@ export type Action =
   /** A click in Directions with no waypoint pin selected. */
   | { type: "fillNextWaypoint"; basedOn: AppState["waypoints"]; place: Place }
   | { type: "nameWaypoint"; pin: Place; place: Place }
-  /** The start, unless the user has chosen one meanwhile (a position that came in late). */
-  | { type: "fillStart"; place: Place }
+  /** A shortcut's GPS reply, or cancellation when the user edits Start. */
+  | { type: "fillStart"; request: symbol; place?: Place }
   /** How long to stay at a stop, and its times (none: it is only passed). */
   | { type: "setVisit"; index: number; visit?: Visit | undefined }
   | { type: "addWaypoint" }
@@ -435,7 +437,11 @@ export type Action =
   | { type: "startNavigation"; charging?: AppState["charging"] }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | {
+      type: "restore" | "openPinnedRoute";
+      snapshot: import("./lib/url.ts").HistorySnapshot;
+      startRequest?: symbol;
+    };
 
 const OPTIONS_KEY = "route-options";
 
@@ -658,6 +664,7 @@ function dismissLabel(state: AppState): AppState {
 /** Back to the start: no card, no trip. */
 function home(state: AppState): AppState {
   const {
+    startRequest: _start,
     place: _place,
     pendingLabel: _label,
     underLabel: _under,
@@ -783,7 +790,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
       const { outing: _outing, picking: _picking, ...rest } = clearRoutes(afterTour(state));
-      return { ...rest, view: "directions", waypoints };
+      return { ...rest, view: "directions", waypoints, startRequest: action.startRequest };
     }
     case "planTour": {
       const { track: _track, picking: _picking, ...rest } = clearRoutes(forNewTour(state));
@@ -969,6 +976,7 @@ export function reducer(state: AppState, action: Action): AppState {
         action.place?.isMyLocation && state.picking !== action.index ? state.picking : undefined;
       return {
         ...withWaypoints(state, waypoints, picking),
+        startRequest: action.index === 0 ? undefined : state.startRequest,
         view: state.view === "navigating" ? "navigating" : "directions",
       };
     }
@@ -1000,9 +1008,15 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, waypoints, ...(plannedWaypoints ? { plannedWaypoints } : {}) };
     }
     case "fillStart": {
-      if (!tripShown(state) || state.waypoints[0]) return state;
-      const { view } = state; // (a card opened meanwhile stays open)
-      return { ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }), view };
+      if (state.startRequest !== action.request) return state;
+      if (!action.place || !tripShown(state) || state.waypoints[0])
+        return { ...state, startRequest: undefined };
+      // A card opened meanwhile stays open.
+      return {
+        ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }),
+        view: state.view,
+        startRequest: state.view === "place" ? action.request : undefined,
+      };
     }
     case "setVisit":
       return withWaypoints(
@@ -1396,7 +1410,11 @@ export function reducer(state: AppState, action: Action): AppState {
       // the same endpoints, but isn't part of the pin.
       const { track: _track, ...rest } = state;
       const beforeTour = { options: state.options, transitTime: state.transitTime };
-      return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
+      return reducer(rest, {
+        ...action,
+        type: "restore",
+        snapshot: { ...action.snapshot, beforeTour },
+      });
     }
     case "restore": {
       const {
@@ -1447,6 +1465,7 @@ export function reducer(state: AppState, action: Action): AppState {
         fromDirectory: action.snapshot.fromDirectory ?? false,
         searched: action.snapshot.searched ?? false,
         waypoints: action.snapshot.waypoints,
+        startRequest: action.startRequest,
         mode: action.snapshot.mode,
         options,
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
