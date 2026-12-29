@@ -29,14 +29,16 @@ jobs:
           bin/search-pack build --index "$index" --out files/new.pack --bbox 2.5,49.4,9.5,53.6 --threads 4 > files/build.txt 2> err.txt || { tail err.txt; exit 1; }
           ls -l files
         shell: bash -o pipefail {0}
-      - name: Searches
+      - name: Words for a kind of place
         run: |
           bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 2 2> server.log &
-          code/scripts/dev/wait-http.sh http://127.0.0.1:2331/status --timeout 120
-          node trial/memory.mjs http://127.0.0.1:2331 | tee result.txt
-          bin/search-pack typing --pack files/new.pack --queries typed.jsonl --every 1 --worst 5 | tee -a result.txt
+          bin/search-pack serve --pack files/new.pack --listen 127.0.0.1:2332 --workers 1 2> pack.log &
+          for p in 2331 2332; do code/scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 120; done
+          node trial/kinds.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 code/engine/crates/owm-search/src/kinds.txt | tee result.txt
+          bin/search-pack typing --pack files/new.pack --queries kinds.jsonl --every 1 --worst 8 | tee -a result.txt
         shell: bash -o pipefail {0}
       - name: Typing, the module before and now (both on this pack, at the same time)
+        if: false
         run: |
           read -r before now < trial/wasm-runs
           gh run download "$before" -n format5 -D before; gh run download "$now" -n format5 -D now; gh run download "$(cat trial/pack-run)" -n pack -D old; mv old/pairs.json .; rm -r old
@@ -52,4 +54,4 @@ jobs:
         shell: bash -o pipefail {0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: memory, path: "result.txt\ntyping-*.md\ntyped.jsonl\nfiles/build.txt\n*.log" }
+        with: { name: memory, path: "result.txt\ntyping-*.md\nkinds.jsonl\nfiles/build.txt\n*.log" }
