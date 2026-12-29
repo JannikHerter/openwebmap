@@ -5,8 +5,9 @@
 //! byte for byte what a new computation gives. This rests on `change::felt` of the address rules, which says where the
 //! addresses of others can differ after an object changed.
 
-use std::collections::hash_map::Entry;
+use std::collections::hash_map::{Entry, RandomState};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::BuildHasher;
 use std::io;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -781,11 +782,12 @@ pub fn build(store: &mut Store, settings: &Settings) -> io::Result<()> {
     Ok(())
 }
 
-/// The first part of [`build`]: where relations and villages are, which every piece asks for. The caller commits.
+/// The first part of [`build`]: where relations and villages are, which every piece asks for. The caller commits, and
+/// [`make`] and [`finish`] take only what was made from this very preparation.
 pub fn prepare(store: &mut Store) -> io::Result<()> {
     let old = OURS.map(|s| numbers(store, s).into_iter().map(move |n| (s, n)).collect::<Vec<_>>()).concat();
     // (should this stop halfway, nobody takes what is left for complete)
-    store.kv.records = None;
+    (store.kv.records, store.kv.prepared) = (None, None);
     if !old.is_empty() {
         old.into_iter().try_for_each(|key| store.kv.put(key, vec![]))?;
         store.kv.commit()?;
@@ -835,7 +837,10 @@ pub fn prepare(store: &mut Store) -> io::Result<()> {
         encode_raws(&raws)
     };
     on_all_cores(store, &homes, encode, |home, block| writer.add((home[0].0, home[0].1.0), &block))?;
-    store.kv.add_pack(writer)
+    store.kv.add_pack(writer)?;
+    // (a number nobody else has: the standard library's own random keys)
+    store.kv.prepared = Some(RandomState::new().hash_one(store.kv.sequence));
+    Ok(())
 }
 
 /// Everywhere where something is.
@@ -888,7 +893,7 @@ pub fn finish(store: &mut Store, mut writer: PackWriter, counted: &Sums) -> io::
         if block.is_empty() { Ok(()) } else { writer.add((Section::PostcodeRecords, piece.0), &block) }
     })?;
     store.kv.add_pack(writer)?;
-    store.kv.records = Some(VERSION);
+    (store.kv.records, store.kv.prepared) = (Some(VERSION), None);
     Ok(())
 }
 
@@ -1151,13 +1156,10 @@ pub fn complete(store: &Store) -> io::Result<()> {
     Err(io::Error::other(format!("{dir} has {what} records, not version {VERSION}: `owm-places records` makes them")))
 }
 
-/// An error if the store hasn't what [`prepare`] makes, or has records already.
-pub fn prepared(store: &Store) -> io::Result<()> {
-    let there = |section| !numbers(store, section).is_empty();
-    if store.kv.records.is_none() && there(Section::Shapes) && !there(Section::Records) {
-        return Ok(());
-    }
-    Err(io::Error::other(format!("{}: `owm-places prepare` comes first", store.kv.dir().display())))
+/// The number of the store's preparation. An error if [`prepare`] wasn't the last that happened to it.
+pub fn prepared(store: &Store) -> io::Result<u64> {
+    let first = || io::Error::other(format!("{}: `owm-places prepare` comes first", store.kv.dir().display()));
+    store.kv.prepared.ok_or_else(first)
 }
 
 /// The names of the countries whose borders are in these blocks of relations, by their code: a line for each border.
@@ -1235,6 +1237,7 @@ mod tests {
     use crate::shares;
     use owm_living::apply::apply;
     use owm_living::build::build_from;
+    use owm_living::follow::take;
     use owm_living::model::{Member, Node, Object as Osm, Way};
     use owm_living::osc::Change;
     use owm_living::pbf::Header;
@@ -1402,7 +1405,7 @@ mod tests {
         store.kv.commit().unwrap();
     }
 
-    /// Several machines make the same as one, whoever is ready first.
+    /// Several machines make the same as one, whoever is ready first. Never from two preparations.
     #[test]
     fn shares_together_are_the_whole() {
         let settings = Settings { home: "lu" };
@@ -1433,9 +1436,45 @@ mod tests {
             let files = wrong.into_iter().map(|f| &f[..]).collect();
             assert!(shares::join(&mut store, files).is_err());
         }
+        // prepared again, maybe with other page views, or changed since
+        let changed = folder("shares-changed".into());
+        let mut again = Store { kv: store.kv.fork(&changed, sequence).unwrap() };
+        assert_eq!(make(&again, 1, 3).unwrap(), a, "a copy, as on another machine");
+        prepare(&mut again).unwrap();
+        assert!(shares::join(&mut again, vec![&a[..], &b, &c]).is_err());
+        take(&mut again, None, vec![Change::Set(random.corner(61))], sequence + 1).unwrap();
+        assert!(make(&Store::open(&changed).unwrap(), 1, 3).is_err());
+
         shares::join(&mut store, vec![&c[..], &a, &b]).unwrap();
         store.kv.commit().unwrap();
         complete(&store).unwrap();
+        assert!(prepared(&store).is_err());
+        assert_eq!(compare(&whole, &store).unwrap().different, []);
+        [one, other, changed].into_iter().for_each(|dir| std::fs::remove_dir_all(dir).unwrap());
+    }
+
+    /// A village without any border or other relation, in more shares than it has pieces.
+    #[test]
+    fn a_store_without_relations_can_be_shared() {
+        let settings = Settings { home: "lu" };
+        let mut random = Random(5);
+        let nodes = (1..=20).map(|id| random.object(ObjId { kind: Kind::Node, id }));
+        let state: BTreeMap<ObjId, Osm> = nodes.map(|o| (o.id(), o)).collect();
+        let (one, other) = (folder("few-whole".into()), folder("few-shares".into()));
+        let mut whole = built(&state, &one, &settings);
+        assert!(numbers(&whole, Section::Shapes).is_empty() && !numbers(&whole, Section::Records).is_empty());
+        let sequence = whole.kv.sequence;
+        let mut store = Store { kv: whole.kv.fork(&other, sequence).unwrap() };
+        prepare(&mut store).unwrap();
+        let of = pieces(&store).len() + 1;
+        let files: Vec<Vec<u8>> = (1..=of)
+            .map(|n| {
+                let mut file = vec![];
+                shares::share(&store, &settings, n, of, &mut file).map(|()| file).unwrap()
+            })
+            .collect();
+        shares::join(&mut store, files.iter().map(|f| &f[..]).collect()).unwrap();
+        store.kv.commit().unwrap();
         assert_eq!(compare(&whole, &store).unwrap().different, []);
         [one, other].into_iter().for_each(|dir| std::fs::remove_dir_all(dir).unwrap());
     }

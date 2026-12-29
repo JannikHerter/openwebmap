@@ -59,8 +59,9 @@ When following, stop `follow` and run it on `base`: `live` has them from the nex
 
 All records of twelve countries take one GitHub runner three hours, and Europe's would take longer than a job may run there. So the work
 can be split: `prepare` once, then on each machine a copy of the prepared store and `share 1/4 …`, `share 2/4 …`, then `join` with the
-files of all. The store is then the same, byte for byte, as after `records`. `join` refuses shares of another store, sequence number or
-version, and a set that isn't whole.
+files of all. The store is then the same, byte for byte, as after `records`. Every preparation has its own number (`prepared` in the
+manifest), and every change of the data takes it away: `share` and `join` refuse a store that wasn't prepared last, and `join` takes only
+a whole set of shares of this preparation.
 
 All of Europe (47 extracts of 25 December 2026, without Belarus, Russia and Ukraine), on runners with 4 cores and 16 GB:
 

@@ -126,6 +126,9 @@ pub struct Kv {
     pub tiles: Option<TilesFrom>,
     /// The version of the search's records in here, if there are any (`owm-places`): an update has to go on with it.
     pub records: Option<u32>,
+    /// What several machines can make the records from (`owm-places prepare`): another number each time. Gone with the next
+    /// change of the data.
+    pub prepared: Option<u64>,
 }
 
 /// What the store's tiles were drawn from: an update has to go on with the same.
@@ -184,6 +187,7 @@ impl Kv {
             sequence: 0,
             tiles: None,
             records: None,
+            prepared: None,
         };
         let wrong = || broken("the manifest");
         for line in manifest.lines() {
@@ -192,6 +196,7 @@ impl Kv {
                 ("sequence", _) => kv.sequence = v.parse().map_err(|_| wrong())?,
                 ("next", _) => kv.next = v.parse().map_err(|_| wrong())?,
                 ("records", _) => kv.records = Some(v.parse().map_err(|_| wrong())?),
+                ("prepared", _) => kv.prepared = Some(v.parse().map_err(|_| wrong())?),
                 ("tiles", tiles) => {
                     let (first_zoom, format) = v.split_once(' ').unwrap_or((v, "1"));
                     let first_zoom = first_zoom.parse().map_err(|_| wrong())?;
@@ -366,7 +371,7 @@ impl Kv {
             fork.packs.push(open_pack(dir, &pack.name)?);
         }
         (fork.next, fork.sequence) = (self.next, sequence);
-        (fork.tiles, fork.records) = (self.tiles.clone(), self.records);
+        (fork.tiles, fork.records, fork.prepared) = (self.tiles.clone(), self.records, self.prepared);
         fork.write_manifest()?;
         Ok(fork)
     }
@@ -430,6 +435,9 @@ impl Kv {
         }
         if let Some(records) = self.records {
             text += &format!("records {records}\n");
+        }
+        if let Some(prepared) = self.prepared {
+            text += &format!("prepared {prepared}\n");
         }
         for pack in &self.packs {
             text += &format!("pack {}\n", pack.name);
