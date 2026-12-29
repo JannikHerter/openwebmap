@@ -4675,6 +4675,45 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun anOpenPlaceForecastMovesOnWhenThePhoneWakesUp() {
+        clock("22:55")
+        val http = fakeHttp()
+        http.placeForecast = """{"source":"dwd","station":{"name":"KOELN/BONN","distanceKm":12},"hours":[
+            {"time":"2026-11-20T23:00:00Z","tempC":8,"sky":"clear"},
+            {"time":"2026-11-21T00:00:00Z","tempC":6,"sky":"cloudy"},
+            {"time":"2026-11-21T01:00:00Z","tempC":5,"sky":"rain"},
+            {"time":"2026-11-21T02:00:00Z","tempC":4,"sky":"rain"}],
+            "days":[{"date":"2026-11-20","maxC":8,"minC":8},{"date":"2026-11-21","maxC":9,"minC":4}]}"""
+        launch()
+        val vm = vm()
+        compose.runOnIdle { vm.showPlace(Place("test", "Köln", COLOGNE), lookupAddress = false) }
+        waitForTag("forecastNow")
+        compose.onNodeWithTag("forecastNow").assertTextContains("8°", substring = true)
+        tap("forecastNow")
+        waitForTag("forecastHours")
+        compose.onNodeWithText("8° / 8°").assertExists()
+        // Midnight in Cologne. The reply is still fresh enough.
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        clock("23:01")
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithTag("forecastNow").assertTextContains("6°", substring = true)
+        compose.onNodeWithContentDescription("8°", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("8° / 8°").assertDoesNotExist()
+        assertEquals(1, http.weatherRequests.count { it == "forecast" })
+
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        app.container.clock = { java.time.Instant.parse("2026-11-21T01:15:00Z").toEpochMilli() }
+        http.placeForecast = """{"source":"dwd","station":{"name":"KOELN/BONN","distanceKm":12},
+            "hours":[{"time":"2026-11-21T02:00:00Z","tempC":3,"sky":"rain"}],
+            "days":[{"date":"2026-11-21","maxC":9,"minC":3}]}"""
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        waitForText("${app.getString(R.string.forecast)}: 3°")
+        compose.onNodeWithTag("forecastNow").assertTextContains("3°", substring = true)
+        compose.onNodeWithTag("forecastHours").assertExists()
+        assertEquals(2, http.weatherRequests.count { it == "forecast" })
+    }
+
+    @Test
     fun onlyACompleteWeatherFeedCanConfirmNoWarnings() {
         launch()
         val vm = vm()

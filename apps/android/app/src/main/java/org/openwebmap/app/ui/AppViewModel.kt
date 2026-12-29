@@ -1974,6 +1974,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
+    private var placeForecastAskedAt = 0L
 
     /** The window's layout changed (OwmScreen). */
     fun setSidePanel(beside: Boolean) = _ui.update { it.copy(sidePanel = beside) }
@@ -2070,7 +2071,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         placePoint = place.lngLat
         val sameWeather = from != null && c.placeInfo.sameWeatherPoint(from, place.lngLat)
         val sameAir = from != null && c.placeInfo.sameAirPoint(from, place.lngLat)
-        if (!sameWeather) weatherJob?.cancel()
+        if (!sameWeather) {
+            weatherJob?.cancel()
+            placeForecastAskedAt = now()
+        }
         if (!sameAir) placeAirJob?.cancel()
         val extras = PlaceExtras(
             id = place.id, server = server, forecast = if (sameWeather) previous.forecast else null,
@@ -2121,6 +2125,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Also cancel a request started on the index worker if this card closes
         // before the UI coroutine has had a chance to start consuming it.
         if (pendingMedia != null) extrasJob?.invokeOnCompletion { pendingMedia.cancel() }
+    }
+
+    /** The first request belongs to the spot. Only a visible place panel keeps asking (max-age=900). */
+    suspend fun followPlaceForecast(place: Place, server: String) {
+        if (place.isMyLocation || place.id == PARKED_ID) return
+        while (true) {
+            delay((placeForecastAskedAt + 15 * 60_000L - now()).coerceAtLeast(0))
+            val fresh = if (c.offlineActive) null else c.computeForServer(server) { c.placeInfo.forecast(place.lngLat) }
+            if (placePoint != place.lngLat || _ui.value.placeExtras.id != place.id) return
+            placeForecastAskedAt = now()
+            // On failure the card can still use the remaining hours of the last answer.
+            if (fresh != null) _ui.update { it.copy(placeExtras = it.placeExtras.copy(forecast = fresh)) }
+        }
     }
 
     /** Asks for the open reviews of the open card. An earlier question's answer no longer counts. */

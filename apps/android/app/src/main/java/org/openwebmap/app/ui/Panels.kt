@@ -90,6 +90,7 @@ import org.openwebmap.app.core.api.parseTime
 import org.openwebmap.app.core.geo.REGION_ZONE
 import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.model.FORECAST_HOUR_MS
 import org.openwebmap.app.core.text.plusCodeOf
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -879,7 +880,21 @@ private fun PlacePanel(
         if (extras?.warnings != null || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
         extras?.warnings?.let { PointWarnings(it, language, zoneAt(place.lngLat)) }
-        extras?.forecast?.let { forecast -> ForecastSection(forecast, place.id, zoneAt(place.lngLat)) }
+        if (extras != null && !place.isMyLocation) {
+            val owner = LocalLifecycleOwner.current
+            var at by remember { mutableLongStateOf(vm.now()) }
+            LaunchedEffect(place.id, place.lngLat, extras.server, owner) {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    launch { vm.followPlaceForecast(place, extras.server) }
+                    // An hour can end while the same forecast is still cached.
+                    while (true) {
+                        at = vm.now()
+                        delay(FORECAST_HOUR_MS - at % FORECAST_HOUR_MS)
+                    }
+                }
+            }
+            extras.forecast?.let { ForecastSection(it, place.id, zoneAt(place.lngLat), at) }
+        }
         extras?.air?.let { AirQualityRow(it, locale, zoneAt(place.lngLat)) }
         // the shops and services inside (web: AtThisPlace)
         extras?.inside?.let { inside ->
