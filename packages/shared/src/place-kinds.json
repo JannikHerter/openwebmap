@@ -990,21 +990,21 @@
     },
     {
       "id": "amenity=casino",
-      "tags": ["amenity:casino", "amenity:gambling"],
+      "tags": ["amenity:casino", "amenity:gambling", "leisure:adult_gaming_centre"],
       "names": {
-        "en": "Casino|Gambling Hall|casinos",
-        "de": "Kasino|Casino|Spielbank",
-        "nl": "Casino|Gokhal",
-        "fr": "Casino|Salle de jeux d'argent|casinos",
-        "tr": "Kumarhane|Kumar Salonu",
-        "ar": "كازينو|Gambling Hall",
+        "en": "Casino|Gambling Hall|Adult Gaming Center|casinos",
+        "de": "Kasino|Spielhalle|Spielothek für Erwachsene|Casino|Spielbank|Spielothek",
+        "nl": "Casino|Gokhal|Speelzaal",
+        "fr": "Casino|Salle de jeux d'argent|Jeux pour adultes|casinos",
+        "tr": "Kumarhane|Kumar Salonu|Yetişkin Oyun Merkezi",
+        "ar": "كازينو|Gambling Hall|Adult Gaming Center",
         "es": "Casino|casinos",
-        "it": "Casinò|Sala scommesse",
-        "pl": "Kasyno|Salon pachinko|bingo",
+        "it": "Casinò|Sala scommesse|Sala da gioco",
+        "pl": "Kasyno|Salon pachinko|bingo|Salon gier hazardowych",
         "pt": "Casino|Sala de bingo",
-        "cs": "Kasino|Místo pro hazard|casino",
-        "da": "Kasino|Spillehal|casino",
-        "sv": "Kasino|Spelhall|casino"
+        "cs": "Kasino|Místo pro hazard|Herna|casino",
+        "da": "Kasino|Spillehal|Voksen spillecenter|casino",
+        "sv": "Kasino|Spelhall|Center för vuxenspel|casino"
       }
     },
     {
@@ -1810,7 +1810,7 @@
       "id": "leisure=amusement_arcade",
       "names": {
         "en": "Amusement arcade",
-        "de": "Spielhalle|Spielhalle für Unterhaltungsspiele|Spielothek",
+        "de": "Spielhalle|Spielhalle für Unterhaltungsspiele",
         "nl": "Speelhal",
         "fr": "Salle de jeux",
         "tr": "Oyun salonu",

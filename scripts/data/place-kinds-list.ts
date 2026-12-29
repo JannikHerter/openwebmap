@@ -40,7 +40,7 @@ amenity: hospital+healthcare=hospital dentist+healthcare=dentist veterinary clin
 amenity: cinema theatre library police townhall fire_station courthouse university+amenity=college
 amenity: school kindergarten childcare music_school driving_school language_school prison
 amenity: swimming_pool=leisure drinking_water fountain bbq recycling place_of_worship monastery
-amenity: fast_food+amenity=food_court ice_cream+shop=ice_cream nightclub casino+amenity=gambling
+amenity: fast_food+amenity=food_court ice_cream+shop=ice_cream nightclub casino+amenity=gambling+leisure=adult_gaming_centre
 amenity: car_wash car_rental car_sharing bicycle_rental bicycle_parking bicycle_repair_station taxi
 amenity: bus_station ferry_terminal boat_rental vehicle_inspection
 amenity: post_box parcel_locker bureau_de_change marketplace internet_cafe coworking_space
@@ -155,6 +155,8 @@ export const ALSO_TAGGED: Record<string, string> = {
   "amenity=kindergarten": "amenity=childcare",
   "amenity=townhall":
     "building=public building=civic building=government office=government tourism=attraction",
+  // (older Spielhallen)
+  "amenity=casino": "leisure=amusement_arcade",
   "amenity=theatre": "amenity=cinema",
   "amenity=cinema": "amenity=theatre",
   "amenity=clinic": "amenity=hospital",
@@ -528,7 +530,7 @@ export const WORDS: Record<string, string> = {
   "amenity=fast_food": `en takeaway food|chippy|fast food restaurants; de !Imbiss|Imbissbude|Pommesbude|Schnellrestaurant; nl !Snackbar|frituur|fastfood|friet; fr fast food|snack; tr büfe|hazır yemek; es fast food; it tavola calda|fast food; pl !Fast food; pt fast food; cs fast food|občerstvení; da grillbar|pølsevogn; sv gatukök|korvkiosk`,
   "amenity=ice_cream": `en !Ice cream parlour|ice cream|gelato|ice cream shop; de !Eisdiele|Eisdielen|Eis|Eissalon; nl ijs|ijssalons|ijsje; fr !Glacier|glaces|glaciers; tr dondurma; ar !مثلجات|بوظة|آيس كريم; es helado|helados|heladerías; it gelato|gelaterie; pl lody|lodziarnie; pt gelado|gelados|gelataria|geladarias; cs zmrzlinárna; da !Isbutik|ismejeri|is; sv !Glassbar|glass|glasskiosk`,
   "amenity=nightclub": `en !Night club|nightclubs|clubs|disco; de !Diskothek|Disco|Nachtclub|Disko|Diskotheken; nl !Nachtclub|discotheek|nachtclubs; fr boîtes de nuit|discothèque|club; tr gece kulüpleri|disko; es discotecas; it discoteche; pl !Klub nocny|dyskoteka|dyskoteki; pt discotecas; cs !Noční klub|diskotéka; da natklubber|diskotek; sv nattklubbar`,
-  "amenity=casino": `en casinos; de Casino|Spielbank; fr casinos; es casinos; it casinò; cs casino; da casino; sv casino`,
+  "amenity=casino": `en casinos; de Casino|Spielbank|Spielhalle|Spielothek; fr casinos; es casinos; it casinò; cs casino; da casino; sv casino`,
   "amenity=car_wash": `en car washes; de !Autowaschanlage|Waschanlage|Waschstraße|Autowäsche; nl autowasstraten|wasstraat; fr !Lavage auto|station de lavage|lavage voiture; tr oto yıkama; ar مغسلة سيارات; es !Lavado de coches|lavadero de coches|autolavado; it autolavaggi; pl myjnia|myjnie; pt lavagem auto|lavagem de carros; cs myčka|myčka aut; da vaskehal|autovask; sv biltvättar`,
   "amenity=car_rental": `en car hire|rent a car; de Mietwagen|Autoverleih; nl auto huren|autoverhuur; fr location voiture|location de voitures; tr rent a car|oto kiralama; ar تأجير سيارات; es !Alquiler de coches|alquiler de vehículos; it autonoleggio|noleggio auto; pl wynajem samochodów; pt !Aluguer de carros|rent a car|aluguer de automóveis; cs autopůjčovna|půjčovna aut; da billeje|biludlejning; sv hyrbil|biluthyrning`,
   "amenity=car_sharing": `en !Car sharing|carsharing; de !Carsharing|Car-Sharing; nl deelauto|deelauto's; fr !Autopartage; tr araç paylaşımı; es !Carsharing|coche compartido; it !Car sharing|carsharing; pl !Carsharing; pt !Partilha de carros|carsharing; cs !Sdílení aut|carsharing; da !Delebil|delebiler; sv !Bilpool|bilpooler`,

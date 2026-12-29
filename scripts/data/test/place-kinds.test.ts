@@ -49,12 +49,11 @@ describe("the table of the kinds of place", () => {
     expect(listed.get("it stazione")).toEqual(["railway=station"]);
     const lost = [...listed].filter(([key, by]) => {
       const [, lang = "", word = ""] = /^(\S+) (.*)$/.exec(key) ?? [];
-      const has = (names: string | undefined) =>
-        names?.split("|").some((name) => normalize(name) === word);
-      return (
-        !NEVER_KINDS.has(word) &&
-        !kinds.some((k) => by.includes(k.id) && has((k.names as Record<string, string>)[lang]))
+      // (the apps take the first kind that has it)
+      const first = kinds.find((k) =>
+        (k.names as Record<string, string>)[lang]?.split("|").some((n) => normalize(n) === word),
       );
+      return !NEVER_KINDS.has(word) && !by.includes(first?.id ?? "");
     });
     expect(lost.map(([key]) => key)).toEqual([]);
   });
