@@ -242,7 +242,8 @@ const shieldRules = (): Rule[] =>
     rulesOf(shieldLayers(BASEMAP_SOURCE, row), "shield tiles"),
   );
 
-const layersOf = (json: string): LayerSpecification[] => {
+/** A style's layers, from any of the Android app's style files. */
+export const layersOf = (json: string): LayerSpecification[] => {
   const style = JSON.parse(json);
   // local-shields.json: the app fills in a few countries, here all of them
   if ("countries" in style) return fillShieldTemplate(style, Object.keys(style.countries));

@@ -1,0 +1,408 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_353",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[14.031465, 53.348672], [14.031476, 53.348688]]
+      },
+      "properties": {
+        "ID": "267308726_1",
+        "Baustellen_Beginn": "2026-12-04",
+        "Baustellen_Ende": "2026-12-31",
+        "Ortsangabe": "Randowtal (Uckermark) 2 m.",
+        "Straßenummner": "L252",
+        "Verkehrsinformation": "Kabeltrassenarbeiten für UW Baumgarten\n\nVOLLSPERRUNG auf der L252, Höhe Cremzow Batterie-Energie-Speicher-System vom 04.12.2026 bis 31.12.2026.\n\nUmleitung:\nL252, Cremzow  > K7317, Wendtshof bis Wallmow  > K7315, Wallmow > K7315, Eickstedt > L25 > L252, Ziemkendorf > L252, Wolfsberg und in umgekehrter Richtung.\n\nBitte der örtlichen Beschilderung folgen.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-04"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_478",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[14.031476, 53.348688], [14.031465, 53.348672]]
+      },
+      "properties": {
+        "ID": "267308726_3",
+        "Baustellen_Beginn": "2026-12-04",
+        "Baustellen_Ende": "2026-12-31",
+        "Ortsangabe": "Randowtal (Uckermark) 2 m.",
+        "Straßenummner": "L252",
+        "Verkehrsinformation": "Kabeltrassenarbeiten für UW Baumgarten\n\nVOLLSPERRUNG auf der L252, Höhe Cremzow Batterie-Energie-Speicher-System vom 04.12.2026 bis 31.12.2026.\n\nUmleitung:\nL252, Cremzow  > K7317, Wendtshof bis Wallmow  > K7315, Wallmow > K7315, Eickstedt > L25 > L252, Ziemkendorf > L252, Wolfsberg und in umgekehrter Richtung.\n\nBitte der örtlichen Beschilderung folgen.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-04"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_350",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [13.374189, 52.099866],
+          [13.374085, 52.100206],
+          [13.371782, 52.108649],
+          [13.371185, 52.110801],
+          [13.370155, 52.11457],
+          [13.366935, 52.126419],
+          [13.366913, 52.126566],
+          [13.366908, 52.1267],
+          [13.366932, 52.127068],
+          [13.367258, 52.130722],
+          [13.367291, 52.130909],
+          [13.367341, 52.131078],
+          [13.367454, 52.131352],
+          [13.367759, 52.132051],
+          [13.367798, 52.132181],
+          [13.367812, 52.132313],
+          [13.367806, 52.132401],
+          [13.367778, 52.132534],
+          [13.367259, 52.13422],
+          [13.367211, 52.134399],
+          [13.367175, 52.13458],
+          [13.367156, 52.134762],
+          [13.367105, 52.135844],
+          [13.367088, 52.135929],
+          [13.367067, 52.135979],
+          [13.367035, 52.136027],
+          [13.366983, 52.136081]
+        ]
+      },
+      "properties": {
+        "ID": "LS/222-W/26/094_1",
+        "Baustellen_Beginn": "2026-08-03",
+        "Baustellen_Ende": "2027-01-29",
+        "Ortsangabe": "Am Mellensee (Teltow-Fläming) 4081 m.",
+        "Straßenummner": "L70",
+        "Verkehrsinformation": "Deckenerneuerung Straße inkl. Durchlassersatzneubau sowie Neubau Radweg\n\nVOLLSPERRUNG auf der L70 zwischen Sperenberg und Kummersdorf Gut vom 03.08.2026 bis 29.01.2027.\n\nUmleitung:\nL70, Schönefeld  > L70, Stülpe > L73, Schöbendorf > L73, Paplitz > L73, Baruth/Mark > KV L73/B115/B96 > B96, Neuhof > K7226, Sperenberg und in umgekehrter Richtung.\n\nBitte beachten Sie die örtliche Beschilderung und Verkehrsführung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-01"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_477",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [13.374111, 52.100122],
+          [13.374085, 52.100206],
+          [13.371782, 52.108649],
+          [13.371185, 52.110801],
+          [13.370155, 52.11457],
+          [13.366935, 52.126419],
+          [13.366913, 52.126566],
+          [13.366908, 52.1267],
+          [13.366932, 52.127068],
+          [13.367258, 52.130722],
+          [13.367291, 52.130909],
+          [13.367341, 52.131078],
+          [13.367454, 52.131352],
+          [13.367759, 52.132051],
+          [13.367798, 52.132181],
+          [13.367812, 52.132313],
+          [13.367806, 52.132401],
+          [13.367778, 52.132534],
+          [13.367259, 52.13422],
+          [13.367211, 52.134399],
+          [13.367175, 52.13458],
+          [13.367156, 52.134762],
+          [13.367108, 52.135787]
+        ]
+      },
+      "properties": {
+        "ID": "LS/222-W/26/095_1",
+        "Baustellen_Beginn": "2026-08-03",
+        "Baustellen_Ende": "2027-01-31",
+        "Ortsangabe": "Am Mellensee (Teltow-Fläming) 4019 m.",
+        "Straßenummner": "L70",
+        "Verkehrsinformation": "Neubau Radweg, Deckenerneuerung und Durchlassersatzneubau\n\nVOLLSPERRUNG auf der L70 zwischen Kummersdorf Gut und Sperenberg vom 03.08.2026 bis 31.01.2027.\n\nUmleitung:\nL70, Schönefeld  > L70, Stülpe > L73, Schöbendorf > L73, Paplitz > L73, Baruth/Mark > KV L73/B115/B96 > B96, Neuhof > K7226, Sperenberg und in umgekehrter Richtung.\n\nAb dem 09.11.2026 erfolgt eine Teilfreigabe bis 7,5t und ÖPNV.\n\nBitte beachten Sie die örtliche Beschilderung und Verkehrsführung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-03"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_376",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [13.75353, 52.421504],
+          [13.754077, 52.420211],
+          [13.754128, 52.42007],
+          [13.754164, 52.419982],
+          [13.754259, 52.419789],
+          [13.754266, 52.419776],
+          [13.75427, 52.419765]
+        ]
+      },
+      "properties": {
+        "ID": "LS/221-F/25/033_19",
+        "Baustellen_Beginn": "2026-11-16",
+        "Baustellen_Ende": "2027-06-30",
+        "Ortsangabe": "Erkner (Oder-Spree) 200 m.",
+        "Straßenummner": "L30",
+        "Verkehrsinformation": "Grundhafter Ausbau der Friedrichstraße und Instandsetzung der Brücke über das Flakenfließ\n\nGesamtdauer der Baumaßnahme: 01.04.2025 bis 30.06.2027.\n\n3. Bauabschnitt vom 16.11.2026 bis 18.12.2026\n> VOLLSPERRUNG auf der L30, zwischen Flakenfließbrücke.\nund Kreisverkehr.\n\n> VOLLSPERRUNG auf der L30, Friedrichstraße, zwischen Fürstenwalder Straße und Seestraße.\n\nInnerörtliche Umleitung:\nSeestraße  > Lange Straße > W.-Smolka-Straße > Kreisverkehr > Fürstenwalder Straße > Rudolf-Breitscheid-Straße > Julius-Rütgers-Straße und in umgekehrter Richtung.\n\nDie Regelung erfolgt über eine Baustellenampel. \n\nEine überörtliche Umleitung ist ausgewiesen.\n\nDa der Geh- und Radweg teilweise oder voll gesperrt wird, werden alle Verkehrsteilnehmer um erhöhte Aufmerksamkeit gebeten.\n\nDie Verkehrsführung wird je nach Baufortschritt angepasst.\n\nBitte beachten Sie die örtliche Verkehrsführung und Beschilderung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-11-25"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_345",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[13.283067, 52.314313], [13.283068, 52.31432]]
+      },
+      "properties": {
+        "ID": "257230601_1",
+        "Baustellen_Beginn": "2025-06-16",
+        "Baustellen_Ende": "2026-12-31",
+        "Ortsangabe": "Ludwigsfelde (Teltow-Fläming) 0 m.",
+        "Straßenummner": "L793",
+        "Verkehrsinformation": "Erschließung Industriepark\n\nVOLLSPERRUNG der kommunalen Straße \" Am Birkengrund\", Abzweig von der L793\nab Kreisverkehr Birkengrund Süd bis Zufahrt OSZ Teltow-Fläming\n\nvom 16.06.025 bis 31.12.2026\n\nUmleitung:\nL793  > Nordverbinder  > Nicolaus-Otto-Straße > Brandenburgische Straße und in umgekehrter Richtung.\n\nEs kommt außerdem zu Einschränkungen des Verkehrsraumes mit wechselseitiger Verkehrsführung in beiden Fahrtrichtungen.\n\nDer Verkehr wird mithilfe einer Ampel geregelt.\n\nBitte beachten Sie die örtliche Verkehrsführung und Beschilderung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2025-12-18"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_349",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [12.2957, 52.590952],
+          [12.295683, 52.591248],
+          [12.295665, 52.59159],
+          [12.295658, 52.59178],
+          [12.295639, 52.591969],
+          [12.29561, 52.592159],
+          [12.29557, 52.592347],
+          [12.295518, 52.592535],
+          [12.295451, 52.592725],
+          [12.29522, 52.593138],
+          [12.294825, 52.593827],
+          [12.294618, 52.594258],
+          [12.294526, 52.594634],
+          [12.294467, 52.595124],
+          [12.294471, 52.595481],
+          [12.294525, 52.596467],
+          [12.294566, 52.596622],
+          [12.294637, 52.596757],
+          [12.294798, 52.596977],
+          [12.295173, 52.597507],
+          [12.29542, 52.597859],
+          [12.295667, 52.598209],
+          [12.295747, 52.598337],
+          [12.295782, 52.598426],
+          [12.295779, 52.598525],
+          [12.295744, 52.598649],
+          [12.295688, 52.598869]
+        ]
+      },
+      "properties": {
+        "ID": "LS/223-P/26/091_2",
+        "Baustellen_Beginn": "2027-01-13",
+        "Baustellen_Ende": "2027-04-30",
+        "Ortsangabe": "Rathenow (Havelland) 909 m.",
+        "Straßenummner": "L96",
+        "Verkehrsinformation": "Straßen- und Radwegebau \n\n> Vom 13.01.2027 bis 30.04.2027 VOLLSPERRUNG auf der L96, Knotenpunkt B188/L96 bis zum Kreisverkehr K6330/L96.\n\n> Vom 20.07.2026 bis 28.05.2027 besteht auf der L96, ab Böhne bis zum Knotenpunkt B188/L96 eine halbseitige Sperrung mit wechselseitiger Verkehrsführung.\nDie Regelung erfolgt über eine Baustellenampel. \n\nBitte der örtlichen Beschilderung folgen.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-08"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_393",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [12.295688, 52.598869],
+          [12.295744, 52.598649],
+          [12.295779, 52.598525],
+          [12.295782, 52.598426],
+          [12.295747, 52.598337],
+          [12.295667, 52.598209],
+          [12.29542, 52.597859],
+          [12.295173, 52.597507],
+          [12.294798, 52.596977],
+          [12.294637, 52.596757],
+          [12.294566, 52.596622],
+          [12.294525, 52.596467],
+          [12.294471, 52.595481],
+          [12.294467, 52.595124],
+          [12.294526, 52.594634],
+          [12.294618, 52.594258],
+          [12.294825, 52.593827],
+          [12.29522, 52.593138],
+          [12.295451, 52.592725],
+          [12.295518, 52.592535],
+          [12.29557, 52.592347],
+          [12.29561, 52.592159],
+          [12.295639, 52.591969],
+          [12.295658, 52.59178],
+          [12.295665, 52.59159],
+          [12.295683, 52.591248],
+          [12.2957, 52.590952]
+        ]
+      },
+      "properties": {
+        "ID": "LS/223-P/26/091_4",
+        "Baustellen_Beginn": "2027-01-13",
+        "Baustellen_Ende": "2027-04-30",
+        "Ortsangabe": "Rathenow (Havelland) 909 m.",
+        "Straßenummner": "L96",
+        "Verkehrsinformation": "Straßen- und Radwegebau \n\n> Vom 13.01.2027 bis 30.04.2027 VOLLSPERRUNG auf der L96, Knotenpunkt B188/L96 bis zum Kreisverkehr K6330/L96.\n\n> Vom 20.07.2026 bis 28.05.2027 besteht auf der L96, ab Böhne bis zum Knotenpunkt B188/L96 eine halbseitige Sperrung mit wechselseitiger Verkehrsführung.\nDie Regelung erfolgt über eine Baustellenampel. \n\nBitte der örtlichen Beschilderung folgen.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-08"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_342",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [14.366804, 51.778624],
+          [14.366774, 51.778592],
+          [14.366627, 51.778438],
+          [14.366508, 51.778313],
+          [14.366389, 51.778187],
+          [14.366269, 51.778061],
+          [14.36615, 51.777935],
+          [14.366031, 51.77781],
+          [14.365915, 51.777691]
+        ]
+      },
+      "properties": {
+        "ID": "257110892_10",
+        "Baustellen_Beginn": "2025-09-26",
+        "Baustellen_Ende": "2027-12-31",
+        "Ortsangabe": "Cottbus (Cottbus) 120 m.",
+        "Straßenummner": "B169",
+        "Verkehrsinformation": "Grundhafter Ausbau in mehreren Bauphasen\n\nAb dem 26.09.2025 bis 31.12.2027\nkommt es auf der B169 beim Kreisverkehr B169 Stadtring / Nordring zu einspuriger Verkehrsführung in beiden Fahrtrichtungen.\n\nAus Richtung Peitz kommend ist der Geh- und Radweg gesperrt. \nEs wird eine Umleitung eingerichtet.\n\nDann werden bis zum Abzweig \"Drewitzer Straße\" beide Richtungsfahrbahn auf eine Fahrbahn übergeleitet. \n\nZwischen dem Abzweig \"Am Großen Spreewehr\" und dem Bahnübergang werden beide Richtungsfahrbahnen auf eine Fahrbahn übergeleitet. \n\nHinweis: Die Zuwegung aus Merzdorf kommen zu \"Am Großen Spreewehr\" ist gewährleistet.\n\n________________________________\n\nVOLLSPERRUNG der \"Drewitzer Straße\" (Abzweig von der B169) ab 22.10.2025 bis 31.12.2027.\n\nDie Verkehrsführung wird je nach Baufortschritt angepasst.\n\nBitte beachten Sie die örtliche Beschilderung und Verkehrsführung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-10-07"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_431",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[13.728148, 52.566191], [13.728094, 52.565932], [13.727896, 52.564988]]
+      },
+      "properties": {
+        "ID": "LS/221-F/25/157_7",
+        "Baustellen_Beginn": "2026-03-09",
+        "Baustellen_Ende": "2027-07-31",
+        "Ortsangabe": "Altlandsberg (Märkisch-Oderland) 135 m.",
+        "Straßenummner": "L30",
+        "Verkehrsinformation": "Straßen- und Leitungsbau\nGesamtzeitraum der Maßnahme: 25.03.2025 bis 31.07.2027.\n\nVOLLSPERRUNG auf der L30, Strausberger Straße, Teil der Bernauer Straße sowie Buchholzer Allee\nvom 13.07.2026  bis 31.12.2026\n\nUmleitung:\nL30, Krummenseestraße  > Mehrower Weg  > An der Mühle > Hönower Chaussee > KP L33/Hönower Chaussee > L33 > KP L33/Strausberger Straße/Zum Roggenfeld (=U1) und in umgekehrter Richtung (=U2).\n\nDie Verkehrsführung wird je nach Baufortschritt angepasst.\n\nBitte beachten Sie die örtliche Verkehrsführung und Beschilderung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-16"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_459",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[13.727896, 52.564988], [13.728094, 52.565932], [13.728148, 52.566191]]
+      },
+      "properties": {
+        "ID": "LS/221-F/25/157_5",
+        "Baustellen_Beginn": "2026-03-09",
+        "Baustellen_Ende": "2027-07-31",
+        "Ortsangabe": "Altlandsberg (Märkisch-Oderland) 135 m.",
+        "Straßenummner": "L30",
+        "Verkehrsinformation": "Straßen- und Leitungsbau\nGesamtzeitraum der Maßnahme: 25.03.2025 bis 31.07.2027.\n\nVOLLSPERRUNG auf der L30, Strausberger Straße, Teil der Bernauer Straße sowie Buchholzer Allee\nvom 13.07.2026  bis 31.12.2026\n\nUmleitung:\nL30, Krummenseestraße  > Mehrower Weg  > An der Mühle > Hönower Chaussee > KP L33/Hönower Chaussee > L33 > KP L33/Strausberger Straße/Zum Roggenfeld (=U1) und in umgekehrter Richtung (=U2).\n\nDie Verkehrsführung wird je nach Baufortschritt angepasst.\n\nBitte beachten Sie die örtliche Verkehrsführung und Beschilderung.",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-12-16"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_457",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [14.045197, 52.865775],
+          [14.045161, 52.865675],
+          [14.045138, 52.865608],
+          [14.04511, 52.865521],
+          [14.045098, 52.86547],
+          [14.045084, 52.865409],
+          [14.045077, 52.865336],
+          [14.045075, 52.865241],
+          [14.045083, 52.86516],
+          [14.045115, 52.864983],
+          [14.045177, 52.864721],
+          [14.045299, 52.86427],
+          [14.045399, 52.863866],
+          [14.045507, 52.863446],
+          [14.04551, 52.863424],
+          [14.045508, 52.8634],
+          [14.045501, 52.863371],
+          [14.045488, 52.863345],
+          [14.04545, 52.863289],
+          [14.045425, 52.86326],
+          [14.045383, 52.863225],
+          [14.045339, 52.863196],
+          [14.045269, 52.863157],
+          [14.045264, 52.863155]
+        ]
+      },
+      "properties": {
+        "ID": "LS/221-E/23/033_5",
+        "Baustellen_Beginn": "2026-09-12",
+        "Baustellen_Ende": "2026-12-31",
+        "Ortsangabe": "Oderberg (Barnim) 300 m.",
+        "Straßenummner": "B158",
+        "Verkehrsinformation": "Neubau Brücke \n\nIm angegebenen Zeitraum kommt es zu Einschränkungen des Verkehrsraumes mit wechselseitiger Verkehrsführung in beiden Fahrtrichtungen.\n\nDie Regelung erfolgt über eine Baustellenampel. \n\n!Info GST!:\nKeine Befahrung für Großraum- und Schwertransporte möglich!\n\nVOLLSPERRUNG auf der 158 im Bereich der Bücke Alte Oder\nvom:\n\n26.09.2026 - 30.09.2026: ausschließlich für den Autoverkehr\n28.09.2026 - 30.09.2026: auch zusätzlich für den Rad- und Fußgängerverkehr\n\nUmleitung:\nab KP B158/Freienwalder Straße, Bralitz >B158, Neuenhagen > KP B158/B158A/L28, > B158, Schiffmühle > KP B158/B167, OU Bad Freienwalde > B167, Bad Freienwalde > KP B167/K6432, Falkenberg > KP K6008/L29, Struwenberg > L29, Niederfinow bis KP L29/L291 und in umgekehrter Richtung.\n\nBitte beachten Sie die örtliche Beschilderung und Verkehrsführung.",
+        "Status_Fahrstreifen": "Fahrstreifen offen in positive Richtung",
+        "Zeitstempel": "2026-09-17"
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "baustelleninfo_389",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [14.392112, 52.396838],
+          [14.392249, 52.396833],
+          [14.39252, 52.39683],
+          [14.392888, 52.39683],
+          [14.393157, 52.396831],
+          [14.393385, 52.396831],
+          [14.393546, 52.396833],
+          [14.393707, 52.396838],
+          [14.393953, 52.396847],
+          [14.394198, 52.396868],
+          [14.394439, 52.3969],
+          [14.394574, 52.396922],
+          [14.39464, 52.396933],
+          [14.394883, 52.39698],
+          [14.395046, 52.397],
+          [14.395169, 52.397012],
+          [14.395206, 52.397019]
+        ]
+      },
+      "properties": {
+        "ID": "LS/221-F/26/011_5",
+        "Baustellen_Beginn": "2026-11-11",
+        "Baustellen_Ende": "2027-06-30",
+        "Ortsangabe": "Zeschdorf (Märkisch-Oderland) 213 m.",
+        "Straßenummner": "B5",
+        "Verkehrsinformation": "Grundhafter Straßenausbau in 4 Verkehrssicherungsabschnitten\n\nGesamtzeitraum der Baumaßnahme: 16.02.2026 bis 30.06.2027\n\n> Halbseitige Sperrung vom 11.11.2026 bis 30.06.2027 aufgrund von Restarbeiten (Rückbau Umfahrung und prov. Gehweg)\nauf der B5, Frankfurter Straße bis Knotenpunkt B5/L38\n\n> VOLLSPERRUNG vom 11.11.2026 bis 30.06.2027 \nauf der B5 ab Knotenpunkt B5/L38 bis Höhe Abzweig \"Hinterstraße\"\n\n!! Info GST - Umleitung für Kfz mit einer zul. Gesamtmasse über 3,5t:!!\nab Frankfurt (Oder) > B112 > Lebus > B167, OU Seelow > B1, OU Müncheberg = U17 und in umgekehrter Richtung.\n\noder\n\nab B5, Petershagen > L37, Petersdorf > L37, Jacobsdorf > L37/A12, AS Müllrose > L37, Biegen > L37, Dubrow > L37/B87, OU Müllrose > B87, Frankfurt(Oder), OT Markendorf bis KP B87/B112, Frankfurt(Oder) = U18 und in umgekehrter Richtung.\n\nDie Verkehrsführung wird je nach Baufortschritt angepasst.\n\nBitte beachten Sie ",
+        "Status_Fahrstreifen": "Fahrstreifen gesperrt",
+        "Zeitstempel": "2026-11-10"
+      }
+    }
+  ]
+}

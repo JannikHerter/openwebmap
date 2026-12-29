@@ -2,6 +2,7 @@
 
 use crate::format;
 use crate::index::{Index, Stop};
+use crate::json;
 use crate::model::KINDS;
 use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
 
@@ -98,11 +99,10 @@ impl Params {
     }
 
     /// A finite number (Java's Double.parseDouble, as Photon uses, rejects "nan" and "inf").
-    fn float(&self, k: &str) -> Result<Option<f64>, String> {
-        match self.num::<f64>(k)? {
-            Some(v) if !v.is_finite() => Err(format!("Invalid value for '{k}' parameter.")),
-            v => Ok(v),
-        }
+    pub fn float(&self, k: &str) -> Result<Option<f64>, String> {
+        let Some(v) = self.get(k) else { return Ok(None) };
+        let v = json::number(v.trim()).filter(|v| v.is_finite());
+        v.map(Some).ok_or_else(|| format!("Invalid value for '{k}' parameter."))
     }
 
     /// The language of the answer: one the index has names in, or "default".
@@ -132,21 +132,27 @@ impl Params {
         Ok(out)
     }
 
-    fn tags(&self) -> Result<Vec<TagFilter>, String> {
+    pub fn tags(&self) -> Result<Vec<TagFilter>, String> {
         self.all("osm_tag")
             .into_iter()
             .map(|t| TagFilter::parse(t).ok_or_else(|| "Invalid format for osm_tag parameter.".to_string()))
+            .collect()
+    }
+
+    pub fn extra(&self) -> Result<Vec<ExtraFilter>, String> {
+        self.all("osm_extra")
+            .into_iter()
+            .map(|t| {
+                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
+            })
             .collect()
     }
 }
 
 /// "minLon,minLat,maxLon,maxLat" (Photon's order), four finite numbers within the world.
 fn parse_bbox(b: &str) -> Result<[f64; 4], String> {
-    let v: Vec<f64> = b
-        .split(',')
-        .map(|x| x.trim().parse::<f64>())
-        .collect::<Result<_, _>>()
-        .map_err(|_| "Invalid bbox")?;
+    let v: Vec<f64> =
+        b.split(',').map(|x| json::number(x.trim())).collect::<Option<_>>().ok_or("Invalid bbox")?;
     if v.len() != 4
         || v.iter().any(|x| !x.is_finite())
         || v[0].abs() > 180.0
@@ -190,7 +196,11 @@ pub fn search_params(e: &dyn Index, p: &Params) -> Result<SearchParams, String> 
 pub fn search(e: &dyn Index, query: &str) -> Result<String, Error> {
     let sp = search_params(e, &Params::new(query))?;
     let hits = search::search(e, &sp)?;
-    Ok(format::collection(e, &hits, &sp.lang)?)
+    let mut answer = format::collection_value(e, &hits, &sp.lang)?;
+    if search::asks_for_kind(e, &sp).is_some() {
+        answer["kind_word"] = true.into();
+    }
+    Ok(json::write(&answer))
 }
 
 /// `/reverse`
@@ -200,18 +210,15 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         return Err("lat and lon are required".into());
     };
     let lang = p.lang(e);
+    let tags = p.tags()?;
     let mut rp = ReverseParams {
         lon,
         lat,
         radius: p.float("radius")?.unwrap_or(1.0).clamp(0.0, search::MAX_RADIUS_KM),
-        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, 50),
-        tags: p.tags()?,
+        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, if tags.is_empty() { 50 } else { 100 }),
+        tags,
         layers: p.layers()?,
-        extra: p
-            .all("osm_extra")
-            .iter()
-            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
-            .collect::<Result<_, _>>()?,
+        extra: p.extra()?,
     };
     let Some(steps) = p.get("radius_steps") else {
         return Ok(format::collection(e, &search::reverse(e, &rp)?, &lang)?);
@@ -222,7 +229,7 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     }
     let mut radii = Vec::new();
     for step in steps.split(',') {
-        let km = step.parse::<f64>().unwrap_or(f64::NAN);
+        let km = json::number(step).unwrap_or(f64::NAN);
         let previous = radii.last().copied().unwrap_or(rp.radius);
         if radii.len() == 3 || !(km > previous && km <= search::MAX_RADIUS_KM) {
             return Err("Expected up to three increasing radii after radius, in km".into());
@@ -249,7 +256,7 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     }
     let mut answer = format::collection_value(e, &hits, &lang)?;
     answer["radius_km"] = rp.radius.into();
-    Ok(answer.to_string())
+    Ok(json::write(&answer))
 }
 
 #[cfg(test)]

@@ -54,6 +54,8 @@ test("aerial photos load from their publishers, today's and a past year's", {
   const isPhoto = async (tile: ReturnType<typeof tileOf>) =>
     expect((await tile).headers()["content-type"]).toMatch(/^image\//);
 
+  // Narrow desktop: MapLibre's attribution wraps and must leave the licence link above it clickable.
+  await page.setViewportSize({ width: 800, height: 720 });
   await page.goto("/#map=16/50.9413/6.9583");
   await mapReady(page);
   await openLayers(page);
@@ -322,6 +324,8 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   await expect(canvas).toHaveCSS("cursor", "pointer");
   await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup strong")).toHaveText("32 km/u");
+  // With the first popup still open, its click-to-close listener must spare the next popup.
+  await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup .muted")).toHaveText(
     "≈ 50 km/u bij vrije doorstroming",
   );

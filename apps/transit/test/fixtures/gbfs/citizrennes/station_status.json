@@ -1,0 +1,54 @@
+{
+  "last_updated": "2026-12-25T09:21:18.8989939+01:00",
+  "ttl": 300,
+  "version": "3.1",
+  "data": {
+    "stations": [
+      {
+        "station_id": "1569",
+        "num_vehicles_available": 1,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "38",
+            "count": 1
+          }
+        ],
+        "num_docks_available": 1,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-20T10:38:15+01:00"
+      },
+      {
+        "station_id": "1572",
+        "num_vehicles_available": 1,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "38",
+            "count": 1
+          }
+        ],
+        "num_docks_available": 4,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-25T10:13:36+01:00"
+      },
+      {
+        "station_id": "1585",
+        "num_vehicles_available": 1,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "22",
+            "count": 1
+          }
+        ],
+        "num_docks_available": 3,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": "2026-11-20T14:41:25+01:00"
+      }
+    ]
+  }
+}

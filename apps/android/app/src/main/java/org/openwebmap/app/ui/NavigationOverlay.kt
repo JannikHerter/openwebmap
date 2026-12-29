@@ -77,6 +77,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.toMph
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
@@ -165,7 +166,7 @@ fun BoxScope.NavigationOverlay(
     }
     // on the clock of the destination: a drive to Finland arrives on Finnish time
     val arrivalZone = remember(state.destination) { state.destination?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() }
-    val arrivalAt = now + (state.remainingS * 1000).toLong()
+    val arrivalAt = state.arrivesAt(now)
     val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
         .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
@@ -303,10 +304,13 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             when {
                 state.arrived -> Column {
+                    val gap = state.destinationGapM
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OwmIcon(R.drawable.ic_arrive, null, size = 44.dp)
                         Column(Modifier.padding(start = 16.dp)) {
-                            Text(stringResource(R.string.arrived), Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                            val message = gap?.let { stringResource(R.string.routeEndsShort, displayDistance(it, locale)) }
+                                ?: stringResource(R.string.arrived)
+                            Text(message, Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                             val side = when (state.arrivalSide) {
                                 Side.RIGHT -> stringResource(R.string.destinationRight)
                                 Side.LEFT -> stringResource(R.string.destinationLeft)
@@ -315,7 +319,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    arrival()
+                    if (gap == null) arrival()
                 }
                 // no position for a while: where the car is on the way to that turn is not
                 // known, so it is told as the turn of the last position, without a distance
@@ -330,7 +334,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     overflow = TextOverflow.Ellipsis,
                 )
                 next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
+                    OwmIcon(maneuverIcon(next.type, next.driveOnLeft), null, size = if (compact) 36.dp else 52.dp)
                     Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -340,7 +344,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                                 fontWeight = FontWeight.Bold,
                             )
                             Box(Modifier.weight(1f))
-                            StepsButton(state.route.maneuvers, progress, strings, locale, eta)
+                            StepsButton(state.maneuvers, progress, strings, locale, eta)
                         }
                         Text(
                             tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
@@ -370,6 +374,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
+                else if (state.route.trafficIncomplete) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTrafficIncomplete))
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))
@@ -387,7 +392,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
                         // for a screen reader the arrow is the instruction it stands for
                         OwmIcon(
-                            maneuverIcon(after.type),
+                            maneuverIcon(after.type, after.driveOnLeft),
                             tidyInstruction(withOneLanguage(after.instruction, after.streetNames, strings.language), strings.language),
                             size = 20.dp,
                         )
@@ -433,7 +438,7 @@ private fun StepsButton(turns: List<Maneuver>, progress: Progress, strings: AppS
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                OwmIcon(maneuverIcon(turn.type), null, size = 26.dp)
+                                OwmIcon(maneuverIcon(turn.type, turn.driveOnLeft), null, size = 26.dp)
                                 Column(Modifier.padding(start = 16.dp)) {
                                     Text(displayDistance(distance, locale), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                                     Text(tidyInstruction(withOneLanguage(turn.instruction, turn.streetNames, strings.language), strings.language))
@@ -493,30 +498,35 @@ private fun NoticeLine(icon: Int, text: String) {
     }
 }
 
-/** Round speed-limit sign and the current speed (red when clearly above the limit). */
+/**
+ * Round speed-limit sign and the current speed (red when clearly above the limit), both in the
+ * unit of the signs at the road, whatever unit distances are shown in.
+ */
 @Composable
 private fun Speed(state: NavState, modifier: Modifier) {
     if (state.arrived) return
-    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { (it * 3.6).roundToInt() }
+    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { it * 3.6 }
     val limit = state.speedLimit?.takeIf { it.known }
     if (kmh == null && limit == null) return
-    val over = limit?.kph != null && kmh != null && kmh > limit.kph * 1.05 + 2
+    val over = limit?.kph != null && kmh != null && kmh.roundToInt() > limit.kph * 1.05 + 2
+    val posted = limit?.kph?.let { if (state.mph) toMph(it.toDouble()) else it }
     Row(modifier.testTag("navSpeed"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (limit != null) {
-            val label = limit.kph?.let { stringResource(R.string.speedLimit, it) } ?: stringResource(R.string.noSpeedLimit)
+            val label = posted?.let { stringResource(if (state.mph) R.string.speedLimitMph else R.string.speedLimit, it) }
+                ?: stringResource(R.string.noSpeedLimit)
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(if (limit.kph != null) Color(0xFFDC2626) else Color(0xFF374151))
                     .padding(5.dp).clip(CircleShape).background(Color.White).semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(limit.kph?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(posted?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
         if (kmh != null) {
             Surface(shape = RoundedCornerShape(14.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$kmh", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                    Text("km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${if (state.mph) toMph(kmh) else kmh.roundToInt()}", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text(if (state.mph) "mph" else "km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -574,8 +584,8 @@ private fun Footer(
             Column(Modifier.weight(1f)) {
                 val progress = state.progress
                 if (progress != null && !state.arrived) {
-                    // one line each, never broken inside a word (large fonts: cut off at the end)
-                    Text(eta, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    // Let the local-time qualifier wrap, except where it would take a line from the turn and lanes.
+                    Text(eta, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${formatDuration(state.remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

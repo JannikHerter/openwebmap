@@ -177,7 +177,11 @@ class PlacesApiTest {
         assertEquals("Severe gusts", swiss.textIn("fr")?.headline)
         assertEquals("Drinnen bleiben", swiss.textIn("de")?.instruction)
         assertEquals("Zware windstoten", swiss.copy(translations = emptyMap()).textIn("fr")?.headline)
-        assertTrue(http.to("/api/places/v1/warnings").single().param("sources")!!.split(",").contains("meteoalarm"))
+        val sources = http.to("/api/places/v1/warnings").single().param("sources")!!.split(",")
+        for (source in listOf("meteoalarm", "aemet", "fmi", "dhmz", "anm")) {
+            assertTrue(source in sources)
+            assertEquals("Severe gusts", swiss.copy(source = source).textIn("fr")?.headline)
+        }
         // no points, no question; no answer, no warnings
         http.requests.clear()
         assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))
@@ -193,8 +197,21 @@ class PlacesApiTest {
         assertEquals("Köln Turiner Straße", air.station)
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
+        assertEquals("1", http.to("/api/places/v1/air").single().param("eea"))
+        assertEquals("1", http.to("/api/places/v1/air").single().param("national"))
         http.on("/api/places/v1/air") { ok("{}") }
         assertEquals(null, api.air(dom.lngLat))
+    }
+
+    @Test
+    fun `EEA observations keep their provisional flag on the card and the map`() = runTest {
+        val at = LngLat(5.97694, 49.50504)
+        http.on("/api/places/v1/air") { ok("""{"air":{"source":"EEA","provisional":true}}""") }
+        http.on("/api/places/v1/air/stations") {
+            ok("""{"stations":[{"id":"eea:LU0102A","lon":5.97694,"lat":49.50504,"index":1,"source":"EEA","provisional":true}]}""")
+        }
+        assertTrue(api.air(at)!!.provisional)
+        assertTrue(api.airStations()!!.single().provisional)
     }
 
     @Test
@@ -228,11 +245,25 @@ class PlacesApiTest {
         val measured = RadarFrame("202612111500")
         val radar = "https://example.org/api/places/v1/radar"
         assertEquals("$radar/202612111500/image?sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", measured))
-        assertEquals("$radar/202612111500/around?sources=opera", radarAroundUrl("https://example.org", measured))
+        assertEquals("$radar/202612111500/around?sources=opera,dpc", radarAroundUrl("https://example.org", measured))
         // a forecast has another address than the measurement of the same time later
         val forecast = measured.copy(forecast = true)
         assertEquals("$radar/202612111500/image?forecast=1&sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", forecast))
         assertEquals("$radar/forecast/around?sources=opera", radarAroundUrl("https://example.org", forecast))
+    }
+
+    @Test
+    fun `indicative outdoor observations stay unindexed and keep their contributor`() = runTest {
+        http.on("/api/places/v1/air/stations") {
+            ok("""{"stations":[],"sensors":[{"id":"airgradient:12","monitorId":12,"contributor":"Example","source":"AirGradient","license":"CC BY-SA 4.0","lon":44.5,"lat":40.2,"components":[{"code":"PM2.5","value":12.3,"unit":"µg/m³"}]}]}""")
+        }
+        val sensor = org.openwebmap.app.core.model.mapAirStations(api.airStations()!!).single()
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("sensors"))
+        assertNull(sensor.index)
+        assertEquals(12L, sensor.monitorId)
+        assertEquals("Example", sensor.contributor)
+        assertEquals("CC BY-SA 4.0", sensor.license)
+        assertEquals("PM2.5", sensor.components.single().code)
     }
 
     @Test
@@ -245,6 +276,8 @@ class PlacesApiTest {
         assertEquals(1, cottbus.index)
         assertEquals("NO2", cottbus.components.last().code)
         assertEquals("IRCEL-CELINE", stations.last().source)
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("eea"))
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("national"))
         // no answer: nothing to show, not an empty map
         http.on("/api/places/v1/air/stations") { HttpResponse(502, "") }
         assertNull(api.airStations())

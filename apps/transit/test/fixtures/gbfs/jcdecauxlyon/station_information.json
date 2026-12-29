@@ -1,0 +1,67 @@
+{
+  "last_updated": "2026-12-25T08:23:02.953Z",
+  "ttl": 300,
+  "version": "3.0",
+  "data": {
+    "stations": [
+      {
+        "station_id": "2035",
+        "name": [
+          {
+            "text": "CHILDEBERT / RIVIÈRE",
+            "language": "fr"
+          },
+          {
+            "text": "CHILDEBERT / RIVIÈRE",
+            "language": "en"
+          }
+        ],
+        "lat": 45.759842,
+        "lon": 4.835776,
+        "address": "",
+        "capacity": 23,
+        "_is_bonus": false,
+        "_has_overflow": false
+      },
+      {
+        "station_id": "2026",
+        "name": [
+          {
+            "text": "RÉPUBLIQUE / PAUFIQUE",
+            "language": "fr"
+          },
+          {
+            "text": "RÉPUBLIQUE / PAUFIQUE",
+            "language": "en"
+          }
+        ],
+        "lat": 45.759379,
+        "lon": 4.835414,
+        "address": "Angle rue de la République",
+        "capacity": 28,
+        "_is_bonus": false,
+        "_has_overflow": false
+      },
+      {
+        "station_id": "2014",
+        "name": [
+          {
+            "text": "JACOBINS",
+            "language": "fr"
+          },
+          {
+            "text": "JACOBINS",
+            "language": "en"
+          }
+        ],
+        "lat": 45.760762,
+        "lon": 4.834305,
+        "address": "3 RUE JEAN DE TOURNES",
+        "rental_methods": ["creditcard"],
+        "capacity": 26,
+        "_is_bonus": false,
+        "_has_overflow": false
+      }
+    ]
+  }
+}

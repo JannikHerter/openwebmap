@@ -214,10 +214,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
 
     override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
         val via = when (path) {
-            "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
+            "/api/search/api", "/api/search/reverse", "/api/search/brand", "/api/search/along" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
-            "/api/transit/v6/plan" -> planClient
+            "/api/transit/v6/plan", "/api/transit/v1/reach" -> planClient
             else -> if (path.startsWith("/api/places/v1/live/")) liveViewer else client
         }
         val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
@@ -260,9 +260,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         // … also after the address is read as a URL (`%2e%2e` is `..` to a server)
         val url = "$base$pathAndQuery".toHttpUrlOrNull()?.takeIf {
             onServer(it, base) && it.pathSegments.none { s -> s == "." || s == ".." || s.contains('/') || s.contains('\\') } &&
-                // the only bytes asked for are photos of the places service's image proxy (under
-                // the server's own path, if it has one: https://example.org/maps)
-                it.encodedPath.startsWith(basePath(base) + "/api/places/v1/image/") && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
+                // the only bytes asked for are photos of the places service's image proxy and its
+                // forecast pictures (under the server's own path, if it has one: https://example.org/maps)
+                listOf("image", "weather-map").any { kind -> it.encodedPath.startsWith(basePath(base) + "/api/places/v1/$kind/") } && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
         } ?: return null
         return suspendCancellableCoroutine { cont ->
             val call = client.newCall(Request.Builder().url(url).build())
@@ -417,7 +417,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return transferring(request) { call ->
             try {
                 call.execute().use { response ->
-                    if (response.code >= 500 || server != baseUrl()) return@use false
+                    if (response.code >= 500 || response.code == 429 || server != baseUrl()) return@use false
                     if (response.header("X-Corridor-Layout") != range.tag) throw RangeRefused()
                     if (partial) {
                         val expected = ContentRange(range.start, range.end - 1, range.total)
@@ -586,7 +586,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                                 if (source.request(MAX_BODY_BYTES + 1)) throw IOException("answer too large")
                                 source.readUtf8()
                             }
-                            HttpResponse(it.code, text)
+                            HttpResponse(it.code, text, missingTraffic = it.header("X-Owm-Traffic-Missing"))
                         }
                     } catch (e: IOException) {
                         if (cont.isActive) cont.resumeWithException(ApiException(e.message ?: "request failed", e))

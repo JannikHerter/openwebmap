@@ -26,6 +26,8 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
+import org.openwebmap.app.core.api.tooManyRequests
+import org.openwebmap.app.core.text.spokenNames
 
 @Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
 private fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
@@ -39,7 +41,7 @@ private fun placeRow(env: CarEnv, place: Place, @DrawableRes icon: Int, title: S
             env.carContext.getCarService(ScreenManager::class.java).push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
         }
     val detail = if (title == place.name) place.address else listOfNotNull(place.name, place.address).joinToString(", ")
-    detail?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
+    detail?.let { spokenNames(it, emptyList(), place.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
     return row.build()
 }
 
@@ -57,6 +59,7 @@ class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
         val places = env.container.places.places.value
         val home = places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place
         val work = places.saved.firstOrNull { it.label == PlaceLabel.WORK }?.place
+        val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
         val rows = buildList {
             // first: the host cuts a long list off, and this entry must not be what goes
             add(
@@ -70,11 +73,14 @@ class DestinationsScreen(private val env: CarEnv) : Screen(env.carContext) {
             home?.let { add(placeRow(env, it, R.drawable.ic_home, carContext.getString(R.string.home))) }
             work?.let { add(placeRow(env, it, R.drawable.ic_work, carContext.getString(R.string.work))) }
             val listed = HashSet(listOfNotNull(home?.id, work?.id))
-            for (saved in places.saved) if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star))
+            // (those the user has a word of their own for first)
+            for (saved in places.saved.sortedBy { it.ownLabel == null }.take(limit)) {
+                if (listed.add(saved.place.id)) add(placeRow(env, saved.place, R.drawable.ic_star, saved.ownLabel ?: saved.place.name))
+            }
             for (recent in places.recent) if (listed.add(recent.id)) add(placeRow(env, recent, R.drawable.ic_history))
         }
         val list = ItemList.Builder()
-        rows.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)).forEach(list::addItem)
+        rows.take(limit).forEach(list::addItem)
         return listTemplate(carContext.getString(R.string.carDestinations)).setSingleList(list.build()).build()
     }
 }
@@ -111,7 +117,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         data object Loading : State
         data class Found(val places: List<Place>, val from: LngLat) : State
         data object NoPosition : State
-        data object Failed : State
+        data class Failed(val message: Int) : State
     }
 
     private var state: State = State.Loading
@@ -136,8 +142,8 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
                 State.Found(places, here)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                State.Failed
+            } catch (e: Exception) {
+                State.Failed(if (e.tooManyRequests) R.string.tooManyRequests else R.string.searchError)
             }
             invalidate()
         }
@@ -155,7 +161,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
             }
             // what went wrong, as a row that tries again: the same template, whatever the host's version
             State.NoPosition -> template.setSingleList(retry(R.string.locationUnavailable)).build()
-            State.Failed -> template.setSingleList(retry(R.string.searchError)).build()
+            is State.Failed -> template.setSingleList(retry(s.message)).build()
         }
     }
 
@@ -170,7 +176,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
 
     private fun row(place: Place, from: LngLat): Row {
         // the distance as the crow flies, written by the host; the address after it
-        val address = place.address?.forCar().orEmpty()
+        val address = place.address?.let { spokenNames(it, emptyList(), place.country) }?.forCar().orEmpty()
         val detail = SpannableString(if (address.isEmpty()) " " else "  ·  $address")
         detail.setSpan(DistanceSpan.create(carDistance(distanceM(from, place.lngLat), env.distanceUnits)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return Row.Builder()

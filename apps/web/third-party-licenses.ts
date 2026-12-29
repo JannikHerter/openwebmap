@@ -153,7 +153,7 @@ function readPackage(dir: string): PackageLicense & { dependencies: string[] } {
 class MissingLicense extends Error {}
 
 /**
- * Code of other projects ported into the app's own source, which no package brings along:
+ * Code and data of other projects ported into the app's own source, which no package brings along:
  * the file (from apps/web), and its section. The texts are files, from apps/web.
  */
 const PORTED: Array<{ file: string; section: Omit<PackageLicense, "texts">; texts: string[] }> = [
@@ -166,6 +166,16 @@ const PORTED: Array<{ file: string; section: Omit<PackageLicense, "texts">; text
       homepage: "https://github.com/google/open-location-code",
     },
     texts: ["src/search/fixtures/plus-codes/NOTICE", "src/search/fixtures/plus-codes/LICENSE"],
+  },
+  {
+    file: "../../packages/shared/src/place-kinds.json",
+    section: {
+      name: "@openstreetmap/id-tagging-schema (names of the kinds of place)",
+      version: "7.4.0",
+      license: "ISC",
+      homepage: "https://github.com/openstreetmap/id-tagging-schema",
+    },
+    texts: ["../../packages/shared/src/place-kinds.LICENSE.md"],
   },
 ];
 

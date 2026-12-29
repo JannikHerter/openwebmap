@@ -323,14 +323,86 @@ class ProgressTest {
     }
 
     @Test
+    fun `keeps the stop ahead when a loop starts backwards but accepts a return after a gap`() {
+        fun xy(x: Int, y: Int) = LngLat(13 + x / 68_457.0, 52 + y / 111_195.0)
+        val home = xy(0, 0)
+        val stop = xy(300, 300)
+        val loop = listOf(home, xy(300, 0), stop, xy(0, 300), home)
+        val route = Route(id = "r", mode = TravelMode.CAR, shape = loop, maneuvers = emptyList(), lengthM = 1200.0, timeS = 120.0)
+        val cum = cumulative(loop)
+        val stops = listOf(cum[2])
+        val trip = listOf(at(13.0), at(13.0, "via").copy(lngLat = stop), at(13.0))
+        val last = firstSnap(loop, home, 50.0, 5.0, 0.0)!!.snap.alongM
+        fun check(p: LngLat, heading: Double?, expected: Double, reached: Int) {
+            val along = snapAhead(loop, p, last, 50.0, heading, stops, cum)!!.alongM
+            assertEquals(reached, stopsReached(route, trip, 0, along, p, positions = stops))
+            assertEquals(expected, along, 0.5)
+        }
+        check(xy(0, 40), 0.0, 0.0, 0)
+        check(xy(0, 45), 180.0, 0.0, 0) // correcting the wrong start
+        check(xy(0, 150), null, 0.0, 0)
+        // No fix at the stop. Far along the next street, or heading home on the last one.
+        check(xy(150, 300), null, 750.0, 1)
+        check(xy(0, 150), 180.0, 1050.0, 1)
+    }
+
+    @Test
+    fun `a car that drives away from its stop is not matched beyond it on the way back`() {
+        fun at(m: Double, side: Double = 0.0) = LngLat(13.0 + m / 68_640.0, 52.0 + side / 110_540.0)
+        // a new route: 200 m to the stop and back past where it was asked for
+        val turn = listOf(at(0.0), at(200.0), at(-3000.0))
+        fun behind(m: Double, reached: Int = 0) = snapAhead(turn, at(-m), 0.0, 50.0, 270.0, listOf(200.0), reached = reached)!!
+        assertEquals(0.0, behind(30.0).alongM, 1.5)
+        // further on it is off the route (and gets a new one)
+        assertEquals(0.0, behind(80.0).alongM, 1.5)
+        assertEquals(80.0, behind(80.0).distanceM, 1.5)
+        // … but once the stop is reached the way back is the car's
+        assertEquals(480.0, behind(80.0, reached = 1).alongM, 1.5)
+        // turned round 150 m short of the stop, the way back being the other carriageway
+        val divided = listOf(at(0.0), at(400.0), at(400.0, 15.0), at(0.0, 15.0))
+        assertEquals(240.0, snapAhead(divided, at(240.0, 15.0), 250.0, 50.0, 270.0, listOf(400.0))!!.alongM, 1.5)
+        // a stop passed in a gap between two positions, on a road straight on
+        assertEquals(300.0, snapAhead(listOf(at(0.0), at(1000.0)), at(300.0), 100.0, 50.0, 90.0, listOf(200.0))!!.alongM, 1.5)
+    }
+
+    @Test
     fun `searches the whole route when nothing near the last spot fits`() {
         assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
     }
 
+    // 3 km out and back on one road, to a door 10 m short of the start
+    private fun onRoad(m: Double, side: Double = 0.0) = LngLat(13.0 + m / 68_460, 52.0 + side / 111_195)
+    private val road = listOf(onRoad(0.0), onRoad(3000.0), onRoad(-10.0))
+
+    private fun assertFirst(alongM: Double, unsure: Boolean, p: LngLat, accuracyM: Double = 0.0, headingDeg: Double? = null) {
+        val first = firstSnap(road, p, 50.0, accuracyM, headingDeg)!!
+        assertEquals(alongM, first.snap.alongM, 5.0)
+        assertEquals(unsure, first.unsure)
+    }
+
     @Test
-    fun `takes the nearest spot on the whole route for the first position`() {
-        // nearer to the way out; without a last spot there is nothing to prefer
-        assertEquals(1, snapAhead(outAndBack, LngLat(13.0105, 52.00004), null, 50.0)?.index)
+    fun `the first position is at the start, though the way back is nearer`() {
+        assertFirst(0.0, false, onRoad(-6.0))
+        // … also when the car pulls away the other way
+        assertFirst(0.0, false, onRoad(-6.0), 8.0, 270.0)
+    }
+
+    @Test
+    fun `the first position further along goes by the direction, and is unsure without one`() {
+        assertFirst(1000.0, true, onRoad(1000.0, 5.0))
+        assertFirst(1000.0, false, onRoad(1000.0, 5.0), 5.0, 90.0)
+        assertFirst(5000.0, false, onRoad(1000.0, 5.0), 5.0, 270.0)
+        // still pulling out of a car park beside the road
+        assertFirst(1000.0, true, onRoad(1000.0, 5.0), 5.0, 0.0)
+    }
+
+    @Test
+    fun `the first position is the nearest spot where only one part of the route fits, and off the route`() {
+        val loop = listOf(onRoad(0.0), onRoad(3000.0), onRoad(3000.0, 40.0), onRoad(0.0, 40.0))
+        assertEquals(2, firstSnap(loop, onRoad(1000.0, 35.0), 50.0, 8.0)!!.snap.index)
+        val far = firstSnap(loop, onRoad(1000.0, 900.0), 50.0, 2000.0)!!
+        assertEquals(2, far.snap.index)
+        assertEquals(false, far.unsure)
     }
 
     // 10 km of motorway in 5 min, then 2 km of town in 6 min

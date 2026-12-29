@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Matcher, PreparedMatch } from "../src/matcher.ts";
 import { CoordPool } from "../src/polyline.ts";
@@ -82,6 +83,30 @@ describe("Matcher", () => {
     } finally {
       again.close();
     }
+  });
+
+  it("places a point once, and forgets it with the graph", async () => {
+    let asked = 0;
+    const valhalla = {
+      locate: async () => {
+        asked++;
+        const edge = { id: 7, wayId: 1, distanceM: 1, percentAlong: 0.4567, bridge: false };
+        const road = { names: [], heading: 1, lengthM: 1112, speedKph: 90, forward: true };
+        return [{ ...edge, ...road, polyline: encodePolyline(coords, 6) }];
+      },
+    } as unknown as ValhallaClient;
+    const points = new Matcher(valhalla, join(dir, "points.sqlite"));
+    const point = { position: [6.9, 50.905] as Position, bearing: 0 };
+    expect(points.cachedPoint(point)).toBeNull();
+    const placed = await points.placePoint(point);
+    expect(placed?.edges.map((e) => e.id)).toEqual([7]);
+    expect(points.cachedPoint(point)).toEqual(placed);
+    // the other direction is another place
+    expect(points.cachedPoint({ ...point, bearing: 180 })).toBeNull();
+    points.setGraphVersion("next build");
+    expect(points.cachedPoint(point)).toBeNull();
+    expect(asked).toBe(1);
+    points.close();
   });
 
   it("uses the same key and only unpacks a prepared site for a miss", async () => {

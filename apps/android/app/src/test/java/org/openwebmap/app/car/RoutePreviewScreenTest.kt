@@ -20,6 +20,7 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.setServedRegion
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -77,8 +78,9 @@ class RoutePreviewScreenTest : CarTest() {
     fun `the first map line starts the probes and Start waits for one complete list`() {
         val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
         http.routeAnswer = ok(recorded.toString())
+        location.emit(Fix(LngLat(9.402225, 48.234986), speedMps = 0.0, accuracyM = 5.0))
         renderer.ready()
-        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ)))
+        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ.copy(lngLat = LngLat(9.211414, 48.491951)))))
         // One 30 ms gateway round trip. The road lookup and all three probes are in flight.
         idle(40)
         val first = renderer.routes.single().shape
@@ -145,6 +147,21 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `a slower alternative gets its own traffic comparison once when chosen`() {
+        http.routeAnswer = ok(fixtureJson("route/koeln-duesseldorf-alternatives.json").toString())
+        val screen = preview()
+        fun traces() = http.requests.count { it == "POST /api/route/trace_route" }
+        fun select(index: Int) = screen.template().itemList!!.onSelectedDelegate!!.sendSelected(index, object : OnDoneCallback {})
+        assertEquals(0, traces())
+        select(1)
+        idle(30) // one trace, 400 s without traffic against 2698 s live
+        assertEquals("38 min slower due to traffic", screen.template().itemList!!.rows[1].texts.last().toString())
+        select(0)
+        select(1)
+        assertEquals(1, traces())
+    }
+
+    @Test
     fun `choosing a route highlights it, and Start drives it as the phone would`() {
         val screen = preview()
         screen.template().itemList!!.onSelectedDelegate!!.sendSelected(1, object : OnDoneCallback {})
@@ -201,10 +218,10 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `an electric car whose range falls short is offered charging stops, which become stops of the trip`() {
-        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 2)) }
         http.chargersAlong = true
         val screen = preview()
-        // 2 km with 1 km of range (0.8 usable)
+        // 2 km in the city at 10 degrees take up to 3.5 km of the range, 1.6 are usable
         assertTrue(screen.template().itemList!!.rows.all { row -> row.texts.any { "Longer than the range" in it.toString() } })
         val offer = screen.template().actionStrip!!.actions.single()
         assertEquals("Charging stops", offer.title.toString())
@@ -240,7 +257,7 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `chargers that cannot be looked up are said for that route, which stays the one chosen`() {
-        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 2)) }
         val screen = preview()
         screen.template().itemList!!.onSelectedDelegate!!.sendSelected(1, object : OnDoneCallback {})
         idle()
@@ -265,7 +282,7 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `no route through the chargers keeps the routes without them`() {
-        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 2)) }
         http.chargersAlong = true
         val screen = preview()
         http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
@@ -280,7 +297,7 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `a traffic delay follows the charging summary without adding a station list`() {
-        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 2)) }
         http.chargersAlong = true
         http.usualTimeS = 60.0
         val screen = preview()
@@ -292,7 +309,7 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `a router that fails on the way through the chargers is not said to be a missing charger`() {
-        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 1)) }
+        container.settings.update { it.copy(routeOptions = RouteOptions(evRangeKm = 2)) }
         http.chargersAlong = true
         val screen = preview()
         http.routeAnswer = HttpResponse(500, "")
@@ -339,9 +356,9 @@ class RoutePreviewScreenTest : CarTest() {
             setServedRegion(BUILT_IN_REGION)
         }
         http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
-        val near = Place(id = "test:near", name = "Poznań", lngLat = LngLat(16.925, 52.406))
-        assertEquals("No route: OpenWebMap doesn't cover this country yet (Poland).", preview(Target.Known(near)).problem())
-        val sea = Place(id = "test:sea", name = "Sea", lngLat = LngLat(-8.0, 46.5))
+        val near = Place(id = "test:near", name = "Minsk", lngLat = LngLat(27.56, 53.9))
+        assertEquals("No route: OpenWebMap doesn't cover this country yet (Belarus).", preview(Target.Known(near)).problem())
+        val sea = Place(id = "test:sea", name = "Sea", lngLat = LngLat(-30.0, 46.5))
         assertEquals("A stop is outside the area where OpenWebMap can plan routes.", preview(Target.Known(sea)).problem())
     }
 

@@ -1,6 +1,7 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
+import { isn93ToWgs84 } from "@openwebmap/shared/projections";
 import { parseDatex3Record } from "../datex3.ts";
-import { isn93ToWgs84 } from "../projections.ts";
 import {
   child,
   copyString,
@@ -190,8 +191,8 @@ export function createVegagerdinSource(): TrafficSource {
       });
       if (!stretches.size) throw new Error("no usable stretches");
     } catch (err) {
-      if (!table) throw new Error(`Vegagerðin locations: ${(err as Error).message}`);
-      ctx.log(`vegagerdin: keeping the old locations: ${(err as Error).message}`);
+      if (!table) throw new Error(`Vegagerðin locations: ${describeError(err)}`);
+      ctx.log(`vegagerdin: keeping the old locations: ${describeError(err)}`);
       return table.stretches;
     }
     ctx.log(`vegagerdin: ${stretches.size} stretches of road loaded`);
