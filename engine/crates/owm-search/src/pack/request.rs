@@ -23,9 +23,16 @@ impl SearchPack {
 
     /// A request as the server gets it: `/api`, `/reverse`, and what stands after the "?".
     pub fn request(&self, path: &str, query: &str) -> Request {
-        self.shelf.tidy();
+        self.shelf.tidy(self.limits.shelf);
         let (path, query) = (path.to_string(), query.to_string());
         Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
+    }
+
+    /// For tests: lists of places that stay although the header they share their addresses with doesn't,
+    /// so that nobody counts those.
+    #[cfg(feature = "write")]
+    pub fn strays(&self) -> usize {
+        self.shelf.strays()
     }
 }
 

@@ -155,6 +155,8 @@ pub struct Bucket {
 
 #[derive(Debug)]
 pub struct Header {
+    /// where its block is
+    pub at: u64,
     pub first_id: u32,
     pub addresses: Rc<Addresses>,
     pub buckets: Vec<Bucket>,
@@ -218,6 +220,7 @@ impl Header {
         }
         let addresses = addresses(&mut r, shared)?;
         Some(Header {
+            at: area.header.at,
             first_id: area.first_id,
             addresses,
             buckets,
@@ -508,6 +511,11 @@ pub mod write {
     }
 
     /// The streets of each sheet: the words of its names, its highest number ([`Starts`]).
+    /// [`height`] of a house's highest number: "12-16" is also the house at 14, and "1234/12" has two.
+    pub fn highest(number: &str) -> u8 {
+        number.split(|c: char| !c.is_ascii_digit()).map(height).max().unwrap_or(0)
+    }
+
     pub fn starts(sheets: &[Vec<(Vec<String>, u8)>]) -> Vec<u8> {
         let begin = |w: &String| w.chars().take(START).collect::<String>();
         let mut counts: std::collections::BTreeMap<String, u32> = Default::default();

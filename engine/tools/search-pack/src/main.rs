@@ -64,6 +64,7 @@ fn limits(args: &[String]) -> Limits {
         work: number(args, "--work", d.work),
         tagged: number(args, "--tagged", d.tagged),
         memory: number(args, "--memory", d.memory),
+        shelf: number(args, "--shelf", d.shelf),
     }
 }
 

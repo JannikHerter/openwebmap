@@ -226,6 +226,12 @@ impl Place {
             + self.points.len() * size_of::<[f32; 2]>()
     }
 
+    /// Its address is in this table.
+    #[cfg(feature = "write")]
+    pub(super) fn is_with(&self, table: &Rc<Addresses>) -> bool {
+        Rc::ptr_eq(&self.table, table)
+    }
+
     fn words(&self) -> &Words {
         self.words.get_or_init(|| Words {
             name: words_of(&self.names),
