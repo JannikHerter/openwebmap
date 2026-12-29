@@ -11,7 +11,9 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
+  # a run whose artifact `prepared` is taken instead of making it again ('' makes it)
+  PREPARED_RUN: '52408503951'
   STORE_RUN: '52236240077'
   STORE: store-without-tiles
   BRANCH: t3/own-addresses-in-shares
@@ -46,19 +48,24 @@ jobs:
       # page views (CC0), one download for all runs
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: qrank
+        if: env.PREPARED_RUN == ''
         with: { path: qrank.csv.gz, key: qrank-2026-12 }
-      - if: steps.qrank.outputs.cache-hit != 'true'
+      - if: env.PREPARED_RUN == '' && steps.qrank.outputs.cache-hit != 'true'
         run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
-      - run: time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store; ls -l store store/old; program/owm-living info store/old; df -h /
+      - if: env.PREPARED_RUN == ''
+        run: time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store; ls -l store store/old; program/owm-living info store/old; df -h /
       - name: Prepare
+        if: env.PREPARED_RUN == ''
         run: |
           set -o pipefail
           mkdir -p out; gzip -dc qrank.csv.gz > qrank.csv; touch stamp; sleep 1
           /usr/bin/time -f "%E, %U s of all cores, %M KB: prepare" -a -o out/times-1.txt program/owm-places prepare --views qrank.csv store/old
           mkdir new; find store/old -type f -newer stamp -exec cp --parents {} new/ \;; ls -lR new; program/owm-living info store/old; df -h /
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.PREPARED_RUN == ''
         with: { name: prepared, path: new/store/old, compression-level: 0, retention-days: 3, include-hidden-files: true, if-no-files-found: error }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.PREPARED_RUN == ''
         with: { name: times-1, path: out/, retention-days: 30 }
   share:
     needs: [slots, prepare]
@@ -76,7 +83,7 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n program -D program; chmod +x program/*
           time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/old/; rm -r new; ls -l store; df -h /
+          gh run download "${PREPARED_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/old/; rm -r new; ls -l store; df -h /
       - name: A share of the records
         run: |
           mkdir -p out share
@@ -97,7 +104,7 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n program -D program; chmod +x program/*
           time gh run download "$STORE_RUN" --repo "$GITHUB_REPOSITORY" -n "$STORE" -D store
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/old/; rm -r new
+          gh run download "${PREPARED_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n prepared -D new; cp -rf new/. store/old/; rm -r new
           for n in 1 2 3 4; do gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n share-$n -D shares; done; ls -l store shares; df -h /
       - name: Join
         run: |
