@@ -952,7 +952,7 @@ class GeocoderTest {
         assertTrue(found.complete)
         assertEquals(listOf("N1"), ids(geocoder.searchPlaces("Scribbler Glasgow Central Station", near)))
         http.requests.clear()
-        geocoder.searchPlaces("Airport Station", near)
+        geocoder.searchPlaces("Naval Air Station", near)
         assertEquals(listOf("aeroway:aerodrome"), searches().mapNotNull { it.param("osm_tag") })
 
         offline = true
@@ -979,9 +979,10 @@ class GeocoderTest {
         assertEquals(listOf(named), results(listOf(named)))
         val bus = cafe.copy(category = "amenity=bus_station")
         assertEquals(listOf(bus), results(listOf(bus)))
-        val richmond = station.copy(name = "Richmond")
-        val found = mergeResults(listOf(cafe), emptyList(), "Richmond Station", 8, filtered = listOf(richmond))
-        assertEquals(listOf(richmond, cafe), found)
+        val taxi = cafe.copy(name = "Leicester Station", category = "amenity=taxi")
+        val stationByTaxi = station.copy(name = "Leicester")
+        val found = mergeResults(listOf(taxi), emptyList(), taxi.name, 8, filtered = listOf(stationByTaxi))
+        assertEquals(listOf(stationByTaxi, taxi), found)
     }
 
     @Test

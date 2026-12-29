@@ -251,7 +251,7 @@ const PART_OF_STATION = new Set([
 const STATION = new Set(["railway=station", "public_transport=station"]);
 
 const STATION_TYPE =
-  /^(airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police)$/i;
+  /^(air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police)$/i;
 
 /** A name followed by "Station". Leave searches for a kind of station alone. */
 function stationQuery(query: string): string | undefined {
@@ -262,14 +262,8 @@ function stationQuery(query: string): string | undefined {
   return words.join(" ");
 }
 
-function stationTenant({ category }: Place) {
-  return (
-    category?.startsWith("shop=") ||
-    servesFood(category) ||
-    category === "amenity=atm" ||
-    category === "amenity=telephone"
-  );
-}
+const stationService = (p: Place) =>
+  /^amenity=(atm|telephone|taxi|bicycle_rental)$/.test(p.category ?? "");
 
 /**
  * Shops can have "Station" in their address when the station's name lacks it. Only add
@@ -278,11 +272,21 @@ function stationTenant({ category }: Place) {
  */
 function missingStation(query: string, name: string, filtered: Place[], results: Place[]) {
   const first = results[0];
-  if (!first || !stationTenant(first)) return;
+  if (!first) return;
   const called = (p: Place, text: string) =>
     normalize(p.name) === text || (!!p.localName && normalize(p.localName) === text);
   const matches = (p: Place) => STATION.has(p.category ?? "") && called(p, name);
-  if (called(first, query.replace(/\s+/g, " ")) || results.some(matches)) return;
+  // A service may carry the station's name, or appear a second time as its address.
+  const service =
+    stationService(first) ||
+    (first.category === "place=house" &&
+      first.address &&
+      results.some(
+        (p) => p.name === first.name && p.address === first.address && stationService(p),
+      ));
+  const shop = first.category?.startsWith("shop=") || servesFood(first.category);
+  if (!service && (!shop || called(first, query.replace(/\s+/g, " ")))) return;
+  if (results.some(matches)) return;
   return filtered.find((p) => matches(p) && distanceM(p.lngLat, first.lngLat) < 500);
 }
 

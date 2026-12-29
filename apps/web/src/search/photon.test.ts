@@ -1119,7 +1119,7 @@ describe("search", () => {
     expect(hasCachedSearch(query, opts)).toBe(true);
     expect((await search("Scribbler Glasgow Central Station", opts)).places).toEqual([places[1]]);
     requests.length = 0;
-    await search("Airport Station", opts);
+    await search("Naval Air Station", opts);
     expect(requests.find((p) => p.has("osm_tag"))?.get("osm_tag")).toBe("aeroway:aerodrome");
   });
 
@@ -1137,10 +1137,11 @@ describe("search", () => {
     expect(results([named])).toEqual([named]);
     const bus = { ...cafe, category: "amenity=bus_station" };
     expect(results([bus])).toEqual([bus]);
-    const richmond = { ...station, name: "Richmond" };
-    expect(mergeResults([cafe], [], "Richmond Station", 8, undefined, [], [richmond])).toEqual([
-      richmond,
-      cafe,
+    const taxi = { ...cafe, name: "Leicester Station", category: "amenity=taxi" };
+    const stationByTaxi = { ...station, name: "Leicester" };
+    expect(mergeResults([taxi], [], taxi.name, 8, undefined, [], [stationByTaxi])).toEqual([
+      stationByTaxi,
+      taxi,
     ]);
   });
 

@@ -239,7 +239,7 @@ private val SPACES = Regex("\\s+")
 private val ABOUT_PARKING = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE)
 private val STARTS_WITH_NUMBER = Regex("^-?\\d")
 
-private val STATION_TYPE = Regex("airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police", RegexOption.IGNORE_CASE)
+private val STATION_TYPE = Regex("air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police", RegexOption.IGNORE_CASE)
 
 /** A name followed by "Station". Leave searches for a kind of station alone. */
 private fun stationQuery(query: String): String? {
@@ -249,16 +249,19 @@ private fun stationQuery(query: String): String? {
     return words.dropLast(1).joinToString(" ")
 }
 
-private fun stationTenant(p: Place) = p.category?.startsWith("shop=") == true || servesFood(p.category) ||
-    p.category == "amenity=atm" || p.category == "amenity=telephone"
+private val STATION_SERVICES = setOf("amenity=atm", "amenity=telephone", "amenity=taxi", "amenity=bicycle_rental")
+private fun stationShop(p: Place) = p.category?.startsWith("shop=") == true || servesFood(p.category)
 
 /** Shops can have "Station" in their address when the station's name lacks it (web: missingStation). */
 private fun missingStation(query: String, name: String, filtered: List<Place>, results: List<Place>): Place? {
     val first = results.firstOrNull() ?: return null
-    if (!stationTenant(first)) return null
     fun called(p: Place, text: String) = normalize(p.name) == text || (p.localName ?: p.tags["name"])?.let(::normalize) == text
     fun matches(p: Place) = p.category in STATION && called(p, name)
-    if (called(first, query.replace(SPACES, " ")) || results.any(::matches)) return null
+    // A service may carry the station's name, or appear a second time as its address.
+    val service = first.category in STATION_SERVICES || (first.category == "place=house" && first.address != null &&
+        results.any { it.name == first.name && it.address == first.address && it.category in STATION_SERVICES })
+    if (!service && (!stationShop(first) || called(first, query.replace(SPACES, " ")))) return null
+    if (results.any(::matches)) return null
     return filtered.firstOrNull { matches(it) && distanceM(it.lngLat, first.lngLat) < 500 }
 }
 
@@ -751,7 +754,8 @@ class Geocoder(
         suspend fun phoneMode(local: Found): Found {
             // Only a regional index can return a shop or an amenity. Map labels alone
             // cannot answer the filtered lookup. Airport codes need it in lower case too.
-            val tenant = station != null && phoneAnswers() && local.places.any(::stationTenant)
+            val tenant = station != null && phoneAnswers() &&
+                local.places.any { stationShop(it) || it.category in STATION_SERVICES }
             val filtered = if (!tenant && queryAsAirportCode(query) == null) emptyList() else try {
                 search(filteredQuery).takeIf { it.fromPhone }?.places.orEmpty()
             } catch (e: CancellationException) {
