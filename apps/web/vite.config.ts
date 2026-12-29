@@ -106,8 +106,13 @@ function listAppFiles(): Plugin {
           .filter(
             (f) => f.fileName.startsWith("assets/") && !f.fileName.startsWith("assets/embed-"),
           )
-          // off for everyone so far (src/place/drivingTimes.ts)
-          .filter((f) => !/^assets\/(driving[.-]|route-.*\.wasm$)/.test(f.fileName))
+          // off for everyone so far (src/place/drivingTimes.ts, src/search/geocoder.ts)
+          .filter(
+            (f) =>
+              !/^assets\/((driving|deviceSearch|questions)[.-]|(route|search)-.*\.wasm$)/.test(
+                f.fileName,
+              ),
+          )
           .map((f) => `/${f.fileName}`)
           .filter((file) => !Object.values(languages).includes(file))
           .concat(sprite)

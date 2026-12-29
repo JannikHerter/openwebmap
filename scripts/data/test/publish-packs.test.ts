@@ -66,6 +66,37 @@ function pack(file: string, section: string, blocks: string[], meta: Buffer = Bu
   return crc;
 }
 
+/** One with a sheet and a linked block, as the search's have them. The linked one's text says nothing in the root. */
+function searchPack(file: string, linked: string) {
+  const own = (rest: Buffer, at: number) =>
+    Buffer.concat([
+      u32((crc32(rest) ^ Number(((BigInt(at) * 0x9e3779b97f4a7c15n) >> 32n) & 0xffffffffn)) >>> 0),
+      rest,
+    ]);
+  // (the second one's checksum has its place in it)
+  const sheets = [0, 4096].map((at) => own(Buffer.alloc(4092, `houses ${at}`), at));
+  const at = 8192;
+  const blocks = Buffer.concat([...sheets, own(Buffer.from(linked), at)]);
+  const varint = (n: number) => (n < 128 ? [n] : [(n & 127) | 128, n >> 7]);
+  const section = (name: string, kind: number, count: number, start: number) =>
+    Buffer.concat([
+      Buffer.from([name.length]),
+      Buffer.from(name),
+      Buffer.from([0, 0, 0, kind, count, ...varint(start), 0]),
+    ]);
+  const end = u64(blocks.length);
+  const checked = Buffer.concat([
+    Buffer.from([2]),
+    section("houses", 3, 2, 0),
+    section("areas", 2, 0, at),
+    Buffer.from("OWMPACK2"),
+    end,
+    end,
+    Buffer.alloc(4),
+  ]);
+  writeFileSync(join(root, file), Buffer.concat([blocks, checked, u32(crc32(checked))]));
+}
+
 function run(args: string[], env: Record<string, string> = {}) {
   try {
     execFileSync("python3", ["-I", SCRIPT, join(root, "data"), ...args], {
@@ -189,4 +220,22 @@ it("leaves the new packs where they were until they are in service", () => {
   symlinkSync("other", join(root, "link"));
   expect(publish({ transit: "link" })).toMatch(/is a link/);
   expect(publish({ other: `data/${files().transit}` })).toMatch(/in service already/);
+});
+
+it("names a pack whose blocks aren't in its root by all of its bytes", () => {
+  searchPack("search", "Bonn");
+  expect(publish({ search: "search" })).toBe("");
+  const first = files();
+  searchPack("search", "Köln");
+  expect(publish({ search: "search" })).toBe("");
+  expect(files().search).not.toBe(first.search);
+  expect(run(["back"])).toBe("");
+  expect(files()).toEqual(first);
+
+  searchPack("search", "Trier");
+  const bytes = readFileSync(join(root, "search"));
+  bytes[5000] = 1;
+  writeFileSync(join(root, "search"), bytes);
+  expect(publish({ search: "search" })).toMatch(/section houses: a sheet is damaged/);
+  expect(files()).toEqual(first);
 });

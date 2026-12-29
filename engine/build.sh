@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the shared logic (owm-core behind owm-ffi) as the apps load it, and copies it to a folder:
 #
-#   engine/build.sh wasm <folder>      core.wasm and route.wasm (docs/engine-routing.md) for the browser
+#   engine/build.sh wasm <folder>      core.wasm, route.wasm (docs/engine-routing.md) and search.wasm for the browser
 #   engine/build.sh android <folder>   <abi>/libowm.so for each processor, needs ANDROID_NDK_HOME
 #   engine/build.sh host <folder>      libowm.so for this computer (the Android app's JVM tests)
 #
@@ -78,8 +78,12 @@ build() { cargo build --locked -p owm-ffi --no-default-features --features "${fe
 
 case $what in
   wasm)
-    for feature in core route; do
-      build --profile wasm --target wasm32-unknown-unknown
+    for feature in core route search; do
+      # The search copies fewer small functions: 2 kB less, and as fast (engine/tools/search-module/.cargo/config.toml).
+      # Nobody has measured that for the routes.
+      flags=""
+      [[ $feature != search ]] || flags="-Cllvm-args=-inline-threshold=10"
+      RUSTFLAGS="${RUSTFLAGS:-} $flags" build --profile wasm --target wasm32-unknown-unknown
       cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/$feature.wasm"
     done
     ;;
