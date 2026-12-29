@@ -2920,8 +2920,14 @@ open class AppFlowTest : AppTest() {
         waitForTag("savedList")
         assertEquals(listOf(listOf("Sights")), lists())
         waitForText(app.getString(R.string.listDeleted, "Eat out"))
+        // The other list can get a new name before the deletion is undone.
+        compose.onNodeWithText("Sights").performClick()
+        waitForTag("listPlaces")
+        rename("🏛️ Sights")
+        assertEquals(listOf(listOf("🏛️ Sights")), lists())
         compose.onNodeWithText(app.getString(R.string.undo)).performClick()
-        compose.waitUntil(5_000) { lists() == listOf(listOf("Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")) }
+        compose.waitUntil(5_000) { lists().size == 2 }
+        assertEquals(listOf(listOf("🏛️ Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
     }
 
     @Test

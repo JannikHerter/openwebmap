@@ -136,6 +136,22 @@ test("a list gets a new name and icon, and two become one", async () => {
   expect(summary()[0]).toBe("P0 | 🍽️ Restaurants");
 });
 
+test("undoing a deletion keeps a new icon on the other list of a shared place", async () => {
+  const mine = [...places(1, "Köln"), { ...dom, list: "Sights", moreLists: ["Köln"] }];
+  await openApp("/", { stored: { saved: mine }, now: "2026-12-25T12:00:00Z" });
+  await click(button("Sights"));
+  await click(await screen.findByRole("button", { name: "Delete list" }));
+  await click(button("Delete the list, keep its places"));
+  await click(await screen.findByRole("button", { name: "Köln" }));
+  await click(await screen.findByRole("button", { name: "Rename" }));
+  await click(button("🏛️"));
+  await click(button("Save"));
+  expect(summary()).toEqual(["P0 | 🏛️ Köln", "Kölner Dom | 🏛️ Köln"]);
+  screen.getByText("List “Sights” deleted.");
+  await click(button("Undo"));
+  expect(summary()).toEqual(["P0 | 🏛️ Köln", "Kölner Dom | Sights | 🏛️ Köln"]);
+});
+
 test("a list is deleted with or without its places, and comes back with Undo", async () => {
   const mine = [...places(2, "Food"), { ...dom, list: "Food", moreLists: ["Köln"] }];
   const { $$ } = await openApp("/", { stored: { saved: mine }, now: "2026-12-25T12:00:00Z" });
