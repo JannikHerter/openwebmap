@@ -103,6 +103,34 @@ jobs:
           scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs v | tail -40; exit 1; }
           curl -sS http://127.0.0.1:8002/route -d '{"costing":"truck","locations":[{"lat":47.8095,"lon":13.055},{"lat":47.3769,"lon":8.5417}]}' | jq -c .trip.summary
           docker logs v 2>&1 | grep -i 'lower bounds'
+  misfit:
+    needs: slots
+    if: contains(github.event.head_commit.message, '[misfit]')
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: truck-bounds-20261229, path: out, run-id: 52613874976, github-token: "${{ github.token }}" }
+      - run: |
+          (cd out && sha256sum -c truck.bounds.sha256)
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          curl -sSfL "https://github.com/$GH_REPO/archive/$TRUCK.tar.gz" | tar xz --strip-components=1 --wildcards '*/infra/valhalla'
+          docker build -q -t router infra/valhalla
+          mkdir -p data
+          ask() { curl -sS http://127.0.0.1:8002/route -d '{"costing":"truck","units":"kilometers","costing_options":{"truck":{"speed_types":["freeflow","constrained","predicted"]}},"locations":[{"lat":47.8095,"lon":13.055},{"lat":47.3769,"lon":8.5417}]}' | jq -c '.trip.summary|{length,time,cost}'; }
+          up() { local t=$SECONDS; until curl -sf http://127.0.0.1:8002/status >/dev/null; do sleep 0.5; ((SECONDS - t < 300)) || { docker logs v | tail -30; exit 1; }; done; echo "answers after $((SECONDS - t)) s"; }
+          for g in data-europe51-20261226 "$NEW"; do
+            .github/trial/part.sh "$g" 0 routing got; mv got/valhalla-next data/valhalla; rm -r got; scripts/data/valhalla-limits.sh >/dev/null
+            echo "== $g, without truck.bounds"
+            docker run -d --name v --memory 8.5g --user "$(id -u):$(id -g)" -p 127.0.0.1:8002:8002 -v "$PWD/data/valhalla:/custom_files" -e use_tiles_ignore_pbf=True -e build_elevation=False -e traffic_name=traffic -e server_threads=4 router
+            up; ask
+            echo "== $g, with the truck.bounds of $NEW, after a restart"
+            cp out/truck.bounds data/valhalla/lower-bounds/; docker restart v; up; ask; docker logs v 2>&1 | grep -i 'lower bounds'
+            docker rm -f v; rm -rf data/valhalla
+          done
   borders:
     needs: slots
     if: contains(github.event.head_commit.message, '[borders]')
@@ -175,6 +203,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 200
+    env: { NEW: data-europe51-search-20261229, RUN: "52560854275" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -185,7 +214,7 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
           docker build -q -t geocoder:here -f infra/geocoder/Dockerfile .
           rel=${NEW:-data-europe51-20261226}
-          for part in search layers; do .github/trial/part.sh data-europe51-20261226 0 "$part" "live-$part"; .github/trial/part.sh "$rel" "$RUN" "$part" "new-$part"; done; df -h . | tail -1
+          for part in search; do .github/trial/part.sh data-europe51-20261226 0 "$part" "live-$part"; .github/trial/part.sh "$rel" "$RUN" "$part" "new-$part"; done; df -h . | tail -1
           python3 -I scripts/data/check-search-index.py new-search/geocoder/index/meta.json live-search/geocoder/index/meta.json $(. scripts/data/regions.sh; echo "${COUNTRY_CODES[@]}")
           port=2322
           for n in live new; do
@@ -194,12 +223,6 @@ jobs:
           done
       - name: Documents and the islands
         run: node .github/trial51/search.mjs http://127.0.0.1:2322 http://127.0.0.1:2323 {live,new}-search/geocoder/index/meta.json
-      - name: Layers
-        if: always()
-        run: |
-          set -o pipefail
-          (source <(sed -n '/^ensure_pmtiles() (/,/^)/p' scripts/data/download.sh); DATA=$PWD/data PMTILES_VERSION=$(sed -n 's/^PMTILES_VERSION="\(.*\)"/\1/p' scripts/data/download.sh) ensure_pmtiles)
-          python3 -I .github/trial51/layers.py live-layers.json new-layers.json live-layers new-layers | tee layers.md
       - name: Today's questions on both
         if: always()
         run: |
