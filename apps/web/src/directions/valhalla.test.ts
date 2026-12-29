@@ -18,6 +18,7 @@ import {
   fetchRoutes,
   fetchTrackRoute,
   forgetTabRide,
+  hasSteps,
   mphAt,
   pickVia,
   type Route,
@@ -1487,6 +1488,49 @@ describe("fetchRoutes: wheelchair alternatives", () => {
     expect(rest).toHaveLength(3);
     expect(rest.every((b) => b.exclude_locations?.length && b.elevation_interval)).toBe(true);
     expect(rest.some((b) => b.costing_options.pedestrian.walkway_factor !== undefined)).toBe(false);
+  });
+
+  it("keeps the steps warning if the adjacent path misses a stop or still has a barrier", async () => {
+    const walk = (lat: number, type: number, destination = to) => ({
+      summary: { length: 2, time: 1800 },
+      legs: [
+        {
+          shape: encodePolyline([[from[0], lat], [7.63, 51.96], destination], 6),
+          maneuvers: [
+            { type, instruction: "Change floors.", begin_shape_index: 0, end_shape_index: 1 },
+            { type: 8, instruction: "Continue.", begin_shape_index: 1, end_shape_index: 2 },
+            { type: 4, instruction: "Arrive.", begin_shape_index: 2, end_shape_index: 2 },
+          ],
+        },
+      ],
+    });
+    const start = from[1] - 0.00003;
+    const steps = walk(start, 40);
+    const lift = start - 0.00001;
+    for (const candidate of [
+      walk(lift, 41),
+      walk(start - 0.00003, 39), // close to the original start but over 5 m from the pin
+      walk(from[1] + 0.00003, 39), // close to the pin but over 5 m from the original start
+      walk(lift, 39, [to[0] + 0.001, to[1]]),
+      { ...steps, legs: steps.legs.map(({ shape }) => ({ shape })) },
+      undefined,
+    ]) {
+      let calls = 0;
+      vi.stubGlobal("fetch", async (input: string) => {
+        if (!input.endsWith("/route")) return Response.json({ edges: [] });
+        if (++calls === 1) return Response.json({ trip: steps });
+        if (calls === 2) {
+          if (!candidate) throw new TypeError("Failed to fetch");
+          return Response.json({ error_code: 442 }, { status: 400 });
+        }
+        return Response.json({ trip: candidate });
+      });
+      const found = await routes();
+      expect(found.map(hasSteps)).toEqual([true]);
+      expect(found[0]?.wheelchairEnds).toBeUndefined();
+      expect(found[0]?.shape[0]?.[1]).toBeCloseTo(start, 6);
+      expect(calls).toBe(candidate ? 3 : 2);
+    }
   });
 });
 

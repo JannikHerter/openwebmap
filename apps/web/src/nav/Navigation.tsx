@@ -1649,6 +1649,16 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             <span>{t(warning)}</span>
           </div>
         ) : null}
+        {/* A reroute can pick a path beside steps after the user left the planner. */}
+        {routeStatus === "ready"
+          ? selected?.wheelchairEnds?.map((i) =>
+              i === 0 && (arrived || (progress?.nextIndex ?? 0) > 1) ? null : (
+                <div key={i} className="nav-status" role="status">
+                  {t("wheelchairNearbyPath", { name: waypoints[i]?.name ?? t("myLocation") })}
+                </div>
+              ),
+            )
+          : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}

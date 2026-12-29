@@ -371,6 +371,14 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             if (compact) voiceWarning()
             else if (state.turnShown == TurnShown.LIVE) state.lanes?.let { Lanes(it, compact = false) }
+            // A reroute can pick a path beside steps after the user left the planner.
+            if (state.status == RouteStatus.READY) {
+                for (i in state.route.wheelchairEnds) {
+                    if (i == 0 && (state.arrived || (state.progress?.nextIndex ?: 0) > 1)) continue
+                    val name = state.waypoints.getOrNull(i)?.name ?: stringResource(R.string.myLocation)
+                    NoticeLine(R.drawable.ic_warning, stringResource(R.string.wheelchairNearbyPath, name), maxLines = 3)
+                }
+            }
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
@@ -491,10 +499,10 @@ private fun SignLine(sign: ManeuverSign) {
 }
 
 @Composable
-private fun NoticeLine(icon: Int, text: String) {
+private fun NoticeLine(icon: Int, text: String, maxLines: Int = 2) {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(icon, null, size = 18.dp)
-        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

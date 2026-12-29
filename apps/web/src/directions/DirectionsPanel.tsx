@@ -1397,6 +1397,16 @@ export function DirectionsPanel() {
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
+              {routeStatus === "ready" && mode === "pedestrian" && options.wheelchair
+                ? route.wheelchairEnds?.map((i) => (
+                    <p key={i} className="fact info small">
+                      <Icon name="wheelchair" size={16} />
+                      <span>
+                        {t("wheelchairNearbyPath", { name: waypoints[i]?.name ?? t("myLocation") })}
+                      </span>
+                    </p>
+                  ))
+                : null}
               {/* beside the time it is about. On refresh the new GPS fix can arrive while the old
                   route is still shown. */}
               {routeStatus === "ready" ? (

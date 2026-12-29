@@ -652,6 +652,7 @@
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
+    <string name="wheelchairNearbyPath">Controleer de ingang en de verdieping bij %1$s. De route volgt een pad vlakbij om trappen te vermijden.</string>
     <string name="wheelchairUnchecked">Stoepranden, breedte en helling zijn niet gecontroleerd: delen van deze weg kunnen met een rolstoel onbegaanbaar zijn.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
     <string name="wheelchairUncheckedShort">Stoepranden, breedte, helling ongecontroleerd</string>

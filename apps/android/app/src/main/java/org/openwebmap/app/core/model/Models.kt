@@ -294,6 +294,8 @@ data class Route(
      * its alternatives.
      */
     val nearbyStops: List<Int> = emptyList(),
+    /** Ends where avoiding steps needed an adjacent path. The entrance or floor may differ. */
+    val wheelchairEnds: List<Int> = emptyList(),
     /** How many stretches of busy road without a sidewalk a walk keeps: its alternatives take no more. */
     val busyRoads: Int = 0,
     /**

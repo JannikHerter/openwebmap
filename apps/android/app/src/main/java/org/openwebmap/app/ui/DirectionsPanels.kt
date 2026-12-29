@@ -1830,7 +1830,17 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                         )
                     }
                     // right below the time it is about (not for a trip that was changed since)
-                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
+                    if (enabled) {
+                        for (i in route.wheelchairEnds) {
+                            val place = if (i == 0) ui.from else ui.to
+                            Text(
+                                stringResource(R.string.wheelchairNearbyPath, place?.name ?: stringResource(R.string.myLocation)),
+                                Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
+                    }
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {

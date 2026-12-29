@@ -415,6 +415,7 @@
   "closedOnArrival": "{name} is gesloten als je om {time} aankomt",
   "closesDuringStay": "{name} sluit tijdens je verblijf, om {time}.",
   "wheelchairSteps": "Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.",
+  "wheelchairNearbyPath": "Controleer de ingang en de verdieping bij {name}. De route volgt een pad vlakbij om trappen te vermijden.",
   "wheelchairUnchecked": "Stoepranden, breedte en helling zijn niet gecontroleerd: delen van deze weg kunnen met een rolstoel onbegaanbaar zijn.",
   "recenter": "Centreren",
   "routeOverview": "Resterende route tonen",
