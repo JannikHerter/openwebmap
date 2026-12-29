@@ -101,6 +101,7 @@ import {
   widenUntil,
 } from "./nearbyRank.ts";
 import { nearbyTitle } from "./nearbyTitle.ts";
+import { refreshList } from "./refreshList.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
@@ -197,6 +198,8 @@ type Nearby = Place & {
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
+  /** Credit a garage added by the feed even when its live count expires. */
+  parkingSource?: string;
 };
 type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?, Facility[]?];
 
@@ -297,36 +300,29 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
     if (!parks.length) return;
-    const xs = parks.map((p) => p.lngLat[0]);
-    const ys = parks.map((p) => p.lngLat[1]);
-    const pad = 0.003; // includes a 200 m reach east-west in Luxembourg
-    const controller = new AbortController();
-    fetchParking(
-      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
-      controller.signal,
-    )
-      .then(async (res) => {
-        if (tap.current) await tap.current;
-        if (controller.signal.aborted) return;
-        const map = new Map<string, ParkingBadge>();
-        for (const [id, site] of assignSites(parks, res.sites)) {
-          const label = freeLabel(site);
-          if (label)
-            map.set(id, {
-              free: label.free,
-              credit: parkingCredit(site),
-              standardSpacesFor: site.standardSpacesFor,
-            });
-        }
-        setById(map);
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    const box = stationBounds(parks);
+    return refreshList(async (signal) => {
+      const res = await listFeed(parks, fetchParking, box, signal);
+      if (tap.current) await tap.current;
+      if (signal.aborted) return;
+      // Like Android, drop a "free now" count when the lookup fails.
+      const map = new Map<string, ParkingBadge>();
+      for (const [id, site] of assignSites(parks, res?.sites ?? [])) {
+        const label = freeLabel(site);
+        if (label)
+          map.set(id, {
+            free: label.free,
+            credit: parkingCredit(site),
+            standardSpacesFor: site.standardSpacesFor,
+          });
+      }
+      setById(map.size ? map : undefined);
+    });
   }, [setById, tap]);
   return byId;
 }
 
-/** Cover matches up to 200 m away for chargers and 150 m for fuel, even at the list's edges. */
+/** Cover matches up to 200 m away for chargers and parking, 150 m for fuel, even at the list's edges. */
 function stationBounds(stations: Place[]): [number, number, number, number] {
   const [w, s, e, n] = bboxOf(stations.map((p) => p.lngLat));
   const dLat = 0.002; // about 222 m
@@ -1102,6 +1098,7 @@ export function CategoryPanel() {
                 name: tidyName(site.name),
                 lngLat: at,
                 category: "amenity=parking",
+                parkingSource: parkingCredit(site),
                 def: parkingDef,
                 distance,
               });
@@ -1276,7 +1273,9 @@ export function CategoryPanel() {
   const listSource = priceSource ? fuel.sources[priceSource] : undefined;
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
-  const parkingSources = new Set(visible.map((p) => parking.get(p.id)?.credit).filter(Boolean));
+  const parkingSources = new Set(
+    visible.map((p) => parking.get(p.id)?.credit ?? p.parkingSource).filter(Boolean),
+  );
   const chargingSources = visible.flatMap((p) =>
     [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
       (s) => s !== undefined,
@@ -1701,7 +1700,7 @@ export function CategoryPanel() {
       {parkingSources.size ? (
         <p className="muted small parking-source">
           <LicensedText
-            text={`${t("parkingLive")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
+            text={`${t(parking.size ? "parkingLive" : "parking")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
           />
         </p>
       ) : null}
