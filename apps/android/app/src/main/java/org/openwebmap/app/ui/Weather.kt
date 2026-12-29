@@ -305,7 +305,7 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).background(AIR_COLORS.getOrElse(air.index) { AIR_COLORS[2] }, CircleShape))
             val provisional = if (air.provisional) " · ${stringResource(R.string.airProvisional)}" else ""
-            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone) }.orEmpty()
+            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, ISSUE_TIME, zone) }.orEmpty()
             Text(
                 "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time$provisional",
                 Modifier.padding(start = 8.dp),

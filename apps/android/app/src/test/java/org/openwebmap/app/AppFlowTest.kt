@@ -4791,6 +4791,44 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun anOpenPlaceChecksItsAirAgainWhenThePhoneWakes() {
+        var now = java.time.Instant.parse("2026-12-29T11:00:15Z").toEpochMilli()
+        app.container.clock = { now }
+        val http = fakeHttp()
+        fun reading(hour: String, index: Int, no2: Int) = """{"air":{"index":$index,"measuredAt":"2026-12-29T${hour}:00:00Z",
+            "station":"Köln Turiner Straße","distanceM":669,"components":[{"code":"NO2","unit":"µg/m³","value":$no2}],
+            "source":"Umweltbundesamt","license":"dl-de/by-2-0"}}"""
+        http.placeAir = reading("09", 1, 22)
+        launch()
+        val model = vm()
+        val dom = Place("dom", "Kölner Dom", LngLat(6.95830, 50.94130))
+        compose.runOnIdle { model.showPlace(dom, lookupAddress = false) }
+        tap("airQuality")
+        waitForText("NO2 22")
+
+        fun wake(minutes: Long) {
+            scenario!!.moveToState(Lifecycle.State.CREATED)
+            now += minutes * 60_000L
+            org.robolectric.shadows.ShadowSystemClock.simulateDeepSleep(java.time.Duration.ofMinutes(minutes))
+            scenario!!.moveToState(Lifecycle.State.RESUMED)
+            compose.waitForIdle()
+        }
+        wake(5)
+        assertEquals(1, http.weatherRequests.count { it == "air" })
+        http.placeAir = reading("11", 2, 49)
+        wake(60)
+        waitForText("NO2 49")
+        compose.onNodeWithTag("airQuality").assertTextContains(app.getString(R.string.airModerate), substring = true)
+        assertEquals(2, http.weatherRequests.count { it == "air" })
+
+        http.placeAir = "{}"
+        wake(20 * 60)
+        assertEquals(dom, model.ui.value.place)
+        compose.onNodeWithTag("airQuality").assertDoesNotExist()
+        assertEquals(3, http.weatherRequests.count { it == "air" })
+    }
+
+    @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
         val gallery = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().galleryHeld = gallery

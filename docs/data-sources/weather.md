@@ -721,6 +721,10 @@ contained timestamps from November 2025, so a zero cannot establish that a site 
   (`/api/places/v1/air`) and the map the apps send `eea=1&national=1`. With only
   `eea=1` the service adds just E2a to UBA and IRCEL. Older clients without either
   flag understand only UBA and IRCEL credits.
+- An open place card checks for a reading every 15 minutes while visible and online,
+  even with the map layer off. On return it checks once if due. The card shows the date
+  and time at the place. An empty answer clears the reading. If a request fails, the
+  reading stays only until it is more than four hours old, even offline.
 - [Luchtmeetnet](https://www.luchtmeetnet.nl/informatie/download-data/open-data) lists
   CC BY-ND. We use E2a for Dutch observations because we process the values.
 
