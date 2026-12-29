@@ -1,0 +1,100 @@
+# The walks between stops for Great Britain (docs/data-sources/transit.md#walks-between-stops): import, ask a Valhalla on this machine for the pairs the import lacks, import again.
+# How many pairs, how long our own server would need for them, how many have no way. The second timetable stays one day as an artifact, for the comparison with the operators' timetables.
+name: Trial - walks between Great Britain's stops
+on:
+  push:
+    branches: [t3/gb-timetable-trial]
+    paths: [.github/workflows/gb-walks.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: gb-walks, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", IMAGE_RUN: "52596435417", IMAGE_NAME: "image-near", MOTIS_SHA: "f0d09338a52f694bef822f8b005e5eed58929091de1d950c41d87460a40697a4", MAP: "data-europe51-20261226", OWM_IMAGES: "ghcr.io/jannikherter/openwebmap" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 120 }
+  import:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions: { contents: write, actions: read, packages: read } # (drafts are only visible with it; nothing here writes)
+    env: { TRANSIT_IMPORT_MEM: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 100 }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      # The only step with the token
+      - name: The image and the daily import's files
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p out dl; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n "$IMAGE_NAME" -D dl; zstd -dc dl/image.tar.zst | docker load -q; rm -r dl; docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | grep "^$MOTIS_SHA "
+          mkdir "$RUNNER_TEMP/base"; git archive HEAD scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-store.py" restore
+          mkdir -p data/transit; mv -T "$RUNNER_TEMP/base/data/transit/feeds" data/transit/feeds
+      - name: Great Britain's files
+        run: |
+          sed -i 's/^UA = .*/UA = "timetable-data-scripts"/' scripts/data/transit-feeds.py; sed -i 's/-A OpenWebMap-data-scripts/-A timetable-data-scripts/' scripts/data/import-transit.sh
+          # the unpacked files stay for the next variant
+          sed -i 's|^  rm -rf "$T/build/feeds"/\*$|  : # (they stay)|' scripts/data/import-transit.sh; grep -c '(they stay)' scripts/data/import-transit.sh
+          python3 -I - <<'P'
+          import json, os
+          p = "scripts/data/transit-feeds.jsonl"; L = [json.loads(l) for l in open(p) if l.strip()]
+          for f in L:
+              if f["id"] == "gb-northern-ireland" or f["country"] != "gb" and not os.path.exists(f"data/transit/feeds/{f['id']}.gtfs.zip"): f.setdefault("off", "trial")
+          open(p, "w").write("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in L))
+          P
+          c="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"')"; echo "WITHOUT=$c" >>"$GITHUB_ENV"; export TRANSIT_COUNTRIES="$c gb"
+          f=$(grep -o '"id": "gb-[a-z-]*"' scripts/data/transit-feeds.jsonl | cut -d'"' -f4 | grep -v 'flixbus\|northern-ireland'); python3 -I scripts/data/transit-feeds.py download $f || true
+          for n in 1 2; do m=(); for x in $f; do [[ -s data/transit/feeds/$x.gtfs.zip ]] || m+=("$x"); done; ((${#m[@]})) || break; echo "missing: ${m[*]}, again in 10 minutes"; sleep 600; python3 -I scripts/data/transit-feeds.py download "${m[@]}" || true; done
+          [[ $(ls data/transit/feeds/gb-*.gtfs.zip | wc -l) == 11 ]] || { echo "::error::not all of Great Britain's files"; exit 1; }
+          scripts/ci/runner-swap.sh; scripts/ci/runner-disk.sh
+      - name: Import, with the walks known so far
+        run: |
+          cat >"$RUNNER_TEMP/build.sh" <<'B'
+          set -eo pipefail; D=data/transit/build/data; s=$SECONDS; rm -rf $D
+          scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >"out/import-$1.log" || { tail -60 "out/import-$1.log"; exit 1; }
+          { echo "== $1: $((SECONDS - s)) s, $(du -sm $D | cut -f1) MiB, pairs of stops without a known walk: $(wc -l <data/transit/build/walks-wanted.txt), walks known: $(wc -l <data/transit/walks.txt)"; grep -iE 'walk' "out/import-$1.log" | head -20 || true; } | tee -a out/summary.txt; df -h . | tail -1
+          B
+          export TRANSIT_COUNTRIES="$WITHOUT gb"; bash "$RUNNER_TEMP/build.sh" first; cp data/transit/build/walks-wanted.txt out/wanted.txt; cp data/transit/walks.txt "$RUNNER_TEMP/walks-before.txt"
+          rm -rf data/transit/build/data   # (the graph needs the room)
+          df -h . | tail -1
+      - name: Our map data's graph
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          gh release download "$MAP" -p generation.json -D "$RUNNER_TEMP"
+          python3 -c 'import json,sys; p=sys.argv[1]; g=json.load(open(p)); g["url"]="https://github.com/JannikHerter/openwebmap/releases/download/"+g["generation"]; json.dump(g,open(p,"w"))' "$RUNNER_TEMP/generation.json"
+          python3 -I scripts/data/region-release.py fetch "$RUNNER_TEMP/generation.json" routing "$RUNNER_TEMP/part"; scripts/bench/stack/run.sh data "$RUNNER_TEMP/part"; rm -rf data/valhalla/lower-bounds; df -h . | tail -1
+          for c in $(git rev-list --first-parent HEAD); do if docker manifest inspect "$OWM_IMAGES/valhalla:$c" >/dev/null 2>&1; then echo "OWM_VERSION=$c" | tee -a "$GITHUB_ENV"; break; fi; done
+      - name: Ask for the walks
+        run: |
+          export UID GID; GID="$(id -g)"; c=(docker compose -f infra/docker-compose.yml -f infra/compose.images.yml -f scripts/bench/stack/compose.yml)
+          "${c[@]}" up -d --no-build --quiet-pull --no-deps valhalla 2>&1 | tail -3
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 600 >/dev/null || { "${c[@]}" logs --tail 40 valhalla; exit 1; }
+          ask() { local s=$SECONDS; python3 -I scripts/data/transit-walks.py data/transit/walks.txt data/transit/build/walks-wanted.txt --url http://127.0.0.1:8002 "$@"; echo "    ($*: $((SECONDS - s)) s)"; }
+          { ask --minutes 5 --parallel 2; ask --minutes 60 --parallel 4; } 2>&1 | tee -a out/summary.txt
+          "${c[@]}" down --timeout 20 >/dev/null 2>&1 || true; sudo rm -rf data/valhalla; df -h . | tail -1
+          python3 -I - "$RUNNER_TEMP/walks-before.txt" data/transit/walks.txt out/wanted.txt <<'P' | tee -a out/summary.txt
+          import collections, sys
+          R = lambda p: {tuple(map(int, l.split()[:4])): int(l.split()[4]) for l in open(p) if len(l.split()) > 4}
+          before, now = R(sys.argv[1]), R(sys.argv[2]); wanted = {tuple(map(int, l.split())) for l in open(sys.argv[3])}
+          gb = lambda k: 4990000 < k[0] < 6100000 and -850000 < k[1] < 180000 and not (k[0] < 5110000 and k[1] > 145000) and not (k[1] < -540000 and k[0] < 5545000)
+          for name, ks in (("Great Britain", [k for k in wanted if gb(k)]), ("elsewhere", [k for k in wanted if not gb(k)])):
+              t = [now[k] for k in ks if k in now]; w = sorted(x for x in t if x)
+              print(f"{name}: {len(ks)} pairs asked for, {len(t)} answered, {len(t) - len(w)} without a way, {sum(x <= 420 for x in w)} of at most 7 minutes" + (f", median {w[len(w) // 2]} s" if w else ""))
+          P
+          cp data/transit/walks.txt "$RUNNER_TEMP/walks.txt"
+      - name: Import again
+        run: |
+          export TRANSIT_COUNTRIES="$WITHOUT gb"; bash "$RUNNER_TEMP/build.sh" second; mkdir -p "$RUNNER_TEMP/tt"; D=data/transit/build/data
+          python3 -I trial/rt.py fetch $D/gtfsrt-feeds.json rt | cut -c1-2000 | tee out/rt.txt; tar --zstd -cf "$RUNNER_TEMP/tt/rt.tar.zst" rt; cp $D/config.yml out/; tar -C $D --zstd -cf "$RUNNER_TEMP/tt/gb.tar.zst" .
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-gb, path: "${{ runner.temp }}/tt/gb.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-rt, path: "${{ runner.temp }}/tt/rt.tar.zst", retention-days: 1, compression-level: 0 }
+      - if: always()
+        run: rm -f out/wanted.txt
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: walks, path: out, retention-days: 7 }
