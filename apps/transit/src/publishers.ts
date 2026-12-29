@@ -1602,6 +1602,11 @@ export const REALTIME: Array<{ name: string; licence: string; url: string }> = [
     url: "https://pid.cz/o-systemu/opendata/",
   },
   {
+    name: "Eusko Jaurlaritza – Gobierno Vasco (Moveuskadi)",
+    licence: "CC BY 4.0",
+    url: "https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/",
+  },
+  {
     name: "Ferrocarrils de la Generalitat de Catalunya",
     licence: "CC BY 4.0",
     url: "https://dadesobertes.fgc.cat/explore/dataset/trip-updates-gtfs_realtime/",

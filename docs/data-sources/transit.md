@@ -251,7 +251,7 @@ import would never run.
 | `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#łódź-gdynia-budapest-and-estonia): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
 | `hu-mor` | [M-BUSSAL](https://helyi.morikozlekedes.hu/fejlesztoknek.html) | The town of [Mór](#łódź-gdynia-budapest-and-estonia): buses | CC BY 4.0 | every two months | alerts |
 | `ee` | [Ministry of Regional Affairs and Agriculture](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed) | [Estonia](#łódź-gdynia-budapest-and-estonia): everything | [CC BY-SA 3.0](https://andmed.eesti.ee/datasets/uhistranspordiregistri-avaandmed) | daily | none |
-| `es-euskadi-…` (25) | [Basque Government](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/) (Moveuskadi) | [Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): Euskotren, city and regional buses, Vitoria's and Bilbao's included | CC BY 4.0 | weekly to monthly | not used |
+| `es-euskadi-…` (25) | [Basque Government](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/) (Moveuskadi) | [Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): Euskotren, city and regional buses, Vitoria's and Bilbao's included | CC BY 4.0 | weekly to monthly | [Euskotren rail and Tuvisa trip updates](#realtime) |
 | `it-lombardia-trenord` | [Trenord](https://www.dati.lombardia.it/d/3z4k-mxz9) | [Lombardy's regional trains](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) with Malpensa Express | CC BY 4.0 | when it changes | none open |
 | `it-campania-eav` | [Ente Autonomo Volturno](https://www.eavsrl.it/open-data/) | Campania regional rail and buses | IODL 2.0 | monthly | not used |
 | `it-venezia-actv-aut`, `it-venezia-actv-nav` | [ACTV](https://dati.venezia.it/?q=content/actv-general-transit-feed-specification-gtfs) | Venice buses, trams and waterbuses | CC BY 3.0 IT | checked daily | not used |
@@ -1459,6 +1459,16 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
+- [Moveuskadi](https://opendata.euskadi.eus/transport/moveuskadi/data-index-gtfs-rt.json)
+  publishes trip updates under the same [CC BY 4.0 dataset](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/)
+  as the timetables. Use only timestamped predictions for Euskotren rail and Tuvisa
+  with a service date, matching route, trip, stop IDs and sequences, and explicit departure
+  delays. Euskotren also sends hours of unchanged schedules as absolute times alone.
+  On 28 December 2026 at 14:56 UTC this kept 14 of 313 Euskotren trips and all 179 Tuvisa
+  trips. Some Tuvisa lines use just one direction code in the timetable and two in the
+  updates. The trip IDs, start times and all 2,157 calls agreed. Dbus stays on the timetable.
+  Its one reported stop per trip did not reliably predict later stops. In 29 of 32 comparisons
+  the next report was closer to the schedule than to the previous nonzero delay carried forward.
 - **Trip ids of another export** (`renumbered`: Chamonix, Léo in Auxerre, Semo, Zest in Menton). The live feed has the
   timetable's stops, but not its trip ids ("VNO3567195" is "3567195-CHAMX_…"), so MOTIS finds no trip. If only
   one trip of the day has the same number of five or more digits in its id, and it calls at all the reported stops in their

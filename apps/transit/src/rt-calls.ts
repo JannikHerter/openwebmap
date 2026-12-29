@@ -190,6 +190,8 @@ function checkedTrip(
   // Atoumod includes old trips in fresh snapshots. Only take timestamped predictions.
   const atoumod = feed === "fr-agregat-normandie";
   if (atoumod && (timestamp === undefined || relation !== 0)) return;
+  const moveuskadi = feed === "es-euskadi-euskotren" || feed === "es-euskadi-tuvisa";
+  if (moveuskadi && (timestamp === undefined || !date || !route || relation !== 0)) return;
   // No guessing the service day at night (including undated cancellations). Some
   // publishers give a bus after midnight the next day's date: with another id
   // nothing else would show it.
@@ -229,6 +231,7 @@ function checkedTrip(
   let previous = -1,
     lastDelay = 0;
   for (const u of updates) {
+    if (moveuskadi && (!u.id || u.seq === undefined)) return;
     const matches = trip.calls.filter(
       ([seq, name]) =>
         (u.id ? u.id === name : !byName && u.seq !== undefined) &&
@@ -237,6 +240,12 @@ function checkedTrip(
     const call = matches[0];
     if (!call || matches.length !== 1 || call[0] <= previous || u.relation > 2) return;
     previous = call[0];
+    // Euskotren repeats hours of schedules as absolute times, sometimes also
+    // the first stop of a live trip. Never propagate a delay across such a gap.
+    if (moveuskadi && u.dep?.delay === undefined) {
+      if (parts.length > 1) return;
+      continue;
+    }
     const out = [field(1, call[0]), field(4, call[1])];
     if (u.relation !== 0) out.push(field(5, u.relation));
     else
