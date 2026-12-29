@@ -9,6 +9,7 @@ import {
 } from "./directions/valhalla.ts";
 import { withOwnVehicle } from "./directions/vehicles.ts";
 import type { TripTime, Visit } from "./directions/visits.ts";
+import type { GpxTrack } from "./importer/gpx.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import type { TripImport } from "./lib/sharedDirections.ts";
@@ -212,6 +213,8 @@ export interface AppState {
   takenRoute?: string;
   /** Track to follow while its ends match the trip (see `activeTrack`). */
   track?: FollowedTrack;
+  /** A local view of the file, before asking for directions. */
+  gpxPreview?: GpxTrack[];
   selectedRoute: number;
   routeStatus: RouteStatus;
   /** With "error": the server has had enough of this connection for now, and nothing is broken. */
@@ -352,6 +355,7 @@ export type Action =
   | { type: "reorderWaypoints"; order: number[]; basedOn: string }
   /** Follow an imported GPX track between its two ends instead of routing freely. */
   | { type: "setTrack"; track: LngLat[]; waypoints: Place[]; basedOn?: string }
+  | { type: "previewGpx"; tracks: GpxTrack[] }
   | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
   | { type: "startMeasure"; at: [number, number] }
@@ -538,6 +542,7 @@ function withWaypoints(
 
 function clearRoutes(state: AppState): AppState {
   const {
+    gpxPreview: _preview,
     transitCursors: _cursors,
     sharing: _sharing,
     atSharing: _at,
@@ -1031,6 +1036,10 @@ export function reducer(state: AppState, action: Action): AppState {
         state,
         action.order.map((i) => state.waypoints[i] ?? null),
       );
+    case "previewGpx": {
+      const { track: _track, ...base } = reducer(state, { type: "openDirections" });
+      return { ...base, gpxPreview: action.tracks };
+    }
     case "setTrack": {
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       const { picking: _picking, ...rest } = clearRoutes(state);
@@ -1372,6 +1381,7 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "restore": {
       const {
+        gpxPreview: _preview,
         destinationQuery: _query,
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
@@ -1421,6 +1431,7 @@ export function reducer(state: AppState, action: Action): AppState {
         transitTime: action.snapshot.transitTime ?? initialState.transitTime,
       };
       if (action.snapshot.atSharing !== undefined) next.atSharing = action.snapshot.atSharing;
+      if (action.snapshot.gpxPreview && state.gpxPreview) next.gpxPreview = state.gpxPreview;
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;

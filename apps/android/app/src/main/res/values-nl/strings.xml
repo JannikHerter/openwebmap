@@ -998,7 +998,7 @@
         <item quantity="one">%d plaats importeren</item>
         <item quantity="other">%d plaatsen importeren</item>
     </plurals>
-    <string name="importTracks">Dit bestand bevat tracks, maar geen plaatsen om op te slaan.</string>
+    <string name="importTracks">De route volgt wegen en paden op de kaart en kan afwijken van de originele GPX-track.</string>
     <string name="importShapes">Lijnen, tracks en gebieden in het bestand kunnen niet als plaats worden opgeslagen.</string>
     <string name="importTooBig">Een bestand is te groot. Kies bij Google Takeout alleen ‘Opgeslagen’ en ‘Maps (je plaatsen)’.</string>
     <string name="importDamaged">Een deel van een bestand kon niet worden gelezen, dus er kunnen plaatsen ontbreken. Pak een ZIP-bestand uit en kies de bestanden erin.</string>
@@ -1223,9 +1223,11 @@
     <string name="meetingSearching">Zoeken…</string>
     <string name="meetingNone">Geen cafés of restaurants in het midden gevonden.</string>
     <string name="meetingFailed">De ontmoetingsplek kon niet worden berekend.</string>
+    <string name="trackOriginal">Originele GPX-track</string>
+    <string name="trackOriginalHint">De lijn volgt het bestand precies. De routebeschrijving kan afwijken.</string>
     <string name="trackFollow">GPX-track</string>
     <string name="trackPick">Kies een track om te volgen</string>
-    <string name="trackChoose">GPX-bestand volgen</string>
+    <string name="trackChoose">Route berekenen uit GPX</string>
     <string name="trackActive">Je volgt je GPX-track.</string>
     <string name="trackNotShared">Gedeelde links bevatten alleen start en einde.</string>
     <string name="trackClear">Stoppen</string>

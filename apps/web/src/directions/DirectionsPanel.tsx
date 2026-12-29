@@ -57,6 +57,7 @@ import {
   TransitResults,
   TransitWhen,
 } from "../transit/TransitPanel.tsx";
+import { TrackPreview } from "../trip/TrackDialog.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -1140,6 +1141,7 @@ export function DirectionsPanel() {
   };
 
   // after every hook: the panel stays mounted while the rentals are shown
+  if (state.gpxPreview) return <TrackPreview tracks={state.gpxPreview} />;
   if (state.rentals) {
     return (
       <>

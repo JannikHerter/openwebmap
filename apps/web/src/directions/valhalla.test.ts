@@ -16,6 +16,7 @@ import {
   fetchModeDuration,
   fetchPlaceDuration,
   fetchRoutes,
+  fetchTrackRoute,
   forgetTabRide,
   mphAt,
   pickVia,
@@ -189,6 +190,52 @@ describe("costingOptions on foot", () => {
     // the wheelchair wins: no mountain paths in a wheelchair
     expect(costingOptions("pedestrian", { ...hike, wheelchair: true }, false)).toEqual({
       pedestrian: { use_ferry: 0.5, type: "wheelchair" },
+    });
+  });
+});
+
+describe("a split GPX trace", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const points = [0, 1, 2, 3].map((i): [number, number] => [7 + i / 1000, 51]);
+  const trip = (i: number) => ({
+    legs: [
+      {
+        shape: encodePolyline(points.slice(i, i + 2), 6),
+        maneuvers: [{ type: 4, instruction: "Arrive", begin_shape_index: 1, end_shape_index: 1 }],
+      },
+    ],
+    summary: { length: 0.07, time: 15 },
+  });
+  const split = { trip: trip(0), alternates: [{ trip: trip(2) }] };
+
+  it("routes the gap without adding a stop or losing the destination", async () => {
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/trace_route")) return Response.json(split);
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        costing: "bicycle",
+        locations: [
+          { lon: 7.001, lat: 51 },
+          { lon: 7.002, lat: 51 },
+        ],
+      });
+      return Response.json({ trip: trip(1) });
+    });
+    const route = await fetchTrackRoute(points, "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(route.shape).toEqual(points);
+    expect(route.lengthM).toBeCloseTo(210);
+    expect(route.legTimesS).toEqual([45]);
+    expect(route.maneuvers).toHaveLength(1);
+    expect(route.maneuvers[0]?.stop).toBeUndefined();
+  });
+
+  it("refuses a partial route when the gap cannot be routed", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/trace_route")
+        ? Response.json(split)
+        : Response.json({ error_code: 442 }, { status: 400 }),
+    );
+    await expect(fetchTrackRoute(points, "bicycle", DEFAULT_ROUTE_OPTIONS)).rejects.toMatchObject({
+      noRoute: true,
     });
   });
 });

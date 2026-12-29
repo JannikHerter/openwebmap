@@ -451,6 +451,8 @@ export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
   overTrip?: true;
+  /** Keep the local file when returning from a card, without copying it into history. */
+  gpxPreview?: true;
   details?: true;
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
@@ -486,6 +488,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     reachMinutes: state.reachMinutes,
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
+  if (state.gpxPreview) snap.gpxPreview = true;
   if (state.place) snap.place = state.place;
   if (["place", "category", "reach"].includes(state.view) && state.overTrip) {
     snap.overTrip = true;

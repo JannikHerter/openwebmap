@@ -240,6 +240,7 @@ import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
 import org.openwebmap.app.core.importer.GpxTrack
+import org.openwebmap.app.core.importer.MAX_TRACK_M
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
@@ -591,6 +592,8 @@ data class UiState(
      * last; it counts while start and destination are its ends (web: state.tsx `activeTrack`).
      */
     val track: List<LngLat>? = null,
+    /** Local GPX preview, separate from the route that directions may calculate. */
+    val gpxPreview: List<GpxTrack>? = null,
     /** The trip tools' fair places to meet (web: TripTools' MeetingPoint). */
     val meeting: List<MeetingPlace> = emptyList(),
     /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
@@ -1270,7 +1273,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             if (panel == Panel.DIRECTIONS) it.copy(
                 stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
-                rentals = null, rentalLoad = Load.IDLE,
+                gpxPreview = null, rentals = null, rentalLoad = Load.IDLE,
             ) else it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
         }
     }
@@ -1329,6 +1332,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // (and the Tours designed to it)
                 Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras(), tourDesign = null)
                 Panel.DIRECTIONS -> next.copy(
+                    gpxPreview = null,
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     modeTimes = emptyMap(), modeTimesFor = null,
                     via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
@@ -3248,7 +3252,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _fileImport.value = FileImport.Reading
         importJob = viewModelScope.launch {
             val read = withContext(Dispatchers.IO) { readFiles(files()) { ensureActive() } }
-            _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+            if (!read.tracks.isNullOrEmpty()) {
+                _fileImport.value = null
+                previewGpx(read.tracks)
+            } else {
+                _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+            }
         }
     }
 
@@ -3737,6 +3746,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    fun previewGpx(tracks: List<GpxTrack>) {
+        openDirections()
+        _ui.update { it.copy(gpxPreview = tracks) }
+        _camera.trySend(CameraCommand.Fit(bboxOf(tracks.flatMap { it.segments.flatten() })))
+    }
+
     /** From Settings the user chooses the travel mode too, starting a fresh trip. */
     fun followTrack(track: GpxTrack, startName: String, endName: String, mode: TravelMode? = null) {
         if (mode != null) {
@@ -3851,7 +3866,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * or of a new one whose destination is chosen next.
      */
     fun directionsFrom(place: Place) {
-        if (Panel.DIRECTIONS in _ui.value.stack) {
+        if (Panel.DIRECTIONS in _ui.value.stack && _ui.value.gpxPreview == null) {
             while (_ui.value.panel != Panel.DIRECTIONS && back()) Unit
             _ui.update { it.copy(from = place, track = null) }
             loadRoutes()
@@ -5647,9 +5662,6 @@ sealed interface JunctionsOutcome {
     data object Failed : JunctionsOutcome
     data class Missing(val number: String, val after: String?) : JunctionsOutcome
 }
-
-/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-internal const val MAX_TRACK_M = 195_000.0
 
 /** Valhalla's service_limits allow 10 locations per bike or walking route. */
 private const val LOCATIONS_PER_REQUEST = 10
