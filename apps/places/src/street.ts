@@ -1,6 +1,7 @@
 import type { StreetLink, StreetPicture, StreetPictureRef } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { licenseUrl } from "@openwebmap/shared/licenses";
+import { jsonGetter } from "./fetch-json.ts";
 import { commonsSearch } from "./media.ts";
 import { allowedSource, allowFederatedHosts, proxyUrl } from "./proxy.ts";
 import { formatLicense, openLicense } from "./sources.ts";
@@ -231,16 +232,7 @@ export class StreetPictures {
   constructor(deps: StreetDeps) {
     this.warm = deps.warm;
     this.imageUrl = (src) => proxyUrl(deps.publicPrefix, deps.secret, src);
-    this.fetchJson =
-      deps.fetchJson ??
-      (async (url, timeout = 15_000) => {
-        const res = await fetch(url, {
-          headers: { "user-agent": deps.userAgent, accept: "application/json" },
-          signal: AbortSignal.timeout(timeout),
-        });
-        if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-        return res.json();
-      });
+    this.fetchJson = deps.fetchJson ?? jsonGetter(deps.userAgent, 15_000);
   }
 
   private readonly views = new Map<string, { until: number; pictures: Promise<StreetPicture[]> }>();

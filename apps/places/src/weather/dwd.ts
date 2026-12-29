@@ -36,8 +36,6 @@ import { inShape, type Shape } from "./shapes.ts";
 export const DWD_WARNINGS_URL =
   "https://maps.dwd.de/geoserver/dwd/ows?service=WFS&version=2.0.0&request=GetFeature&typeName=dwd:Warnungen_Gemeinden_vereinigt&outputFormat=application/json";
 
-export type { Area } from "./areas.ts";
-
 const SEVERITY: Record<string, WarningSeverity> = {
   Moderate: "moderate",
   Severe: "severe",

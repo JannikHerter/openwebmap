@@ -1,6 +1,7 @@
 import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { feedOf } from "../feeds.ts";
+import { jsonGetter } from "../fetch-json.ts";
 import { MAX_AGE_MS, MAX_STATION_DISTANCE_M, POLL_MS } from "./hourly.ts";
 
 /**
@@ -47,6 +48,12 @@ export function parseStations(json: { data?: Record<string, unknown[]> }): Stati
   return out;
 }
 
+const berlinHour = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
 /** "2026-11-24 14:00:00" in German time → ISO. */
 export function berlinToIso(local: string): string | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(local);
@@ -58,11 +65,7 @@ export function berlinToIso(local: string): string | undefined {
   // Germany is UTC+1 in winter, +2 in summer: find the offset that formats back to this time
   for (const offset of [1, 2]) {
     const t = Date.UTC(y, mo - 1, d, h - offset, mi);
-    const back = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: "Europe/Berlin",
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).format(t);
+    const back = berlinHour.format(t);
     if (Number(back) === h % 24) return new Date(t).toISOString();
   }
   // a time the clocks skip (02:00–02:59 on the last Sunday of March): read as winter time,
@@ -128,7 +131,6 @@ export class AirQualityStore {
   private stations: Station[] = [];
   private stationsAt = 0;
   private readings = new Map<string, Reading>();
-  private timer: ReturnType<typeof setInterval> | undefined;
   private readonly fetchJson: (url: string) => Promise<unknown>;
   private readonly now: () => number;
 
@@ -138,16 +140,7 @@ export class AirQualityStore {
     now: () => number = Date.now,
   ) {
     this.now = now;
-    this.fetchJson =
-      fetchJson ??
-      (async (url) => {
-        const res = await fetch(url, {
-          headers: { "user-agent": userAgent, accept: "application/json" },
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-        return res.json();
-      });
+    this.fetchJson = fetchJson ?? jsonGetter(userAgent, 30_000);
   }
 
   async refresh(): Promise<void> {
@@ -184,12 +177,7 @@ export class AirQualityStore {
         .then(() => log(`air quality: ${this.readings.size} stations`))
         .catch((err: unknown) => log(`air quality failed: ${String(err)}`));
     void run();
-    this.timer = setInterval(run, POLL_MS);
-    this.timer.unref?.();
-  }
-
-  stop(): void {
-    clearInterval(this.timer);
+    setInterval(run, POLL_MS).unref?.();
   }
 
   /** Every station with a recent reading (the map layer). */

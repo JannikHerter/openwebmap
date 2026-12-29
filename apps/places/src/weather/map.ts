@@ -110,20 +110,21 @@ const encoded = (polygons: Position[][][]): WarningShape =>
 const pointsOf = (polygons: Position[][][]) =>
   polygons.reduce((n, rings) => n + rings.reduce((m, ring) => m + ring.length, 0), 0);
 
-const gapShapes = new Map<string, WarningShape>();
-function gapShape(country: string): WarningShape {
-  let shape = gapShapes.get(country);
-  if (!shape) {
+const gapShapes = new Map<string, { shape: WarningShape; length: number }>();
+function gapShape(country: string) {
+  let gap = gapShapes.get(country);
+  if (!gap) {
     // (an enclave becomes a polygon of its own: a few km², and hatched twice looks the same)
-    shape = encoded(
+    const shape = encoded(
       simplified(
         countryRings(country).map((ring) => [ring]),
         GAP_TOLERANCE,
       ),
     );
-    gapShapes.set(country, shape);
+    gap = { shape, length: JSON.stringify(shape).length };
+    gapShapes.set(country, gap);
   }
-  return shape;
+  return gap;
 }
 
 /** Same feed checks for the map and point queries. A supplement alone never covers a country. */
@@ -141,15 +142,16 @@ function gapsOf({ feeds, countries, coast }: MapInput, now: number): WarningGap[
   // (also the neighbours we don't serve: nothing drawn there says nothing either)
   return (
     [...new Set([...countries, ...KNOWN_COUNTRIES])]
-      .flatMap((country): WarningGap[] => {
+      .flatMap((country) => {
         const local = countries.includes(country) ? feeds.filter((f) => f.country === country) : [];
         const reason = warningCoverage(local, now);
         if (reason === "covered") return [];
         const why = reason === "coast" && !coast ? "areas" : reason;
-        return [{ country, why, shape: gapShape(country) }];
+        return [{ country, why, ...gapShape(country) }];
       })
       // the large ones first, as a legend has room for a few names (more border: larger)
-      .sort((a, b) => JSON.stringify(b.shape).length - JSON.stringify(a.shape).length)
+      .sort((a, b) => b.length - a.length)
+      .map(({ country, why, shape }) => ({ country, why, shape }))
   );
 }
 

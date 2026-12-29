@@ -16,6 +16,7 @@ import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
 import { FacilityStore } from "./facilities/store.ts";
 import { askIdle, type FeedReader, statusOf } from "./feeds.ts";
+import { jsonGetter } from "./fetch-json.ts";
 import { ComplaintLog } from "./fuel/complaints.ts";
 import { FuelStore } from "./fuel/store.ts";
 import {
@@ -299,14 +300,7 @@ const app = createApp({
 
 // the Panoramax federation's instances, for the image proxy's allow list (new ones appear)
 const loadInstances = () =>
-  refreshPanoramaxInstances(async (url) => {
-    const res = await fetch(url, {
-      headers: { "user-agent": config.userAgent, accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-    return res.json();
-  }).catch((err: unknown) => {
+  refreshPanoramaxInstances(jsonGetter(config.userAgent, 15_000)).catch((err: unknown) => {
     console.warn(`${new Date().toISOString()} panoramax instances: ${String(err)}`);
     return 0;
   });
