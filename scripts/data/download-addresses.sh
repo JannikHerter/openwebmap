@@ -128,7 +128,7 @@ source_one() { # id url member args
     unreachable[$id]=1
     local http
     http="$("${CURL[@]}" -w '%{http_code}' -o "$file.part" "$url")" || {
-      [[ $http != 4?? ]] || refused[$id]=1
+      [[ $http != 4?? || $http == 408 ]] || refused[$id]=1 # (408: a timeout)
       rm -f "$file.part"
       return 1
     }

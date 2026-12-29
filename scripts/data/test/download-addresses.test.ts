@@ -368,6 +368,7 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     };
     expect(await again("000", "de-be")).toBe("copies=de-be\n");
     expect(await again("503", "de-be")).toBe("copies=de-be\n");
+    expect(await again("408", "de-be")).toBe("copies=de-be\n");
     expect(await again("403", "de-be")).toBe("");
     expect(await again("000", "de-nw")).toBe("");
   });
