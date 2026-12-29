@@ -1,0 +1,84 @@
+name: Street sky map
+
+# Research (notes of the Street weather moonshot): the map file from all blocks computed so far (street-sky-states.yml, -rest.yml, and Lower Saxony's of
+# street-sky-trial.yml, which get their distant hills here). A trial until all nights are done: name their runs below. The table of kinds first, then the
+# lines and their tiles in two halves, then one archive. Runs only on its own branch, when this file changes. Not for main.
+on:
+  push:
+    branches: [t3/moonshot-street-weather]
+    paths: [.github/workflows/street-sky-map.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  TOOLS: scripts/research/street-weather/state
+  RUNS: "52394728465 52446959926"
+  LOWER_SAXONY: 51624652893
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 45 }
+
+  tables:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps: &get
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pip install --quiet numpy==2.5.5 rasterio pyproj
+      - run: cd "$TOOLS" && gcc -O3 -march=native -ffast-math -fno-finite-math-only -shared -fPIC horizon.c -o horizon.so -lm
+      - run: |
+          gh run download 52327557953 -n sky-heights -D h
+          for r in $RUNS; do gh run download $r -p 'sky-*' -D new; done
+          gh run download $LOWER_SAXONY -p 'street-sky-?' -D old
+          mkdir -p sky/32 sky/33 out && for z in 32 33; do find new -path "*/$z/*.npz" -exec mv -n -t sky/$z {} +; done
+          for d in sky/32 sky/33 old; do echo "$d $(find $d -name '*.npz' | wc -l)"; done; find new -name '*.npz' | wc -l
+          echo "FOLDERS=sky/32:h/index-32.json.gz sky/33:h/index-33.json.gz old:h/index-32.json.gz:h/far-32.npy" >> "$GITHUB_ENV"
+      - if: github.job == 'tables'
+        run: time python "$TOOLS/tiles.py" fit out/sky.json $FOLDERS
+      - if: github.job == 'tables'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: map-table, path: out, retention-days: 30 }
+      - if: github.job == 'lines'
+        run: |
+          gh run download ${{ github.run_id }} -n map-table -D table
+          time OPENBLAS_NUM_THREADS=1 python "$TOOLS/tiles.py" lines table/sky.json lines.geojsonl ${{ matrix.part }}/2 $FOLDERS
+          rm -r new old sky; ls -l lines.geojsonl; df -h . | tail -1
+          mv lines.geojsonl.json out/part-${{ matrix.part }}.json
+          docker build -q -t datatools infra/datatools
+          time docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tippecanoe -q -o out/part-${{ matrix.part }}.pmtiles -Z14 -z14 -P \
+            --simplification=2 --no-feature-limit --no-tile-size-limit -l sky -y c -y t -y s -y m -n "Street sky" lines.geojsonl
+          ls -l out
+      - if: github.job == 'lines'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "map-part-${{ matrix.part }}", path: out, retention-days: 7, compression-level: 0 }
+
+  lines:
+    needs: [slots, tables]
+    strategy: { matrix: { part: [0, 1] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.part] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *get
+
+  join:
+    needs: [slots, lines]
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: pip install --quiet numpy==2.5.5 rasterio pyproj && docker build -q -t datatools infra/datatools
+      - run: |
+          gh run download ${{ github.run_id }} -p 'map-*' -D m && mkdir out && cp m/map-table/sky.json out/
+          python "$TOOLS/tiles.py" join out/sky.json m/map-part-*/part-?.json
+          TILES=$(python -c 'import json; print(json.load(open("out/sky.json"))["tiles"])')
+          time docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/data" datatools tile-join -pk -q -n "Street sky" -o "out/$TILES" m/map-part-0/part-0.pmtiles m/map-part-1/part-1.pmtiles
+          ls -l out m/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: map, path: out, retention-days: 30, compression-level: 0 }
