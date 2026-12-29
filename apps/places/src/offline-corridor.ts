@@ -215,7 +215,6 @@ interface Header {
   metadataOffset: number;
   metadataLength: number;
   leafOffset: number;
-  leafLength: number;
   dataOffset: number;
   clustered: boolean;
   internal: number;
@@ -237,7 +236,6 @@ function readHeader(b: Buffer): Header {
     metadataOffset: q(2),
     metadataLength: q(3),
     leafOffset: q(4),
-    leafLength: q(5),
     dataOffset: q(6),
     clustered: b[96] === 1,
     internal: b[97] as number,
@@ -337,19 +335,6 @@ function buildDirectories(
   }
 }
 
-function parentId(id: number): number {
-  const z = idZoom(id);
-  const acc = (4 ** z - 1) / 3;
-  const parentAcc = (4 ** (z - 1) - 1) / 3;
-  return parentAcc + Math.floor((id - acc) / 4);
-}
-
-function idZoom(id: number): number {
-  let z = 0;
-  while ((4 ** (z + 1) - 1) / 3 <= id) z++;
-  return z;
-}
-
 function tileXY(lon: number, lat: number, z: number): [number, number] {
   const n = 2 ** z;
   const siny = Math.sin((lat * Math.PI) / 180);
@@ -370,15 +355,16 @@ export function relevantTiles(cells: number[], maxzoom: number): number[] {
   }
   const all = new Set(level);
   for (let z = maxzoom; z > 0; z--) {
-    level = new Set([...level].map(parentId));
+    // Each parent owns four consecutive ids, offset by the root.
+    level = new Set([...level].map((id) => Math.floor((id - 1) / 4)));
     for (const t of level) all.add(t);
   }
   return [...all].sort((a, b) => a - b);
 }
 
-function relevantEntries(tiles: number[], maxzoom: number, directory: Entry[]): [Entry[], Entry[]] {
-  const lastTile = tileId(maxzoom + 1, 0, 0);
+function entriesFor(tiles: number[], maxzoom: number) {
   const contains = new Set(tiles);
+  const lastTile = tileId(maxzoom + 1, 0, 0);
   const intersects = (a: number, b: number) => {
     let lo = 0;
     let hi = tiles.length;
@@ -389,32 +375,34 @@ function relevantEntries(tiles: number[], maxzoom: number, directory: Entry[]): 
     }
     return lo < tiles.length && (tiles[lo] as number) < b;
   };
-  const found: Entry[] = [];
-  const leaves: Entry[] = [];
-  directory.forEach(([tid, off, length, run], i) => {
-    if (run === 0) {
-      const end = i === directory.length - 1 ? lastTile : (directory[i + 1] as Entry)[0];
-      if (intersects(tid, end)) leaves.push([tid, off, length, run]);
-    } else if (run === 1) {
-      if (contains.has(tid)) found.push([tid, off, length, run]);
-    } else {
-      let cur = tid;
-      let curRun = 0;
-      for (let y = tid; y < tid + run; y++) {
-        if (contains.has(y)) {
-          if (curRun === 0) {
-            cur = y;
-            curRun = 1;
-          } else curRun++;
-        } else {
-          if (curRun > 0) found.push([cur, off, length, curRun]);
-          curRun = 0;
+  return (directory: Entry[]): [Entry[], Entry[]] => {
+    const found: Entry[] = [];
+    const leaves: Entry[] = [];
+    directory.forEach(([tid, off, length, run], i) => {
+      if (run === 0) {
+        const end = i === directory.length - 1 ? lastTile : (directory[i + 1] as Entry)[0];
+        if (intersects(tid, end)) leaves.push([tid, off, length, run]);
+      } else if (run === 1) {
+        if (contains.has(tid)) found.push([tid, off, length, run]);
+      } else {
+        let cur = tid;
+        let curRun = 0;
+        for (let y = tid; y < tid + run; y++) {
+          if (contains.has(y)) {
+            if (curRun === 0) {
+              cur = y;
+              curRun = 1;
+            } else curRun++;
+          } else {
+            if (curRun > 0) found.push([cur, off, length, curRun]);
+            curRun = 0;
+          }
         }
+        if (curRun > 0) found.push([cur, off, length, curRun]);
       }
-      if (curRun > 0) found.push([cur, off, length, curRun]);
-    }
-  });
-  return [found, leaves];
+    });
+    return [found, leaves];
+  };
 }
 
 async function readAt(file: FileHandle, position: number, length: number): Promise<Buffer> {
@@ -446,12 +434,16 @@ export async function mapRecipe(
     maxzoom = Math.min(maxZoom, h.maxZoom);
     const root = decodeEntries(await readAt(f, h.rootOffset, h.rootLength), h.internal);
     let tiles = relevantTiles(cells, maxzoom);
-    if (h.minZoom > 0) tiles = tiles.filter((t) => idZoom(t) >= h.minZoom);
-    const [found, leaves] = relevantEntries(tiles, maxzoom, root);
+    if (h.minZoom > 0) {
+      const first = tileId(h.minZoom, 0, 0);
+      tiles = tiles.filter((id) => id >= first);
+    }
+    const select = entriesFor(tiles, maxzoom);
+    const [found, leaves] = select(root);
     entries = found;
     for (const [, off, length] of leaves) {
       const leaf = decodeEntries(await readAt(f, h.leafOffset + off, length), h.internal);
-      const [more, deeper] = relevantEntries(tiles, maxzoom, leaf);
+      const [more, deeper] = select(leaf);
       if (deeper.length)
         throw new Error("leaf directories of more than one level are not supported");
       entries.push(...more);
@@ -642,7 +634,7 @@ export class OfflineCorridors {
     // with them. Only offer the download if it contains at least one local tile.
     if (!cells.some((cell) => src.idx.tiles[tileName(2, cell)])) return null;
     const routing = routingRecipe(src.idx, src.packed, cells);
-    const map = await this.recipe(src, cellsText, cells, "pmtiles");
+    const map = await this.recipe(src, cellsText, cells);
     const mapParts = withLayout && layout(map);
     const routingParts = routing.recipe.routingParts;
     return {
@@ -668,15 +660,10 @@ export class OfflineCorridors {
       const routing = routingRecipe(src.idx, src.packed, cells);
       return routing.tiles ? routing.recipe : null;
     }
-    return this.recipe(src, cellsText, cells, kind);
+    return this.recipe(src, cellsText, cells);
   }
 
-  private recipe(
-    src: Sources,
-    cellsText: string,
-    cells: number[],
-    _kind: "pmtiles",
-  ): Promise<Recipe> {
+  private recipe(src: Sources, cellsText: string, cells: number[]): Promise<Recipe> {
     // (a download resumed with Range asks again: the directories are read and packed once)
     const key = `${src.built}/${cellsText}`;
     let p = this.recipes.get(key);
