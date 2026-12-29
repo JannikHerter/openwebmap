@@ -173,8 +173,10 @@ impl Raw {
         let rings = match kind {
             "waterway" => None,
             _ if missing => rings_there(outer, holes, broken),
-            _ => rings(lines.clone())
-                .or_else(|| r.tags.has("boundary").then(|| rings_over_gaps(outer, holes)).flatten()),
+            // (each line once; listed twice, a line can be the border between two areas, or only a mistake)
+            _ => rings([outer.clone(), holes.clone()].concat())
+                .or_else(|| r.tags.has("boundary").then(|| rings_over_gaps(outer, holes)).flatten())
+                .or_else(|| rings(lines.clone())),
         };
         let (lines, area) = match rings {
             Some(rings) => (rings, true),
@@ -401,6 +403,13 @@ mod tests {
         );
         let whole = ('o', &square::<0>()[..]);
         assert_eq!(has_of(&[whole, hole], [1, 2, 2].into_iter(), &places[..2]), [true, false]);
+        let open = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 4000), (3000, 3100)][..]);
+        assert_eq!(has_of(&[whole, open], [1, 2].into_iter(), &places[..2]), [true, false]);
+        assert_eq!(
+            has_of(&[whole, open], [1, 2, 2].into_iter(), &places[..2]),
+            [true, false],
+            "not there and back"
+        );
         // one side of a hole that begins where the land has its gap: it isn't the missing piece of the land
         let side = ('i', &[(8900, 4600), (8900, 4400)][..]);
         assert_eq!(has_of(&[land, side], [1, 2].into_iter(), &places), [false; 4]);
