@@ -391,4 +391,5 @@ internal val KIND_RANKING_WORDS = listOf(
     "shop=hardware\tbouwmarkt|bouwmarkten",
     "amenity=restaurant\tchurrasqueira",
     "craft=caterer\ttraiteur",
+    "amenity=bar,amenity=pub\therna",
 )

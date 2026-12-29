@@ -341,6 +341,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
   { tags: ["shop=hardware"], words: "bouwmarkt|bouwmarkten" },
   { tags: ["amenity=restaurant"], words: "churrasqueira" },
   { tags: ["craft=caterer"], words: "traiteur" },
+  { tags: ["amenity=bar", "amenity=pub"], words: "herna" },
 ];
 
 /**

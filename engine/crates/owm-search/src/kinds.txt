@@ -295,3 +295,4 @@ tourism=apartment	ferienwohnung|ferienwohnungen
 shop=hardware	bouwmarkt|bouwmarkten
 amenity=restaurant	churrasqueira
 craft=caterer	traiteur
+amenity=bar,amenity=pub	herna
