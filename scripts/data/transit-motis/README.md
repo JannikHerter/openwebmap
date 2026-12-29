@@ -110,7 +110,13 @@ otherwise a stop is the closest of the train's remaining ones. Both only up to 6
 apart). The train keeps its own stop and platform. If both feeds have an update for the train, that of the feed whose copy
 stayed counts, whichever comes first: ZOU's file has stops that SNCF has cancelled. The later one still counts when the other
 feed numbers its stops or cancels the whole train, and between two feeds when a third one's copy stayed.
-An update that numbers its stops, and every update for a feed's own copy, works as before (`rt.merged_copy_update_*`).
+An update that numbers its stops or assigns a platform explicitly works as before.
+
+SNCF sometimes marks a platform as skipped and gives the station immediately afterwards at the same time.
+Before choosing the service day or matching stops, `nigiri-days.patch` counts these two entries as one call,
+using the scheduled stop ID and the second entry's prediction. This works whichever copy stayed. Both IDs must
+belong to the same station, with at least one matching arrival or departure timestamp and no conflicting one.
+Distance or an equal delay alone would also match separate calls (`rt.merged_copy_update_platform_change`).
 
 nigiri's `master` still has the old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
 images, for imports and on the server. The patch has tests (`loader.merge_inter_src_*`, `rt.merged_copy_update_*`); the image
@@ -144,11 +150,14 @@ for all GTFS-RT feeds, and makes no copy (VDV AUS and SIRI, which we have none o
 The same happened without an alert, when a train had a real-time copy from a delay and was then cancelled in the same round, by the same
 feed or another one: `cancel_run` only set a flag on the copy, which the search doesn't read. `nigiri-rt.patch` closes the trip's stops in
 the copy too, as nigiri does with a skipped stop. Boards still list the train as cancelled. Other trips of the same block (`block_id`: one
-stays seated) share the copy and are still offered. (The flag is the whole copy's,
-so boards show them as cancelled until they get an update of their own, as before the patch.) A cancellation without a copy takes the whole block out, as nigiri does it.
+stays seated) share the copy and are still offered. When only part of the block is cancelled, nigiri records which
+sections are cancelled. At the shared stop the board (`motis.patch`) checks the incoming section for arrivals and
+the outgoing section for departures. Plans check each leg's departure. A trip lookup returns all the vehicle's
+stops but reports the cancellation of the requested trip. A later delay for one trip leaves the other's cancellation in place.
+A cancellation without a live copy still takes the whole block out, as in upstream nigiri.
 If a feed reports on the train again after that, in the same round, the last message counts: the stops it names are open again (one alone isn't enough
 for a train), and a train without a copy gets a new one with all its stops. Tests:
-`cancel_after_delay.*`.
+`cancel_after_delay.*` and `motis.stop_times_cancel_one_trip_of_block`. The server needs a new image. The timetable format stays the same.
 
 ## The day of a live trip
 

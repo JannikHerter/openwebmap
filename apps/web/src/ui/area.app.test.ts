@@ -146,6 +146,29 @@ function slowly(answer: (url: URL) => object) {
   };
 }
 
+test("warns about incomplete coverage at the centre, but makes no claim for a whole state", async () => {
+  const app = await open(at(RIEDLINGEN, 13), { [WARNINGS]: { warnings: [], coverage: ["areas"] } });
+  await shows(app, ".area-weather", "Some weather warnings may be missing.");
+  expect(app.$(".area-credit")).toBeNull();
+  const weather = screen.getByRole("button", { name: /-3°.*Some weather warnings may be missing/ });
+  expect(weather.querySelectorAll("svg")).toHaveLength(2); // sky and coverage info
+  await click(weather);
+  await shows(app, ".area-card .area-credit:last-of-type", "Some weather warnings may be missing.");
+  await moveTo(app, RIEDLINGEN, 9);
+  await shows(app, ".area-name", "Baden-Württemberg");
+  expect(text(app, ".area-card")).not.toContain("weather warnings");
+});
+
+test("warning coverage can still be opened without a forecast", async () => {
+  const app = await open(at(RIEDLINGEN), {
+    [FORECAST]: () => new Response("", { status: 503 }),
+    [WARNINGS]: () => new Response("", { status: 503 }),
+  });
+  await shows(app, ".area-weather", "Weather warning data unavailable.");
+  await click(screen.getByRole("button", { name: "Weather warning data unavailable." }));
+  await shows(app, ".area-credit", "Weather warning data unavailable.");
+});
+
 test("names the town in view with its weather, warnings and traffic", async () => {
   const app = await open(at(RIEDLINGEN, 13));
   await shows(app, ".area-name", /^Riedlingen$/);
@@ -197,12 +220,18 @@ test("says how busy it is only from the speeds of the place's own country", asyn
 });
 
 test("asks once per area: panning within a town reuses the name", async () => {
-  const app = await open(at(RIEDLINGEN));
+  const slow = slowly(() => warnings);
+  const app = await open(at(RIEDLINGEN), { [WARNINGS]: slow.answer });
   await shows(app, ".area-name", "Riedlingen");
+  await shows(app, ".area-warning", "icy roads");
   // (React's StrictMode mounts twice: the first request is given up)
   const first = app.asked(REVERSE).length;
   const counted = app.asked(WARNINGS).length;
+  slow.hold();
   await moveTo(app, [9.476, 48.155]);
+  await askedTimes(app, WARNINGS, counted + 1);
+  expect(text(app, ".area-warning")).toContain("icy roads");
+  await slow.release();
   await moveTo(app, [9.471, 48.152]);
   // both views settled: warnings are asked for each
   await askedTimes(app, WARNINGS, counted + 2);
