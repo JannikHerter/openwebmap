@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RefreshRoute } from "./directions/RefreshRoute.tsx";
+import { RefreshRoute, RefreshRouteProvider } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { takeOverSearch } from "./first/handover.ts";
@@ -851,7 +851,9 @@ export function App() {
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
-          <Panel expanded={expanded} setExpanded={setExpanded} />
+          <RefreshRouteProvider>
+            <Panel expanded={expanded} setExpanded={setExpanded} />
+          </RefreshRouteProvider>
           <UrlSync />
           <PreloadViews />
         </SheetExpanded.Provider>

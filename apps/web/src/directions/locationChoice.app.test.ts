@@ -15,6 +15,7 @@ import {
   tick,
   waitFor,
 } from "../test/app.tsx";
+import { straightRoutes } from "../test/router.ts";
 
 /** Hold the browser's GPS replies until after the next user action. */
 function holdLocation() {
@@ -22,7 +23,7 @@ function holdLocation() {
   navigator.geolocation.getCurrentPosition = (success, error) => {
     replies.push((allowed) => {
       if (allowed) success(fix([13.405, 52.52]));
-      else error?.({ code: 1 } as GeolocationPositionError);
+      else error?.({ code: 1, PERMISSION_DENIED: 1 } as GeolocationPositionError);
     });
   };
   navigator.geolocation.watchPosition = (success, error) => {
@@ -77,6 +78,27 @@ test("a late fix cannot replace a waypoint moved into the field", async () => {
   expect(box("Start").value).toBe("Berlin");
   await reply("allow");
   expect(box("Start").value).toBe("Berlin");
+});
+
+test("after swapping stops a late denial cannot end the new refresh or show a warning", async () => {
+  const { reply, $ } = await chooseStart("/?dir=;13.37,52.525&names=|Berlin Hbf", {
+    routes: straightRoutes(),
+  });
+  const refresh = () => button("Refresh route");
+  const busy = () => refresh().getAttribute("aria-busy");
+  await reply("allow");
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  await click(refresh());
+  await click(button("Swap start and destination"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect(busy()).toBe("false");
+
+  await click(refresh());
+  await reply("deny");
+  expect(busy()).toBe("true");
+  expect($(".location-fallback")).toBeNull();
+  await reply("allow");
+  await waitFor(() => expect(busy()).toBe("false"));
 });
 
 test("removing Start invalidates its fix even when the new Start is empty too", async () => {
