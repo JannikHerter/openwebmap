@@ -274,6 +274,9 @@ class GeocoderTest {
         assertEquals("heathrow", ids("flughafen", listOf(field), far, airports = far, kind = false)[0])
         val here = listOf(at("here", "Flughafen Riedlingen", 9.48, 48.15, "aeroway=aerodrome", "Q1"))
         assertEquals("here", ids("flughafen", listOf(field), here, airports = here)[0])
+        // … not the best known one in the view before the next one
+        val next = at("next", "Segelflugplatz", 9.47, 48.156, "aeroway=aerodrome")
+        assertEquals(listOf("next", "here"), ids("flughafen", listOf(next) + here, emptyList(), airports = here))
         // … once, not as its terminal too; a terminal whose airport isn't found stays
         val terminal = at("terminal", "Terminal", 9.39, 48.06, "aeroway=terminal")
         assertEquals(listOf("field"), ids("flughafen", listOf(terminal, field), emptyList()))
@@ -299,6 +302,12 @@ class GeocoderTest {
         val both = listOf(at("spring", "Çeşme", 9.79, 48.1, "amenity=fountain"), known)
         assertEquals(listOf("spring", "town"), ids("çeşme", both, emptyList(), native = both))
         assertEquals(listOf("town"), ids("çeşme", emptyList(), listOf(known)))
+        // … also one 40 km away that the geocoder has first around the map
+        val burg = at("burg", "Burg", 9.47, 48.55, "place=town", kind = "city")
+        val castle = at("castle", "Burg Derneck", 9.4, 48.33, "historic=castle")
+        for (global in listOf(listOf(burg), listOf(castle), emptyList())) {
+            assertEquals(listOf("castle", "burg"), ids("burg", listOf(burg, castle), global))
+        }
         // … but not one the geocoder has after others
         val stade = at("stade", "Stade", 26.31, 38.32, "place=town", kind = "city")
         val stadium = listOf(at("stadium", "Stade Lucien Desprats", 9.48, 48.2, "leisure=stadium"))

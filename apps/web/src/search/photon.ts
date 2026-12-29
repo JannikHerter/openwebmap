@@ -574,9 +574,10 @@ export function mergeResults(
   const mayLead = (p: Place) => !kind || (calledSo(p) && near(p));
   // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
   // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
-  const town = global
-    .slice(0, 1)
-    .filter((p) => kind && calledSo(p) && !near(p) && (!home || !p.country || p.country === home));
+  // (also one the geocoder has first around the map, 40 km away)
+  const town = [...global.slice(0, 1), ...biased.slice(0, 1)].find(
+    (p) => kind && calledSo(p) && !near(p) && (!home || !p.country || p.country === home),
+  );
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
@@ -728,9 +729,14 @@ export function mergeResults(
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
   // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+  // (of a kind of place only if the geocoder has none in the view: it knows the next one)
+  const hasAirport =
+    kind && biased.some((p) => near(p) && /^aeroway=(aerodrome|terminal)$/.test(p.category ?? ""));
   const airport = airports
     .filter(
-      (p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || near(p))),
+      (p) =>
+        byCode(p) ||
+        (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || (near(p) && !hasAirport))),
     )
     .slice(0, 1);
   const codeFirst = airport.some(byCode);
@@ -741,9 +747,14 @@ export function mergeResults(
     : [...lead, ...exact, ...airport, ...local, ...settlements];
   // of a kind of place, whatever else is far away comes after all that is around
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
-  const shownAs = order.map((p) => asAirport(asStation(p)));
-  const close = shownAs.filter((p) => !tooFar(p));
-  for (const p of [...close.slice(0, 1), ...town, ...close.slice(1), ...shownAs.filter(tooFar)]) {
+  const rest = order.map((p) => asAirport(asStation(p))).filter((p) => p.id !== town?.id);
+  const close = rest.filter((p) => !tooFar(p));
+  for (const p of [
+    ...close.slice(0, 1),
+    ...(town ? [town] : []),
+    ...close.slice(1),
+    ...rest.filter(tooFar),
+  ]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);

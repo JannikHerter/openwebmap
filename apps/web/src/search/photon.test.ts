@@ -455,6 +455,9 @@ describe("mergeResults (search bias)", () => {
     expect(ids("flughafen", [field], [heathrow], { airports, kind: false })[0]).toBe("heathrow");
     const here = at("here", "Flughafen Riedlingen", [9.48, 48.15], known("aeroway=aerodrome"));
     expect(ids("flughafen", [field], [here], { airports: [here] })[0]).toBe("here");
+    // … not the best known one in the view before the next one
+    const next = at("next", "Segelflugplatz", [9.47, 48.156], { category: "aeroway=aerodrome" });
+    expect(ids("flughafen", [next, here], [], { airports: [here] })).toEqual(["next", "here"]);
     // … once, not as its terminal too; a terminal whose airport isn't found stays
     const terminal = at("terminal", "Terminal", [9.39, 48.06], { category: "aeroway=terminal" });
     expect(ids("flughafen", [terminal, field], [])).toEqual(["field"]);
@@ -482,6 +485,11 @@ describe("mergeResults (search bias)", () => {
     const both = [spring, cesme];
     expect(ids("çeşme", both, [], { native: both })).toEqual(["spring", "town"]);
     expect(ids("çeşme", [], [cesme])).toEqual(["town"]);
+    // … also one 40 km away that the geocoder has first around the map
+    const burg = { ...town("burg", "Burg"), lngLat: [9.47, 48.55] as LngLat };
+    const castle = at("castle", "Burg Derneck", [9.4, 48.33], { category: "historic=castle" });
+    for (const global of [[burg], [castle], []])
+      expect(ids("burg", [burg, castle], global)).toEqual(["castle", "burg"]);
     // … but not one the geocoder has after others
     const stade = town("stade", "Stade");
     const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);

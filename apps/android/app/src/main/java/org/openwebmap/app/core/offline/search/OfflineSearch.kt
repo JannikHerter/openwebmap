@@ -2048,6 +2048,11 @@ class OfflineSearch(val index: RegionIndex) {
                 .take(W.BEST_KNOWN * 2).forEach { it.s += 50.0 }
         }
         val order = compareByDescending<Pre> { it.s }.thenBy { it.id }
+        // half the places are for what is of the kind asked for: dozens of towns begin with "Castel"
+        if (kind && rest.size > preN) {
+            rest.filter { cand -> kvOf(cand.id).let { (k, v) -> oneOfKind(k, v) } }
+                .sortedWith(order).take(preN / 2).forEach { it.s += 50.0 }
+        }
         val kept = streets.sortedWith(order).take(preN) + rest.sortedWith(order).take(preN)
         val cands = ArrayList<Cand>(preN * 2)
         val offPhrase = HashSet<Int>()

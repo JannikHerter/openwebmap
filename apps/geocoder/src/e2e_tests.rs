@@ -2170,6 +2170,20 @@ fn places_of_other_countries() {
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
 }
 
+/// Dozens of better-known towns that begin with the word don't push out the one castle near.
+#[test]
+fn towns_that_begin_with_a_kind_of_place() {
+    let mut places: Vec<_> = (0..60)
+        .map(|i| {
+            let at = (12.0 + (i % 10) as f64 * 0.05, 45.0 + (i / 10) as f64 * 0.05);
+            dumped("it", 1 + i, "place=town", 0.35, &format!("Castelletto {i}"), at)
+        })
+        .collect();
+    places.push(dumped("it", 100, "historic=castle", 0.0, "Castel Monte", (12.2, 41.2)));
+    let (_dir, e) = index_of("castel", places);
+    assert_eq!(ids(&e, "q=castel&lon=12.0&lat=41.1&zoom=16&location_bias_scale=0.3&limit=5")[0], 100);
+}
+
 /// In the country and zoomed in, the nearest of what was typed is beyond the next towns: it still
 /// comes before places hundreds of kilometres away of just that name, or whose name begins so.
 #[test]

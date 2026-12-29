@@ -1796,6 +1796,12 @@ fn score(
         for &(_, i) in known.iter().take(w.best_known * 2) {
             rest[i].0 += 50.0;
         }
+        // half the places are for what is of the kind asked for: dozens of towns begin with "Castel"
+        let mut alike: Vec<usize> = (0..rest.len()).filter(|&i| one_of_kind(e.kv(&rest[i].3))).collect();
+        sort_by(&mut alike, |&a, &b| rest[b].0.total_cmp(&rest[a].0).then(rest[a].1.cmp(&rest[b].1)));
+        for &i in alike.iter().take(pre_n / 2) {
+            rest[i].0 += 50.0;
+        }
     }
     for (list, n) in [(&mut streets, pre_n), (&mut rest, pre_n)] {
         keep_first(list, n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));

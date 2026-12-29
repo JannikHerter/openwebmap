@@ -316,6 +316,7 @@ private const val AROUND_KM = 100.0
 
 /** An airport's terminals are at most this far from the middle of it, in metres. */
 private const val TERMINAL_M = 5000.0
+private val AIRFIELDS = setOf("aeroway=aerodrome", "aeroway=terminal")
 
 /**
  * Villages, mountains, stations and sights: whoever types a word of their name often means one far
@@ -421,7 +422,8 @@ fun mergeResults(
     fun mayLead(p: Place) = !kind || (calledSo(p) && near(p))
     // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
     // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
-    val town = global.take(1).filter {
+    // (also one the geocoder has first around the map, 40 km away)
+    val town = (global.take(1) + biased.take(1)).firstOrNull {
         kind && calledSo(it) && !near(it) && (home == null || it.country == null || it.country == home)
     }
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
@@ -543,8 +545,10 @@ fun mergeResults(
         code != null && !aName && listOf(p.tags["iata"], p.tags["icao"]).any { it?.trim()?.uppercase() == code }
     // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
     // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+    // (of a kind of place only if the geocoder has none in the view: it knows the next one)
+    val hasAirport = kind && biased.any { near(it) && it.category in AIRFIELDS }
     val airport = airports
-        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it))) }
+        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it) && !hasAirport)) }
         .take(1)
     val codeFirst = airport.any(::byCode)
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
@@ -552,8 +556,8 @@ fun mergeResults(
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
-    val (far, close) = order.map { asAirport(asStation(it)) }.partition(::tooFar)
-    for (p in close.take(1) + town + close.drop(1) + far) {
+    val (far, close) = order.map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
+    for (p in close.take(1) + listOfNotNull(town) + close.drop(1) + far) {
         val looks = "${name(p)}|${p.address ?: ""}"
         if (p.id in seen || looks in seen) continue
         seen += p.id

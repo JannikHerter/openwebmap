@@ -724,7 +724,8 @@ An index of many countries needs five more rules, none of them about single plac
   What is in every town (a bakery, a school, a hotel: `kinds::everyday`) counts with 0.3 of its importance, or a bakery with an
   article in Wikipedia would beat the one around the corner; a castle, a church or a museum keeps all of it.
   The candidates are also asked for by the kind's tags: among the best known of all that begins with "castle", streets and
-  pubs included, the castle in the next town wasn't even looked at. On 4,644 such searches in 13 languages the first place is
+  pubs included, the castle in the next town wasn't even looked at. Half of the places ranked in full are for those of the kind, too, or
+  dozens of towns that begin with "Castel" would take them all. On 4,644 such searches in 13 languages the first place is
   within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less
   often on a map zoomed in (983 instead of 2,275 of 4,826 searches from 200 to 500 km away), and "kale" can be the town in Turkey.
   The apps offer the kind itself first ("Hospitals nearby").
@@ -755,7 +756,8 @@ in Berlin), if one within 100 km leads the biased answer then; a sight keeps its
 When the query is the word for a kind of place, the geocoder's answer says so (`kind_word: true`, by the ranking's own list).
 Then no far place comes first, neither the best-known one ("museum" → the Louvre) nor the airport the apps ask for
 without a position ("airport" → Heathrow), nor the best known in the view: with a whole town on the map that was the bakery with an article.
-Only a town of exactly that name in the view leads; one in the same country that the geocoder has first anywhere is second (Çeşme),
+The best known airport in the view leads only when the geocoder has none there.
+Only a town of exactly that name in the view leads; one in the same country that the geocoder has first, anywhere or around the map, is second (Çeşme),
 and the geocoder's order of the others stays: the apps don't know which are of the kind. A terminal it finds for "flughafen"
 is shown as its airport, once, if that is within 5 km (`asAirport`).
 
