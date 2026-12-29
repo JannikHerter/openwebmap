@@ -2,6 +2,7 @@
 # builds the search module in several ways, four at a time: name, bytes, Brotli bytes
 set -euo pipefail
 cd engine/tools/search-module
+rustup target add wasm32-unknown-unknown
 cargo fetch --locked -q
 one() { # NAME RUSTFLAGS CONFIG…
   local name=$1 flags=$2; shift 2
