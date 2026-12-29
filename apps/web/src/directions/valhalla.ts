@@ -1512,21 +1512,19 @@ async function closuresToAvoid(
       incomplete = true;
       return undefined;
     });
-    let added = 0;
     const roadsOn = plannedClosedRoadsOn(shape, plannedLegs(data.trip, ends, when));
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
-      if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
+      if (!f.properties.routable) continue;
       const closedRoads = roadsOn({ ...f.properties, geometry: f.geometry });
       if (!closedRoads) continue;
       const found = closureSpots({ geometry: f.geometry, closedRoads });
-      for (const [i, spot] of found.entries()) spots.set(`${f.properties.id}#${i}`, spot);
-      if (found.length) {
-        closures.add(String(f.properties.id));
-        added += 1;
-      }
+      if (found.length) closures.add(String(f.properties.id));
+      // the way round can come back onto a closure from its other end
+      for (const spot of found)
+        spots.set(`${f.properties.id}#${spot.lon},${spot.lat},${spot.heading}`, spot);
     }
-    if (added) continue;
+    if (spots.size > exclude.length) continue;
     signal?.throwIfAborted();
     // Asking again would bring the same answer. Not when a lookup failed: then it may help.
     if (exclude.length && events && !data.ignoredTime && !data.trip.speedIncomplete) checked = data;

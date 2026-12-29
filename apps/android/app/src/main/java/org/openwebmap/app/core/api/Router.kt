@@ -1841,14 +1841,14 @@ class Router(
         waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime, waitsS: List<Int>, visits: List<Visit?>,
     ): Avoid {
         val traffic = traffic ?: return Avoid()
-        val spots = LinkedHashMap<String, ExcludedSpot>()
+        val spots = LinkedHashSet<Pair<String, ExcludedSpot>>()
         val closures = HashSet<String>()
         var incomplete = false
         var nearby = emptyList<Int>()
         var checked: VResponse? = null
         for (round in 0 until 3) {
             if (spots.size >= MAX_EXCLUDED) break
-            val exclude = spots.values.toList()
+            val exclude = spots.map { it.second }
             val data = try {
                 request(waypoints, mode, options, live = false, alternates = 0, exclude = exclude, planned = planned, nearby = nearby, waitsS = waitsS)
             } catch (_: RoutingException) {
@@ -1864,24 +1864,21 @@ class Router(
                 incomplete = true
                 null
             }
-            var added = 0
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures) continue
+                if (!e.routable) continue
                 val found = closureSpots(e)
-                found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
-                if (found.isNotEmpty()) {
-                    closures += e.id
-                    added++
-                }
+                if (found.isNotEmpty()) closures += e.id
+                // the way round can come back onto a closure from its other end
+                found.mapTo(spots) { e.id to it }
             }
-            if (added > 0) continue
+            if (spots.size > exclude.size) continue
             // Asking again would bring the same answer. Not when a lookup failed, or the phone
             // stood in for the server (its "no path" can move a truck's stops): then it may help.
             if (exclude.isNotEmpty() && events != null && !data.local && !data.movedStops && !data.ignoredTime && !trip.speedIncomplete) checked = data
             break
         }
-        return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete, nearby, checked)
+        return Avoid(spots.take(MAX_EXCLUDED).map { it.second }, closures.size, incomplete, nearby, checked)
     }
 
     /** One mode, leaving now, without alternatives or a traffic comparison. */

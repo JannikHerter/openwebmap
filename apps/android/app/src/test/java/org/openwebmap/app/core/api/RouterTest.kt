@@ -1978,6 +1978,32 @@ class RouterTest {
     }
 
     @Test
+    fun `a detour does not come back onto the closure from its other end`() = runTest {
+        // the web app's test: the stop is on the closed road, the way round reaches it from the east
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.05, 51.0))
+        val round = listOf(stops[0], LngLat(7.0, 51.01), LngLat(7.09, 51.01), LngLat(7.09, 51.0), stops[1])
+        val closed = listOf(LngLat(7.02, 51.0), LngLat(7.08, 51.0))
+        val roads = listOf(closed, closed.reversed()).joinToString { JsonPrimitive(encodePolyline(it, 6)).toString() }
+        http.on("/api/traffic/v1/events/along") {
+            ok(
+                """{"features":[{"geometry":{"type":"LineString","coordinates":[[7.02,51],[7.08,51]]},""" +
+                    """"properties":{"id":"both","kind":"closure","active":true,"routable":true,"closedRoads":[$roads]}}]}""",
+            )
+        }
+        http.on("/api/route/route") { r ->
+            val spots = r.json["exclude_locations"]?.jsonArray.orEmpty().size
+            if (spots > 3) return@on error(442)
+            val shape = JsonPrimitive(encodePolyline(if (spots > 0) round else stops, 6))
+            ok("""{"trip":{"summary":{"length":7,"time":600},"legs":[{"summary":{"length":7,"time":600},"shape":$shape,"maneuvers":[]}]}}""")
+        }
+        val route = trafficRouter.routes(stops, TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+        assertEquals(listOf(emptyList(), List(3) { "90" }, List(3) { "90" } + List(3) { "270" }), routeRequests().take(3).map { r ->
+            r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["heading"].text }
+        })
+        assertTrue(route.plannedImpossible)
+    }
+
+    @Test
     fun `routing around planned closures leaves out the spots of the closures on the way, in their direction`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute()) }
