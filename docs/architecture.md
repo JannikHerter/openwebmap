@@ -721,8 +721,8 @@ An index of many countries needs five more rules, none of them about single plac
   and with none near, one 100 km away before one 1,400 km away. A town of exactly that name (Çeşme, "fountain") loses it only
   abroad, and up to 1.0 more from 600 km on; one whose name only begins so ("Kirchen (Sieg)") up to 1.0 from 30 to 330 km. A well-known town
   whose shown name begins so (Bergen, "berge") nothing.
-  What is in every town (a bakery, a school, a church: `kinds::everyday`) counts with 0.3 of its importance, or a bakery with an
-  article in Wikipedia would beat the one around the corner; a castle or a museum keeps all of it.
+  What is in every town (a bakery, a school, a hotel: `kinds::everyday`) counts with 0.3 of its importance, or a bakery with an
+  article in Wikipedia would beat the one around the corner; a castle, a church or a museum keeps all of it.
   The candidates are also asked for by the kind's tags: among the best known of all that begins with "castle", streets and
   pubs included, the castle in the next town wasn't even looked at. On 4,644 such searches in 13 languages the first place is
   within 100 km in 86.5 % instead of 66.3 %. The price: far villages and hamlets called like a kind of place are found less

@@ -360,7 +360,8 @@ fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
     return stores.filter { distanceM(it.lngLat, center) <= max }
 }
 
-private val TOWN_NODES = setOf("place=city", "place=town", "place=village")
+private val TOWNS = setOf("place=city", "place=town")
+private val TOWN_NODES = TOWNS + "place=village"
 
 /** Keep the municipality's card and outline, but route to the settlement (web: townCenters). */
 private fun townCenters(places: List<Place>, candidates: List<Place> = places): List<Place> {
@@ -416,8 +417,9 @@ fun mergeResults(
     // but in Spain "piscina" is no village in Italy)
     val home = if (!kind || view == null) null
     else biased.filter { it.country != null && around(it) }.minByOrNull { distanceM(it.lngLat, view.center) }?.country
-    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && name(p) == q &&
-        (near(p) || (global.isEmpty() || p.id == global[0].id) &&
+    // (Photon calls a village a "city" too: with a pool in Piscina, that is what is meant)
+    fun mayLead(p: Place) = !kind || (p.kind in MAJOR_KINDS && p.category != "place=village" && name(p) == q &&
+        (p.category in TOWNS && near(p) || (global.isEmpty() || p.id == global[0].id) &&
             (home == null || p.country == null || p.country == home)))
     val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
@@ -520,7 +522,7 @@ fun mergeResults(
             name(it) == name(p) && distanceM(it.lngLat, p.lngLat) < 500
         } ?: p
     // … and the airport itself instead of its terminal, if both are among the answers to "airport"
-    val airfields = if (kind) candidates.filter { it.category == "aeroway=aerodrome" } else emptyList()
+    val airfields = if (kind) (candidates + airports).filter { it.category == "aeroway=aerodrome" } else emptyList()
     fun asAirport(p: Place): Place =
         if (p.category != "aeroway=terminal") p
         else airfields.map { it to distanceM(it.lngLat, p.lngLat) }.filter { it.second < TERMINAL_M }.minByOrNull { it.second }?.first ?: p

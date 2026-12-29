@@ -185,7 +185,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
       |كنائس|كاتدرائية|iglesia|capilla|capillas|catedral|catedrales|mezquita|mezquitas|ermita|sinagoga|chiesa|chiese
       |cappella|cappelle|cattedrale|moschea|kościół|kościoły|kaplica|katedra|meczet|synagoga|cerkiew|igreja|igrejas|capela
       |capelas|mesquita|kostel|kostely|kaple|katedrála|mešita|kirke|kirker|domkirke|moské|kyrka|kyrkor|kapell|domkyrka|katedral
-      |kapelle|kapellen|iglesias|duomo|basilica|basiliche|basilika|basiliek|basilique|basiliques|basílica|basílicas|bazylika
+      |kapelle|kapellen|iglesias|duomo|basilica|basilika|basiliek|basilique|basiliques|basílica|basílicas|bazylika
       |bazilika|bazilikası`,
   },
   {
@@ -234,8 +234,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
       "harbour=yes",
       "amenity=ferry_terminal",
     ],
-    words:
-      "harbour|harbours|harbor|harbors|hafen|häfen|haven|havens|puerto|puertos|liman|přístav|havn|havne|hamn",
+    words: "harbour|harbor|hafen|häfen|haven|havens|puerto|puertos|liman|přístav|havn|havne|hamn",
   },
   {
     tags: [
@@ -249,7 +248,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
     words:
       "lake|lakes|lac|lacs|lago|lagos|laghi|meer|meren|göl|gölü|بحيرة|jezioro|jeziora|jezero|jezera",
   },
-  { tags: ["tourism=zoo", "tourism=aquarium", "tourism=theme_park"], words: "zoo|zoos" },
+  { tags: ["tourism=zoo", "tourism=aquarium", "tourism=theme_park"], words: "zoo" },
   {
     tags: ["leisure=fitness_centre", "leisure=sports_centre", "leisure=sports_hall"],
     words: "gym|gyms|turnhalle|turnhallen|sporthalle|sporthallen",
@@ -262,7 +261,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
   {
     tags: ["railway=station", "railway=halt", "building=train_station", "building=transportation"],
     words: `hauptbahnhof|centraal station|gare centrale|istasyon|stazione centrale|estación central|estação
-      |estações|dworzec główny|hlavní nádraží|hovedbanegård|hovedbanegården|centralstation|centralstationen`,
+      |dworzec główny|hlavní nádraží|hovedbanegård|hovedbanegården|centralstation|centralstationen`,
   },
   {
     tags: ["highway=bus_stop", "railway=tram_stop", "public_transport=station"],
@@ -312,7 +311,7 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
       "tourism=guest_house",
     ],
     words: `pizzeria|pizzerias|pizzerie|pizzería|pizzerías|trattoria|trattorie|osteria|osterie|gaststätte|gaststätten|gasthaus
-      |gasthäuser|gasthof|gasthöfe|wirtshaus|wirtshäuser`,
+      |gasthof|wirtshaus|wirtshäuser`,
   },
   {
     tags: ["amenity=parking", "building=parking"],

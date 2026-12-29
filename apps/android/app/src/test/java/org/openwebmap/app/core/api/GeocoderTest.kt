@@ -278,6 +278,8 @@ class GeocoderTest {
         val terminal = at("terminal", "Terminal", 9.39, 48.06, "aeroway=terminal")
         assertEquals(listOf("field"), ids("flughafen", listOf(terminal, field), emptyList()))
         assertEquals(listOf("terminal", "here"), ids("flughafen", listOf(terminal) + here, emptyList()))
+        // … also when only the search for airports has it
+        assertEquals(listOf("field"), ids("flughafen", listOf(terminal), emptyList(), airports = listOf(field)))
         assertTrue("terminal" in ids("flughafen", listOf(terminal, field), emptyList(), kind = false))
 
         // a well-known one in the view leads only if the geocoder has it first
@@ -309,6 +311,14 @@ class GeocoderTest {
         // … nor one only 64 km away that the geocoder has after others
         val nearTown = at("nearTown", "Radnice", 9.47, 48.6, "place=town", kind = "city")
         assertEquals("stadium", ids("radnice", stadium, listOf(france, nearTown))[0])
+        // … nor a village, which Photon calls a "city" too, or a municipality, before the pool there
+        val pool = at("pool", "Piscina comunale", 9.48, 48.15, "leisure=swimming_pool")
+        for (category in listOf("place=village", "boundary=administrative")) {
+            val both = listOf(pool, at("village", "Piscina", 9.47, 48.156, category, "Q1", kind = "city"))
+            assertEquals(listOf("pool", "village"), ids("piscina", both, both))
+        }
+        val piscina = listOf(pool, at("piscina", "Piscina", 9.47, 48.156, "place=town", kind = "city"))
+        assertEquals("piscina", ids("piscina", piscina, piscina)[0])
         val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
         val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
         assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))

@@ -40,9 +40,9 @@ internal val KIND_TAGS: Map<String, Set<String>> by lazy {
 /** The whole query (`normPhrase`) is the word for a kind of place. */
 internal fun isKind(norm: String): Boolean = norm in KIND_TAGS
 
-/** Whether a place tagged so is of that kind: a building of it too ("building=school"). */
+/** Whether a place tagged so is of that kind: a building of it too ("building=school"; not every building because of "harbour=yes"). */
 internal fun isOne(tags: Set<String>, k: String, v: String): Boolean =
-    "$k=$v" in tags || (k == "building" && tags.any { it.substringAfter('=') == v })
+    "$k=$v" in tags || (k == "building" && v != "yes" && tags.any { it.substringAfter('=') == v })
 
 /** Something every town has, where the next one is as good as a well-known one (kinds.rs `everyday`). */
 internal fun everyday(k: String, v: String): Boolean = when (k) {

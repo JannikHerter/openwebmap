@@ -491,7 +491,8 @@ const hasName = (p: Place) =>
     (!!p.addr?.street &&
       p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
-const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
+const TOWNS = new Set(["place=city", "place=town"]);
+const TOWN_NODES = new Set([...TOWNS, "place=village"]);
 
 /**
  * A municipality's representative point can be kilometres from town (Oberstdorf).
@@ -569,11 +570,13 @@ export function mergeResults(
           .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
           .sort((a, b) => a.m - b.m)[0]?.country
       : undefined;
+  // (Photon calls a village a "city" too: with a pool in Piscina, that is what is meant)
   const mayLead = (p: Place) =>
     !kind ||
     (MAJOR_KINDS.has(p.kind ?? "") &&
+      p.category !== "place=village" &&
       normalize(p.name) === q &&
-      (near(p) ||
+      ((TOWNS.has(p.category ?? "") && near(p)) ||
         ((!global[0] || p.id === global[0].id) && (!home || !p.country || p.country === home))));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
@@ -696,7 +699,9 @@ export function mergeResults(
           (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
         ) ?? p);
   // … and the airport itself instead of its terminal, if both are among the answers to "airport"
-  const airfields = kind ? candidates.filter((p) => p.category === "aeroway=aerodrome") : [];
+  const airfields = kind
+    ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
+    : [];
   const asAirport = (p: Place) =>
     p.category !== "aeroway=terminal"
       ? p

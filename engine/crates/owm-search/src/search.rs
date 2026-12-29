@@ -770,8 +770,11 @@ fn gather(
     g.run(ctx.ask(ctx.needs(words, Part::NameWord)), 3, k_global / 2, k_local / 2)?;
     // of a kind of place those around the map: the most important of all that "castle" begins, streets and
     // pubs among them, would crowd out the castle in the next town
-    if let Some(tags) = asks_for_kind(e, p).filter(|_| ctx.filter.tags.is_empty()) {
-        let filter = Filter { tags: kinds::filters(tags), ..ctx.filter.clone() };
+    // (with "only these tags" asked for, they are the filter already)
+    let any_tag = ctx.filter.tags.iter().all(|t| t.kind == TagKind::Exclude);
+    if let Some(tags) = asks_for_kind(e, p).filter(|_| any_tag) {
+        let mut filter = ctx.filter.clone();
+        filter.tags.extend(kinds::filters(tags));
         let ask = Ask { filter: &filter, ..ctx.ask(ctx.needs(words, Part::NamePrefix)) };
         g.run(ask, 2, k_global / 2, k_local)?;
     }
@@ -1758,8 +1761,7 @@ fn score(
         .into_iter()
         .map(|(id, fl, d)| {
             let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
-            let (alike, km) = (one_of_kind(e.kv(&d)), place(&d, lon, lat).0);
-            let rank = if alike { 3 } else { fl.rank };
+            let rank = if one_of_kind(e.kv(&d)) { 3 } else { fl.rank };
             let mut s = w.pre[rank as usize] + w.sel_factor * wimp * kind_imp(e.kv(&d)) * e.importance(&d);
             if let Some(b) = bias {
                 s += w.sel_factor * (1.0 - wimp) * decay(b, lon, lat);
@@ -1767,9 +1769,10 @@ fn score(
             s -= w.sel_factor * border(place(&d, lon, lat), lon, lat, e.importance(&d));
             if !matches!(e.kv(&d), ("place", "city" | "town")) {
                 s -= w.sel_factor * other_kind(e.kv(&d), e.importance(&d));
-            }
-            if alike {
-                s -= w.sel_factor * far_typed(km, Town::No, false, false, 1.0, 0.0);
+                // (of the kind or not: else the streets as far away would push the castle out)
+                if kind_tags.is_some() {
+                    s -= w.sel_factor * far_kind(place(&d, lon, lat).0);
+                }
             }
             if pc_query && d.flags & model::F_POSTCODE != 0 {
                 s += 50.0;

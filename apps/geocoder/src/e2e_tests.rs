@@ -2228,11 +2228,12 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 590, "aeroway=aerodrome", 0.4, "Albrecht-Dürer-Airport Nürnberg", (11.078, 49.498)));
     places.push(dumped("de", 591, "aeroway=terminal", 0.0, "Flughafen-Terminal", (11.079, 49.495)));
     places.push(dumped("de", 592, "aeroway=aerodrome", 0.55, "Flughafen München", (11.79, 48.35)));
-    // streets that begin so and are better known than the castle here, the best known castle, a village
-    // whose article is read a lot
+    // streets that begin so or have the word, better known than the castle here, the best known castle,
+    // a village whose article is read a lot
     places.extend((0..130).map(|i| {
         let at = (9.45 + (i % 13) as f64 * 0.005, 48.13 + (i / 13) as f64 * 0.005);
-        dumped("de", 600 + i, "highway=residential", 0.05, &format!("Burgweg {i}"), at)
+        let name = if i % 2 == 0 { format!("Burgweg {i}") } else { format!("An der Burg {i}") };
+        dumped("de", 600 + i, "highway=residential", 0.05, &name, at)
     }));
     places.push(dumped("de", 731, "historic=castle", 0.0, "Burg Derneck", (9.4, 48.33)));
     places.push(dumped("de", 732, "historic=castle", 0.46, "Burg Eltz", (7.34, 50.21)));
@@ -2268,6 +2269,10 @@ fn the_nearest_in_the_country() {
         let nuremberg = format!("&lon=11.077&lat=49.452&zoom={zoom}&location_bias_scale=0.3&limit=8");
         assert_eq!(ids(&e, &format!("q=flughafen{nuremberg}"))[0], 591, "zoom {zoom}");
         assert_eq!(ids(&e, &format!("q=burg{at}"))[..2], [731, 732], "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=burg{at}&osm_tag=!shop"))[..2], [731, 732], "zoom {zoom}");
+        // … also from 200 km away, where the streets are as far
+        let south = format!("&lon=9.47&lat=46.5&zoom={zoom}&location_bias_scale=0.3&limit=5");
+        assert_eq!(ids(&e, &format!("q=burg{south}"))[..2], [731, 732], "zoom {zoom}");
         // the nearer one of the kind, wherever the word is in its name
         assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }

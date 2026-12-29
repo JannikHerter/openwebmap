@@ -459,6 +459,8 @@ describe("mergeResults (search bias)", () => {
     const terminal = at("terminal", "Terminal", [9.39, 48.06], { category: "aeroway=terminal" });
     expect(ids("flughafen", [terminal, field], [])).toEqual(["field"]);
     expect(ids("flughafen", [terminal, here], [])).toEqual(["terminal", "here"]);
+    // … also when only the search for airports has it
+    expect(ids("flughafen", [terminal], [], { airports: [field] })).toEqual(["field"]);
     expect(ids("flughafen", [terminal, field], [], { kind: false })).toContain("terminal");
 
     // a well-known one in the view leads only if the geocoder has it first
@@ -492,6 +494,19 @@ describe("mergeResults (search bias)", () => {
     // … nor one only 64 km away that the geocoder has after others
     const nearTown = { ...town("nearTown", "Radnice"), lngLat: [9.47, 48.6] as LngLat };
     expect(ids("radnice", [stadium], [france, nearTown])[0]).toBe("stadium");
+    // … nor a village, which Photon calls a "city" too, or a municipality, before the pool there
+    const pool = at("pool", "Piscina comunale", [9.48, 48.15], {
+      category: "leisure=swimming_pool",
+    });
+    for (const category of ["place=village", "boundary=administrative"]) {
+      const village = at("village", "Piscina", [9.47, 48.156], {
+        ...known(category),
+        kind: "city",
+      });
+      expect(ids("piscina", [pool, village], [pool, village])).toEqual(["pool", "village"]);
+    }
+    const piscinaTown = { ...town("piscina", "Piscina"), lngLat: [9.47, 48.156] as LngLat };
+    expect(ids("piscina", [pool, piscinaTown], [pool, piscinaTown])[0]).toBe("piscina");
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 

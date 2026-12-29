@@ -2028,11 +2028,13 @@ class OfflineSearch(val index: RegionIndex) {
         class Pre(var s: Double, val id: Int, val f: Found)
         val pre = found.map { (id, fl) ->
             val (k, v) = kvOf(id)
-            val alike = oneOfKind(k, v)
-            var s = W.PRE[if (alike) 3 else fl.rank] + W.SEL_FACTOR * wimp * kindImp(k, v) * index.importance(id)
+            var s = W.PRE[if (oneOfKind(k, v)) 3 else fl.rank] + W.SEL_FACTOR * wimp * kindImp(k, v) * index.importance(id)
             if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
-            if (alike) s -= W.SEL_FACTOR * farTyped(km(index.lon(id), index.lat(id)), Town.NO, false, false, 1.0, 0.0)
-            if (k != "place" || v != "city" && v != "town") s -= W.SEL_FACTOR * otherKind(k, v, index.importance(id))
+            if (k != "place" || v != "city" && v != "town") {
+                s -= W.SEL_FACTOR * otherKind(k, v, index.importance(id))
+                // (of the kind or not: else the streets as far away would push the castle out)
+                if (kind) s -= W.SEL_FACTOR * farKind(km(index.lon(id), index.lat(id)))
+            }
             if (pcQuery && index.flags(id) and F_POSTCODE != 0) s += 50.0
             Pre(s, id, fl)
         }

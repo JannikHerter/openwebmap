@@ -25,24 +25,33 @@ pub fn of(norm: &str) -> Option<&'static Tags> {
                 of_word.extend(tags.split(',').filter_map(|tag| tag.split_once('=')));
             }
         }
+        for tags in found.values_mut() {
+            tags.sort_unstable();
+            tags.dedup();
+        }
         found
     });
     words.get(norm)
 }
 
-/// Whether a place tagged so is of that kind: a building of it too ("building=school").
+/// Whether a place tagged so is of that kind: a building of it too ("building=school"; not every
+/// building because of "harbour=yes").
 pub fn is_one(tags: &Tags, k: &str, v: &str) -> bool {
-    tags.iter().any(|&(key, value)| value == v && (key == k || k == "building"))
+    tags.iter().any(|&(key, value)| value == v && (key == k || k == "building" && v != "yes"))
 }
 
 /// The tag filters for the places of that kind, as `is_one` tells them.
 pub fn filters(tags: &Tags) -> Vec<TagFilter> {
-    let filter = |k: &str, v: &str| TagFilter {
+    let buildings = tags.iter().filter(|(_, v)| *v != "yes").map(|&(_, v)| ("building", v));
+    let mut all: Tags = tags.iter().copied().chain(buildings).collect();
+    all.sort_unstable();
+    all.dedup();
+    let filter = |(k, v): (&str, &str)| TagFilter {
         kind: TagKind::Include,
         key: Some(k.to_string()),
         value: Some(v.to_string()),
     };
-    tags.iter().flat_map(|(k, v)| [filter(k, v), filter("building", v)]).collect()
+    all.into_iter().map(filter).collect()
 }
 
 /// Something every town has, where the next one is as good as a well-known one: a shop, a doctor, a town
@@ -124,6 +133,13 @@ mod tests {
         for (k, v) in [("amenity", "school"), ("building", "school"), ("highway", "school"), ("building", "yes")] {
             assert_eq!(crate::search::tags_pass(&filters(school), k, v), is_one(school, k, v), "{k}={v}");
         }
+        let harbour = of("hafen").unwrap();
+        for (k, v, one) in [("harbour", "yes", true), ("building", "yes", false), ("leisure", "marina", true)] {
+            assert_eq!((is_one(harbour, k, v), crate::search::tags_pass(&filters(harbour), k, v)), (one, one), "{k}={v}");
+        }
+        // three words that are one here, each tag once
+        let opera = of("opera").unwrap();
+        assert_eq!((opera.len(), filters(opera).len()), (4, 6), "{opera:?}");
     }
 
     #[test]
