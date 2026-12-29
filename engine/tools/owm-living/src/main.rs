@@ -181,15 +181,19 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let path = path.map(std::fs::canonicalize).transpose()?.map(|path| path.to_string_lossy().into_owned());
     let from = path.zip(base.as_ref()).map(|(path, base)| (base.fingerprint, path));
     store.kv.tiles = Some(TilesFrom { format: tiles::FORMAT, first_zoom: min_zoom, base: from });
-    // all of them again: none of an earlier run stays
-    for section in [Section::Tiles, Section::Far] {
-        for old in store.kv.numbers(section, 0, u64::MAX) {
-            store.kv.put((section, old), Vec::new())?;
+    // trial only: PART=outer, then PART=near on the same store
+    let part = std::env::var("PART").unwrap_or_default();
+    if part != "near" {
+        for section in [Section::Tiles, Section::Far] {
+            for old in store.kv.numbers(section, 0, u64::MAX) {
+                store.kv.put((section, old), Vec::new())?;
+            }
         }
+        far::build(&mut store, tiles::context(), MEMORY)?;
+        println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
     }
-    far::build(&mut store, tiles::context(), MEMORY)?;
-    println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
-    for zooms in [min_zoom..=far::NEAR - 1, min_zoom.max(far::NEAR)..=MAX_ZOOM] {
+    let all = [min_zoom..=far::NEAR - 1, min_zoom.max(far::NEAR)..=MAX_ZOOM];
+    for zooms in match part.as_str() { "outer" => &all[..1], "near" => &all[1..], _ => &all[..] } {
         let start = Instant::now();
         let drawn = tiles::build(&mut store, base.as_ref(), zooms.clone(), MEMORY)?;
         let time = start.elapsed().as_secs_f64();
