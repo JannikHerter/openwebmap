@@ -274,11 +274,17 @@ function UrlSync() {
       // a phone the trip can't be changed beside a card: there the entry's own is the newer one.
       const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
       const sameTrip =
-        restored.overTrip || (restored.view === "directions" && entry?.under !== lastPage.current);
-      if (overTrip && sameTrip && !isMobile())
+        overTrip &&
+        (restored.overTrip ||
+          (restored.view === "directions" && entry?.under !== lastPage.current));
+      if (sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
       lastPage.current = pageOf(before);
-      dispatch({ type: "restore", snapshot: restored });
+      dispatch({
+        type: "restore",
+        snapshot: restored,
+        startRequest: sameTrip ? now.startRequest : undefined,
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);

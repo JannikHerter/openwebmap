@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { locateStart } from "../directions/shortcut.ts";
 import { formatDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -54,11 +55,8 @@ export function ParkedCard({ place }: { place: Place }) {
   }, [map, moving]);
 
   const walkBack = () => {
-    dispatch({ type: "openDirections", to: place });
+    dispatch({ type: "openDirections", to: place, startRequest: locateStart(dispatch) });
     dispatch({ type: "setMode", mode: "pedestrian" });
-    myLocationPlace()
-      .then((here) => dispatch({ type: "fillStart", place: here }))
-      .catch(() => {}); // no position: the start stays empty for the user to choose
   };
 
   const moveToMe = async () => {
