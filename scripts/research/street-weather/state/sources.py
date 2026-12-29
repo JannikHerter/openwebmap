@@ -306,11 +306,16 @@ def cells(tile, x, y, km):
         n = km * 1000
         if raw[:2] in (b'II', b'MM'):
             with MemoryFile(raw) as f, f.open() as t:
-                a, no = t.read(1).astype(np.float32), t.nodata
+                a, no, res, west, north = t.read(1).astype(np.float32), t.nodata, t.res[0], t.bounds.left % 1e6, t.bounds.top
             if no is not None: a[a == np.float32(no)] = np.nan
             a[~(np.abs(a) < 5000)] = np.nan
-            k = a.shape[0] // n
-            if a.shape != (n * k, n * k): raise ValueError(f'{url}: {a.shape}')
+            k = round(1 / res)
+            if a.shape != (n * k, n * k):  # cut off at the state's border, where nothing is known
+                c, r = round((west - x * 1000) * k), round(((y + km) * 1000 - north) * k)
+                if min(c, r) < 0 or max(r + a.shape[0], c + a.shape[1]) > n * k + 1: raise ValueError(f'{url}: {a.shape} from {west}, {north}')
+                full, a = np.full((n * k, n * k), np.nan, np.float32), a[:n * k - r, :n * k - c]  # (some have one row and column more)
+                full[r:r + a.shape[0], c:c + a.shape[1]] = a
+                a = full
             # 20 cm: the highest of 25, as a laser's surface is made of the highest points
             return a if k == 1 else np.fmax.reduce(np.fmax.reduce(a.reshape(n, k, n, k), 3), 1)
         if b';' in raw[:200] or b',' in raw[:200]: raise ValueError(f'{url}: another kind of text')
@@ -327,8 +332,7 @@ def cells(tile, x, y, km):
         for i in range(km):
             for j in range(km):
                 try: out[x + i, y + j] = grid(member(data, want.replace('{x}', str(x + i)).replace('{y}', str(y + j))), x + i, y + j, 1)
-                except StopIteration: pass
-        if not out: raise ValueError(f'{url}: nothing in it')
+                except StopIteration: pass  # (some zips on the border hold only the texts about the files)
         return out
     a = grid(packed(data) if at is not None else member(data, want) if want else data, x, y, km)
     for i in range(km):
