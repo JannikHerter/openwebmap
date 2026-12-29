@@ -330,3 +330,51 @@ internal val KIND_ROWS = listOf(
     "shop=variety_store\t\t\t\tDiscount shop|Discount Store|Dollar Store|Variety Store|pound shop|bargain shop\tSonderposten|Sonderpostenmarkt|Ein-Euro-Laden|Billigladen\tBudgetwinkel|Discountwinkel|euroshop\tBazar|Magasin discount|tout à un euro\tUcuzcu|İndirim Mağazası|bir milyoncu\tكل شيء بريال|متجر التخفيضات|متجر الخصم|متجر الخصومات|محلات كماليات رخيصة|منوعات وكماليات رخيصة|محل كل شيء|محل كماليات رخيصة\tBazar|Tienda de saldos|variedades|todo a cien|bazar chino\tTutto a un euro|Discount|casalinghi economici\tWszystko po 5 zł|Sklep dyskontowy\tLoja dos trezentos|Loja de variedades|loja chinesa\tObchod s levným zbožím|levné zboží\tLavprisbutik|Discountbutik\tLågprisbutik|Fyndbutik",
     "shop=cannabis\t\t\t\tCannabis shop|cbd|cbd shop|head shop\tCannabis-Shop|Cannabisgeschäft|CBD|Headshop\tCannabiswinkel|growshop|headshop|cbd\tMagasin de cannabis|cbd|magasin cbd\tEsrar dükkanı\tCannabis Shop\tTienda de cannabis|cbd|growshop\tCannabis light|Negozio di cannabis|cbd\tSklep konopny|cbd|konopie\tLoja de canábis|cbd\tKonopný obchod|Prodejna konopí|cbd\tCannabis-butik|cbd\tCannabisaffär|cbd",
 )
+
+/** Further tags of a kind that only the search's ranking knows. */
+internal val KIND_ALSO_TAGGED = mapOf(
+    "leisure=stadium" to "leisure=pitch leisure=sports_centre leisure=track leisure=ice_rink",
+    "leisure=swimming_pool" to "leisure=sports_centre leisure=water_park",
+    "leisure=pitch" to "leisure=sports_centre",
+    "railway=station" to "building=train_station building=transportation",
+    "historic=castle" to "tourism=attraction tourism=museum historic=ruins historic=archaeological_site historic=manor",
+    "shop=supermarket" to "shop=convenience shop=grocery",
+    "shop=bakery" to "shop=pastry craft=bakery",
+    "aeroway=aerodrome" to "aeroway=terminal",
+    "amenity=kindergarten" to "amenity=childcare",
+    "amenity=townhall" to "building=public building=civic building=government office=government tourism=attraction",
+    "amenity=theatre" to "amenity=cinema",
+    "amenity=cinema" to "amenity=theatre",
+    "amenity=clinic" to "amenity=hospital",
+    "amenity=doctors" to "amenity=clinic",
+    "amenity=public_bath" to "leisure=water_park",
+    "natural=beach" to "leisure=beach_resort",
+    "tourism=camp_site" to "tourism=caravan_site",
+    "tourism=museum" to "tourism=gallery",
+)
+
+/** Tags and words that only the search's ranking knows. */
+internal val KIND_RANKING_WORDS = listOf(
+    "amenity=place_of_worship,building=church,building=chapel,building=cathedral,building=mosque,building=synagogue,historic=church\tchurch|churches|chapel|chapels|cathedral|cathedrals|mosque|mosques|synagogue|synagogues|kirche|kathedrale|moschee|moscheen|synagoge|synagogen|kerk|kapel|kathedraal|moskee|moskeeën|église|églises|chapelle|chapelles|cathédrale|cathédrales|mosquée|mosquées|cami|camii|camiler|kilise|kiliseler|mescit|sinagog|مسجد|جامع|مساجد|كنيسة|كنائس|كاتدرائية|iglesia|capilla|capillas|catedral|catedrales|mezquita|mezquitas|ermita|sinagoga|chiesa|chiese|cappella|cappelle|cattedrale|moschea|kościół|kościoły|kaplica|katedra|meczet|synagoga|cerkiew|igreja|igrejas|capela|capelas|mesquita|kostel|kostely|kaple|katedrála|mešita|kirke|kirker|domkirke|moské|kyrka|kyrkor|kapell|domkyrka|katedral|kapelle|kapellen|iglesias|duomo|basilica|basilika|basiliek|basilique|basiliques|basílica|basílicas|bazylika|bazilika|bazilikası",
+    "historic=castle,historic=fort,historic=manor,historic=ruins,historic=archaeological_site,tourism=attraction,tourism=museum,building=castle\tburg|castello|castel|alcázar|rocca|ruine|burgruine",
+    "man_made=tower,man_made=water_tower,man_made=communications_tower,historic=tower,historic=castle,historic=city_gate,historic=citywalls,tourism=viewpoint,tourism=attraction\ttower|towers|turm|türme|aussichtsturm|aussichtstürme|tour|tours|toren|torens|kule|kulesi|برج|أبراج|torre|torres|torri|wieża|wieże|věž|věže|tårn|torn",
+    "natural=beach,leisure=beach_resort,leisure=swimming_area,leisure=bathing_place\tstrand|strände|stranden",
+    "leisure=marina,landuse=harbour,landuse=port,industrial=port,harbour=yes,amenity=ferry_terminal\tharbour|harbor|hafen|häfen|haven|havens|puerto|puertos|liman|přístav|havn|havne|hamn",
+    "natural=water,water=lake,water=reservoir,water=pond,water=lagoon,natural=bay\tlake|lakes|lac|lacs|lago|lagos|laghi|meer|meren|göl|gölü|بحيرة|jezioro|jeziora|jezero|jezera",
+    "tourism=zoo,tourism=aquarium,tourism=theme_park\tzoo",
+    "leisure=fitness_centre,leisure=sports_centre,leisure=sports_hall\tgym|gyms|turnhalle|turnhallen|sporthalle|sporthallen",
+    "amenity=theatre,amenity=arts_centre,building=opera_house,amenity=opera_house\topera|opera house|oper|opernhaus|opéra|ópera|teatro dell'opera|opéras",
+    "amenity=marketplace\tmarché|marchés|mercato|mercati|wochenmarkt",
+    "railway=station,railway=halt,building=train_station,building=transportation\thauptbahnhof|centraal station|gare centrale|istasyon|stazione centrale|estación central|estação|dworzec główny|hlavní nádraží|hovedbanegård|hovedbanegården|centralstation|centralstationen",
+    "highway=bus_stop,railway=tram_stop,public_transport=station\tdurak|duraklar",
+    "amenity=doctors,healthcare=doctor,amenity=clinic,healthcare=clinic,healthcare=centre\thausarzt|hausärzte|hausärztin|frauenarzt|frauenärztin|frauenärzte|gynäkologe|gynäkologie|kinderarzt|kinderärzte|kinderärztin|augenarzt|augenärzte|augenärztin|hautarzt|hautärzte|orthopäde|orthopädie|urologe|kardiologe|radiologie|huisarts|huisartsen|huisartsenpraktijk|surgery|gynécologue|pédiatre|ophtalmologue|dermatologue|cardiologue",
+    "amenity=school,amenity=college\tgrundschule|grundschulen|gymnasium|gymnasien|realschule|realschulen|hauptschule|gesamtschule|gesamtschulen|berufsschule|primary school|primary schools|secondary school|secondary schools|high school|high schools|basisschool|basisscholen|middelbare school|école primaire|école élémentaire|lycée|lycées|ilkokul|ilkokulu|ortaokul|lise|lisesi|liceo|licei|scuola elementare|scuola primaria|scuola media|liceum|szkoła podstawowa|escola primária|escola secundária|základní škola|gymnázium|folkeskole|grundskola",
+    "shop=bakery,shop=pastry,craft=bakery,amenity=cafe\tbäcker|bakker|bakkers|bager|bagare",
+    "shop=butcher\tmetzger|slager|slagers|slagter|slaktare",
+    "shop=supermarket,shop=convenience,shop=grocery\tgrocery store|grocery stores|grocery|groceries|lebensmittel|lebensmittelladen|sklep spożywczy",
+    "amenity=cafe,amenity=restaurant,amenity=bar,shop=coffee\tkavárna|kavárny",
+    "amenity=restaurant,amenity=fast_food,amenity=pub,amenity=bar,tourism=hotel,tourism=guest_house\tpizzeria|pizzerias|pizzerie|pizzería|pizzerías|trattoria|trattorie|osteria|osterie|gaststätte|gaststätten|gasthaus|gasthof|wirtshaus|wirtshäuser",
+    "amenity=parking,building=parking\tparkhaus|parkhäuser|tiefgarage|parkeergarage|parkeergarages|parking garage|multi-storey car park",
+    "tourism=hotel,tourism=hostel,tourism=guest_house,tourism=apartment\thostal|hostales",
+    "amenity=veterinary\tvet|vets",
+)

@@ -197,9 +197,8 @@ class ImporterTest {
 
     // ---- ZIP files ----
 
-    /** A ZIP is read from front to back here: what is behind such a file can't be found. */
     @Test
-    fun `says when a ZIP can't be read to its end`() {
+    fun `reports an unreadable ZIP entry and keeps the ones on either side`() {
         val row = "name,lat,lon\nA,50,6".toByteArray()
         val whole = zip("Good.csv" to row, "Bad.csv" to row, "Lost.csv" to row)
         assertFalse(read("x.zip", whole).damaged)
@@ -207,11 +206,66 @@ class ImporterTest {
         // encrypted, and packed in a way not known here
         for ((at, value) in listOf(6 to 1, 8 to 99)) {
             val result = read("x.zip", whole.copyOf().also { it[second + at] = value.toByte() })
-            assertEquals(1 to true, result.items.size to result.damaged)
+            assertEquals(listOf("Good", "Lost") to true, result.items.map { it.extra.lists.single() } to result.damaged)
         }
         // a file in it that ends in the middle doesn't hide the next one
         val cut = read("x.zip", zip("cut.json" to """{"type":"FeatureCollection","features":[""".toByteArray(), "Good.csv" to row))
         assertEquals(listOf("A") to true, names(cut) to cut.damaged)
+    }
+
+    @Test
+    fun `a damaged photo in Takeout leaves the same review as the separate place files plus a warning`() {
+        val list = "Takeout/Saved/Lisbon trip.csv" to fixture("Lisbon trip.csv")
+        val photo = "Takeout/Photos/IMG.jpg" to "a photo".toByteArray()
+        val stars = "Takeout/Maps (your places)/Saved Places.json" to fixture("Saved Places.json")
+        val map = "Takeout/My Maps/Road trip.kmz" to zip("doc.kml" to fixture("my-maps.kml"))
+        val separate = readFiles(listOf(list, stars, map).map { (name, data) -> PickedFile(name) { data.inputStream() } })
+        val whole = zip(list, photo, stars, map, stored = setOf(photo.first))
+        assertEquals(9, separate.items.size)
+        assertFalse(separate.damaged)
+        assertEquals(separate, read("takeout.zip", whole))
+
+        // A stored photo with a bad checksum. Even a header signature in it isn't an entry.
+        val start = String(whole, Charsets.ISO_8859_1).indexOf("a photo")
+        "PK\u0003\u0004".toByteArray().copyInto(whole, start)
+        val review = ImportReview(read("takeout.zip", whole))
+        assertEquals(separate.copy(damaged = true), review.read)
+        assertEquals(LngLat(6.5, 50.5), review.lists.getValue("Lisbon trip").first().lngLat)
+    }
+
+    @Test
+    fun `ZIP recovery still checks each entry and uses the rest of the same import budget`() {
+        val row = "name,lat,lon\nA,50,6".toByteArray()
+        val files = zip(
+            "First.csv" to row, "Bad.csv" to row, "Later.csv" to row,
+            "Again.csv" to row, "Photos.jpg" to ByteArray(5_000_000), "Last.csv" to row,
+            stored = setOf("Photos.jpg"),
+        )
+        val text = String(files, Charsets.ISO_8859_1)
+        for (name in listOf("Bad.csv", "Again.csv")) files[text.indexOf(name) - 30 + 6] = 1 // encrypted
+        val read = read("export.zip", files)
+        assertTrue(read.damaged)
+        assertEquals(listOf("First", "Later", "Last"), read.items.map { it.extra.lists.single() })
+        val limited = read("export.zip", files, maxTotal = 2 * row.size)
+        assertTrue(limited.tooBig)
+        assertEquals(listOf("First", "Later"), limited.items.map { it.extra.lists.single() })
+    }
+
+    @Test
+    fun `keeps earlier places when recovery is impossible and allows cancelling the retry`() {
+        val row = "name,lat,lon\nA,50,6".toByteArray()
+        val files = zip("First.csv" to row, "Bad.csv" to row, "Last.csv" to row)
+        files[String(files, Charsets.ISO_8859_1).indexOf("Bad.csv") - 30 + 6] = 1
+        val first = read("First.csv", row).copy(damaged = true)
+        assertEquals(first, read("cut.zip", files.copyOf(files.size - 22)))
+        var opens = 0
+        val once = PickedFile("once.zip") { if (opens++ == 0) files.inputStream() else null }
+        assertEquals(first, readFiles(listOf(once)))
+        val retry = PickedFile("retry.zip") { opens++; files.inputStream() }
+        opens = 0
+        assertThrows(CancellationException::class.java) {
+            readFiles(listOf(retry)) { if (opens > 1) throw CancellationException() }
+        }
     }
 
     @Test

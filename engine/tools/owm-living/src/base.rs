@@ -107,16 +107,21 @@ impl Base {
     }
 
     fn tile(&self, tile: TileId) -> io::Result<Option<Vec<u8>>> {
-        let number = tile.number();
+        let Some((offset, len)) = self.find(tile.number())?.0 else { return Ok(None) };
+        gunzip(&self.bytes(self.tiles_at.saturating_add(offset), len)?).map(Some)
+    }
+
+    /// Where a tile's bytes are, if it has any, and the first tile after it for which the answer can be another one.
+    pub fn find(&self, number: u64) -> io::Result<(Option<(u64, u64)>, u64)> {
         let mut list = self.root.clone();
+        let mut until = u64::MAX;
         for _ in 0..4 {
             let after = list.partition_point(|e| e.tile <= number);
-            let Some(e) = after.checked_sub(1).map(|at| &list[at]) else { return Ok(None) };
+            until = list.get(after).map_or(until, |e| e.tile.min(until));
+            let Some(e) = after.checked_sub(1).map(|at| &list[at]) else { return Ok((None, until)) };
             if e.run > 0 {
-                if number - e.tile >= e.run {
-                    return Ok(None);
-                }
-                return gunzip(&self.bytes(self.tiles_at.saturating_add(e.offset), e.len)?).map(Some);
+                let end = e.tile.saturating_add(e.run);
+                return Ok(if number < end { (Some((e.offset, e.len)), end) } else { (None, until) });
             }
             let leaves = || self.leaves.lock().unwrap_or_else(PoisonError::into_inner);
             let known = leaves().get(&e.offset).cloned();

@@ -24,7 +24,9 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.PhoneRouteResponse
 import org.openwebmap.app.core.api.RoadLookup
 import org.openwebmap.app.core.api.RoadsAlong
+import org.openwebmap.app.core.api.closureExceptions
 import org.openwebmap.app.core.api.validatedRoute
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import java.io.File
 
@@ -61,7 +63,7 @@ class RoutingHttp(
      * Where a route by a motor vehicle that the phone finds must not go, from where it starts:
      * the closures last heard of (`KnownTraffic`), which the server's router knows by itself.
      */
-    private val avoid: (from: LngLat) -> List<ExcludedSpot> = { emptyList() },
+    private val avoid: (from: LngLat) -> List<List<ExcludedSpot>> = { emptyList() },
 ) : Http {
     /**
      * Until when the server counts as not answering, per server and endpoint: the road names of
@@ -105,15 +107,24 @@ class RoutingHttp(
      * none has one, what the first said (its "no path" is the answer then).
      */
     private suspend fun phone(tiles: List<File>, path: String, body: String, host: String): HttpResponse {
-        // round the closures known of; if that leaves no way (the destination lies behind
-        // one), the way through: the server's router, too, only avoids a closure where it can
         val avoiding = avoiding(path, body) ?: return engine(tiles, path, body, host)
-        val round = engine(tiles, path, avoiding, host)
+        val round = engine(tiles, path, avoiding.request(), host)
         if (round.ok) return round
+        // Find out which of the cached reports actually lie along the way through.
+        // If even that fails, there's no point searching again.
         val through = engine(tiles, path, body, host)
-        // the way through keeps the graph it was found on, for its road names
-        return if (through is PhoneRouteResponse) PhoneRouteResponse(through, retriedWithoutClosures = true, through.trace, through.roads)
-        else HttpResponse(through.status, through.body, local = true, retriedWithoutClosures = true)
+        if (through !is PhoneRouteResponse) return through
+        val line = if (avoiding.groups.size < 2) null else validatedRoute(through, summaryOnly = true)?.decoded?.trip?.let { trip ->
+            LineIndex(trip.legs.flatMap { it.points })
+        }
+        val detour = line?.let {
+            closureExceptions(avoiding.groups, avoiding.stops, it).firstNotNullOfOrNull { allowed ->
+                engine(tiles, path, avoiding.request(allowed), host) as? PhoneRouteResponse
+            }
+        }
+        // Keep the graph that found the route, for its road names.
+        val found = detour ?: through
+        return PhoneRouteResponse(found, retriedWithoutClosures = true, found.trace, found.roads)
     }
 
     private suspend fun engine(tiles: List<File>, path: String, body: String, host: String): HttpResponse = withContext(engineThread) {
@@ -202,27 +213,32 @@ class RoutingHttp(
         return null
     }
 
-    /**
-     * A route request by a motor vehicle with the closures to avoid added to its own
-     * `exclude_locations`; null when there are none, or for any other request (a trace follows
-     * a line that was driven, a bike or a walker may pass a closure for cars).
-     */
-    private fun avoiding(path: String, body: String): String? {
+    /** Keep the spots of each report together so a retry can lift just that closure. */
+    private class Avoiding(
+        val body: JsonObject, val stops: List<LngLat>, val groups: List<List<ExcludedSpot>>,
+    ) {
+        fun request(allowed: Int? = null): String {
+            val own = (body["exclude_locations"] as? JsonArray).orEmpty()
+            val added = groups.filterIndexed { i, _ -> i != allowed }.flatten().take(MAX_PHONE_EXCLUDED - own.size).map { spot ->
+                buildJsonObject {
+                    put("lon", spot.lon)
+                    put("lat", spot.lat)
+                    spot.heading?.let { put("heading", it) }
+                    spot.headingTolerance?.let { put("heading_tolerance", it) }
+                }
+            }
+            return JsonObject(body + ("exclude_locations" to JsonArray(own + added))).toString()
+        }
+    }
+
+    private fun avoiding(path: String, body: String): Avoiding? {
         if (path.substringAfterLast('/') != "route") return null
         val request = top(body) ?: return null
         if ((request["costing"] as? JsonPrimitive)?.contentOrNull !in MOTOR_COSTINGS) return null
-        val from = requestPoints(body).firstOrNull() ?: return null
-        val spots = avoid(from).ifEmpty { return null }
-        val own = (request["exclude_locations"] as? JsonArray).orEmpty()
-        val added = spots.take(MAX_PHONE_EXCLUDED - own.size).map { spot ->
-            buildJsonObject {
-                put("lon", spot.lon)
-                put("lat", spot.lat)
-                spot.heading?.let { put("heading", it) }
-                spot.headingTolerance?.let { put("heading_tolerance", it) }
-            }
-        }.ifEmpty { return null }
-        return JsonObject(request + ("exclude_locations" to JsonArray(own + added))).toString()
+        if ((request["exclude_locations"] as? JsonArray).orEmpty().size >= MAX_PHONE_EXCLUDED) return null
+        val stops = requestPoints(body)
+        val groups = avoid(stops.firstOrNull() ?: return null).filter { it.isNotEmpty() }.ifEmpty { return null }
+        return Avoiding(request, stops, groups)
     }
 
     /**
@@ -243,6 +259,15 @@ class RoutingHttp(
     /** The answer as a JSON object, or null for anything else. */
     private fun top(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
 
+    // Only Router.lanes asks for OSRM. Live times and imported tracks need a trip.
+    private fun laneRequest(body: String): Boolean {
+        val request = if ("\"format\"" in body) top(body) else null
+        return request?.get("format") == JsonPrimitive("osrm") && request["shape_match"] == JsonPrimitive("walk_or_snap")
+    }
+
+    /** The server answered, but the phone's graph may match a road the server's couldn't. */
+    private class UnmatchedLanes(answer: HttpResponse) : HttpResponse(answer.status, answer.body)
+
     /**
      * Whether this is a router's word on what was asked: a route with its line, its time,
      * lanes or edges, or the router's "no" with a code. Not a gateway's error, a Wi-Fi's login
@@ -251,17 +276,16 @@ class RoutingHttp(
      */
     private fun fromRouter(path: String, body: String, answer: HttpResponse): HttpResponse? {
         if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return null
+        if (answer.status == 400 && path == "/api/route/trace_route" && laneRequest(body) &&
+            top(answer.body)?.get("code") == JsonPrimitive("NoSegment")
+        ) return UnmatchedLanes(answer)
         if (!answer.ok) return answer.takeIf { ROUTER_ERROR.containsMatchIn(answer.body) }
         val valid = when (path.substringAfterLast('/')) {
             // Only an explicit time estimate from Router can omit the turns. Decide from
             // our outgoing request, never from what happens to be missing in the reply.
             "route" -> return validatedRoute(answer, summaryOnly = SUMMARY_REQUEST.containsMatchIn(body))
             "trace_route" -> {
-                // Only Router.lanes asks for OSRM. Live times and imported tracks need a trip.
-                val request = if ("\"format\"" in body) top(body) else null
-                if (request?.get("format") == JsonPrimitive("osrm") && request["shape_match"] == JsonPrimitive("walk_or_snap")) {
-                    return org.openwebmap.app.core.api.validatedLanes(answer)
-                }
+                if (laneRequest(body)) return org.openwebmap.app.core.api.validatedLanes(answer)
                 val trip = top(answer.body)?.get("trip") as? JsonObject
                 val summary = trip?.get("summary") as? JsonObject
                 val time = summary?.get("time") as? JsonPrimitive
@@ -288,7 +312,7 @@ class RoutingHttp(
             if (isDown(key)) own = phone(tiles, path, body, host)
         }
         if (own?.ok == true) own.also { answer.cancel() }
-        else answer.await() ?: own ?: phone(tiles, path, body, host)
+        else answer.await()?.takeUnless { it is UnmatchedLanes } ?: own ?: phone(tiles, path, body, host)
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
@@ -328,8 +352,9 @@ class RoutingHttp(
             return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
         }
         if (inBackground()) return queued(tiles, path, body, host, key)
-        server(path, body)?.let { return it }
-        serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+        val answer = server(path, body)
+        if (answer == null) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+        else if (answer !is UnmatchedLanes) return answer
         return phone(tiles, path, body, host)
     }
 

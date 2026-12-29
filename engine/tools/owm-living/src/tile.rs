@@ -14,7 +14,7 @@ use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
 use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 
-use crate::base::Ready;
+use crate::base::{Base, Ready};
 use crate::bytes::Writer;
 use crate::cell::World;
 use crate::draw::{Drawing, Form, MAX_ZOOM, Reader, is_kept, tolerance_of};
@@ -112,6 +112,18 @@ struct Item {
     id: u64,
     attrs: Vec<Attr>,
     shape: Shape,
+}
+
+impl Item {
+    /// What the items of a layer are sorted by. The parts of a road with gaps (`geometry::lines`) by where they are in
+    /// this tile, and not by which comes first: that can change far away from here, where no tile sees it.
+    fn place(&self) -> (i32, ObjId, Option<&[Vec<Point>]>, usize) {
+        let lines = match &self.shape {
+            Shape::Lines(lines) => Some(&lines[..]),
+            _ => None,
+        };
+        (self.order.0, self.order.1, lines, self.order.2)
+    }
 }
 
 /// Where a point competes with others for a place: the square of the grid, and how many stay there.
@@ -217,7 +229,17 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     if layers.is_empty() {
         return Ok(Vec::new());
     }
-    let mut ready: BTreeMap<Layer, Vec<Ready>> = match reader.base {
+    write(layers, reader.base, tile)
+}
+
+/// A tile where nothing is but the ocean and the landcover. `render` gives none there: the store doesn't keep what
+/// no change can change.
+pub fn without_objects(base: &Base, tile: TileId) -> io::Result<Vec<u8>> {
+    write(BTreeMap::new(), Some(base), tile)
+}
+
+fn write(mut layers: BTreeMap<Layer, Vec<Item>>, base: Option<&Base>, tile: TileId) -> io::Result<Vec<u8>> {
+    let mut ready: BTreeMap<Layer, Vec<Ready>> = match base {
         Some(base) => base.features(tile)?.into_iter().collect(),
         None => BTreeMap::new(),
     };
@@ -226,7 +248,7 @@ pub fn render(reader: &mut Reader, tile: TileId) -> io::Result<Vec<u8>> {
     }
     let mut out = Writer::default();
     for (layer, mut items) in layers {
-        items.sort_by_key(|i| i.order);
+        items.sort_by(|a, b| a.place().cmp(&b.place()));
         for step in post::post(layer, tile.z) {
             items = run_step(step, layer, tile.z, items);
         }

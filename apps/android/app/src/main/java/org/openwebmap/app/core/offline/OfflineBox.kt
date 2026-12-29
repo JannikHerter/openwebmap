@@ -22,9 +22,10 @@ data class OfflineBox private constructor(val bounds: BBox, val columns: Int, va
 
     /** Edge cells can extend beyond the data. Never add a row or column wholly outside it. */
     val supported: Boolean get() = with(bounds) {
-        val region = servedRegion.value.bounds
-        west + CELL_DEG > region.west && south + CELL_DEG > region.south &&
-            east - CELL_DEG < region.east && north - CELL_DEG < region.north
+        servedRegion.value.boxes.any { region ->
+            west + CELL_DEG > region.west && south + CELL_DEG > region.south &&
+                east - CELL_DEG < region.east && north - CELL_DEG < region.north
+        }
     }
 
     /** A full rectangle can use the regular region store and its lifetime. Only route strips need a cell mask. */

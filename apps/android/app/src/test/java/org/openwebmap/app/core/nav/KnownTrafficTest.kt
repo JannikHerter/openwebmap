@@ -103,7 +103,7 @@ class KnownTrafficTest {
             event("far", TrafficEventKind.CLOSURE, at = LngLat(10.5, 48.5), blocking = true),
             event("near", TrafficEventKind.CLOSURE, at = LngLat(9.73, 48.28), blocking = true),
         )
-        val spots = phoneExclusions(closures, here, max = 1)
+        val spots = phoneExclusions(closures, here, max = 1).single()
         // three spots along the one closure nearest
         assertEquals(3, spots.size)
         assertTrue(spots.all { it.lon in 9.73..9.735 })

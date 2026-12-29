@@ -36,7 +36,12 @@ if (
   // Vitest's module cache would hide which files a transform read.
   const vitest = ["vitest", "run", "--fsModuleCache=false", "--project"];
   const extra: Record<string, string[]> = {
+    "apps/transit": [
+      "apps/web/src/transit/fixtures/plan-koeln-duesseldorf.json",
+      "apps/android/app/src/test/resources/fixtures/transit/updates.json",
+    ],
     "apps/web": [
+      "apps/android/app/src/test/resources/fixtures",
       "apps/android/app/src/main/assets/style",
       "apps/android/app/src/main/assets/offline/sprites",
       "apps/places/src",
@@ -71,6 +76,8 @@ if (
     // terrain-credits.ts writes its table
     "docs/data-sources/terrain.md",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/api/TransitCredits.kt",
+    "apps/transit/src/publishers.ts",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",

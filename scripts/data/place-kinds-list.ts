@@ -136,6 +136,196 @@ craft: brewery winery`
 );
 
 /**
+ * How places of a kind are tagged too, for the search's ranking only: a stadium is often mapped as its
+ * pitch, a castle as a sight. "Nearby" lists don't ask for these: most sports centres are no pool. What
+ * is also a building of the kind (building=school) needs no entry. Found with places that have the kind's
+ * word in their name (docs/architecture.md, "What isn't of that kind").
+ */
+export const ALSO_TAGGED: Record<string, string> = {
+  "leisure=stadium": "leisure=pitch leisure=sports_centre leisure=track leisure=ice_rink",
+  "leisure=swimming_pool": "leisure=sports_centre leisure=water_park",
+  "leisure=pitch": "leisure=sports_centre",
+  "railway=station": "building=train_station building=transportation",
+  "historic=castle":
+    "tourism=attraction tourism=museum historic=ruins historic=archaeological_site historic=manor",
+  "shop=supermarket": "shop=convenience shop=grocery",
+  "shop=bakery": "shop=pastry craft=bakery",
+  // (Nuremberg's airport isn't called "Flughafen", its terminal is)
+  "aeroway=aerodrome": "aeroway=terminal",
+  "amenity=kindergarten": "amenity=childcare",
+  "amenity=townhall":
+    "building=public building=civic building=government office=government tourism=attraction",
+  "amenity=theatre": "amenity=cinema",
+  "amenity=cinema": "amenity=theatre",
+  "amenity=clinic": "amenity=hospital",
+  "amenity=doctors": "amenity=clinic",
+  "amenity=public_bath": "leisure=water_park",
+  "natural=beach": "leisure=beach_resort",
+  "tourism=camp_site": "tourism=caravan_site",
+  "tourism=museum": "tourism=gallery",
+};
+
+/**
+ * Words only the search's ranking knows as a kind of place, for the tags (`kinds.txt`). The apps offer no
+ * category for them: the index doesn't say which religion a place of worship is for ("Churches nearby"), or
+ * the word is one part of a kind ("Grundschule", "Hausarzt"). Towns called so (Kapelle, Burg, Strand) and
+ * short words are fine here: a town still leads in its own country, and only the whole query counts.
+ * Without the ones that nearly always mean the place (Porto, Münster) or are the start of one (Port, Bar).
+ */
+export const RANKING_WORDS: { tags: string[]; words: string }[] = [
+  {
+    tags: [
+      "amenity=place_of_worship",
+      ...["church", "chapel", "cathedral", "mosque", "synagogue"].map((v) => `building=${v}`),
+      "historic=church",
+    ],
+    words: `church|churches|chapel|chapels|cathedral|cathedrals|mosque|mosques|synagogue|synagogues|kirche|kathedrale
+      |moschee|moscheen|synagoge|synagogen|kerk|kapel|kathedraal|moskee|moskeeën|église|églises|chapelle|chapelles
+      |cathédrale|cathédrales|mosquée|mosquées|cami|camii|camiler|kilise|kiliseler|mescit|sinagog|مسجد|جامع|مساجد|كنيسة
+      |كنائس|كاتدرائية|iglesia|capilla|capillas|catedral|catedrales|mezquita|mezquitas|ermita|sinagoga|chiesa|chiese
+      |cappella|cappelle|cattedrale|moschea|kościół|kościoły|kaplica|katedra|meczet|synagoga|cerkiew|igreja|igrejas|capela
+      |capelas|mesquita|kostel|kostely|kaple|katedrála|mešita|kirke|kirker|domkirke|moské|kyrka|kyrkor|kapell|domkyrka|katedral
+      |kapelle|kapellen|iglesias|duomo|basilica|basilika|basiliek|basilique|basiliques|basílica|basílicas|bazylika
+      |bazilika|bazilikası`,
+  },
+  {
+    tags: [
+      "historic=castle",
+      "historic=fort",
+      "historic=manor",
+      "historic=ruins",
+      "historic=archaeological_site",
+      "tourism=attraction",
+      "tourism=museum",
+      "building=castle",
+    ],
+    words: "burg|castello|castel|alcázar|rocca|ruine|burgruine",
+  },
+  {
+    tags: [
+      "man_made=tower",
+      "man_made=water_tower",
+      "man_made=communications_tower",
+      "historic=tower",
+      "historic=castle",
+      "historic=city_gate",
+      "historic=citywalls",
+      "tourism=viewpoint",
+      "tourism=attraction",
+    ],
+    words: `tower|towers|turm|türme|aussichtsturm|aussichtstürme|tour|tours|toren|torens|kule|kulesi|برج|أبراج|torre|torres
+      |torri|wieża|wieże|věž|věže|tårn|torn`,
+  },
+  {
+    tags: [
+      "natural=beach",
+      "leisure=beach_resort",
+      "leisure=swimming_area",
+      "leisure=bathing_place",
+    ],
+    words: "strand|strände|stranden",
+  },
+  {
+    tags: [
+      "leisure=marina",
+      "landuse=harbour",
+      "landuse=port",
+      "industrial=port",
+      "harbour=yes",
+      "amenity=ferry_terminal",
+    ],
+    words: "harbour|harbor|hafen|häfen|haven|havens|puerto|puertos|liman|přístav|havn|havne|hamn",
+  },
+  {
+    tags: [
+      "natural=water",
+      "water=lake",
+      "water=reservoir",
+      "water=pond",
+      "water=lagoon",
+      "natural=bay",
+    ],
+    words:
+      "lake|lakes|lac|lacs|lago|lagos|laghi|meer|meren|göl|gölü|بحيرة|jezioro|jeziora|jezero|jezera",
+  },
+  { tags: ["tourism=zoo", "tourism=aquarium", "tourism=theme_park"], words: "zoo" },
+  {
+    tags: ["leisure=fitness_centre", "leisure=sports_centre", "leisure=sports_hall"],
+    words: "gym|gyms|turnhalle|turnhallen|sporthalle|sporthallen",
+  },
+  {
+    tags: ["amenity=theatre", "amenity=arts_centre", "building=opera_house", "amenity=opera_house"],
+    words: "opera|opera house|oper|opernhaus|opéra|ópera|teatro dell'opera|opéras",
+  },
+  { tags: ["amenity=marketplace"], words: "marché|marchés|mercato|mercati|wochenmarkt" },
+  {
+    tags: ["railway=station", "railway=halt", "building=train_station", "building=transportation"],
+    words: `hauptbahnhof|centraal station|gare centrale|istasyon|stazione centrale|estación central|estação
+      |dworzec główny|hlavní nádraží|hovedbanegård|hovedbanegården|centralstation|centralstationen`,
+  },
+  {
+    tags: ["highway=bus_stop", "railway=tram_stop", "public_transport=station"],
+    words: "durak|duraklar",
+  },
+  {
+    tags: [
+      "amenity=doctors",
+      "healthcare=doctor",
+      "amenity=clinic",
+      "healthcare=clinic",
+      "healthcare=centre",
+    ],
+    words: `hausarzt|hausärzte|hausärztin|frauenarzt|frauenärztin|frauenärzte|gynäkologe|gynäkologie|kinderarzt|kinderärzte
+      |kinderärztin|augenarzt|augenärzte|augenärztin|hautarzt|hautärzte|orthopäde|orthopädie|urologe|kardiologe|radiologie
+      |huisarts|huisartsen|huisartsenpraktijk|surgery|gynécologue|pédiatre|ophtalmologue|dermatologue|cardiologue`,
+  },
+  {
+    tags: ["amenity=school", "amenity=college"],
+    words: `grundschule|grundschulen|gymnasium|gymnasien|realschule|realschulen|hauptschule|gesamtschule|gesamtschulen
+      |berufsschule|primary school|primary schools|secondary school|secondary schools|high school|high schools|basisschool
+      |basisscholen|middelbare school|école primaire|école élémentaire|lycée|lycées|ilkokul|ilkokulu|ortaokul|lise|lisesi|liceo
+      |licei|scuola elementare|scuola primaria|scuola media|liceum|szkoła podstawowa|escola primária|escola secundária
+      |základní škola|gymnázium|folkeskole|grundskola`,
+  },
+  {
+    tags: ["shop=bakery", "shop=pastry", "craft=bakery", "amenity=cafe"],
+    words: "bäcker|bakker|bakkers|bager|bagare",
+  },
+  { tags: ["shop=butcher"], words: "metzger|slager|slagers|slagter|slaktare" },
+  {
+    tags: ["shop=supermarket", "shop=convenience", "shop=grocery"],
+    words:
+      "grocery store|grocery stores|grocery|groceries|lebensmittel|lebensmittelladen|sklep spożywczy",
+  },
+  {
+    tags: ["amenity=cafe", "amenity=restaurant", "amenity=bar", "shop=coffee"],
+    words: "kavárna|kavárny",
+  },
+  {
+    tags: [
+      "amenity=restaurant",
+      "amenity=fast_food",
+      "amenity=pub",
+      "amenity=bar",
+      "tourism=hotel",
+      "tourism=guest_house",
+    ],
+    words: `pizzeria|pizzerias|pizzerie|pizzería|pizzerías|trattoria|trattorie|osteria|osterie|gaststätte|gaststätten|gasthaus
+      |gasthof|wirtshaus|wirtshäuser`,
+  },
+  {
+    tags: ["amenity=parking", "building=parking"],
+    words:
+      "parkhaus|parkhäuser|tiefgarage|parkeergarage|parkeergarages|parking garage|multi-storey car park",
+  },
+  {
+    tags: ["tourism=hotel", "tourism=hostel", "tourism=guest_house", "tourism=apartment"],
+    words: "hostal|hostales",
+  },
+  { tags: ["amenity=veterinary"], words: "vet|vets" },
+];
+
+/**
  * Words that are the name of a place too: towns (place-kinds.ts --towns lists them), islands,
  * sights. They mean the kind only in the app's own language ("Strand" is a beach for a German, a
  * town in Norway and a street in London for others), and never complete to a longer word

@@ -160,7 +160,15 @@ export function shareUrl(place: Place): string {
   return url.toString();
 }
 
-export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed: boolean }) {
+export function PlaceCard({
+  place,
+  lookupFailed,
+  terminalPicker,
+}: {
+  place: Place;
+  lookupFailed: boolean;
+  terminalPicker: React.RefObject<HTMLDialogElement | null>;
+}) {
   const dispatch = useDispatch();
   const [saved, setSaved] = useSaved();
   const [opening, setOpening] = useState<OpeningInfo | undefined>();
@@ -214,8 +222,8 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       try {
         await navigator.share({ title: place.name, url });
         return;
-      } catch {
-        // cancelled — fall back to copying
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
     }
     try {
@@ -302,7 +310,11 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         <button
           type="button"
           className={`action${stop ? "" : " primary"}`}
-          onClick={() => dispatch({ type: "openDirections", to: place })}
+          aria-haspopup={isAirport(place) ? "dialog" : undefined}
+          onClick={() => {
+            if (terminalPicker.current) terminalPicker.current.showModal();
+            else dispatch({ type: "openDirections", to: place });
+          }}
         >
           <Icon name="directions" />
           <span>{t("directions")}</span>
@@ -462,7 +474,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
       {isAirport(place) ? (
-        <AirportTerminals key={`${place.osm?.type}${place.osm?.id}`} place={place} />
+        <AirportTerminals key={`terminals-${place.id}`} place={place} picker={terminalPicker} />
       ) : null}
 
       {attributes.length ? (

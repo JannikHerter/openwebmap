@@ -43,7 +43,7 @@ class PlaceWeatherTest : ViewModelTestBase() {
         idle()
         val extras = vm.ui.value.placeExtras
         assertNotNull(extras.forecast)
-        assertTrue(extras.warnings.isNotEmpty())
+        assertTrue(extras.warnings?.warnings?.isNotEmpty() == true)
         assertNotNull(extras.air)
     }
 
@@ -102,7 +102,7 @@ class PlaceWeatherTest : ViewModelTestBase() {
         idle()
         assertNull(vm.ui.value.place)
         assertNull(vm.ui.value.placeExtras.forecast)
-        assertTrue(vm.ui.value.placeExtras.warnings.isEmpty())
+        assertNull(vm.ui.value.placeExtras.warnings)
         assertNull(vm.ui.value.placeExtras.air)
     }
 
@@ -183,7 +183,7 @@ class PlaceWeatherTest : ViewModelTestBase() {
         weather.complete(Unit)
         idle()
         assertNull(vm.ui.value.placeExtras.forecast)
-        assertTrue(vm.ui.value.placeExtras.warnings.isEmpty())
+        assertNull(vm.ui.value.placeExtras.warnings)
         assertNull(vm.ui.value.placeExtras.air)
 
         vm.showPlace(place)

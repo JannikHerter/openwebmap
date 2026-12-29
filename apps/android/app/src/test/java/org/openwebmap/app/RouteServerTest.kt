@@ -14,9 +14,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.TripUse
+import org.openwebmap.app.core.api.battery
+import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.fixtureJson
@@ -24,6 +27,7 @@ import org.openwebmap.app.testing.ok
 import org.openwebmap.app.testing.withTripTime
 import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.RouteLoad
+import org.openwebmap.app.ui.visits
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowChoreographer
 
@@ -51,7 +55,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         vm.directionsTo(to)
         finishPreview()
         val preview = checkNotNull(vm.ui.value.route)
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
         assertTrue(http.to(events).isNotEmpty())
         http.requests.clear()
         vm.selectRoute(0)
@@ -64,7 +68,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         finishPreview()
         assertSame(preview, vm.ui.value.route)
         assertNull(vm.ui.value.routeServer)
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
         assertNull(vm.ui.value.along)
         assertTrue(http.to(warnings).isEmpty())
         assertTrue(http.to(events).isEmpty())
@@ -77,7 +81,7 @@ class QueuedRouteServerTest : ViewModelTestBase() {
         vm.loadRoutes()
         finishPreview()
         assertEquals("https://second.example", vm.ui.value.routeServer)
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
     }
 
     @Test
@@ -276,10 +280,10 @@ class RouteServerTest : ViewModelTestBase() {
         http.on(warnings) { ok(fixture("places/warnings.json")) }
         vm.directionsTo(to)
         idle()
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
         container.settings.update { it.copy(serverUrl = "https://second.example") }
         idle()
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
         val held = CompletableDeferred<Unit>()
         http.on(warnings) {
             withContext(NonCancellable) { held.await() }
@@ -294,11 +298,10 @@ class RouteServerTest : ViewModelTestBase() {
         held.complete(Unit)
         idle()
         assertSame(preview, vm.ui.value.route)
-        assertTrue(vm.ui.value.routeWarnings.isEmpty())
+        assertNull(vm.ui.value.routeWarnings)
     }
 
-    @Test
-    fun `a switch keeps the range warning and drops the old charging suggestions`() {
+    private fun suggestCharger() {
         container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 10)) }
         http.on(route) { ok(fixture("route/koeln-car.json")) }
         http.on(stations) {
@@ -307,6 +310,49 @@ class RouteServerTest : ViewModelTestBase() {
         }
         vm.directionsTo(to)
         idle()
+    }
+
+    @Test
+    fun `changing cars updates an accepted stop even without the station service`() {
+        suggestCharger()
+        val plan = checkNotNull(vm.ui.value.ev)
+        val shown = chargePlan(checkNotNull(plan.stops), plan.trip.use, vm.prefs.value.routing.battery).minutes.single()
+        val heights = CompletableDeferred<Unit>()
+        http.on(labels) {
+            if ("mean_elevation" in it.json.toString()) heights.await()
+            null
+        }
+        http.on(route) { ok(fixture("route/koeln-car-stop.json")) }
+        vm.addEvStops()
+        idle()
+        assertEquals(false, vm.ui.value.ev?.ready)
+        assertEquals(shown, vm.ui.value.via.single().chargingMinutes)
+        heights.complete(Unit)
+        idle()
+        val accepted = vm.ui.value.via.single()
+        assertTrue(accepted.chargingMinutes > 0)
+
+        // The route stays on screen after a server switch, without further requests.
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle()
+        assertNull(vm.ui.value.routeServer)
+        val preview = vm.ui.value.route
+        val slower = OwnVehicle("own", fuel = null, rangeKm = 10, batteryKwh = 77.0, maxKw = 50.0)
+        vm.chooseVehicle(slower, vm.prefs.value.routing)
+        idle()
+        val minutes = vm.ui.value.via.single().chargingMinutes
+        assertTrue(minutes > accepted.chargingMinutes)
+        assertEquals(minutes, vm.ui.value.visits(vm.prefs.value)[1]?.stayMin)
+        vm.setOptions(vm.prefs.value.routing.copy(evRangeKm = 200))
+        idle()
+        assertSame(preview, vm.ui.value.route)
+        assertEquals(0, vm.ui.value.via.single().chargingMinutes)
+        assertNull(vm.ui.value.visits(vm.prefs.value)[1])
+    }
+
+    @Test
+    fun `a switch keeps the range warning and drops the old charging suggestions`() {
+        suggestCharger()
         val preview = checkNotNull(vm.ui.value.route)
         assertEquals("old", vm.ui.value.ev?.stops?.single()?.location?.id)
         val requests = http.to(stations).size

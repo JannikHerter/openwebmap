@@ -4,7 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
-import { ROUTE_ALTERNATIVES, trafficReportAt } from "../map/MapInteractions.tsx";
+import { dotAt, ROUTE_ALTERNATIVES } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
@@ -43,15 +43,15 @@ const GAP_SOURCE = "owm-route-gap";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const NO_CONGESTION: CongestionSpan[] = [];
 
-function drawPart(map: maplibregl.Map, source: string, line: LngLat[] | undefined) {
-  updateOverlay(
-    map,
-    source,
-    [`${source}-casing`, source],
-    line
-      ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }
-      : EMPTY,
-  );
+function drawPart(map: maplibregl.Map, source: string, lines: LngLat[][] | undefined) {
+  updateOverlay(map, source, [`${source}-casing`, source], {
+    type: "FeatureCollection",
+    features: (lines ?? []).map((coordinates) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "LineString", coordinates },
+    })),
+  });
 }
 
 export function showTraveled(map: maplibregl.Map, line?: TraveledLine, previous?: TraveledLine) {
@@ -346,7 +346,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return; // the report on it opens instead
+      if (dotAt(map, e.point)) return; // the dot on it opens instead
       if (isMovingParked()) return; // the car goes there (MapInteractions)
       const index = e.features?.[0]?.properties?.index;
       if (typeof index === "number") dispatch({ type: "selectRoute", index });

@@ -52,7 +52,7 @@ internal fun MapLegends(
     val cards = buildList {
         if (layers.air) {
             val state = airState(air.stations, air.failed, view, controller.center, air.atMs)
-            add(LegendCard("air", R.drawable.ic_wind, R.string.airQuality, state, onRetryAir, "airLegend") { AirScale(air) })
+            add(LegendCard("air", R.drawable.ic_wind, R.string.airQuality, state, onRetryAir, "airLegend") { AirScale(air, view) })
         }
         for (card in weather) add(card(view, controller.center))
         if (!tiles) return@buildList

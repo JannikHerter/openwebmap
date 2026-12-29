@@ -19,6 +19,36 @@ const icy = {
   ],
 } satisfies WarningsResponse;
 
+test.each([
+  [{ warnings: [], coverage: ["covered"] }, "No weather warnings reported here."],
+  [{ warnings: [], coverage: ["none"] }, "Weather warning data unavailable."],
+  [{ warnings: [], coverage: ["old"] }, "Weather warnings may be out of date."],
+  [{ warnings: [], coverage: ["areas"] }, "Some weather warnings may be missing."],
+  [{ warnings: [] }, "Weather warning data unavailable."],
+  [{ warnings: [], coverage: ["covered", "covered"] }, "Weather warning data unavailable."],
+  [new Response("", { status: 503 }), "Weather warning data unavailable."],
+] as const)("a place with an empty answer shows %s as %s", async (answer, message) => {
+  await openApp(DOM, { routes: { [WARNINGS]: answer } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toBe(message);
+});
+
+test("an empty route answer speaks only for the points checked", async () => {
+  const answer = { warnings: [], coverage: Array(60).fill("covered") };
+  await openApp(DRIVE, { routes: { ...driveRoutes, [WARNINGS]: answer } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toBe("No weather warnings reported at the points checked.");
+});
+
+test("a route keeps the warning and flags a stale sample among fresh ones", async () => {
+  const coverage = Array(60).fill("covered");
+  coverage[32] = "old";
+  await openApp(DRIVE, { routes: { ...driveRoutes, [WARNINGS]: { ...icy, coverage } } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain("Severe weather warning: icy roads");
+  expect(card.textContent).toContain("Weather warnings may be out of date.");
+});
+
 test("a place card shows the weather warnings there, in the user's language", async () => {
   const { asked } = await openApp(DOM, { routes: { [WARNINGS]: icy } });
   const card = await screen.findByRole("region", { name: "Weather warnings" });

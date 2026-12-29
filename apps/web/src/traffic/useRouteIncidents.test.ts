@@ -1,7 +1,13 @@
+import type { TrafficEvent } from "@openwebmap/shared";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { routeEventGeometry, routeEventMatcher } from "./routeEvents.ts";
+import {
+  plannedEventGeometry,
+  plannedEventMatcher,
+  routeEventGeometry,
+  routeEventMatcher,
+} from "./routeEvents.ts";
 
 describe("matching traffic reports to the route", () => {
   const road: LngLat[] = [
@@ -50,6 +56,31 @@ describe("matching traffic reports to the route", () => {
     // only the other direction is closed, or the road isn't known
     expect(closed(back, back)).toBeUndefined();
     expect(closed(back)).toBeUndefined();
+  });
+
+  it("accepts a stretch that begins where the route turns into it", () => {
+    const turn: LngLat = [7.02, 51];
+    const onTurn = routeEventMatcher([[7.02, 50.99], turn, [7.1, 51]]);
+    const at = (coordinates: LngLat[], ...roads: LngLat[][]) =>
+      onTurn({
+        kind: "closure",
+        geometry: { type: "LineString", coordinates },
+        closedRoads: roads.map((r) => encodePolyline(r, 6)),
+      });
+    const after: LngLat[] = [turn, [7.03, 51]];
+    expect(at(after)).toBe(true);
+    // too short to look past the turn: the road the service names tells
+    const short: LngLat[] = [turn, [7.0205, 51]];
+    expect(at(short, short)).toBe(true);
+    // the other carriageway, up to the turn
+    const other: LngLat[] = [
+      [7.03, 51.0002],
+      [7.02, 51.0002],
+    ];
+    expect(at(other)).toBe(false);
+    expect(at(after, other)).toBe(false);
+    // the road opposite, which ends at the turn
+    expect(at([[7.01, 51], [7.0197, 51], turn])).toBe(false);
   });
 
   it("tells the closed road from an open one beside it by the road the service names", () => {
@@ -128,4 +159,76 @@ describe("matching traffic reports to the route", () => {
       ]),
     ).toBe(false);
   });
+});
+
+it("checks a road on the return drive too, including work starting partway along it", () => {
+  const at = (time: string) => Date.parse(`2026-12-10T${time}:00Z`);
+  const legs = [
+    { endIndex: 1, leave: at("09:00"), arrive: at("09:20") },
+    { endIndex: 2, leave: at("11:00"), arrive: at("11:20") },
+  ];
+  const there: LngLat[] = [
+    [7, 51],
+    [7.1, 51],
+    [7, 51],
+  ];
+  const matches = plannedEventMatcher(there, legs);
+  const report: TrafficEvent = {
+    id: "return",
+    source: "autobahn",
+    kind: "roadworks",
+    title: "",
+    description: [],
+    active: false,
+    blocking: false,
+    updatedAt: "",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [7.08, 51],
+        [7.02, 51],
+      ],
+    },
+  };
+  // Westbound between 11:04 and 11:16. A site active only during the stay doesn't count.
+  expect(matches({ ...report, startsAt: "2026-12-10T11:10:00Z" })).toBe(true);
+  expect(
+    matches({ ...report, startsAt: "2026-12-10T09:30:00Z", endsAt: "2026-12-10T10:45:00Z" }),
+  ).toBe(false);
+  expect(matches({ ...report, active: true, kind: "jam" })).toBe(false);
+  expect(matches(report)).toBe(false);
+
+  // Where the closed road is known, its directions count on each drive, not the line's.
+  const west = [
+    [7.08, 51],
+    [7.02, 51],
+  ] as LngLat[];
+  const east = west.toReversed();
+  const closed = (startsAt: string, ...roads: LngLat[][]) =>
+    plannedEventGeometry(
+      there,
+      legs,
+    )({
+      ...report,
+      kind: "closure",
+      closedRoads: roads.map((r) => encodePolyline(r, 6)),
+      startsAt: `2026-12-10T${startsAt}:00Z`,
+    });
+  expect(closed("09:10", west, east)).toEqual({ type: "LineString", coordinates: east });
+  expect(closed("11:10", west, east)).toEqual({ type: "LineString", coordinates: west });
+  expect(closed("11:10", east)).toBeUndefined();
+
+  // The same report spans a stop at 7.05. Only the time spent driving counts.
+  const across = plannedEventMatcher(
+    [
+      [7.1, 51],
+      [7.05, 51],
+      [7, 51],
+    ],
+    legs,
+  );
+  expect(across({ ...report, startsAt: "2026-12-10T11:10:00Z" })).toBe(true);
+  expect(
+    across({ ...report, startsAt: "2026-12-10T09:30:00Z", endsAt: "2026-12-10T10:45:00Z" }),
+  ).toBe(false);
 });

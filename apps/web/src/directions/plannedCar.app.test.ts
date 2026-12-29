@@ -3,12 +3,13 @@ import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
 import { click, openApp, waitFor } from "../test/app.tsx";
-import { bodyOf, DRIVE, driveRoutes, recorded, START } from "../test/drive.ts";
+import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
 import { closureSpots } from "./valhalla.ts";
 
 const ALONG = "/api/traffic/v1/events/along";
 
 test("a car trip planned ahead uses that time and lists the roadworks scheduled then", async () => {
+  const destination = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).at(-1);
   const closure: Omit<TrafficEvent, "geometry"> = {
     id: "planned-1",
     source: "autobahn",
@@ -18,7 +19,7 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
     active: false,
     blocking: false,
     routable: true,
-    startsAt: "2026-12-01T06:00:00.000Z",
+    startsAt: "2026-12-01T07:30:00.000Z",
     endsAt: "2026-12-01T12:00:00.000Z",
     updatedAt: "2026-11-21T06:00:00.000Z",
   };
@@ -26,27 +27,36 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
     now: "2026-11-21T06:00:00Z",
     routes: {
       ...driveRoutes,
-      [ALONG]: (_, { searchParams }) => ({
+      [ALONG]: {
         type: "FeatureCollection",
-        // the schedule, not the live reports
-        features: searchParams.has("at")
-          ? [
-              {
-                type: "Feature",
-                id: closure.id,
-                geometry: { type: "Point", coordinates: START },
-                properties: closure,
-              },
-            ]
-          : [],
-      }),
+        // A 40 minute drive. At the destination one site has opened, the other has closed.
+        features: [
+          closure,
+          {
+            ...closure,
+            id: "earlier",
+            title: "Already over",
+            startsAt: "2026-12-01T06:00:00Z",
+            endsAt: "2026-12-01T07:30:00Z",
+          },
+        ].map((properties) => ({
+          type: "Feature",
+          id: properties.id,
+          geometry: { type: "Point", coordinates: destination },
+          properties,
+        })),
+      },
     },
   });
   await waitFor(() =>
     expect($(".planned-works summary")?.textContent).toContain("1 roadworks site or closure"),
   );
   expect($(".planned-works li")?.textContent).toContain("Planned test closure");
-  expect(asked(ALONG).every((at) => at.searchParams.has("at"))).toBe(true);
+  expect(
+    asked(ALONG).every(
+      ({ searchParams }) => !searchParams.has("at") && !searchParams.has("active"),
+    ),
+  ).toBe(true);
 
   const bodies = await Promise.all(
     requests.filter((r) => r.url.endsWith("/api/route/route")).map(bodyOf),

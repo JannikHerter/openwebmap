@@ -1113,10 +1113,10 @@ the box starts the run and downloads the result like anybody could.
 
 ```
 box: region-update.sh ──start──► GitHub: region-data.yml
-                                   plan ─► extracts (a job per group of countries) ─► layer-data
-                                            ├─► layer: places, routes, transit, boundaries, small ─► layers
-                                            ├─► region-osm ─► graph ─► routing   (all from one day's OSM data; "routing": the lower bounds)
-                                            └─► search (with "places" and the job "registers")
+                                   plan ─► extracts (a job per group of countries; all from one day's OSM data)
+                                            ├─► layer-data ─► layer: places, routes, transit, boundaries, small ─► layers
+                                            │                   └─► search (with "places" and the job "registers")
+                                            └─► region-osm ─► graph ─► routing   ("routing": the lower bounds)
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
      search → layers → terrain → graph → (you look at it) → basemap → offline regions
@@ -1126,6 +1126,13 @@ box: fetch, check, swap  ◄──https──┘
   country (it keeps dated files for a week), and every job takes that day's files. The
   release's `generation.json` names the day, the commit, the countries, the Protomaps build
   for the basemap, and every file with its size and SHA-256.
+- **Each country is downloaded once.** The jobs `extracts` keep the files as artifacts for
+  `region-osm`, which merges them, and filter them for the layers. A group is about 5 GB, three download at a
+  time. Geofabrik is slow on some nights (all of Europe one after the other: 1 hour on 2026-12-26, almost 6 two
+  nights later). A group that isn't done after four hours fails, with what it got so far kept: its next try
+  goes on from there, in the middle of a file too.
+  That is for "Re-run failed jobs", which `region-update.sh` does too. "Re-run all jobs" begins from zero:
+  GitHub deletes what the run has made so far.
 - **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
@@ -1161,6 +1168,11 @@ complete. Start the workflow for the release `data-…` that brings the search i
 another one); all other steps can go ahead meanwhile. The step stops before it changes anything when the
 files aren't there, or belong to another search index than the live one.
 
+- **Not before 25 January 2027 with a graph that has speeds from the limits**: the step then stops, the phones keep the regions of the
+  graph before, and the update stays open: the timer goes on with it instead of starting the next one. From that day on
+  put `OFFLINE_LIMIT_SPEEDS=1` into `region-update.env` and run `scripts/data/region-update.sh offline`
+  ([why](../scripts/data/valhalla-build/README.md#what-speed-limitspatch-does)). The server's checkout must have this check before it
+  fetches the first such graph: deploy first, then update the data.
 - **After going back to an older generation** with its search index: `GENERATION=data-<the older one> scripts/data/region-update.sh wait offline`.
 - **Without the workflow**: `OFFLINE_SEARCH= scripts/data/region-update.sh offline` cuts them on the box, as before,
   each cut with at most 2 GB of memory (`CUT_MEMORY`). It takes hours. How much it slows the live search
@@ -1297,8 +1309,7 @@ support before a run for all of Europe.
 
 **Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
 in the log's "Set up job"), and Geofabrik refuses every connection from there (9 of 9 jobs on
-2026-12-23, none on Azure). So everything that asks Geofabrik (`plan`, `extracts`,
-`region-osm`) runs on arm64 runners, which were all on Azure so far. If that changes, such a
+2026-12-23, none on Azure). So everything that asks Geofabrik (`plan`, `extracts`) runs on arm64 runners, which were all on Azure so far. If that changes, such a
 job ends within a minute, and `region-update.sh` starts it again, twice at most.
 
 ##### Disk during an update

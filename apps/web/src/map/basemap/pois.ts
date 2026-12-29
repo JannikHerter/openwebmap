@@ -30,11 +30,10 @@ export interface PoiKind {
   unnamed?: boolean;
   /**
    * Which POI layer has the kind: the basemap's (`pois`, the default), the extra one
-   * (EXTRA_POI_LAYER: a value of `healthcare=*` or `office=*`, scripts/data/extra-pois.ts) or
+   * (EXTRA_POI_LAYER: offices, healthcare and playgrounds, scripts/data/extra-pois.ts) or
    * both: the extra layer also has the Overture places OSM lacks, as the tag of their category
-   * (scripts/data/overture-categories.ts), and the unnamed toilets and playgrounds mapped as
-   * areas. A layer's expressions list only its kinds, which
-   * keeps the style small.
+   * (scripts/data/overture-categories.ts), and unnamed toilet areas. Each layer's
+   * expressions list only its kinds to keep the style small.
    */
   layer?: "extra" | "both";
 }
@@ -47,8 +46,8 @@ const k = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = fal
 });
 
 /** A kind of the extra POI layer only (PoiKind.layer). */
-const x = (category: PoiCategory, tier: Tier, icon: string | null): PoiKind => ({
-  ...k(category, tier, icon),
+const x = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = false): PoiKind => ({
+  ...k(category, tier, icon, unnamed),
   layer: "extra",
 });
 /** A kind both POI layers have (PoiKind.layer). */
@@ -406,7 +405,8 @@ export const POI_KINDS: Record<string, PoiKind> = {
   // Nature & sport
   park: k("nature", 2, "maki:park"),
   garden: k("nature", 3, "maki:garden"),
-  playground: b("nature", 3, "maki:playground", true),
+  // Only the overlay can check access. Even named points in the basemap lack those tags.
+  playground: x("nature", 3, "maki:playground", true),
   dog_park: k("nature", 4, "maki:dog-park"),
   cemetery: k("nature", 3, "maki:cemetery"),
   picnic_site: k("nature", 4, "maki:picnic-site"),
@@ -632,7 +632,7 @@ const unlessOccluded: ExpressionSpecification = [
 /** The basemap's POI layer: the app looks POIs up by its id (map clicks, category search). */
 export const POI_LAYER = "pois";
 /**
- * The offices, healthcare places and unnamed toilets and playgrounds the basemap leaves out
+ * Public playgrounds and the offices, healthcare places and unnamed toilets the basemap leaves out
  * (scripts/data/extra-pois.ts) and the Overture places OSM doesn't have (scripts/data/build-overture.sh, ADR 0020), from our own
  * tiles (overlays.pmtiles, layer `pois`): drawn like the `pois` layer, right below it, so the
  * basemap's POIs are placed first where two collide.

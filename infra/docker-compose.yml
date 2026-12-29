@@ -231,7 +231,8 @@ services:
       PLACES_PUBLIC_ORIGIN: "${PLACES_PUBLIC_ORIGIN:-}"
       # German live charging (docs/data-sources/charging.md#germany-live); 0 turns it off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-1}"
-      # Hourly air quality. Turn both off to keep just Germany and Belgium.
+      # Hourly air quality. Turn all three off to keep just Germany and Belgium.
+      PLACES_AIR_SENSORS: "${PLACES_AIR_SENSORS:-1}"
       PLACES_AIR_NATIONAL: "${PLACES_AIR_NATIONAL:-1}"
       PLACES_AIR_EEA: "${PLACES_AIR_EEA:-1}"
       # Swiss and Austrian rain drawn into the radar frames (docs/data-sources/weather.md); 0: DWD's alone

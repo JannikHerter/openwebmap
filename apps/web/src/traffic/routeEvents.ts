@@ -3,15 +3,24 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import {
   bboxOf,
   bearingDeg,
+  cumulative,
   densify,
   distanceM,
   type LngLat,
   lineLength,
+  pointAlong,
+  type Snap,
   snapToLine,
   snapWithin,
 } from "../lib/geo.ts";
 
 const MAX_DISTANCE_M = 40;
+
+/**
+ * Where the route turns into a reported road, the road before the turn is as near to the line's
+ * first point. This far along the line, only the road after it is.
+ */
+const PAST_TURN_M = 100;
 
 /**
  * A route on a closed road has the same shape there, from the same road network. Other roads run
@@ -49,7 +58,7 @@ function joined(stretches: Stretch[]): Stretch[] {
  * Where the route drives along a closed road (one of `closedRoads`), in its direction. Follows
  * the route, not the road: a route can use the same road there and back.
  */
-function drivenAlong(route: LngLat[], road: LngLat[]): Stretch[] {
+export function drivenAlong(route: LngLat[], road: LngLat[]): Stretch[] {
   const near = snapWithin(road, SAME_ROAD_M);
   const needed = Math.min(SHARED_M, lineLength(road) / 2);
   const [w, s, e, n] = bboxOf(road);
@@ -100,6 +109,8 @@ export function closedStretches(route: LngLat[], closedRoads: readonly string[])
 
 // (`kind`: a GeoJSON feature has its `closedRoads` in the properties, and isn't an event)
 type OnRoad = Pick<TrafficEvent, "kind" | "geometry" | "closedRoads">;
+/** Whether a stretch of the route (metres along it) counts. */
+type During = (from: number, to: number) => boolean;
 
 /**
  * An event's geometry in driving order if it lies on the route and holds for its direction,
@@ -107,35 +118,61 @@ type OnRoad = Pick<TrafficEvent, "kind" | "geometry" | "closedRoads">;
  * to drive along it: each of its stretches has a direction, while the publisher's line is drawn
  * from whichever end (one line for a two-way road closed both ways) and as near to an open road
  * beside it. Without it the line decides: at least two of its points on the route, in driving
- * order, so a route that joins or leaves the road midway counts too.
+ * order, so a route that joins or leaves the road midway counts too. `during` gets where on the
+ * route that is, and can turn it down.
  */
 export function routeEventGeometry(route: LngLat[]) {
   // Build once per batch, only if there are reports to check.
   let near: Near | undefined;
-  const nearLine = (coords: LngLat[]): boolean => {
+  const sameDirection = (from: LngLat, to: LngLat, { index }: Snap): boolean =>
+    angleDiff(
+      bearingDeg(from, to),
+      bearingDeg(route[index] as LngLat, route[index + 1] as LngLat),
+    ) < 60;
+  const sameDirectionPastTurn = (line: LngLat[], near: Near): boolean => {
+    const cum = cumulative(line);
+    if ((cum[cum.length - 1] as number) < PAST_TURN_M) return false;
+    const { point, index } = pointAlong(line, cum, PAST_TURN_M);
+    const snap = near(point);
+    return !!snap && sameDirection(line[index] as LngLat, line[index + 1] as LngLat, snap);
+  };
+  const nearLine = (coords: LngLat[], during: During): boolean => {
     near ??= snapWithin(route, MAX_DISTANCE_M);
-    if (coords.length === 1) return !!near(coords[0] as LngLat);
+    if (coords.length === 1) {
+      const snap = near(coords[0] as LngLat);
+      return !!snap && during(snap.alongM, snap.alongM);
+    }
     // Only the first and last points on the route determine the direction.
     for (let i = 0; i < coords.length - 1; i++) {
       const a = near(coords[i] as LngLat);
       if (!a) continue;
-      const eventBearing = bearingDeg(coords[i] as LngLat, coords[i + 1] as LngLat);
-      const routeBearing = bearingDeg(route[a.index] as LngLat, route[a.index + 1] as LngLat);
-      if (angleDiff(eventBearing, routeBearing) >= 60) return false;
+      if (
+        !sameDirection(coords[i] as LngLat, coords[i + 1] as LngLat, a) &&
+        !sameDirectionPastTurn(coords.slice(i), near)
+      )
+        return false;
       for (let j = coords.length - 1; j > i; j--) {
         const b = near(coords[j] as LngLat);
-        if (b) return b.alongM > a.alongM;
+        if (b) return b.alongM > a.alongM && during(a.alongM, b.alongM);
       }
       return false;
     }
     return false;
   };
-  return ({ geometry, closedRoads }: OnRoad): TrafficEvent["geometry"] | undefined => {
-    if (geometry.type === "Point") return nearLine([geometry.coordinates]) ? geometry : undefined;
-    if (!closedRoads?.length) return nearLine(geometry.coordinates) ? geometry : undefined;
+  return (
+    { geometry, closedRoads }: OnRoad,
+    during: During = () => true,
+  ): TrafficEvent["geometry"] | undefined => {
+    if (geometry.type === "Point" || !closedRoads?.length)
+      return nearLine(
+        geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates,
+        during,
+      )
+        ? geometry
+        : undefined;
     const road = closedRoads
       .map((r): LngLat[] => decodePolyline(r, 6))
-      .find((r) => drivenAlong(route, r).length > 0);
+      .find((r) => drivenAlong(route, r).some(({ start, end }) => during(start, end)));
     if (!road) return undefined;
     const [from, to] = [geometry.coordinates[0], geometry.coordinates.at(-1)].map(
       (end) => (end && snapToLine(road, end)?.alongM) ?? 0,
@@ -150,6 +187,65 @@ export function routeEventGeometry(route: LngLat[]) {
 export function routeEventMatcher(route: LngLat[]) {
   const geometryOn = routeEventGeometry(route);
   return (event: OnRoad): boolean => !!geometryOn(event);
+}
+
+/** Through endIndex of the route shape, from departure to arrival (epoch ms). */
+export interface PlannedLeg {
+  endIndex: number;
+  leave: number;
+  arrive: number;
+}
+
+/** `routeEventGeometry` for a trip planned ahead: only what holds while it drives there.
+ * Check a road used again after a stay on both passes. A summary has no turns, so estimate
+ * passage by distance within each drive, never spreading a wait over the road. */
+export function plannedEventGeometry(shape: LngLat[], legs: PlannedLeg[]) {
+  const whole = routeEventGeometry(shape);
+  let offset = 0;
+  const checks = legs.map(({ endIndex, leave, arrive }, i) => {
+    const points =
+      legs.length === 1 ? shape : shape.slice(legs[i - 1]?.endIndex ?? 0, endIndex + 1);
+    const length = lineLength(points);
+    const begin = offset;
+    offset += length;
+    const at = (m: number) => leave + ((arrive - leave) * m) / (length || 1);
+    const overlaps = (start: number, end: number, from: number, to: number) =>
+      start <= at(Math.min(length, to)) && end >= at(Math.max(0, from));
+    const geometryOn = routeEventGeometry(points);
+    return {
+      onLeg: (event: TrafficEvent, start: number, end: number) =>
+        start <= arrive && end >= leave
+          ? geometryOn(event, (from, to) => overlaps(start, end, from, to))
+          : undefined,
+      acrossStop: (start: number, end: number, from: number, to: number) =>
+        from < begin + length && to > begin && overlaps(start, end, from - begin, to - begin),
+    };
+  });
+  return (event: TrafficEvent): TrafficEvent["geometry"] | undefined => {
+    if (event.kind !== "roadworks" && event.kind !== "closure") return undefined;
+    // Same inclusive bounds and missing start rule as the traffic service's plannedAt.
+    const start = Date.parse(event.startsAt ?? "");
+    const end = Date.parse(event.endsAt ?? "");
+    if (!Number.isFinite(start) && !event.active) return undefined;
+    const from = Number.isFinite(start) ? start : -Infinity;
+    const to = Number.isFinite(end) ? end : Infinity;
+    for (const check of checks) {
+      const geometry = check.onLeg(event, from, to);
+      if (geometry) return geometry;
+    }
+    // A publisher may give just the ends, one on either side of a stop.
+    return legs.length > 1 &&
+      event.geometry.type === "LineString" &&
+      event.geometry.coordinates.length === 2
+      ? whole(event, (a, b) => checks.some((check) => check.acrossStop(from, to, a, b)))
+      : undefined;
+  };
+}
+
+/** Whether an event holds for a trip planned ahead (see `plannedEventGeometry`). */
+export function plannedEventMatcher(shape: LngLat[], legs: PlannedLeg[]) {
+  const geometryOn = plannedEventGeometry(shape, legs);
+  return (event: TrafficEvent): boolean => !!geometryOn(event);
 }
 
 type Near = ReturnType<typeof snapWithin>;
