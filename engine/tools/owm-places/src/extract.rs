@@ -215,6 +215,7 @@ pub fn whole_rings(lines: Vec<Vec<Pos>>) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
     (whole, loose)
 }
 
+<<<<<<< ours
 /// The widest gap in a border that is closed, and the share of a ring that its gaps together can be. Of Europe's
 /// administrative borders 134 had all their lines and didn't close (25 December 2026). Those that somebody had broken lacked up
 /// to 6 % of their length and 600 m, those that nobody had finished most often more than a fifth.
@@ -336,6 +337,41 @@ pub fn rings_over_gaps(mut lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
     }
     lines.extend(pairs.iter().map(|pair| pair.map(|e| pieces[e / 2].ends[e % 2]).to_vec()));
     rings(lines)
+=======
+/// (trial) The ends where lines don't go on, and the shortest ways between two of them, in metres: greedily, each end once.
+pub fn gaps(lines: &[Vec<Pos>]) -> (usize, f64, Vec<f64>) {
+    let metres = |a: &Pos, b: &Pos| {
+        let k = libm::cos(f64::from(a.lat) / 1e7 * std::f64::consts::PI / 180.0);
+        let (x, y) = (f64::from(a.lon - b.lon) * k, f64::from(a.lat - b.lat));
+        (x * x + y * y).sqrt() / 1e7 * 111_320.0
+    };
+    let mut meet: std::collections::BTreeMap<(i32, i32), usize> = Default::default();
+    for l in lines.iter().filter(|l| l.first() != l.last()) {
+        for end in [l[0], l[l.len() - 1]] {
+            *meet.entry((end.lon, end.lat)).or_default() += 1;
+        }
+    }
+    let loose: Vec<Pos> =
+        meet.into_iter().filter(|(_, n)| n % 2 == 1).map(|((lon, lat), _)| Pos { lon, lat }).collect();
+    let length = lines.iter().flat_map(|l| l.windows(2)).map(|w| metres(&w[0], &w[1])).sum();
+    let mut pairs = vec![];
+    if loose.len() <= 2000 {
+        for i in 0..loose.len() {
+            for j in i + 1..loose.len() {
+                pairs.push((metres(&loose[i], &loose[j]), i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let (mut used, mut out) = (vec![false; loose.len()], vec![]);
+    for (d, i, j) in pairs {
+        if !used[i] && !used[j] {
+            (used[i], used[j]) = (true, true);
+            out.push(d);
+        }
+    }
+    (loose.len(), length, out)
+>>>>>>> theirs
 }
 
 /// Joins lines where exactly two of them meet.

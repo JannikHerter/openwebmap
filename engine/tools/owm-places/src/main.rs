@@ -97,6 +97,7 @@ fn main() -> ExitCode {
                 std::fs::rename(part, out)
             })
         })(),
+        ["gaps", dir] => open(dir).and_then(|store| living::gaps(&store)),
         ["prepare", dir] => (|| {
             let mut store = open(dir)?;
             if let Some(file) = views {

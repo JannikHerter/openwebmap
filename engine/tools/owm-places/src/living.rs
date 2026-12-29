@@ -1003,6 +1003,45 @@ pub fn prepare(store: &mut Store) -> io::Result<()> {
     Ok(())
 }
 
+/// (trial) A line for each border that isn't an area, or lacks lines.
+pub fn gaps(store: &Store) -> io::Result<()> {
+    let blocks = numbers(store, Section::Relations);
+    let find = |near: &mut Near, block: &u64| {
+        let mut out = String::new();
+        for r in near.store.relations(*block)?.values() {
+            if r.tags.get("type") != Some("boundary") || r.tags.get("boundary") != Some("administrative") {
+                continue;
+            }
+            let area = Raw::of_relation(r, |way| near.reader.way(way))?.is_some_and(|raw| raw.area);
+            let (mut lines, mut missing) = (vec![], 0);
+            let ways: BTreeSet<i64> =
+                r.members.iter().filter(|m| m.object.kind == Kind::Way).map(|m| m.object.id).collect();
+            for id in &ways {
+                let way = near.reader.way(*id)?;
+                if !way.as_ref().is_some_and(crate::extract::is_whole) {
+                    missing += 1;
+                }
+                lines.extend(way.as_ref().and_then(crate::extract::line));
+            }
+            if missing == 0 && crate::extract::rings(lines.clone()).is_some() {
+                continue;
+            }
+            let (loose, length, gaps) = crate::extract::gaps(&lines);
+            let tag = |k| r.tags.get(k).unwrap_or("-").replace(['\t', '\n'], " ");
+            let gaps: Vec<String> = gaps.iter().take(20).map(|g| format!("{g:.0}")).collect();
+            out += &format!(
+                "{}\t{}\t{}\t{}\t{area}\t{}\t{missing}\t{loose}\t{:.1}\t{}\n",
+                r.id, tag("admin_level"), tag("ISO3166-1"), tag("name"), ways.len(), length / 1000.0, gaps.join(" ")
+            );
+        }
+        Ok(out)
+    };
+    on_all_cores(store, &blocks, find, |_, out| {
+        print!("{out}");
+        Ok(())
+    })
+}
+
 /// Everywhere where something is.
 pub fn pieces(store: &Store) -> Vec<Cell> {
     let cells = [Section::Objects, Section::Shapes].map(|s| numbers(store, s)).concat();
