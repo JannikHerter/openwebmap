@@ -1014,8 +1014,10 @@ export function reducer(state: AppState, action: Action): AppState {
       const destination = waypoints.length - 1;
       waypoints.splice(destination, 0, null);
       const picking = state.picking === destination ? destination + 1 : state.picking;
-      const { rentals: _rentals, ...rest } = state;
-      return { ...rest, waypoints, picking };
+      // The blank row pauses routing. A destination search from a navigation link moves
+      // down with its field.
+      const { destinationQuery } = state;
+      return { ...clearRoutes(state), waypoints, picking, destinationQuery };
     }
     case "removeWaypoint": {
       const waypoints = [...state.waypoints];
