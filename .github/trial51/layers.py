@@ -13,8 +13,18 @@ for k in sorted(set(s[0]) | set(s[1])):
     a, b = s[0][k], s[1][k]; note = "**missing**" if not b else "new" if not a else f"{100 * (b / a - 1):+.1f} %"
     print(f"| {k} | {a} | {b} | {note}{' **look**' if a and b and abs(b / a - 1) > .05 else ''} |")
 print("\n", {k: v for k, v in g[1].items() if k not in ("parts", "routing_inputs")})
+def first(s):  # of an encoded line
+    i, o = 0, []
+    for _ in (0, 1):
+        r = sh = 0
+        while True:
+            b = ord(s[i]) - 63; i += 1; r |= (b & 31) << sh; sh += 5
+            if b < 32: break
+        o.append((~(r >> 1) if r & 1 else r >> 1) / 1e5)
+    return o[1], o[0]
 def pts(x):  # every position in any JSON
     if isinstance(x, dict):
+        if x.get("line") and isinstance(x["line"], str): yield first(x["line"])
         la, lo = x.get("lat"), x.get("lon", x.get("lng"))
         if isinstance(la, (int, float)) and isinstance(lo, (int, float)): yield lo, la
         for v in x.values(): yield from pts(v)
@@ -27,7 +37,7 @@ def where(x):
         for n, (w, so, e, no) in BOX.items():
             if w <= lo <= e and so <= la <= no: return n
         return None
-print("\n## Entries on the islands (first position of each)\n\n| | " + " | ".join(BOX) + " |\n|---" * 1 + "|---" * len(BOX) + "|")
+print("\n## Entries on the islands (first position of each)\n\n| | " + " | ".join(BOX) + " | everywhere |\n|---|---" + "|---" * len(BOX) + "|")
 for f in ("geocoder/venues.geojsonl", "overture/search/places.jsonl", "tiles/carparks.json", "tiles/hiking-routes.json", "tiles/junctions-hiking.json"):
     c = [collections.Counter(), collections.Counter()]
     for i in (0, 1):
@@ -35,7 +45,7 @@ for f in ("geocoder/venues.geojsonl", "overture/search/places.jsonl", "tiles/car
             with open(f"{D[i]}/{f}", encoding="utf-8") as h:
                 if f.endswith("jsonl"):
                     for n, l in enumerate(h):
-                        if n == 0 and i: print("<!--", f, l[:200].strip(), "-->", file=sys.stderr)
+                        if n == 0 and i: print("<!--", f, l[:900].strip(), "-->", file=sys.stderr)
                         c[i][where(json.loads(l))] += 1
                 else:
                     j = json.load(h)
@@ -43,7 +53,7 @@ for f in ("geocoder/venues.geojsonl", "overture/search/places.jsonl", "tiles/car
                     while isinstance(j, dict) and len(j) < 6 and any(isinstance(v, (list, dict)) for v in j.values()): j = max((v for v in j.values() if isinstance(v, (list, dict))), key=len)
                     for x in (j.values() if isinstance(j, dict) else j): c[i][where(x)] += 1
         except OSError as e: print(e)
-    print(f"| {f} | " + " | ".join(f"{c[0][b]} → {c[1][b]}" for b in BOX) + " |")
+    print(f"| {f} | " + " | ".join(f"{c[0][b]} → {c[1][b]}" for b in BOX) + f" | {sum(c[0].values())} → {sum(c[1].values())} |")
 T = {"Santa Cruz de Tenerife": (28.4682, -16.2546), "Funchal": (32.6489, -16.9084), "Ponta Delgada": (37.7394, -25.6687), "Longyearbyen": (78.2205, 15.65), "Berlin": (52.52, 13.4)}
 print("\n## Bytes of the tile at these places, live → new\n\n| | zoom | " + " | ".join(T) + " |\n|---|---" + "|---" * len(T) + "|")
 for a in ("boundaries", "overlays", "pois", "transit"):

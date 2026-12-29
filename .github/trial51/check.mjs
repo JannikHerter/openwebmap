@@ -47,6 +47,9 @@ if (mode === "cpu") {
   say(`\nLost: ${lost.length}, new: ${won.length}, none in both: ${all.length - ok.length - lost.length - won.length}`); for (const g of lost) say(`- **lost** ${g.k} ${g.name}: ${g.r[1][0]}`);
   const d = ok.map((g) => [g, med(g.r[0].slice(1).map((v) => v[0])), med(g.r[1].slice(1).map((v) => v[0]))]).sort((x, y) => y[2] - y[1] - (x[2] - x[1]));
   say(`\nMost more CPU: ${d.slice(0, 10).map(([g, a, b]) => `${g.k} ${g.name} ${a.toFixed(0)} → ${b.toFixed(0)} ms`).join("; ")}`);
+  say(`\n## How the trips themselves change (median, 10 % and 90 %)\n\n| | time | | km | | another length by 3 % and more |\n|---|---|---|---|---|---|`);
+  for (const k of Object.keys(cpu)) { const g = ok.filter((x) => x.k === k), t = g.map((x) => x.r[1][1][3] / x.r[0][1][3]), l = g.map((x) => x.r[1][1][4] / x.r[0][1][4]); say(`| ${k} | ${pct(med(t))} | ${pct(q(t, 0.1))} to ${pct(q(t, 0.9))} | ${pct(med(l))} | ${pct(q(l, 0.1))} to ${pct(q(l, 0.9))} | ${l.filter((v) => Math.abs(v - 1) >= 0.03).length} of ${g.length} |`); }
+  for (const k of Object.keys(cpu)) say(`\n${k}, most changed: ${ok.filter((x) => x.k === k).sort((x, y) => Math.abs(Math.log(y.r[1][1][3] / y.r[0][1][3])) - Math.abs(Math.log(x.r[1][1][3] / x.r[0][1][3]))).slice(0, 5).map((x) => `${x.name} ${x.r.map((r) => `${r[1][4].toFixed(1)} km ${(r[1][3] / 60).toFixed(0)} min`).join(" → ")}`).join("; ")}`);
   say(`\nMajor page faults per pass (live / new): ${all[0].r[0].map((_, i) => ok.reduce((n, g) => n + g.r[0][i][1], 0) + "/" + ok.reduce((n, g) => n + g.r[1][i][1], 0)).join(", ")}`); save();
 } else if (mode === "times") {
   const list = Object.entries(country).flatMap(([c, v]) => v.map((p) => [c, p]));

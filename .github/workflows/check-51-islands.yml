@@ -6,14 +6,14 @@ defaults: { run: { shell: bash } }
 env:
   GH_TOKEN: "${{ github.token }}"
   GH_REPO: "${{ github.repository }}"
-  NEW: ""
+  NEW: "data-europe51-20261229"
   RUN: "52466546264"
-  PASSES: "3"
-  IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:6567f6480996b3e581ad55706593ff3bb97c8839
+  PASSES: "7"
+  IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:41a9b4e087cfeb3eb84ebf7e8c212ec6fc920dd0
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 150 }
+    with: { jobs: 2, minutes: 90 }
   routes:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -51,7 +51,7 @@ jobs:
         run: cat times.md why.md eco.md islands.md cpu-report.md routes.md 2>/dev/null >>"$GITHUB_STEP_SUMMARY" || true
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: routes, path: "*.md\n!README.md\n!AGENTS.md\n!CLAUDE.md\ntimes.json\nwhy.json\nways.json\neco.json\ncpu.json\nr1.json\nr2.json\nv1.log\nv2.log", retention-days: 14, if-no-files-found: ignore }
+        with: { name: routes, path: "*.md\n!README.md\n!AGENTS.md\n!CLAUDE.md\n!CONTRIBUTING.md\n!GLOSSARY.md\n!SECURITY.md\ntimes.json\nwhy.json\nways.json\neco.json\ncpu.json\nr1.json\nr2.json\nv1.log\nv2.log", retention-days: 14, if-no-files-found: ignore }
   search:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
