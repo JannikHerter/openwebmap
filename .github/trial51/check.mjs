@@ -1,7 +1,7 @@
 // Trial, not for main. What the new graph changes, asked as the apps ask. Servers: 1 = live graph, 2 = new graph
 // check.mjs cpu | cpu-report | times | why | eco | islands | report
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-const mode = process.argv[2], URLS = ["http://127.0.0.1:8001", "http://127.0.0.1:8002"];
+const mode = process.argv[2], URLS = ["http://127.0.0.1:8001", "http://127.0.0.1:8002"], THIRD = "http://127.0.0.1:8003";
 const { country, cpu, eco } = JSON.parse(readFileSync(new URL("./pairs.json", import.meta.url), "utf8"));
 const auto = (more) => ({ auto: { use_tolls: 0.5, use_highways: 0.5, use_ferry: 0.5, speed_types: ["freeflow", "constrained", "predicted"], ...more } });
 const OPTIONS = { auto: auto(), truck: { truck: { ...auto().auto, height: 4, weight: 40 } }, bicycle: { bicycle: { use_ferry: 0.5, bicycle_type: "Hybrid" } }, pedestrian: { pedestrian: { use_ferry: 0.5, walkway_factor: 0.75, sidewalk_factor: 0.85, use_tracks: 0.8 } } };
@@ -18,7 +18,30 @@ const crow = ([, a, b, , c, d]) => { const r = Math.PI / 180; return 12742 * Mat
 const label = (p) => `${p[0]} → ${p[3]}`;
 const sum = (j) => j.trip ? { km: j.trip.summary.length, min: j.trip.summary.time / 60, ferry: !!j.trip.summary.has_ferry, shapes: j.trip.legs.map((l) => l.shape), fast: j.trip.legs.flatMap((l) => l.maneuvers ?? []).filter((m) => m.highway).reduce((n, m) => n + m.length, 0) } : { error: `${j.error_code ?? ""} ${j.error}` };
 
-if (mode === "cpu") {
+const cars3 = (k) => k === "truck"; // asked on the third server too
+if (mode === "deep") { // deep <cgroup 1> <2> <3>: each route back to back on all servers, after a request that brings it into memory
+  const ROUNDS = Number(process.env.ROUNDS ?? 6), S = process.argv.slice(3).map((cg, i) => ({ url: [...URLS, THIRD][i], cg })), t0 = Date.now(), got = [];
+  const used = ({ cg }) => { const c = readFileSync(`${cg}/cpu.stat`, "utf8"), m = readFileSync(`${cg}/memory.stat`, "utf8"), g = (t, k) => Number(new RegExp(`^${k} (\\d+)`, "m").exec(t)[1]); return [g(c, "user_usec"), g(c, "system_usec"), g(m, "pgmajfault"), g(m, "pgfault")]; };
+  for (const [k, [c, v]] of Object.entries(cpu)) { for (const p of v) {
+    const ask = cars3(k) ? [0, 1, 2] : [0, 1], r = S.map(() => []);
+    for (let round = 0; round <= ROUNDS; round++) for (const n of round % 2 ? [...ask].reverse() : ask) {
+      const a = used(S[n]), t = performance.now(), j = await post(S[n].url, "route", body(c, p, { alternates: 2 })), wall = performance.now() - t;
+      await new Promise((f) => setTimeout(f, 8));
+      const b = used(S[n]); r[n].push(j.trip ? [...b.map((x, i) => x - a[i]), wall, j.trip.summary.time, j.trip.summary.length, j.trip.summary.cost] : `${j.error_code} ${j.error}`);
+    }
+    got.push({ k, name: label(p), r });
+  } console.log(k, "after", Math.round((Date.now() - t0) / 1000), "s"); writeFileSync("deep.json", JSON.stringify(got)); }
+} else if (mode === "count") { // the work of a search, with and without alternatives
+  const S = [...URLS, THIRD], got = [], read = (n) => { const b = readFileSync(`g${n + 1}/count`); return Array.from({ length: 9 }, (_, i) => Number(b.readBigUInt64LE(i * 8))); };
+  for (const [k, [c, v]] of Object.entries(cpu)) { for (const p of v) {
+    const r = S.map(() => ({}));
+    for (const n of cars3(k) ? [0, 1, 2] : [0, 1]) for (const alternates of [2, 0]) {
+      const a = read(n), j = await post(S[n], "route", body(c, p, { alternates })); await new Promise((f) => setTimeout(f, 8));
+      const b = read(n); r[n][alternates] = j.trip ? [...b.map((x, i) => x - a[i]), j.trip.summary.time, j.trip.summary.length, j.trip.summary.cost, j.alternates?.length ?? 0] : `${j.error_code} ${j.error}`;
+    }
+    got.push({ k, name: label(p), r });
+  } console.log(k, JSON.stringify(got.at(-1).r)); writeFileSync("count.json", JSON.stringify(got)); }
+} else if (mode === "cpu") {
   const PASSES = Number(process.env.PASSES ?? 5), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const S = process.argv.slice(3).map((cg, i) => ({ url: URLS[i], cg }));
   const used = ({ cg }) => { const c = readFileSync(`${cg}/cpu.stat`, "utf8"), m = readFileSync(`${cg}/memory.stat`, "utf8"), g = (t, k) => Number(new RegExp(`^${k} (\\d+)`, "m").exec(t)[1]); return [g(c, "usage_usec"), g(m, "pgmajfault")]; };

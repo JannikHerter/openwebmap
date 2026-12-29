@@ -13,7 +13,7 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 75 }
+    with: { jobs: 2, minutes: 150 }
   routes:
     needs: slots
     if: contains(github.event.head_commit.message, '[routes]') || contains(github.event.head_commit.message, '[graph]')
@@ -54,6 +54,52 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: routes, path: "*.md\n!README.md\n!AGENTS.md\n!CLAUDE.md\n!CONTRIBUTING.md\n!GLOSSARY.md\n!SECURITY.md\ntimes.json\nwhy.json\nways.json\neco.json\ncpu.json\nr1.json\nr2.json\nv1.log\nv2.log", retention-days: 14, if-no-files-found: ignore }
+  image:
+    if: contains(github.event.head_commit.message, '[deep]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          set -o pipefail
+          docker build -q -t trial-plain --build-context trial=.github/trial51 -f .github/trial51/Dockerfile infra/valhalla
+          printf 'FROM trial-plain\nUSER root\nRUN mv /usr/local/bin/valhalla_service_count /usr/local/bin/valhalla_service\n' | docker build -q -t trial-count -
+          docker save trial-plain trial-count | zstd -T0 >image.tar.zst; ls -l image.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: image, path: image.tar.zst, retention-days: 3, compression-level: 0 }
+  deep:
+    needs: [slots, image]
+    if: contains(github.event.head_commit.message, '[deep]')
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: image }
+      - name: Both graphs
+        env: { START: "false" }
+        run: |
+          .github/trial51/graphs.sh "$NEW" "$RUN"; zstd -dc image.tar.zst | docker load; rm image.tar.zst
+          ls -l g1/lower-bounds g2/lower-bounds g1/valhalla_tiles* g2/valhalla_tiles*
+      - name: Bounds for trucks alone
+        run: .github/trial51/deep.sh truck
+      - name: CPU time, back to back
+        run: |
+          set -o pipefail
+          cg() { echo "/sys/fs/cgroup$(cut -d: -f3 "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/cgroup")"; }
+          .github/trial51/deep.sh start plain 1 2 3
+          node .github/trial51/check.mjs deep "$(cg v1)" "$(cg v2)" "$(cg v3)"; for n in 1 2 3; do docker logs "v$n" 2>&1 | grep -i 'lower bounds' | sort -u -k4; done
+      - name: The work of a search
+        if: always()
+        run: .github/trial51/deep.sh start count 1 2 3; node .github/trial51/check.mjs count
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: deep, path: "deep.json\ncount.json", retention-days: 14, if-no-files-found: ignore }
   search:
     needs: slots
     if: contains(github.event.head_commit.message, '[search]')

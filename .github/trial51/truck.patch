@@ -1,0 +1,23 @@
+diff --git a/src/thor/lower_bounds.cc b/src/thor/lower_bounds.cc
+index 46dea36..4d9d756 100644
+--- a/src/thor/lower_bounds.cc
++++ b/src/thor/lower_bounds.cc
+@@ -30,6 +30,7 @@ const std::vector<LowerBoundsMetric>& LowerBoundsMetrics() {
+   // Cars, trucks and motorcycles share a file: their costs hardly differ on the roads of a long
+   // route. The bicycles' do: with one file for all four they would look at six times the roads.
+   static const std::vector<LowerBoundsMetric> metrics = {
++      {"truck", true, {{"truck", "{}"}}},
+       {"road", true, {{"auto", "{}"}, {"truck", "{}"}, {"motorcycle", "{}"}}},
+       {"bicycle-city", false, {{"bicycle", R"({"bicycle_type":"Hybrid"})"}}},
+       {"bicycle-electric",
+@@ -121,7 +122,9 @@ FittingFile(const std::string& directory, const Options& options, GraphReader& r
+       continue;
+     }
+     if (const auto scale = Scale(costing->second, reference.options()); scale > 0.f) {
+-      return {LowerBoundsFile::Get(directory, *metric, reader), scale};
++      if (auto file = LowerBoundsFile::Get(directory, *metric, reader)) {
++        return {std::move(file), scale};
++      }
+     }
+   }
+   return {};

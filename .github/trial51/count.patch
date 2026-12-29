@@ -1,0 +1,188 @@
+diff --git a/src/baldr/graphreader.cc b/src/baldr/graphreader.cc
+index b3ad0ea..164f620 100644
+--- a/src/baldr/graphreader.cc
++++ b/src/baldr/graphreader.cc
+@@ -1,4 +1,5 @@
+ #include "baldr/graphreader.h"
++#include "thor/owm_count.h"
+ #include "baldr/curl_tilegetter.h"
+ #include "incident_singleton.h"
+ #include "midgard/encoded.h"
+@@ -602,6 +603,7 @@ graph_tile_ptr GraphReader::GetGraphTile(const GraphId& graphid) {
+ 
+   // Check if the level/tileid combination is in the cache
+   auto base = graphid.tile_base();
++  owm::CountTile(base.value);
+   if (const auto& cached = cache_->Get(base)) {
+     // LOG_DEBUG("Memory cache hit " + GraphTile::FileSuffix(base));
+     return cached;
+diff --git a/src/thor/bidirectional_astar.cc b/src/thor/bidirectional_astar.cc
+index e04b54f..82fbbf2 100644
+--- a/src/thor/bidirectional_astar.cc
++++ b/src/thor/bidirectional_astar.cc
+@@ -1,4 +1,5 @@
+ #include "thor/bidirectional_astar.h"
++#include "thor/owm_count.h"
+ #include "baldr/datetime.h"
+ #include "baldr/directededge.h"
+ #include "baldr/graphid.h"
+@@ -201,6 +202,7 @@ inline bool BidirectionalAStar::ExpandInner(baldr::GraphReader& graphreader,
+                                             uint32_t& shortcuts,
+                                             const graph_tile_ptr& tile,
+                                             const baldr::TimeInfo& time_info) {
++  owm::Count(owm::kLooked);
+   // Skip if this is a regular edge superseded by a shortcut.
+   if (shortcuts & meta.edge->superseded()) {
+     return false;
+@@ -534,6 +536,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+                                 const sif::mode_costing_t& mode_costing,
+                                 const sif::travel_mode_t mode,
+                                 const Options& options) {
++  owm::Count(owm::kSearches);
+   // Set the mode and costing
+   mode_ = mode;
+   costing_ = mode_costing[static_cast<uint32_t>(mode_)];
+@@ -769,6 +772,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+       expand_reverse = false;
+ 
+       // setting this edge as settled
++      owm::Count(owm::kSettled);
+       if (expansion_callback_) {
+         const auto prev_pred = fwd_pred.predecessor() == kInvalidLabel
+                                    ? GraphId{}
+@@ -824,6 +828,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+       expand_reverse = true;
+ 
+       // setting this edge as settled, sending the opposing because this is the reverse tree
++      owm::Count(owm::kSettled);
+       if (expansion_callback_) {
+         const auto prev_pred = rev_pred.predecessor() == kInvalidLabel
+                                    ? GraphId{}
+diff --git a/src/thor/lower_bounds.cc b/src/thor/lower_bounds.cc
+index 4d9d756..a4841b6 100644
+--- a/src/thor/lower_bounds.cc
++++ b/src/thor/lower_bounds.cc
+@@ -1,4 +1,5 @@
+ #include "thor/lower_bounds.h"
++#include "thor/owm_count.h"
+ #include "baldr/graphtileheader.h"
+ #include "baldr/rapidjson_utils.h"
+ #include "exceptions.h"
+@@ -422,6 +423,7 @@ float LowerBounds::Opposite(const GraphId& node, uint32_t between) {
+ }
+ 
+ float LowerBounds::Get(const GraphId& node) {
++  owm::Count(owm::kBounds);
+   const auto vertex = VertexOf(node);
+   if (vertex == kNone) {
+     return std::numeric_limits<float>::infinity();
+@@ -491,9 +493,11 @@ uint32_t LowerBounds::Evaluate(uint32_t vertex) {
+   if (slot != kUnknown && slot != kFetched) {
+     return slot;
+   }
++  owm::Count(owm::kVertices);
+   const auto end = from_ends_.find(vertex);
+   uint32_t best = end == from_ends_.end() ? kNone : end->second;
+   Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
++    owm::Count(owm::kArcs);
+     const auto weight = to_ ? arc.out : arc.in;
+     if (weight >= best) {
+       return; // also when closed in that direction
+diff --git a/src/thor/unidirectional_astar.cc b/src/thor/unidirectional_astar.cc
+index bb713b1..6905b81 100644
+--- a/src/thor/unidirectional_astar.cc
++++ b/src/thor/unidirectional_astar.cc
+@@ -1,4 +1,5 @@
+ #include "thor/unidirectional_astar.h"
++#include "thor/owm_count.h"
+ #include "baldr/graphconstants.h"
+ #include "midgard/logging.h"
+ #include "sif/hierarchylimits.h"
+@@ -173,6 +174,7 @@ inline bool UnidirectionalAStar<expansion_direction, FORWARD>::ExpandInner(
+     const TimeInfo& time_info,
+     const valhalla::Location& /*destination*/,
+     std::pair<int32_t, float>& best_path) {
++  owm::Count(owm::kLooked);
+ 
+   // Skip shortcut edges for time dependent routes
+   // TODO(danpat): why?
+@@ -490,6 +492,7 @@ std::vector<std::vector<PathInfo>> UnidirectionalAStar<expansion_direction, FORW
+     const sif::mode_costing_t& mode_costing,
+     const travel_mode_t mode,
+     const Options& options) {
++  owm::Count(owm::kSearches);
+   // Set the mode and costing
+   mode_ = mode;
+   costing_ = mode_costing[static_cast<uint32_t>(mode_)];
+@@ -581,6 +584,7 @@ std::vector<std::vector<PathInfo>> UnidirectionalAStar<expansion_direction, FORW
+     }
+ 
+     // setting this edge as settled
++    owm::Count(owm::kSettled);
+     if (expansion_callback_) {
+       auto expansion_type =
+           FORWARD ? Expansion_ExpansionType_forward : Expansion_ExpansionType_reverse;
+diff --git a/src/thor/worker.cc b/src/thor/worker.cc
+index aba42e9..2bfa37c 100644
+--- a/src/thor/worker.cc
++++ b/src/thor/worker.cc
+@@ -1,4 +1,5 @@
+ #include "thor/worker.h"
++#include "thor/owm_count.h"
+ #include "midgard/logging.h"
+ #include "thor/isochrone.h"
+ 
+@@ -355,6 +356,7 @@ void thor_worker_t::log_admin(const valhalla::TripLeg& trip_path) {
+ }
+ 
+ void thor_worker_t::cleanup() {
++  owm::Count(owm::kRequests);
+   service_worker_t::cleanup();
+   bidir_astar.Clear();
+   best_astar_.Clear();
+diff --git a/valhalla/thor/owm_count.h b/valhalla/thor/owm_count.h
+new file mode 100644
+index 0000000..bab1206
+--- /dev/null
++++ b/valhalla/thor/owm_count.h
+@@ -0,0 +1,40 @@
++#pragma once
++// Trial: counts of a search's work, in a file that is mapped, so that a script reads them
++#include <atomic>
++#include <cstdint>
++#include <cstdlib>
++#include <fcntl.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include <unordered_map>
++namespace owm {
++enum { kSearches, kSettled, kLooked, kBounds, kVertices, kArcs, kTiles, kTileCalls, kRequests, kAll };
++inline std::atomic<uint64_t>* Counts() {
++  static std::atomic<uint64_t>* counts = [] {
++    static std::atomic<uint64_t> none[kAll];
++    const char* path = std::getenv("COUNT_FILE");
++    const int fd = path ? open(path, O_RDWR | O_CREAT, 0666) : -1;
++    if (fd < 0 || ftruncate(fd, 4096) != 0) {
++      return none;
++    }
++    void* map = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    close(fd);
++    return map == MAP_FAILED ? none : static_cast<std::atomic<uint64_t>*>(map);
++  }();
++  return counts;
++}
++inline void Count(int what) {
++  Counts()[what].fetch_add(1, std::memory_order_relaxed);
++}
++// a tile counts once per request (and thread)
++inline void CountTile(uint64_t tile) {
++  thread_local std::unordered_map<uint64_t, uint64_t> seen;
++  const uint64_t request = Counts()[kRequests].load(std::memory_order_relaxed) + 1;
++  Count(kTileCalls);
++  auto& last = seen[tile];
++  if (last != request) {
++    last = request;
++    Count(kTiles);
++  }
++}
++} // namespace owm

@@ -25,6 +25,7 @@ if [[ ${EARLY:-false} == true ]]; then early "$2"; else
 fetch 1 data-europe51-20261226 0
 [[ -n $1 ]] || { cp -al g1 g2; for f in valhalla.json traffic.tar; do rm "g2/$f"; cp "g1/$f" "g2/$f"; done; } # dry run: the same graph twice
 fi
+[[ ${START:-true} == true ]] || exit 0
 for n in 1 2; do
   docker run -d --name "v$n" --memory 7g --memory-swap 7g --user "$(id -u):$(id -g)" -p "127.0.0.1:800$n:8002" -v "$PWD/g$n:/custom_files" \
     -e use_tiles_ignore_pbf=True -e build_admins=True -e build_time_zones=True -e build_elevation=False -e traffic_name=traffic -e server_threads=6 -e VALHALLA_WARM_UP=1 "$IMAGE"
