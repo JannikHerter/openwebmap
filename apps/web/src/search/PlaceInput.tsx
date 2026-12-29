@@ -232,7 +232,9 @@ export function PlaceInput({
   const [active, setActive] = useState(-1);
   /** How many options "Show more" opened, for the text they are of. */
   const [more, setMore] = useState({ text: "", limit: PAGE });
-  const [location, setLocation] = useState<"waiting" | "error">();
+  // Keep a pending "near me" query visible even after blur restores the field's old value.
+  const [location, setLocation] = useState<"waiting" | "error" | { query: string }>();
+  const nearbyQuery = typeof location === "object" ? location.query : undefined;
   /** The place an intent's "in Köln" names, and the query it was looked up for. */
   const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
   const listId = useId();
@@ -621,6 +623,11 @@ export function PlaceInput({
     };
   }, [choiceKey, value?.id]);
 
+  function cancelLocation() {
+    choice.current++;
+    setLocation(undefined);
+  }
+
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
     if (place.id === MORE_ID) {
@@ -647,19 +654,25 @@ export function PlaceInput({
     const asked = intent ?? (anchor ? parsed.guess : undefined);
     if (place.id === INTENT_ID && onCategory && asked) {
       setText("");
-      // "near me": around the user if they let us know where they are, else as usual; a recent
-      // position at once (asking for one can take seconds, with nothing to see meanwhile)
-      const fix = lastPosition();
-      const recent: Place | undefined =
-        fix && Date.now() - fix.at < PIVOT_POSITION_MAX_AGE_MS
-          ? { id: "my-location", name: t("myLocation"), lngLat: fix.lngLat, isMyLocation: true }
-          : undefined;
-      const around =
-        anchor ??
-        (asked.nearMe
-          ? (recent ?? (await myLocationPlace("nearby").catch(() => undefined)))
-          : undefined);
-      if (id === choice.current) onCategory(asked, around);
+      let around = anchor;
+      if (!around && asked.nearMe) {
+        const fix = lastPosition();
+        if (fix && Date.now() - fix.at < PIVOT_POSITION_MAX_AGE_MS) {
+          around = {
+            id: "my-location",
+            name: t("myLocation"),
+            lngLat: fix.lngLat,
+            isMyLocation: true,
+          };
+        } else {
+          setLocation({ query: text });
+          around = await myLocationPlace("nearby").catch(() => undefined);
+          if (id !== choice.current) return;
+          setLocation(undefined);
+        }
+      }
+      // Without a fix the list still opens around the map or the selected place.
+      onCategory(asked, around);
       return;
     }
     if (place.id.startsWith(BRAND_PREFIX)) {
@@ -705,12 +718,12 @@ export function PlaceInput({
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           placeholder={placeholder}
-          value={text}
+          value={nearbyQuery ?? text}
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
           autoFocus={autoFocus}
           onClick={endQuiet}
           onChange={(e) => {
-            choice.current++;
+            cancelLocation();
             onEdit?.();
             endQuiet();
             // Handle a pasted link before the typeahead can send it to the geocoder.
@@ -751,7 +764,6 @@ export function PlaceInput({
               lastSent.current = undefined;
             setText(e.target.value);
             setActive(-1);
-            setLocation(undefined);
             enterPending.current = false;
             picked.current = false;
             if (!e.target.value) onChange(null);
@@ -760,6 +772,10 @@ export function PlaceInput({
             // Moving straight back to this field mustn't erase what we type next.
             // A quick GPS denial or the next waypoint can bring focus back before blur ran.
             clearTimeout(blurTimer.current);
+            if (nearbyQuery) {
+              cancelLocation();
+              setText(nearbyQuery);
+            }
             setFocused(true);
             if (!quiet) onFocusChange?.(true);
             e.target.select();
@@ -804,7 +820,11 @@ export function PlaceInput({
               if (stale) {
                 enterPending.current = true;
                 sendNow.current?.();
-              } else if (option) void choose(option);
+              } else if (option) {
+                // Otherwise this Enter can also click Cancel as it takes focus.
+                e.preventDefault();
+                void choose(option);
+              }
             } else if (e.key === "Escape") {
               // A search input can clear itself after blur, removing an unchanged waypoint.
               if (text === value?.name) e.preventDefault();
@@ -819,6 +839,28 @@ export function PlaceInput({
         ) : null}
         {trailing}
       </div>
+      {nearbyQuery ? (
+        <div className="nearby-wait">
+          <span role="status" id={`${listId}-waiting`}>
+            {t("liveWaiting")}
+          </span>
+          <button
+            type="button"
+            className="link-button"
+            aria-describedby={`${listId}-waiting`}
+            // biome-ignore lint/a11y/noAutofocus: keep keyboard control after dismissing the search keyboard
+            autoFocus
+            onClick={cancelLocation}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              cancelLocation();
+            }}
+          >
+            {t("cancel")}
+          </button>
+        </div>
+      ) : null}
       {location === "waiting" ? (
         <p className="status" role="status">
           {t("gpsWaiting")}
