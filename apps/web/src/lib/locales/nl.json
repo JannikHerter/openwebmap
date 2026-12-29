@@ -1012,7 +1012,7 @@
   "evStopsN": "Laadstops: {n}",
   "evAfter": "na {distance}",
   "evAddStops": "Aan de route toevoegen",
-  "evAssumes": "Begint met {start} accu en rekent met het hogere verbruik: ook dan blijft bij elke lader en op de bestemming minstens {reserve} over. Controleer de beschikbaarheid voor vertrek.",
+  "evAssumes": "De planning gaat uit van {start} bij vertrek en het hogere verbruik. Je wilt bij elke laadpaal en op je bestemming minstens {reserve} overhouden. Controleer voor vertrek of de laadpalen beschikbaar zijn.",
   "evBasis": "Het verbruik volgt uit de snelheid op elke weg, {climb} en {temp}. Je bereik geldt als opgave van de fabrikant (WLTP). Ook belading, wind en rijstijl veranderen het.",
   "evClimb": "{up} m omhoog",
   "evClimbUnknown": "geen hellingen (hoogtes niet bekend)",

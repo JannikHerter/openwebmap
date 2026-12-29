@@ -438,6 +438,29 @@ class GeocoderTest {
     }
 
     @Test
+    fun `opens the station listed as historic even when its name is abbreviated`() {
+        val listing = at("W22764481", "Dresden Hauptbahnhof", 13.731467, 51.040393, "historic=railway_station", "Q704354")
+        val station = at("N25397500", "Dresden Hbf", 13.732077, 51.040245, "railway=station", "Q704354")
+        val works = at("W394612097", "Dresden Hauptbahnhof: Erneuerung Hallendach", 13.736, 51.04, "landuse=construction")
+        val results = mergeResults(listOf(listing, station, works), listOf(listing, station), listing.name, 8)
+        assertEquals(listOf(station, works), results)
+        assertEquals(listOf(station), mergeResults(listOf(listing), listOf(station), listing.name, 1))
+        assertEquals(listOf(listing), mergeResults(listOf(listing), emptyList(), listing.name, 8))
+    }
+
+    @Test
+    fun `keeps a former station unless a nearby station shares its Wikidata item`() {
+        val old = at("W1", "Bahnhof", 8.0, 50.0, "historic=railway_station")
+        val station = at("N2", old.name, 8.001, 50.0, "railway=station")
+        val listed = old.copy(tags = mapOf("wikidata" to "Q1"))
+        val other = station.copy(tags = mapOf("wikidata" to "Q2"))
+        val far = station.copy(tags = listed.tags, lngLat = LngLat(8.01, 50.0))
+        for (pair in listOf(listOf(old, station), listOf(listed, other), listOf(listed, far))) {
+            assertEquals(pair, mergeResults(pair, emptyList(), old.name, 8))
+        }
+    }
+
+    @Test
     fun `keeps a landmark beside the station named after it`() {
         val berlin = SearchView(LngLat(13.41, 52.52), 10.0)
         val gate = at("W518071791", "Brandenburger Tor", 13.3777, 52.5163, "tourism=attraction", "Q82425")

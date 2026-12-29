@@ -498,15 +498,16 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
      * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
-     * this app can credit ([WARNING_SOURCES]). A failed request has unknown coverage.
+     * this app can credit ([WARNING_SOURCES]). Null on failure, distinct from an older
+     * server reporting an empty list without coverage.
      */
-    suspend fun warnings(points: List<LngLat>): WarningsResponse {
+    suspend fun warnings(points: List<LngLat>): WarningsResponse? {
         if (points.isEmpty()) return WarningsResponse(emptyList())
         val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
         val answer = get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
-        ) ?: return WarningsResponse(emptyList())
+        ) ?: return null
         return if (answer.coverage.size == points.size) answer else answer.copy(coverage = emptyList())
     }
 

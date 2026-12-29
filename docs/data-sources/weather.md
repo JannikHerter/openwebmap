@@ -6,7 +6,11 @@ for sources still missing, the evidence for each decision and the remaining cove
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
-samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
+samples along a route). While a place or route is on screen, both apps ask again every
+four minutes. Android pauses the repeats while offline. On return the apps catch up
+once if due. A warning drops off at its expiry even between requests. A map layer
+shows all of them as areas ([below](#on-the-map)).
+Browsers never contact the weather services.
 
 The point response has one `coverage` value per point in request order. The service looks
 up the country using the shared borders and checks the feeds the client can credit, using
@@ -132,7 +136,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 | Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
-| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
+| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start card, open places and routes ask every 4 |
 | The disclaimer about delays | The source lines keep the exact English text in every language. The [unsent draft](licence-requests.md#meteoalarms-area-outlines) asks whether we may translate it. |
 
 **Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all

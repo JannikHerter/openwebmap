@@ -3500,6 +3500,15 @@ open class AppFlowTest : AppTest() {
         assertTrue(vm().tripLink()!!.contains("chgKw=bnetza%3A150"))
         scrollToInSheet("evStops")
         saveScreen("shared-charging-stop", "evStops")
+
+        // The charger is still within reach, but getting there uses some of the requested reserve.
+        tap("optionsChip")
+        tap("evReserve")
+        tap("evReserve-40")
+        waitForText(app.getString(R.string.evBelowReserve))
+        scrollToInSheet("evStops")
+        saveScreen("shared-charging-below-reserve", "evStops")
+        compose.onNodeWithText("Your reserve target is 40%", substring = true).assertExists()
     }
 
     @Test

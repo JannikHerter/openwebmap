@@ -163,7 +163,7 @@ class PlacesApiTest {
     @Test
     fun `weather warnings at points are asked for at four decimals, with the publisher's texts in a language`() = runTest {
         http.on("/api/places/v1/warnings") { ok(org.openwebmap.app.testing.fixture("places/warnings.json")) }
-        val warnings = api.warnings(listOf(org.openwebmap.app.core.geo.LngLat(6.95831, 50.94129), org.openwebmap.app.core.geo.LngLat(5.1, 52.09))).warnings
+        val warnings = api.warnings(listOf(org.openwebmap.app.core.geo.LngLat(6.95831, 50.94129), org.openwebmap.app.core.geo.LngLat(5.1, 52.09)))!!.warnings
         assertEquals("6.9583,50.9413;5.1000,52.0900", http.to("/api/places/v1/warnings").single().param("points"))
         assertEquals(listOf("severe", "moderate"), warnings.map { it.severity })
         // DWD writes German; KNMI Dutch with an English translation; French has neither
@@ -187,10 +187,12 @@ class PlacesApiTest {
         assertEquals(WarningsResponse(emptyList()), api.warnings(emptyList()))
         assertTrue(http.requests.isEmpty())
         http.on("/api/places/v1/warnings") { HttpResponse(502, "") }
+        assertNull(api.warnings(listOf(dom.lngLat)))
+        http.on("/api/places/v1/warnings") { ok("""{"warnings":[]}""") }
         assertEquals(WarningsResponse(emptyList()), api.warnings(listOf(dom.lngLat)))
         http.on("/api/places/v1/warnings") { ok("""{"warnings":[],"coverage":["covered"]}""") }
-        assertEquals(listOf("covered"), api.warnings(listOf(dom.lngLat)).coverage)
-        assertTrue(api.warnings(listOf(dom.lngLat, dom.lngLat)).coverage.isEmpty())
+        assertEquals(listOf("covered"), api.warnings(listOf(dom.lngLat))!!.coverage)
+        assertTrue(api.warnings(listOf(dom.lngLat, dom.lngLat))!!.coverage.isEmpty())
     }
 
     @Test

@@ -1012,7 +1012,7 @@
   "evStopsN": "Charging stops: {n}",
   "evAfter": "after {distance}",
   "evAddStops": "Add them to the route",
-  "evAssumes": "Starts with {start} and plans for the higher use: even then at least {reserve} is left at every charger and at the destination. Check availability before you go.",
+  "evAssumes": "The plan assumes {start} at departure and uses the higher energy estimate. Your reserve target is {reserve} at each charger and at your destination. Check charger availability before you go.",
   "evBasis": "The use comes from the speed on each road, {climb} and {temp}. Your range counts as the car maker's figure (WLTP). Load, wind and driving style change it too.",
   "evClimb": "{up} m uphill",
   "evClimbUnknown": "no hills (heights not known)",

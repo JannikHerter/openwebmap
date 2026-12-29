@@ -491,6 +491,27 @@ same trips (later ones for "arrive by"), each asked alone, p50 / p95. For the sl
   afterwards. No connection is lost, the next page has it (10 of 475,000 random questions, all with a stop at one end or a
   longest travel time).
 
+### A smaller graph for the lower bounds
+
+`nigiri-bounds.patch` and `motis.bounds.patch`. For the lower bounds, each search goes through a graph of all stops, from the
+destination outwards. With 29 countries that was about a fifth of a search's CPU time, most of it waiting for memory. The import
+now writes this graph a second time, into `tt_bounds.bin` next to `tt.bin`:
+
+- **Without useless edges.** An express train's edge from A to D goes if A–B–C–D takes no longer. About 40 % of the edges
+  go with 29 countries, almost half with Great Britain. All distances stay the same, so the answers do, too.
+- **Sorted by place.** Stops close to each other on the map are close to each other in the file, so a search needs less memory at a time.
+
+The server maps the file, like `tt.bin`. At the start it compares a checksum of the timetable's own graphs. Without the file, or
+if it's broken or from another timetable, it searches the timetable's graphs as before and says so in its log (`tt_bounds.bin`).
+`tt.bin` keeps its format and its graphs (realtime updates compare with them), and an image without the patches ignores the
+file. So image and timetable can be switched, and switched back, on their own.
+
+Measured on GitHub's runners (2026-12-29, 420 trips, CPU time against the same timetable without the file): 3 to 5 % less with
+29 countries, 5 % less with Great Britain as well. All answers are the same, also with recorded live data (330). The file has
+106 MB (129 MB). MOTIS' own memory doesn't grow, nor does the import's.
+
+Tests: `routing.bounds_graph_*`, `routing.lower_bounds_same_as_dijkstra`, and `scripts/ci/smoke-transit-walks.py` for the import.
+
 ## Equal arrival and departure times once
 
 `nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop

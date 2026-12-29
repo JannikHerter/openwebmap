@@ -1,4 +1,6 @@
 /** The start page's search box: finds places by name until the app's own is there (handover.ts). */
+import type { PhotonFeature } from "../search/photon.ts";
+import { stationsForListings } from "../search/stationListings.ts";
 import type { Texts } from "./first.ts";
 
 export interface FirstSearch {
@@ -15,11 +17,6 @@ export interface FirstSearch {
    */
   whenQuiet(run: () => void): void;
   remove(): void;
-}
-
-interface Found {
-  geometry: { coordinates: [number, number] };
-  properties: Record<string, string | number | undefined> & { extent?: number[] };
 }
 
 const DEBOUNCE_MS = 120;
@@ -61,7 +58,7 @@ export function startSearch(
     const q = input.value.trim();
     const id = ++sent;
     asked = q;
-    let found: Found[] = [];
+    let found: PhotonFeature[] = [];
     if (q.length > 1) {
       const { center, zoom } = view();
       const params = new URLSearchParams({
@@ -88,7 +85,13 @@ export function startSearch(
     if (id < shown) return;
     shown = id;
     listed = q;
-    show(found.map(row));
+    const places = found.map((f) => ({
+      feature: f,
+      category: `${f.properties.osm_key}=${f.properties.osm_value}`,
+      tags: f.properties.extra,
+      lngLat: f.geometry.coordinates,
+    }));
+    show(stationsForListings(places).map((p) => row(p.feature)));
     if (entered && q === input.value.trim()) {
       entered = false; // also with nothing to choose
       choose();
@@ -107,7 +110,7 @@ export function startSearch(
     show([]);
   };
   const choose = () => (list.firstElementChild as HTMLElement | null)?.click();
-  const row = ({ properties: p, geometry }: Found) => {
+  const row = ({ properties: p, geometry }: PhotonFeature) => {
     const street = [p.street, p.housenumber].filter(Boolean).join(" ");
     const name = String(p.name ?? street);
     const town = [p.postcode, p.city].filter(Boolean).join(" ");

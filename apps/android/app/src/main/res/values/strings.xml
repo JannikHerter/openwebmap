@@ -715,7 +715,7 @@
     <string name="evChargeMin">≈ %1$s min charging</string>
     <string name="evTotal">About %1$s of charging: %2$s with the stops.</string>
     <string name="evAddStops">Add them to the route</string>
-    <string name="evAssumes">Starts with %1$s and plans for the higher use: even then at least %2$s is left at every charger and at the destination. Check availability before you go.</string>
+    <string name="evAssumes">The plan assumes %1$s at departure and uses the higher energy estimate. Your reserve target is %2$s at each charger and at your destination. Check charger availability before you go.</string>
     <string name="evBasis">The use comes from the speed on each road, %1$s and %2$s. Your range counts as the car maker\'s figure (WLTP). Load, wind and driving style change it too.</string>
     <string name="evClimb">%1$s m uphill</string>
     <string name="evClimbUnknown">no hills (heights not known)</string>
