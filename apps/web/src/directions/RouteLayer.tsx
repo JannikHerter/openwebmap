@@ -14,7 +14,7 @@ import { isMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import { fitTrip, fitWhenTaller, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
-import { missedStops, stopsToReach } from "./routeDetails.ts";
+import { missedStops, stopsToReach } from "./missedStops.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
