@@ -4,7 +4,7 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 25 } # (only the tests; with the packs 45)
+    with: { jobs: 2, minutes: 20 } # (only the tests; with the packs 45)
   format5:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -82,8 +82,7 @@ jobs:
         with: { name: format5, path: "times-*.json\nresult-*\ncompare.md\ndiffer.json\nfiles/build-*.txt\nfiles/*.wasm\n*.log" }
       - name: Did all checks pass?
         run: "! ls failed-*"
-  levels:
-    if: false # (#1282 is in what the other job tests) # (the tests of every pull request of the stack by itself)
+  levels: # (the tests of every pull request of the stack by itself)
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
     runs-on: ubuntu-latest
