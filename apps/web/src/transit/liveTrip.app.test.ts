@@ -1,5 +1,9 @@
 // @vitest-environment page
+
 import { expect, test } from "vitest";
+import replay from "../../../android/app/src/test/resources/fixtures/transit/updates.json" with {
+  type: "json",
+};
 import { button, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import plans from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
@@ -42,7 +46,7 @@ async function openLive() {
     return { legs: [{ ...leg, from, to, realTime: true, cancelled: cancelled === true }] };
   };
   const app = await openApp(URL_, {
-    now: "2026-11-20T17:40:00Z",
+    now: replay.from,
     timeZone: "Europe/Berlin",
     routes: { ...driveRoutes, [PLAN]: plan, [TRIP]: answer },
   });
@@ -131,4 +135,39 @@ test("nothing is asked while the page is hidden, and at once when it is back", a
   } finally {
     Reflect.deleteProperty(document, "hidden");
   }
+});
+
+test("the open trip recovers after a missed change and a cancellation", async () => {
+  const { $, now, status, id, asked } = await openLive();
+  expect([id(0, 1), id(0, 3), id(1, 1)]).toEqual([
+    replay.feeder,
+    replay.connection,
+    replay.fallback,
+  ]);
+  expect(status()).toContain("only the timetable");
+  const searches = asked(PLAN).length;
+  let previous = Date.parse(replay.from);
+  for (const [i, update] of replay.updates.entries()) {
+    now[replay.feeder] = update;
+    await tick(Date.parse(update.at) - previous);
+    previous = Date.parse(update.at);
+    await waitFor(() => expect(status()).toContain(`Live times, as of 6:4${i + 1}`));
+    if (i === 0) {
+      expect(status()).toContain("no longer works");
+      expect(status()).toContain("7:11 PM instead");
+      expect(
+        asked(TRIP)
+          .map((u) => u.searchParams.get("tripId"))
+          .sort(),
+      ).toEqual([replay.feeder, replay.connection, replay.fallback].sort());
+    } else if (i === 1) {
+      expect(status()).toContain("RB 48 from Köln Hbf is cancelled.");
+      expect(status()).not.toContain("no longer works");
+    }
+  }
+  expect(status()).not.toMatch(/cancelled|no longer works|instead/);
+  expect($(".legs")?.textContent).toContain("6:54 PM");
+  expect($(".legs")?.textContent).not.toContain("Not enough time to change");
+  expect($(".itinerary-option")?.textContent).not.toMatch(/cancelled|no longer works/);
+  expect(asked(PLAN)).toHaveLength(searches);
 });

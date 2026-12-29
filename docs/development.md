@@ -1410,6 +1410,63 @@ OWM_GATEWAY=https://openwebmap.org OWM_E2E_PREVIEW=1 OWM_E2E_WORKERS=1 pnpm --fi
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
 
+### Replaying a closure, missed train, import or drive
+
+From a prepared worktree, including after a reboot, run:
+
+```bash
+CONTAINER_ENGINE=podman scripts/dev/replay.sh
+```
+
+With Docker, omit the variable and check that its daemon is running. On a new machine run
+`scripts/dev/setup-worktree.sh` in the worktree, set up [the Android SDK and JDK
+21](android.md#building-and-running) and cache the image from the first `ARG BASE` of
+`infra/valhalla/Dockerfile` (e.g. `podman pull ghcr.io/valhalla/valhalla-scripted:3.9.3`).
+The [core runner](android.md#core-tests-without-gradle) uses Gradle's cached dependencies.
+Run the Android group first to populate those if needed. No shared stack, running app, phone
+or downloaded map is used. Use only synthetic inputs or permitted fixtures, never someone's
+tracks or export. The four groups can also run separately, for example
+`scripts/dev/replay.sh web`.
+
+| Group | What to look for |
+|---|---|
+| `traffic` | On a six-node graph built for this run, Valhalla takes Bridge east, then Bypass, then Bridge again. Westbound and without current speeds the route never changes. |
+| `web` | Vitest runs the transit service's change tests and the web app. Follow the open trip through three refreshes, use the actual import controls, drive off course, and return from nearby results with card Back and browser Back. The nearby tests also keep or clear filters and search a new map area. |
+| `core` | Kotlin replays the same train updates and a drive past a stop, checks speech and new waypoints, and runs the importer cases. |
+| `android` | Robolectric runs the picker and navigation flows, parking reminders and offline store. A delayed alarm fires while stopped. After a partial download, metered Wi-Fi blocks the retry and unmetered Wi-Fi resumes at byte three. |
+
+**What changes during each replay**
+
+- The traffic unit tests already check parsing, matching, expiry and archive slots. The
+  separate [route check](../apps/traffic/scripts/replay-closure.ts) gives the Autobahn poller
+  a scheduled closure, advances its clock through the start and end, and lets the real
+  matcher and writer change one directed edge. A single router reads that private archive
+  throughout. The only mount is a fresh directory, removed with the container at the end.
+  No feed is contacted. A live check still needs [a current event and the deployed
+  graph](data-sources/traffic.md#verifying).
+- The existing Köln plan and individual delay cases supply the timetable and trip ids.
+  [The updates](../apps/android/app/src/test/resources/fixtures/transit/updates.json) are
+  synthetic, Germany, 20 November 2026. At 17:40 UTC the change has two minutes to spare.
+  At 17:41 RB 48 is six minutes late, at 17:42 it is cancelled, at 17:43 it is on time
+  again. The service computes the change and recommendation. The clients refresh that same
+  connection and its timestamp. The gateway sends `/v6/trip` directly to MOTIS, whose replies
+  are simulated here. Checking publisher freshness, GTFS-RT matching and the region's
+  current timetable still needs the feeds and MOTIS.
+- Both apps already read GPX and ZIP files in parser tests. The UI tests choose North from
+  Settings and South from Trip tools, with no waypoints to save. A Takeout ZIP is cancelled,
+  reopened and imported once despite duplicate rows. Web also runs out of storage before a
+  successful retry. The tests supply a File to the web input and a document result to the
+  Android activity. Neither client registers a GPX file-open or file-share target here.
+  The native picker, Android providers and Safari's stream and file handling need separate
+  checks on those systems.
+- Existing GPS and overview tests cover lost signal, background time and re-centring.
+  Both clients now take the same three off-route fixes and recorded route change in overview.
+  In a second drive a GPS gap after a stop must leave the stop out of the reroute and the
+  spoken arrival must occur only once. The Android activity also stops and resumes while
+  guidance continues. The harnesses check camera state and speech requests. Real satellite
+  reception, rendered frames, audible speech, alarm delivery under vendor power management
+  and a radio handoff still need hardware.
+
 ### Web tests
 
 Three kinds, the cheapest that can show the bug:

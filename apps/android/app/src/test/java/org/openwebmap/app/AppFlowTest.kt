@@ -73,6 +73,7 @@ import org.openwebmap.app.ui.clockTime
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
@@ -1794,6 +1795,80 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("switches the recorded route after a missed turn")
+    fun reroutingInOverviewKeepsTheOverviewUntilRecenter() {
+        launch()
+        val navigation = app.container.navigation
+        val phone = app.container.location as FakeLocation
+        val stops = listOf(Place("start", "Ehrenfeld", LngLat(6.9183, 50.9512)), Place("goal", "Koelnmesse", LngLat(6.9805, 50.9423)))
+        val http = fakeHttp()
+        http.routeFixture = "route/koeln-car.json"
+        val drive = runBlocking {
+            app.container.router.liveRoute(stops.map { it.lngLat }, TravelMode.CAR, RouteOptions(), id = "drive")
+        }
+        runBlocking { phone.moveTo(drive.shape.first()) }
+        scenario!!.onActivity { navigation.start(drive, stops, RouteOptions()) }
+        waitForTag("navOverview")
+        compose.onNodeWithTag("navOverview").performClick()
+        waitForTag("navRecenter")
+        http.routeFixture = "route/koeln-car-reroute.json"
+        fun fits(shape: List<LngLat>) {
+            val middle = (shape.minOf { it.lon } + shape.maxOf { it.lon }) / 2
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    camera.tilt < 0.1 && camera.zoom <= 16.1 &&
+                        camera.target?.let { abs(it.longitude - middle) < 0.0005 } == true
+                }
+            }
+        }
+        fits(drive.shape)
+        val before = http.routeRequests.size
+        val start = SystemClock.elapsedRealtime()
+        val fixes = File("src/test/resources/fixtures/route/missed-turn.csv").readLines().map { row ->
+            val (seconds, lon, lat) = row.split(",")
+            val at = LngLat(lon.toDouble(), lat.toDouble())
+            val time = start + seconds.toLong() * 1000
+            compose.waitUntil(5_000) { SystemClock.elapsedRealtime() >= time }
+            runBlocking { phone.moveTo(at, elapsedMs = time, speedMps = 10.0) }
+            compose.waitUntil(10_000) { navigation.state.value?.fix?.lngLat == at }
+            if (seconds.toInt() < 3) assertEquals(before, http.routeRequests.size)
+            at
+        }
+        compose.waitUntil(15_000) { navigation.state.value?.route?.shape?.first() == fixes.last() }
+        assertEquals(before + 1, http.routeRequests.size)
+        assertEquals(stops.last(), navigation.state.value!!.destination)
+        compose.onNodeWithTag("navRecenter").assertIsDisplayed()
+        // The new route starts further east. A stale overview would still show the old centre.
+        fits(navigation.state.value!!.route.shape)
+        fun follows(at: LngLat) = compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val camera = map.cameraPosition
+                camera.tilt >= 49.9 && camera.target?.let { distanceM(LngLat(it.longitude, it.latitude), at) < 10 } == true
+            }
+        }
+        // A moving car is drawn ahead of its last fix. Stop on the new route before
+        // checking the camera against an exact position.
+        val changed = navigation.state.value!!.route
+        val stopped = pointAlong(changed.shape, cumulative(changed.shape), 50.0).point
+        runBlocking { phone.moveTo(stopped) }
+        compose.waitUntil(10_000) { navigation.state.value?.fix?.lngLat == stopped }
+        compose.onNodeWithTag("navRecenter").performClick()
+        follows(stopped)
+
+        // The activity stops. The same guidance session should keep taking new fixes.
+        val ahead = pointAlong(changed.shape, cumulative(changed.shape), 200.0).point
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        runBlocking { phone.moveTo(ahead) }
+        compose.waitUntil(10_000) { navigation.state.value?.fix?.lngLat == ahead }
+        assertTrue(navigation.serviceWanted.value)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        waitForTag("navOverview")
+        assertTrue(navigation.state.value!!.route === changed)
+        follows(ahead)
+    }
+
+    @Test
     @RecordedOnly("moves the phone along the recorded drive")
     fun routeOverviewFitsOnlyTheWayAheadAndRecentersOnTheLatestPosition() {
         launch()
@@ -2675,6 +2750,58 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { app.container.places.places.value.saved.map { it.place.name } == listOf("Aussicht") }
     }
 
+    /** Only the system picker is replaced. Deliver its result through the actual activity. */
+    private fun pickDocument(tag: String, name: String) {
+        val file = File("src/test/resources/fixtures", name).absoluteFile
+        tap(tag)
+        scenario!!.onActivity { activity ->
+            val picker = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.action)
+            shadowOf(activity).receiveResult(picker, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+        }
+    }
+
+    @Test
+    fun tripToolsRoutesOnlyTheFirstOfTwoGpxTracks() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("tripToolsToggle")
+        pickDocument("trackChoose", "two-tracks.gpx")
+        waitForTag("trackChoice0")
+        compose.onNodeWithTag("trackChoice1").assertTextContains("North", substring = true)
+        val model = vm()
+        assertNull(model.ui.value.track)
+        compose.onNodeWithTag("trackChoice0").performClick()
+        compose.waitUntil(20_000) { model.ui.value.route?.id == "track" }
+        assertEquals(listOf(LngLat(9.0, 48.0), LngLat(9.0, 48.01)), model.ui.value.track)
+        assertTrue(app.container.places.places.value.saved.isEmpty())
+    }
+
+    @Test
+    fun takeoutPreviewCanBeCancelledAndReopenedWithoutSavingDuplicates() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        fun pick() {
+            pickDocument("importPlaces", "takeout.zip")
+            waitForTag("importDialog")
+            waitForText(app.resources.getQuantityString(R.plurals.importSave, 2, 2))
+            assertTrue(app.container.places.places.value.saved.isEmpty())
+        }
+        pick()
+        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+        compose.waitUntil(10_000) { shown("importDialog") == 0 }
+        pick()
+        compose.onNodeWithTag("importSave").performClick()
+        waitForText(app.resources.getQuantityString(R.plurals.importedN, 1, 1))
+        val saved = app.container.places.places.value.saved.single()
+        assertEquals("Café", saved.place.name)
+        assertEquals("Ausflüge", saved.list)
+        assertEquals(LngLat(7.0, 50.0), saved.place.lngLat)
+    }
+
     @Test
     fun aGpxWithoutPlacesOffersItsTracksBeforeRoutingOneOfThem() {
         launch()
@@ -2682,11 +2809,7 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         waitForTag("settingsPanel")
         scrollToInSheet("importPlaces")
-        val gpx = """<gpx>
-            <trk><name>South</name><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk>
-            <trk><name>North</name><trkseg><trkpt lat="50.9413" lon="6.9583"/><trkpt lat="50.936596" lon="6.940605"/></trkseg></trk>
-        </gpx>"""
-        compose.runOnIdle { vm.importFiles { listOf(PickedFile("walk.gpx") { gpx.byteInputStream() }) } }
+        pickDocument("importPlaces", "two-tracks.gpx")
         waitForText(app.getString(R.string.importTracks))
         compose.onNodeWithTag("trackChoice0").assertTextContains("South", substring = true)
         assertNull(vm.ui.value.track)
