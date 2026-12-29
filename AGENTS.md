@@ -52,7 +52,7 @@ apps/android             Android app with Android Auto (Kotlin, Compose, MapLibr
 engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours so
                          far), behind `owm-ffi`, WebAssembly in the web app and a native library in the
                          Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
-                         static files of blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is
+                         static files of blocks, by byte range; `owm-search` is the search's ranking (docs/engine-search.md); `owm-graph` is
                          the road graph in cells of a pack, which tools/graph-pack makes from Valhalla's graph;
                          `owm-route` finds routes in it (ADR 0026, docs/engine-routing.md);
                          `owm-heights` makes terrain tiles from heights stored near their source's resolution,
