@@ -311,6 +311,9 @@ pub struct Report {
 pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let started = Instant::now();
     let log = |what: &str| eprintln!("{:6.1} s  {what}", started.elapsed().as_secs_f64());
+    if [o.threads, o.area, o.bucket, o.kinds].contains(&0) {
+        return Err(io::Error::other("--threads, --area, --bucket and --kinds are at least 1"));
+    }
     let e = Engine::open(index)?;
     let inside = |d: &Doc| {
         let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
@@ -2286,13 +2289,33 @@ mod tests {
                 let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
                 let mut host = Host::open(file, 0, Limits { shelf, ..Limits::default() }).unwrap();
                 let mut steps = 0;
-                while let Some(answer) = host.overlapped(&ask[0], steps).unwrap() {
-                    assert_eq!(answer, first[0]);
+                while let Some([one, other]) = host.overlapped(&ask[0], steps).unwrap() {
+                    assert_eq!((&one, &other), (&first[0], &first[0]));
                     steps += 1;
                 }
                 assert!(steps > 1, "{ask:?}");
             }
         }
+        // a block that arrives damaged: the search is refused, or it didn't need the block and answers the same
+        let mut unneeded = 0;
+        for q in ["Ke", "Ke%20St", "Dorp%20Kerkst", "Kerkstraat%2015%20Steenhuffel", "Steenhuffel%20Xqzz"] {
+            let ask = [format!("/api?q={q}&limit=5&lon=4.31&lat=51.01&zoom=13")];
+            let open = |broken| {
+                let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+                let host = Host::open(file, 1 << 24, Limits::default()).unwrap();
+                Host { broken, ..host }
+            };
+            let mut host = open(None);
+            let first = host.round(&ask).unwrap().0;
+            // (the first one is the root)
+            for block in &host.loaded[1..] {
+                if let Ok((answers, _)) = open(Some(*block)).round(&ask) {
+                    assert_eq!(answers, first, "{q}: {block:?}");
+                    unneeded += 1;
+                }
+            }
+        }
+        assert!(unneeded > 0);
         // the lists of a tag, those of the nearest areas first, and only so many bytes of them and the headers
         let near = |tagged: usize| {
             let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());

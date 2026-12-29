@@ -160,6 +160,8 @@ pub struct Header {
     /// where its block is
     pub at: u64,
     pub first_id: u32,
+    /// how many places the area has
+    count: u32,
     pub addresses: Rc<Addresses>,
     pub buckets: Vec<Bucket>,
     /// where every place is, by id
@@ -228,6 +230,7 @@ impl Header {
         Some(Header {
             at: area.header.at,
             first_id: area.first_id,
+            count: area.places,
             addresses,
             buckets,
             points,
@@ -275,7 +278,9 @@ impl Header {
     }
 
     pub fn places(&self, bytes: &[u8], shared: &Shared) -> Option<Vec<Place>> {
+        // (an id after the area's last one would stand for a place of the next area)
         places(&mut Reader(bytes), shared, self.first_id, &self.addresses)
+            .filter(|list| list.iter().all(|p| p.id - self.first_id < self.count))
     }
 }
 
@@ -395,6 +400,9 @@ impl PlacePoints {
             }
             for _ in 0..count {
                 id = id.checked_add(r.varint()?.try_into().ok()?)?;
+                if id - area.first_id >= area.places {
+                    return None;
+                }
                 lon = lon.checked_add(r.signed()?)?;
                 lat = lat.checked_add(r.signed()?)?;
                 let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
