@@ -183,6 +183,8 @@
   "closedNow": "Closed",
   "closesAt": "closes {time}",
   "opensAt": "opens {time}",
+  "closesOn": "closes {day} at {time}",
+  "opensOn": "opens {day} at {time}",
   "wheelchair": "Wheelchair access",
   "accessibility": "Accessibility",
   "toiletAccess": "Wheelchair access to toilets",

@@ -183,6 +183,8 @@
   "closedNow": "Geschlossen",
   "closesAt": "schließt um {time}",
   "opensAt": "öffnet um {time}",
+  "closesOn": "schließt {day} um {time}",
+  "opensOn": "öffnet {day} um {time}",
   "wheelchair": "Rollstuhlgerecht",
   "accessibility": "Barrierefreiheit",
   "toiletAccess": "Rollstuhlgerechtes WC",

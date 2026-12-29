@@ -191,6 +191,8 @@
   "closedNow": "مغلق",
   "closesAt": "يغلق {time}",
   "opensAt": "يفتح {time}",
+  "closesOn": "يغلق {day} الساعة {time}",
+  "opensOn": "يفتح {day} الساعة {time}",
   "wheelchair": "إمكانية الوصول بالكرسي المتحرك",
   "accessibility": "إمكانية الوصول",
   "toiletAccess": "إمكانية الوصول إلى دورات المياه بالكرسي المتحرك",
