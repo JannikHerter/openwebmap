@@ -1810,7 +1810,9 @@ class RouterTest {
             }
         }
         val options = RouteOptions(avoidTolls = true)
-        val times = router.laterDepartures(listOf(ehrenfeld, dom, messe), options, ten, nearby = listOf(2))
+        val times = laterDepartureTimes(ten).associateWith { at ->
+            router.departureDuration(listOf(ehrenfeld, dom, messe), options, at, nearby = listOf(2))
+        }
         assertEquals(listOf(ten + 1_800_000, ten + 3_600_000, ten + 7_200_000), times.keys.toList())
         assertEquals(listOf(450.0, null, 520.0), times.values.toList())
         assertEquals(3, http.requests.size)

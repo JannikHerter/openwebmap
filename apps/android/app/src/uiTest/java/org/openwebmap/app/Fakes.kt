@@ -429,6 +429,8 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
+    var beforeRouteReply: (suspend (String) -> Unit)? = null
+    @Volatile
     var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
     var routeFixture = "route-car.json"
@@ -518,6 +520,7 @@ class FakeHttp(private val context: Context) : Http {
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") {
             routesHeld?.await()
+            beforeRouteReply?.invoke(body)
             if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
         }
         if (path == "/api/route/trace_attributes" && "\"edge.speed_limit\"" in body) limitsHeld?.let {

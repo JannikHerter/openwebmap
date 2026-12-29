@@ -5213,10 +5213,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showSteps() = push(Panel.STEPS)
 
-    suspend fun laterDepartures(server: String, options: RouteOptions, fromMs: Long, nearby: List<Int>): Map<Long, Double?> {
+    /** One request at a time for the same trip. Give Steps each answer before asking for the next. */
+    suspend fun laterDepartures(
+        server: String, options: RouteOptions, departures: List<Long>, nearby: List<Int>, onTime: (Long, Double?) -> Unit,
+    ) {
         val points = tripPoints()
         val waitsS = staysS(_ui.value.visits(prefs.value))
-        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby, waitsS) }
+        for (at in departures) {
+            val seconds = c.computeForServer(server) { c.router.departureDuration(points, options, at, nearby, waitsS) }
+            onTime(at, seconds)
+        }
     }
 
     /**

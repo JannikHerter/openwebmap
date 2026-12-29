@@ -126,6 +126,7 @@ import org.openwebmap.app.core.api.forCard
 import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.laterDepartureTimes
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
@@ -1392,7 +1393,8 @@ internal class StepsState(val route: Route) {
     /** When the selected drive leaves, once its comparison with later departures was opened. */
     var departure by mutableStateOf<Long?>(null)
     var comparing by mutableStateOf(false)
-    var later by mutableStateOf<Map<Long, Double?>?>(null)
+    /** A missing key is still loading. A null value means the router had no estimate. */
+    val later = mutableStateMapOf<Long, Double?>()
 }
 
 /** The server to ask for later departures of the selected drive; null where they can't be compared. */
@@ -1410,8 +1412,12 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
 internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
     val server = departureServer(ui, prefs) ?: return
     val departure = steps.departure ?: return
-    if (steps.later == null) LaunchedEffect(steps, server, departure) {
-        steps.later = vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, departure, ui.route?.nearbyStops ?: steps.route.nearbyStops)
+    LaunchedEffect(steps, server, departure) {
+        // Coming back online can restart the effect. Keep the rows already answered.
+        val pending = laterDepartureTimes(departure).filterNot { it in steps.later }
+        vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, pending, ui.route?.nearbyStops ?: steps.route.nearbyStops) { at, seconds ->
+            steps.later[at] = seconds
+        }
     }
 }
 
@@ -1481,8 +1487,9 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                         val later = steps.later
                         val stayS = staysS(ui.visits(prefs)).sum()
                         DepartureRow(drive, start, drive.timeS, strings, stayS, selected = true)
-                        if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
-                        else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings, stayS)
+                        for (at in laterDepartureTimes(start)) {
+                            DepartureRow(drive, at, later[at], strings, stayS, loading = at !in later)
+                        }
                         Text(
                             stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1518,14 +1525,21 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
 }
 
 @Composable
-private fun DepartureRow(route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false) {
+private fun DepartureRow(
+    route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false, loading: Boolean = false,
+) {
     val context = LocalContext.current
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
         val span = if (seconds == null) stringResource(R.string.departAt, localClock(context, at, route.startZone))
         else clockSpan(context, at, route.startZone, at + ((seconds + stayS) * 1000).toLong(), route.endZone)
         Text(span, Modifier.weight(1f), color = color)
-        Text(seconds?.let { formatDuration(it, strings) } ?: stringResource(R.string.noDepartureEstimate), color = color, fontWeight = FontWeight.Medium)
+        val duration = when {
+            loading -> stringResource(R.string.loading)
+            seconds == null -> stringResource(R.string.noDepartureEstimate)
+            else -> formatDuration(seconds, strings)
+        }
+        Text(duration, color = color, fontWeight = FontWeight.Medium)
     }
 }
 

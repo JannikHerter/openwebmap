@@ -934,6 +934,8 @@ private fun VTrip.plannedLegs(planned: PlannedTime, visits: List<Visit?>): List<
 /** Both of these options would require extra lookups for each departure. */
 fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
 
+internal fun laterDepartureTimes(fromMs: Long): List<Long> = listOf(30, 60, 120).map { fromMs + it * 60_000L }
+
 /**
  * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
  * destination for an arrival, whatever zone the phone is in.
@@ -1900,23 +1902,19 @@ class Router(
     }
 
     /**
-     * One summary at a time for Steps. A missing time leaves a gap in the comparison.
+     * One summary for Steps. A missing time leaves a gap in the comparison.
      * `nearby`: the selected route's stops on a road nearby, the later trips' too. `waitsS`: the
      * seconds at its stops, not part of the times.
      */
-    suspend fun laterDepartures(
-        waypoints: List<LngLat>, options: RouteOptions, fromMs: Long, nearby: List<Int> = emptyList(), waitsS: List<Int> = emptyList(),
-    ): Map<Long, Double?> {
+    suspend fun departureDuration(
+        waypoints: List<LngLat>, options: RouteOptions, atMs: Long, nearby: List<Int> = emptyList(), waitsS: List<Int> = emptyList(),
+    ): Double? {
         require(options.canCompareDepartures())
-        return listOf(30, 60, 120).associate { minutes ->
-            val at = fromMs + minutes * 60_000L
-            at to routeDetail {
-                request(
-                    waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
-                    planned = PlannedTime(at), nearby = nearby, waitsS = waitsS,
-                )
-                    .takeUnless { it.local }?.trip?.summary?.time
-            }
+        return routeDetail {
+            request(
+                waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
+                planned = PlannedTime(atMs), nearby = nearby, waitsS = waitsS,
+            ).takeUnless { it.local }?.trip?.summary?.time
         }
     }
 
