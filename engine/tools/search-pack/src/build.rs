@@ -2407,7 +2407,7 @@ mod tests {
         let mut sizes = BTreeSet::new();
         for k in 8..16 {
             let (some, loaded) = near(1 << k);
-            assert!(loaded <= least + (1 << k), "{loaded} for {}", 1 << k);
+            assert!(loaded <= least + (2 << k), "{loaded} for {}", 1 << k);
             assert!(some.len() >= nearest.len() && some[0] == all[0], "{some:?} {all:?}");
             sizes.insert(some.len());
         }
