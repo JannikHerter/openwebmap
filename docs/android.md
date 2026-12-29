@@ -151,11 +151,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   finds a way without the time (it ignores live closures then, too), it is asked again with
   `ignore_closures` (timed, so the jams count). A route it gives is taken before the one
   without the time, and marked `passesClosure`. It is handled like the above, with its
-  own warning ("There is no way round a road closure"). The first answer had no path, so
-  the route passes at least one closure. With closures ignored it may also cross one that a
-  detour would have avoided (as the try without the time always could). The same when the router
-  moves the start, a stop or the destination to the far side of the closure instead of finding no
-  path ([architecture.md](architecture.md), "Cut off by a closure").
+  own warning ("There is no way round a road closure").
+  The same applies when the router moves a stop past a closure
+  ([architecture.md](architecture.md), "Cut off by a closure").
+  Valhalla lifts all closures at once. If the route crosses several, both apps try to
+  allow just one and exclude the others. They try the two reports nearest a stop in turn,
+  with five seconds in total for the lookup and detours. They check that the new line
+  still reaches the stops and avoids the other closures reported within 100 m of the
+  original line. A detour can meet a closure farther away. If the lookup or both attempts
+  fail, the original route through the closures keeps its warning.
 - **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
   high): without a way even without the time, the router may put the stop on another road
   within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
@@ -394,9 +398,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   around it, with a time bar to pick or play the frames; asked again every five minutes (web:
   `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (UBA,
-  IRCEL, EEA and [other networks](data-sources/weather.md#national-and-local-air-measurements), `/api/places/v1/air/stations?eea=1&national=1`), faded where the reading is over two hours old, a
+  IRCEL, EEA and [other networks](data-sources/weather.md#national-and-local-air-measurements), `/api/places/v1/air/stations?eea=1&national=1&sensors=1`), faded where the reading is over two hours old, a
   legend below the radar's bar, and a tap on a dot opens what was measured there. Asked again
   every 15 minutes, not offline (web: `weather/AirQualityLayer.tsx`, `core/model/Air.kt`).
+  Purple dots are [indicative PM2.5 sensors](data-sources/weather.md#outdoor-sensors-in-armenia).
+  They have their own legend and never supply a place rating.
 - **Weather warnings** (layers menu): their areas in the colour of the severity, now and for the
   next two days, countries without areas hatched; a tap zoomed out shows what holds there.
   Asked again every 4 minutes while the app is on the screen, not offline and not while
@@ -567,8 +573,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (chargers) or two (car parks) while it is on the screen. All nearby lists filter by "Open now"
   or a day and hour in the coming week on the place’s clock. Both require opening hours the
   app can read. The selected time stays on the phone. If the nearest 50 places have fewer
-  than three matches at that hour, the app also looks for less common kinds nearby, e.g.
-  takeaways among restaurants. Charging stations also filter by plug and fast charging
+  than three matches at that hour, the app asks once for the nearest 100 within that
+  radius, also offline. It also looks for less common kinds separately, e.g. takeaways
+  among restaurants. Charging stations also filter by plug and fast charging
   (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
@@ -616,10 +623,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
   fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
   Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
-  A single GPX with tracks or routes and no places opens the same track picker as Trip tools
-  and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
+  For a single GPX with tracks or routes and no places, the map shows all the original
+  segments locally, as in Trip tools. If the user asks for directions, they choose a mode
+  and, for independent tracks, a section (see docs/architecture.md, “Trip tools”).
+  A ZIP is read as a stream, from the start to the
   end, since a file from the picker may have no other access. Reading one with many photos
-  takes a while and can be cancelled.
+  takes a while and can be cancelled. If the ZIP reader throws on an entry, the review
+  warns that places may be missing. Android tries to reopen the ZIP, read the central
+  directory at the end and use its offsets to read later entries independently. It keeps
+  the earlier places even if the picker refuses another read, the directory is damaged
+  or too large (allow 2 MiB including the comment), or the archive needs ZIP64.
+  To check a Takeout export locally with its owner's permission, compare the review of
+  the ZIP with that of its individual place files together. Compare the lists, counts in
+  each group and the warning, then cancel both reviews without looking up or saving places.
+  Only made-up exports belong in the tests.
 - **Shared lists** (`core/text/SharedList.kt`, the web app's `place/sharedList.ts`; research:
   `docs/research/2026-12-shared-lists.md`): the share button of a list in Saved places (for the
   places on no list, the one beside their title) shares it read-only as a `#list=` link, compressed in the
@@ -740,11 +757,54 @@ self-hoster builds it for theirs with `./gradlew :app:assembleRelease
 -Powm.serverUrl=https://maps.example.org` (`-Powm.serverUrl=` for none: the app then asks for
 one). Settings → About links to that server's imprint and privacy pages (`/impressum` and
 `/datenschutz` in German, `/legal-notice` and `/privacy` otherwise; `docs/hosting.md#legal-checklist-before-going-public`).
-Next to them, Open-source licences lists the libraries in the APK with their licence texts:
-the AboutLibraries Gradle plugin writes `res/raw/aboutlibraries.json` from their Maven
-metadata at build time, offline, with the texts from `app/aboutlibraries/licenses` (SPDX's).
-A new library under another licence fails the build: add its SPDX text there as a JSON
-file like the others, and its id to `allowedLicenses` in `app/build.gradle.kts`.
+
+### Library notices
+
+Settings → Open-source licences reads the AboutLibraries plugin's `res/raw/aboutlibraries.json`.
+Maven metadata names the libraries and licences. The build is offline and takes the licence
+texts from `app/aboutlibraries/licenses`. For a new licence also add its id to
+`allowedLicenses` in `app/build.gradle.kts`. For MIT and BSD, copy the project's own notice
+and terms under a line with its Maven id and version. `LicencesTest` checks these against the
+generated resource. Keep any credits within a notice, including those of earlier projects.
+
+The MIT and BSD headings include the versions checked against these sources.
+
+- [Valhalla Mobile](https://github.com/Rallista/valhalla-mobile/blob/0.6.6/LICENSE.md) and
+  [both models](https://github.com/Rallista/valhalla-openapi-models-kotlin/blob/0.6.0/LICENSE.md)
+  have identical notices. Brotli's Java source JAR has Google notices in its file headers
+  and refers to [Brotli's licence](https://github.com/google/brotli/blob/4363f2d74b8af198f78b08e10cd0b3ead48af590/LICENSE).
+  Checker Qual has `META-INF/LICENSE.txt` and OkHttp has `okhttp3/internal/publicsuffix/NOTICE` in their JARs.
+- [MapLibre Native](https://github.com/maplibre/maplibre-native/blob/0e98316e4da449236147ed563e61593661fe83f7/LICENSE.md),
+  [Gestures](https://github.com/maplibre/maplibre-gestures-android/blob/0.0.4/LICENSE.md),
+  [OSRM models](https://github.com/stadiamaps/osrm-openapi/blob/v0.0.10/LICENSE) and
+  `LICENSE.txt` in the MapLibre GL JS WebJar (also in `assets/terrain`).
+- The ports in `app/aboutlibraries/libraries` have their originals' notices in
+  `core/text/PlusCode.kt` and `packages/shared/src/place-kinds.LICENSE.md`.
+
+Check what comes inside a library on an update. `app/src/main/assets/notices` has the
+additional texts the screen shows after the parent library's terms. Each file names its
+sources. The release APK includes the following native libraries for each of `arm64-v8a`,
+`armeabi-v7a` and `x86_64`.
+
+| Library | Source and what to check |
+| --- | --- |
+| `libandroidx.graphics.path.so` | `androidx.graphics:graphics-path` 1.1.0, Apache 2.0 in the AAR's `META-INF/androidx/graphics/graphics-path/LICENSE.txt`. |
+| `libmaplibre.so` | Our Vulkan build. Compare `LICENSE.md` and `LICENSES.core.md` in the Maven archive with the revision in `maplibre/build.sh`. Keep the core bundle intact, including its licence examples. Check the vendor targets in `CMakeLists.txt` and `platform/android/android.cmake`, including ICU and public-domain SQLite in the source tree, and the MapLibre Tile decoder, JNI, Vulkan, glslang, PMTiles and unordered_dense submodules. FreeType 2.13.3's README gives 2024 for the credit. |
+| `libvalhalla-wrapper.so` | [Valhalla Mobile's CMake build](https://github.com/Rallista/valhalla-mobile/blob/0.6.6/src/CMakeLists.txt), its pinned Valhalla submodule and the vcpkg baseline in `src/vcpkg.json`. Check the date library's individual file headers too. |
+
+For the terrain viewer, take the packages in the two production `.mjs.map` files in
+the WebJar, resolve them in that release's upstream `package-lock.json` and use the npm
+archives' licence files (the README licence for murmurhash-js). The web app's dependency
+versions can differ. The app ships neither the source maps nor the development modules.
+
+After `assembleRelease`, run this in `apps/android` with that build's APK (Node and unzip):
+
+```bash
+node scripts/check-notices.ts app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+It checks the final native file list and compares the packaged resource and notice assets
+with their inputs. AboutLibraries includes dependencies even if R8 removes their last use.
 
 ### Release signing
 
@@ -833,10 +893,14 @@ places service (or any server on the app's address) offer a later version of the
 ### Links
 
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
-their route options and time; the options are the trip's, not stored as the phone's, as in
-the web app), live locations (`/?live=…#k=…`), saved places from another device
+their route options and time), live locations (`/?live=…#k=…`), saved places from another device
 (`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
 GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
+
+The link's route options belong to that trip. If you turn on **Avoid tolls** on a shared
+truck route, the phone remembers that choice and keeps your own car for the next trip.
+Editing another vehicle's range, engine or dimensions leaves your named vehicle alone.
+You can still choose or edit one of your own vehicles.
 
 On supported launchers, **Add route to home screen** asks Android to pin the trip. The
 launcher gets the destination label, mode icon and a random ID. The trip link stays in private
@@ -1548,6 +1612,7 @@ the app's folder on the shared storage (Android removes them with the app):
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
   server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
+  For `bicycle-ferry.patch` no option does the same, so a ride within one region may still take a needless ferry offline.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).
@@ -1584,7 +1649,7 @@ it in place during a run. `update-region.sh` does not run
 it ([hosting.md](hosting.md#updating-data)). The gateway serves `regions.json` uncached
 (`no-cache`), the files with the tiles' one-day lifetime (a build's files never change). A
 region built with `REGION=…` (the test region below) stays in the list on later runs until
-its two files are deleted. Each build writes what it was cut with beside its files
+its two files are deleted. One of `offline-regions.tsv` that the live map no longer has, after going back to an older one, leaves it. Each build writes what it was cut with beside its files
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
 
@@ -1726,8 +1791,11 @@ every ten minutes while online). Offline, a closure or roadworks still hold unti
 time (at most a day after they were heard of); a jam's report and the busy stretches of the
 route line for a quarter of an hour, then they are hidden: they are not of now. The phone's
 router avoids the closures known of on a route by a motor vehicle (the 40 nearest its start,
-as `exclude_locations`; long ones too, which the server only avoids where it can); if that
-leaves no way, as for a destination behind one, it gives the way through. Offline,
+as `exclude_locations`, including long ones which the server only avoids where it can).
+If that leaves no way, the phone checks which reports lie along the route without the
+cached exclusions. It tries lifting just one of these, nearest a stop first, up to twice
+before settling for the way through. It keeps the request's own exclusions
+and marks the route `passesClosure` when it had to lift a report. Offline,
 navigation looks for another way only round a closure ahead it knows of, never a "faster"
 one. Navigation reroutes the same way, so a trip that began online goes on in a dead zone.
 The map's traffic layer (phone and car) is still empty while offline. When the map centre falls outside the downloaded regions
@@ -1864,8 +1932,9 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
 **Finding places by name.** With no connection, the phone also looks in these areas'
 existing map files. It reads town labels at zoom 9 along the route, then named points in
 the 5 × 5 zoom-14 tiles around the search position and a town named in the query. So
-“Marienplatz München” works even with the map on Nürnberg. Only points in the downloaded
-cells count. Use the local spelling of the town name. The phone keeps recently read
+“Marienplatz München” works even with the map on Nürnberg. Towns also match translations
+in the saved map, so “Marienplatz Munich” works too. Other places need the local name.
+Only points in the downloaded cells count. The phone keeps recently read
 labels in memory and needs no extra download,
 including for areas already saved. Try moving the map closer or including the town name.
 This is limited to map labels. Addresses, reverse lookup and category search still need a

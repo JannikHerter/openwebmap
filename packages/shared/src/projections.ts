@@ -1,5 +1,5 @@
-import type { Position } from "@openwebmap/shared";
-import { fromEcef, toEcef } from "@openwebmap/shared/ecef";
+import { fromEcef, toEcef } from "./ecef.ts";
+import type { Position } from "./index.ts";
 
 /**
  * Map projections → longitude/latitude, for feeds that give metres on a national grid. Only the

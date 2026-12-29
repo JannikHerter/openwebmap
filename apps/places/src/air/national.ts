@@ -1,7 +1,7 @@
 import type { AirStation } from "@openwebmap/shared";
 import { Feed } from "@openwebmap/shared/feeds";
 import { readCapped } from "../proxy.ts";
-import { type Bounds, inBounds, region, servedCountries } from "../region.ts";
+import { type Bounds, inRegion, servedCountries } from "../region.ts";
 import { bosnia, serbia } from "./balkans.ts";
 import { france } from "./france.ts";
 import { MAX_AGE_MS, nearestAir, PHENOMENA, POLL_MS } from "./hourly.ts";
@@ -9,10 +9,12 @@ import { cyprus, czechia, emiliaRomagna, madrid, slovenia } from "./networks.ts"
 import { finland, norway, sweden } from "./nordic.ts";
 import { type Add, observations } from "./observations.ts";
 import { basel, upperAustria } from "./regional.ts";
+import { ukAir } from "./ukair.ts";
 
 interface Network {
   country: string;
   publisher: string;
+  attribution?: (now: number) => string;
   license: string;
   homepage: string;
   bounds: Bounds;
@@ -55,6 +57,16 @@ export const NETWORKS: Network[] = [
     homepage: "https://data.bs.ch/explore/?q=Luftqualit%C3%A4t%20Station",
     bounds: bounds(7.5, 47.5, 7.8, 47.7),
     read: basel,
+  },
+  {
+    country: "GB",
+    publisher: "Defra UK-AIR",
+    attribution: (now) =>
+      `© Crown ${new Date(now).getUTCFullYear()} copyright Defra via uk-air.defra.gov.uk, licenced under the Open Government Licence (OGL)`,
+    license: "OGL 3.0",
+    homepage: "https://uk-air.defra.gov.uk/about-these-pages",
+    bounds: bounds(-9, 49.8, 2, 61),
+    read: ukAir,
   },
   {
     country: "NO",
@@ -238,7 +250,9 @@ export class NationalAir {
       name: `${network.publisher} – air quality`,
       country: network.country,
       publisher: network.publisher,
-      attribution: network.publisher,
+      get attribution() {
+        return network.attribution?.(Date.now()) ?? network.publisher;
+      },
       license: network.license,
       homepage: network.homepage,
       provides: ["air-quality"],
@@ -301,7 +315,7 @@ export class NationalAir {
         };
         const stations = await observations(
           prefix(network),
-          network.publisher,
+          network.attribution?.(now) ?? network.publisher,
           network.license,
           network.bounds,
           now,
@@ -348,15 +362,14 @@ export class NationalAir {
   }
 
   recent() {
-    const now = this.now(),
-      bounds = region();
+    const now = this.now();
     const stations = new Map<string, AirStation>();
     const primary = new Set<string>();
     for (const [country, list] of this.snapshots) {
       if (!enabled(country)) continue;
       for (const s of list) {
         const age = now - Date.parse(s.measuredAt);
-        if (age < 0 || age > MAX_AGE_MS || !inBounds(bounds, s.lat, s.lon)) continue;
+        if (age < 0 || age > MAX_AGE_MS || !inRegion(s.lat, s.lon)) continue;
         // These networks have their own identifiers and more precise
         // coordinates. Use EEA as a whole-country fallback, never guess a station match.
         if (country === "SI" || country === "FI" || country === "CY") primary.add(country);

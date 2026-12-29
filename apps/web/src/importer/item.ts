@@ -81,7 +81,7 @@ export function makeItem(from: {
     name: name || `${lngLat?.[1].toFixed(5)}, ${lngLat?.[0].toFixed(5)}`,
     ...(lngLat ? { lngLat } : {}),
     extra: {
-      ...withLists({} as SavedPlace, lists),
+      ...withLists({}, lists),
       ...from.extra,
       ...(address ? { address } : {}),
       ...(note ? { note } : {}),
@@ -107,10 +107,9 @@ export function ownProps(p: SavedPlace): Record<string, string | string[]> {
 
 /** … and reads them back. */
 export function fromOwnProps(props: Record<string, unknown>): Partial<SavedPlace> {
-  const extra: Partial<SavedPlace> = {};
   const more = Array.isArray(props.moreLists) ? props.moreLists : [];
   const lists = [props.list, ...more].map((l) => (typeof l === "string" ? cleanName(l) : ""));
-  Object.assign(extra, withLists({} as SavedPlace, lists.filter(Boolean)));
+  const extra: Partial<SavedPlace> = withLists({}, lists.filter(Boolean));
   const ownLabel = typeof props.ownLabel === "string" ? props.ownLabel : "";
   if (props.label === "home" || props.label === "work") extra.label = props.label;
   else if (cleanName(ownLabel)) extra.ownLabel = cleanName(ownLabel, MAX_OWN_LABEL);
@@ -168,5 +167,20 @@ const isAt = (p: Place, name: string, at: LngLat) =>
 const definedOnly = (p: { [K in keyof SavedPlace]: SavedPlace[K] | undefined }) =>
   Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as unknown as SavedPlace;
 
-/** On which list an item is shown for review: its first ("" for none). */
-export const listOf = (item: ImportItem): string => listsOf(item.extra)[0] ?? "";
+/** A row appears in every list it belongs to, or in the group for no list (""). */
+export function reviewLists(item: ImportItem): string[] {
+  const lists = listsOf(item.extra);
+  return lists.length ? lists : [""];
+}
+
+/** A ready row needs a checked list. Rough places passed here were ticked individually. */
+export function chosenItems(items: ImportItem[], leftOut: ReadonlySet<string>): ImportItem[] {
+  if (!leftOut.size) return items;
+  return items.flatMap((item) => {
+    const lists = reviewLists(item);
+    const kept = lists.filter((list) => !leftOut.has(list));
+    if (!kept.length && !item.approximate) return [];
+    if (kept.length === lists.length) return [item];
+    return [{ ...item, extra: withLists(item.extra, kept) }];
+  });
+}

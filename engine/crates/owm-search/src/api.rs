@@ -197,7 +197,7 @@ pub fn search(e: &dyn Index, query: &str) -> Result<String, Error> {
     let sp = search_params(e, &Params::new(query))?;
     let hits = search::search(e, &sp)?;
     let mut answer = format::collection_value(e, &hits, &sp.lang)?;
-    if search::asks_for_kind(e, &sp) {
+    if search::asks_for_kind(e, &sp).is_some() {
         answer["kind_word"] = true.into();
     }
     Ok(json::write(&answer))
@@ -210,12 +210,13 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         return Err("lat and lon are required".into());
     };
     let lang = p.lang(e);
+    let tags = p.tags()?;
     let mut rp = ReverseParams {
         lon,
         lat,
         radius: p.float("radius")?.unwrap_or(1.0).clamp(0.0, search::MAX_RADIUS_KM),
-        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, 50),
-        tags: p.tags()?,
+        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, if tags.is_empty() { 50 } else { 100 }),
+        tags,
         layers: p.layers()?,
         extra: p.extra()?,
     };

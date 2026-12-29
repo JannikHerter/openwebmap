@@ -161,7 +161,9 @@ test("by public transport: an area per time step for the hour chosen, kept in th
 
 test("by public transport: only with the modes of the ticket, and what isn't checked is said", async () => {
   const app = await openApp(`/?reach=${DOM}&mode=transit&min=30`, {
-    stored: { "route-options": { regionalOnly: true, wheelchair: true } },
+    stored: {
+      "route-options": { regionalOnly: true, wheelchair: true, excludedModes: ["train"] },
+    },
     now: "2027-01-13T08:02:00Z",
     routes: { ...routes, [REACH]: transitArea },
   });
@@ -169,9 +171,20 @@ test("by public transport: only with the modes of the ticket, and what isn't che
   // now, rounded so that asking again gets the same answer
   expect(asked(app)[0]?.time).toBe(String(Date.parse("2027-01-13T08:05:00Z")));
   expect(asked(app)[0]?.transitModes).toMatch(/^TRAM,.*BUS/);
-  expect(asked(app)[0]?.transitModes).not.toContain("HIGHSPEED_RAIL");
+  expect(asked(app)[0]?.transitModes).toContain("SUBWAY");
+  expect(asked(app)[0]?.transitModes).not.toMatch(/RAIL|SUBURBAN|METRO/);
   screen.getByText("Local and regional transport only");
   screen.getByText(/Steps and lifts aren't checked/);
+});
+
+test("by public transport: when only planes are allowed but the ticket is regional, skip the request", async () => {
+  const excludedModes = ["train", "subway", "tram", "bus", "ferry", "cable"];
+  const app = await openApp(`/?reach=${DOM}&mode=transit`, {
+    stored: { "route-options": { regionalOnly: true, excludedModes } },
+    routes: { ...routes, [REACH]: transitArea },
+  });
+  await screen.findByText(/Allow at least one mode/);
+  expect(asked(app)).toEqual([]);
 });
 
 test("by public transport: no area without saying why", async () => {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { terrainHeight } from "@openwebmap/shared/terrain";
+import { AirGradient } from "./air/airgradient.ts";
 import { EeaStore } from "./air/eea.ts";
 import { IrcelStore } from "./air/irceline.ts";
 import { NationalAir } from "./air/national.ts";
@@ -131,6 +132,7 @@ if (process.env.PLACES_FUEL_EXAMPLE)
 // Read the region before selecting the countries for the first EEA request.
 watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // Hourly air quality. PLACES_AIR=0 disables all feeds.
+const sensors = new AirGradient(config.userAgent);
 const eea = new EeaStore(config.userAgent);
 const nationalAir = new NationalAir(eea, config.userAgent);
 const air = new AirQualityStore(config.userAgent);
@@ -142,6 +144,10 @@ if (process.env.PLACES_AIR !== "0") {
   if (process.env.PLACES_AIR_EEA !== "0") {
     eea.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
     readers.push(eea);
+  }
+  if (process.env.PLACES_AIR_SENSORS !== "0") {
+    sensors.start();
+    readers.push(sensors);
   }
   if (process.env.PLACES_AIR_NATIONAL !== "0") {
     nationalAir.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
@@ -266,6 +272,7 @@ const app = createApp({
   air: [air, airBe],
   eea,
   national: nationalAir,
+  sensors,
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)

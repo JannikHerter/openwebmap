@@ -11,7 +11,6 @@ import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
-import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
@@ -174,7 +173,7 @@ class ModeTimesTest : ViewModelTestBase() {
         planTransit()
         vm.setTripTime(1_800_000_000_000L, arriveBy = true)
         idle()
-        vm.setOptions(RouteOptions(avoidTolls = true))
+        vm.setOptions { copy(avoidTolls = true) }
         idle()
         assertEquals(2, cancelled)
         assertFalse("BIKE" in vm.ui.value.modeTimes)

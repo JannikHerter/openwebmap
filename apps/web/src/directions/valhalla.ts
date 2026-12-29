@@ -17,28 +17,32 @@ import {
 } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import { foreign, listInBothScripts, namesInBothScripts, spokenNames } from "../lib/latin.ts";
-import { type CountryAt, inClosedArea, loadCountryAt } from "../lib/region.ts";
+import { type CountryAt, hasOurRoads, inClosedArea, loadCountryAt } from "../lib/region.ts";
 import { drivesOnLeft, signsInMph } from "../lib/roadRules.ts";
 import { servedRegion } from "../lib/servedRegion.ts";
 import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
-import { fetchPlannedAlong } from "../traffic/api.ts";
-import { routeEventMatcher } from "../traffic/routeEvents.ts";
+import { fetchEventsAlong } from "../traffic/api.ts";
+import {
+  drivesAlong,
+  type PlannedLeg,
+  plannedEventMatcher,
+  routeEventMatcher,
+} from "../traffic/routeEvents.ts";
+import type { VehicleKind } from "../transit/motis.ts";
 import {
   type ExcludedSpot,
   exclusionSpots,
   maxAlternativeTimeS,
   pickAlternatives,
   reweighed,
-  routeChoices,
 } from "./alternatives.ts";
 import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
-import { fetchLiveTimeS } from "./routeTraffic.ts";
 import { SharedSearch } from "./sharedSearch.ts";
-import { CUT_OFF_M, MISSED_STOP_M, post } from "./trace.ts";
+import { CUT_OFF_M, MISSED_STOP_M, NO_ROAD_M, post } from "./trace.ts";
 import { isFixed, staysS, type TripTime, tripTimes, waits } from "./visits.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -79,6 +83,7 @@ export interface RouteOptions {
    * long-distance coaches (tickets such as the Deutschlandticket).
    */
   regionalOnly: boolean;
+  excludedModes: VehicleKind[];
   /**
    * Public transport: take your own bike along, only on trips that carry bikes (where a feed
    * doesn't say: by class of transport, docs/data-sources/transit.md#bikes).
@@ -168,6 +173,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   avoidPlanned: false,
   sharing: false,
   regionalOnly: false,
+  excludedModes: [],
   bikeOnBoard: false,
   parkRide: false,
   evRangeKm: 0,
@@ -260,6 +266,8 @@ export interface Route {
    * destination): this route passes it.
    */
   passesClosure?: boolean;
+  /** Some feeds had not reached the router when it chose these roads. */
+  trafficIncomplete?: boolean;
   /** A car's stops (their indexes) that only a road nearby can stand in for. */
   nearbyStops?: number[];
   hasHighway: boolean;
@@ -272,6 +280,8 @@ export interface Route {
   elevation?: ElevationProfile;
   /** Departure (epoch ms) of a car trip planned ahead; unset = leaving now. */
   departAt?: number;
+  /** The driving intervals of a planned route, excluding time at stops. */
+  plannedLegs?: PlannedLeg[];
   /** Trip planned ahead with "route around planned closures": how many it avoids. */
   plannedAvoided?: number | "impossible";
   /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
@@ -350,6 +360,7 @@ interface ValhallaTrip {
 }
 
 interface ValhallaResponse {
+  missingTraffic?: string[];
   /** Set by us: the car route only exists outside the time restrictions in force now. */
   ignoredTime?: boolean;
   /** Set by us: the car route only exists through a live closure. */
@@ -479,9 +490,12 @@ function appendLeg(shape: LngLat[], encoded: string) {
 }
 
 /** Comparisons and closure lookups use only the line and totals. */
-function routeSummary(trip: ValhallaTrip) {
+function routeSummary(trip: ValhallaTrip, ends?: number[]) {
   const shape: LngLat[] = [];
-  for (const leg of trip.legs) appendLeg(shape, leg.shape);
+  for (const leg of trip.legs) {
+    appendLeg(shape, leg.shape);
+    ends?.push(shape.length - 1);
+  }
   return {
     shape,
     lengthM: trip.summary.length * 1000,
@@ -539,7 +553,14 @@ function countriesAlong(
   return found;
 }
 
-function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
+function toRoute(
+  trip: ValhallaTrip,
+  id: string,
+  costing: string,
+  countryAt?: CountryAt,
+  when?: TripTime,
+): Route {
+  const ends: number[] | undefined = when?.time !== undefined ? [] : undefined;
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
   const mph: MphStretches = [];
@@ -551,6 +572,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
+    ends?.push(shape.length - 1);
     const along = countriesAlong(leg.summary, points, countryAt);
     for (const [i, { start, country }] of along.entries()) {
       if (country) countries.add(country);
@@ -596,6 +618,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       // the end of a leg before the last is a stop, not "you have arrived at your destination"
       // (navigation announces stops itself)
       if (!lastLeg && isArrival(m.type)) {
+        if (id === "track") continue; // a gap in a trace is not a stop
         maneuver.instruction = tSpeech("arriveAtStop", { n: legIndex + 1 });
         delete maneuver.verbalPre;
         delete maneuver.verbalAlert;
@@ -626,7 +649,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     maneuvers,
     lengthM: trip.summary.length * 1000,
     timeS: trip.summary.time,
-    legTimesS: trip.legs.map(({ summary }) => summary?.time),
+    legTimesS: id === "track" ? [trip.summary.time] : trip.legs.map(({ summary }) => summary?.time),
+    ...(ends && when && { plannedLegs: plannedLegs(trip, ends, when) }),
     ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
@@ -756,6 +780,18 @@ const NEARBY = {
   search_filter: { exclude_tunnel: true, exclude_ramp: true, max_road_class: "primary" },
 };
 
+function stopSearch(nearby = false, passing = false) {
+  return {
+    ...(nearby ? { radius: NEARBY.radius } : {}),
+    // A stop far from every road would be put on a ferry line, however far away: 6 km across
+    // Tenerife without its roads were 2,626 km, to Huelva and back.
+    search_filter: {
+      ...(passing ? {} : { exclude_ferry: true }),
+      ...(nearby ? NEARBY.search_filter : {}),
+    },
+  };
+}
+
 /**
  * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
  * destination for an arrival, whatever zone the browser is in.
@@ -835,10 +871,15 @@ async function request(
     speculative?: boolean;
     /** The first waypoint is where the user is on the way, not a stop: no reason to refuse. */
     underway?: boolean | undefined;
+    /** The first and the last waypoint are points of a route (`tripTime`), not stops. */
+    alongRoute?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
   const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
   if (refused) await refused;
+  // (they can be on a ferry)
+  const passing = (i: number) =>
+    i === 0 ? extra.underway || extra.alongRoute : extra.alongRoute && i === waypoints.length - 1;
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
   if (extra.weights || extra.throughClosures)
@@ -861,7 +902,7 @@ async function request(
       // the clock of the next leg moves on by it: that leg gets the usual traffic of then, and
       // today's jams fade out as they do along a long drive (Valhalla: within an hour)
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
-      ...(extra.nearby?.includes(i) ? NEARBY : {}),
+      ...stopSearch(extra.nearby?.includes(i), passing(i)),
     })),
     costing,
     costing_options: costingOpts,
@@ -915,6 +956,29 @@ async function request(
   // to a road nearby.
   if ((detail === "departure" || detail === "place") && data.error_code === 442)
     throw new RoutingError("No path", true);
+  const fallback = async (through: ValhallaResponse) => {
+    const deadline = withTimeout(signal, 5000);
+    const detour = await avoidOtherClosures(through, waypoints, deadline, (spots) =>
+      request(
+        waypoints,
+        mode,
+        options,
+        live,
+        "single",
+        deadline,
+        when,
+        [...exclude, ...spots],
+        true,
+        false,
+        {
+          ...extra,
+          throughClosures: true,
+        },
+      ).catch(noPath),
+    ).catch(() => undefined);
+    signal?.throwIfAborted();
+    return { ...(detour ?? through), passesClosure: true };
+  };
   if (data.error_code === 442 && mode === "auto") {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
@@ -923,7 +987,7 @@ async function request(
       }).catch(noPath);
     // a truck's stop that only low or closed roads lead to: from and to a road nearby. Before
     // the tries below (which try nearby again themselves)
-    if (costing === "truck" && !extra.nearby) {
+    if (costing === "truck" && !extra.nearby && !(extra.throughClosures && exclude.length)) {
       const nearby = await again(timed, { nearby: waypoints.map((_, i) => i) });
       if (nearby?.trip) return nearby;
     }
@@ -936,7 +1000,7 @@ async function request(
         // through the closure, still timed with today's jams, and said so
         if (live && !extra.throughClosures) {
           const through = await again(true, { throughClosures: true }).catch(() => undefined);
-          if (through?.trip) return { ...through, passesClosure: true };
+          if (through?.trip) return fallback(through);
         }
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
         // path now. The route outside those hours, with a note, beats "no route found".
@@ -961,10 +1025,14 @@ async function request(
       data.error_code === 154,
     );
   }
+  if (mode === "auto" && live) {
+    const missing = res.headers.get("X-Owm-Traffic-Missing");
+    if (missing && missing !== "none") data.missingTraffic = missing.split(",");
+  }
+  const missed = missedBy(waypoints, data.trip);
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
   if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
-    const missed = missedBy(waypoints, data.trip);
     if (missed.some((m) => m >= CUT_OFF_M)) {
       const through = await request(
         waypoints,
@@ -984,9 +1052,19 @@ async function request(
       if (reached && missed.some((m, i) => m >= CUT_OFF_M && (reached[i] ?? m) <= m / 2)) {
         // (the place card can't show the warning)
         if (detail === "place") throw new RoutingError("No path", true);
-        return { ...through, passesClosure: true };
+        return fallback(through);
       }
     }
+  }
+  // (only the ends: a round trip's points on its circle can be at sea, any way near them will do)
+  const roadless = waypoints.filter(
+    (_, i) =>
+      (i === 0 || i === waypoints.length - 1) && !passing(i) && (missed[i] ?? 0) >= NO_ROAD_M,
+  );
+  if (roadless.length) {
+    const countryAt = await loadCountryAt();
+    if (countryAt && roadless.some((p) => !hasOurRoads(p, countryAt)))
+      throw new RoutingError("no road near a stop", true);
   }
   // (not for estimates of the time, nor a long walk: a second search takes seconds there, and
   // never came out clean)
@@ -1158,6 +1236,7 @@ async function unreachableStops(
   options: RouteOptions,
   underway: boolean | undefined,
   signal?: AbortSignal,
+  checkOriginal = false,
 ): Promise<number[] | undefined> {
   const found = (nearby: number[]) =>
     request(
@@ -1174,6 +1253,9 @@ async function unreachableStops(
       false,
       { nearby, underway },
     ).catch(noPath);
+  // Ordinary routing already tried the exact stops without time restrictions. Optimisation
+  // hasn't: if that trip works, there's no reason to widen the search at any stop.
+  if (checkOriginal && (await found([]))) return undefined;
   const all = waypoints.map((_, i) => i);
   if (!(await found(all))) return undefined;
   let stops = all;
@@ -1216,9 +1298,67 @@ export async function fetchTrackRoute(
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
   }
+  const trip = data.alternates?.length
+    ? await connectTrace(data.trip, data.alternates, mode, options, signal)
+    : data.trip;
   const speed = mode === "auto" && routeSpeed(mode, options);
-  if (speed) await adjustMotorwayTime(data.trip, speed, false, signal);
-  return toRoute(data.trip, "track", costingFor(mode, options), await bordersFor([data.trip]));
+  if (speed) await adjustMotorwayTime(trip, speed, false, signal);
+  return toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
+}
+
+/**
+ * A split trace puts the rest of the track in "alternates", in travel order. Route
+ * short gaps between the matched ends. Bound the work and refuse a partial trip if
+ * the router cannot connect them, or moves either end away from the matched road.
+ */
+async function connectTrace(
+  first: ValhallaTrip,
+  rest: { trip: ValhallaTrip }[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<ValhallaTrip> {
+  const failed = new RoutingError("Disconnected track", true);
+  if (rest.length > 4) throw failed;
+  const trips = [first];
+  let previous = first;
+  for (const { trip } of rest) {
+    const from = decodePolyline(previous.legs.at(-1)?.shape ?? "", 6).at(-1);
+    const to = decodePolyline(trip.legs[0]?.shape ?? "", 6)[0];
+    if (!from || !to || distanceM(from, to) > 2000) throw failed;
+    const ends = [from, to];
+    const { trip: link } = await request(
+      ends,
+      mode,
+      mode === "auto" ? { ...options, speeds: {} } : options,
+      false,
+      "single",
+      signal,
+      undefined,
+      [],
+      false,
+      false,
+      { elevation: mode !== "auto" },
+    );
+    if (
+      !link?.legs[0]?.shape ||
+      link.summary.length > 5 ||
+      missedBy(ends, link).some((m) => m > 20)
+    )
+      throw failed;
+    trips.push(link, trip);
+    previous = trip;
+  }
+  return {
+    legs: trips.flatMap((t) => t.legs),
+    summary: {
+      length: trips.reduce((n, t) => n + t.summary.length, 0),
+      time: trips.reduce((n, t) => n + t.summary.time, 0),
+      has_toll: trips.some((t) => t.summary.has_toll),
+      has_highway: trips.some((t) => t.summary.has_highway),
+      has_ferry: trips.some((t) => t.summary.has_ferry),
+    },
+  };
 }
 
 /**
@@ -1242,6 +1382,72 @@ export function closureSpots(event: Pick<TrafficEvent, "geometry">): ExcludedSpo
     if (!a || !b) return [];
     return [{ lon: a[0], lat: a[1], heading: Math.round(bearingDeg(a, b)), heading_tolerance: 45 }];
   });
+}
+
+/**
+ * Valhalla can only lift all live closures at once. Put the others back as exclusions,
+ * allowing one report at a time. Try at most twice, starting by the stops most likely
+ * to be cut off. Never trade a closure for a stop on the far side of it.
+ */
+async function avoidOtherClosures(
+  through: ValhallaResponse,
+  waypoints: LngLat[],
+  signal: AbortSignal,
+  ask: (spots: ExcludedSpot[]) => Promise<ValhallaResponse | undefined>,
+) {
+  if (!through.trip) return;
+  const { shape } = routeSummary(through.trip);
+  const { features } = await fetchEventsAlong(shape, { activeOnly: true, signal });
+  // The published line can be on the other carriageway or drawn in reverse.
+  const spotsOn = (line: LngLat[]) => {
+    const matches = routeEventMatcher(line);
+    return (event: TrafficEvent) => {
+      if (!event.closedRoads?.length) return matches(event) ? closureSpots(event) : [];
+      return event.closedRoads.flatMap((road) => {
+        const coordinates = decodePolyline(road, 6);
+        if (!drivesAlong(line, coordinates)) return [];
+        // The first vertex can be a junction. Excluding it can also close the approach.
+        const metres = cumulative(coordinates);
+        return [0.25, 0.5, 0.75].map((f) => {
+          const {
+            point: [lon, lat],
+            index,
+          } = pointAlong(coordinates, metres, f * (metres.at(-1) ?? 0));
+          const heading =
+            Math.round(bearingDeg(coordinates[index] as LngLat, coordinates[index + 1] as LngLat)) %
+            360;
+          return { lon, lat, heading, heading_tolerance: 45 };
+        });
+      });
+    };
+  };
+  const closures = features
+    .filter(({ properties: p }) => p.kind === "closure" && p.active && p.blocking && !p.advisory)
+    .map(({ properties, geometry }) => ({ ...properties, geometry }));
+  const onRoute = spotsOn(shape);
+  const groups = [];
+  for (const event of closures) {
+    const spots = onRoute(event);
+    if (!spots.length) continue;
+    const distance = Math.min(
+      ...spots.flatMap(({ lon, lat }) => waypoints.map((stop) => distanceM([lon, lat], stop))),
+    );
+    groups.push({ event, spots, distance });
+  }
+  if (groups.length < 2) return;
+  const missed = missedBy(waypoints, through.trip);
+  groups.sort((a, b) => a.distance - b.distance);
+  for (const allowed of groups.slice(0, 2)) {
+    const others = groups.filter((g) => g !== allowed);
+    const next = await ask(others.flatMap((g) => g.spots).slice(0, MAX_EXCLUDED));
+    if (!next?.trip) continue;
+    const line = routeSummary(next.trip);
+    if (!readable(line)) continue;
+    if (missedBy(waypoints, next.trip).some((m, i) => m > Math.max(MISSED_STOP_M, missed[i] ?? 0)))
+      continue;
+    const stillOn = spotsOn(line.shape);
+    if (!closures.some((event) => event !== allowed.event && stillOn(event).length)) return next;
+  }
 }
 
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine). */
@@ -1303,6 +1509,20 @@ export function hasSteps(route: Pick<Route, "maneuvers">): boolean {
   return route.maneuvers.some((m) => STEPS.has(m.type));
 }
 
+/** Each detour has its own leg durations, and a wait until a time on the clock can change too. */
+function plannedLegs(trip: ValhallaTrip, ends: number[], when: TripTime): PlannedLeg[] {
+  const legs =
+    trip.legs.length > 1
+      ? knownLegs({ legTimesS: trip.legs.map((leg) => leg.summary?.time) })
+      : undefined;
+  const times = tripTimes(legs ?? [trip.summary.time], when.visits ?? [], when, Date.now());
+  return times.slice(1).map(({ arrive }, i) => ({
+    endIndex: (legs ? ends[i] : ends.at(-1)) as number,
+    leave: times[i]?.leave ?? arrive,
+    arrive,
+  }));
+}
+
 /**
  * Closures scheduled at the trip's time that the normal route would run into. The new route
  * can meet others, so this looks a few times.
@@ -1311,8 +1531,7 @@ async function closuresToAvoid(
   waypoints: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
-  time: number,
-  when: TripTime | undefined,
+  when: TripTime,
   signal?: AbortSignal,
 ): Promise<{
   spots: ExcludedSpot[];
@@ -1346,17 +1565,15 @@ async function closuresToAvoid(
     if (!data?.trip) break;
     // (a request round closures doesn't look for these stops itself)
     nearby ??= data.nearby;
-    const { shape } = routeSummary(data.trip);
-    // what is scheduled when the car is on the road: for "arrive by", the departure
-    const waitS = (when?.waitsS ?? []).reduce((sum, s) => sum + s, 0);
-    const at = when?.arriveBy ? time - (data.trip.summary.time + waitS) * 1000 : time;
-    const events = await fetchPlannedAlong(shape, at, signal).catch((err: unknown) => {
+    const ends: number[] = [];
+    const { shape } = routeSummary(data.trip, ends);
+    const events = await fetchEventsAlong(shape, { signal }).catch((err: unknown) => {
       if ((err as Error).name === "AbortError") throw err;
       incomplete = true;
       return undefined;
     });
     let added = 0;
-    const matches = routeEventMatcher(shape);
+    const matches = plannedEventMatcher(shape, plannedLegs(data.trip, ends, when));
     for (const f of events?.features ?? []) {
       // only what the router would enforce then, not display-only reports
       if (!f.properties.routable || closures.has(String(f.properties.id))) continue;
@@ -1381,6 +1598,17 @@ async function closuresToAvoid(
     ...(nearby ? { nearby } : {}),
     ...(checked ? { checked } : {}),
   };
+}
+
+/** Without countries on the route we can't rule out a missing feed. */
+function trafficIncomplete(route: Route, data: ValhallaResponse): boolean {
+  const missing = data.missingTraffic;
+  return (
+    !!missing &&
+    (missing.includes("*") ||
+      !route.countries?.length ||
+      route.countries.some((c) => missing.includes(c)))
+  );
 }
 
 /**
@@ -1420,6 +1648,7 @@ export async function fetchLiveRoute(
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
   if (data.passesClosure) route.passesClosure = true;
+  if (trafficIncomplete(route, data)) route.trafficIncomplete = true;
   if (data.nearby) route.nearbyStops = data.nearby;
   return route;
 }
@@ -1578,8 +1807,8 @@ export async function fetchRoutes(
   const plannedTime = mode === "auto" ? when?.time : undefined;
   const planned = plannedTime !== undefined;
   const avoid =
-    plannedTime !== undefined && options.avoidPlanned
-      ? await closuresToAvoid(waypoints, mode, options, plannedTime, when, signal)
+    mode === "auto" && when?.time !== undefined && options.avoidPlanned
+      ? await closuresToAvoid(waypoints, mode, options, when, signal)
       : { spots: [], closures: 0 };
   const exclude = avoid.spots;
   // closures that can't be avoided (the only way in): the normal route, and say so
@@ -1622,14 +1851,17 @@ export async function fetchRoutes(
       : trips;
   const borders = await bordersFor(usable);
   signal?.throwIfAborted();
-  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing, borders));
+  const routes = usable.map((trip, i) =>
+    toRoute(trip, `r${i}`, costing, borders, planned ? when : undefined),
+  );
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
+    if (trafficIncomplete(route, live)) route.trafficIncomplete = true;
     if (live.nearby) route.nearbyStops = live.nearby;
     if (plannedTime !== undefined) {
       route.departAt =
-        routeTimes(route, when, plannedTime)?.[0]?.leave ??
+        route.plannedLegs?.[0]?.leave ??
         (when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime);
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
       if (avoid.incomplete) route.plannedIncomplete = true;
@@ -1673,7 +1905,7 @@ export async function fetchRoutes(
     const base = baselineRoute && readable(baselineRoute) ? baselineRoute : undefined;
     return labelled.map((route, i) => {
       // the baseline may take another road; only the best routes' total times are compared
-      if (i > 0 || !base) return route;
+      if (i > 0 || !base || route.trafficIncomplete) return route;
       return {
         ...route,
         baselineShape: base.shape,
@@ -1697,6 +1929,7 @@ export async function fetchRoutes(
     !(plannedTime !== undefined && options.avoidPlanned) &&
     !live.ignoredTime &&
     !live.passesClosure &&
+    !routes[0]?.trafficIncomplete &&
     routes.length === 1
       ? moreAlternatives(
           routes,
@@ -1744,22 +1977,6 @@ export async function fetchRoutes(
   let current: Route[] | undefined;
   let additional: Route[] | undefined;
   let shown = distinctVia(routes);
-  /**
-   * An alternative that is the fastest gets preselected, so it needs a time without traffic
-   * too. The best route's alone would hide a delay on an alternative that is usually quicker
-   * still; its own alone would hide the minutes lost because the usual way is jammed.
-   */
-  const compareFastest = async () => {
-    const { fastest } = routeChoices(shown);
-    const route = shown[fastest];
-    const bestS = shown[0]?.baselineTimeS;
-    if (!route || fastest === 0 || bestS === undefined || route.speedIncomplete) return;
-    // (a trip with stops has no alternatives)
-    const ownS = await fetchLiveTimeS(route.shape, costing, options, [], signal, undefined, false);
-    if (ownS === undefined || signal?.aborted) return;
-    const baselineTimeS = Math.min(bestS, ownS);
-    onEnriched(shown.map((r) => (r === route ? { ...r, baselineTimeS } : r)));
-  };
   const publish = (changed: boolean) => {
     if (signal?.aborted) return;
     if (changed) {
@@ -1768,8 +1985,6 @@ export async function fetchRoutes(
     }
     if (!current || !additional) return;
     finished(shown);
-    // without an answer nothing is said about its traffic
-    compareFastest().catch(() => {});
   };
   void enriched.then((ready) => {
     current = ready;
@@ -1858,7 +2073,14 @@ async function moreAlternatives(
     try {
       // wheelchair: an alternative over steps or an escalator is no alternative
       if (wheelchair && tripHasSteps(data.trip)) return [];
-      const route = toRoute(data.trip, "candidate", costing, borders);
+      const route = toRoute(
+        data.trip,
+        "candidate",
+        costing,
+        borders,
+        mode === "auto" ? when : undefined,
+      );
+      if (trafficIncomplete(route, data)) return [];
       if (readable(route)) return [{ ...route, trip: data.trip }];
       incomplete();
       return [];
@@ -2108,7 +2330,7 @@ export async function fetchModeDuration(
 }
 
 /**
- * Seconds for a trip through these points, on roads open now. Throws when there is no such way:
+ * Seconds for a trip through these points, the first and the last one of a route, on roads open now. Throws when there is no such way:
  * a time through a closure would need the note that says so.
  */
 export async function tripTime(
@@ -2129,6 +2351,7 @@ export async function tripTime(
     [],
     true,
     false,
+    { alongRoute: true },
   );
   return result.trip?.summary.time ?? null;
 }
@@ -2179,24 +2402,40 @@ export async function optimizeStopOrder(
   options: RouteOptions,
   signal?: AbortSignal,
 ): Promise<number[]> {
-  const res = await fetch("/api/route/optimized_route", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      locations: waypoints.map(([lon, lat]) => ({ lon, lat })),
-      costing: costingFor(mode, options),
-      costing_options: costingOptions(mode, options, true),
-    }),
-    signal: withTimeout(signal),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    trip?: { locations?: Array<{ original_index?: number }> };
-  };
+  const costing = costingFor(mode, options);
+  async function ask(nearby: number[] = []) {
+    const res = await fetch("/api/route/optimized_route", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        locations: waypoints.map(([lon, lat], i) => ({
+          lon,
+          lat,
+          ...stopSearch(nearby.includes(i)),
+        })),
+        costing,
+        costing_options: costingOptions(mode, options, true),
+      }),
+      signal: withTimeout(signal),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error_code?: number;
+      trip?: { locations?: Array<{ original_index?: number }> };
+    };
+    return { res, data };
+  }
+  let { res, data } = await ask();
+  if (data.error_code === 442 && mode === "auto" && costing !== "truck") {
+    const nearby = await unreachableStops(waypoints, mode, options, false, signal, true);
+    if (nearby) ({ res, data } = await ask(nearby));
+  }
   const order = (data.trip?.locations ?? []).map((l) => l.original_index);
   if (
     !res.ok ||
     order.length !== waypoints.length ||
-    order.some((i) => i === undefined) ||
+    order[0] !== 0 ||
+    order.at(-1) !== waypoints.length - 1 ||
+    order.some((i) => i === undefined || !waypoints[i]) ||
     new Set(order).size !== waypoints.length
   ) {
     throw new RoutingError(`optimisation failed: HTTP ${res.status}`, false);

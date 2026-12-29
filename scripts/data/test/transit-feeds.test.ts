@@ -117,12 +117,14 @@ it("merges trips that are the same on other days, but not where realtime data na
     { id: "c", ...live, same_trips: "any-number" },
     { id: "d", ...live, rt_trips: false },
     { id: "e", same_trips: "any-number" },
+    { id: "f", ...live, rt: [rt, `${rt}/vm`], rt_adapter: ["foli-alerts", "foli"] },
   );
   const { out } = await run(["shell"]);
   expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
     "prepare a|--same-trips|merge",
     "prepare d|--same-trips|merge",
     "prepare e|--same-trips|any-number",
+    "prepare f|--same-trips|merge",
   ]);
 });
 
@@ -238,6 +240,44 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect(state().a.rt_names_trips).toBeUndefined();
   });
 
+  it("reports the stops in a wrong place, and calls for a look when they are many more than before", async () => {
+    list({ id: "a" }, { id: "b" });
+    for (const id of ["a", "b"]) files[`/${id}.zip`] = { body: gtfs(30), ...today };
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    /** An import on a day that found so many calls in a's file: its report. */
+    const imports = async (day: string, calls: number) => {
+      // (the day's new file)
+      files["/a.zip"] = { body: gtfs(30 + calls), date: day, etag: `"${day}"` };
+      await run(["download"], { OWM_TODAY: day });
+      const lines = calls
+        ? `- **a**: ${calls} of 9000 calls left out, at 2 stops in a wrong place: A\n`
+        : "";
+      writeFileSync(join(root, "data/transit/build/misplaced.md"), lines);
+      await run(["imported"], { OWM_TODAY: day });
+      return run(["report"], { OWM_TODAY: day });
+    };
+    const first = await imports("2026-12-21", 300);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain("- **a**: 300 of 9000 calls left out, at 2 stops");
+    // a few more are the timetable's change of days
+    expect((await imports("2026-12-22", 500)).code).toBe(0);
+    const many = await imports("2026-12-23", 1001);
+    expect(many.code, many.out).toBe(1);
+    expect(many.out).toContain(
+      "**a: 1001 calls at stops in a wrong place, 500 in the import before.**",
+    );
+    // no pull request can help it
+    const trial = await run(["report"], { OWM_TODAY: "2026-12-23", TRANSIT_TRIAL: "1" });
+    expect(trial.code, trial.out).toBe(0);
+    // the same day's second import still compares with the day before
+    expect((await imports("2026-12-23", 1001)).code).toBe(1);
+    expect((await imports("2026-12-24", 1001)).code).toBe(0);
+    const none = await imports("2026-12-25", 0);
+    expect(none.code).toBe(0);
+    expect(none.out).not.toContain("wrong place");
+    expect((await imports("2026-12-26", 101)).code).toBe(1);
+  });
+
   it("writes only plain characters of a message's id into the report", async () => {
     list({ id: "a", ...marked() });
     files["/a.zip"] = { body: gtfs(30), ...today };
@@ -249,8 +289,61 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
 });
 
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
+  const table = (id: string, name: string) =>
+    python(
+      "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
+      zipPath(id),
+      name,
+    );
+
+  it("keeps regular and express coaches without school or on-demand variants", async () => {
+    const nord = "fr-hdf-nord-1";
+    const aisne = "fr-hdf-aisne";
+    list({ id: nord }, { id: aisne });
+    for (const [id, lines] of [
+      [nord, ["904", "904S", "904E"]],
+      [aisne, ["500", "500_TAD"]],
+    ] as const) {
+      files[`/${id}.zip`] = {
+        body: gtfs(lines.length, undefined, undefined, {
+          "routes.txt":
+            "route_id,agency_id,route_short_name,route_type\n" +
+            lines.map((line, i) => `r${i},A,${line},3\n`).join(""),
+          "trips.txt": `route_id,service_id,trip_id\n${lines.map((_, i) => `r${i},d,t${i}\n`).join("")}`,
+        }),
+      };
+    }
+    const result = await run(["download"]);
+    expect(state()[nord].trips[0], result.out).toBe(2);
+    expect(state()[aisne].trips[0], result.out).toBe(1);
+  });
+
+  it("applies MTS holiday exceptions to winter weekdays even with the missing r", async () => {
+    const id = "pt-metro-transportes-do-sul";
+    list({ id });
+    files[`/${id}.zip`] = {
+      body: gtfs(2, undefined, undefined, {
+        "__MACOSX/._agency.txt": "metadata",
+        "trips.txt": "route_id,service_id,trip_id\nr,DS_inverno,t0\nr,DOM,t1\n",
+        "calendar.txt":
+          "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+          "DS_inverno,1,1,1,1,1,0,0,20261201,20270301\nDOM,0,0,0,0,0,0,1,20261201,20270301\n",
+        "calendar_dates.txt":
+          "service_id,exception_type,date\nDS_inveno,2,20261225\nDOM,1,20261225\n",
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()[id].trips.slice(0, 5), result.out).toEqual([1, 1, 1, 0, 1]);
+  });
+
   it("keeps only usable public trips and their calls in the downloaded files", async () => {
-    const ids = ["lv-riga", "es-generalitat-valenciana", "pl-polregio"];
+    const ids = [
+      "lv-riga",
+      "es-generalitat-valenciana",
+      "pl-polregio",
+      "es-amb",
+      "es-catalonia-intercity-bus",
+    ];
     list(...ids.map((id) => ({ id })));
     const times = (ends: string[]) =>
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n" +
@@ -262,6 +355,25 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       "stop_times.txt": times(["s2", "s2"]),
     };
     files["/lv-riga.zip"] = { body: gtfs(2, undefined, undefined, riga, undefined, "gtfs (4)/") };
+    files["/es-amb.zip"] = {
+      body: gtfs(3, undefined, undefined, {
+        "feed_info.txt": "feed_start_date,feed_end_date\n20261223,20261228\n",
+        "calendar_dates.txt": "service_id,date,exception_type\nd,20261225,2\nd,20270101,1\n",
+        "stop_times.txt": times(["s2", "s2"]).replace(
+          "t1,8:00:00,8:00:00,s1,1,0",
+          "t1,8:00:00,8:00:00,s1,1,2",
+        ),
+      }),
+    };
+    files["/es-catalonia-intercity-bus.zip"] = {
+      body: gtfs(4, undefined, undefined, {
+        "routes.txt":
+          "route_id,agency_id,route_long_name,route_type\nr,A,Bus,3\nd,A,Bus (TAD),3\nc,A,R2 Clic.cat,3\n",
+        "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\nc,d,t3\n",
+        "nota.txt": 'route_id,trip_id,nota\nr,t1,"Reserva\nprèvia"\n',
+        "stop_times.txt": times(["s2", "s2", "s2", "s2"]),
+      }),
+    };
     files["/es-generalitat-valenciana.zip"] = {
       body: gtfs(3, undefined, undefined, {
         "routes.txt":
@@ -281,19 +393,15 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       }),
     };
     const result = await run(["download"]);
+    expect(state()["es-amb"].last_day, result.out).toBe("2026-12-28");
+    expect(state()["es-amb"].trips.slice(0, 7)).toEqual([1, 1, 0, 1, 1, 1, 0]);
     for (const id of ids) {
       expect(state()[id]?.trips[0], result.out).toBe(1);
-      const table = (name: string) =>
-        python(
-          "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
-          zipPath(id),
-          name,
-        );
-      expect(table("stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      expect(table(id, "stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
         "t0,8:00:00,8:00:00,s1,1,0",
         "t0,8:10:00,8:10:00,s2,2,0",
       ]);
-      if (id === "pl-polregio") expect(table("stops.txt")).not.toMatch(/s[3-6],/);
+      if (id === "pl-polregio") expect(table(id, "stops.txt")).not.toMatch(/s[3-6],/);
     }
     list({ id: "lv-riga" });
     files["/lv-riga.zip"] = {
@@ -301,6 +409,43 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     };
     expect((await run(["download"])).out).toContain("expected one set of GTFS tables");
     expect(state()["lv-riga"].trips[0]).toBe(1);
+  });
+
+  it("keeps STA's regional services and station parents without competing timetables or impossible buses", async () => {
+    list({ id: "it-sta" });
+    files["/it-sta.zip"] = {
+      body: gtfs(9, undefined, undefined, {
+        "routes.txt":
+          "route_id,route_short_name,route_type\n3-200-S-27a-1,REG,2\n3-124-S-27a-1,REG,2\n" +
+          "3-400-T-27a-1,REG,2\n5-100-N-27a-1,RE,2\na,110,3\nb,140,3\nc,811,3\n",
+        "trips.txt":
+          "route_id,service_id,trip_id,trip_short_name\n3-200-S-27a-1,d,train,16287\n3-124-S-27a-1,d,oebb,1827\n" +
+          "3-400-T-27a-1,d,local,16243\n3-400-T-27a-1,d,through,16225\n" +
+          "5-100-N-27a-1,d,trenord,2691\na,d,bus,\na,d,fast,\nb,d,trentino,\nc,d,swiss,\n",
+        "stops.txt":
+          "stop_id,stop_name,stop_lat,stop_lon,parent_station\nx,A,46,11,p\np,A,46,11,\ny,B,46.024,11,\nz,C,46.01,11,\n",
+        // Same minute over 2.7 km even with rounding is too fast for a bus.
+        "stop_times.txt":
+          "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+          ["train", "oebb", "local", "through", "trenord", "bus", "fast", "trentino", "swiss"]
+            .map((t) => {
+              const time = t === "fast" ? "08:00:00" : "08:05:00";
+              return `${t},08:00:00,08:00:00,x,1\n${t},${time},${time},y,2\n`;
+            })
+            .join(""),
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()["it-sta"]?.trips[0], result.out).toBe(3);
+    expect(table("it-sta", "trips.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      "3-200-S-27a-1,d,train,16287",
+      "3-400-T-27a-1,d,local,16243",
+      "a,d,bus,",
+    ]);
+    const stops = table("it-sta", "stops.txt");
+    expect(stops).toContain("p,A,46,11,");
+    expect(stops).not.toContain("z,C");
+    expect(table("it-sta", "stop_times.txt").trim().split(/\r?\n/)).toHaveLength(7);
   });
 
   it("downloads a feed once, then asks only for a newer one", async () => {
