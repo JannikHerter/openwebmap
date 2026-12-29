@@ -83,7 +83,11 @@ Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against 
   Slovakia: the municipality is right (95 to 99 % write it).
 - #1443: 16 more countries, from documents only, no map: village in bg ee lt lv md mk pl rs ua, the post's town in fi gb ie is no pt se. Nothing decisive found for al ba es gr me ro xk.
 - Croatia and Slovakia are open for looking since 29 Dec (a third held back). Estonia and Portugal: totals only. Poland, Italy, Spain, Finland, Iceland and the rest: unseen, no rows and no map.
-- Whole Croatia and Slovakia, before and after: run 52480077628 (52478684813 never ran: actions weren't pinned by commit; `two.yml` and `all-4.yml` are now).
+- #1454: a house that nobody near knows gets its town's postcode (`postcodes::fill`, a last step, not part of `Evidence::ask`), and Bratislava and Kosice are municipalities (level 5).
+- Whole Croatia and Slovakia (runs 52480077628, 52484249339; sums `scores/new-countries/`): held back, the dump is better in 1 of 33 numbers, by less than 0.01. Croatia: town of houses 31.6 -> 92.0 % (dump 67.4),
+  postcode of houses 65.6 -> 73.6 (73.2). Slovakia: town of POIs 92.3 -> 99.9 (93.9).
+- `merged.sh <numbers>`: merges the stack into today's main on the side and tests it. Run it before saying "ready".
+- Tonight 23:05 (scheduled): all 26 regions with #1454.
 
 ## Next
 1. #1234 (aa8d4f692) isn't in the 26 regions' run. It changes the list of postcodes (houses that state one or are in an area with one), and since Astra's review one address rule: where no municipality has a border, only houses in the same country speak. Scores of Tirol, Namur, Cottbus and Vysocina are the same. To be in the next full run. Known: likely typos in the list (Prague: 61 of 63 unknown codes stated by 4 objects or fewer), `gaps.py`.
