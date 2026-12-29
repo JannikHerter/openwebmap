@@ -29,5 +29,6 @@ pub mod region;
 pub mod schema;
 pub mod sorter;
 pub mod store;
+pub mod threads;
 pub mod tile;
 pub mod tiles;
