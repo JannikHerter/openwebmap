@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -21,7 +21,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    env: { COUNTRIES: "ee sk hr pt", OLD: 14afa79dc1c8e62f4f3cecf956eef17b34e7ba53, NEW: e77024a537f3fe03cffeafdf22fdd49efa987596 }
+    env: { COUNTRIES: "ee sk hr pt", OLD: 14afa79dc1c8e62f4f3cecf956eef17b34e7ba53, NEW: e0995013ddc322c8ba692b9674f9679b8c59b639 }
     steps:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

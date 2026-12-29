@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
@@ -24,7 +24,7 @@ jobs:
     steps:
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: fdd03e0d073d3ea78bebe079e5b9fdcbb517aa84, persist-credentials: false }
+        with: { ref: cce4be9f4908815dbe76538a06451c209fd13b64, persist-credentials: false }
       - run: |
           (cd engine && cargo build --release --locked -p owm-places 2>&1 | tail -1); mkdir out
           time gh run download 52236240077 --repo "$GITHUB_REPOSITORY" -n store-without-tiles -D store; rm -rf store/tiles; ls store
