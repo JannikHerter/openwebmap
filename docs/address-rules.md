@@ -609,3 +609,15 @@ What the three rules changed there: the town shown for Croatia's houses 31.6 →
 shown for Slovakia's POIs 92.3 → 99.9 % and for its roads 91.5 → 99.7 %. On the whole maps, 87 % of the postcodes that houses in Croatia have from their town are right, and 97 % in Slovakia.
 
 Croatia's postcodes stay low: of those that houses state themselves in OSM, the register has the same for 91 %.
+
+### Estonia and Portugal, seen by nobody
+
+Which place is the town there comes from documents only ([above](#the-town-in-countries-without-a-measurement)). The store that keeps our answers compared both with their registers on 29 December 2026
+(OSM of 26 December), and gave only totals: of the sampled houses on streets that both we and the dump have, how many show the right town.
+
+| | Houses | Dump | The municipality everywhere | The village or the post's town |
+|---|---|---|---|---|
+| Estonia | 73,022 | 88.7 % | 97.7 % | 97.9 % |
+| Portugal | 31,600 | 87.1 % | 90.3 % | 91.9 % |
+
+In Estonia 29 houses fewer than before have the right town anywhere in the answer, also as a place around (71,649 → 71,620). The postcode in Portugal is right for 92.7 % (dump 91.9 %); Estonia's register has almost none.
