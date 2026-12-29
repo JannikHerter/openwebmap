@@ -12,7 +12,7 @@ use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_living::cell::World;
 use owm_living::model::{Kind, Node, ObjId, Pos, Relation, Tags, Way};
 
-use crate::extract::{is_ring, is_whole, joined, line, rings, whole_rings};
+use crate::extract::{bridged, is_ring, is_whole, joined, line, rings, whole_rings};
 use crate::postcodes::{is_area, position};
 use crate::{middle, tags};
 
@@ -167,7 +167,7 @@ impl Raw {
         let rings = match kind {
             "waterway" => None,
             _ if missing => rings_there(outer, holes, broken),
-            _ => rings(lines.clone()),
+            _ => rings(lines.clone()).or_else(|| rings(bridged(lines.clone())?)),
         };
         let (lines, area) = match rings {
             Some(rings) => (rings, true),
@@ -337,6 +337,30 @@ mod tests {
             "a hole alone"
         );
         assert_eq!(has(&[LAND[0], hole, piece], &places), [false; 4]);
+    }
+
+    #[test]
+    fn a_small_gap_is_closed_only_if_all_lines_are_there() {
+        let with = |ids: &[i64], gap: i32| {
+            let way = |id: i64| {
+                let points = match id {
+                    1 => vec![(0, 0), (9000, 0), (9000, 9000)],
+                    2 => vec![(9000, 9000 - gap), (0, 9000), (0, 0)],
+                    _ => return None,
+                };
+                let nodes = points.into_iter().map(|(lon, lat)| (0, Some(Pos { lon, lat }))).collect();
+                Some(Way { id, version: 1, tags: Tags::default(), nodes })
+            };
+            let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "4")];
+            let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+            let member = |&id: &i64| Member { object: ObjId { kind: Kind::Way, id }, role: "outer".into() };
+            let border = Relation { id: 1, version: 1, tags, members: ids.iter().map(member).collect() };
+            Raw::of_relation(&border, |id| Ok(way(id))).unwrap().unwrap().area
+        };
+        assert!(with(&[1, 2], 0));
+        assert!(with(&[1, 2], 90));
+        assert!(!with(&[1, 2], 4000), "too wide");
+        assert!(!with(&[1, 2, 3], 90), "the extract ends here: what lies behind the gap?");
     }
 
     #[test]
