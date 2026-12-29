@@ -114,8 +114,24 @@ function TripKeeper({ driven }: { driven: Driven | undefined }) {
   return null;
 }
 
-/** `Navigation`, its trip kept until it ends. */
-export function KeptNavigation(props: Omit<ComponentProps<typeof Navigation>, "onDriven">) {
+type Props = Omit<ComponentProps<typeof Navigation>, "onDriven">;
+
+/** While navigating: `Navigation`, its trip kept until it ends. Before that the question about a `start` with one. */
+export function KeptNavigation({
+  start,
+  busy,
+  ...props
+}: Props & { start: Start | undefined; busy: boolean }) {
+  const navigating = useAppState().view === "navigating";
+  return (
+    <>
+      {navigating ? <Guidance {...props} /> : null}
+      <ErrorBoundary>{start ? <ContinueTrip {...start} busy={busy} /> : null}</ErrorBoundary>
+    </>
+  );
+}
+
+function Guidance(props: Props) {
   const [driven, setDriven] = useState<Driven>();
   const simulated = useMemo(() => new URLSearchParams(window.location.search).has("simulate"), []);
   return (
@@ -190,7 +206,7 @@ function openedForNothing({ url, before }: Start): boolean {
 }
 
 /** "Continue to X?" at the start of the app, unless that start is `busy` with another question. */
-export function ContinueTrip({ busy, ...start }: Start & { busy: boolean }) {
+function ContinueTrip({ busy, ...start }: Start & { busy: boolean }) {
   // (of the start, not of now)
   const [ask] = useState(() => !busy && openedForNothing(start));
   const state = useAppState();

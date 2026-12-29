@@ -92,8 +92,6 @@ const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends")
 const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const KeptNavigation = lazyNamed(() => import("./nav/KeptNavigation.tsx"), "KeptNavigation");
-// in the same file, which the trip had loaded: it is there offline too
-const ContinueTrip = lazyNamed(() => import("./nav/KeptNavigation.tsx"), "ContinueTrip");
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
@@ -840,7 +838,9 @@ export function App() {
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
-            {view === "navigating" ? <KeptNavigation onDriving3d={setDriving3d} /> : null}
+            {view === "navigating" || keptTrip ? (
+              <KeptNavigation start={keptTrip} busy={!!tripImport} onDriving3d={setDriving3d} />
+            ) : null}
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
@@ -862,9 +862,6 @@ export function App() {
           <TransferImport />
           <SavedNotice />
           {tripImport ? <DirectionsImport trip={tripImport} /> : null}
-          <ErrorBoundary>
-            {keptTrip ? <ContinueTrip {...keptTrip} busy={!!tripImport} /> : null}
-          </ErrorBoundary>
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
