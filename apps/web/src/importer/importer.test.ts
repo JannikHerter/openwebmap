@@ -56,6 +56,77 @@ function zip(entries: Entry[], sizes?: number): Blob {
 const read = (name: string, blob: Blob, limits?: { file: number; total: number }) =>
   readFiles([{ name, blob }], limits);
 
+/** A Takeout ZIP with a video of just under 4 GiB before the list. Only its headers take space. */
+async function largeTakeout(withSizes: boolean) {
+  const video = "Takeout/Google Photos/Video.mp4";
+  const list = "Takeout/Saved/Lisbon trip.csv";
+  const bytes = Buffer.from(
+    await zip([
+      [video, "", true],
+      [list, fixture("Lisbon trip.csv")],
+    ]).arrayBuffer(),
+  );
+  const end = bytes.subarray(-22);
+  const files = bytes.subarray(0, end.readUInt32LE(16));
+  const directory = bytes.subarray(files.length, -22);
+  const gap = 0xfffffffe;
+  for (const header of [files.subarray(14), directory.subarray(16)]) {
+    header.writeUInt32LE(0x0f6a7026, 0); // CRC-32 of that many zero bytes
+    header.writeUInt32LE(gap, 4);
+    header.writeUInt32LE(gap, 8);
+  }
+
+  // Only the list's offset needs 64 bits, but writers can put the two sizes there too.
+  const second = directory.subarray(46 + video.length);
+  const fields = withSizes ? [24, 20, 42] : [42];
+  const extra = Buffer.alloc(4 + 8 * fields.length);
+  extra.writeUInt16LE(1, 0);
+  extra.writeUInt16LE(extra.length - 4, 2);
+  for (const [i, field] of fields.entries()) {
+    const value = second.readUInt32LE(field) + (field === 42 ? gap : 0);
+    extra.writeBigUInt64LE(BigInt(value), 4 + 8 * i);
+    second.writeUInt32LE(0xffffffff, field);
+  }
+  second.writeUInt16LE(45, 6);
+  second.writeUInt16LE(extra.length, 30);
+
+  const directoryAt = gap + files.length;
+  const directorySize = directory.length + extra.length;
+  const record = Buffer.alloc(56);
+  record.write("PK\x06\x06");
+  record.writeBigUInt64LE(44n, 4);
+  record.writeUInt16LE(45, 12);
+  record.writeUInt16LE(45, 14);
+  record.writeBigUInt64LE(2n, 24);
+  record.writeBigUInt64LE(2n, 32);
+  record.writeBigUInt64LE(BigInt(directorySize), 40);
+  record.writeBigUInt64LE(BigInt(directoryAt), 48);
+  const locator = Buffer.alloc(20);
+  locator.write("PK\x06\x07");
+  locator.writeBigUInt64LE(BigInt(directoryAt + directorySize), 8);
+  locator.writeUInt32LE(1, 16);
+  end.writeUInt32LE(directorySize, 12);
+  end.writeUInt32LE(0xffffffff, 16);
+
+  // Even with the longest comment the reader can find the locator without touching the video.
+  const comment = Buffer.alloc(65_535);
+  end.writeUInt16LE(comment.length, 20);
+  const first = 30 + video.length;
+  const tail = new Blob([files.subarray(first), directory, extra, record, locator, end, comment]);
+  const start = first + gap;
+  class WithVideo extends Blob {
+    override get size() {
+      return start + tail.size;
+    }
+    override slice(from = 0, to = this.size) {
+      if (to <= first) return super.slice(from, to);
+      if (from < start) throw new Error("read the video");
+      return tail.slice(from - start, to - start);
+    }
+  }
+  return new WithVideo([files.subarray(0, first)]);
+}
+
 describe("files of other apps", () => {
   const expected = JSON.parse(fixture("expected.json").toString()) as Record<string, unknown>;
   it.each(Object.entries(expected))("reads %s", async (name, items) => {
@@ -139,6 +210,14 @@ describe("our own export", () => {
 });
 
 describe("ZIP files", () => {
+  it("reads a Takeout list past the 4 GiB mark just as it does on its own", async () => {
+    const name = "Lisbon trip.csv";
+    const direct = await read(name, new Blob([fixture(name)]));
+    expect(direct.items).toHaveLength(4);
+    for (const withSizes of [false, true])
+      expect(await read("takeout.zip", await largeTakeout(withSizes))).toEqual(direct);
+  });
+
   const takeout: Entry[] = [
     ["Takeout/Photos/IMG_1.jpg", "not looked at"],
     ["Takeout/Saved/Lisbon trip.csv", fixture("Lisbon trip.csv")],
