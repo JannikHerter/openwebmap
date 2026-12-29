@@ -24,7 +24,8 @@ jobs:
           done | zstd -dc --long=31 | tar -x -C data) & load=$!
           export CARGO_TARGET_DIR=$PWD/target
           (cd code/engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -3); (cd code/apps/geocoder && cargo build --release --locked 2>&1 | tail -3)
-          cp target/release/{search-pack,geocoder} bin/; wait $load
+          cp target/release/{search-pack,geocoder} bin/
+          git worktree add -q before "$(cat trial/before)"; (cd before/engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -3); cp target/release/search-pack bin/before; wait $load
           index=$(dirname "$(find data -name docs.bin | head -1)"); echo "index=$index" >> "$GITHUB_ENV"
           bin/search-pack build --index "$index" --out files/new.pack --bbox 2.5,49.4,9.5,53.6 --threads 4 > files/build.txt 2> err.txt || { tail err.txt; exit 1; }
           ls -l files
@@ -36,7 +37,7 @@ jobs:
           bin/search-pack serve --pack files/new.pack --listen 127.0.0.1:2332 --workers 1 2> pack.log &
           for p in 2331 2332; do code/scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 120; done
           node trial/kinds.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 code/engine/crates/owm-search/src/kinds.txt | tee result.txt
-          bin/search-pack typing --pack files/new.pack --queries kinds.jsonl --every 1 --worst 8 | tee -a result.txt
+          for v in before search-pack; do echo "== $v"; bin/$v typing --pack files/new.pack --queries kinds.jsonl --every 1 --worst 3; done | tee -a result.txt
         shell: bash -o pipefail {0}
       - name: Typing, the module built in several ways (all on this pack, at the same time)
         run: |
