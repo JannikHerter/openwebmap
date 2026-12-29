@@ -214,6 +214,24 @@ private fun wholeWord(text: String, q: String): Boolean {
     return false
 }
 
+/** Allow one spelling difference ("Cruyff" / "Cruijff"). Keep short qualifiers and numbers exact. */
+private fun closeSpelling(typed: List<String>, name: List<String>): Boolean {
+    if (typed.isEmpty() || typed.size != name.size) return false
+    var changed = false
+    for (i in typed.indices) {
+        val a = typed[i]
+        val b = name[i]
+        if (a == b) continue
+        val n = minOf(a.length, b.length)
+        if (changed || n < 5 || a.any(Char::isDigit) || b.any(Char::isDigit)) return false
+        val start = a.commonPrefixWith(b).length
+        val end = minOf(n - start, a.commonSuffixWith(b).length)
+        if (maxOf(a.length, b.length) - start - end > 2) return false
+        changed = true
+    }
+    return true
+}
+
 private val PART_OF_STATION = setOf(
     "railway=site", "railway=platform", "public_transport=platform",
     "public_transport=stop_position", "railway=stop", "railway=subway_entrance",
@@ -626,11 +644,27 @@ fun mergeResults(
     val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot { ofBrand(it) || notAStore(it) } else ranked
     val first = landmark?.takeUnless(::ofBrand)
     val after = fallback?.takeUnless(::ofBrand)
-    val local = when {
+    val merged = when {
         first != null -> listOf(first) + chain
         after != null -> chain + after
         else -> chain
     }
+    // A city map's first landmark can differ in spelling or have its town in the query.
+    fun keepsLead(here: Place, away: Place): Boolean {
+        if (here.id == away.id || view == null || view.radiusKm > AROUND_KM || kind || brand.isNotEmpty()) return false
+        if (here.tags["wikidata"].isNullOrEmpty() || part(here) != 0 || here.kind in SETTLEMENT_KINDS || !near(here) || near(away)) return false
+        if (isStreet(here)) return name(here) == q && (global.isEmpty() || global.first().id == here.id)
+        if (!away.tags["wikidata"].isNullOrEmpty() && hasWord(away)) return false
+        val typed = brandWords(q)
+        fun matches(title: String, city: String?): Boolean {
+            val label = brandWords(title)
+            return closeSpelling(typed, label) || (city != null && closeSpelling(typed, label + brandWords(city)))
+        }
+        val own = native.firstOrNull { it.id == here.id }
+        return matches(here.name, here.city) || matches(own?.name ?: here.localName ?: here.name, own?.city ?: here.city)
+    }
+    val here = biased.firstOrNull()
+    val local = if (here != null && merged.isNotEmpty() && keepsLead(here, merged.first())) listOf(here) + merged else merged
     // the station itself instead of its building or a single stop of the same name; a landmark
     // beside the station it named stays itself
     val candidates = global + biased + native
