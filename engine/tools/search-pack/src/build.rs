@@ -2342,59 +2342,45 @@ mod tests {
                 assert!(steps > 1, "{ask:?} {other}");
             }
         }
-        // a block that arrives damaged: the search is refused, or it didn't need the block and answers the same
-        let mut unneeded = 0;
+        // a block that arrives damaged: the search is refused, or it didn't need the block and answers the
+        // same, whichever block arrives first. (With a tag, farther areas are asked for before it is clear
+        // that they are needed)
+        let near = |q: &str, at: &str| (format!("/api?q={q}&limit=5&{at}&zoom=13"), 1 << 22);
+        let village = "Niederkleinmusterdorf";
+        let there = "lon=4.39&lat=50.99";
+        let mut asks = vec![near(village, there), near(village, &format!("{there}&details=0"))];
         for q in ["Ke", "Ke%20St", "Dorp%20Kerkst", "Kerkstraat%2015%20Steenhuffel", "Steenhuffel%20Xqzz"] {
-            let ask = [format!("/api?q={q}&limit=5&lon=4.31&lat=51.01&zoom=13")];
-            let open = |broken| {
-                let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
-                let mut host = Host::open(file, 1 << 24, Limits::default()).unwrap();
-                host.broken = broken;
-                host
-            };
-            let mut host = open(None);
-            let first = host.round(&ask).unwrap().0;
-            // (the first one is the root)
-            for block in &host.loaded[1..] {
-                match open(Some(*block)).round(&ask) {
-                    Ok((answers, _)) => {
-                        assert_eq!(answers, first, "{q}: {block:?}");
-                        unneeded += 1;
-                    }
-                    Err(e) => assert!(e.to_string().ends_with("the pack is damaged"), "{q}: {e}"),
-                }
-            }
+            asks.push(near(q, "lon=4.31&lat=51.01"));
         }
-        assert!(unneeded > 0);
-        // … and with a tag, where farther areas are asked for before it is clear that they are needed: the
-        // same, whichever block arrives first
-        let mut unneeded = 0;
-        for k in [8, 9, 10, 12] {
-            let ask = ["/reverse?lon=4.2&lat=50.4&radius=50&limit=50&osm_tag=amenity:restaurant".to_string()];
+        let ask = "/reverse?lon=4.2&lat=50.4&radius=50&limit=50&osm_tag=amenity:restaurant";
+        asks.extend([8, 9, 10, 12].map(|k| (ask.to_string(), 1 << k)));
+        for (ask, tagged) in asks {
+            let ask = [ask];
             let open = |broken, slow| {
                 let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
-                let mut host =
-                    Host::open(file, 1 << 24, Limits { tagged: 1 << k, ..Limits::default() }).unwrap();
+                let mut host = Host::open(file, 1 << 24, Limits { tagged, ..Limits::default() }).unwrap();
                 (host.broken, host.slow) = (broken, slow);
                 host
             };
             let mut host = open(None, None);
             let first = host.round(&ask).unwrap().0;
+            let mut unneeded = 0;
+            // (the first one is the root)
             for block in &host.loaded[1..] {
                 let [all, slow, slow_too] =
                     [None, Some(false), Some(true)].map(|slow| match open(Some(*block), slow).round(&ask) {
                         Ok((answers, _)) => Some(answers),
                         Err(e) => {
-                            assert!(e.to_string().ends_with("the pack is damaged"), "{k}: {e}");
+                            assert!(e.to_string().ends_with("the pack is damaged"), "{ask:?}: {e}");
                             None
                         }
                     });
-                assert!(all.as_ref().is_none_or(|a| *a == first), "{k}: {block:?}");
-                assert_eq!((&slow, &slow_too), (&all, &all), "{k}: {block:?}");
+                assert!(all.as_ref().is_none_or(|a| *a == first), "{ask:?}: {block:?}");
+                assert_eq!((&slow, &slow_too), (&all, &all), "{ask:?}: {block:?}");
                 unneeded += all.is_some() as u32;
             }
+            assert!(unneeded > 0 || !ask[0].contains(village), "{ask:?}");
         }
-        assert!(unneeded > 0);
         // the lists of a tag, those of the nearest areas first, and only so many bytes of them and the headers
         let near = |tagged: usize| {
             let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
