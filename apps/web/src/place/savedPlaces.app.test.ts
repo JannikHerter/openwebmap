@@ -44,6 +44,8 @@ test("a place saved from search keeps its star and note when its link reopens", 
   await fill(note(), "North tower");
   await click(button("Home"));
   expect(saved()).toMatchObject([{ id: "W4532022", note: "North tower", label: "home" }]);
+  // Keep Undo available while the test saves the place again on a busy machine.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await click(button("Saved"));
   expect(saved()).toEqual([]);
   await click(button("Save"));

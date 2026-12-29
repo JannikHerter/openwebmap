@@ -384,17 +384,20 @@ fun LabelChips(vm: AppViewModel, place: Place, entry: SavedPlace?) {
 @Composable
 fun SavedDetails(vm: AppViewModel, entry: SavedPlace, saved: List<SavedPlace>) {
     val place = entry.place
-    // Undo can restore the note while this card is open. Only typing takes precedence.
+    // Undo can restore the note while this card is open. Only an unsaved draft takes precedence.
     var draft by rememberSaveable(place.id) { mutableStateOf<String?>(null) }
     val note = draft ?: entry.note.orEmpty()
     // what was typed in the last moment before the card closed
     DisposableEffect(place.id) {
         onDispose { draft?.let { vm.setNote(place.id, it) } }
     }
-    LaunchedEffect(place.id, note) {
-        if (note == entry.note.orEmpty()) return@LaunchedEffect
-        delay(600)
-        vm.setNote(place.id, note)
+    LaunchedEffect(place.id, draft, entry.note) {
+        val text = draft ?: return@LaunchedEffect
+        if (text == entry.note.orEmpty()) draft = null
+        else {
+            delay(600)
+            vm.setNote(place.id, text)
+        }
     }
     // a list whose last place is taken off it is gone, but not from under the finger
     val before = remember(place.id) { listNames(saved) }
@@ -402,8 +405,8 @@ fun SavedDetails(vm: AppViewModel, entry: SavedPlace, saved: List<SavedPlace>) {
     val own = entry.lists
     var naming by rememberSaveable(place.id) { mutableStateOf(false) }
     // folded into a chip until used: an empty field made the card look like a form to fill in
-    var addingNote by rememberSaveable(place.id) { mutableStateOf(false) }
-    val noting = addingNote || draft != null || note.isNotEmpty()
+    var editingNote by rememberSaveable(place.id) { mutableStateOf(false) }
+    val noting = editingNote || note.isNotEmpty()
     FlowRow(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -427,7 +430,7 @@ fun SavedDetails(vm: AppViewModel, entry: SavedPlace, saved: List<SavedPlace>) {
             modifier = Modifier.testTag("newList"),
         )
         if (!noting) AssistChip(
-            onClick = { addingNote = true },
+            onClick = { editingNote = true },
             label = { Text(stringResource(R.string.placeNote)) },
             leadingIcon = { OwmIcon(R.drawable.ic_edit, null, size = 18.dp) },
             shape = CircleShape,
@@ -437,7 +440,10 @@ fun SavedDetails(vm: AppViewModel, entry: SavedPlace, saved: List<SavedPlace>) {
     if (noting) {
         OutlinedTextField(
             value = note,
-            onValueChange = { draft = it.take(MAX_NOTE) },
+            onValueChange = {
+                editingNote = true
+                draft = it.take(MAX_NOTE)
+            },
             label = { Text(stringResource(R.string.placeNote)) },
             placeholder = { Text(stringResource(R.string.placeNoteHint)) },
             minLines = 2,
