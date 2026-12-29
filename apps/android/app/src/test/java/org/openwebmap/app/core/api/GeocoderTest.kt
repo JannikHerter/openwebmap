@@ -925,6 +925,66 @@ class GeocoderTest {
     private fun searches() = http.to("/api/search/api")
 
     @Test
+    fun `finds a named station missing among its shops with the existing filtered lookup`() = runTest {
+        val shop = """{"geometry":{"coordinates":[-4.2576,55.8603]},"properties":{
+            "osm_type":"N","osm_id":1,"osm_key":"shop","osm_value":"gift","name":"Scribbler"}}"""
+        val station = """{"geometry":{"coordinates":[-4.2584,55.8583]},"properties":{
+            "osm_type":"N","osm_id":2,"osm_key":"railway","osm_value":"station","name":"Glasgow Central"}}"""
+        var offline = false
+        http.on("/api/search/api") { r ->
+            val feature = when (r.param("osm_tag")) {
+                null -> shop
+                "railway:station" -> station
+                else -> ""
+            }
+            HttpResponse(200, """{"features":[$feature]}""", local = offline)
+        }
+        http.on("/api/search/brand") { ok("""{"features":[]}""") }
+        val near = LngLat(9.5, 50.85)
+        val query = "Glasgow Central Station"
+        val found = geocoder.find(query, near, 5.0, brands = true)
+        assertEquals(listOf("N2", "N1"), ids(found.places))
+        assertEquals(5, http.requests.size)
+        val filtered = searches().single { it.param("osm_tag") != null }
+        assertEquals("Glasgow Central", filtered.param("q"))
+        assertNull(filtered.param("lon"))
+        assertEquals("5", filtered.param("limit"))
+        assertTrue(found.complete)
+        assertEquals(listOf("N1"), ids(geocoder.searchPlaces("Scribbler Glasgow Central Station", near)))
+        http.requests.clear()
+        geocoder.searchPlaces("Airport Station", near)
+        assertEquals(listOf("aeroway:aerodrome"), searches().mapNotNull { it.param("osm_tag") })
+
+        offline = true
+        http.requests.clear()
+        val phone = Geocoder(http, phoneAnswers = { true }) { language }
+        val local = phone.find(query, near, 5.0)
+        assertTrue(local.fromPhone)
+        assertEquals(found.places, local.places)
+        assertEquals(listOf(null, "railway:station"), searches().map { it.param("osm_tag") })
+    }
+
+    @Test
+    fun `only fills in a missing station beside a tenant, keeping literal names and existing results`() {
+        val cafe = at("1", "Costa", -3.189, 55.952, "amenity=cafe")
+        val station = at("2", "Edinburgh Waverley", -3.190, 55.952, "railway=station")
+        val query = "Edinburgh Waverley Station"
+        fun results(local: List<Place>, extra: Place = station) =
+            mergeResults(local, emptyList(), query, 8, null, emptyList(), listOf(extra))
+        assertEquals(listOf(station, cafe), results(listOf(cafe)))
+        assertEquals(listOf(cafe), results(listOf(cafe), station.copy(lngLat = LngLat(1.0, 1.0))))
+        assertEquals(listOf(cafe), results(listOf(cafe), station.copy(name = "Waverley")))
+        assertEquals(listOf(cafe, station), results(listOf(cafe, station)))
+        val named = cafe.copy(name = query)
+        assertEquals(listOf(named), results(listOf(named)))
+        val bus = cafe.copy(category = "amenity=bus_station")
+        assertEquals(listOf(bus), results(listOf(bus)))
+        val richmond = station.copy(name = "Richmond")
+        val found = mergeResults(listOf(cafe), emptyList(), "Richmond Station", 8, filtered = listOf(richmond))
+        assertEquals(listOf(richmond, cafe), found)
+    }
+
+    @Test
     fun `a search near the map asks four questions and puts the landmark first`() = runTest {
         http.on("/api/search/api", ::koelnerDom)
         val results = geocoder.searchPlaces("Kölner Dom", near = amsterdam, zoom = 12.0)
