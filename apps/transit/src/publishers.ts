@@ -1238,6 +1238,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseauzoom-horaires-theoriques",
   },
   {
+    name: "Department for Transport, Bus Open Data Service",
+    licence: "OGL 3.0",
+    url: "https://findtransportdata.dft.gov.uk/dataset/bus-open-data---download-all-timetable-data--18335fb19c4",
+  },
+  {
     name: "Gradski parking d.o.o. — Sadrži informacije tijela javne vlasti u skladu s Otvorenom dozvolom",
     licence: "Otvorena dozvola",
     url: "https://www.gradski-parking.hr/upload/stranice/2022/08/2022-08-30/89/gtfs.zip",
