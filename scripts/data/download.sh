@@ -65,6 +65,10 @@ if [[ $what == pmtiles ]]; then ensure_pmtiles; exit; fi
 
 OSM_INPUTS=("${GEOFABRIK_EXTRACTS[@]##*/}")
 OSM_INPUTS=("${OSM_INPUTS[@]/%/-latest.osm.pbf}")
+walking_input=""
+if [[ " ${OSM_INPUTS[*]} " == *" germany-latest.osm.pbf "* ]]; then
+  walking_input=germany-latest.osm.pbf
+fi
 
 # valhalla-elevation is created here so that Docker doesn't create it (as root) on mount
 mkdir -p "$DATA"/{osm,valhalla,valhalla-elevation,photon,tiles,bin,traffic}
@@ -81,6 +85,10 @@ region_current() {
   [[ ${FORCE:-0} != 1 && -s $out && -f $stamp && $(<"$stamp") == "${OSM_INPUTS[*]}" ]] || return 1
   # (the ferries and roads it was made without: closed_ferries, closed_lines)
   [[ $(cat "$DATA/valhalla/region.closed-ferries" 2>/dev/null) == "$CLOSED_STAMP" ]] || return 1
+  # A merge made before the walking exceptions were introduced or updated is stale.
+  if [[ -n $walking_input ]]; then
+    [[ $out -nt $ROOT/scripts/data/walking-access.ts ]] || return 1
+  fi
   for f in "${OSM_INPUTS[@]}"; do [[ $dir/$f -nt $out ]] && return 1; done
   return 0
 }
@@ -342,6 +350,21 @@ without_closed() {
   done < <(sort -u "$out/names")
 }
 
+# Derive foot exceptions from this snapshot, including any closures applied above.
+# Only read nodes for supported ways, not the entire country's hiking network.
+walking_access() {
+  local file=$1 work=$2 script="$ROOT/scripts/data/walking-access.ts"
+  mkdir -p "$work"
+  osmium_run -v "$file:/in.osm.pbf:ro" -v "$work:/out" -- \
+    osmium tags-filter -R /in.osm.pbf r/route=hiking,foot \
+      'w/access=agricultural,forestry,agricultural;forestry,forestry;agricultural' -o /out/ways.opl
+  node "$script" "$work/ways.opl" --ids "$work/nodes.ids"
+  [[ -s $work/nodes.ids ]] || return 0
+  osmium_run -v "$file:/in.osm.pbf:ro" -v "$work:/out" -- \
+    osmium getid -i /out/nodes.ids /in.osm.pbf -o /out/nodes.opl
+  node "$script" "$work/ways.opl" "$work/nodes.opl" "$work/walking.opl"
+}
+
 # Valhalla should be built from a single extract (separate extracts break routing across
 # their borders), so the region's extracts are merged with osmium (run in a container).
 merge_osm() {
@@ -353,7 +376,7 @@ merge_osm() {
   done
   # Older merges have the same input stamp even if they mixed two snapshots.
   # Check first so a refreshed neighbour also participates in the mtime test.
-  if ((${#OSM_INPUTS[@]} > 1)); then check_snapshots "$dir" "${@:2}"; fi
+  if [[ -n $walking_input ]] || ((${#OSM_INPUTS[@]} > 1)); then check_snapshots "$dir" "${@:2}"; fi
   if region_current "$dir"; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
   rm -f "$out.part"
@@ -363,7 +386,21 @@ merge_osm() {
       [[ ! -s $ferries/${OSM_INPUTS[f]} ]] || inputs[f]="/out/${ferries##*/}/${OSM_INPUTS[f]}"
     done
   fi
-  if [[ ${#OSM_INPUTS[@]} -eq 1 ]]; then
+  if [[ -n $walking_input ]]; then
+    f="$ferries/$walking_input"
+    [[ -s $f ]] || f="$dir/$walking_input"
+    walking_access "$f" "$ferries"
+  fi
+  if [[ -s $ferries/walking.opl ]]; then
+    # Change each way once, after merging duplicates from neighbouring extracts.
+    # Stream the intermediate PBF uncompressed rather than store another copy of Europe.
+    osmium_run -v "$dir:/osm:ro" -v "$DATA/valhalla:/out" -- bash -eo pipefail -c '
+      change=$1 header=$2
+      shift 2
+      osmium merge -f pbf,compression=none "$@" |
+        osmium apply-changes -F pbf - "$change" ${header:+"$header"} -o /out/region.osm.pbf.part -f pbf
+    ' bash "/out/${ferries##*/}/walking.opl" "${merge_options[0]:-}" "${inputs[@]}"
+  elif [[ ${#OSM_INPUTS[@]} -eq 1 ]]; then
     f="$ferries/${OSM_INPUTS[0]}"
     [[ -s $f ]] || f="$dir/${OSM_INPUTS[0]}"
     ln "$f" "$out.part"
