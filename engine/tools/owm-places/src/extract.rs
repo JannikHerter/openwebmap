@@ -4,7 +4,7 @@
 // Changed: another language, and it reads OSM's files itself instead of being called by osm2pgsql.
 //! An extract of OSM, brought up to date with change files, and the shapes of its objects.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -215,6 +215,51 @@ pub fn whole_rings(lines: Vec<Vec<Pos>>) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
     (whole, loose)
 }
 
+/// The widest gap in a border that is closed, and the share of the border that all of them together can be.
+const GAP_METRES: f64 = 5_000.0;
+const GAP_SHARE: f64 = 0.05;
+
+fn metres(a: &Pos, b: &Pos) -> f64 {
+    let shorter = libm::cos(f64::from(a.lat) / 1e7 * std::f64::consts::PI / 180.0);
+    let (x, y) = (f64::from(a.lon - b.lon) * shorter, f64::from(a.lat - b.lat));
+    libm::sqrt(x * x + y * y) / 1e7 * 111_320.0
+}
+
+/// Lines that don't close because small pieces are missing, with a straight line in each gap. When somebody splits a way
+/// and forgets the new piece in the border, a country has a hole of some hundred metres for some hours, and that must not
+/// leave its houses without a country. The ends that are nearest to each other belong together.
+///
+/// Only for a relation of which all lines are there. Where an extract ends, two ends near each other can be the neck of a
+/// neighbour's land, and a line across it would make an area of what is not in it.
+pub fn bridged(mut lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
+    let mut meet: BTreeMap<(i32, i32), usize> = BTreeMap::new();
+    for l in lines.iter().filter(|l| l.first() != l.last()) {
+        [l[0], l[l.len() - 1]].iter().for_each(|end| *meet.entry((end.lat, end.lon)).or_default() += 1);
+    }
+    let mut loose: Vec<Pos> =
+        meet.into_iter().filter(|(_, n)| n % 2 == 1).map(|((lat, lon), _)| Pos { lon, lat }).collect();
+    // (a border in a hundred pieces is no border with a gap, and looking at all pairs would take long)
+    if loose.is_empty() || loose.len() > 100 {
+        return None;
+    }
+    let length: f64 = lines.iter().flat_map(|l| l.windows(2)).map(|w| metres(&w[0], &w[1])).sum();
+    let mut left = length * GAP_SHARE;
+    while !loose.is_empty() {
+        let pairs = (0..loose.len()).flat_map(|b| (0..b).map(move |a| (a, b)));
+        let (gap, a, b) = pairs
+            .map(|(a, b)| (metres(&loose[a], &loose[b]), a, b))
+            .min_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))))?;
+        left -= gap;
+        if gap > GAP_METRES || left < 0.0 {
+            return None;
+        }
+        // (b is after a)
+        let end = loose.remove(b);
+        lines.push(vec![loose.remove(a), end]);
+    }
+    Some(lines)
+}
+
 /// Joins lines where exactly two of them meet.
 pub fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
     let mut meet: HashMap<Pos, usize> = HashMap::new();
@@ -248,6 +293,29 @@ mod tests {
 
     fn line(all: &[(i32, i32)]) -> Vec<Pos> {
         all.iter().map(|&(lon, lat)| Pos { lon, lat }).collect()
+    }
+
+    #[test]
+    fn a_small_gap_in_a_border_is_closed_with_a_straight_line() {
+        // a square of 1° (about 111 km), its last side in two pieces with something missing between them
+        let deg = 10_000_000;
+        let open = |gap: i32| {
+            let from = line(&[(0, 0), (deg, 0), (deg, deg), (0, deg), (0, deg / 2 + gap)]);
+            vec![from, line(&[(0, deg / 2), (0, 0)])]
+        };
+        assert_eq!(rings(open(5_000)), None);
+        let all = rings(bridged(open(5_000)).unwrap()).unwrap();
+        assert_eq!((all.len(), all[0].len()), (1, 7), "56 metres");
+        assert_eq!(bridged(open(deg / 10)), None, "11 km is too far");
+        let small = |l: Vec<Pos>| l.into_iter().map(|p| Pos { lon: p.lon / 1000, lat: p.lat / 1000 }).collect();
+        let field: Vec<Vec<Pos>> = open(deg / 4).into_iter().map(small).collect();
+        assert_eq!(bridged(field), None, "28 metres are too much of a field's border");
+        // a way that leads out of the border and was added by mistake
+        let ring = line(&[(0, 0), (deg, 0), (deg, deg), (0, deg)]);
+        let spur = vec![ring, line(&[(0, deg), (0, 0)]), line(&[(0, 0), (-900, -900), (-900, -5_000)])];
+        let all = rings(bridged(spur).unwrap()).unwrap();
+        assert!(all.iter().any(|r| r.len() == 5), "{all:?}");
+        assert_eq!(bridged(vec![line(&[(0, 0), (deg, 0), (0, deg), (0, 0)])]), None, "nothing is open");
     }
 
     #[test]
