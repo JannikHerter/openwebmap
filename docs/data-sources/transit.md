@@ -2050,7 +2050,9 @@ size of the timetable, with the same answers
 ([measurements](../../scripts/data/transit-motis/README.md#search-and-realtime-patches)). Another
 stores [equal arrival and departure times once](../../scripts/data/transit-motis/README.md#equal-arrival-and-departure-times-once).
 It changes the file format: image and timetable go live
-[together](../../scripts/data/transit-motis/README.md#switching-a-server). An
+[together](../../scripts/data/transit-motis/README.md#switching-a-server). The import also writes `tt_bounds.bin`,
+[a smaller graph](../../scripts/data/transit-motis/README.md#a-smaller-graph-for-the-lower-bounds) that makes searches faster
+and that MOTIS can do without. An
 [optional build](../../scripts/data/transit-motis/README.md#optional-build-compact-import)
 imports GTFS more compactly; it is off.
 
