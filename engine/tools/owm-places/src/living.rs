@@ -394,7 +394,10 @@ fn decode_records(block: &[u8]) -> io::Result<Records> {
         };
         let places = |n: u64| lacked.get(n as usize).cloned().ok_or_else(|| broken("records"));
         let count = if head & 2 == 2 { r.count() } else { 0 };
-        let silent = (0..count).map(|_| places(r.u())).collect::<io::Result<_>>()?;
+        let silent = (0..count).map(|_| places(r.u())).collect::<io::Result<Vec<_>>>()?;
+        if rest.matches(IN_STORE).count() != silent.len() {
+            return Err(broken("records"));
+        }
         records.insert(id, Written { address, rest, stated, silent });
     }
     if r.ok() { Ok(records) } else { Err(broken("records")) }
@@ -2214,20 +2217,30 @@ mod tests {
             let codes = |l: &Value| dump::records(l).map(|r| r["postcode"].clone()).collect();
             lines.map(|l| (dump::id(&l["content"][0]), codes(&l))).collect()
         };
-        let all = |code: Value| {
+        let all = |code: Value, dorf: Value| {
             let two = |(id, v): (&str, Value)| (id.to_owned(), vec![v.clone(), v]);
-            [("N50", code.clone()), ("N51", code.clone()), ("N52", if border { code } else { Value::Null })].map(two).into()
+            [("N50", code.clone()), ("N51", code), ("N52", dorf)].map(two).into()
         };
-        assert_eq!(codes(&store), all("4790".into()));
+        let around = |code| if border { code } else { None };
+        assert_eq!(codes(&store), all("4790".into(), around(Some("4790")).into()));
+        // one house in "Dorf": its own postcode comes first there, and is only 1 of 11 in the municipality
+        let in_dorf = |code: &str| {
+            let tags = [("addr:housenumber", "3"), ("addr:city", "Dorf"), ("addr:postcode", code)];
+            node(20, 20_000, &tags[..if code.is_empty() { 2 } else { 3 }])
+        };
         let changes = [
-            (vec![house(2, "4791")], Some("4790")),
-            (vec![house(3, "4791")], None),
-            (vec![house(4, "4791")], None),
-            ((5..12).map(|id| house(id, "4791")).collect(), Some("4791")),
-            (vec![house(2, "4790"), house(3, "4790")], None),
+            (vec![house(2, "4791")], Some("4790"), around(Some("4790"))),
+            (vec![house(3, "4791")], None, None),
+            (vec![house(4, "4791")], None, None),
+            ((5..12).map(|id| house(id, "4791")).collect(), Some("4791"), around(Some("4791"))),
+            (vec![house(2, "4790"), house(3, "4790")], None, None),
+            (vec![house(2, "4791"), house(3, "4791")], Some("4791"), around(Some("4791"))),
+            (vec![in_dorf("4799")], Some("4791"), Some("4799")),
+            (vec![in_dorf("")], Some("4791"), around(Some("4791"))),
+            (vec![in_dorf("4799")], Some("4791"), Some("4799")),
         ];
-        let mut last = Some("4790");
-        for (some, code) in changes {
+        let mut last = (Some("4790"), around(Some("4790")));
+        for (some, code, dorf) in changes {
             let _ = std::fs::remove_dir_all(&mark);
             let sequence = store.kv.sequence;
             store.kv.fork(&mark, sequence).unwrap();
@@ -2235,16 +2248,18 @@ mod tests {
             change(&mut store, vec![some.into_iter().map(Change::Set).collect()], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "{code:?}: {:?}", difference.different);
-            assert_eq!(codes(&store), all(code.into()));
+            assert_eq!(codes(&store), all(code.into(), dorf.into()));
             let before = Store::open(&mark).unwrap();
             // (asked for itself: of a store as small as this one every piece is looked at anyway)
             let there = |x: i32| piece_at(spot(&Pos { lon: 61_000_000 + x, lat: 496_000_000 })).0;
-            let pieces = if last != code { vec![there(-550_000), there(1_000_000)] } else { vec![] };
-            assert_eq!(with_another_code(&before, &store).unwrap(), pieces.into_iter().collect(), "{code:?}");
+            let (other, dorfs) = (last.0 != code, last.1 != dorf);
+            let looked = with_another_code(&before, &store).unwrap();
+            let far = [looked.contains(&there(-550_000)), looked.contains(&there(1_000_000))];
+            assert_eq!(far, [other, other || dorfs], "{code:?}");
             let changes = since(&before, &store).unwrap();
             let far = ["N50", "N51", "N52"].map(|id| changes.contains_key(id));
-            assert_eq!(far, [last != code, last != code, border && last != code], "{code:?}");
-            last = code;
+            assert_eq!(far, [other, other, dorfs], "{code:?}");
+            last = (code, dorf);
         }
         let _ = [at, clean, mark].map(std::fs::remove_dir_all);
     }

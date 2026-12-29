@@ -327,7 +327,8 @@ pub fn run(region: &Region, home: &str, views: impl BufRead, mut out: impl Write
         }
     }
     // (their towns' postcodes are known only now)
-    let code = |town: &Town| Ok(counted.towns.get(town).and_then(|t| t.code()).map(str::to_owned));
+    let codes: BTreeMap<&Town, &str> = counted.towns.iter().filter_map(|(t, sum)| Some((t, sum.code()?))).collect();
+    let code = |town: &Town| Ok(codes.get(town).map(|code| code.to_string()));
     silent.iter().try_for_each(|written| out.write_all(written.lines(code)?.as_bytes()))?;
     took("records");
     let tags = |id| Some(&know.by_id.get(&id)?.tags);
