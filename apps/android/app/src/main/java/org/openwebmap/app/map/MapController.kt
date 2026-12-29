@@ -8,7 +8,9 @@ import androidx.core.graphics.drawable.toBitmap
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.driveCamera
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.graphics.createBitmap
@@ -404,6 +406,27 @@ fun NavState.navigationPuck(heading: Double? = null): MePuck? {
     return MePuck(at, null, progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, icon)
 }
 
+/** Convert the fix time to the frame clock once, also for simulated fixes with no timestamp. */
+internal fun Fix?.rideTimeMs(): Long {
+    val now = SystemClock.elapsedRealtime()
+    return SystemClock.uptimeMillis() - (now - (this?.elapsedMs ?: now)).coerceAtLeast(0)
+}
+
+/** What the phone and Android Auto follow, even when the nearest point stays at a missed turn. */
+internal fun NavState.rideView(takenMs: Long, missedTurn: MissedTurn, northUp: Boolean, tilted: Boolean): RideView? {
+    val at = position ?: return null
+    // A simulated drive is faster than its displayed speed. Use the distance between its fixes instead.
+    val speed = fix?.speedMps?.takeUnless { simulated }
+    val course = fix?.bearingDeg?.takeIf { (speed ?: 0.0) >= 3 }
+    val snap = progress?.takeIf { it.onRoute }?.snap?.takeUnless { fix != null && missedTurn.at(fix.lngLat, it, route.shape, course) }
+    val camera = driveCamera(tilted)
+    return RideView(
+        if (snap == null && fix != null) fix.lngLat else at,
+        course?.takeIf { snap == null } ?: progress?.bearingDeg ?: fix?.bearingDeg, northUp,
+        camera.zoom, camera.tilt, snap, takenMs, speed, course,
+    )
+}
+
 /**
  * Our layers on a MapLibre map: live traffic, routes, markers and the position. Used by the
  * phone's map and the car's. Everything set here survives a style change (light/dark,
@@ -413,7 +436,7 @@ class MapController(
     private val context: Context,
     val map: MapLibreMap,
     private val archives: ArchiveVersions,
-    /** Draws the vehicle while the camera rides along (none on the car's screen: [ride] is [follow] there). */
+    /** Draws the vehicle while the camera rides along, on the phone and the car's display. */
     private val vehicle: VehicleView? = null,
 ) {
     private val scope = MainScope()
@@ -2039,14 +2062,18 @@ class MapController(
     private val hideVehicle = Runnable { vehicle?.hide() }
 
     /** Follow a vehicle along the [shape] of its route, to where it is by now ([RidePath]), without a stop at each position. */
-    internal fun ride(to: RideView, shape: List<LngLat>) {
+    internal fun ride(to: RideView, shape: List<LngLat>, animate: Boolean = true) {
         val bearing = if (to.northUp) 0.0 else to.heading
         if (vehicle == null || !me.rides()) return follow(to.at, bearing, to.zoom, to.tilt)
         val now = SystemClock.uptimeMillis()
         // after a long time without positions the way there is not a drive
         if (path?.let { !it.moving && distanceM(it.at(now.toDouble()).at, to.at) > FAR_M } == true) stopRiding()
         val path = path
-        if (path == null) {
+        if (path == null && !animate) {
+            // A new car display opens on the vehicle without a flight across the map.
+            follow(to.at, bearing, to.zoom, to.tilt, durationMs = 0)
+            startRiding(to, shape)
+        } else if (path == null) {
             // (a position that comes on the way there doesn't start the way anew)
             val left = if (intent != null && intent === followed) catchUpUntilMs - now else null
             if (left == null || left <= -SOON_MS) catchUpUntilMs = now + CATCH_UP_MS

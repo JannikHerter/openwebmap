@@ -73,8 +73,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   The camera is set at every refresh of the screen (`MapController.lead`): MapLibre's own moves
   can't be joined without a jerk. The vehicle stands still on the screen, as a view over the map
   (`map/VehicleView.kt`): drawn on the map it would have to be laid out anew for every frame.
-  When the camera no longer follows, it is a symbol on the map again, from the next position on at the latest one, as
-  always on Android Auto and for a walk with the compass beam.
+  The phone and Android Auto use the same path and vehicle view. Panning returns the
+  vehicle to a map symbol, as on a walk with the compass beam. Recentring resumes the ride.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the

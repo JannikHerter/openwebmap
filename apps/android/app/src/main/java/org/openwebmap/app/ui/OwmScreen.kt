@@ -2,7 +2,6 @@ package org.openwebmap.app.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.Settings
 import android.graphics.RectF
 import android.view.inputmethod.InputMethodManager
@@ -103,7 +102,6 @@ import org.openwebmap.app.core.api.gapsAhead
 import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.TurnGuide
-import org.openwebmap.app.core.nav.driveCamera
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -139,7 +137,8 @@ import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.map.MissedTurn
-import org.openwebmap.app.map.RideView
+import org.openwebmap.app.map.rideTimeMs
+import org.openwebmap.app.map.rideView
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
@@ -1224,32 +1223,17 @@ private fun MotionEffects(
         val ahead = if (snap == null) shape else shape.subList(snap.index + 1, shape.size)
         c.fit(bboxOf(ahead + listOfNotNull(navPosition, nav.destination?.lngLat)), margin)
     }
-    val takenMs = remember(nav?.fix) {
-        val now = SystemClock.elapsedRealtime()
-        SystemClock.uptimeMillis() - (now - (nav?.fix?.elapsedMs ?: now)).coerceAtLeast(0)
-    }
+    val takenMs = remember(nav?.fix) { nav?.fix.rideTimeMs() }
     val missedTurn = remember(nav?.route) { MissedTurn() }
     // (each new position, also from the same place: the vehicle stands now)
-    LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp) {
-        val fix = nav?.fix
-        // (a simulated drive is some times faster than it says)
-        val speed = fix?.speedMps?.takeUnless { nav.simulated }
-        // too slow, the device's direction says nothing
-        val course = fix?.bearingDeg?.takeIf { (speed ?: 0.0) >= 3 }
+    LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp, nav?.arrived) {
         // (also while the camera is elsewhere: a turn missed then is missed)
-        val snap = nav?.progress?.takeIf { it.onRoute }?.snap?.takeUnless { fix != null && missedTurn.at(fix.lngLat, it, nav.route.shape, course) }
+        val view = nav?.rideView(takenMs, missedTurn, northUp, nav3d)
         if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {
             c.stopFollowing()
             return@LaunchedEffect
         }
-        val at = navPosition ?: return@LaunchedEffect
-        val camera = nav.driveCamera(nav3d)
-        val view = RideView(
-            if (snap == null && fix != null) fix.lngLat else at,
-            course?.takeIf { snap == null } ?: nav.progress?.bearingDeg ?: fix?.bearingDeg, northUp,
-            camera.zoom, camera.tilt, snap, takenMs, speed, course,
-        )
-        c.ride(view, nav.route.shape)
+        if (view != null) c.ride(view, nav.route.shape)
     }
     // On leaving a trip, reset the camera before following the device again.
     PositionEffects(c, nav, shownFix, headingState, following)

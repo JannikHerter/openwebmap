@@ -18,10 +18,13 @@ import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.TurnGuide
-import org.openwebmap.app.core.nav.driveCamera
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.MissedTurn
+import org.openwebmap.app.map.RideView
 import org.openwebmap.app.map.navigationPuck
+import org.openwebmap.app.map.rideTimeMs
+import org.openwebmap.app.map.rideView
 import kotlin.math.roundToInt
 
 /**
@@ -57,6 +60,8 @@ interface CarMapRenderer {
     /** Room the templates take from the map, in pixels: the camera aims at what is left. */
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int)
     fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean)
+    /** During guidance the camera and vehicle move together between successive fixes. */
+    fun ride(view: RideView, shape: List<LngLat>, animate: Boolean)
     fun stopFollowing()
     fun fit(box: BBox, animate: Boolean)
     fun zoomBy(delta: Double, focus: PointF?, animate: Boolean)
@@ -109,6 +114,8 @@ class CarMap(
     private var dark = false
     private var ready = false
     private var nav: NavState? = null
+    private var takenMs = 0L
+    private var missedTurn = MissedTurn()
     private var fix: Fix? = null
     private var preview: Preview? = null
 
@@ -166,6 +173,10 @@ class CarMap(
     fun onNav(state: NavState?) {
         val was = nav
         nav = state
+        val newFix = was?.fix != state?.fix
+        val changedRoute = was?.route?.shape !== state?.route?.shape
+        if (newFix) takenMs = state?.fix.rideTimeMs()
+        if (changedRoute) missedTurn = MissedTurn()
         if ((was == null) != (state == null)) {
             // a trip begins or ends: back behind (or above) the position, whatever was looked at
             following = true
@@ -175,8 +186,8 @@ class CarMap(
         // Arrival can leave the position unchanged. Restore street names and solid walls even then.
         if (ready && state?.arrived == true && was?.arrived != true) renderer.stopFollowing()
         draw()
-        // only when the position moved: a muted voice or a new notice must not restart the camera
-        if (was?.position != state?.position || (was == null) != (state == null)) moveCamera(animate = true)
+        // A stop can have the same coordinates with zero speed. A voice or notice change is not a fix.
+        if (newFix || changedRoute || was?.position != state?.position) moveCamera(animate = true)
     }
 
     /** The device's position, for the dot while no trip runs. */
@@ -266,6 +277,7 @@ class CarMap(
 
     override fun onMovedByUser() {
         following = false
+        if (ready && shownNav != null) renderer.stopFollowing()
         drawTurn()
     }
 
@@ -375,12 +387,10 @@ class CarMap(
         val preview = preview
         when {
             nav != null -> {
-                val at = nav.position ?: return false
-                if (!following || nav.arrived) return true
                 val northUp = settings.prefs.value.navigationNorthUp
-                val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0
-                val camera = nav.driveCamera(!northUp)
-                renderer.follow(at, bearing, camera.zoom + navZoomDelta, camera.tilt, animate)
+                val view = nav.rideView(takenMs, missedTurn, northUp, tilted = !northUp) ?: return false
+                if (!following || nav.arrived) return true
+                renderer.ride(view.copy(zoom = view.zoom + navZoomDelta), nav.route.shape, animate)
             }
             preview != null && preview.routes.isNotEmpty() -> {
                 // Road labels and the usual-time comparison can arrive after the line.

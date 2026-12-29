@@ -243,6 +243,32 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the camera rides the route, including a stop reported at the same spot`() {
+        renderer.ready()
+        startTrip()
+        val trip = checkNotNull(container.navigation.state.value)
+        val moving = trip.copy(fix = checkNotNull(trip.fix).copy(speedMps = 12.0))
+        map.onNav(moving)
+        assertTrue(renderer.rideShape === trip.route.shape)
+        assertEquals(trip.progress!!.snap, renderer.rideView?.snap)
+        assertEquals(12.0, renderer.rideView?.speedMps)
+        val moves = renderer.cameraMoves
+        map.onNav(moving.copy())
+        assertEquals(moves, renderer.cameraMoves)
+        val stopped = moving.copy(fix = moving.fix!!.copy(speedMps = 0.0))
+        map.onNav(stopped)
+        assertEquals(0.0, renderer.rideView?.speedMps)
+        map.onMovedByUser()
+        assertNull(renderer.rideView)
+        map.onNav(moving)
+        assertNull(renderer.rideView)
+        map.recenter()
+        assertEquals(12.0, renderer.rideView?.speedMps)
+        map.onNav(moving.copy(arrived = true))
+        assertNull(renderer.rideView)
+    }
+
+    @Test
     fun `a trip is followed from behind, tilted, further out when fast`() {
         renderer.ready(800, 480, Rect(300, 0, 800, 400))
         assertEquals(listOf(300, 0, 0, 80), renderer.padding)

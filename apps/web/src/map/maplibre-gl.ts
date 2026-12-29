@@ -5,6 +5,7 @@ export {
   GeolocateControl,
   getGlobalDispatcher,
   getWorkerCount,
+  LngLat,
   Map,
   MapMouseEvent,
   type MapOptions,
