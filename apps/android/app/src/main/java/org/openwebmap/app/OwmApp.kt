@@ -64,15 +64,19 @@ import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
 import org.openwebmap.app.core.nav.KnownTraffic
 import org.openwebmap.app.core.nav.NavigationSession
+import org.openwebmap.app.core.nav.TripKeeper
 import org.openwebmap.app.core.nav.phoneExclusions
+import org.openwebmap.app.core.nav.wayOn
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
 import org.openwebmap.app.data.RequestServer
 import org.openwebmap.app.data.PlaceStore
 import org.openwebmap.app.data.Settings
+import org.openwebmap.app.data.TripPrefs
 import org.openwebmap.app.location.HeadingSource
 import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.location.LocationSource
+import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.nav.NavigationController
 import org.openwebmap.app.nav.TtsVoice
 import org.openwebmap.app.parking.ParkingReminder
@@ -279,6 +283,16 @@ class AppContainer(
     val mapPois = org.openwebmap.app.map.MapPois()
     private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
+
+    /** The trip under way, stored until it ends: after the app was killed the next start asks whether to go on. */
+    val tripKeeper = TripKeeper(
+        scope, compute.limitedParallelism(1), navigationSession.state, TripPrefs(context), { clock() },
+        followsTrack = { route -> navigation.phonePlan?.let { it.track != null && it.routes.getOrNull(it.selectedRoute) === route } == true },
+        wayOn = { trip ->
+            trip.wayOn(router, strings.myLocation) { if (location.hasPermission) location.awaitRecentFix(10_000) else null }
+        },
+        start = { trip, way -> navigation.start(way.route, way.waypoints, trip.options, reached = way.reached) },
+    )
 
     /** The live location share this phone runs (ADR 0009). */
     val live = LiveSharing(

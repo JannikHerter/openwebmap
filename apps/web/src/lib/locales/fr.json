@@ -455,7 +455,6 @@
   "tripInterrupted": "Votre trajet a été interrompu",
   "continueTo": "Continuer vers {name}",
   "continueToStart": "Continuer vers le point de départ",
-  "endTrip": "Terminer le trajet",
   "skipToSearch": "Aller à la recherche",
   "a11yMapInstructions": "Déplacez la carte avec les flèches et zoomez avec plus et moins. Les touches 1 à 9 ouvrent les lieux et les infos trafic numérotés sur la carte. Entrée montre ce qui se trouve au centre. Appuyez sur le point d'interrogation pour tous les raccourcis clavier.",
   "a11yCentre": "Centre : {where}.",

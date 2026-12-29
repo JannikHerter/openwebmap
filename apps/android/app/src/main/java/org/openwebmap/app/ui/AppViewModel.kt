@@ -5607,6 +5607,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** A trip that never ended, to go on with (`TripKeeper`). */
+    val tripQuestion = c.tripKeeper.question
+    fun continueTrip() = c.tripKeeper.goOn()
+    fun endKeptTrip() = c.tripKeeper.end()
+
+    private var opened = false
+
+    /** The activity is there: the first time (not after a rotation) an interrupted trip is asked about. */
+    fun onOpened(forSomething: Boolean) {
+        if (!opened && !forSomething) c.tripKeeper.look()
+        opened = true
+    }
+
     fun stopNavigation() {
         val plan = c.navigation.phonePlan
         c.navigation.stop()

@@ -455,7 +455,6 @@
   "tripInterrupted": "Deine Navigation wurde unterbrochen",
   "continueTo": "Weiter nach {name}",
   "continueToStart": "Weiter zurück zum Start",
-  "endTrip": "Navigation beenden",
   "skipToSearch": "Zur Suche springen",
   "a11yMapInstructions": "Mit den Pfeiltasten verschieben Sie die Karte, mit Plus und Minus zoomen Sie. Die Zifferntasten 1 bis 9 öffnen die auf der Karte nummerierten Orte und Verkehrsmeldungen. Die Eingabetaste zeigt, was in der Mitte liegt. Fragezeichen zeigt alle Tastenkürzel.",
   "a11yCentre": "Mitte: {where}.",

@@ -486,6 +486,8 @@ class NavigationSession(
         fastestTimeS: Double? = null,
         simulation: Simulation? = null,
         voiceMode: VoiceMode = VoiceMode.FULL,
+        /** Stops of the route that are behind already (a trip that goes on, `TripKeeper`). */
+        reached: Int = 0,
     ) {
         // a trip replacing a trip: straight from one to the other, without a moment of "no
         // trip" in between (listeners would report an end and a start, screens would close)
@@ -503,12 +505,14 @@ class NavigationSession(
         _state.value = NavState(
             route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null,
             maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
+            stopsAhead = max(0, waypoints.size - 2 - reached),
         )
         sessionJob = scope.launch {
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
         }
         beginRoute()
+        reachedStops = reached
     }
 
     fun stop() {

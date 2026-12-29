@@ -8,13 +8,29 @@ import {
 import type { Visit } from "../directions/visits.ts";
 import { readStored, writeStored } from "../lib/storage.ts";
 import type { Place } from "../search/photon.ts";
-import { forgetTrip, TRIP_KEY, TRIP_LASTS_MS, TRIP_ROUTE_KEY } from "./tripWaits.ts";
 
-/**
- * The trip under way as it is stored (tripWaits.ts says why). Another format: another `VERSION`,
- * and a trip of the old one is forgotten. The Android app's core/nav/KeptTrip.kt is the same.
+/*
+ * The trip under way as it is stored on this device (localStorage), so that navigation can go on
+ * after the browser dropped the tab or the phone restarted: KeptNavigation.tsx writes and offers it.
+ * In two parts, since the route can be some 100 kB and the rest is written every minute. The Android
+ * app's core/nav/KeptTrip.kt is the same.
  */
+export const TRIP_KEY = "trip";
+const TRIP_ROUTE_KEY = "trip-route";
+
+/** So long after its last sign of life a trip is still offered: a long break, not yesterday's trip. */
+const TRIP_LASTS_MS = 4 * 3_600_000;
+
+/** Another format: another version, and a trip of the old one is forgotten. */
 const VERSION = 1;
+
+export function forgetTrip(): void {
+  try {
+    for (const key of [TRIP_KEY, TRIP_ROUTE_KEY]) localStorage.removeItem(`owm:${key}`);
+  } catch {
+    // storage blocked: nothing was kept
+  }
+}
 
 export interface KeptTrip {
   mode: StreetMode;
@@ -118,11 +134,11 @@ function readRoute(routeOf: number): Route | undefined {
 /** The stored trip, if there is one that can still be used. A broken or old one is forgotten. */
 export function readTrip(now = Date.now()): KeptTrip | undefined {
   try {
-    const stored = readStored<Stored | null>(TRIP_KEY, null);
-    if (!stored) return undefined;
-    const { v, at, routeOf, ...trip } = stored;
+    // (null, or no JSON: not one of ours either)
+    const { v, at, routeOf, ...trip } = readStored<Stored | null>(TRIP_KEY, null) as Stored;
     const good =
       v === VERSION &&
+      // (a little into the future: the clock was corrected meanwhile)
       Math.abs(now - at) <= TRIP_LASTS_MS &&
       ["auto", "bicycle", "pedestrian"].includes(trip.mode) &&
       typeof trip.options === "object" &&

@@ -294,6 +294,20 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   send street names to its maker. (Someone who sets up an online module in Speech Dispatcher
   sends them there; no browser tells a page.) Settings → Guidance voice picks and tests one per language;
   without one, also when the browser lists no voices, the banner says there is none.
+- **A trip that goes on** (`src/nav/keptTrip.ts`, `KeptNavigation.tsx`; Android:
+  `core/nav/KeptTrip.kt`, `TripKeeper.kt`): the trip under way is stored on the device, so that
+  the next start can ask "Continue to X?" after the browser dropped the tab or Android killed the
+  app. It is stored in two parts: a small one (waypoints, options, how many stops were reached,
+  when it was last alive), rewritten every minute, and the route (up to some 100 kB), written only
+  when it changes. A number in both says that they belong together. The trip goes when it ends
+  (arrival, or the user ends it), when the user says no, and at the first start more than 4 h
+  after it was last alive; a broken one or one of another format version goes too. Yes asks for a
+  new route from here past the stops that navigation had counted as reached, and only those.
+  Without a position or an answer within 10 s the stored route is used, with the reached stops
+  as the count to begin with; a trip along a GPX track always does that. Simulated drives aren't
+  stored. On the web the tab that navigates holds a Web Lock, which the browser frees when the
+  tab is gone: a second tab neither asks about nor overwrites its trip. A shared link is shown
+  instead of the question, which then waits for the next start.
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a

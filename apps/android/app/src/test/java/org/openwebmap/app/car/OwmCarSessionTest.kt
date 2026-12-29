@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
 import androidx.car.app.CarContext
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.notification.CarAppExtender
@@ -22,7 +23,10 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.nav.KeptTrip
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.nav.TripWriter
+import org.openwebmap.app.data.TripPrefs
 import org.openwebmap.app.nav.NavigationService
 import org.openwebmap.app.testing.routeFixture
 import org.robolectric.Robolectric
@@ -154,6 +158,67 @@ class OwmCarSessionTest : CarTest() {
         assertEquals(1, nav.navigationStartedCount)
         assertEquals(listOf(route), renderer.routes)
         container.navigation.stop()
+    }
+
+    private fun interruptedTrip(mode: TravelMode = TravelMode.CAR) {
+        val route = routes().first()
+        TripWriter(TripPrefs(app)) { container.clock() }
+            .keep(KeptTrip(mode, RouteOptions(), listOf(env.myLocation(route.shape.first()), RUDOLFPLATZ), 0, route = route))
+    }
+
+    private fun answers() = (screens.top.onGetTemplate() as MessageTemplate).actions
+
+    @Test
+    fun `a trip that never ended is asked about in the car and goes on there`() {
+        interruptedTrip()
+        connect()
+        assertTrue(screens.top is ContinueTripScreen)
+        assertEquals("Continue to Rudolfplatz", (screens.top.onGetTemplate() as MessageTemplate).message.toString())
+        assertNull(container.navigation.state.value)
+        answers().first().click()
+        idle(5_000)
+        assertEquals("Rudolfplatz", container.navigation.state.value!!.destination!!.name)
+        assertTrue(screens.top is NavigationScreen)
+        assertEquals(2, screens.stackSize)
+        container.navigation.stop()
+        idle()
+        assertNull(TripPrefs(app).trip())
+        assertTrue(screens.top is MainScreen)
+    }
+
+    @Test
+    fun `no in the car ends it, and an answer on the phone closes the question`() {
+        interruptedTrip()
+        connect()
+        answers().last().click()
+        idle()
+        assertTrue(screens.top is MainScreen)
+        assertNull(TripPrefs(app).trip())
+
+        interruptedTrip()
+        container.tripKeeper.look()
+        idle()
+        assertTrue(screens.top is ContinueTripScreen)
+        container.tripKeeper.end()
+        idle()
+        assertTrue(screens.top is MainScreen)
+    }
+
+    @Test
+    fun `the car leaves the question about a walk to the phone`() {
+        interruptedTrip(TravelMode.WALK)
+        connect()
+        assertTrue(screens.top is MainScreen)
+        assertNotNull(TripPrefs(app).trip())
+    }
+
+    @Test
+    fun `a destination handed to the car comes before the trip that never ended`() {
+        interruptedTrip()
+        connect(navigate("geo:0,0?q=50.9366,6.9406"))
+        assertTrue(screens.top is RoutePreviewScreen)
+        assertEquals(2, screens.stackSize)
+        assertNotNull(TripPrefs(app).trip())
     }
 
     @Test

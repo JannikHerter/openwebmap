@@ -136,7 +136,7 @@ test("no is an answer: the trip is gone", async () => {
   await drive();
   await waitFor(() => expect(kept()).not.toBeNull());
   await reopen();
-  await click(await screen.findByRole("button", { name: "End the trip" }));
+  await click(await screen.findByRole("button", { name: "End" }));
   await waitFor(() => expect(question()).toBeNull());
   expect(kept()).toBeNull();
   expect(localStorage.getItem("owm:trip-route")).toBeNull();
@@ -213,7 +213,7 @@ test("answered in another tab, the question goes", async () => {
   await drive();
   await waitFor(() => expect(kept()).not.toBeNull());
   await reopen();
-  await screen.findByRole("button", { name: "End the trip" });
+  await screen.findByRole("button", { name: "End" });
   await act(async () => {
     window.dispatchEvent(new StorageEvent("storage", { key: "owm:trip" }));
   });

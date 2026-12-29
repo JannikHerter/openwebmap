@@ -43,6 +43,9 @@ import androidx.compose.ui.test.captureToImage
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Settings
+import org.openwebmap.app.data.TripPrefs
+import org.openwebmap.app.core.nav.KeptTrip
+import org.openwebmap.app.core.nav.TripWriter
 import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.api.formatCost
 import org.openwebmap.app.core.api.costOf
@@ -1611,6 +1614,52 @@ open class AppFlowTest : AppTest() {
         assertEquals(plan.linkOptions, vm.ui.value.linkOptions)
         pressBack()
         waitForTag("searchBar")
+    }
+
+    /** A trip whose app Android killed: stored as the last one's keeper left it. */
+    private fun interruptedTrip() {
+        val route = runBlocking { app.container.router.routes(listOf(COLOGNE, LngLat(6.940605, 50.936596)), TravelMode.CAR, RouteOptions()) }.first()
+        val from = Place(id = "start", name = "Start", lngLat = route.shape.first())
+        val to = Place(id = "goal", name = "Rudolfplatz", lngLat = route.shape.last())
+        TripWriter(TripPrefs(app)) { app.container.clock() }.keep(KeptTrip(TravelMode.CAR, RouteOptions(), listOf(from, to), 0, route = route))
+    }
+
+    @Test
+    fun aTripThatNeverEndedIsAskedAboutAndGoesOn() {
+        interruptedTrip()
+        launch()
+        waitForTag("continueTrip")
+        assertNull(app.container.navigation.state.value)
+        compose.onNodeWithText(app.getString(R.string.continueTo, "Rudolfplatz")).assertIsDisplayed()
+        compose.onNodeWithTag("continueTrip").performClick()
+        waitForTag("navFooter")
+        assertEquals("Rudolfplatz", app.container.navigation.state.value!!.destination!!.name)
+        compose.onNodeWithTag("continueTrip").assertDoesNotExist()
+        // its end is the end: nothing is left to ask about
+        compose.onNodeWithTag("navStop").performClick()
+        waitForTag("searchBar")
+        compose.waitUntil(5_000) { TripPrefs(app).trip() == null && TripPrefs(app).route() == null }
+    }
+
+    @Test
+    fun aTripThatNeverEndedCanBeEnded() {
+        interruptedTrip()
+        launch()
+        waitForTag("endKeptTrip")
+        compose.onNodeWithTag("endKeptTrip").performClick()
+        compose.onNodeWithTag("continueTrip").assertDoesNotExist()
+        compose.waitUntil(5_000) { TripPrefs(app).trip() == null && TripPrefs(app).route() == null }
+        assertNull(app.container.navigation.state.value)
+    }
+
+    @Test
+    fun aLinkIsShownInsteadOfTheTripThatNeverEnded() {
+        interruptedTrip()
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:50.936596,6.940605")).setClass(app, MainActivity::class.java))
+        settle(1_000)
+        compose.onNodeWithTag("continueTrip").assertDoesNotExist()
+        // for the next start
+        assertNotNull(TripPrefs(app).trip())
     }
 
     @Test

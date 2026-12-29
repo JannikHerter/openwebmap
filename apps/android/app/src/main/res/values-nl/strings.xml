@@ -436,6 +436,9 @@
     <string name="departureEstimatesNote">Je route staat bovenaan. Alleen ‘Nu vertrekken’ gebruikt beschikbare live verkeersinformatie. Latere ritten kunnen andere wegen volgen. We rekenen dan met gangbare snelheden, zonder verkeersprognoses en zonder huidige of geplande afsluitingen.</string>
     <string name="noDepartureEstimate">Geen schatting</string>
     <string name="stopNavigation">Stoppen</string>
+    <string name="tripInterrupted">Je reis is onderbroken</string>
+    <string name="continueTo">Verder naar %1$s</string>
+    <string name="continueToStart">Verder terug naar het begin</string>
     <string name="stopNumber">Tussenstop %1$s</string>
     <string name="legDurationFrom">%1$s vanaf %2$s</string>
     <string name="stopTimesAt">Tijden bij %1$s</string>

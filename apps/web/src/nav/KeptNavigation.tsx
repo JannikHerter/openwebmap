@@ -15,10 +15,10 @@ import {
   useDispatch,
 } from "../state.tsx";
 import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
-import { type KeptTrip, readTrip, tripStore } from "./keptTrip.ts";
+import { forgetTrip, type KeptTrip, readTrip, TRIP_KEY, tripStore } from "./keptTrip.ts";
 import { Navigation } from "./Navigation.tsx";
 import { tripFrom } from "./progress.ts";
-import { forgetTrip, TRIP_KEY } from "./tripWaits.ts";
+import type { tripWaits } from "./tripWaits.ts";
 import "./keptNavigation.css";
 
 /**
@@ -176,8 +176,23 @@ async function routeOn(trip: KeptTrip, signal: AbortSignal) {
   return asBefore;
 }
 
-/** "Continue to X?" at the start of the app (App.tsx decides whether to ask). */
-export function ContinueTrip() {
+type Start = NonNullable<ReturnType<typeof tripWaits>>;
+
+/**
+ * Whether the app was opened by itself, or its page was open before (a reload, a dropped tab). A link
+ * shows what it is for, and the trip waits for the next start.
+ */
+function openedForNothing({ url, before }: Start): boolean {
+  const { hash, search } = new URL(url);
+  const again = (before as { owm?: unknown } | null)?.owm !== undefined;
+  if (again) return !/[?&](simulate|live)\b/.test(search);
+  return !search && /^(#map=.*)?$/.test(hash);
+}
+
+/** "Continue to X?" at the start of the app, unless that start is `busy` with another question. */
+export function ContinueTrip({ busy, ...start }: Start & { busy: boolean }) {
+  // (of the start, not of now)
+  const [ask] = useState(() => !busy && openedForNothing(start));
   const state = useAppState();
   const dispatch = useDispatch();
   const ref = useRef<HTMLDialogElement>(null);
@@ -190,7 +205,9 @@ export function ContinueTrip() {
     const looking = new AbortController();
     const timer = setTimeout(() => looking.abort(), LOCK_WAIT_MS);
     holdTrip(looking.signal, () => {
-      setTrip(readTrip());
+      // (one that is over its time goes also when nothing is asked)
+      const stored = readTrip();
+      if (ask) setTrip(stored);
       looking.abort();
     });
     // answered in another tab
@@ -204,7 +221,7 @@ export function ContinueTrip() {
       going.current?.abort();
       window.removeEventListener("storage", answered);
     };
-  }, []);
+  }, [ask]);
   useEffect(() => {
     if (trip && !ref.current?.open) ref.current?.showModal();
   }, [trip]);
@@ -269,7 +286,7 @@ export function ContinueTrip() {
             : t("continueTo", { name: destination.name })}
       </button>
       <button type="button" className="action" onClick={() => ref.current?.close()}>
-        {t("endTrip")}
+        {t("stopNavigation")}
       </button>
     </dialog>
   );

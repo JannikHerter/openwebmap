@@ -786,8 +786,7 @@ export function App() {
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
   const [{ speedSigns }] = useMapLayers();
-  // decided at the start (not over another question)
-  const [askAboutTrip] = useState(() => tripWaits() && !tripImport);
+  const [keptTrip] = useState(tripWaits);
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
@@ -863,7 +862,9 @@ export function App() {
           <TransferImport />
           <SavedNotice />
           {tripImport ? <DirectionsImport trip={tripImport} /> : null}
-          <ErrorBoundary>{askAboutTrip ? <ContinueTrip /> : null}</ErrorBoundary>
+          <ErrorBoundary>
+            {keptTrip ? <ContinueTrip {...keptTrip} busy={!!tripImport} /> : null}
+          </ErrorBoundary>
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}

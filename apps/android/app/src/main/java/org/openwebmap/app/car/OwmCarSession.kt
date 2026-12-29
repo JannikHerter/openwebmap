@@ -160,7 +160,13 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val screens = ArrayList<Screen>()
         screens += MainScreen(env)
         if (env.drive != null) screens += NavigationScreen(env)
-        target(intent)?.let { screens += RoutePreviewScreen(env, it) }
+        val target = target(intent)
+        // a trip that never ended (the car is what reconnects by itself after a crash)
+        val keeper = container.tripKeeper
+        if (target == null) keeper.look()
+        val asked = keeper.question.value?.takeIf { target == null && it.trip.mode.motorised }
+        if (asked != null) screens += ContinueTripScreen(env)
+        target?.let { screens += RoutePreviewScreen(env, it) }
         val manager = carContext.getCarService(ScreenManager::class.java)
         lifecycleScope.launch {
             container.settings.prefs.map { it.distanceUnits }.distinctUntilChanged().drop(1).collect {
@@ -169,6 +175,12 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         }
         screens.dropLast(1).forEach(manager::push)
         rooted = true
+        lifecycleScope.launch {
+            // read from the phone's storage a moment later (over the map only: not over what the driver opened meanwhile)
+            keeper.question.map { it?.trip }.distinctUntilChanged().collect { trip ->
+                if (trip?.mode?.motorised == true && trip !== asked?.trip && manager.stackSize == 1) manager.push(ContinueTripScreen(env))
+            }
+        }
         return screens.last()
     }
 

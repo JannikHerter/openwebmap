@@ -436,6 +436,9 @@
     <string name="departureEstimatesNote">Deine Route steht oben. Nur „Jetzt los“ nutzt verfügbare Live-Verkehrsdaten. Spätere Fahrten können anders verlaufen. Für sie gelten übliche Geschwindigkeiten, ohne Stauprognosen und ohne aktuelle oder geplante Sperrungen.</string>
     <string name="noDepartureEstimate">Keine Schätzung</string>
     <string name="stopNavigation">Beenden</string>
+    <string name="tripInterrupted">Ihre Navigation wurde unterbrochen</string>
+    <string name="continueTo">Weiter nach %1$s</string>
+    <string name="continueToStart">Weiter zurück zum Start</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
     <string name="legDurationFrom">%1$s ab %2$s</string>
     <string name="stopTimesAt">Zeiten bei %1$s</string>
