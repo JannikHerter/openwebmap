@@ -110,7 +110,8 @@ Tbilisi and Athens and places on them, simplified, and one of Malta for its abbr
 
 `offline/sights-and-stops.search.sqlite` is made the same way from `offline/sights-and-stops.jsonl` (the same file
 as `apps/geocoder/testdata/sights-and-stops.jsonl` of the geocoder's test `a_sight_before_its_stops_in_the_town_typed`:
-a sight, its stops, and made-up shops and streets in Berlin; box 13,52,14,53).
+a sight, its stops, and made-up shops and streets in Berlin, plus sights and distant places with
+similar names for `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same`; box 4,47,22,54).
 
 `offline/towns-and-areas.search.sqlite` is made the same way from `offline/towns-and-areas.jsonl` (the same file as
 `apps/geocoder/testdata/towns-and-areas.jsonl` of the geocoder's test `a_town_before_the_province_of_its_name`:

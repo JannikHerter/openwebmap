@@ -447,6 +447,42 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `distant shop does not hide a nearby sight spelled almost the same`() {
+        // e2e_tests.rs `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same`
+        val region = open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String, at: List<Pair<String, String>>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "en", "location_bias_scale" to "0.3") + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        fun at(lon: Double, lat: Double, zoom: Int) = listOf("lon" to "$lon", "lat" to "$lat", "zoom" to "$zoom")
+        val berlin = at(13.405, 52.52, 14)
+        val q = "checkpoint charly"
+        assertEquals(listOf("10", "11"), ids(q, berlin))
+        assertEquals(listOf("12", "13"), ids("Zugspite", at(10.99, 47.48, 14)))
+        assertEquals(listOf("14", "15", "16"), ids("mini europa", at(4.352, 50.847, 14)))
+        for (bias in listOf(emptyList(), at(9.99, 53.55, 14), at(13.405, 52.52, 8))) {
+            assertEquals("$bias", listOf("11"), ids(q, bias))
+        }
+        assertEquals(listOf("11"), ids("checkpoint charly hamburg", berlin))
+        assertEquals(listOf("11"), ids(q, berlin + ("osm_tag" to "shop")))
+        assertEquals(listOf("11"), ids(q, berlin + ("layer" to "house")))
+
+        // Another region supplied a strong match. Only a distant one allows the local lookup.
+        // Keep one spelling suggestion, even with a station of the same name.
+        fun nearby(onlyDistant: Boolean): List<String> {
+            val pending = region.begin(SearchParams("Brandenburgr Tor", 13.385 to 52.516, 14))
+            assertFalse(pending.strong)
+            assertTrue(pending.onlyDistant)
+            return pending.finish(typo = false, foundStreet = false, calledNear = false, onlyDistant = onlyDistant)
+                .mapNotNull { region.index.info(it.target.doc)?.osm }
+        }
+        assertEquals(listOf("N1"), nearby(true))
+        assertEquals(emptyList<String>(), nearby(false))
+    }
+
+    @Test
     fun `a sight before its stops in the town typed`() {
         // e2e_tests.rs `a_sight_before_its_stops_in_the_town_typed`
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))) }
