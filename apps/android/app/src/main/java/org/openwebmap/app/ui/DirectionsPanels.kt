@@ -1740,7 +1740,10 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 /** The settings a trip is shown with: a trip opened from a link shows (and is planned with) the link's options. */
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
     ui.linkOptions?.let {
-        settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair, carFuel = ui.linkFuel ?: settings.carFuel)
+        settings.copy(
+            routeOptions = it.copy(wheelchair = false, regionalOnly = false), wheelchair = it.wheelchair,
+            regionalOnly = it.regionalOnly, carFuel = ui.linkFuel ?: settings.carFuel,
+        )
     } ?: settings
 
 /**

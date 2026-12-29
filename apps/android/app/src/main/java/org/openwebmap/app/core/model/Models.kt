@@ -187,6 +187,8 @@ data class RouteOptions(
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
+    /** Local and regional transport only. Like wheelchair, stored separately in Prefs. */
+    @kotlinx.serialization.Transient val regionalOnly: Boolean = false,
 ) {
     val invalidTruck: Boolean
         get() = vehicle == Vehicle.TRUCK &&
