@@ -4,9 +4,8 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 25 } # (only the tests; with the packs 45)
+    with: { jobs: 2, minutes: 20 } # (only the tests; with the packs 45)
   format5:
-    if: false # (only the levels this time)
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
@@ -85,7 +84,7 @@ jobs:
         run: "! ls failed-*"
   levels: # (the tests of every pull request of the stack by itself)
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: { CARGO_TERM_COLOR: never }
