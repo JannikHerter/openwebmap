@@ -102,11 +102,12 @@ Croatia is in between: around Samobor and Zagreb 40 %, around Split 55 % (the bo
 [ordinance on the register of spatial units](https://narodne-novine.nn.hr/clanci/sluzbeni/2025_11_137_2058.html) (NN 137/2025): the post office's area, the settlement
 (naselje, level 8), the street and the building. Not the municipality. The register has the settlement too.
 
-So the municipality is the town, except in Belgium, Luxembourg and Croatia (`country::town`), and in the Netherlands, whose borders of level 10 are the
-"woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
-same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
+So the municipality is the town, except in Belgium, Luxembourg and Croatia (`country::town`), in the Netherlands, whose borders of level 10 are the
+"woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet), and in the
+[countries below](#the-town-in-countries-without-a-measurement). There: what most of the 5 nearest witnesses on the
+same street say, what most of the 5 nearest say, the section (not a city's district, which is a suburb or quarter on the map), the nearest village in the same municipality, the municipality.
 
-In Denmark, Slovenia, Switzerland and Liechtenstein the town is that of the post office, which belongs to the postcode. It is no
+In Denmark, Slovenia, Switzerland and Liechtenstein, and in others [below](#the-town-in-countries-without-a-measurement), the town is that of the post office, which belongs to the postcode. It is no
 municipality, often in another one, and the village isn't it. Sources: [Da:Adresser](https://wiki.openstreetmap.org/wiki/Da:Adresser)
 ("By (Postdistrikt): Postnummerets navn"), [Slovenia's import](https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import)
 ("postal area name", the village beside it as `addr:village` or `addr:place`), and swisstopo's
@@ -151,6 +152,34 @@ of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `eve
 with `all`. Outside of Namur half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m (Namur: 26 and 80 m, of 4 houses). That is worse than what we accept for a shop's
 number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
 searches for it, and that number exists. The dump has such rows too: 396 of our 416 in Sachsen-Anhalt, Tirol and around Namur.
+
+#### The town in countries without a measurement
+
+For these only documents about writing an address were read, and no map: they are the test of how well the rules do in a country nobody has looked at.
+"Sheet" is the country's page in the Universal Postal Union's [collection](https://www.upu.int/en/postal-solutions/programmes-services/addressing-solutions).
+
+| Country | Town | What the source says |
+|---|---|---|
+| Bulgaria | village | sheet: "3264 s. Mechka", postcode and village (selo) |
+| Estonia | village | [Et:Key:addr:*](https://wiki.openstreetmap.org/wiki/Et:Key:addr:*): `addr:city` is the settlement (küla, alevik), and a city's district (linnaosa) isn't one. Sheet: the village has a line of its own |
+| Latvia | village | [Ordinance 455/2021](https://likumi.lv/ta/id/324387), 37 to 41: city or village, then parish, then municipality. Outside of villages only the parish |
+| Lithuania | village | sheet: "Ariogala" or "Galinių k.", below it the municipality |
+| Moldova | village | the state's [guide](https://asp.gov.md/sites/default/files/documents/servicii/bunuri-imobile/Address_System_Guide_RO_actualizat.pdf), chapter 6: postcode and locality, then the municipality |
+| North Macedonia, Serbia | village | sheets: the locality, below it the postcode and the post office. As in Croatia |
+| Poland | village | sheet: "05-470 Rudzienko". [Pl:Key:addr:*](https://wiki.openstreetmap.org/wiki/Pl:Key:addr:*): since 2011 the village follows the postcode, whether it has a post office or not |
+| Ukraine | village | [Uk:Адреси](https://wiki.openstreetmap.org/wiki/Uk:Адреси): `addr:city` is the settlement (населений пункт) |
+| Finland | post office's | sheet: "postcode and post office" |
+| Iceland | post office's | every postcode has a name (Heiti) in the post's [list](https://wiki.openstreetmap.org/wiki/Iceland_postal_code_database) |
+| Ireland | post office's | sheet: "name of locality (post town)", a smaller locality on the line above |
+| Norway | post office's | [address import](https://wiki.openstreetmap.org/wiki/Import/Catalogue/Address_import_for_Norway): `addr:city` is the "poststed" |
+| Portugal | post office's | sheet: "Algueirão / 2725-079 Mem Martins", the smaller locality on the line above |
+| Sweden | post office's | Lantmäteriet's [handbook](https://lantmateriet.se/globalassets/om-lantmateriet/var-samverkan-med-andra/byggnad-adress-lagenhet/handbok_belagenhetsadress.pdf): PostNord gives each address its postcode and "postort" |
+| United Kingdom | post office's | sheet and [wiki](https://wiki.openstreetmap.org/wiki/Addresses_in_the_United_Kingdom): the "post town" |
+
+Nothing that decides it was found for Albania, Bosnia and Herzegovina, Greece, Kosovo, Montenegro, Romania and Spain. There the municipality stays the town (**assumed**).
+
+In Ireland, Portugal and the United Kingdom a postcode is that of a street or a single house, so hardly a neighbour has the same. Only the part that
+stands for the post office is compared (`country::post_office`): "T37" of T37 F8HK, "2725" of 2725-079, "OX14" of OX14 4PG. Source: the sheets ("routing key", "mail delivery centre", "postal district").
 
 ### Parts of a town
 
