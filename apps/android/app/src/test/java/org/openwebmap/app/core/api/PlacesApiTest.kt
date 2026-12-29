@@ -198,13 +198,15 @@ class PlacesApiTest {
     @Test
     fun `the air quality of the nearest station`() = runTest {
         http.on("/api/places/v1/air") { ok(org.openwebmap.app.testing.fixture("places/air-koeln.json")) }
-        val air = api.air(dom.lngLat)!!
+        val air = api.air(dom.lngLat)!!.air!!
         assertEquals("Köln Turiner Straße", air.station)
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
         assertEquals("1", http.to("/api/places/v1/air").single().param("eea"))
         assertEquals("1", http.to("/api/places/v1/air").single().param("national"))
         http.on("/api/places/v1/air") { ok("{}") }
+        assertEquals(null, api.air(dom.lngLat)!!.air)
+        http.on("/api/places/v1/air") { HttpResponse(503, "") }
         assertEquals(null, api.air(dom.lngLat))
     }
 
@@ -215,7 +217,7 @@ class PlacesApiTest {
         http.on("/api/places/v1/air/stations") {
             ok("""{"stations":[{"id":"eea:LU0102A","lon":5.97694,"lat":49.50504,"index":1,"source":"EEA","provisional":true}]}""")
         }
-        assertTrue(api.air(at)!!.provisional)
+        assertTrue(api.air(at)!!.air!!.provisional)
         assertTrue(api.airStations()!!.single().provisional)
     }
 

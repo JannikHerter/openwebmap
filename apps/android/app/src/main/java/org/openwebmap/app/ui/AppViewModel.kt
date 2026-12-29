@@ -1990,6 +1990,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
+    private var placeAirRefreshAt = 0L
     private var placeForecastAskedAt = 0L
 
     /** The window's layout changed (OwmScreen). */
@@ -2091,7 +2092,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             weatherJob?.cancel()
             placeForecastAskedAt = now()
         }
-        if (!sameAir) placeAirJob?.cancel()
+        if (!sameAir) {
+            placeAirJob?.cancel()
+            placeAirRefreshAt = 0L
+        }
         val extras = PlaceExtras(
             id = place.id, server = server, forecast = if (sameWeather) previous.forecast else null,
             inside = _ui.value.directory?.takeIf { it.venue.id == place.id }?.inside,
@@ -2119,9 +2123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        if (!sameAir) placeAirJob = viewModelScope.launch {
-            c.computeForServer(server) { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } }
-        }
+        if (!sameAir && !c.offlineActive) loadPlaceAir(place.lngLat, server)
         if (reviewable(place) && !c.offlineActive) loadReviews(place, server)
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
@@ -2142,6 +2144,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Also cancel a request started on the index worker if this card closes
         // before the UI coroutine has had a chance to start consuming it.
         if (pendingMedia != null) extrasJob?.invokeOnCompletion { pendingMedia.cancel() }
+    }
+
+    /** Like the first request, a refresh belongs to the spot even if its label resolves. */
+    private fun loadPlaceAir(point: LngLat, server: String) {
+        placeAirRefreshAt = now() + AIR_REFRESH_MS
+        placeAirJob = viewModelScope.launch {
+            val reply = c.computeForServer(server) { c.placeInfo.air(point) } ?: return@launch
+            val air = reply.air?.takeIf { it.expiresAt > now() }
+            _ui.update { it.copy(placeExtras = it.placeExtras.copy(air = air)) }
+        }
+    }
+
+    /** While the card is visible, expire readings even offline or during a slow refresh. */
+    suspend fun followPlaceAir(place: Place, server: String) = coroutineScope {
+        if (place.isMyLocation || place.id == PARKED_ID) return@coroutineScope
+        launch {
+            ui.map { it.placeExtras.air }.distinctUntilChanged().collectLatest { air ->
+                if (air == null) return@collectLatest
+                delay(air.expiresAt - now())
+                _ui.update { if (it.placeExtras.air == air) it.copy(placeExtras = it.placeExtras.copy(air = null)) else it }
+            }
+        }
+        c.offlineActiveChanges.collectLatest { offline ->
+            if (offline) return@collectLatest
+            while (true) {
+                delay(placeAirRefreshAt - now())
+                if (placePoint != place.lngLat || _ui.value.placeExtras.id != place.id || server != c.settings.serverUrl) return@collectLatest
+                placeAirJob?.cancel()
+                loadPlaceAir(place.lngLat, server)
+            }
+        }
     }
 
     /** The first request belongs to the spot. Only a visible place panel keeps asking (max-age=900). */

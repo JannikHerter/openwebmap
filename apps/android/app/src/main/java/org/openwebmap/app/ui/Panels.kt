@@ -887,6 +887,7 @@ private fun PlacePanel(
             LaunchedEffect(place.id, place.lngLat, extras.server, owner) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch { vm.followPlaceForecast(place, extras.server) }
+                    launch { vm.followPlaceAir(place, extras.server) }
                     // An hour can end while the same forecast is still cached.
                     while (true) {
                         at = vm.now()

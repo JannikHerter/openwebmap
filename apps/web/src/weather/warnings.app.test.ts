@@ -234,6 +234,7 @@ test("a MeteoAlarm warning without the UI's language or English shows its own te
 
 test("a place card shows the air quality at the nearest station, credited", async () => {
   const { $ } = await openApp(DOM, {
+    now: "2026-11-24T15:00:00Z",
     routes: {
       "/api/places/v1/air": {
         air: {

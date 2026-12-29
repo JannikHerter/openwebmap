@@ -68,6 +68,9 @@ class FakeHttp(private val context: Context) : Http {
     var placeForecast: String? = null
 
     @Volatile
+    var placeAir: String? = null
+
+    @Volatile
     var reviews: String? = null
 
     /** While set, a place's reviews wait for it; false: the request fails. */
@@ -305,6 +308,7 @@ class FakeHttp(private val context: Context) : Http {
                 """{"frames":[{"id":"202611201745","time":"2026-11-20T17:45:00Z"},{"id":"202611201800","time":"2026-11-20T18:00:00Z","forecast":true}],"now":"202611201745","bounds":[1,45,17,56],"around":{"bounds":[-12,36,32,64]}}"""
             // two stations in Köln measured at 17:00, a Belgian one at 15:00 (old by the tests' clock)
             path == "/api/places/v1/air/stations" -> fixture("air-stations.json")
+            path == "/api/places/v1/air" -> placeAir ?: return HttpResponse(503, "")
             // live free spaces at the first of the nearby places (the "Total" in nearby-fuel.json)
             path == "/api/places/v1/parking" ->
                 """{"sites":[{"id":"rdw:1","name":"Total","lngLat":[6.96215,50.93139],"capacity":300,"free":12,"source":"rdw","updated":"2026-12-01T10:00:00Z"}]}"""
