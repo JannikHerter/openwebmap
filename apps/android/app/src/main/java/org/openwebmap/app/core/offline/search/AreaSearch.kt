@@ -69,10 +69,11 @@ class AreaSearch(
                 .thenBy { it.kind in STOP_PARTS }
                 .thenByDescending { it.kind == "pedestrian" }
                 .thenBy { it.distance(near) },
-        ).distinctBy { it.words }.filterNot { hit ->
+        ).distinctBy { it.localWords }.filterNot { hit ->
             indexed.any { f ->
                 val (x, y) = f.geometry.coordinates
-                hit.name.equals(f.properties.name, ignoreCase = true) && hit.distance(LngLat(x, y)) < 500
+                (hit.name.equals(f.properties.name, ignoreCase = true) ||
+                    hit.name.equals(f.properties.local_name, ignoreCase = true)) && hit.distance(LngLat(x, y)) < 500
             }
         }
         if (labels.isEmpty()) return regional

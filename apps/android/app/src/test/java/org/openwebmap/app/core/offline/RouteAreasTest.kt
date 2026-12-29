@@ -33,6 +33,8 @@ class RouteAreasTest {
         assertEquals(larger, OfflineBox.fromId(larger.id))
         assertEquals(listOf(-1441, -1440, -1, 0, 1439, 1440), larger.cells.map { it - cellAt(munich) })
         assertFalse(OfflineBox.around(LngLat(-74.0, 40.7)).supported)
+        assertTrue(OfflineBox.around(LngLat(-16.25, 28.47)).supported) // Tenerife
+        assertFalse(OfflineBox.around(LngLat(-12.0, 32.0)).supported) // the sea before Morocco
         assertNull(OfflineBox.fromId("box-${cellAt(munich)}-16-17"))
     }
 

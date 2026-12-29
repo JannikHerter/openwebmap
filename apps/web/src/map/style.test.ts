@@ -1,3 +1,4 @@
+import { diff } from "@maplibre/maplibre-gl-style-spec";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EXTRA_POI_LAYER, POI_LAYER } from "./basemap/pois.ts";
@@ -64,7 +65,7 @@ describe("buildStyle", () => {
     const imagery = style.sources[IMAGERY_SOURCE];
     expect(imagery?.type).toBe("raster");
     expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
-      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=9",
+      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=11",
     ]);
     const at = index(style, IMAGERY_LAYER);
     expect(at).toBeGreaterThan(index(style, "water"));
@@ -198,6 +199,27 @@ describe("transit badge", () => {
 });
 
 describe("carryOverOverlays", () => {
+  for (const look of ["map", "satellite"] as const) {
+    it.each([false, true])(
+      `turning off the globe restores ${look} below zoom 6 (lite=%s)`,
+      (lite) => {
+        const options = { ...base, base: look, lite };
+        const globe = buildStyle({ ...options, globe: true });
+        const flat = carryOverOverlays(globe, buildStyle(options));
+        const ranges = diff(globe, flat)
+          .filter((op) => op.command === "setLayerZoomRange")
+          .map((op) => op.args);
+        // MapLibre keeps the globe's minimum when the new one is missing.
+        expect(ranges.find(([id]) => id === "earth")).toEqual([
+          "earth",
+          0,
+          look === "satellite" ? 5 : 24,
+        ]);
+        for (const [id, min] of ranges) expect(min, id).toBeDefined();
+      },
+    );
+  }
+
   it("keeps the active projection and building visibility while adding terrain", () => {
     const globe = { ...base, globe: true, terrain: true };
     const previous = buildStyle(globe);

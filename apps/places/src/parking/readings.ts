@@ -1,4 +1,5 @@
 import type { ParkingSite } from "@openwebmap/shared";
+import { licenseUrl } from "@openwebmap/shared/licenses";
 import { weekHour } from "@openwebmap/shared/week";
 
 /** An operator's public car spaces. Closed, restricted and faulty counters stay out. */
@@ -12,6 +13,7 @@ export interface Reading {
   at: number;
   until?: number;
   credit?: string;
+  standardSpacesFor?: string;
 }
 
 export interface Reader {
@@ -28,7 +30,8 @@ export interface ParkingFeed {
   bounds: [number, number, number, number];
   minutes?: number;
   maxAgeMinutes?: number;
-  load: (read: Reader) => Promise<Reading[]>;
+  /** An explicit all-closed bulletin is a healthy empty feed while it is fresh. */
+  load: (read: Reader) => Promise<Reading[] | { closedAt: number }>;
 }
 
 export interface Count {
@@ -70,12 +73,17 @@ export function local(s: string, zone: string): number {
 export const european = (s: string, zone: string) =>
   local(s.replace(/^(\d\d)\.(\d\d)\.(\d{4}),? /, "$3-$2-$1T"), zone);
 
+export function expiresAt(feed: ParkingFeed, at: number, now: number): number {
+  if (!Number.isFinite(at) || at > now + 60_000) return Number.NaN;
+  return at + (feed.maxAgeMinutes ?? 15) * 60_000;
+}
+
 /** Age is checked both on arrival (before learning) and when serving a cached copy. */
 export function counts(feed: ParkingFeed, rows: Reading[], now: number): Count[] {
   const [w, s, e, n] = feed.bounds;
   const byId = new Map<string, Count | null>();
   for (const r of rows) {
-    const expires = Math.min(r.at + (feed.maxAgeMinutes ?? 15) * 60_000, r.until ?? Infinity);
+    const expires = Math.min(expiresAt(feed, r.at, now), r.until ?? Infinity);
     if (
       !(typeof r.id === "string"
         ? /^[\w.-]{1,60}$/.test(r.id)
@@ -96,8 +104,6 @@ export function counts(feed: ParkingFeed, rows: Reading[], now: number): Count[]
           r.capacity <= 0 ||
           r.capacity > 100_000 ||
           r.free > r.capacity)) ||
-      !Number.isFinite(r.at) ||
-      r.at > now + 60_000 ||
       !(expires > now)
     )
       continue;
@@ -110,10 +116,13 @@ export function counts(feed: ParkingFeed, rows: Reading[], now: number): Count[]
       lngLat: [r.lon, r.lat],
       capacity: r.capacity === "unknown" ? undefined : r.capacity,
       free: r.free,
+      standardSpacesFor: r.standardSpacesFor,
       updated,
       url: feed.homepage,
       publisher: `${r.credit ?? feed.publisher} (${feed.license}), modified · ${updated.slice(0, 10)}`,
     };
+    // ODbL §4.2 also requires the URI in the downloadable data itself.
+    if (feed.license === "ODbL 1.0") site.licenseUrl = licenseUrl(feed.license);
     // Two counters with the same key cannot safely share one history.
     byId.set(id, byId.has(id) ? null : { site, expires });
   }

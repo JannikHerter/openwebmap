@@ -304,10 +304,13 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             when {
                 state.arrived -> Column {
+                    val gap = state.destinationGapM
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OwmIcon(R.drawable.ic_arrive, null, size = 44.dp)
                         Column(Modifier.padding(start = 16.dp)) {
-                            Text(stringResource(R.string.arrived), Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                            val message = gap?.let { stringResource(R.string.routeEndsShort, displayDistance(it, locale)) }
+                                ?: stringResource(R.string.arrived)
+                            Text(message, Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                             val side = when (state.arrivalSide) {
                                 Side.RIGHT -> stringResource(R.string.destinationRight)
                                 Side.LEFT -> stringResource(R.string.destinationLeft)
@@ -316,7 +319,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    arrival()
+                    if (gap == null) arrival()
                 }
                 // no position for a while: where the car is on the way to that turn is not
                 // known, so it is told as the turn of the last position, without a distance
@@ -341,7 +344,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                                 fontWeight = FontWeight.Bold,
                             )
                             Box(Modifier.weight(1f))
-                            StepsButton(state.route.maneuvers, progress, strings, locale, eta)
+                            StepsButton(state.maneuvers, progress, strings, locale, eta)
                         }
                         Text(
                             tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
@@ -371,6 +374,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
+                else if (state.route.trafficIncomplete) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTrafficIncomplete))
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))

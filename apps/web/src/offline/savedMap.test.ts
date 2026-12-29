@@ -3,8 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 /** The version the map has read, by address. */
 const read = new Map<string, string>();
+let fallback: Parameters<typeof import("../map/pmtiles.ts").setSavedTiles>[0];
 vi.mock("../map/pmtiles.ts", async (original) => ({
   ...(await original<typeof import("../map/pmtiles.ts")>()),
+  setSavedTiles: (tiles: typeof fallback) => {
+    fallback = tiles;
+  },
   pmtilesArchive: (url: string) => ({
     getHeader: async () => ({ etag: read.get(url) ?? '"b"' }),
   }),
@@ -129,6 +133,21 @@ async function saved(areas: Record<string, string>, here = true, key = "offline-
   );
   await vi.advanceTimersByTimeAsync(0);
 }
+
+it("gives slow live tiles time to replace the saved ones before racing again", async () => {
+  await saved({ one: '"b"', two: '"a"' });
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  read.set(ARCHIVE, '"b"');
+  fallback.used(ARCHIVE);
+  tell({ archive: ARCHIVE, saved: '"b"' }); // the header alone doesn't describe the tiles
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(source.setUrl).toHaveBeenCalledOnce();
+  const url = source.setUrl.mock.calls[0]?.[0].slice("pmtiles://".length);
+  expect(fallback.available(url)).toBe(false);
+  await vi.advanceTimersByTimeAsync(10_000); // even if the map never becomes idle
+  expect(fallback.available(url)).toBe(true);
+});
 
 it.each([
   ["this tab", true],

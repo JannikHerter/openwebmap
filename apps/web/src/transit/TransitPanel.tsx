@@ -501,6 +501,11 @@ function ItineraryOption({
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
+  const booking = itinerary.legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
+    ? t("onCallBooking")
+    : itinerary.legs.some((l) => l.possibleOnCall)
+      ? t("checkBooking")
+      : null;
   const ride = !first && itinerary.legs.find((l) => l.rental);
   const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
@@ -518,6 +523,12 @@ function ItineraryOption({
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
+      {booking ? (
+        <span className="leg-alert">
+          <Icon name="warning" size={14} />
+          {booking}
+        </span>
+      ) : null}
       <WalkWarnings itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
       {/* (a ride's own are with it: here only what may keep one from boarding or getting off) */}

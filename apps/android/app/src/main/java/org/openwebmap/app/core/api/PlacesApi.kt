@@ -254,7 +254,11 @@ data class WeatherWarning(
 }
 
 @Serializable
-private data class WarningsResponse(val warnings: List<WeatherWarning> = emptyList())
+data class WarningsResponse(
+    val warnings: List<WeatherWarning>,
+    /** One per point. Older servers omit it, so an empty answer cannot confirm coverage. */
+    val coverage: List<String> = emptyList(),
+)
 
 @Serializable
 data class AirComponent(val code: String = "", val value: Double = 0.0, val unit: String = "")
@@ -282,7 +286,9 @@ data class AirStation(
     val name: String = "",
     val lon: Double,
     val lat: Double,
-    val index: Int,
+    val index: Int? = null,
+    val monitorId: Long? = null,
+    val contributor: String? = null,
     val measuredAt: String = "",
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
@@ -291,7 +297,10 @@ data class AirStation(
 )
 
 @Serializable
-private data class AirStationsResponse(val stations: List<AirStation> = emptyList())
+private data class AirStationsResponse(
+    val stations: List<AirStation> = emptyList(),
+    val sensors: List<AirStation> = emptyList(),
+)
 
 /** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
 @Serializable
@@ -489,15 +498,16 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
      * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
-     * this app can credit ([WARNING_SOURCES]). None when the service has no answer.
+     * this app can credit ([WARNING_SOURCES]). A failed request has unknown coverage.
      */
-    suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
-        if (points.isEmpty()) return emptyList()
+    suspend fun warnings(points: List<LngLat>): WarningsResponse {
+        if (points.isEmpty()) return WarningsResponse(emptyList())
         val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
-        return get<WarningsResponse>(
+        val answer = get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
-        )?.warnings.orEmpty()
+        ) ?: return WarningsResponse(emptyList())
+        return if (answer.coverage.size == points.size) answer else answer.copy(coverage = emptyList())
     }
 
     /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */
@@ -522,7 +532,9 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The stations with a recent reading; null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1"))?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1", "sensors" to "1"))?.let { body ->
+            body.stations + body.sensors.filter { it.index == null && (it.monitorId ?: 0) > 0 }
+        }
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

@@ -1,8 +1,9 @@
 import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import type { ReviewOriginal, ReviewsResponse } from "@openwebmap/shared";
+import { BUILT_IN_REGION } from "@openwebmap/shared/served-region";
 import { describe, expect, it } from "vitest";
 import { NoteLimiter } from "../src/notes.ts";
-import { regionWithMargin } from "../src/region.ts";
+import { regionWithMargin, setRegion } from "../src/region.ts";
 import {
   geoSubject,
   ReviewMirror as Mirror,
@@ -587,6 +588,23 @@ describe("ReviewMirror", () => {
       body: JSON.stringify({ places: [zoo, { ...zoo, wikipedia: undefined }] }),
     });
     expect(await list.json()).toEqual({ summaries: [{ count: 1, average: 100 }, null] });
+  });
+
+  it("doesn't cover what came to the region since, also inside the box around its islands", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const region = { ...BUILT_IN_REGION, islands: [[-30, 30, -29, 31]] as const };
+    setRegion(region);
+    try {
+      const mirror = new ReviewMirror("test", async () => ({ reviews: [] }));
+      await mirror.refresh();
+      expect(mirror.covers(30.5, -29.5)).toBe(true);
+      setRegion({ ...region, islands: [...region.islands, [-28, 32, -27, 33]] });
+      expect(mirror.covers(32.5, -27.5)).toBe(false);
+      await mirror.refresh();
+      expect(mirror.covers(32.5, -27.5)).toBe(true);
+    } finally {
+      setRegion(BUILT_IN_REGION);
+    }
   });
 
   it("loads the region page by page, then only what is new", async () => {
