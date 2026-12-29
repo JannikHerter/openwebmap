@@ -1724,17 +1724,6 @@ details[open] > summary:not(.plain)::after {
   padding: 0;
 }
 
-.transit-page {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 8px;
-}
-.transit-page > span {
-  flex: 1 1 11rem;
-  font-size: 0.9em;
-}
-
 .route-list {
   list-style: none;
   margin: 14px 0 0;
@@ -4999,7 +4988,6 @@ details[open] > summary:not(.plain)::after {
   .route-actions,
   .start-from-here,
   .along-route,
-  .transit-page,
   .route-list,
   .journey-departures,
   .route-summary .action,

@@ -58,6 +58,7 @@ import { askPage, cursorsOf, pagedTrip, sharedPage } from "./pages.ts";
 import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
 import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import "./paging.css";
 import "./sharing.css";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
