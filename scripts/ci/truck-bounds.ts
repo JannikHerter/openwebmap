@@ -37,7 +37,7 @@ for (let i = 0; i < places.length; i += 2) {
   const trip = places.slice(i, i + 2);
   const [a, b] = [await truck(own, trip), await truck(shared, trip)];
   console.log(`own: cost ${a.cost}, ${a.pieces} road pieces; shared: ${b.cost}, ${b.pieces}`);
-  // (a search that looks at less can end a little beside the best route: up to 1.3 % in those trips)
+  // (a search can end a little beside the best route: with the shared file up to 1.3 % in those trips)
   if (Math.abs(a.cost / b.cost - 1) > 0.02) throw new Error("the routes differ");
   ownPieces += a.pieces;
   sharedPieces += b.pieces;

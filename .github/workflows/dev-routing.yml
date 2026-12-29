@@ -135,9 +135,10 @@ jobs:
           c["thor"]["lower_bounds"] = {"directory": "/custom_files/lower-bounds"}
           json.dump(c, open(sys.argv[1], "w"))
           PY
-          docker restart router
           cp -r data/valhalla-next without
           rm without/lower-bounds/truck.bounds
+          # (after the copy: at its start the router rewrites valhalla.json)
+          docker restart router
           docker run -d --name without --user "$(id -u):$(id -g)" -p 127.0.0.1:8003:8002 -v "$PWD/without:/custom_files" \
             -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
             "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
