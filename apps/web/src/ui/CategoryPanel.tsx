@@ -632,6 +632,15 @@ export function CategoryPanel() {
   const [status, setStatus] = useState<
     "loading" | "adding" | "ready" | Failure | "zoom-in" | "no-location"
   >("loading");
+  // A new search can reuse this panel. Drop the old centre before the lookup effects run,
+  // even when finding the new centre has to wait for the viewer's location.
+  const [opened, setOpened] = useState(categoryOpens);
+  if (opened !== categoryOpens) {
+    setOpened(categoryOpens);
+    setCenter(undefined);
+    setResults([]);
+    setStatus("loading");
+  }
   const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
   const openOnly = hours !== false;
   const at = typeof hours === "number" ? hours : undefined;
@@ -771,10 +780,11 @@ export function CategoryPanel() {
     return stop;
   }, [status, waitingForHours]);
 
-  // The card moved the map. Resume this search around its original centre.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: choose a centre on every fresh search
   useEffect(() => {
     setMoved(false);
     if (resumeCenter) {
+      // The card moved the map. Resume this search around its original centre.
       setCenter(resumeCenter);
     } else if (!anchor && areaCenter) {
       // "Search this area" from a place's list (also back or forward to it): that middle
@@ -832,7 +842,7 @@ export function CategoryPanel() {
         cancelled = true;
       };
     }
-  }, [map, anchor, areaCenter, brand, resumeCenter]);
+  }, [map, anchor, areaCenter, brand, resumeCenter, categoryOpens]);
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
   const gestures = useRef(0);

@@ -363,6 +363,9 @@ const STORE_SPREAD = 3;
 /** A place called what was typed counts as around the map up to here, also beyond the view: in the country the next doctor is 24 km away. */
 const AROUND_KM = 100;
 
+/** An airport's terminals are at most this far from the middle of it, in metres. */
+const TERMINAL_M = 5000;
+
 /**
  * Villages, mountains, stations and sights: whoever types a word of their name often means one far
  * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
@@ -488,7 +491,8 @@ const hasName = (p: Place) =>
     (!!p.addr?.street &&
       p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
-const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
+const TOWNS = new Set(["place=city", "place=town"]);
+const TOWN_NODES = new Set([...TOWNS, "place=village"]);
 
 /**
  * A municipality's representative point can be kilometres from town (Oberstdorf).
@@ -548,7 +552,7 @@ export function mergeResults(
   /**
    * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
    * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
-   * exactly that name in the same country still leads, if the geocoder has it first.
+   * exactly that name in the view leads; one in the same country is second, if the geocoder has it first.
    */
   kind = false,
 ): Place[] {
@@ -556,9 +560,7 @@ export function mergeResults(
   const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   const around = (p: Place) =>
     near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
-  // (of a kind of place only a town of exactly that name leads from far away, and only if the geocoder
-  // means it and it is in our country, that of the nearest place found: Çeşme, "fountain", in Turkey,
-  // but in Spain "piscina" is no village in Italy)
+  // our country: that of the nearest place found
   const home =
     kind && view
       ? biased
@@ -566,12 +568,16 @@ export function mergeResults(
           .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
           .sort((a, b) => a.m - b.m)[0]?.country
       : undefined;
-  const mayLead = (p: Place) =>
-    !kind ||
-    (MAJOR_KINDS.has(p.kind ?? "") &&
-      normalize(p.name) === q &&
-      (around(p) ||
-        ((!global[0] || p.id === global[0].id) && (!home || !p.country || p.country === home))));
+  // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
+  // "city" too: with a pool in Piscina, that is what is meant)
+  const calledSo = (p: Place) => TOWNS.has(p.category ?? "") && normalize(p.name) === q;
+  const mayLead = (p: Place) => !kind || (calledSo(p) && near(p));
+  // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
+  // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
+  const outside = (p: Place) => kind && calledSo(p) && !near(p);
+  const town = global
+    .slice(0, 1)
+    .find((p) => outside(p) && (!home || !p.country || p.country === home));
   const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
@@ -660,8 +666,9 @@ export function mergeResults(
   const nativeLandmark = nativeHit && free(shown ?? nativeHit) ? (shown ?? nativeHit) : undefined;
   const strong = nativeLandmark ?? top;
   const landmark =
-    // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || (mayLead(strong) && !localWord(strong)))
+    // in the view anyway, or nothing near the view has that word: what the user means (of a kind of
+    // place the geocoder knows whether it is: the Louvre, but not the best known bakery)
+    strong && ((!!view && !kind && near(strong)) || (mayLead(strong) && !localWord(strong)))
       ? strong
       : exactFar && !nearWord && mayLead(exactFar)
         ? exactFar
@@ -691,6 +698,17 @@ export function mergeResults(
       : (stations.find(
           (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
         ) ?? p);
+  // … and the airport itself instead of its terminal, if both are among the answers to "airport"
+  const airfields = kind
+    ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
+    : [];
+  const asAirport = (p: Place) =>
+    p.category !== "aeroway=terminal"
+      ? p
+      : (airfields
+          .map((a) => ({ a, m: distanceM(a.lngLat, p.lngLat) }))
+          .filter(({ m }) => m < TERMINAL_M)
+          .sort((a, b) => a.m - b.m)[0]?.a ?? p);
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -711,9 +729,14 @@ export function mergeResults(
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
   // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
+  // (of a kind of place only if the geocoder has none in the view: it knows the next one)
+  const hasAirport =
+    kind && biased.some((p) => near(p) && /^aeroway=(aerodrome|terminal)$/.test(p.category ?? ""));
   const airport = airports
     .filter(
-      (p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || near(p))),
+      (p) =>
+        byCode(p) ||
+        (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || (near(p) && !hasAirport))),
     )
     .slice(0, 1);
   const codeFirst = airport.some(byCode);
@@ -724,8 +747,16 @@ export function mergeResults(
     : [...lead, ...exact, ...airport, ...local, ...settlements];
   // of a kind of place, whatever else is far away comes after all that is around
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
-  const shownAs = order.map(asStation);
-  for (const p of [...shownAs.filter((p) => !tooFar(p)), ...shownAs.filter(tooFar)]) {
+  const rest = order.map((p) => asAirport(asStation(p))).filter((p) => p.id !== town?.id);
+  const close = rest.filter((p) => !tooFar(p));
+  // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
+  const head = close.find((p) => !outside(p)) ?? close[0];
+  for (const p of [
+    ...(head ? [head] : []),
+    ...(town ? [town] : []),
+    ...close,
+    ...rest.filter(tooFar),
+  ]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);

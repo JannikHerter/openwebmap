@@ -175,7 +175,7 @@ if [[ $1 == tiles-check ]]; then
   [[ $BROKEN != room ]]; exit
 fi
 [[ -s $SHIELDS_BUNDLE ]] || exit 1
-echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX" >>"${root}/log"
+echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX islands=$REGION_ISLANDS." >>"${root}/log"
 echo "converter $TILES_IMAGE" >>"${root}/log"
 echo "goes on from $(cat "$TILES_OUT/basemap.slim.pmtiles.part" 2>/dev/null)" >>"${root}/log"
 [[ $BROKEN != tiles ]] || { echo half >"$TILES_OUT/basemap.slim.pmtiles.part"; exit 1; }
@@ -310,6 +310,24 @@ it("changes nothing while the web app can't show the new map", async () => {
   // the whole map needs no newer one
   const r = await run(["search"], { ...env, COARSE_AROUND: "" });
   expect(r.out).not.toContain("can't show");
+});
+
+it("makes the maps with the islands of the generation, not with today's", async () => {
+  publish(GENERATION, {}, ["layers"]);
+  const about = join(root, "web", GENERATION, "generation.json");
+  const release = JSON.parse(readFileSync(about, "utf8"));
+  const madeWith = async (more: object) => {
+    writeFileSync(about, JSON.stringify({ ...release, countries: "pt", ...more }));
+    writeFileSync(join(root, "log"), "");
+    rmSync(data("jobs"), { recursive: true, force: true });
+    const r = await run(["wait", "layers", "basemap"], { GENERATION });
+    expect(r.code, r.out).toBe(0);
+    return /^tiles .* islands=(.*)\.$/m.exec(log())?.[1];
+  };
+  // from before the islands came
+  expect(await madeWith({})).toBe("");
+  // (the same generation's stage without them isn't taken for one with them)
+  expect(await madeWith({ islands: "-17.3,30.0,-15.8,33.2" })).toBe("-17.3,30.0,-15.8,33.2");
 });
 
 it("goes back to the previous index when the new one fails, and stops there", async () => {
@@ -691,6 +709,13 @@ it("takes a release of the search index alone, and goes back, without touching t
     expect(fewer.out).toContain("other countries than this generation: ge");
     expect(filesOf()).toBe("none");
   }
+  // nor one of the same countries with islands that this generation doesn't have, or the other way round
+  const islands = [[-17.3, 30, -15.8, 33.2]];
+  writeFileSync(data("tiles/region.json"), JSON.stringify({ countries: ["be", "lu"], islands }));
+  const without = await run(["offline"]);
+  expect(without.code).not.toBe(0);
+  expect(without.out).toContain("other islands than this generation");
+  expect(filesOf()).toBe("none");
   expect(log()).not.toMatch(/GET .*(layers|routing)\.tar|^tiles|terrain|build-routing/m);
 });
 

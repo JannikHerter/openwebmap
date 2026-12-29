@@ -89,6 +89,46 @@ test("a category word lists the places nearby, Back from one returns to the filt
   await waitFor(() => expect(app.$(".home-panel")).not.toBeNull());
 });
 
+test("a fresh Nearby search follows a pan, adding a category keeps the search centre", async () => {
+  const cologne: LngLat = [6.958, 50.941];
+  const berlin: LngLat = [13.405, 52.52];
+  const pharmacies = new Set<string>();
+  const app = await openApp("/#map=15/50.941/6.958", {
+    position: null,
+    routes: {
+      "/api/search/reverse": (_, { searchParams: q }) => {
+        const tags = q.getAll("osm_tag");
+        if (tags.includes("shop:supermarket"))
+          return found([place(1, "Market", "shop=supermarket", cologne)]);
+        if (!tags.includes("amenity:pharmacy")) return found([]);
+        pharmacies.add(`${q.get("lon")},${q.get("lat")}`);
+        return found([place(2, "Apotheke", "amenity=pharmacy", berlin)]);
+      },
+    },
+  });
+  const pan = (center: LngLat) =>
+    act(async () => {
+      app.map.jumpTo({ center, zoom: 15 }, { originalEvent: new MouseEvent("mouseup") });
+    });
+  await click(button("Supermarkets"));
+  await waitFor(() => expect(names(app)).toEqual(["Market"]));
+  await pan(berlin);
+  await search("pharmacies");
+  await click(await option(/^Pharmacies/));
+  await waitFor(() => expect(names(app)).toEqual(["Apotheke"]));
+  expect(pharmacies).toEqual(new Set(["13.405000,52.520000"]));
+  expect(screen.queryByRole("button", { name: "Search this area" })).toBeNull();
+
+  await pan(cologne);
+  await click(button("Cafés"));
+  await waitFor(() =>
+    expect(app.asked("/api/search/reverse").at(-1)?.searchParams.getAll("osm_tag")).toContain(
+      "amenity:cafe",
+    ),
+  );
+  expect(pharmacies).toEqual(new Set(["13.405000,52.520000"]));
+});
+
 const store = (id: number, city: string, at: LngLat, opening_hours: string) =>
   place(id, "IKEA", "shop=furniture", at, {
     type: "house",
