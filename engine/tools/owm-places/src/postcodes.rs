@@ -3,8 +3,10 @@
 //! Kept as sums in whole numbers, so that a house can be taken out again, and the order never matters.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use owm_address::Answer;
+use owm_address::Named;
 use owm_address::geo::{Bounds, Spot, units};
 use owm_address::postcodes::Home;
 use owm_address::thing::{Shape, Tags, Thing};
@@ -13,6 +15,51 @@ use owm_living::model::Pos;
 
 /// Country and postcode.
 pub type Key = (String, String);
+
+/// A town or a municipality as its houses name it, in its country: the key of `owm_address::postcodes::Towns`.
+pub type Town = (String, Named);
+
+fn bump<K: Ord>(counts: &mut BTreeMap<K, u64>, key: K, by: u64) {
+    match counts.entry(key) {
+        Entry::Vacant(e) if by > 0 => drop(e.insert(by)),
+        Entry::Occupied(mut e) => {
+            *e.get_mut() = e.get().wrapping_add(by);
+            if *e.get() == 0 {
+                e.remove();
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the houses of a town or a municipality say about its postcode. Without those that are zero, and it can be joined as [`Sum`].
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub struct TownSum {
+    /// How many have which.
+    pub codes: BTreeMap<String, u64>,
+    /// By piece: how many records have none.
+    pub silent: BTreeMap<u64, u64>,
+}
+
+impl TownSum {
+    pub fn has(&mut self, code: &str, by: i64) {
+        bump(&mut self.codes, code.to_owned(), by as u64);
+    }
+
+    pub fn lacks(&mut self, piece: u64, by: i64) {
+        bump(&mut self.silent, piece, by as u64);
+    }
+
+    pub fn join(&mut self, other: TownSum) {
+        other.codes.into_iter().for_each(|(code, n)| bump(&mut self.codes, code, n));
+        other.silent.into_iter().for_each(|(piece, n)| bump(&mut self.silent, piece, n));
+    }
+
+    /// The postcode that those without one get.
+    pub fn code(&self) -> Option<&str> {
+        owm_address::postcodes::town_code(&self.codes.iter().map(|(code, n)| (&**code, *n)).collect())
+    }
+}
 
 /// Where a postcode is: at a house, or in a whole area.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

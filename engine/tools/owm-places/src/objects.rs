@@ -16,7 +16,7 @@ use crate::extract::{is_ring, is_whole, joined, line, rings, whole_rings};
 use crate::postcodes::{is_area, position};
 use crate::{middle, tags};
 
-fn spot(p: &Pos) -> Spot {
+pub fn spot(p: &Pos) -> Spot {
     let w = World::from(*p);
     Spot { x: w.x, y: w.y }
 }

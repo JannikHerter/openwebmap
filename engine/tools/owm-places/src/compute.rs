@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Write};
 
 use owm_address::answer::{Kind as What, Rules};
 use owm_address::country::Role;
@@ -11,14 +11,16 @@ use owm_address::geo::Spot;
 use owm_address::names;
 use owm_address::thing::{self, Group, Id, Shape, Thing};
 use owm_address::{Answer, Evidence, Named};
+use owm_living::cell::Cell;
 use owm_living::model::{Pos, Relation, Tags};
 use serde_json::{Value, json};
 
 use crate::dump;
 use crate::extract::Region;
 use crate::importance::{self, Views};
+use crate::living::{Counted, NO_POSTCODE, Written};
 use crate::objects::{Object, Raw, group};
-use crate::postcodes::{self, Stated, Sum, position};
+use crate::postcodes::{self, Sum, Town, position};
 use crate::records::{self, Head, Parts, country};
 use crate::{middle, tags};
 
@@ -153,11 +155,11 @@ pub struct Knowledge<'a> {
 
 impl Knowledge<'_> {
     /// All that is written about an object: its lines, those of the houses along it, and the postcode it counts for.
-    pub fn all(&self, o: &Object) -> io::Result<(Vec<Value>, Option<Stated>)> {
+    pub fn all(&self, o: &Object) -> io::Result<Written> {
         let answer = |o: &Object| self.evidence.ask(&self.rules, &o.thing, self.home);
-        let (mut lines, mut stated) = (vec![], None);
+        let (mut lines, mut stated, mut silent) = (vec![], None, vec![]);
         if let Some(answer) = answer(o) {
-            lines = self.lines(o, &answer)?;
+            lines = self.lines(o, &answer, &mut silent)?;
             stated = postcodes::stated(&o.thing, &answer);
         }
         let mut houses = vec![];
@@ -165,7 +167,7 @@ impl Knowledge<'_> {
             let Shape::Point(at) = house.shape else { continue };
             let house = Object::between(house, at);
             if let Some(answer) = answer(&house) {
-                for line in self.lines(&house, &answer)? {
+                for line in self.lines(&house, &answer, &mut silent)? {
                     // (the search gives them no id: it is the line's, the same for all of them)
                     houses.extend(dump::records(&line).cloned().map(|mut one| {
                         one["on_line"] = true.into();
@@ -177,11 +179,15 @@ impl Knowledge<'_> {
         if !houses.is_empty() {
             lines.push(json!({"type": "Place", "content": houses}));
         }
-        Ok((lines, stated))
+        Written::new(&lines, stated, silent)
     }
 
-    /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line.
-    fn lines(&self, o: &Object, answer: &Answer) -> io::Result<Vec<Value>> {
+    /// The lines of an object: one for each of its main tags. A town that is on the map twice has one line. `silent` gets
+    /// of each record without a postcode the places whose postcode it can get.
+    fn lines(&self, o: &Object, answer: &Answer, silent: &mut Vec<Vec<Town>>) -> io::Result<Vec<Value>> {
+        let places = owm_address::postcodes::lacks(answer);
+        let lacks = !places.is_empty();
+        let postcode = answer.postcode.as_ref().map(|p| &*p.0).or(lacks.then_some(NO_POSTCODE));
         let mut parts = parts(answer, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
         if let Some(town) = o.thing.tags.first(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
             parts.calls_itself_in(town);
@@ -209,7 +215,7 @@ impl Knowledge<'_> {
                 admin_level: o.admin_level,
                 kind: word(answer.kind),
                 country: &answer.country,
-                postcode: answer.postcode.as_ref().map(|p| &*p.0),
+                postcode,
                 importance,
                 center,
                 bounds: o.bounds,
@@ -217,7 +223,11 @@ impl Knowledge<'_> {
             };
             head.line(&answer.numbers)
         };
-        Ok(rows.into_iter().filter_map(line).collect())
+        let lines: Vec<Value> = rows.into_iter().filter_map(line).collect();
+        if lacks {
+            silent.extend(lines.iter().flat_map(dump::records).map(|_| places.clone()));
+        }
+        Ok(lines)
     }
 }
 
@@ -278,12 +288,7 @@ pub fn countries<'a>(relations: impl Iterator<Item = &'a Relation>) -> Value {
 
 /// `home`: the country of what lies in no country's border. Empty if the extract has the border of its country.
 /// `views`: QRank's lines.
-pub fn run(
-    region: &Region,
-    home: &str,
-    views: impl BufRead,
-    mut each: impl FnMut(Value) -> io::Result<()>,
-) -> io::Result<()> {
+pub fn run(region: &Region, home: &str, views: impl BufRead, mut out: impl Write) -> io::Result<()> {
     let start = std::time::Instant::now();
     let (all, groups) = collect(region)?;
     let took = |what: &str| eprintln!("{:>7} ms: {what}", start.elapsed().as_millis());
@@ -291,15 +296,15 @@ pub fn run(
     let useful = all.iter().map(|o| &o.thing).filter(|t| thing::uses(&t.tags).any());
     let evidence = Evidence::new(useful, &groups);
     took("evidence");
-    each(first_line(""))?;
-    each(countries(region.relations.values()))?;
+    dump::write(&first_line(""), &mut out)?;
+    dump::write(&countries(region.relations.values()), &mut out)?;
     let items = all.iter().filter_map(|o| importance::first_item(o.thing.tags.get("wikidata")?));
     let views = Views::read(items, views)?;
     took("views");
     let by_id = all.iter().map(|o| (o.thing.id, &o.thing)).collect();
     let know = Knowledge { evidence, rules: Rules::default(), home, by_id, views: &views };
     let asked: Vec<&Object> = all.iter().filter(|o| o.is_asked()).collect();
-    let mut sums: BTreeMap<postcodes::Key, Sum> = BTreeMap::new();
+    let (mut counted, mut silent) = (Counted::default(), vec![]);
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     // some thousand at a time, so that they don't pile up; each thread's part is written in turn: always the same order
     for some in asked.chunks(4096 * cores) {
@@ -312,16 +317,23 @@ pub fn run(
             parts.into_iter().flat_map(|p| p.join().expect("a thread stopped")).collect::<Vec<_>>()
         });
         for record in records {
-            let (lines, stated) = record?;
-            lines.into_iter().try_for_each(&mut each)?;
-            if let Some(one) = stated {
-                sums.entry(one.key.clone()).or_default().add(&one);
+            let written = record?;
+            counted.count(Cell(0), &written, 1);
+            if written.silent.is_empty() {
+                out.write_all(written.lines(|_| Ok(None))?.as_bytes())?;
+            } else {
+                silent.push(written);
             }
         }
     }
+    // (their towns' postcodes are known only now)
+    let codes: BTreeMap<&Town, &str> = counted.towns.iter().filter_map(|(t, sum)| Some((t, sum.code()?))).collect();
+    let code = |town: &Town| Ok(codes.get(town).map(|code| code.to_string()));
+    silent.iter().try_for_each(|written| out.write_all(written.lines(code)?.as_bytes()))?;
     took("records");
     let tags = |id| Some(&know.by_id.get(&id)?.tags);
-    sums.iter().filter_map(|(key, houses)| postcode(key, houses, tags)).try_for_each(&mut each)?;
+    let mut lines = counted.postcodes.iter().filter_map(|(key, houses)| postcode(key, houses, tags));
+    lines.try_for_each(|line| dump::write(&line, &mut out))?;
     took("postcodes");
     Ok(())
 }

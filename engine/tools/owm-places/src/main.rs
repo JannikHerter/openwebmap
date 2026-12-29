@@ -72,7 +72,7 @@ fn main() -> ExitCode {
             let changes: Vec<PathBuf> = changes.iter().map(PathBuf::from).collect();
             let region = extract::Region::read(Path::new(pbf), &changes)?;
             let views = BufReader::with_capacity(1 << 20, File::open(views.unwrap_or("/dev/null"))?);
-            dump::whole(Path::new(out), |each| compute::run(&region, home, views, each))
+            dump::whole_from(Path::new(out), |out| compute::run(&region, home, views, out))
         })(),
         ["records", dir, out @ ..] if out.len() <= 2 => (|| {
             let mut store = open(dir)?;

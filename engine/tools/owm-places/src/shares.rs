@@ -7,18 +7,19 @@ use owm_living::cell::Cell;
 use owm_living::kv::Section;
 use owm_living::store::Store;
 
-use crate::living::{self, Settings, Sums, VERSION};
+use crate::living::{self, Counted, Settings, VERSION};
 
 /// So many neighbouring pieces go to one machine together: they read the same around them. Few enough that each
 /// machine gets some of every city.
 const TOGETHER: usize = if cfg!(test) { 1 } else { 64 };
-/// So many postcodes are packed together: all of a continent's could be more than a block may hold.
+/// So many postcodes or towns are packed together: all of a continent's could be more than a block may hold.
 const POSTCODES_TOGETHER: usize = if cfg!(test) { 2 } else { 1 << 16 };
 
 /// What a line in a share's file is about, before its number and its bytes.
 const RECORDS: u8 = 1;
 const POSTCODES: u8 = 2;
 const END: u8 = 3;
+const TOWNS: u8 = 4;
 
 fn wrong(what: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
@@ -58,13 +59,16 @@ pub fn share(store: &Store, settings: &Settings, share: usize, of: usize, out: &
     let pieces = living::pieces(store);
     let mine = pieces.chunks(TOGETHER).skip(share - 1).step_by(of).flatten().copied().collect::<Vec<_>>();
     out.write_all(title(prepared, share, of).as_bytes())?;
-    let mut counted = Sums::new();
-    living::make(store, &mine, settings, |piece, block, sums| {
-        living::join(&mut counted, sums);
+    let mut counted = Counted::default();
+    living::make(store, &mine, settings, |piece, block, some| {
+        counted.join(some);
         if block.is_empty() { Ok(()) } else { write(out, RECORDS, piece.0, &block) }
     })?;
-    for some in counted.iter().collect::<Vec<_>>().chunks(POSTCODES_TOGETHER) {
+    for some in counted.postcodes.iter().collect::<Vec<_>>().chunks(POSTCODES_TOGETHER) {
         write(out, POSTCODES, 0, &living::encode_sums(some.iter().copied())?)?;
+    }
+    for some in counted.towns.iter().collect::<Vec<_>>().chunks(POSTCODES_TOGETHER) {
+        write(out, TOWNS, 0, &living::encode_towns(some.iter().copied())?)?;
     }
     write(out, END, mine.len() as u64, &[])
 }
@@ -87,7 +91,7 @@ pub fn join(store: &mut Store, mut shares: Vec<impl BufRead>) -> io::Result<()> 
         return Err(wrong(format!("these shares don't make a whole of this store: {there:?}")));
     }
     let mut writer = store.kv.start_pack()?;
-    let mut counted = Sums::new();
+    let mut counted = Counted::default();
     let mut made = 0;
     let mut next = shares.iter_mut().map(read).collect::<io::Result<Vec<_>>>()?;
     // (a pack is written in the order of its keys)
@@ -96,8 +100,11 @@ pub fn join(store: &mut Store, mut shares: Vec<impl BufRead>) -> io::Result<()> 
         writer.add((Section::Records, Cell(piece).0), &block)?;
     }
     for (share, mut one) in shares.iter_mut().zip(next) {
-        while one.0 == POSTCODES {
-            living::join(&mut counted, living::decode_sums(&one.2)?);
+        while [POSTCODES, TOWNS].contains(&one.0) {
+            counted.join(match one.0 {
+                POSTCODES => Counted { postcodes: living::decode_sums(&one.2)?, ..Default::default() },
+                _ => Counted { towns: living::decode_towns(&one.2)?, ..Default::default() },
+            });
             one = read(share)?;
         }
         if one.0 != END {
