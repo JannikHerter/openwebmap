@@ -87,6 +87,9 @@ Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against 
 - Whole Croatia and Slovakia (runs 52480077628, 52484249339; sums `scores/new-countries/`): held back, the dump is better in 1 of 33 numbers, by less than 0.01. Croatia: town of houses 31.6 -> 92.0 % (dump 67.4),
   postcode of houses 65.6 -> 73.6 (73.2). Slovakia: town of POIs 92.3 -> 99.9 (93.9).
 - `merged.sh <numbers>`: merges the stack into today's main on the side and tests it. Run it before saying "ready".
+- Moonshot 22's totals with 61b2129fe, town shown, houses on streets (before / now / dump): Estonia 71,312 / 71,484 / 64,777 of 73,022; Portugal 28,532 / 29,049 / 27,518 of 31,600; Croatia 29,266 / 33,041 / 31,829 of 34,159.
+  First fair test of the rules from documents: better in both, though the gain is small. The totals with the town's postcode (79db29f61) follow.
+- #1455: a road whose name has one word more. All 19 pull requests green and tested on main ef57697fb, waiting for the owner's yes to `merge-train`.
 - Tonight 23:05 (scheduled): all 26 regions with #1454.
 
 ## Next
