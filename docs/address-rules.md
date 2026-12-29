@@ -587,3 +587,20 @@ buildings without a name or an address.
 
 What the rules can't know: in Finistère's countryside a house's number is its distance along a road ("Route de Quimper 2400"), and where OSM
 has no address nobody can guess the road.
+
+### Croatia and Slovakia
+
+Two countries added on 29 December 2026 (OSM of 27 December, the dump of 20 December), against their registers. Two thirds of their maps were looked at for three rules: the settlement is the town in
+Croatia, a house can have its [town's postcode](#the-list-of-postcodes), and level 5 is Bratislava's and Košice's. Only the third that nobody looked at, 82,527 and 551,032 houses, dump → ours:
+
+| | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|---|
+| Croatia | 60.8 → 69.8 | 6.7 → 11.6 | 90.5 → 94.0 | 93.9 → 95.2 | 73.2 → 73.6 | 65.1 → 74.5 | 67.4 → 92.0 | 61.5 → 94.0 |
+| Slovakia | 58.2 → 93.3 | 22.3 → 73.7 | 91.7 → 98.9 | 98.8 → 99.2 | 99.2 → 99.5 | 89.0 → 98.9 | 99.99 → 99.99 | 95.6 → 99.6 |
+
+The dump is better in 1 of 33 numbers, the town shown for Slovakia's houses, by less than 0.01. In the other two thirds of the maps it is better in the street of Croatia's houses (95.21 → 95.03).
+
+What the three rules changed there: the town shown for Croatia's houses 31.6 → 92.0 % and for its roads 0.1 → 98.7 %; the postcode of its houses 65.6 → 73.6 % and of its roads 65.0 → 74.5 %; the town
+shown for Slovakia's POIs 92.3 → 99.9 % and for its roads 91.5 → 99.7 %. On the whole maps, 87 % of the postcodes that houses in Croatia have from their town are right, and 97 % in Slovakia.
+
+Croatia's postcodes stay low: of those that houses state themselves in OSM, the register has the same for 91 %.
