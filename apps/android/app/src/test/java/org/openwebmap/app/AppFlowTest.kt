@@ -4997,6 +4997,48 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("holds each new area while checking the map")
+    fun changingHowFarToGoClearsThePreviousAreaAndLabels() {
+        launch()
+        val http = fakeHttp()
+        fun drawing() = onMap { map, _ ->
+            Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-sketch")).shown?.features().orEmpty()
+                .filter { it.getStringProperty("kind") == "reach" }
+                .map { it.getStringProperty("label") ?: it.geometry()!!.type() }
+        }
+        searchAndChoose("Rudolfplatz")
+        tap("reachChip")
+        tap("reach-60")
+        compose.waitUntil(10_000) { http.isochroneMinutes.lastOrNull() == 60 && drawing() == listOf("Polygon") }
+
+        val transit = CompletableDeferred<Unit>()
+        http.onReachRequest = { transit.await() }
+        tap("reach-TRANSIT")
+        waitForText(app.getString(R.string.reachLoading))
+        compose.waitUntil(10_000) { http.reachQueries.lastOrNull()?.get("contours") == "20,40,60" }
+        assertEquals(emptyList<String>(), drawing())
+        transit.complete(Unit)
+        compose.waitUntil(10_000) { "60 min" in drawing() }
+
+        val walk = CompletableDeferred<Unit>()
+        // A reply already on its way back can finish after the panel is gone.
+        http.onReachRequest = { withContext(NonCancellable) { walk.await() } }
+        try {
+            tap("reach-WALK")
+            tap("reach-10")
+            waitForText(app.getString(R.string.reachTitle, 10))
+            compose.waitUntil(10_000) { http.isochroneMinutes.lastOrNull() == 10 }
+            assertEquals(emptyList<String>(), drawing())
+            pressBack()
+            waitForTag("placePanel")
+        } finally {
+            walk.complete(Unit)
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), drawing())
+    }
+
+    @Test
     fun wherePublicTransportGetsOneInTime() {
         launch()
         lateinit var vm: AppViewModel
