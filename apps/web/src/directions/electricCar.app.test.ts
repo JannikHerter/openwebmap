@@ -90,6 +90,31 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
 });
 
+test("charging must fit the stay and counts only once in the trip total", async () => {
+  const drive = async (stay: number | undefined, power = "bnetza:50") => {
+    const url = "/?dir=7,51;9,51;10,51;11,51&names=A|Charger|Lunch|B&mode=auto&ev=250";
+    const visits = stay ? `1-${stay},2-15` : "2-15";
+    await openApp(`${url}&chg=1&chgKw=${power}&stay=${visits}`, {
+      routes: straightRoutes({ speed: 90 }),
+    });
+    return (await screen.findByRole("region", { name: "Charging stops" })).textContent;
+  };
+  const short = await drive(5);
+  expect(short).toMatch(/30–45% → 40–55% charge/);
+  expect(short).toMatch(/Stay too short.*\d+ more min/);
+  expect(short).not.toMatch(/cover the trip|Arrive with|even then/);
+  const enough = await drive(45);
+  expect(enough).toContain("cover the trip");
+  // 280 km at 90 km/h plus 45 min charging stop and 15 min lunch.
+  expect(enough).toContain("3 h 7 min driving + 1 h at stops. Total ≈ 4 h 7 min.");
+  const unknown = await drive(45, "");
+  expect(unknown).toContain("Check whether your stay is long enough");
+  expect(unknown).not.toMatch(/cover the trip|Arrive with|even then|Total ≈/);
+  const untimed = await drive(undefined, "");
+  expect(untimed).toContain("Charger power is missing. Arrive with");
+  expect(screen.getByText(/Driving only/)).toBeTruthy();
+});
+
 test("the time without traffic arriving late doesn't plan the stops again", async () => {
   let answerUsual = () => {};
   const usual = new Promise<void>((resolve) => {

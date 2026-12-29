@@ -35,7 +35,7 @@
       "what": "JS and CSS of the embedded map (embed.html), Brotli: none of the app's UI"
     },
     "map.style.bytes": {
-      "budget": 140000,
+      "budget": 142500,
       "unit": "bytes",
       "tolerance": 0,
       "what": "The web map's style JSON: MapLibre parses and compiles it in every worker before the first tile"

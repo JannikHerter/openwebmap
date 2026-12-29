@@ -1,7 +1,9 @@
 // @vitest-environment page
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { act, button, click, openApp, screen, waitFor } from "../test/app.tsx";
+import { act, button, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import { bodyOf, driveRoutes } from "../test/drive.ts";
 import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const CORNER: LngLat = [6.97, 50.94];
@@ -112,4 +114,58 @@ test("Re-centre stays after arriving in the overview", async () => {
   await click(button("Re-centre"));
   expect(screen.queryByRole("button", { name: "Re-centre" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Show remaining route" })).toBeNull();
+});
+
+test("the same missed turn as on Android reroutes in overview and follows again after Re-centre", async () => {
+  const fixture = (name: string) =>
+    readFileSync(
+      `${import.meta.dirname}/../../../android/app/src/test/resources/fixtures/route/${name}`,
+      "utf8",
+    );
+  const original = JSON.parse(fixture("koeln-car.json"));
+  const changed = JSON.parse(fixture("koeln-car-reroute.json"));
+  const starts: LngLat[] = [];
+  let driving = false;
+  const { $, map, device, speech } = await openApp(
+    "/?dir=6.9183,50.9512;6.9805,50.9423&names=Ehrenfeld|Koelnmesse&mode=auto",
+    {
+      position: null,
+      now: "2026-11-20T17:40:00Z",
+      routes: {
+        ...driveRoutes,
+        "/api/route/route": async (request) => {
+          const body = await bodyOf(request);
+          if (body.exclude_locations) return noPath();
+          if (!driving || body.costing !== "auto") return original;
+          const { lon, lat } = body.locations[0];
+          if (body.directions_type === "none") return changed;
+          starts.push([lon, lat]);
+          return changed;
+        },
+      },
+    },
+  );
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await device.move([6.918302, 50.951226], { speed: 10 });
+  await waitFor(() => expect($(".nav-distance")).not.toBeNull());
+  await click(button("Show remaining route"));
+  const fits = () => map.moves.filter((m) => m.kind === "fitBounds");
+  const before = fits().length;
+  driving = true;
+  let previous = 0;
+  for (const row of fixture("missed-turn.csv").trim().split("\n")) {
+    const [seconds, lon, lat] = row.split(",");
+    await tick((Number(seconds) - previous) * 1000);
+    previous = Number(seconds);
+    await device.move([Number(lon), Number(lat)], { speed: 10 });
+    if (previous < 3) expect(starts).toEqual([]);
+  }
+  await waitFor(() => expect(fits().length).toBeGreaterThan(before));
+  expect(starts).toEqual([[6.92138, 50.952545]]);
+  expect(speech.said.filter((line) => line === "Recalculating…")).toHaveLength(1);
+  expect(fits().at(-1)?.options).toMatchObject({ pitch: 0 });
+  await click(button("Re-centre"));
+  expect(map.getCenter().lng).toBeCloseTo(6.92138, 4);
+  expect(map.getCenter().lat).toBeCloseTo(50.952545, 4);
+  expect(button("Show remaining route")).toBeTruthy();
 });

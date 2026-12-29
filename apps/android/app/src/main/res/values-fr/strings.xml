@@ -713,6 +713,9 @@
     <string name="evFromTo">batterie %1$s → %2$s</string>
     <string name="evArrive">Arrivée avec ≈ %1$s de batterie.</string>
     <string name="evBelowReserve">La batterie peut descendre sous ce que vous voulez garder.</string>
+    <string name="evStayShort">Arrêt trop court. Prévoyez environ %1$s min de recharge en plus pour garder votre réserve.</string>
+    <string name="evStayUnknown">Puissance inconnue. Vérifiez si la durée de votre arrêt suffit.</string>
+    <string name="evTotalStays">%1$s aux arrêts. Total ≈ %2$s.</string>
     <string name="evTimeUnknown">Temps de recharge et durée totale inconnus. La puissance de recharge manque.</string>
     <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
@@ -772,6 +775,11 @@
     <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapté de ANM. À titre indicatif. Consultez les alertes officielles.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>
+    <string name="wxNoneHere">Aucune alerte météo signalée ici.</string>
+    <string name="wxNoneSampled">Aucune alerte météo signalée aux points vérifiés.</string>
+    <string name="wxUnavailable">Données d’alerte météo indisponibles.</string>
+    <string name="wxOutdated">Les alertes météo ne sont peut-être plus à jour.</string>
+    <string name="wxIncomplete">Certaines alertes météo peuvent manquer.</string>
     <string name="wxMapTime">Moment des alertes</string>
     <string name="wxMapLevels">Gravité, de modérée à extrême</string>
     <string name="wxMapModerate">Modérée</string>

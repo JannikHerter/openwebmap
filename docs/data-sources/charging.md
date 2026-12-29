@@ -562,6 +562,11 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
 - Each stop shows the charge on arrival as a range and the one to drive on with, in steps of 5 %,
   and the time in steps of 5 minutes. Charging takes what the next leg needs, at the charger's
   power up to 150 kW, above 80 % at 50 kW at most.
+- A stay set by the driver limits how long the car can charge. The plan compares the stay with
+  the unrounded time needed, shows any extra minutes needed to keep the reserve, and carries
+  only the charge that fits to the next leg. Without a known power it cannot verify a timed
+  stop. In either case it withholds the arrival estimate until the plan works. Charging during
+  a stay adds no time to that stay.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)

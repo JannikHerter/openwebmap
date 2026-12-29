@@ -124,8 +124,8 @@ export function RouteActions({
       try {
         await navigator.share({ title, url });
         return;
-      } catch {
-        // cancelled — fall back to copying
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
     }
     try {

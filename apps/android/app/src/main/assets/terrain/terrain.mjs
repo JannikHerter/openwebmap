@@ -6,8 +6,11 @@ window.addEventListener("message", ({ data, ports: [port] }) => {
 
 async function openMap(start, port) {
   const { Map } = await import("./maplibre-gl.mjs");
-  // The camera, then the served region: it can grow without an app release.
-  const [lng, lat, zoom, bearing, pitch, w, s, e, n] = start.split(",").map(Number);
+  // The camera, then the boxes of the served region: it can grow without an app release.
+  const [lng, lat, zoom, bearing, pitch, ...sides] = start.split(",").map(Number);
+  const boxes = Array.from({ length: sides.length / 4 }, (_, i) => sides.slice(4 * i, 4 * i + 4));
+  const [w, s, e, n] = boxes[0]; // the others are islands far from it
+  const all = (i) => boxes.map((box) => box[i]);
   const style = await (await fetch("/style.json")).json();
   for (const source of Object.values(style.sources)) {
     if (source.url?.startsWith("pmtiles://")) source.url = source.url.slice("pmtiles://".length);
@@ -29,8 +32,8 @@ async function openMap(start, port) {
     // Like phoneCameraBounds on the web. It holds the whole screen, not just its centre: the
     // region's own size on every side leaves that room at its edges, zoomed out too.
     maxBounds: [
-      [Math.min(-20, w - (e - w)), Math.max(-85, Math.min(25, s - (n - s)))],
-      [Math.max(35, e + (e - w)), Math.min(85, Math.max(70, n + (n - s)))],
+      [Math.min(-20, w - (e - w), ...all(0)), Math.max(-85, Math.min(25, s - (n - s), ...all(1)))],
+      [Math.max(35, e + (e - w), ...all(2)), Math.min(85, Math.max(70, n + (n - s), ...all(3)))],
     ],
     pixelRatio: Math.min(devicePixelRatio, 2),
     attributionControl: false,
@@ -41,8 +44,8 @@ async function openMap(start, port) {
     const { lng, lat } = map.getCenter();
     const bounds = map.getBounds();
     // Like syncBackdrop on the web: only download the world tiles beyond the regional map.
-    const show = bounds.getWest() < w || bounds.getEast() > e ||
-      bounds.getSouth() < s || bounds.getNorth() > n;
+    const show = !boxes.some(([w, s, e, n]) => bounds.getWest() >= w && bounds.getEast() <= e &&
+      bounds.getSouth() >= s && bounds.getNorth() <= n);
     if (outside !== show) {
       outside = show;
       for (const layer of backdrop) map.setLayoutProperty(layer.id, "visibility", show ? "visible" : "none");

@@ -4,6 +4,7 @@ import { get as httpsGet, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
+import { routerUrl } from "./router-url.ts";
 import { checkTransfers, type ShortTransfers } from "./short-transfers.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
@@ -201,8 +202,9 @@ export class MotisError extends Error {
  * fetch with node:http, for MOTIS: undici's (Node 24) fails an assertion that ends the process when
  * a large answer is ended by closing the connection, as MOTIS' are (no Content-Length).
  */
-export const httpFetch = ((url: string, init: RequestInit = {}) =>
-  new Promise<Response>((resolve, reject) => {
+export const httpFetch = (async (input: string, init: RequestInit = {}) => {
+  const url = await routerUrl(input, init.signal);
+  return new Promise<Response>((resolve, reject) => {
     const { method = "GET", headers, body, signal } = init;
     const request = url.startsWith("https:") ? httpsRequest : httpRequest;
     const req = request(
@@ -219,7 +221,8 @@ export const httpFetch = ((url: string, init: RequestInit = {}) =>
     );
     req.on("error", reject);
     req.end(body);
-  })) as typeof fetch;
+  });
+}) as typeof fetch;
 
 /**
  * Waits until MOTIS may be asked, and then asks (line.ts). Fails with the signal's reason as soon
@@ -258,15 +261,16 @@ export class Motis {
    * A GET whose answer is tens of megabytes, with node:http (see httpFetch). The elements of the
    * answer's array go through `items` as they arrive: the whole answer is never held at once.
    */
-  private getItems(
+  private async getItems(
     path: string,
     items: JsonArrayItems | ReachedPlaces,
     signal?: AbortSignal,
   ): Promise<void> {
-    const url = `${this.base}${path}`;
+    const until = withTimeout(signal, 10_000);
+    const url = await routerUrl(`${this.base}${path}`, until);
     const get = url.startsWith("https:") ? httpsGet : httpGet;
     return new Promise((resolve, reject) => {
-      const req = get(url, { signal: withTimeout(signal, 10_000) }, (res) => {
+      const req = get(url, { signal: until }, (res) => {
         const status = res.statusCode ?? 0;
         res.setEncoding("utf8");
         res.on("error", reject);
