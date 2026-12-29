@@ -5,7 +5,7 @@ import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
 import { useDispatch } from "../state.tsx";
 import { TrackDialog } from "../trip/TrackDialog.tsx";
-import { type ImportItem, listOf, toSaved } from "./item.ts";
+import { chosenItems, type ImportItem, reviewLists, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
 import "./importDialog.css";
@@ -77,33 +77,33 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
 
-  const { lists, rough, missing } = useMemo(() => {
+  const { ready, lists, rough, missing } = useMemo(() => {
+    // The first list still sets the merge order when copies have different notes or space runs out.
+    const byFirstList = new Map<string, ImportItem[]>();
     const lists = new Map<string, ImportItem[]>();
     const rough: Array<{ item: ImportItem; index: number }> = [];
     const missing: ImportItem[] = [];
     for (const [index, item] of items.entries()) {
       if (item.found || (item.lngLat && !item.approximate)) {
-        const list = lists.get(listOf(item));
-        if (list) list.push(item);
-        else lists.set(listOf(item), [item]);
+        const names = reviewLists(item);
+        addToList(byFirstList, names[0] ?? "", item);
+        for (const name of names) addToList(lists, name, item);
       } else if (item.lngLat) rough.push({ item, index });
       else missing.push(item);
     }
-    return { lists: [...lists], rough, missing };
+    return { ready: [...byFirstList.values()].flat(), lists: [...lists], rough, missing };
   }, [items]);
 
   const places = useMemo(() => {
-    const ready = lists.flatMap(([list, of]) => (leftOut.has(list) ? [] : of));
     // (the card of such a place must not look as if it were exact)
     const near = rough.flatMap(({ item, index }) =>
       wanted.has(index)
         ? [{ ...item, extra: { address: t("importRoughAddress"), ...item.extra } }]
         : [],
     );
-    return toSaved([...ready, ...near], saved);
-  }, [lists, rough, leftOut, wanted, saved]);
+    return toSaved(chosenItems([...ready, ...near], leftOut), saved);
+  }, [ready, rough, leftOut, wanted, saved]);
   const { skipped } = useMemo(() => mergePlaces(saved, places), [saved, places]);
-  const count = lists.reduce((n, [, of]) => n + of.length, 0);
 
   const save = () => {
     let merged = { added: 0, updated: 0, skipped: 0 };
@@ -135,9 +135,9 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
       {read.tooBig ? <p>{t("importTooBig")}</p> : null}
       {read.damaged ? <p>{t("importDamaged")}</p> : null}
       <Lookup items={items} setItems={setItems} />
-      {count ? (
+      {ready.length ? (
         <section>
-          <h3>{tn("importReady", count)}</h3>
+          <h3>{tn("importReady", ready.length)}</h3>
           {lists.map(([list, of]) => (
             <div key={list} className="import-list">
               <Tick
@@ -146,15 +146,7 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
               >
                 {list || t("notOnList")}
               </Tick>
-              <details>
-                <summary>{tn("sharedListPlaces", of.length)}</summary>
-                <ul>
-                  {of.map((item, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
-                    <Row key={i} item={item} />
-                  ))}
-                </ul>
-              </details>
+              <ListDetails items={of} />
             </div>
           ))}
         </section>
@@ -214,6 +206,30 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
         </button>
       </div>
     </dialog>
+  );
+}
+
+function addToList(lists: Map<string, ImportItem[]>, name: string, item: ImportItem) {
+  const list = lists.get(name);
+  if (list) list.push(item);
+  else lists.set(name, [item]);
+}
+
+/** A place can be on many lists. Only draw its rows in the ones the user opens. */
+function ListDetails({ items }: { items: ImportItem[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{tn("sharedListPlaces", items.length)}</summary>
+      {open ? (
+        <ul>
+          {items.map((item, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
+            <Row key={i} item={item} />
+          ))}
+        </ul>
+      ) : null}
+    </details>
   );
 }
 

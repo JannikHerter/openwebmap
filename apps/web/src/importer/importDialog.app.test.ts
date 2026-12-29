@@ -1,6 +1,8 @@
 // @vitest-environment page
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
+import { toGeoJSON } from "../lib/exchange.ts";
+import type { SavedPlace } from "../place/saved.ts";
 import {
   type AppOptions,
   act,
@@ -84,6 +86,65 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
   ]);
 });
 
+test("a place appears on each list but counts once and keeps only the checked lists", async () => {
+  const cathedral: SavedPlace = {
+    id: "w4532022",
+    osm: { type: "way", id: 4532022 },
+    name: "Kölner Dom",
+    lngLat: [6.9583, 50.9413],
+    list: "Sightseeing",
+    note: "Meet at 11",
+    ownLabel: "Meeting point",
+  };
+  const backup = toGeoJSON([
+    { ...cathedral, moreLists: ["Weekend"] },
+    {
+      id: "n7",
+      osm: { type: "node", id: 7 },
+      name: "Café",
+      lngLat: [6.96, 50.94],
+      list: "Weekend",
+    },
+  ]);
+  await pick([new File([backup], "places.geojson")]);
+  const dialog = await review();
+  const tick = (name: string) => click(within(dialog).getByRole("checkbox", { name }));
+  expect(heading(dialog)).toEqual(["2 places ready"]);
+  await click(within(dialog).getByText("2 places"));
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual(["Kölner Dom", "Café"]);
+  expect(button("Import 2 places")).toBeTruthy();
+  await tick("Sightseeing");
+  expect(button("Import 2 places")).toBeTruthy();
+  await tick("Weekend");
+  expect(button("Import 0 places").hasAttribute("disabled")).toBe(true);
+  await tick("Sightseeing");
+  await click(button("Import 1 place"));
+  await screen.findByText("1 place imported.");
+  expect(saved()).toEqual([cathedral]);
+});
+
+test("a list that is never first can be imported without replacing local lists or notes", async () => {
+  const prior = {
+    id: "N123",
+    osm: { type: "node", id: 123 },
+    name: "Café",
+    lngLat: [6.5, 50.5],
+    list: "Food",
+    note: "My note",
+  };
+  await pick([fixture("openwebmap.gpx")], { stored: { saved: [prior] } });
+  const dialog = await review();
+  for (const name of ["🏖️ Holiday", "Food", "Not on a list"])
+    await click(within(dialog).getByRole("checkbox", { name }));
+  await click(button("Import 1 place"));
+  await screen.findByText("1 place imported.");
+  expect(saved()).toEqual([{ ...prior, moreLists: ["Friends"] }]);
+});
+
 test("rough places are imported only if ticked, and lists can be left out", async () => {
   await pick([fixture("Lisbon trip.csv"), fixture("my-maps.kml")]);
   const dialog = await review();
@@ -99,6 +160,7 @@ test("rough places are imported only if ticked, and lists can be left out", asyn
     { name: "Bistro Muster", list: "Food & drink" },
     { name: "Café Beispiel, West", address: "Approximate position" },
   ]);
+  expect(saved()[1]).not.toHaveProperty("list");
 });
 
 test("cancelling saves nothing, and a file without places says so", async () => {
