@@ -58,9 +58,9 @@ def times(transfers, stops):
           if (s.get("stop_lat") or "").strip() and (s.get("stop_lon") or "").strip()}
     given, less, own = {}, {}, {}
     for r in transfers:
+        pair, s = (r["from_stop_id"], r["to_stop_id"]), seconds(r)
         if kind(r) in ("3", "4", "5"):
             continue
-        pair, s = (r["from_stop_id"], r["to_stop_id"]), seconds(r)
         up = -(-s // 60)
         if pair[0] == pair[1]:
             own[pair[0]] = min(s // 60, own.get(pair[0], s // 60))
@@ -81,28 +81,27 @@ def times(transfers, stops):
     return out
 
 
-def adjusted(transfers, stops):
-    """The rows with our times. A time for certain trips or lines only stays the publisher's."""
-    ours = times(transfers, stops)
-    for r in transfers:
-        pair = (r["from_stop_id"], r["to_stop_id"])
-        for_all = kind(r) not in ("3", "4", "5") and not any((r.get(c) or "").strip() for c in NAMES)
-        yield {**r, "min_transfer_time": str(ours[pair] * 60)} if for_all and seconds(r) > 0 else r
-
-
 def main(feed, out):
     with zipfile.ZipFile(feed) as z:
         transfers, stops = rows(z, "transfers.txt"), rows(z, "stops.txt")
-    new = list(adjusted(transfers, stops))
+    ours = times(transfers, stops)
+    longer = shorter = timed = 0
     with open(out + ".part", "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, transfers[0].keys(), lineterminator="\n")
         w.writeheader()
-        w.writerows(new)
+        for row in transfers:
+            before = seconds(row)
+            if before > 0:
+                timed += 1
+                # A time for certain trips or lines only stays the publisher's.
+                if kind(row) not in ("3", "4", "5") and not any((row.get(c) or "").strip() for c in NAMES):
+                    after = ours[row["from_stop_id"], row["to_stop_id"]] * 60
+                    longer += after > before
+                    shorter += after < before
+                    row["min_transfer_time"] = str(after)
+            w.writerow(row)
     os.replace(out + ".part", out)
-    longer = sum(seconds(b) > seconds(a) for a, b in zip(transfers, new))
-    shorter = sum(seconds(b) < seconds(a) for a, b in zip(transfers, new))
-    timed = sum(seconds(a) > 0 for a in transfers)
-    print(f"{os.path.basename(out)}: {len(new)} rows, {timed} with a time, {longer} longer than the publisher's, {shorter} shorter")
+    print(f"{os.path.basename(out)}: {len(transfers)} rows, {timed} with a time, {longer} longer than the publisher's, {shorter} shorter")
 
 
 if __name__ == "__main__":
