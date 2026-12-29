@@ -148,10 +148,25 @@ function slowly(answer: (url: URL) => object) {
 
 test("warns about incomplete coverage at the centre, but makes no claim for a whole state", async () => {
   const app = await open(at(RIEDLINGEN, 13), { [WARNINGS]: { warnings: [], coverage: ["areas"] } });
-  await shows(app, ".area-card", "Some weather warnings may be missing.");
+  await shows(app, ".area-weather", "Some weather warnings may be missing.");
+  expect(app.$(".area-credit")).toBeNull();
+  const weather = screen.getByRole("button", { name: /-3°.*Some weather warnings may be missing/ });
+  expect(weather.querySelectorAll("svg")).toHaveLength(2); // sky and coverage info
+  await click(weather);
+  await shows(app, ".area-card .area-credit:last-of-type", "Some weather warnings may be missing.");
   await moveTo(app, RIEDLINGEN, 9);
   await shows(app, ".area-name", "Baden-Württemberg");
   expect(text(app, ".area-card")).not.toContain("weather warnings");
+});
+
+test("warning coverage can still be opened without a forecast", async () => {
+  const app = await open(at(RIEDLINGEN), {
+    [FORECAST]: () => new Response("", { status: 503 }),
+    [WARNINGS]: () => new Response("", { status: 503 }),
+  });
+  await shows(app, ".area-weather", "Weather warning data unavailable.");
+  await click(screen.getByRole("button", { name: "Weather warning data unavailable." }));
+  await shows(app, ".area-credit", "Weather warning data unavailable.");
 });
 
 test("names the town in view with its weather, warnings and traffic", async () => {

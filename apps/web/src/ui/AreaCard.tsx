@@ -344,7 +344,9 @@ function TrafficRow({
   );
 }
 
-function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZone: string }) {
+function WarningRow({ answer, timeZone }: { answer: WarningsResponse; timeZone: string }) {
+  const { warnings } = answer;
+  const note = warningNote(answer);
   const [first] = warnings;
   if (!first) return null;
   return (
@@ -385,6 +387,7 @@ function WarningRow({ warnings, timeZone }: { warnings: WeatherWarning[]; timeZo
       ))}
       {/* each publisher once: at a border the row has warnings of two */}
       <WarningCredits warnings={warnings} />
+      {note ? <p className="muted small">{note}</p> : null}
     </details>
   );
 }
@@ -411,7 +414,10 @@ export function AreaCard() {
   useRefresh(60_000);
   const now = forecast?.hours.find((h) => Date.parse(h.time) > Date.now());
   const answer = useWarnings(view, shown?.key);
-  const note = answer && warningNote(answer);
+  // Keep the map clear for long presses. Coverage goes in the warning details or, when
+  // there is no warning to open, in the weather button's details.
+  const note = answer && !answer.warnings.length ? warningNote(answer) : undefined;
+  const gap = note && answer?.coverage?.[0] !== "covered";
   const summary = useTrafficSummary(view);
   const [credit, setCredit] = useState(false);
   const zoneAt = useZoneAt();
@@ -421,32 +427,37 @@ export function AreaCard() {
     <section className="area-card" aria-label={t("areaCard")}>
       <div className="area-head">
         <h2 className="area-name">{name}</h2>
-        {forecast && now ? (
-          // a tap shows whose forecast it is, as under every forecast (CC BY 4.0)
+        {now || note ? (
           <button
             type="button"
             className="area-weather"
+            title={note}
             aria-expanded={credit}
             onClick={() => setCredit(!credit)}
           >
-            {temp(now.tempC)}
-            <Icon name={`sky-${now.sky}`} size={20} />
-            <span className="visually-hidden">
-              {t(SKY[now.sky])},{" "}
-              {t("areaForecastAt", { time: formatTimeAt(Date.parse(now.time), timeZone) })}
-            </span>
+            {now ? (
+              <>
+                {temp(now.tempC)}
+                <Icon name={`sky-${now.sky}`} size={20} />
+                <span className="visually-hidden">
+                  {t(SKY[now.sky])},{" "}
+                  {t("areaForecastAt", { time: formatTimeAt(Date.parse(now.time), timeZone) })}
+                </span>
+              </>
+            ) : null}
+            {gap || !now ? <Icon name="info" size={20} /> : null}
+            {note ? <span className="visually-hidden"> {note}</span> : null}
           </button>
         ) : null}
       </div>
-      {credit && forecast ? (
+      {credit && forecast && now ? (
         <p className="area-credit muted small">
           {/* the next full hour's forecast (they are hourly): at 10:01, the one for 11:00 */}
-          {formatTimeAt(Date.parse(now?.time ?? forecast.issued), timeZone)} ·{" "}
-          <ForecastSource forecast={forecast} />
+          {formatTimeAt(Date.parse(now.time), timeZone)} · <ForecastSource forecast={forecast} />
         </p>
       ) : null}
-      {answer ? <WarningRow warnings={answer.warnings} timeZone={timeZone} /> : null}
-      {note ? <p className="area-credit muted small">{note}</p> : null}
+      {credit && note ? <p className="area-credit muted small">{note}</p> : null}
+      {answer ? <WarningRow answer={answer} timeZone={timeZone} /> : null}
       {summary ? <TrafficRow summary={summary} countrycode={shown?.countrycode} /> : null}
     </section>
   );
