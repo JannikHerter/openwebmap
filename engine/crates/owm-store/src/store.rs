@@ -87,6 +87,8 @@ pub struct Store {
     most: usize,
     /// jobs begun so far
     clock: Cell<u64>,
+    /// how often something was missing
+    missed: Cell<u64>,
     /// the jobs that aren't over, ascending
     running: RefCell<Vec<u64>>,
     /// missing since the last `take_wants`, ascending. (No sets: their code is large, the lists are short)
@@ -107,6 +109,7 @@ impl Store {
             budget,
             most: budget.saturating_add(JOBS),
             clock: Cell::new(0),
+            missed: Cell::new(0),
             running: RefCell::default(),
             wants: RefCell::default(),
             asked: RefCell::default(),
@@ -144,6 +147,12 @@ impl Store {
     /// Bytes of unpacked blocks held.
     pub fn held(&self) -> usize {
         self.bytes.get()
+    }
+
+    /// How often something wasn't there yet. A job that finds damage while it waits for something else can't
+    /// know yet whether it needs what is damaged.
+    pub fn missed(&self) -> u64 {
+        self.missed.get()
     }
 
     /// The ranges missed since the last call, in the order of the file. One may be on its way
@@ -261,6 +270,7 @@ impl Store {
             wants.insert(at, range);
         }
         self.asked.borrow_mut().insert(range, what);
+        self.missed.set(self.missed.get() + 1);
         Stop::Miss
     }
 

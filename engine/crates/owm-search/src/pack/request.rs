@@ -85,9 +85,15 @@ impl Job for Request {
     type Out = (u16, String);
 
     fn step(&mut self, store: &Store) -> Step<Self::Out> {
+        let missed = store.missed();
         match self.answer(store) {
             Ok(a) => Step::Done(a),
             Err(Stop::Miss) => Step::Load,
+            // (once the rest is there, the answer may not need what is damaged: it doesn't depend on what
+            // arrives first. What takes too much memory ends at once)
+            Err(Stop::Damaged) if store.missed() > missed && self.memory() <= self.pack.limits.memory => {
+                Step::Load
+            }
             Err(Stop::Damaged) => Step::Failed,
         }
     }

@@ -1071,10 +1071,11 @@ impl<'a> Searcher<'a> {
         Ok(out)
     }
 
-    /// What a question's cells are around: the map, or a village that the query names.
+    /// What a question's cells are around: the map (they reach as far as `search.rs` asks for), or a village
+    /// that the query names.
     fn middle(&self, cells: Cells) -> (f64, f64) {
         if let Some((lon, lat)) = self.center.get()
-            && [1, 2].iter().any(|r| Cells::around(lon, lat, cells.z, *r) == cells)
+            && [1, 2, 4].iter().any(|r| Cells::around(lon, lat, cells.z, *r) == cells)
         {
             return (lon, lat);
         }
