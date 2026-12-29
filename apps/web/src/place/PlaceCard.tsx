@@ -32,6 +32,7 @@ import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
+import { onHoursChange } from "./currentHours.ts";
 import { facilityLine } from "./facilities.ts";
 import { evaluateOpeningHours, nextChangeText, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
@@ -189,20 +190,27 @@ export function PlaceCard({
 
   useEffect(() => {
     setOpening(undefined);
-    if (!tags.opening_hours) return;
+    const value = tags.opening_hours;
+    if (!value) return;
     let cancelled = false;
-    evaluateOpeningHours(tags.opening_hours, place.lngLat, {
-      ...(place.country ? { country: place.country } : {}),
-      ...(place.state ? { state: place.state } : {}),
-    })
-      .then((info) => {
-        if (!cancelled) setOpening(info);
+    let stop: (() => void) | undefined;
+    const refresh = () =>
+      evaluateOpeningHours(value, place.lngLat, {
+        ...(place.country ? { country: place.country } : {}),
+        ...(place.state ? { state: place.state } : {}),
       })
-      // The parser is a lazily loaded chunk; after a deploy an open tab may not find its old
-      // chunk any more. Then we simply keep showing the raw opening_hours text.
-      .catch(() => {});
+        .then((info) => {
+          if (cancelled) return;
+          setOpening(info);
+          if (info) stop = onHoursChange([[place.lngLat, info]], refresh);
+        })
+        // The parser is a lazily loaded chunk; after a deploy an open tab may not find its old
+        // chunk any more. Then we simply keep showing the raw opening_hours text.
+        .catch(() => {});
+    void refresh();
     return () => {
       cancelled = true;
+      stop?.();
     };
   }, [tags.opening_hours, place.lngLat, place.country, place.state]);
 

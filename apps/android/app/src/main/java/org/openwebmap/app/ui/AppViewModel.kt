@@ -729,28 +729,26 @@ data class UiState(
     val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
 
     /** The places that pass the hours and plug filters: what the tag chips are made from. */
-    val categoryFilterBase: List<Place>
-        get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryPlaces
-        else {
-            val at = nearbyHours?.at()
-            categoryPlaces.filter { p ->
-                (at == null || (p.facility?.report?.working != false && p.isOpenAt(at))) &&
-                    // the plug filters are the charging stations': the other kinds stay
-                    (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
-            }
+    fun categoryFilterBase(now: Long): List<Place> {
+        if (nearbyHours == null && chargerFilters.isEmpty()) return categoryPlaces
+        val at = nearbyHours?.at(now)
+        return categoryPlaces.filter { p ->
+            (at == null || (p.facility?.report?.working != false && p.isOpenAt(at))) &&
+                // the plug filters are the charging stations': the other kinds stay
+                (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
         }
+    }
 
     /** Keep distance order for fitting the map to the nearest visible places. */
-    val categoryFiltered: List<Place>
-        get() = categoryFilterBase.let { base -> if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) } }
+    fun categoryFiltered(base: List<Place>): List<Place> =
+        if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) }
 
     /** The list's places that pass its filters, in its order (web: CategoryPanel.tsx `visible`). */
-    val categoryShown: List<Place>
-        get() {
-            val shown = categoryFiltered
-            val at = categoryAt
-            return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
-        }
+    fun categoryShown(base: List<Place>): List<Place> {
+        val shown = categoryFiltered(base)
+        val at = categoryAt
+        return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
+    }
 }
 
 enum class LiveViewStatus { LOADING, LIVE, ENDED, INVALID, OTHER_SERVER }
@@ -1369,9 +1367,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Back from one of a category's places. If the list is about to fit
         // its final rows, let that be the only camera move.
         if (left == Panel.PLACE && _ui.value.panel == Panel.CATEGORY && pendingFeed?.fitAtGesture != userGestures) {
-            val now = _ui.value
-            val center = now.near?.lngLat
-            val shown = now.categoryFiltered
+            val state = _ui.value
+            val center = state.near?.lngLat
+            val shown = state.categoryFiltered(state.categoryFilterBase(now()))
             if (shown.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(shown.take(12).map { it.lngLat } + listOfNotNull(center))))
         }
         // back from one connection: all of them in view again
@@ -2410,6 +2408,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The time of day (see `AppContainer.clock`). */
     fun now(): Long = c.clock()
 
+    /** One clock for all visible opening hours. A new foreground subscription reads it immediately. */
+    val openingMinutes by lazy {
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                val at = now()
+                val elapsed = at % 60_000
+                emit(at - elapsed)
+                delay(60_000 - elapsed)
+            }
+        }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
+
     /** A photo of a place card; null if it can't be had. */
     suspend fun photo(path: String, maxPx: Int, server: String) = c.images.load(path, maxPx, server)
 
@@ -2694,7 +2704,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val state = _ui.value
                 val (answer, feedRadiusKm) = c.computeForServer(server) {
                     val ask = state.nearbyAsk
-                    val at = state.nearbyHours?.at()
+                    val at = state.nearbyHours?.at(now())
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
                         hasIndex = c.offlineSearch.available().isNotEmpty(),
@@ -2720,7 +2730,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         categoryAt = center, categoryParkingCachedOnly = cachedParking)
                 }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
-                val fitTo = _ui.value.categoryFiltered
+                val fitTo = _ui.value.run { categoryFiltered(categoryFilterBase(now())) }
                 if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
                     _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
                 }

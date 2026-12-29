@@ -58,6 +58,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
@@ -88,14 +89,18 @@ internal fun openPage(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
 
+@Composable
+internal fun AppViewModel.openingTime(): Long =
+    openingMinutes.collectAsStateWithLifecycle(initialValue = now() / 60_000 * 60_000).value
+
 /** "Open now · closes 18:00" for opening hours simple enough to work out; null otherwise. */
 @Composable
-internal fun openState(hours: String, zone: ZoneId): Pair<Boolean, String>? {
+internal fun openState(vm: AppViewModel, hours: String, zone: ZoneId): Pair<Boolean, String>? {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val week = remember(hours) { simpleSchedule(hours) } ?: return null
     // on the place's clock, also for someone looking from another time zone (web: `placeNow`)
-    val now = placeNow(zone)
+    val now = placeNow(zone, vm.openingTime())
     val open = openAt(week, now)
     val change = nextChange(week, now)
     val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
@@ -113,11 +118,11 @@ internal fun openState(hours: String, zone: ZoneId): Pair<Boolean, String>? {
  * `oh-week` table); for the simple values only, as the state above it.
  */
 @Composable
-internal fun WeekHours(hours: String, zone: ZoneId) {
+internal fun WeekHours(vm: AppViewModel, hours: String, zone: ZoneId) {
     val week = remember(hours) { simpleSchedule(hours) } ?: return
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val now = placeNow(zone)
+    val now = placeNow(zone, vm.openingTime())
     Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("weekHours")) {
         for (day in weekAhead(week, now)) {
             val name = (now.clone() as Calendar).apply { set(Calendar.DAY_OF_WEEK, day.dayOfWeek) }.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale).orEmpty()

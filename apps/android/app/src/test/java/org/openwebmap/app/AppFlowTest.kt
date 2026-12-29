@@ -764,6 +764,27 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun openingHoursChangeAtTheMinuteBoundaryAndOnReturn() {
+        app.container.clock = { ofThatDay("17:00") - 1_000 } // 17:59:59 in Cologne
+        launch()
+        val model = vm()
+        val shop = Place("N42", "Market", COLOGNE, category = "shop=supermarket", tags = mapOf("opening_hours" to "09:00-18:00"))
+        compose.runOnIdle { model.showPlace(shop) }
+        waitForTag("openState")
+        val status = scrollToInSheet("openState")
+        status.assertTextContains(app.getString(R.string.openNow), substring = true)
+        clock("17:00")
+        // The shared timer runs on the main looper, independently of Compose's frame clock.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        status.assertTextContains(app.getString(R.string.closedNow), substring = true)
+
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        app.container.clock = { ofThatDay("08:01") + 86_400_000 } // 09:01 the following morning
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        status.assertTextContains(app.getString(R.string.openNow), substring = true)
+    }
+
+    @Test
     fun seasonalHoursShowTheStatusAndOpenTheWeekOnThePlaceCard() {
         launch()
         val model = vm()
@@ -2235,13 +2256,42 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun openNowUpdatesTheNearbyListWithoutAnotherSearch() {
+        clock("12:59") // a minute before the lunch places close at 14:00
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tapShortcut(hasText(app.getString(R.string.restaurant)))
+        waitForText("Lunch 2")
+        tap("openOnly")
+        val model = vm()
+        compose.waitUntil(20_000) { model.ui.value.categoryLoad == org.openwebmap.app.ui.Load.DONE }
+        fun pins() = onMap { map, _ ->
+            val markers = Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-markers"))
+            markers.shown?.features().orEmpty().count { it.getStringProperty("role") == "result" }
+        }
+        compose.waitForIdle()
+        assertEquals(49, pins())
+        compose.onNodeWithText("Lunch 2").assertExists()
+        val asked = fakeHttp().nearbyAsked.size
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        clock("13:01")
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertEquals(0, pins())
+        compose.onNodeWithText(app.getString(R.string.noKnownOpen)).assertExists()
+        assertEquals(asked, fakeHttp().nearbyAsked.size)
+    }
+
+    @Test
     fun nearbyAtThreeOnSundayFindsAnOvernightPlaceAndClearsBackToAll() {
         launch()
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
         tapShortcut(hasText(app.getString(R.string.restaurant)))
         val model = vm()
-        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 49 }
+        fun shown() = model.ui.value.run { categoryShown(categoryFilterBase(model.now())) }
+        compose.waitUntil(20_000) { shown().size == 49 }
         tap("openAt")
         tap("openDay")
         tap("openDay_SUNDAY")
@@ -2249,12 +2299,16 @@ open class AppFlowTest : AppTest() {
         tap("openHour_3")
         tap("applyHours")
         waitForText("Night Kitchen")
-        assertEquals(listOf("Night Kitchen"), model.ui.value.categoryShown.map { it.name })
+        assertEquals(listOf("Night Kitchen"), shown().map { it.name })
         compose.onNodeWithTag("openAt").assertIsSelected()
         compose.onNodeWithTag("openOnly").assertIsNotSelected()
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        app.container.clock = { ofThatDay("12:00") + 86_400_000 } // now lunch time in Cologne
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("Night Kitchen").assertExists()
         tap("openAt")
         tap("clearHours")
-        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 49 }
+        compose.waitUntil(20_000) { shown().size == 49 }
         compose.onNodeWithTag("openAt").assertIsNotSelected()
     }
 

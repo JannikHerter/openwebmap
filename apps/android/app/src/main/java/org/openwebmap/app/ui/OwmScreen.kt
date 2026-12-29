@@ -463,7 +463,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
-        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
+        MapEffects(controller, vm, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         ForecastOnMap(controller, vm.forecast, mapPrefs.layers.forecast.takeIf { !ui.offline && !navigating }, prefs.serverUrl)
@@ -1001,6 +1001,7 @@ private fun freeMap(
 @Composable
 private fun MapEffects(
     controller: MapController?,
+    vm: AppViewModel,
     ui: UiState,
     prefs: Prefs,
     nav: State<NavState?>,
@@ -1125,7 +1126,10 @@ private fun MapEffects(
     }?.lngLat
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
-    val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
+    val categoryShown = if (!navigating && (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null))) {
+        val base = ui.rememberCategoryBase(vm)
+        remember(base, ui.nearbyFilters) { ui.categoryFiltered(base) }
+    } else emptyList()
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
     LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace, parked) {
@@ -1136,9 +1140,7 @@ private fun MapEffects(
             if (navigating) {
                 destination?.let { add(it to "destination") }
             } else {
-                if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
-                    categoryShown.forEach { add(it to "result") }
-                }
+                categoryShown.forEach { add(it to "result") }
                 // (web: SharedListMarkers' purple dots)
                 sharedShown.forEach { add(it.place to "shared") }
                 if (ui.besideCard.panel in ROUTE_PANELS) {
