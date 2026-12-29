@@ -672,7 +672,9 @@ const STOP: Meaning = { kind: "stop" };
 /** Our own words first, then the table's. */
 function meaningOf(phrase: string, kinds: KindWords | undefined): Meaning | undefined {
   const own = PHRASES.get(phrase);
-  if (own) return own;
+  // Wait for the table to distinguish Dutch parks from German parking. Keep the
+  // category rules for "wo parken" and the table's name rules for "De Parken".
+  if (own && (phrase !== "parken" || kinds?.phrases.get(phrase) === "parking")) return own;
   const id = kinds?.phrases.get(phrase);
   return id && { kind: "category", id, table: true };
 }
