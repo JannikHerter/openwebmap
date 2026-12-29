@@ -217,7 +217,8 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
         };
         fetchWarnings(points, signal)
           .then(show)
-          .catch(() => show({ warnings: [] }));
+          // A failed refresh loses coverage but does not cancel a warning.
+          .catch(() => show({ warnings: answer?.warnings ?? [] }));
       }
       let next = refreshAt;
       if (answer) {

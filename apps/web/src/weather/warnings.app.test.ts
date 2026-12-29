@@ -71,20 +71,25 @@ test("a route shows the warnings along it, asked for at 60 points and not its wh
 
 const now = "2026-12-03T20:45:00Z";
 
-test("a new warning and its cancellation reach the same open place", async () => {
-  const answer: WarningsResponse = { warnings: [], coverage: ["covered"] };
+test("a new warning survives a failed refresh until its cancellation reaches the open place", async () => {
+  const clear: WarningsResponse = { warnings: [], coverage: ["covered"] };
+  let answer: WarningsResponse | Response = clear;
   const { asked } = await openApp(DOM, { now, routes: { [WARNINGS]: () => answer } });
   const card = await screen.findByRole("region", { name: "Weather warnings" });
   expect(card.textContent).toBe("No weather warnings reported here.");
   const first = asked(WARNINGS).length;
-  answer.warnings = [ice];
+  answer = { ...clear, warnings: [ice] };
   await tick(4 * 60_000);
   expect(card.isConnected).toBe(true);
   expect(card.textContent).toContain("icy roads");
-  answer.warnings = [];
+  answer = new Response("", { status: 503 });
+  await tick(4 * 60_000);
+  expect(card.textContent).toContain("icy roads");
+  expect(card.textContent).toContain("Some weather warnings may be missing.");
+  answer = clear;
   await tick(4 * 60_000);
   expect(card.textContent).toBe("No weather warnings reported here.");
-  expect(asked(WARNINGS)).toHaveLength(first + 2);
+  expect(asked(WARNINGS)).toHaveLength(first + 3);
 });
 
 test("a route catches up once on return, without polling a hidden tab or routing again", async () => {

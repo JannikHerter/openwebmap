@@ -5456,14 +5456,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Sample a long route just once, on the worker with its first request.
         val points by lazy(sample)
         var refreshAt = 0L
-        suspend fun load(): WarningsResponse {
+        var answer = WarningsResponse(emptyList())
+        suspend fun load() {
             val asked = now()
             val found = c.computeForServer(server) { c.placeInfo.warnings(points) }
             refreshAt = asked + WARNINGS_REFRESH_MS
-            show(found)
-            return found
+            // A failed refresh loses coverage but does not cancel a warning.
+            answer = found ?: WarningsResponse(answer.warnings)
+            show(answer)
         }
-        var answer = load()
+        load()
         combine(started, ui) { on, s ->
             val visible = on && s.besideCard.panel == panel && (panel != Panel.PLACE || s.directory?.venue?.id != s.place?.id)
             if (visible) s.offline else null
@@ -5483,7 +5485,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     show(answer)
                 }
                 if (next == Long.MAX_VALUE) return@collectLatest
-                if (at < next) delay(next - at) else answer = load()
+                if (at < next) delay(next - at) else load()
             }
         }
     }

@@ -7,6 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
@@ -46,6 +47,11 @@ class PointWarningsTest : ViewModelTestBase() {
         vm.showPlace(place, lookupAddress = false)
         idle()
         assertEquals("wind", vm.ui.value.placeExtras.warnings?.warnings?.single()?.id)
+        http.on(warnings) { HttpResponse(503, "") }
+        advance(4)
+        val kept = checkNotNull(vm.ui.value.placeExtras.warnings)
+        assertEquals("wind", kept.warnings.single().id)
+        assertTrue(kept.coverage.isEmpty())
         reply()
         advance(4)
         assertEquals(listOf("covered"), vm.ui.value.placeExtras.warnings?.coverage)
@@ -53,12 +59,12 @@ class PointWarningsTest : ViewModelTestBase() {
         reply(rain)
         advance(4)
         assertEquals("rain", vm.ui.value.placeExtras.warnings?.warnings?.single()?.id)
-        assertEquals(3, http.to(warnings).size)
+        assertEquals(4, http.to(warnings).size)
         assertEquals(1, http.to("/api/places/v1/forecast").size)
         assertEquals(1, http.to("/api/places/v1/air").size)
         vm.back()
         advance(4)
-        assertEquals(3, http.to(warnings).size)
+        assertEquals(4, http.to(warnings).size)
     }
 
     @Test
