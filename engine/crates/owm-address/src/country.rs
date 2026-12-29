@@ -110,7 +110,7 @@ pub enum Town {
 /// the area of a postcode and no municipality (swisstopo, Empfehlung Gebäudeadressierung und Schreibweise von Strassennamen).
 pub fn town(country: &str) -> Town {
     match country {
-        "be" | "lu" | "nl" => Town::Village,
+        "be" | "hr" | "lu" | "nl" => Town::Village,
         "ch" | "dk" | "li" | "si" => Town::Post,
         _ => Town::Municipality,
     }
