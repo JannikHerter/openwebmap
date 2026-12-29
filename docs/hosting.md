@@ -1131,6 +1131,7 @@ box: fetch, check, swap  ◄──https──┘
   time. Geofabrik is slow on some nights (all of Europe one after the other: 1 hour on 2026-12-26, almost 6 two
   nights later). A group that isn't done after four hours fails, with what it got so far kept: its next try
   goes on from there, in the middle of a file too.
+  "Re-run all jobs" stays with the day of the first try. For newer data start a new run.
 - **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
