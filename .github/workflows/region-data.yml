@@ -235,7 +235,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - env: &token { GH_TOKEN: "${{ github.token }}" }
+      # Every large download has a limit of its own, shorter than its job's: a step out of time fails the
+      # job, and region-update.sh starts it again. A job that is out of time itself counts as cancelled, which it doesn't.
+      - timeout-minutes: 45
+        env: &token { GH_TOKEN: "${{ github.token }}" }
         run: scripts/ci/download-artifact.sh 'extracts-[0-9]*' data/layers/parts
       - run: scripts/ci/measure.sh "merge the countries" scripts/data/download.sh layers-merge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -266,7 +269,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - env: *token
+      - timeout-minutes: 60
+        env: *token
         run: scripts/ci/download-artifact.sh layer-data data
       - name: Build
         env:
@@ -322,7 +326,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - env: *token
+      - timeout-minutes: 45
+        env: *token
         run: scripts/ci/download-artifact.sh 'layer-[!d]*' data
       - env: *token
         run: scripts/ci/download-artifact.sh shield-builder data/tools
@@ -362,7 +367,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - env: *token
+      - timeout-minutes: 90
+        env: *token
         run: scripts/ci/download-artifact.sh 'extracts-raw-*' data/osm
       # (it checks that every country is there, and all of one day)
       - run: |
@@ -391,7 +397,8 @@ jobs:
         with:
           persist-credentials: false
       - *space
-      - env: *token
+      - timeout-minutes: 60
+        env: *token
         run: scripts/ci/download-artifact.sh region-osm data/valhalla
       - env:
           SWAP: 0
@@ -421,7 +428,8 @@ jobs:
         with:
           persist-credentials: false
       - *space
-      - env: *token
+      - timeout-minutes: 60
+        env: *token
         run: scripts/ci/download-artifact.sh graph graph
       - env:
           VALHALLA_BUILD_MEMORY: 14g
@@ -524,7 +532,8 @@ jobs:
         with:
           node-version: 24
       - *space
-      - env: *token
+      - timeout-minutes: 45
+        env: *token
         run: scripts/ci/download-artifact.sh layer-places data
       # (each by its name: a pattern would also find what an earlier attempt's registers-again left)
       - env: *token
@@ -577,6 +586,7 @@ jobs:
           persist-credentials: false
       # one part at a time: all of them together may not fit on this disk
       - name: Upload the parts
+        timeout-minutes: 110 # (as the downloads)
         run: |
           mkdir -p described
           state="$(gh release view "$GENERATION" --json isDraft --jq .isDraft 2>/dev/null || echo none)"

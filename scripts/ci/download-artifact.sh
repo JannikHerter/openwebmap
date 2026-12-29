@@ -16,16 +16,17 @@ api="repos/$GITHUB_REPOSITORY/actions"
 TRIES=5
 
 retry() { # <command …>: for the short questions to GitHub's API
-  local n
+  local n out
   for n in 1 2 3; do
-    "$@" && return 0
+    # (only a good answer is printed: gh prints the server's error message there too)
+    out="$(timeout 120 "$@")" && { printf '%s\n' "$out"; return 0; }
     [[ $n == 3 ]] || sleep $((n * 10))
   done
   return 1
 }
 
 download() { # <id> <bytes> <sha256> <file>
-  local id=$1 bytes=$2 sum=$3 file=$4 try url have
+  local id=$1 bytes=$2 sum=$3 file=$4 try url have http code
   for ((try = 1; try <= TRIES; try++)); do
     [[ $try == 1 ]] || sleep $(((try - 1) * 30))
     # (a new address each time: they are only good for some minutes, enough to begin)
@@ -33,9 +34,16 @@ download() { # <id> <bytes> <sha256> <file>
       "${GITHUB_API_URL:-https://api.github.com}/$api/artifacts/$id/zip" <<<"Authorization: Bearer $GH_TOKEN")" || url=""
     if [[ -n $url ]]; then
       # (slower than 100 kB/s for a minute: it hangs)
-      curl -sS --fail --connect-timeout 30 --speed-limit 100000 --speed-time 60 -C - -o "$file" "$url" || true
+      code=0
+      http="$(curl -sS --fail --connect-timeout 30 --speed-limit 100000 --speed-time 60 -C - -o "$file" -w '%{http_code}' "$url")" || code=$?
     fi
     have="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+    # the server doesn't go on in the middle: asking again would end the same way
+    if [[ -n $url && $have -gt 0 && $have -lt $bytes && ($code == 33 || $http == 416) ]]; then
+      echo "try $try of $TRIES: can't go on at $have bytes, downloading it again" >&2
+      rm -f "$file"
+      continue
+    fi
     if ((have < bytes)); then
       echo "try $try of $TRIES: $have of $bytes bytes" >&2
     elif [[ $have == "$bytes" && $(sha256sum "$file" | cut -d' ' -f1) == "$sum" ]]; then

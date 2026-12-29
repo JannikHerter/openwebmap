@@ -58,16 +58,24 @@ beforeEach(() => {
   const stub = (name: string, body: string) =>
     writeFileSync(join(root, "bin", name), `#!/bin/bash\n${body}`, { mode: 0o755 });
   stub("sleep", `echo "sleep $1" >>"${join(root, "log")}"`);
-  stub("gh", `cat "${join(root, "list")}"`);
+  // (like the real one it prints the server's error too, without a line's end)
+  stub(
+    "gh",
+    `cd "${root}"; if [[ -s refuse ]]; then sed -i 1d refuse; printf '{"message":"Bad gateway","status":"502"}'; exit 1; fi
+cat list`,
+  );
   // asked for the address, or for the file from where the last one stopped
   stub(
     "curl",
     `cd "${root}"; out=""; url=\${!#}
 if [[ $* == *redirect_url* ]]; then id=\${url%/zip}; echo "https://blob/\${id##*/}"; cat >/dev/null; exit; fi
-while (($#)); do [[ $1 == -o ]] && out=$2; shift; done
-f="web/\${url##*/}"; from=0; [[ ! -f $out ]] || from=$(stat -c %s "$out")
+resume=0
+while (($#)); do case $1 in -o) out=$2 ;; -C) resume=1 ;; esac; shift; done
+f="web/\${url##*/}"; from=0; [[ $resume == 0 || ! -f $out ]] || from=$(stat -c %s "$out")
 echo "\${url##*/} from $from" >>log
 cut="$(head -1 cuts)"; sed -i 1d cuts
+case \${cut:-all} in expired) printf 403; exit 22 ;; no-range) ((from == 0)) || exit 33; cut=all ;; 416) printf 416; exit 22 ;; esac
+[[ $resume == 1 ]] || rm -f "$out"
 case \${cut:-all} in
   all) tail -c +$((from + 1)) "$f" >>"$out" ;;
   wrong) head -c "$(stat -c %s "$f")" /dev/zero >"$out" ;;
@@ -112,6 +120,33 @@ it("goes on where a download was cut, after a pause", () => {
     "sleep 90",
     "5 from 17",
   ]);
+});
+
+it("keeps what it has when the address is no longer good", () => {
+  publish(5, "graph", "tiles", "all of Europe");
+  const r = run("graph", ["10", "expired", "all"]);
+  expect(r.code, r.out).toBe(0);
+  expect(log().filter((l) => l.startsWith("5 "))).toEqual(["5 from 0", "5 from 10", "5 from 10"]);
+});
+
+it.each(["no-range", "416"])(
+  "begins again when the server doesn't go on in the middle: %s",
+  (how) => {
+    publish(5, "graph", "tiles", "all of Europe");
+    const r = run("graph", ["10", how, "all"]);
+    expect(r.code, r.out).toBe(0);
+    expect(read("out/here/tiles")).toBe("all of Europe");
+    expect(log().filter((l) => l.startsWith("5 "))).toEqual(["5 from 0", "5 from 10", "5 from 0"]);
+  },
+);
+
+it("takes the newest one too when GitHub first answers with an error", () => {
+  publish(12, "graph", "tiles", "new");
+  publish(9, "graph", "tiles", "old");
+  writeFileSync(join(root, "refuse"), "once\n");
+  const r = run("graph");
+  expect(r.code, r.out).toBe(0);
+  expect(read("out/here/tiles")).toBe("new");
 });
 
 it("downloads a damaged file again from its beginning", () => {
