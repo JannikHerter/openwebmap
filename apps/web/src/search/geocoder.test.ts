@@ -65,6 +65,8 @@ test("with the files the device searches, and the server what they can't answer"
   };
   await expect(geocode("/api/search/api?q=bon", typed.signal)).rejects.toThrow(/abort/i);
   expect(server).not.toHaveBeenCalled();
+  device.answer = async () => new Response("device");
+  expect(await text("/api?q=bonn")).toBe("device");
 });
 
 test("after a failure the server answers, for a minute without asking the device first", async () => {
@@ -117,11 +119,14 @@ test("a side search that is late ends on the device only, and isn't a failure", 
   expect(await text("/api?q=c")).toBe("server");
 });
 
-test("the server's late answers are kept for the next search", async () => {
+test.each([
+  // after a failure the server gets everything, chains too
+  ["alone", () => Promise.reject(new Error("HTTP 404"))],
+  ["after a device that can't", async () => new Response("", { status: 400 })],
+])("late answers of the server are kept for the next search: %s", async (_, onDevice) => {
   localStorage.setItem("owm:searchFiles", '"/data/current.json"');
   const { search, hasCachedSearch } = await import("./photon.ts");
-  // the device rests after its first failure: the server gets everything, chains too
-  device.answer = () => Promise.reject(new Error("HTTP 404"));
+  device.answer = onDevice;
   await text("/api?q=bonn");
   const waiting: (() => void)[] = [];
   const answer = () => Response.json({ features: [] });
