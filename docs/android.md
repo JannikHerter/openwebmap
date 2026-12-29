@@ -307,9 +307,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   same server for three route summaries, 30, 60 and 120 minutes after that departure. Only
   “Leave now” uses available live traffic. Later routes may differ and use typical speeds
   without congestion forecasts or current or planned closure feeds. If the router cannot
-  find a route at that time, the row says so. This is for
-  online directions without a fixed track, a closure or time restriction warning, a custom
-  motorway speed or planned closure avoidance. The last two would require extra lookups.
+  find a route at that time, the row says so. Steps hides the comparison if the selected
+  drive has a warning about a closure, a time restriction or incomplete live traffic.
+  The comparison also requires online directions without a fixed track, a custom motorway
+  speed or planned closure avoidance. The last two would require extra lookups.
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,

@@ -1400,7 +1400,7 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
     val route = ui.route ?: return null
     return ui.routeServer?.takeIf {
         it == prefs.serverUrl && !ui.offline && ui.routeLoad == RouteLoad.READY && ui.activeTrack == null &&
-            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure &&
+            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure && !route.trafficIncomplete &&
             (ui.linkOptions ?: prefs.routing).canCompareDepartures() && ui.via.none { it.visit?.isFixed == true }
     }
 }

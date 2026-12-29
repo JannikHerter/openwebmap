@@ -437,6 +437,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routeCountry: String? = null
 
+    /** The gateway's X-Owm-Traffic-Missing header on route responses. */
+    @Volatile
+    var missingTraffic: String? = null
+
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
@@ -533,7 +537,7 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> {
                 val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
-                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute())
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), missingTraffic = missingTraffic)
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
