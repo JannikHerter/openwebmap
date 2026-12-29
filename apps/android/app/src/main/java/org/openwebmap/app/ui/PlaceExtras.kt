@@ -75,6 +75,7 @@ import org.openwebmap.app.core.text.placeNow
 import org.openwebmap.app.core.text.weekAhead
 import org.openwebmap.app.core.text.hoursClock
 import org.openwebmap.app.core.text.simpleSchedule
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -329,10 +330,12 @@ private fun ForecastHours(hours: List<HourAhead>, zone: ZoneId) {
 
 /** The weather now and of the next days; a tap on it opens the next hours. */
 @Composable
-internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) {
-    val now = forecast.hours.firstOrNull() ?: return
+internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId, at: Long) {
+    val hours = remember(forecast, at) { hoursAhead(forecast.hours, at) }
+    if (hours.isEmpty()) return
+    val now = hours.first().takeIf { it.start <= at }
+    val today = remember(zone, at) { Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString() }
     val locale = LocalConfiguration.current.locales[0]
-    val hours = remember(forecast) { hoursAhead(forecast.hours) }
     var open by rememberSaveable(placeId) { mutableStateOf(false) }
     val toggle = { open = !open }
     Column(Modifier.padding(start = 16.dp, end = 16.dp).testTag("placeForecast")) {
@@ -344,9 +347,10 @@ internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) 
                 .testTag("forecastNow"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OwmIcon(skyIcon(now.sky), null, size = 20.dp)
+            if (now != null) OwmIcon(skyIcon(now.sky), null, size = 20.dp)
             Text(
-                "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
+                if (now == null) stringResource(R.string.forecast)
+                else "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
                 Modifier.weight(1f, fill = false).padding(horizontal = 8.dp),
                 fontWeight = FontWeight.SemiBold,
             )
@@ -354,7 +358,7 @@ internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId) 
         }
         if (open) ForecastHours(hours, zone)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (day in forecast.days.take(6)) {
+            for (day in forecast.days.filter { it.date >= today }.take(6)) {
                 val weekday = runCatching { LocalDate.parse(day.date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale) }.getOrDefault("")
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(weekday, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

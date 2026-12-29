@@ -65,6 +65,9 @@ class FakeHttp(private val context: Context) : Http {
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     @Volatile
+    var placeForecast: String? = null
+
+    @Volatile
     var reviews: String? = null
 
     /** While set, a place's reviews wait for it; false: the request fails. */
@@ -291,7 +294,7 @@ class FakeHttp(private val context: Context) : Http {
                   {"id":"8","collection":"sequence","lngLat":[6.96041,50.9413],"url":"/api/places/v1/image/flat","sourceUrl":"https://api.panoramax.xyz/","license":"CC BY 4.0"}
                 ]}
             """.trimIndent()
-            path == "/api/places/v1/forecast" -> fixture("forecast.json")
+            path == "/api/places/v1/forecast" -> placeForecast ?: fixture("forecast.json")
             path == "/api/places/v1/warnings" && warnings != null -> warnings!!
             path == "/api/places/v1/warnings/map" -> warningsMap ?: return HttpResponse(503, "")
             path == "/api/places/v1/weather-map" -> forecastMap ?: return HttpResponse(503, "")
