@@ -58,6 +58,13 @@ Options looked at:
   took 685 ms instead of 476 (slowest 5 %).
   Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
+- **Long car trips with alternatives often need only one bound at a junction.** After finding a route the
+  search can rule out a branch by subtracting the other search's bound from a cost and comparing the
+  result with a limit. The two searches already know the cheapest cost between the ends on the empty
+  network, from where their paths up the hierarchy meet. Going via this junction can't be cheaper.
+  Subtract the part already known here, in the file's integer units, to get a minimum for the other
+  part. If subtracting even that minimum keeps the branch, skip the lookup. Otherwise use the exact
+  bound as before. The search still considers the same roads for alternatives.
 - **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
   less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
   route was 0.43 % dearer than the best. Of 801 car trips of 200–1,400 km 3 are dearer with the bounds than without, by about 1 % at most.

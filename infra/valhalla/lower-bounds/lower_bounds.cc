@@ -395,6 +395,29 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
   }
 }
 
+// A cheapest path in the hierarchy goes up from both ends to a common vertex.
+uint32_t LowerBounds::Between(const LowerBounds& other) const {
+  uint64_t best = kNone;
+  for (const auto& [vertex, cost] : from_ends_) {
+    const auto it = other.from_ends_.find(vertex);
+    if (it != other.from_ends_.end()) {
+      best = std::min(best, uint64_t{cost} + it->second);
+    }
+  }
+  return best == kNone ? 0 : static_cast<uint32_t>(best);
+}
+
+float LowerBounds::Opposite(const GraphId& node, uint32_t between) {
+  const auto vertex = VertexOf(node);
+  if (vertex == kNone) {
+    return 0.f;
+  }
+  // Going via this node can't be cheaper than the best way between the ends. Subtract
+  // the part we already know in integer units, before rounding to seconds.
+  const auto cost = Slot(vertex);
+  return cost < kFetched && cost < between ? (between - cost) * seconds_per_unit_ : 0.f;
+}
+
 float LowerBounds::Get(const GraphId& node) {
   const auto vertex = VertexOf(node);
   if (vertex == kNone) {
