@@ -153,29 +153,58 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # ---- the map layers ----
+  # ---- the OSM extracts ----
 
-  # what the layers need of each country's extract (a tenth of it), a group of countries a job
+  # The only jobs that download from Geofabrik, a group of countries each. The extracts go to
+  # "region-osm" as they are (extracts-raw-…), and what the layers need of them (a tenth) to
+  # "layer-data" (extracts-…). A job that runs again goes on with what it had.
   extracts:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.parts), 'layers') || contains(fromJSON(needs.plan.outputs.parts), 'search')
     runs-on: ubuntu-26.04-arm # (as "plan")
-    timeout-minutes: 120
+    timeout-minutes: 270
     strategy:
       fail-fast: false
-      max-parallel: 2 # (with "registers" and "region-osm", "graph" or "routing" at most 4 of the account's 20 runners: CI needs them too)
+      max-parallel: 3 # (connections to Geofabrik. With "registers" 4 of the account's 20 runners, as later: CI needs them too)
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - env:
+      # What earlier tries got before they failed. A restore that fails costs a download, no more: every
+      # file is checked against its MD5. (Only for "Re-run failed jobs": with "Re-run all jobs" GitHub
+      # deletes all artifacts first, and the run begins from zero, with a new day.)
+      - if: github.run_attempt > 1
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extracts-cut-${{ matrix.group.id }}-*
+          path: kept
+      - if: github.run_attempt > 1
+        run: |
+          # The largest of each country comes last, so that it stays. All as cut files: download.sh
+          # looks whether one is complete.
+          mkdir -p data/osm kept
+          find kept -name '*-latest.osm.pbf*' -printf '%s %p\n' | sort -n |
+            while read -r _ f; do n=${f##*/}; mv "$f" "data/osm/${n%.part}.part"; done
+          ls -la data/osm
+      # Shorter than the job's: a step out of time fails the job, and region-update.sh starts it again.
+      # One that is out of time itself counts as cancelled, which it doesn't.
+      - timeout-minutes: 240
+        env:
           EXTRACTS: ${{ matrix.group.extracts }}
           OSM_DATE: ${{ needs.plan.outputs.osm_date }}
+          LAYERS_KEEP_EXTRACTS: 1
         run: |
           read -ra extracts <<<"$EXTRACTS"
           scripts/ci/measure.sh "filter $EXTRACTS" scripts/data/download.sh layers "${extracts[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extracts-raw-${{ matrix.group.id }}
+          path: data/osm/*-latest.osm.pbf
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extracts-${{ matrix.group.id }}
@@ -183,9 +212,21 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
+      # What a failed try got so far, the cut file too, under a name of its own: "region-osm" must
+      # never take it for the whole group.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extracts-cut-${{ matrix.group.id }}-${{ github.run_attempt }}
+          path: data/osm/*-latest.osm.pbf*
+          compression-level: 0
+          retention-days: 3
+
+  # ---- the map layers ----
 
   layer-data:
-    needs: extracts
+    needs: [plan, extracts]
+    if: contains(fromJSON(needs.plan.outputs.parts), 'layers') || contains(fromJSON(needs.plan.outputs.parts), 'search')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -194,7 +235,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: extracts-*
+          pattern: extracts-[0-9]*
           path: data/layers/parts
           merge-multiple: true
       - run: scripts/ci/measure.sh "merge the countries" scripts/data/download.sh layers-merge
@@ -308,14 +349,12 @@ jobs:
 
   # ---- the routing graph ----
 
-  # all countries' extracts in one file, downloaded where Geofabrik takes connections
+  # all countries' extracts in one file
   region-osm:
-    needs: plan
+    needs: [plan, extracts]
     if: contains(fromJSON(needs.plan.outputs.parts), 'routing')
-    runs-on: ubuntu-26.04-arm # (as "plan")
-    timeout-minutes: 240
-    env:
-      LAYERS_READY: 0
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,10 +370,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - env:
-          OSM_DATE: ${{ needs.plan.outputs.osm_date }}
-        run: |
-          scripts/ci/measure.sh "routing: OSM extracts" scripts/data/download.sh osm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extracts-raw-*
+          path: data/osm
+          merge-multiple: true
+      # (it checks that every country is there, and all of one day)
+      - run: |
+          scripts/ci/measure.sh "routing: merge the extracts" scripts/data/download.sh merge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: region-osm

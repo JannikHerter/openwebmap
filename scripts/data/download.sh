@@ -16,6 +16,7 @@
 #   scripts/data/download.sh layers <extract …>   only what the map layers need of these
 #                                      country extracts → data/layers/parts/, one after the
 #                                      other, each extract deleted once filtered
+#                                      (LAYERS_KEEP_EXTRACTS=1: kept in data/osm, for "merge")
 #   scripts/data/download.sh layers-merge  those parts → data/layers/layers.osm.pbf and the admin
 #                                      boundaries: the layer builds without the region's own
 #                                      extract (.github/workflows/region-data.yml)
@@ -155,6 +156,7 @@ download_dated() {
     if [[ $code == 0 ]]; then
       # (a complete one that wasn't checked yet: there is nothing to resume, the server refuses)
       if [[ -s $file.part && $(md5sum <"$file.part" | cut -d' ' -f1) == "$sum" ]]; then
+        echo "    complete already"
         mv "$file.part" "$file"
         return 0
       fi
@@ -166,6 +168,10 @@ download_dated() {
           return 0
         fi
         echo "$url: wrong MD5, downloading it again" >&2
+        rm -f "$file.part"
+      elif [[ $? == 33 ]]; then
+        # (longer than the file on the server, so it is of another one: every try would end here)
+        echo "$url: can't go on from $file.part, downloading it again" >&2
         rm -f "$file.part"
       fi
     fi
@@ -179,23 +185,32 @@ download_dated() {
 # are 36 GB, more than a machine that builds one layer wants to download or keep. An object on
 # a border is in both countries' files, so filtering each and merging gives what filtering
 # their merge does.
+# LAYERS_KEEP_EXTRACTS=1: the extracts stay in data/osm under the names "merge" reads. One that is
+# there already is only checked against its MD5, a cut one (.part) goes on. A damaged one or one of
+# another day is downloaded again.
 download_layers() {
-  local extract name dir="$DATA/layers/parts"
+  local extract name raw keep="${LAYERS_KEEP_EXTRACTS:-0}" dir="$DATA/layers/parts"
   source "$ROOT/scripts/data/filter-layer.sh"
   mkdir -p "$dir"
   for extract in "$@"; do
     [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $extract "* ]] || { echo "$extract isn't in regions.sh" >&2; return 1; }
     name=${extract##*/}
+    raw="$dir/$name.raw"
+    if [[ $keep == 1 ]]; then
+      raw="$DATA/osm/$name-latest.osm.pbf"
+      [[ ! -s $raw ]] || mv "$raw" "$raw.part"
+      download_dated "$extract" "$raw"
+    fi
     if [[ -s $dir/$name.osm.pbf && -s $dir/$name.timestamp ]]; then echo "==> $name: filtered already"; continue; fi
-    download_dated "$extract" "$dir/$name.raw"
+    [[ $keep == 1 ]] || download_dated "$extract" "$raw"
     echo "==> $(date +%H:%M:%S) $name: what the layers need"
-    osmium_run -v "$dir:/parts" -- sh -ec '
-      name=$1; shift
-      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$name.raw" >"$name.timestamp"
-      osmium tags-filter -F pbf "$name.raw" "$@" -f pbf -o "$name.part" --overwrite
-      mv "$name.part" "$name.osm.pbf"' sh "/parts/$name" "${LAYER_FILTERS[@]}"
-    ls -la "$dir/$name.raw" "$dir/$name.osm.pbf"
-    rm -f "$dir/$name.raw"
+    osmium_run -v "${raw%/*}:/raw:ro" -v "$dir:/parts" -- sh -ec '
+      raw=$1 name=$2; shift 2
+      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$raw" >"$name.timestamp"
+      osmium tags-filter -F pbf "$raw" "$@" -f pbf -o "$name.part" --overwrite
+      mv "$name.part" "$name.osm.pbf"' sh "/raw/${raw##*/}" "/parts/$name" "${LAYER_FILTERS[@]}"
+    ls -la "$raw" "$dir/$name.osm.pbf"
+    [[ $keep == 1 ]] || rm -f "$raw"
   done
 }
 
