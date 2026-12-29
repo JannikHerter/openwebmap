@@ -79,7 +79,7 @@ esac`,
   data("data/download-terrain.sh", "echo terrain >tiles/terrain.pmtiles");
   data(
     "data/import-geocoder.sh",
-    `echo "search checks $HEALTH_QUERY $HEALTH_REVERSE" >>"${tmp}/calls"; mkdir geocoder/index`,
+    `echo "search checks $HEALTH_QUERY $HEALTH_REVERSE" >>"${tmp}/calls"; mkdir -p geocoder/index`,
   );
   data(
     "data/build-routing.sh",
