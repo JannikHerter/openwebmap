@@ -1,0 +1,17 @@
+// Trial, not for main. search.mjs <live url> <new url> <live meta.json> <new meta.json>: documents per country, five questions per island group
+import { readFileSync, writeFileSync } from "node:fs";
+const [live, fresh, m0, m1] = process.argv.slice(2), out = [], say = (s) => { console.log(s); out.push(s); };
+const [a, b] = [m0, m1].map((f) => { const m = JSON.parse(readFileSync(f, "utf8")); return Object.fromEntries(m.country_codes.map((c, i) => [c, [m.country_docs[i], m.country_housenumbers[i]]])); });
+say("## Search: documents and house numbers per country\n\n| | documents live | new | | house numbers live | new | |\n|---|---|---|---|---|---|---|"); const less = [];
+for (const c of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) { const [x, y] = [a[c] ?? [0, 0], b[c] ?? [0, 0]], d = y.map((v, i) => v - x[i]); d.forEach((v, i) => { if (v < 0) less.push([v / Math.max(x[i], 1), `${c} ${i ? "house numbers" : "documents"} ${v} of ${x[i]} (${(100 * v / x[i]).toFixed(3)} %)`]); }); say(`| ${c} | ${x[0]} | ${y[0]} | ${d[0] > 0 ? "+" : ""}${d[0]} | ${x[1]} | ${y[1]} | ${d[1] > 0 ? "+" : ""}${d[1]} |`); }
+say(`\nFewer than live: ${less.length ? "" : "none"}`); for (const [, t] of less.sort((p, q) => p[0] - q[0])) say(`- ${t}`);
+const Q = { Canaries: [["Teide", 28.27, -16.64], ["Maspalomas", 27.76, -15.58], ["Calle del Castillo, Santa Cruz de Tenerife", 28.467, -16.25], ["Aeropuerto de Lanzarote", 28.945, -13.605], ["38001 Santa Cruz de Tenerife", 28.47, -16.25]], Azores: [["Ponta Delgada", 37.74, -25.67], ["Lagoa das Sete Cidades", 37.86, -25.79], ["Montanha do Pico", 38.468, -28.399], ["Rua da Sé, Angra do Heroísmo", 38.656, -27.22], ["Vila do Corvo", 39.672, -31.112]], Madeira: [["Funchal", 32.65, -16.91], ["Pico do Arieiro", 32.735, -16.928], ["Porto Santo", 33.07, -16.34], ["Avenida Arriaga, Funchal", 32.647, -16.911], ["Cabo Girão", 32.656, -17.004]], Svalbard: [["Longyearbyen", 78.22, 15.63], ["Ny-Ålesund", 78.923, 11.92], ["Barentsburg", 78.065, 14.213], ["Svalbard lufthavn", 78.246, 15.47], ["UNIS Longyearbyen", 78.2225, 15.652]] };
+const near = (f, la, lo) => { const [x, y] = f.geometry.coordinates; return Math.abs(y - la) < 0.12 && Math.abs(x - lo) * Math.cos(la * Math.PI / 180) < 0.12; };
+say("\n## Five questions on each group of islands\n\n| | question | map there: rank | map on Germany: rank | first (map there) |\n|---|---|---|---|---|");
+for (const [g, v] of Object.entries(Q)) for (const [q, la, lo] of v) {
+  const ask = async (more) => (await (await fetch(`${fresh}/api?${new URLSearchParams({ q, limit: "8", lang: "en", location_bias_scale: "0.3", ...more })}`)).json()).features ?? [];
+  const [here, far] = [await ask({ lon: lo, lat: la, zoom: 9 }), await ask({ lon: 9, lat: 50, zoom: 5 })], r = (f) => f.findIndex((x) => near(x, la, lo)) + 1 || "**no**", p = here[0]?.properties;
+  say(`| ${g} | ${q} | ${r(here)} | ${r(far)} | ${p ? [p.name, p.street, p.housenumber, p.osm_value, p.city, p.countrycode].filter(Boolean).join(", ") : ""} |`);
+}
+for (const [g, la, lo] of [["Santa Cruz de Tenerife", 28.4682, -16.2546], ["Funchal", 32.6489, -16.9084], ["Ponta Delgada", 37.7394, -25.6687], ["Longyearbyen", 78.2205, 15.65]]) { const f = (await (await fetch(`${fresh}/reverse?lon=${lo}&lat=${la}&lang=en`)).json()).features?.[0]?.properties; say(`- the address at a point in ${g}: ${f ? [f.name, f.street, f.housenumber, f.postcode, f.city, f.countrycode].filter(Boolean).join(", ") : "**none**"}`); }
+writeFileSync("search.md", `${out.join("\n")}\n`);

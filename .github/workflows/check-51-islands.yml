@@ -1,0 +1,97 @@
+# Trial, not for main: the release with the islands beside the live one. NEW empty: a dry run, the live graph against itself
+name: Trial - the release with the islands beside the live one
+on: { push: { branches: [t3/check-51-islands] } }
+permissions: { contents: read, actions: read, packages: read }
+defaults: { run: { shell: bash } }
+env:
+  GH_TOKEN: "${{ github.token }}"
+  GH_REPO: "${{ github.repository }}"
+  NEW: ""
+  RUN: "52466546264"
+  PASSES: "3"
+  IMAGE: ghcr.io/jannikherter/openwebmap/valhalla:6567f6480996b3e581ad55706593ff3bb97c8839
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 2, minutes: 150 }
+  routes:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Both graphs, running
+        run: .github/trial51/graphs.sh "$NEW" "$RUN"
+      - name: Driving times per country
+        run: node .github/trial51/check.mjs times
+      - name: Why, road by road
+        run: node .github/trial51/check.mjs why
+      - name: Eco
+        if: always()
+        run: node .github/trial51/check.mjs eco
+      - name: The islands
+        if: always()
+        run: node .github/trial51/check.mjs islands
+      - name: CPU time
+        if: always()
+        run: |
+          set -o pipefail
+          cg() { echo "/sys/fs/cgroup$(cut -d: -f3 "/proc/$(docker inspect -f '{{.State.Pid}}' "$1")/cgroup")"; }
+          node .github/trial51/check.mjs cpu "$(cg v1)" "$(cg v2)"; node .github/trial51/check.mjs cpu-report
+      - name: The 1,451 routes of the check before
+        if: always()
+        run: |
+          for n in 1 2; do node .github/trial/routes.mjs record "http://127.0.0.1:800$n" "r$n.json" | tail -3; done
+          node .github/trial/routes.mjs compare r1.json r2.json | tee old-routes.txt; docker stats --no-stream; for n in 1 2; do docker logs "v$n" >"v$n.log" 2>&1; grep 'Lower bounds /' "v$n.log" | sort -u -k4 || true; done
+      - if: always()
+        run: cat times.md why.md eco.md islands.md cpu-report.md routes.md 2>/dev/null >>"$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: routes, path: "*.md\n!README.md\n!AGENTS.md\n!CLAUDE.md\ntimes.json\nwhy.json\nways.json\neco.json\ncpu.json\nr1.json\nr2.json\nv1.log\nv2.log", retention-days: 14, if-no-files-found: ignore }
+  search:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - name: Search and layers of both
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          docker build -q -t geocoder:here -f infra/geocoder/Dockerfile .
+          rel=${NEW:-data-europe51-20261226}
+          for part in search layers; do .github/trial/part.sh data-europe51-20261226 0 "$part" "live-$part"; .github/trial/part.sh "$rel" "$RUN" "$part" "new-$part"; done; df -h . | tail -1
+          python3 -I scripts/data/check-search-index.py new-search/geocoder/index/meta.json live-search/geocoder/index/meta.json $(. scripts/data/regions.sh; echo "${COUNTRY_CODES[@]}")
+          port=2322
+          for n in live new; do
+            docker run -d --name "$n" --memory 1536m -v "$PWD/$n-search/geocoder:/data:ro" -p "127.0.0.1:$port:2322" geocoder:here
+            scripts/dev/wait-http.sh "http://127.0.0.1:$port/api?q=Berlin" --timeout 300 || { docker logs "$n" | tail; exit 1; }; port=$((port + 1))
+          done
+      - name: Documents and the islands
+        run: node .github/trial51/search.mjs http://127.0.0.1:2322 http://127.0.0.1:2323 {live,new}-search/geocoder/index/meta.json
+      - name: Layers
+        if: always()
+        run: |
+          set -o pipefail
+          (source <(sed -n '/^ensure_pmtiles() (/,/^)/p' scripts/data/download.sh); DATA=$PWD/data PMTILES_VERSION=$(sed -n 's/^PMTILES_VERSION="\(.*\)"/\1/p' scripts/data/download.sh) ensure_pmtiles)
+          python3 -I .github/trial51/layers.py live-layers.json new-layers.json live-layers new-layers | tee layers.md
+      - name: Today's questions on both
+        if: always()
+        run: |
+          for q in region europe new5 fr; do
+            echo "## $q"; node apps/geocoder/eval/run.ts --queries ".github/trial/$q.jsonl" --engine now=http://127.0.0.1:2322 --engine new=http://127.0.0.1:2323 --by-country --concurrency 4 --out "$q.json" >"$q.txt" 2>&1 || { tail -20 "$q.txt"; exit 1; }
+            grep -E "^(full_name|prefix_[0-9a-z]+|name_city|address|postcode|multilingual|typo|category_near|reverse|common_near|popular_far|all) |^latency|/api|/reverse" "$q.txt"
+            awk -F'|' '/^ *[a-z]/ && NF>=3 {split($2,a," ");split($3,b," "); if (b[1]<a[1]||b[2]<a[2]) print "WORSE",$0}' "$q.txt"
+          done | tee eval.md
+      - if: always()
+        run: cat search.md layers.md eval.md 2>/dev/null >>"$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: search, path: "search.md\nlayers.md\neval.md\n*.txt\nregion.json\neurope.json\nnew5.json\nfr.json", retention-days: 14, if-no-files-found: ignore }

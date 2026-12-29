@@ -1,0 +1,900 @@
+{"cc":"be","lang":"fr","street":"Gouverneur Nensstraat","own":"Rue Gouverneur Nens","hn":"5","city":"Anderlecht","at":[4.3188188,50.8365801]}
+{"cc":"be","lang":"fr","street":"Haagdoornlaan","own":"Avenue des Aubépines","hn":"5","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.3844947,50.7571397]}
+{"cc":"be","lang":"fr","street":"Fenelonstraat","own":"Rue Fénelon","hn":"9","city":"Anderlecht","at":[4.2858224,50.8437702]}
+{"cc":"be","lang":"fr","street":"Bemptstraat","own":"Rue de Bempt","hn":"18","city":"Drogenbos","at":[4.3125846,50.793563]}
+{"cc":"be","lang":"fr","street":"Onze-Lieve-Vrouwvoorplein","own":"Parvis Notre-Dame","hn":"15","city":"Bruxelles - Brussel","at":[4.3547659,50.8784243]}
+{"cc":"be","lang":"fr","street":"Seringenlaan","own":"Avenue des Lilas","hn":"23","city":"Anderlecht","at":[4.2615476,50.8184532]}
+{"cc":"be","lang":"fr","street":"Léon Theodorstraat","own":"Rue Léon Theodor","hn":"44","city":"Jette","at":[4.32637,50.8744267]}
+{"cc":"be","lang":"fr","street":"Weggevoerdenstraat","own":"Rue des Déportés","hn":"10","city":"Enghien - Edingen","at":[4.0813769,50.6871522]}
+{"cc":"be","lang":"fr","street":"Frans Halssquare","own":"Square Frans Hals","hn":"5","city":"Anderlecht","at":[4.2899846,50.827346]}
+{"cc":"be","lang":"fr","street":"Groendreef","own":"Allée Verte","hn":"47","city":"Bruxelles - Brussel","at":[4.3573879,50.8674108]}
+{"cc":"be","lang":"fr","street":"Maurice Césarlaan","own":"Avenue Maurice César","hn":"5","city":"Wezembeek-Oppem","at":[4.4724384,50.8439684]}
+{"cc":"be","lang":"fr","street":"Amédée Lynenstraat","own":"Rue Amédée Lynen","hn":"20","city":"Saint-Josse-ten-Noode - Sint-Joost-ten-Node","at":[4.3734634,50.8509063]}
+{"cc":"be","lang":"fr","street":"Vliegpleinstraat","own":"Rue Plaine d'Aviation","hn":"76","city":"Evere","at":[4.406224,50.8763471]}
+{"cc":"be","lang":"fr","street":"J. en R. Wijtsmanpad","own":"Sentier J. et R. Wijtsman","hn":"17","city":"Linkebeek","at":[4.3435528,50.7733804]}
+{"cc":"be","lang":"fr","street":"Parmastraat","own":"Rue de Parme","hn":"1A","city":"Saint-Gilles - Sint-Gillis","at":[4.3507715,50.8303759]}
+{"cc":"be","lang":"fr","street":"Zonnebloemlaan","own":"Avenue de l'Hélianthe","hn":"19","city":"Uccle - Ukkel","at":[4.3421868,50.7835217]}
+{"cc":"be","lang":"fr","street":"Dekenstraat","own":"Rue du Doyen","hn":"8A","city":"Enghien - Edingen","at":[4.0356347,50.6953215]}
+{"cc":"be","lang":"fr","street":"Madeliefjeslaan","own":"Avenue des Pâquerettes","hn":"7","city":"Sint-Genesius-Rode","at":[4.3875443,50.7380087]}
+{"cc":"be","lang":"fr","street":"Dokter Decrolylaan","own":"Avenue Docteur Decroly","hn":"35","city":"Uccle - Ukkel","at":[4.3310092,50.8038543]}
+{"cc":"be","lang":"fr","street":"Langestraat","own":"Rue Longue","hn":"28","city":"Drogenbos","at":[4.3164066,50.7909796]}
+{"cc":"be","lang":"fr","street":"Maarschalk Joffrelaan","own":"Avenue Maréchal Joffre","hn":"147","city":"Uccle - Ukkel","at":[4.3378728,50.8142454]}
+{"cc":"be","lang":"fr","street":"Kerkstraat","own":"Rue de l'Église","hn":"72","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.3505837,50.7441498]}
+{"cc":"be","lang":"fr","street":"Jacques Sermonlaan","own":"Avenue Jacques Sermon","hn":"38","city":"Ganshoren","at":[4.3211105,50.8686559]}
+{"cc":"be","lang":"fr","street":"Oud Kerkhofstraat","own":"Rue de l'Ancien Cimetière","hn":"7","city":"Mesen","at":[2.8995034,50.7648116]}
+{"cc":"be","lang":"fr","street":"Hoornstraat","own":"Rue du Cornet","hn":"112","city":"Etterbeek","at":[4.3880888,50.8381441]}
+{"cc":"be","lang":"fr","street":"Sint-Jorisstraat","own":"Rue Saint-Georges","hn":"8","city":"Ixelles - Elsene","at":[4.3694396,50.8187981]}
+{"cc":"be","lang":"fr","street":"Pannenhuisstraat","own":"Rue du Pannenhuys / Rue Pannenhuis","hn":"20","city":"Jette","at":[4.3387554,50.8759301]}
+{"cc":"be","lang":"fr","street":"Maurice Césarlaan","own":"Avenue Maurice César","hn":"55","city":"Wezembeek","at":[4.4754811,50.8440076]}
+{"cc":"be","lang":"fr","street":"Guillaume Van Neromlaan","own":"Avenue Guillaume Van Nerom","hn":"30","city":"Auderghem - Oudergem","at":[4.4312923,50.8074608]}
+{"cc":"be","lang":"fr","street":"Vrijheidstraat","own":"Rue de la Liberté","hn":"47","city":"Drogenbos","at":[4.3137681,50.7964829]}
+{"cc":"be","lang":"fr","street":"Mudrahoek","own":"Clos Mudra","hn":"22","city":"Anderlecht","at":[4.3302813,50.8357719]}
+{"cc":"be","lang":"fr","street":"Zeepaardjesstraat","own":"Rue des Hippocampes","hn":"6","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3093886,50.8531629]}
+{"cc":"be","lang":"fr","street":"Platanenstraat","own":"Rue des Platanes","hn":"28","city":"Etterbeek","at":[4.3902566,50.8329566]}
+{"cc":"be","lang":"fr","street":"Servaas Hoedemaekerssquare","own":"Square Servaes Hoedemaekers","hn":"18","city":"Evere","at":[4.4045553,50.8733177]}
+{"cc":"be","lang":"fr","street":"Ninoofsesteenweg","own":"Chaussée de Ninove","hn":"936","city":"Schepdaal","at":[4.1988962,50.8382455]}
+{"cc":"be","lang":"fr","street":"Koninklijk Parklaan","own":"Avenue du Parc Royal","hn":"61","city":"Bruxelles - Brussel","at":[4.3585639,50.8919426]}
+{"cc":"be","lang":"fr","street":"Scheutboschstraat","own":"Rue Scheutbosch","hn":"125","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.298513,50.8514923]}
+{"cc":"be","lang":"fr","street":"Vierwindenlaan","own":"Avenue des Quatre Vents","hn":"25","city":"Wemmel","at":[4.290547,50.9148986]}
+{"cc":"be","lang":"fr","street":"Nerviërslaan","own":"Avenue des Nerviens","hn":"54","city":"Wemmel","at":[4.3182007,50.8986994]}
+{"cc":"be","lang":"fr","street":"Ringmusstraat","own":"Rue du Friquet","hn":"39","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4212123,50.8054393]}
+{"cc":"be","lang":"fr","street":"Wolvestraat","own":"Rue du Loup","hn":"122","city":"Ronse","at":[3.6051225,50.7540715]}
+{"cc":"be","lang":"fr","street":"Ruitersschoolstraat","own":"Rue du Manège","hn":"50","city":"Mouscron","at":[3.2147107,50.748338]}
+{"cc":"be","lang":"fr","street":"Carnolsweg","own":"Chemin de Carnol","hn":"64","city":"Lontzen","at":[6.0175545,50.6542718]}
+{"cc":"be","lang":"fr","street":"Paul De Mertenlaan","own":"Avenue Paul De Merten","hn":"81","city":"Jette","at":[4.3285096,50.8715202]}
+{"cc":"be","lang":"fr","street":"Emile Derooverstraat","own":"Rue Emile Deroover","hn":"57","city":"Koekelberg","at":[4.3131031,50.8646689]}
+{"cc":"be","lang":"fr","street":"Eigenhuisstraat","own":"Rue Eigenhuis","hn":"6","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4223011,50.7921972]}
+{"cc":"be","lang":"fr","street":"Jacques Dormontlaan","own":"Avenue Jacques Dormont","hn":"6","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2920242,50.8562232]}
+{"cc":"be","lang":"fr","street":"Reebokjeslaan","own":"Avenue des Faons","hn":"22","city":"Uccle - Ukkel","at":[4.3476132,50.7775926]}
+{"cc":"be","lang":"fr","street":"Kleine Hutlaan","own":"Avenue de la Petite Espinette","hn":"7A","city":"Uccle - Ukkel","at":[4.3767879,50.7725943]}
+{"cc":"be","lang":"fr","street":"Karel Vande Woestijnestraat","own":"Rue Karel Vande Woestijne","hn":"91","city":"Anderlecht","at":[4.2912347,50.8360895]}
+{"cc":"be","lang":"fr","street":"Klein Frankrijkstraat","own":"Rue du Tissage","hn":"1","city":"Ronse","at":[3.6411998,50.7503872]}
+{"cc":"be","lang":"fr","street":"Rotscherweg","own":"Chemin de Rotsch","hn":"6","city":"Lontzen","at":[6.0449181,50.6709078]}
+{"cc":"be","lang":"fr","street":"t'Serclaesstraat","own":"Rue t'Serclaes","hn":"1","city":"Bruxelles - Brussel","at":[4.35694,50.8480948]}
+{"cc":"be","lang":"fr","street":"Carnolsweg","own":"Chemin de Carnol","hn":"62","city":"Lontzen","at":[6.0142109,50.6533284]}
+{"cc":"be","lang":"fr","street":"Steenweg op Brussel","own":"Chaussée de Bruxelles","hn":"104","city":"Wemmel","at":[4.3058294,50.9050342]}
+{"cc":"be","lang":"fr","street":"Maurice Xhoneuxstraat","own":"Rue Maurice Xhoneux","hn":"23","city":"Anderlecht","at":[4.3144045,50.8331328]}
+{"cc":"be","lang":"fr","street":"Kloosterstraat","own":"Rue du Couvent","hn":"13","city":"Voeren","at":[5.7599999,50.7591173]}
+{"cc":"be","lang":"fr","street":"Léon Nicodèmestraat","own":"Rue Léon Nicodème","hn":"23","city":"Anderlecht","at":[4.2796463,50.8361678]}
+{"cc":"be","lang":"fr","street":"Lijsterbessenlaan","own":"Avenue des Sorbiers","hn":"4","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.3846679,50.7485223]}
+{"cc":"be","lang":"fr","street":"Kasterlindenstraat","own":"Rue Kasterlinden","hn":"90","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2939563,50.8576582]}
+{"cc":"be","lang":"fr","street":"Augustuslaan","own":"Avenue d'Août","hn":"4","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.412729,50.8473438]}
+{"cc":"be","lang":"fr","street":"Kerselarenbergstraat","own":"Rue Montagne des Cerisiers","hn":"29","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4185544,50.8447316]}
+{"cc":"be","lang":"fr","street":"Jean Laumansstraat","own":"Rue Jean Laumans","hn":"16","city":"Bruxelles - Brussel","at":[4.3387538,50.8841191]}
+{"cc":"be","lang":"fr","street":"Maria van Bourgondiëstraat","own":"Rue Marie de Bourgogne","hn":"43","city":"Bruxelles - Brussel","at":[4.3719668,50.8409785]}
+{"cc":"be","lang":"fr","street":"Wilocqsteegje","own":"Ruelle Wilocq","hn":"8","city":"Ronse - Renaix","at":[3.6013491,50.7458445]}
+{"cc":"be","lang":"fr","street":"Heembeeksestraat","own":"Rue de Heembeek","hn":"214","city":"Bruxelles - Brussel","at":[4.382022,50.8921874]}
+{"cc":"be","lang":"fr","street":"Cellebroersstraat","own":"Rue des Alexiens","hn":"69","city":"Bruxelles - Brussel","at":[4.3511518,50.8426682]}
+{"cc":"be","lang":"fr","street":"Nijverheidsstraat","own":"Rue de l'Industrie","hn":"44","city":"Ronse","at":[3.6103837,50.7438675]}
+{"cc":"be","lang":"fr","street":"De Bruyckerweg","own":"Chemin De Bruycker","hn":"33","city":"Drogenbos","at":[4.2995599,50.801478]}
+{"cc":"be","lang":"fr","street":"Franklin Rooseveltplein","own":"Place Franklin Roosevelt","hn":"27A","city":"Ronse - Renaix","at":[3.5999573,50.7465801]}
+{"cc":"be","lang":"fr","street":"Jean Burgersstraat","own":"Rue Jean Burgers","hn":"1","city":"Enghien - Edingen","at":[4.0306089,50.682207]}
+{"cc":"be","lang":"fr","street":"Koolstraat","own":"Rue aux Choux","hn":"45","city":"Bruxelles - Brussel","at":[4.3580202,50.8520606]}
+{"cc":"be","lang":"fr","street":"Langeveldstraat","own":"Rue Langeveld","hn":"23","city":"Uccle - Ukkel","at":[4.3586668,50.8062999]}
+{"cc":"be","lang":"fr","street":"Plantinstraat","own":"Rue Plantin","hn":"29","city":"Anderlecht","at":[4.3374076,50.8432442]}
+{"cc":"be","lang":"fr","street":"Emiel Bricoutlaan","own":"Avenue Emiel Bricout","hn":"61E","city":"Kraainem","at":[4.4584208,50.8622998]}
+{"cc":"be","lang":"fr","street":"Galgelaan","own":"Avenue du Gibet","hn":"6","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4266363,50.8625075]}
+{"cc":"be","lang":"fr","street":"Transvaalstraat","own":"Rue du Transvaal","hn":"59","city":"Anderlecht","at":[4.3220935,50.8367941]}
+{"cc":"be","lang":"fr","street":"Edith Cavellstraat","own":"Rue Edith Cavell","hn":"95","city":"Uccle - Ukkel","at":[4.3568956,50.8089058]}
+{"cc":"be","lang":"fr","street":"Geschenkengang","own":"Impasse des Cadeaux","hn":"3","city":"Bruxelles - Brussel","at":[4.3522543,50.8483776]}
+{"cc":"be","lang":"fr","street":"Alphonse Asselbergsstraat","own":"Rue Alphonse Asselbergs","hn":"8","city":"Uccle - Ukkel","at":[4.3362709,50.8051516]}
+{"cc":"be","lang":"fr","street":"Landhuizenlaan","own":"Avenue des Cottages","hn":"5","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2981709,50.8622093]}
+{"cc":"be","lang":"fr","street":"Karreveldstraat","own":"Rue Karreveld","hn":"21","city":"Drogenbos","at":[4.3153227,50.7925296]}
+{"cc":"be","lang":"fr","street":"Jacques Georginlaan","own":"Avenue Jacques Georgin","hn":"18","city":"Schaerbeek - Schaarbeek","at":[4.4109248,50.8557376]}
+{"cc":"be","lang":"fr","street":"Lindenallee","own":"Rue des Tilleuls","hn":"33","city":"Kelmis / La Calamine","at":[6.0112688,50.7151075]}
+{"cc":"be","lang":"fr","street":"Alsembergsesteenweg","own":"Chaussée d'Alsemberg","hn":"17","city":"Halle","at":[4.2560548,50.7519791]}
+{"cc":"be","lang":"fr","street":"Coppensstraat","own":"Rue Coppens","hn":"20","city":"Bruxelles - Brussel","at":[4.3549767,50.8395875]}
+{"cc":"be","lang":"fr","street":"Begijnhofstraat","own":"Rue du Béguinage","hn":"41","city":"Enghien - Edingen","at":[4.0350021,50.6910701]}
+{"cc":"be","lang":"fr","street":"Landschapsgaarde","own":"Clos du Site","hn":"4","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.46016,50.8458885]}
+{"cc":"be","lang":"fr","street":"Sint-Martenstraat","own":"Rue Saint-Martin","hn":"10","city":"Sint-Martens-Voeren","at":[5.8124555,50.7482141]}
+{"cc":"be","lang":"fr","street":"Peperstraat","own":"Rue du Poivre","hn":"19","city":"Ronse","at":[3.6002269,50.7472851]}
+{"cc":"be","lang":"fr","street":"Julien Hanssenslaan","own":"Avenue Julien Hanssens","hn":"29","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3390888,50.8635001]}
+{"cc":"be","lang":"fr","street":"Karel Grauxlaan","own":"Avenue Charles Graux","hn":"18","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.3723453,50.7604035]}
+{"cc":"be","lang":"fr","street":"Pieter Mattheussensstraat","own":"Rue Pierre Mattheussens","hn":"32","city":"Evere","at":[4.3949143,50.8743201]}
+{"cc":"be","lang":"fr","street":"Sperwerlaan","own":"Avenue de l'Epervier","hn":"14","city":"Vilvoorde","at":[4.3756744,50.9112743]}
+{"cc":"be","lang":"fr","street":"Antilopestraat","own":"Rue de l'Antilope","hn":"3","city":"Uccle - Ukkel","at":[4.3250069,50.7892806]}
+{"cc":"be","lang":"fr","street":"Alsembergsesteenweg","own":"Chaussée d’Alsemberg","hn":"1412A","city":"Beersel","at":[4.3257932,50.77961]}
+{"cc":"be","lang":"fr","street":"Toeristenstraat","own":"Rue des Touristes","hn":"33","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.404176,50.8067806]}
+{"cc":"be","lang":"fr","street":"Boomgaardstraat","own":"Rue du Verger","hn":"26","city":"Kraainem","at":[4.4786193,50.8538124]}
+{"cc":"be","lang":"fr","street":"Tweelindengaarde","own":"Clos des Deux Tilleuls","hn":"6","city":"Bruxelles - Brussel","at":[4.3826063,50.9014689]}
+{"cc":"be","lang":"fr","street":"Duikerstraat","own":"Rue du Siphon","hn":"56","city":"Bruxelles - Brussel","at":[4.3459054,50.8812029]}
+{"cc":"be","lang":"fr","street":"Schemerlaan","own":"Avenue du Crépuscule","hn":"5","city":"Sint-Genesius-Rode","at":[4.3975175,50.7406077]}
+{"cc":"be","lang":"fr","street":"Mexicostraat","own":"Rue de Mexico","hn":"13","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3410258,50.8609823]}
+{"cc":"be","lang":"fr","street":"Pastoorkesweg","own":"Chemin des Cures","hn":"1","city":"Kraainem","at":[4.4687043,50.8625623]}
+{"cc":"be","lang":"fr","street":"Werktuigkundestraat","own":"Rue de la Mécanique","hn":"37","city":"Anderlecht","at":[4.2971785,50.823436]}
+{"cc":"be","lang":"fr","street":"Kapucijnbloemenlaan","own":"Avenue des Capucines","hn":"18","city":"Schaerbeek - Schaarbeek","at":[4.3868423,50.865292]}
+{"cc":"be","lang":"fr","street":"Jules Du Jardinlaan","own":"Avenue Jules Du Jardin","hn":"43","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4546368,50.8299159]}
+{"cc":"be","lang":"fr","street":"Tamariskenlaan","own":"Avenue des Tamaris","hn":"41","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3074432,50.8549221]}
+{"cc":"be","lang":"fr","street":"Sandweg","own":"Rue du Sablon","hn":"13","city":"Kelmis - La Calamine","at":[6.0169864,50.7203709]}
+{"cc":"be","lang":"fr","street":"Hendrik Van Hammestraat","own":"Rue Henri Van Hamme","hn":"81","city":"Evere","at":[4.3956184,50.8764758]}
+{"cc":"be","lang":"fr","street":"Dodonéestraat","own":"Rue Dodonée","hn":"15","city":"Uccle - Ukkel","at":[4.3618703,50.8151495]}
+{"cc":"be","lang":"fr","street":"Boomgaardpad","own":"Sentier du Verger","hn":"12","city":"Bruxelles - Brussel","at":[4.3832368,50.8915464]}
+{"cc":"be","lang":"fr","street":"Karperstraat","own":"Rue de la Carpe","hn":"53","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3313418,50.8551348]}
+{"cc":"be","lang":"fr","street":"Marcel Fonteynegaarde","own":"Clos Marcel Fonteyne","hn":"23","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4533885,50.8399826]}
+{"cc":"be","lang":"fr","street":"Vlasvinkenlaan","own":"Avenue des Linottes","hn":"1","city":"Auderghem - Oudergem","at":[4.4200572,50.8221054]}
+{"cc":"be","lang":"fr","street":"Klosterstraße","own":"Rue du Couvent","hn":"70","city":"Lontzen","at":[5.9966717,50.660993]}
+{"cc":"be","lang":"fr","street":"Franz Guillaumelaan","own":"Avenue Franz Guillaume","hn":"53","city":"Evere","at":[4.417213,50.8624375]}
+{"cc":"be","lang":"fr","street":"Van Engelandlaan","own":"Avenue Van Engeland","hn":"5","city":"Jette","at":[4.321353,50.8888973]}
+{"cc":"be","lang":"fr","street":"Luizenmolenlaan","own":"Avenue du Luizenmolen","hn":"16","city":"Anderlecht","at":[4.2802449,50.8326611]}
+{"cc":"be","lang":"fr","street":"Edouard Pinoyplein","own":"Place Edouard Pinoy","hn":"27","city":"Auderghem - Oudergem","at":[4.4235242,50.8111891]}
+{"cc":"be","lang":"fr","street":"Bruulstraat","own":"Rue du Bruel","hn":"30","city":"Bruxelles - Brussel","at":[4.4160685,50.9037112]}
+{"cc":"be","lang":"fr","street":"Charles Decosterstraat","own":"Rue Charles Decoster","hn":"12","city":"Ixelles - Elsene","at":[4.3674171,50.8281272]}
+{"cc":"be","lang":"fr","street":"Bollinckxstraat","own":"Rue Bollinckx","hn":"255","city":"Forest - Vorst","at":[4.30689,50.8117707]}
+{"cc":"be","lang":"fr","street":"Noordkriekenstraat","own":"Rue des Griottes","hn":"3","city":"Uccle - Ukkel","at":[4.3353495,50.7856068]}
+{"cc":"be","lang":"fr","street":"Julien Vermeerschstraat","own":"Rue Julien Vermeersch","hn":"19","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4245167,50.8364042]}
+{"cc":"be","lang":"fr","street":"Boomgaardlaan","own":"Avenue du Verger","hn":"13","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.3802864,50.7625745]}
+{"cc":"be","lang":"fr","street":"Lombardijestraat","own":"Rue de Lombardie","hn":"10","city":"Saint-Gilles - Sint-Gillis","at":[4.3476078,50.8242556]}
+{"cc":"be","lang":"fr","street":"Maartlaan","own":"Avenue de Mars","hn":"70","city":"Schaerbeek - Schaarbeek","at":[4.411431,50.8513413]}
+{"cc":"be","lang":"fr","street":"Obusstraat","own":"Rue de l'Obus","hn":"194","city":"Anderlecht","at":[4.3066552,50.8412886]}
+{"cc":"be","lang":"fr","street":"Waelhemstraat","own":"Rue Waelhem","hn":"32","city":"Schaerbeek - Schaarbeek","at":[4.3778895,50.8711669]}
+{"cc":"be","lang":"fr","street":"Arenbergstraat","own":"Rue d'Arenberg","hn":"3","city":"Bruxelles - Brussel","at":[4.3561277,50.848365]}
+{"cc":"be","lang":"fr","street":"Papenvest","own":"Rue du Rempart des Moines","hn":"103","city":"Bruxelles - Brussel","at":[4.3425693,50.8495536]}
+{"cc":"be","lang":"fr","street":"Louis Mettewielaan","own":"Boulevard Louis Mettewie","hn":"10","city":"Koekelberg","at":[4.3165621,50.8620634]}
+{"cc":"be","lang":"fr","street":"Lodewijk Van Boeckelstraat","own":"Rue Lodewijk Van Boeckel","hn":"3","city":"Evere","at":[4.3998006,50.8756908]}
+{"cc":"be","lang":"fr","street":"Jean Wellensstraat","own":"Rue Jean Wellens","hn":"13","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4305423,50.835809]}
+{"cc":"be","lang":"fr","street":"Herzogenweg","own":"Chemin du Duc","hn":"25","city":"Lontzen","at":[5.9718234,50.6838455]}
+{"cc":"be","lang":"fr","street":"Sint-Maartenstraat","own":"Rue Saint-Martin","hn":"10","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3372424,50.8523831]}
+{"cc":"be","lang":"fr","street":"Neuvillestraat","own":"Rue de Neuville","hn":"168","city":"Mouscron - Moeskroen","at":[3.1860952,50.7494211]}
+{"cc":"be","lang":"fr","street":"Hoffelijkheidsstraat","own":"Rue de la Courtoisie","hn":"28","city":"Anderlecht","at":[4.3042345,50.8482702]}
+{"cc":"be","lang":"fr","street":"Hulstlaan","own":"Avenue du Houx","hn":"10","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4251615,50.8047331]}
+{"cc":"be","lang":"fr","street":"Kloosterstraat","own":"Rue Cloitre","hn":"8B","city":"Ghoy","at":[3.8094191,50.750232]}
+{"cc":"be","lang":"fr","street":"Konkelstraat","own":"Rue Konkel","hn":"112","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4409529,50.8380348]}
+{"cc":"be","lang":"fr","street":"Solidariteitsstraat","own":"Rue de la Solidarité","hn":"20","city":"Anderlecht","at":[4.2939212,50.8187252]}
+{"cc":"be","lang":"fr","street":"Pastoorstraat","own":"Rue du Curé","hn":"5","city":"Enghien - Edingen","at":[4.040553,50.6944768]}
+{"cc":"be","lang":"fr","street":"Drieborrebeekstraat","own":"Rue du Ruisseau Drieborre","hn":"12","city":"Ronse","at":[3.6243829,50.7554396]}
+{"cc":"be","lang":"fr","street":"Léon Scampartstraat","own":"Rue Léon Scampart","hn":"9","city":"Etterbeek","at":[4.3965077,50.8346791]}
+{"cc":"be","lang":"fr","street":"Vaderlandsplein","own":"Place de la Patrie","hn":"14","city":"Schaerbeek - Schaarbeek","at":[4.3907257,50.8568959]}
+{"cc":"be","lang":"fr","street":"Rue de la Chaussée","own":"Rue de la Libération - Rue de la Chaussée","hn":"32","city":"Goegnies-Chaussée","at":[3.9409171,50.3401882]}
+{"cc":"be","lang":"fr","street":"Jagersgaarde","own":"Clos des Chasseurs","hn":"14","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4551545,50.825335]}
+{"cc":"be","lang":"fr","street":"Koning Albert 1 straat","own":"Rue Roi Albert Ier","hn":"42","city":"Enghien - Edingen","at":[4.0459935,50.7006599]}
+{"cc":"be","lang":"fr","street":"Draps-Domstraat","own":"Rue Draps-Dom","hn":"12","city":"Bruxelles - Brussel","at":[4.3506163,50.8822026]}
+{"cc":"be","lang":"fr","street":"Korte Groenweg","own":"Petit chemin Vert","hn":"99","city":"Bruxelles - Brussel","at":[4.3938604,50.8996537]}
+{"cc":"be","lang":"fr","street":"Schubertsteeg","own":"Venelle Schubert","hn":"8","city":"Ganshoren","at":[4.3010307,50.8760288]}
+{"cc":"be","lang":"fr","street":"Hindenlaan","own":"Avenue des Biches","hn":"11","city":"Kraainem","at":[4.4782783,50.8334558]}
+{"cc":"be","lang":"fr","street":"Antoine Depagelaan","own":"Avenue Antoine Depage","hn":"37","city":"Bruxelles - Brussel","at":[4.3849083,50.8116014]}
+{"cc":"be","lang":"fr","street":"William Degouve de Nuncquesstraat","own":"Rue William Degouve de Nuncques","hn":"26","city":"Schaerbeek - Schaarbeek","at":[4.408638,50.8488722]}
+{"cc":"be","lang":"fr","street":"Ginette Javauxlaan","own":"Avenue Ginette Javaux","hn":"20","city":"Auderghem - Oudergem","at":[4.4074402,50.8177063]}
+{"cc":"be","lang":"fr","street":"Ruslandstraat","own":"Rue de Russie","hn":"41","city":"Saint-Gilles - Sint-Gillis","at":[4.3411955,50.8353413]}
+{"cc":"be","lang":"fr","street":"Broustinlaan","own":"Avenue Broustin","hn":"24","city":"Jette","at":[4.325693,50.8674059]}
+{"cc":"be","lang":"fr","street":"Mühlenweg","own":"Chemin du Moulin","hn":"86","city":"Lontzen","at":[5.9965271,50.6840599]}
+{"cc":"be","lang":"fr","street":"Hoge-Bruglaan","own":"Avenue du Haut-Pont","hn":"2","city":"Saint-Gilles - Sint-Gillis","at":[4.3530968,50.8209023]}
+{"cc":"be","lang":"fr","street":"Bacchantensquare","own":"Square des Bacchantes","hn":"2","city":"Forest - Vorst","at":[4.321796,50.8082879]}
+{"cc":"be","lang":"fr","street":"Missionarissenlaan","own":"Avenue des Missionnaires","hn":"42","city":"Anderlecht","at":[4.3072656,50.8489884]}
+{"cc":"be","lang":"fr","street":"Hyacintenstraat","own":"Rue des Jacinthes","hn":"12","city":"Enghien - Edingen","at":[4.0228035,50.6899705]}
+{"cc":"be","lang":"fr","street":"Gelijkheidstraat","own":"Rue de l'Égalité","hn":"14","city":"Etterbeek","at":[4.3912092,50.8290785]}
+{"cc":"be","lang":"fr","street":"Timmerhoutkaai","own":"Quai au Bois de Construction","hn":"3","city":"Bruxelles - Brussel","at":[4.3461413,50.8547226]}
+{"cc":"be","lang":"fr","street":"Paul M. G. Levydreef","own":"Allée Paul M. G. Levy","hn":"2","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4269451,50.8533003]}
+{"cc":"be","lang":"fr","street":"Kloosterhofstraat","own":"Rue Kloosterhof","hn":"24","city":"Teuven","at":[5.8787151,50.746909]}
+{"cc":"be","lang":"fr","street":"De Béjarlaan","own":"Avenue De Béjar","hn":"1","city":"Bruxelles - Brussel","at":[4.4034476,50.9097845]}
+{"cc":"be","lang":"fr","street":"Armand de Saulnierstraat","own":"Rue Armand de Saulnier","hn":"16","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3074726,50.8568081]}
+{"cc":"be","lang":"fr","street":"Dries","own":"Trieu","hn":"2F","city":"Spiere-Helkijn","at":[3.347054,50.719382]}
+{"cc":"be","lang":"fr","street":"Kwadestraat","own":"Rue Kwade","hn":"90","city":"Hoves","at":[4.0098572,50.6573862]}
+{"cc":"be","lang":"fr","street":"Nachtegaalstraat","own":"Rue du Rossignol","hn":"24","city":"Ronse","at":[3.6247485,50.751601]}
+{"cc":"be","lang":"fr","street":"Sippelberggaarde","own":"Clos du Sippelberg","hn":"18","city":"Ganshoren","at":[4.3138132,50.8696016]}
+{"cc":"be","lang":"fr","street":"Krommestraat","own":"Rue Courbe","hn":"14","city":"Wezembeek","at":[4.4939006,50.8449263]}
+{"cc":"be","lang":"fr","street":"Antoine Bréartstraat","own":"Rue Antoine Bréart","hn":"2A","city":"Saint-Gilles - Sint-Gillis","at":[4.3503746,50.8240648]}
+{"cc":"be","lang":"fr","street":"Woudlaan","own":"Avenue de la Forêt","hn":"62","city":"Wezembeek","at":[4.4726127,50.8404927]}
+{"cc":"be","lang":"fr","street":"Herendal","own":"Val des Seigneurs","hn":"149","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4581706,50.8437485]}
+{"cc":"be","lang":"fr","street":"Klaterboslaan","own":"Avenue Claeterbosch","hn":"20","city":"Anderlecht","at":[4.2840308,50.828094]}
+{"cc":"be","lang":"fr","street":"Nieuwpoortlaan","own":"Boulevard de Nieuport","hn":"8","city":"Bruxelles - Brussel","at":[4.3423961,50.8537303]}
+{"cc":"be","lang":"fr","street":"Mercuriuslaan","own":"Avenue de Mercure","hn":"22","city":"Uccle - Ukkel","at":[4.3582744,50.7952863]}
+{"cc":"be","lang":"fr","street":"Poststraat","own":"Rue de la Poste","hn":"74","city":"Schaerbeek - Schaarbeek","at":[4.3671605,50.8577468]}
+{"cc":"be","lang":"fr","street":"Victor Jacobslaan","own":"Avenue Victor Jacobs","hn":"49","city":"Etterbeek","at":[4.3834582,50.830132]}
+{"cc":"be","lang":"fr","street":"Vetkruidweg","own":"Allée des Orpins","hn":"8","city":"Anderlecht","at":[4.2834846,50.8172623]}
+{"cc":"be","lang":"fr","street":"Virgiliusstraat","own":"Rue Virgile","hn":"57","city":"Anderlecht","at":[4.2881297,50.8428942]}
+{"cc":"be","lang":"fr","street":"Joseph Bensstraat","own":"Rue Joseph Bens","hn":"179","city":"Uccle - Ukkel","at":[4.329202,50.8064852]}
+{"cc":"be","lang":"fr","street":"Tramstraat","own":"Rue du Tram","hn":"2","city":"Enghien","at":[4.0414234,50.6983628]}
+{"cc":"be","lang":"fr","street":"Saturnelaan","own":"Avenue de Saturne","hn":"43","city":"Uccle - Ukkel","at":[4.3602913,50.8002834]}
+{"cc":"be","lang":"fr","street":"Fons Vande Maelestraat","own":"Rue Fons Vande Maele","hn":"11","city":"Evere","at":[4.3997807,50.8726381]}
+{"cc":"be","lang":"fr","street":"Sint-Juliaanskerklaan","own":"Avenue de l'Église Saint-Julien","hn":"7","city":"Auderghem - Oudergem","at":[4.4084133,50.8203017]}
+{"cc":"be","lang":"fr","street":"Jules Besmestraat","own":"Rue Jules Besme","hn":"59","city":"Koekelberg","at":[4.3229297,50.8628034]}
+{"cc":"be","lang":"fr","street":"Postiljonstraat","own":"Rue du Postillon","hn":"1","city":"Uccle - Ukkel","at":[4.3393803,50.8030154]}
+{"cc":"be","lang":"fr","street":"Rokershoek","own":"Coin des Fumeurs","hn":"5","city":"Helkijn - Helchin","at":[3.3897784,50.7440576]}
+{"cc":"be","lang":"fr","street":"Reimond Stijnsstraat","own":"Rue Reimond Stijns","hn":"65","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3150293,50.8574266]}
+{"cc":"be","lang":"fr","street":"Koningstraatje","own":"Petite rue du Roi","hn":"32","city":"Wezembeek","at":[4.4913598,50.8391716]}
+{"cc":"be","lang":"fr","street":"Edmond Leroyplaats","own":"Place Edmond Leroy","hn":"4","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3095978,50.8576929]}
+{"cc":"be","lang":"fr","street":"Eikhove","own":"Clos des Chênes","hn":"7","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4080907,50.7924443]}
+{"cc":"be","lang":"fr","street":"Zoomlaan","own":"Avenue de l'Orée","hn":"10","city":"Sint-Genesius-Rode","at":[4.3991853,50.7396897]}
+{"cc":"be","lang":"fr","street":"Ovide Decrolylaan","own":"Boulevard Ovide Decroly","hn":"36","city":"Ronse - Renaix","at":[3.6116708,50.7423225]}
+{"cc":"be","lang":"fr","street":"Calvariebergstraat","own":"Rue du Calvaire","hn":"32","city":"Mouscron","at":[3.1913292,50.7492788]}
+{"cc":"be","lang":"fr","street":"Kleine Brugstraat","own":"Rue du Petit Pont","hn":"34","city":"Mouscron - Moeskroen","at":[3.2296795,50.7503874]}
+{"cc":"be","lang":"fr","street":"Priorijdreef","own":"Drève du Prieure","hn":"19","city":"Auderghem - Oudergem","at":[4.4372811,50.82074]}
+{"cc":"be","lang":"fr","street":"Louis De Gunststraat","own":"Rue Louis De Gunst","hn":"125","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3244924,50.8509505]}
+{"cc":"be","lang":"fr","street":"Akrenbos","own":"Bois d'Acren","hn":"84","city":"Bever","at":[3.9068527,50.723237]}
+{"cc":"be","lang":"fr","street":"Kievitlaan","own":"Avenue du Vanneau","hn":"1","city":"Wezembeek","at":[4.4867424,50.8595153]}
+{"cc":"be","lang":"fr","street":"IJzerstraat","own":"Rue de l'Yser","hn":"23","city":"Drogenbos","at":[4.3223804,50.7826989]}
+{"cc":"be","lang":"fr","street":"Raymond de Meesterlaan","own":"Avenue Raymond de Meester","hn":"24","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4194142,50.8433362]}
+{"cc":"be","lang":"fr","street":"Léon Savoirstraat","own":"Rue Léon Savoir","hn":"1","city":"Auderghem - Oudergem","at":[4.4375568,50.8031259]}
+{"cc":"be","lang":"fr","street":"Eeuwigheidslaan","own":"Avenue de l'Éternité","hn":"2","city":"Anderlecht","at":[4.3118647,50.8396445]}
+{"cc":"be","lang":"fr","street":"Egide Charles Bouvierstraat","own":"Rue Egide Charles Bouvier","hn":"8","city":"Auderghem - Oudergem","at":[4.4402118,50.8099234]}
+{"cc":"be","lang":"fr","street":"Jaak Pieter Ballingslaan","own":"Avenue Jaak Pieter Ballings","hn":"13","city":"Jette","at":[4.3190595,50.8869142]}
+{"cc":"be","lang":"fr","street":"Boleethoek","own":"Clos du Bolet","hn":"18","city":"Anderlecht","at":[4.2572204,50.817718]}
+{"cc":"be","lang":"fr","street":"Kruisboogschutterslaan","own":"Avenue des Arbalétriers","hn":"12","city":"Mouscron","at":[3.2223274,50.7620847]}
+{"cc":"be","lang":"fr","street":"Prinsedal","own":"Val du Prince","hn":"41","city":"Kraainem","at":[4.4761745,50.8343723]}
+{"cc":"be","lang":"fr","street":"Geraniumlaan","own":"Avenue des Géraniums","hn":"2","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4144549,50.8298937]}
+{"cc":"be","lang":"fr","street":"Kastanjestraat","own":"Rue de la Chataigne","hn":"10","city":"Ronse","at":[3.6435969,50.770157]}
+{"cc":"be","lang":"fr","street":"Beemdgraslaan","own":"Avenue des Pâturins","hn":"2","city":"Uccle - Ukkel","at":[4.355352,50.7830952]}
+{"cc":"be","lang":"fr","street":"Leopoldstadplein","own":"Square de Léopoldville","hn":"15","city":"Etterbeek","at":[4.3836195,50.827991]}
+{"cc":"be","lang":"fr","street":"Aubadestraat","own":"Rue de l'Aubade","hn":"2","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.2981282,50.8478655]}
+{"cc":"be","lang":"fr","street":"Dolezlaan","own":"Avenue Dolez","hn":"12A","city":"Uccle - Ukkel","at":[4.3577847,50.7912087]}
+{"cc":"be","lang":"fr","street":"Ridderzwammengaarde","own":"Clos des Mousserons","hn":"5","city":"Ixelles - Elsene","at":[4.3944197,50.8075727]}
+{"cc":"be","lang":"fr","street":"Korenbloemplein","own":"Place de la Fleur de Blé","hn":"7","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4579932,50.8452825]}
+{"cc":"be","lang":"fr","street":"Jubelfeestlaan","own":"Boulevard du Jubilé","hn":"88","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.338251,50.8653094]}
+{"cc":"be","lang":"fr","street":"Lesselaan","own":"Avenue de la Lesse","hn":"35","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4532677,50.8470636]}
+{"cc":"be","lang":"fr","street":"Emmanuel Mounierlaan","own":"Avenue Emmanuel Mounier","hn":"72","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4549767,50.8511378]}
+{"cc":"be","lang":"fr","street":"Kuipstraat","own":"Rue de la Cuve","hn":"38","city":"Ixelles - Elsene","at":[4.376323,50.8274878]}
+{"cc":"be","lang":"fr","street":"Klaprozenwijk","own":"Cité des Coquelicots","hn":"8","city":"Mesen","at":[2.8945491,50.7657983]}
+{"cc":"be","lang":"fr","street":"A. Verhasseltstraat","own":"Rue A. Verhasselt","hn":"28","city":"Wemmel","at":[4.3047615,50.9101608]}
+{"cc":"be","lang":"fr","street":"de Smet de Naeyerlaan","own":"Boulevard de Smet de Naeyer","hn":"502","city":"Bruxelles - Brussel","at":[4.3382554,50.8840922]}
+{"cc":"be","lang":"fr","street":"Mimosalaan","own":"Avenue des Mimosas","hn":"45","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4079094,50.8269936]}
+{"cc":"be","lang":"fr","street":"Eekhoorntjesbroodhoek","own":"Clos des Cèpes","hn":"4","city":"Anderlecht","at":[4.2581566,50.8180688]}
+{"cc":"be","lang":"fr","street":"Georges Huygensstraat","own":"Rue Georges Huygens","hn":"18","city":"Auderghem - Oudergem","at":[4.4388823,50.8108707]}
+{"cc":"be","lang":"fr","street":"Richard Neyberghlaan","own":"Avenue Richard Neybergh","hn":"9","city":"Bruxelles - Brussel","at":[4.345208,50.8770289]}
+{"cc":"be","lang":"fr","street":"Hochstraße","own":"Rue Haute","hn":"136","city":"Eupen","at":[6.0217788,50.6411216]}
+{"cc":"be","lang":"fr","street":"J.P. Rullenslaan","own":"Avenue J.P. Rullens","hn":"26","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4255326,50.8412636]}
+{"cc":"be","lang":"fr","street":"Valemprezstraat","own":"Rue du Valemprez","hn":"39","city":"Mouscron - Moeskroen","at":[3.3065225,50.7210451]}
+{"cc":"be","lang":"fr","street":"Drie Lindenstraat","own":"Rue des Trois Tilleuls","hn":"15","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4169926,50.7997977]}
+{"cc":"be","lang":"fr","street":"Visvijverstraat","own":"Rue du Vivier","hn":"24","city":"Ixelles - Elsene","at":[4.3796896,50.8308362]}
+{"cc":"be","lang":"fr","street":"Hollebekestraat","own":"Rue d'Hollebeke","hn":"11A","city":"Houthem","at":[2.9624389,50.7873979]}
+{"cc":"be","lang":"fr","street":"Bosweidelaan","own":"Avenue du Pré au Bois","hn":"9","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.4030003,50.7436613]}
+{"cc":"be","lang":"fr","street":"Stationsstraat van Woluwe","own":"Rue de la Station de Woluwe","hn":"44","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.435955,50.8374288]}
+{"cc":"be","lang":"fr","street":"Eversstraat","own":"Rue Evers","hn":"1","city":"Bruxelles - Brussel","at":[4.3479066,50.8340226]}
+{"cc":"be","lang":"fr","street":"IJzerstraat","own":"Rue de l'Yser","hn":"50","city":"Uccle - Ukkel","at":[4.3223414,50.7831965]}
+{"cc":"be","lang":"fr","street":"Solariumstraat","own":"Rue du Solarium","hn":"38","city":"Bruxelles - Brussel","at":[4.3780714,50.8920059]}
+{"cc":"be","lang":"fr","street":"Werkhuizenkaai","own":"Quai des Usines","hn":"97","city":"Bruxelles - Brussel","at":[4.3668433,50.8770424]}
+{"cc":"be","lang":"fr","street":"Heldenlaan","own":"Avenue des Héros","hn":"35","city":"Wezembeek","at":[4.4942664,50.8425768]}
+{"cc":"be","lang":"fr","street":"Emile Verhaerenlaan","own":"Avenue Emile Verhaeren","hn":"68","city":"Schaerbeek - Schaarbeek","at":[4.3820348,50.8743313]}
+{"cc":"be","lang":"fr","street":"Guy-Jean Verachtertstraat","own":"Rue Guy-Jean Verachtert","hn":"8","city":"Auderghem - Oudergem","at":[4.4395832,50.8014094]}
+{"cc":"be","lang":"fr","street":"Louis Marcelisstraat","own":"Rue Louis Marcelis","hn":"80","city":"Wezembeek","at":[4.4837359,50.8469308]}
+{"cc":"be","lang":"fr","street":"Homeplein","own":"Place du Home","hn":"9","city":"Ganshoren","at":[4.3183792,50.8774844]}
+{"cc":"be","lang":"fr","street":"Paradewandeldreef","own":"Allée de la Parade","hn":"5","city":"Evere","at":[4.4070421,50.8605732]}
+{"cc":"be","lang":"fr","street":"Hamerstraat","own":"Rue du Marteau","hn":"33","city":"Saint-Josse-ten-Noode - Sint-Joost-ten-Node","at":[4.3725168,50.8471761]}
+{"cc":"be","lang":"fr","street":"Leuzesesteenweg","own":"Chaussée de Leuze","hn":"94","city":"Ronse - Renaix","at":[3.5877891,50.7416504]}
+{"cc":"be","lang":"fr","street":"Den Doornlaan","own":"Avenue Den Doorn","hn":"16","city":"Uccle - Ukkel","at":[4.3562532,50.7939784]}
+{"cc":"be","lang":"fr","street":"Sinter-Goedeleplein","own":"Place Sainte-Gudule","hn":"5","city":"Bruxelles - Brussel","at":[4.3591501,50.847465]}
+{"cc":"be","lang":"fr","street":"Joséphine-Charlottesquare","own":"Square Joséphine-Charlotte","hn":"17","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4128536,50.8405346]}
+{"cc":"be","lang":"fr","street":"Saincteletteplaats","own":"Place Sainctelette","hn":"1","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3448528,50.8587242]}
+{"cc":"be","lang":"fr","street":"Sint-Goriksstraat","own":"Rue Saint-Géry","hn":"29","city":"Bruxelles - Brussel","at":[4.3471838,50.8472221]}
+{"cc":"be","lang":"fr","street":"Rustplaatslaan","own":"Avenue Champ de Repos","hn":"60","city":"Evere","at":[4.4085717,50.8792326]}
+{"cc":"be","lang":"fr","street":"Steenbakkerserf","own":"Clos des Briquetiers","hn":"6","city":"Evere","at":[4.4202229,50.8575652]}
+{"cc":"be","lang":"fr","street":"Groene Zonestraat","own":"Rue de l'Espace Vert","hn":"75","city":"Bruxelles - Brussel","at":[4.418105,50.8898971]}
+{"cc":"be","lang":"fr","street":"Tercoignelaan","own":"Avenue de Tercoigne","hn":"7","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4058499,50.8129513]}
+{"cc":"be","lang":"fr","street":"Godshuizenlaan","own":"Avenue des Hospices","hn":"166A","city":"Uccle - Ukkel","at":[4.3429383,50.7755507]}
+{"cc":"be","lang":"fr","street":"Rochefortplein","own":"Place de Rochefort","hn":"10","city":"Forest - Vorst","at":[4.3353829,50.8245068]}
+{"cc":"be","lang":"fr","street":"Michel de Ghelderodelaan","own":"Avenue Michel de Ghelderode","hn":"15","city":"Anderlecht","at":[4.2858479,50.8150759]}
+{"cc":"be","lang":"fr","street":"Jozef Van Hovestraat","own":"Rue Jozef Van Hove","hn":"9","city":"Kraainem","at":[4.4509761,50.8664554]}
+{"cc":"be","lang":"fr","street":"Edelknaapstraat","own":"Rue du Page","hn":"109","city":"Ixelles - Elsene","at":[4.3566779,50.8216734]}
+{"cc":"be","lang":"fr","street":"Vinkenlaan","own":"Avenue des Pinsons","hn":"6","city":"Sint-Genesius-Rode - Rhode-Saint-Genèse","at":[4.3579594,50.7376103]}
+{"cc":"be","lang":"fr","street":"Jean Roch Collonlaan","own":"Avenue Jean Roch Collon","hn":"54","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4228682,50.8400709]}
+{"cc":"be","lang":"fr","street":"Meiseselaan","own":"Avenue de Meysse","hn":"113","city":"Bruxelles - Brussel","at":[4.348781,50.9000222]}
+{"cc":"be","lang":"fr","street":"Ives-Sabin Maghermanlaan","own":"Avenue Ives-Sabin Magherman","hn":"30","city":"Ronse - Renaix","at":[3.591766,50.7475473]}
+{"cc":"be","lang":"fr","street":"Kollebloemenlaan","own":"Avenue des Coquelicots","hn":"43","city":"Wezembeek","at":[4.4811789,50.8433112]}
+{"cc":"be","lang":"fr","street":"Vier-September-Dagenlaan","own":"Boulevard des Quatre Journées","hn":"32","city":"Saint-Josse-ten-Noode - Sint-Joost-ten-Node","at":[4.3790389,50.8527201]}
+{"cc":"be","lang":"fr","street":"Wappersstraat","own":"Rue Wappers","hn":"4A","city":"Bruxelles - Brussel","at":[4.394082,50.8451191]}
+{"cc":"be","lang":"fr","street":"Markt","own":"Place","hn":"38","city":"Mesen","at":[2.8972215,50.7654173]}
+{"cc":"be","lang":"fr","street":"Milcampslaan","own":"Avenue Milcamps","hn":"77","city":"Schaerbeek - Schaarbeek","at":[4.3940404,50.8493266]}
+{"cc":"be","lang":"fr","street":"Cerisaieweg","own":"Chemin de la Cerisaie","hn":"7","city":"Comines","at":[2.9976037,50.7850696]}
+{"cc":"be","lang":"fr","street":"Brigade Pironlaan","own":"Avenue Brigade Piron","hn":"106","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3168425,50.8565661]}
+{"cc":"be","lang":"fr","street":"Emile Verséstraat","own":"Rue Emile Versé","hn":"17","city":"Anderlecht","at":[4.2969204,50.8350679]}
+{"cc":"be","lang":"fr","street":"Distelsstraat","own":"Rue des Chardons","hn":"31","city":"Schaerbeek - Schaarbeek","at":[4.3928328,50.8570848]}
+{"cc":"be","lang":"fr","street":"Begoniaslaan","own":"Avenue des Bégonias","hn":"5","city":"Kraainem","at":[4.4630179,50.8586322]}
+{"cc":"be","lang":"fr","street":"Karel Verhaegenlaan","own":"Avenue Charles Verhaegen","hn":"4","city":"Kraainem","at":[4.4610103,50.8625545]}
+{"cc":"be","lang":"fr","street":"Hof ten Bleutesquare","own":"Square Hof ten Bleute","hn":"11","city":"Linkebeek","at":[4.3246482,50.7780344]}
+{"cc":"be","lang":"fr","street":"Aimé Smekensstraat","own":"Rue Aimé Smekens","hn":"71","city":"Schaerbeek - Schaarbeek","at":[4.408701,50.8492121]}
+{"cc":"be","lang":"fr","street":"Fourragèrestraat","own":"Rue de la Fourragère","hn":"8","city":"Uccle - Ukkel","at":[4.3381709,50.8015898]}
+{"cc":"be","lang":"fr","street":"Ezelsstraat","own":"Rue du Baudet","hn":"9","city":"Bruxelles - Brussel","at":[4.3599491,50.8398382]}
+{"cc":"be","lang":"fr","street":"Hasardstraße","own":"Rue Hasard","hn":"6","city":"Kelmis - Neu-Moresnet","at":[6.0126574,50.7132118]}
+{"cc":"be","lang":"fr","street":"Sint-Juliaanstraat","own":"Rue Saint-Julien","hn":"19","city":"Koekelberg","at":[4.3351738,50.8585128]}
+{"cc":"be","lang":"fr","street":"Albert Vanderkinderestraat","own":"Rue Albert Vanderkindere","hn":"34","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3285668,50.8508564]}
+{"cc":"be","lang":"fr","street":"Hector Denisstraat","own":"Rue Hector Denis","hn":"37","city":"Ixelles - Elsene","at":[4.363872,50.8192919]}
+{"cc":"be","lang":"fr","street":"Ernest Masoinlaan","own":"Avenue Ernest Masoin","hn":"15","city":"Jette","at":[4.3339824,50.8858037]}
+{"cc":"be","lang":"fr","street":"Emile Heylensstraat","own":"Rue Emile Heylens","hn":"46","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2940085,50.8558209]}
+{"cc":"be","lang":"fr","street":"Leuvensesteenweg","own":"Chaussée de Louvain","hn":"10","city":"Oppem","at":[4.5146811,50.8301069]}
+{"cc":"be","lang":"fr","street":"Boterbloemenlaan","own":"Avenue des Boutons d'Or","hn":"3","city":"Wezembeek","at":[4.4789551,50.8404126]}
+{"cc":"be","lang":"fr","street":"Idaliestraat","own":"Rue d'Idalie","hn":"8","city":"Ixelles - Elsene","at":[4.3715586,50.8373073]}
+{"cc":"be","lang":"fr","street":"Cyclamensstraat","own":"Rue des Cyclamens","hn":"2","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4231884,50.8079284]}
+{"cc":"be","lang":"fr","street":"Charles Vandendoorenstraat","own":"Rue Charles Vandendooren","hn":"31","city":"Ronse - Renaix","at":[3.6022225,50.7454309]}
+{"cc":"be","lang":"fr","street":"Vredeshof","own":"Clos de la Paix","hn":"5","city":"Helkijn - Helchin","at":[3.386081,50.7311415]}
+{"cc":"be","lang":"fr","street":"Arbeidsstraat","own":"Rue du Labeur","hn":"3","city":"Anderlecht","at":[4.3090602,50.8203646]}
+{"cc":"be","lang":"fr","street":"Grote Baan","own":"Grand'Route","hn":"2","city":"Uccle - Ukkel","at":[4.325403,50.78044]}
+{"cc":"be","lang":"fr","street":"Petuniaslaan","own":"Avenue des Pétunias","hn":"7","city":"Kraainem","at":[4.45855,50.8540197]}
+{"cc":"be","lang":"nl","street":"Rue Georges Rosart","own":"Georges Rosartstraat","hn":"11","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4627265,50.8254974]}
+{"cc":"be","lang":"nl","street":"Rue Vésale","own":"Vesaliusstraat","hn":"38","city":"Bruxelles - Brussel","at":[4.3641403,50.8511708]}
+{"cc":"be","lang":"nl","street":"Rue de Milst","own":"Milststraat","hn":"2","city":"Enghien - Edingen","at":[4.0000011,50.6596107]}
+{"cc":"be","lang":"nl","street":"Rue des Pensées","own":"Penseestraat","hn":"3","city":"Schaerbeek - Schaarbeek","at":[4.3903806,50.8620161]}
+{"cc":"be","lang":"nl","street":"Rue Léon Nicodème","own":"Léon Nicodèmestraat","hn":"12","city":"Anderlecht","at":[4.2795313,50.8357671]}
+{"cc":"be","lang":"nl","street":"Avenue Seghers","own":"Segherslaan","hn":"1A","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3231289,50.861708]}
+{"cc":"be","lang":"nl","street":"Rue Profonde","own":"Diepstraat","hn":"67","city":"Oppem","at":[4.4925057,50.8330728]}
+{"cc":"be","lang":"nl","street":"Rue Notre-Dame de Grâces","own":"Onze-Lieve-Vrouw van Gratiestraat","hn":"3","city":"Bruxelles - Brussel","at":[4.3505499,50.8380321]}
+{"cc":"be","lang":"nl","street":"Square Antoine Vanlindt","own":"Antoine Vanlindtsquare","hn":"5","city":"Auderghem - Oudergem","at":[4.4376421,50.8112256]}
+{"cc":"be","lang":"nl","street":"Rue de Warneton","own":"Waastenstraat","hn":"13","city":"Comines","at":[2.9962579,50.7682409]}
+{"cc":"be","lang":"nl","street":"Clos des Bouleaux","own":"Berkenhof","hn":"12","city":"Wezembeek-Oppem","at":[4.4907433,50.8479009]}
+{"cc":"be","lang":"nl","street":"Rue de la Bifurcation","own":"Vertakkingsstraat","hn":"7","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4026096,50.8144403]}
+{"cc":"be","lang":"nl","street":"Rue du Phénix","own":"Phénixstraat","hn":"35","city":"Mouscron - Moeskroen","at":[3.2236531,50.7383394]}
+{"cc":"be","lang":"nl","street":"Rue Marguerite Van de Wiele","own":"Marguerite Van de Wielestraat","hn":"30","city":"Schaerbeek - Schaarbeek","at":[4.3918611,50.8750008]}
+{"cc":"be","lang":"nl","street":"Chaussée de Wavre","own":"Waverse Steenweg","hn":"272","city":"Ixelles - Elsene","at":[4.3769126,50.8358485]}
+{"cc":"be","lang":"nl","street":"Champ du Vert Chasseur","own":"Groenejagersveld","hn":"85","city":"Bruxelles - Brussel","at":[4.3743514,50.8020489]}
+{"cc":"be","lang":"nl","street":"Avenue de Bâle","own":"Bazellaan","hn":"5","city":"Evere","at":[4.4177805,50.8747249]}
+{"cc":"be","lang":"nl","street":"Avenue Gabriel Fauré","own":"Gabriel Faurélaan","hn":"7C","city":"Forest - Vorst","at":[4.3348211,50.8199265]}
+{"cc":"be","lang":"nl","street":"Val de Marne","own":"Marnedal","hn":"3","city":"Evere","at":[4.3992212,50.8775679]}
+{"cc":"be","lang":"nl","street":"Drève Grange aux Dîmes","own":"Tiendenschuurdreef","hn":"5","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4343029,50.8395929]}
+{"cc":"be","lang":"nl","street":"Rue des Chrysanthèmes","own":"Chrysantenstraat","hn":"15","city":"Bruxelles - Brussel","at":[4.3497122,50.8798285]}
+{"cc":"be","lang":"nl","street":"Avenue du Geai","own":"Gaailaan","hn":"34","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4235512,50.8058821]}
+{"cc":"be","lang":"nl","street":"Avenue de Meysse","own":"Meiseselaan","hn":"97B","city":"Bruxelles - Brussel","at":[4.3503357,50.8982458]}
+{"cc":"be","lang":"nl","street":"Rue du Canada","own":"Canadastraat","hn":"76","city":"Forest - Vorst","at":[4.3361728,50.8250006]}
+{"cc":"be","lang":"nl","street":"Rue des Sablons","own":"Zavelstraat","hn":"7","city":"Bruxelles - Brussel","at":[4.3552829,50.8402237]}
+{"cc":"be","lang":"nl","street":"Rue de Montserrat","own":"Montserratstraat","hn":"3","city":"Bruxelles - Brussel","at":[4.3497106,50.8360345]}
+{"cc":"be","lang":"nl","street":"Rue de Theux","own":"de Theuxstraat","hn":"7","city":"Etterbeek","at":[4.3834537,50.8343045]}
+{"cc":"be","lang":"nl","street":"Rue de Danemark","own":"Denemarkenstraat","hn":"48","city":"Saint-Gilles - Sint-Gillis","at":[4.3363023,50.8319271]}
+{"cc":"be","lang":"nl","street":"Rue de l'Union","own":"Eendrachtstraat","hn":"136","city":"Mouscron - Moeskroen","at":[3.1980841,50.7501671]}
+{"cc":"be","lang":"nl","street":"Rue Robert Scott","own":"Robert Scottstraat","hn":"26","city":"Uccle - Ukkel","at":[4.338603,50.7995895]}
+{"cc":"be","lang":"nl","street":"Avenue de la Brasserie","own":"Brouwerijlaan","hn":"26","city":"Anderlecht","at":[4.3323223,50.8418079]}
+{"cc":"be","lang":"nl","street":"Avenue de l'Aviation","own":"Luchtvaartlaan","hn":"50C","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4577519,50.8343869]}
+{"cc":"be","lang":"nl","street":"Rue Georges et Jacques Martin","own":"Georges en Jacques Martinstraat","hn":"29","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4125733,50.8382408]}
+{"cc":"be","lang":"nl","street":"Clos Tom & Jerry","own":"Tom & Jerrygaarde","hn":"4","city":"Jette","at":[4.311044,50.888199]}
+{"cc":"be","lang":"nl","street":"Rue Léon Vande Woesteyne","own":"Léon Vande Woesteynestraat","hn":"7","city":"Auderghem - Oudergem","at":[4.4379131,50.8046911]}
+{"cc":"be","lang":"nl","street":"Avenue Oscar Van Goidtsnoven","own":"Oscar Van Goidtsnovenlaan","hn":"29","city":"Uccle - Ukkel","at":[4.338516,50.8146425]}
+{"cc":"be","lang":"nl","street":"Square des Latins","own":"Latijnensquare","hn":"8","city":"Ixelles - Elsene","at":[4.3870147,50.815241]}
+{"cc":"be","lang":"nl","street":"Rue de Rome","own":"Romestraat","hn":"61","city":"Mouscron - Moeskroen","at":[3.2129727,50.7466965]}
+{"cc":"be","lang":"nl","street":"Avenue Jean Joseph Crocq","own":"Jean Joseph Crocqlaan","hn":"2","city":"Jette","at":[4.3295675,50.8850099]}
+{"cc":"be","lang":"nl","street":"Avenue Artémis","own":"Artemislaan","hn":"11","city":"Evere","at":[4.4140001,50.8626531]}
+{"cc":"be","lang":"nl","street":"Rue de Malines","own":"Mechelsestraat","hn":"46","city":"Bruxelles - Brussel","at":[4.3569248,50.8541912]}
+{"cc":"be","lang":"nl","street":"Avenue des Tilleuls","own":"Lindenlaan","hn":"64","city":"Uccle - Ukkel","at":[4.3367393,50.7783294]}
+{"cc":"be","lang":"nl","street":"Rue de la Fourragère","own":"Fourragèrestraat","hn":"8","city":"Uccle - Ukkel","at":[4.3381709,50.8015898]}
+{"cc":"be","lang":"nl","street":"Avenue des Gerfauts","own":"Giervalkenlaan","hn":"4","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4157054,50.8118568]}
+{"cc":"be","lang":"nl","street":"Rue de Picardie","own":"Picardiestraat","hn":"11","city":"Evere","at":[4.3917345,50.8779364]}
+{"cc":"be","lang":"nl","street":"Rue Roger Abeels","own":"Roger Abeelsstraat","hn":"7","city":"Ganshoren","at":[4.3115025,50.8712318]}
+{"cc":"be","lang":"nl","street":"Rue de l'Enfer","own":"Helstraat","hn":"5","city":"Enghien - Edingen","at":[3.9935946,50.684256]}
+{"cc":"be","lang":"nl","street":"Rue des Pierres Rouges","own":"Rode Stenenstraat","hn":"15","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4007917,50.8034572]}
+{"cc":"be","lang":"nl","street":"Rue du Mont Saint-Alban","own":"Sint-Albaansbergstraat","hn":"24","city":"Bruxelles - Brussel","at":[4.3470432,50.8829807]}
+{"cc":"be","lang":"nl","street":"Rue Jean Van Lierde","own":"Jean Van Lierdestraat","hn":"12","city":"Anderlecht","at":[4.3035687,50.8464011]}
+{"cc":"be","lang":"nl","street":"Avenue Seghers","own":"Segherslaan","hn":"101","city":"Koekelberg","at":[4.3201387,50.8646988]}
+{"cc":"be","lang":"nl","street":"Rue Scholle","own":"Schollestraat","hn":"79","city":"Anderlecht","at":[4.2661853,50.8204667]}
+{"cc":"be","lang":"nl","street":"Impasse de la Faucille","own":"Sikkelgang","hn":"8","city":"Bruxelles - Brussel","at":[4.3471448,50.8513314]}
+{"cc":"be","lang":"nl","street":"Avenue Livingstone","own":"Livingstonelaan","hn":"27","city":"Bruxelles - Brussel","at":[4.3780789,50.8452673]}
+{"cc":"be","lang":"nl","street":"Rue Kindermans","own":"Kindermansstraat","hn":"22","city":"Ixelles - Elsene","at":[4.3670793,50.8231162]}
+{"cc":"be","lang":"nl","street":"Chaussée de Ruisbroek","own":"Ruisbroekse Steenweg","hn":"125","city":"Forest - Vorst","at":[4.3122381,50.7989498]}
+{"cc":"be","lang":"nl","street":"Clos du Moulin","own":"Molengaard","hn":"1","city":"Petit-Enghien","at":[4.0765254,50.6966515]}
+{"cc":"be","lang":"nl","street":"Place Séverine","own":"Séverineplein","hn":"1B","city":"Anderlecht","at":[4.2776876,50.836053]}
+{"cc":"be","lang":"nl","street":"Galerie du Commerce","own":"Handelsgalerij","hn":"11","city":"Bruxelles - Brussel","at":[4.3557196,50.8512248]}
+{"cc":"be","lang":"nl","street":"Rue Hector Genard","own":"Hector Genardstraat","hn":"2","city":"Anderlecht","at":[4.3013572,50.8204599]}
+{"cc":"be","lang":"nl","street":"Rue des Pierres Rouges","own":"Rode Stenenstraat","hn":"4","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4004938,50.8032486]}
+{"cc":"be","lang":"nl","street":"Rue des Étudiants","own":"Studentenstraat","hn":"51","city":"Mouscron - Moeskroen","at":[3.2170846,50.7401626]}
+{"cc":"be","lang":"nl","street":"Rue du Colombier","own":"Duivenkotstraat","hn":"5","city":"Bruxelles - Brussel","at":[4.3552599,50.8525332]}
+{"cc":"be","lang":"nl","street":"Rue Rogier","own":"Rogierstraat","hn":"2","city":"Bruxelles - Brussel","at":[4.3581486,50.8639065]}
+{"cc":"be","lang":"nl","street":"Rue de la Vallée","own":"Dalstraat","hn":"11","city":"Ixelles - Elsene","at":[4.370759,50.8241268]}
+{"cc":"be","lang":"nl","street":"Rue de Theux","own":"de Theuxstraat","hn":"5","city":"Etterbeek","at":[4.3835039,50.8343314]}
+{"cc":"be","lang":"nl","street":"Boulevard Shakespeare","own":"Shakespearelaan","hn":"10","city":"Anderlecht","at":[4.2899484,50.8424545]}
+{"cc":"be","lang":"nl","street":"Chemin du Trèfle","own":"Klaverpad","hn":"2","city":"Izier","at":[5.5935288,50.3778453]}
+{"cc":"be","lang":"nl","street":"Rue du Villageois","own":"Dorpelingenstraat","hn":"11","city":"Auderghem - Oudergem","at":[4.4314185,50.8178968]}
+{"cc":"be","lang":"nl","street":"Clos de l'Algarve","own":"Algarvegaarde","hn":"1","city":"Evere","at":[4.4059832,50.8635346]}
+{"cc":"be","lang":"nl","street":"Avenue Stefaan-Modest Glorieux","own":"Stefaan-Modest Glorieuxlaan","hn":"6","city":"Ronse","at":[3.6023563,50.7511514]}
+{"cc":"be","lang":"nl","street":"Rue du Greffe","own":"Griffiestraat","hn":"51","city":"Anderlecht","at":[4.3107476,50.8376138]}
+{"cc":"be","lang":"nl","street":"Avenue de la Forêt","own":"Woudlaan","hn":"8","city":"Ixelles - Elsene","at":[4.3925105,50.8025956]}
+{"cc":"be","lang":"nl","street":"Rue François Degreef","own":"François Degreefstraat","hn":"4","city":"Schaerbeek - Schaarbeek","at":[4.373139,50.864611]}
+{"cc":"be","lang":"nl","street":"Parvis Saint-Pierre","own":"Sint-Pietersvoorplein","hn":"1","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4327603,50.8375583]}
+{"cc":"be","lang":"nl","street":"Clos du Maubourget","own":"Maubourgeterf","hn":"28","city":"Mouscron - Moeskroen","at":[3.2124245,50.7367516]}
+{"cc":"be","lang":"nl","street":"Rue Beckers","own":"Beckersstraat","hn":"4E","city":"Etterbeek","at":[4.3877258,50.8281141]}
+{"cc":"be","lang":"nl","street":"Rue Joseph Cuylits","own":"Joseph Cuylitsstraat","hn":"27","city":"Uccle - Ukkel","at":[4.3531631,50.8134519]}
+{"cc":"be","lang":"nl","street":"Rue de la Malcense","own":"Malcensestraat","hn":"9","city":"Mouscron - Moeskroen","at":[3.2625703,50.7344573]}
+{"cc":"be","lang":"nl","street":"Rue des Palais","own":"Paleizenstraat","hn":"228","city":"Schaerbeek - Schaarbeek","at":[4.3657055,50.8669417]}
+{"cc":"be","lang":"nl","street":"Tombelle","own":"Tombele","hn":"112","city":"Ronse","at":[3.6400077,50.7226208]}
+{"cc":"be","lang":"nl","street":"Rue Josse De Boeck","own":"Josse De Boeckstraat","hn":"6","city":"Jette","at":[4.3387478,50.8747876]}
+{"cc":"be","lang":"nl","street":"Avenue du Daim","own":"Damhertlaan","hn":"5","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4204933,50.8048368]}
+{"cc":"be","lang":"nl","street":"Rue de l'Avenir","own":"Toekomststraat","hn":"49","city":"Mouscron - Moeskroen","at":[3.201402,50.7467107]}
+{"cc":"be","lang":"nl","street":"Avenue des Campanules","own":"Klokjeslaan","hn":"4","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4022959,50.8014978]}
+{"cc":"be","lang":"nl","street":"Rue du Champ de l'Église","own":"Kerkeveldstraat","hn":"29","city":"Bruxelles - Brussel","at":[4.3540546,50.876528]}
+{"cc":"be","lang":"nl","street":"Rue de Stalle","own":"Stallestraat","hn":"84","city":"Uccle - Ukkel","at":[4.3323791,50.7977284]}
+{"cc":"be","lang":"nl","street":"Rue Jules Broeren","own":"Jules Broerenstraat","hn":"3","city":"Anderlecht","at":[4.3107018,50.8389561]}
+{"cc":"be","lang":"nl","street":"Rue de Bon Secours","own":"Bijstandsstraat","hn":"6","city":"Bruxelles - Brussel","at":[4.3478711,50.8461234]}
+{"cc":"be","lang":"nl","street":"Rue de Gravelines","own":"Grevelingenstraat","hn":"1","city":"Bruxelles - Brussel","at":[4.3794817,50.8485353]}
+{"cc":"be","lang":"nl","street":"Clos Bel Horizon","own":"Schoonzichtgaarde","hn":"10","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4309077,50.8459448]}
+{"cc":"be","lang":"nl","street":"Avenue Général de Longueville","own":"Generaal de Longuevillelaan","hn":"45","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4126712,50.8309132]}
+{"cc":"be","lang":"nl","street":"Rue Van Dyck","own":"Van Dyckstraat","hn":"14","city":"Schaerbeek - Schaarbeek","at":[4.3706453,50.8578552]}
+{"cc":"be","lang":"nl","street":"Avenue Sleeckx","own":"Sleeckxlaan","hn":"101","city":"Schaerbeek - Schaarbeek","at":[4.382519,50.8752791]}
+{"cc":"be","lang":"nl","street":"Avenue des Mûres","own":"Braambeziënlaan","hn":"3","city":"Linkebeek","at":[4.3375016,50.7738266]}
+{"cc":"be","lang":"nl","street":"Avenue Reine Astrid","own":"Koningin Astridlaan","hn":"272","city":"Kraainem","at":[4.4663019,50.8487669]}
+{"cc":"be","lang":"nl","street":"Avenue Paul Stroobant","own":"Paul Stroobantlaan","hn":"48A","city":"Uccle - Ukkel","at":[4.3490003,50.7989726]}
+{"cc":"be","lang":"nl","street":"Rue Victor Corne","own":"Victor Cornestraat","hn":"85","city":"Mouscron - Moeskroen","at":[3.2176993,50.7477975]}
+{"cc":"be","lang":"nl","street":"Rue Pierre Biddaer","own":"Pierre Biddaerstraat","hn":"45","city":"Anderlecht","at":[4.3088467,50.8311017]}
+{"cc":"be","lang":"nl","street":"Carré Peeters","own":"Peetersblok","hn":"2","city":"Uccle - Ukkel","at":[4.3321898,50.7973563]}
+{"cc":"be","lang":"nl","street":"Square Louisa","own":"Louisaplantsoen","hn":"30","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4461897,50.8312471]}
+{"cc":"be","lang":"nl","street":"Rue de Lassus","own":"Lassusstraat","hn":"39","city":"Mouscron - Moeskroen","at":[3.2432909,50.7160895]}
+{"cc":"be","lang":"nl","street":"Rue Roodenberg","own":"Rodenberg","hn":"15","city":"Auderghem - Oudergem","at":[4.4172631,50.8162371]}
+{"cc":"be","lang":"nl","street":"Rue de Cortenbach","own":"Kortenbachstraat","hn":"43","city":"Bruxelles - Brussel","at":[4.4167115,50.8928021]}
+{"cc":"be","lang":"nl","street":"Avenue Charles-Quint","own":"Keizer Karellaan","hn":"540","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2921898,50.8709606]}
+{"cc":"be","lang":"nl","street":"Rue du Bon Pasteur","own":"Goede Herderstraat","hn":"2","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3009904,50.856688]}
+{"cc":"be","lang":"nl","street":"Place du Béguinage","own":"Begijnhof","hn":"6","city":"Bruxelles - Brussel","at":[4.3497369,50.8523459]}
+{"cc":"be","lang":"nl","street":"Rue Van Winghen","own":"Van Winghenstraat","hn":"4","city":"Anderlecht","at":[4.2963783,50.819494]}
+{"cc":"be","lang":"nl","street":"Rue du Rucquoy","own":"Rucquoystraat","hn":"24","city":"Mouscron - Moeskroen","at":[3.215567,50.747642]}
+{"cc":"be","lang":"nl","street":"Rue Jean d'Osta","own":"Jean d'Ostastraat","hn":"25","city":"Forest - Vorst","at":[4.3202456,50.8006217]}
+{"cc":"be","lang":"nl","street":"Dikkebeuklaan","own":"Dikkebeuklaan / Dikke-Beuklaan","hn":"117","city":"Jette","at":[4.319646,50.8937316]}
+{"cc":"be","lang":"nl","street":"Carré Meert","own":"Meertblok","hn":"3","city":"Uccle - Ukkel","at":[4.3422041,50.8120079]}
+{"cc":"be","lang":"nl","street":"Rue Saint-Joseph","own":"Sint-Jozefstraat","hn":"28","city":"Evere","at":[4.4136138,50.8580982]}
+{"cc":"be","lang":"nl","street":"Clos de la Tramontane","own":"Tramontanegaarde","hn":"25","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4365046,50.850749]}
+{"cc":"be","lang":"nl","street":"Rue des Cantates","own":"Cantatenstraat","hn":"3","city":"Mouscron - Moeskroen","at":[3.2297324,50.734059]}
+{"cc":"be","lang":"nl","street":"Rue Le Tintoret","own":"Tintorettostraat","hn":"40","city":"Bruxelles - Brussel","at":[4.3901776,50.8461421]}
+{"cc":"be","lang":"nl","street":"Clos de la Vigne Kersbeek","own":"Kersbeek-Wijngaarderf","hn":"3","city":"Forest - Vorst","at":[4.3213783,50.8011872]}
+{"cc":"be","lang":"nl","street":"Rue du Nieuwmolen","own":"Nieuwmolenstraat","hn":"59","city":"Anderlecht","at":[4.315943,50.829293]}
+{"cc":"be","lang":"nl","street":"Rue Bissé","own":"Bisséstraat","hn":"17","city":"Anderlecht","at":[4.3334542,50.8422455]}
+{"cc":"be","lang":"nl","street":"Val des Perdreaux","own":"Patrijzendal","hn":"1","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4525333,50.8229233]}
+{"cc":"be","lang":"nl","street":"Rue Charles Martel","own":"Karel Martelstraat","hn":"58","city":"Bruxelles - Brussel","at":[4.3816828,50.8463135]}
+{"cc":"be","lang":"nl","street":"Avenue Vincent Van Gogh","own":"Vincent Van Goghlaan","hn":"6","city":"Evere","at":[4.410333,50.8753089]}
+{"cc":"be","lang":"nl","street":"Rue du Pommier","own":"Appelboomstraat","hn":"63","city":"Anderlecht","at":[4.2782574,50.8346099]}
+{"cc":"be","lang":"nl","street":"Rue de la Levure","own":"Giststraat","hn":"38","city":"Ixelles - Elsene","at":[4.3766951,50.8280881]}
+{"cc":"be","lang":"nl","street":"Route de Flandre","own":"Vlaanderenweg","hn":"21","city":"Comines-Warneton - Komen-Waasten","at":[3.0037926,50.791296]}
+{"cc":"be","lang":"nl","street":"Rue de Liège","own":"Luikstraat","hn":"4","city":"Mouscron - Moeskroen","at":[3.1940194,50.7237624]}
+{"cc":"be","lang":"nl","street":"Chaussée de Roodebeek","own":"Roodebeeksteenweg","hn":"348","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4212839,50.8497425]}
+{"cc":"be","lang":"nl","street":"Avenue Télémaque","own":"Telemachuslaan","hn":"11","city":"Forest - Vorst","at":[4.3314751,50.8131689]}
+{"cc":"be","lang":"nl","street":"Hippodroomlaan","own":"Hippodroomlaan / Renbaanlaan","hn":"239","city":"Sterrebeek","at":[4.5009632,50.854451]}
+{"cc":"be","lang":"nl","street":"Chaussée de Buda","own":"Budasesteenweg","hn":"90","city":"Bruxelles - Brussel","at":[4.4123009,50.9071582]}
+{"cc":"be","lang":"nl","street":"Rue des Faisans","own":"Fazantenstraat","hn":"6","city":"Bruxelles - Brussel","at":[4.3459637,50.8341739]}
+{"cc":"be","lang":"nl","street":"Avenue Josse Goffin","own":"Josse Goffinlaan","hn":"84","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.3008721,50.8657335]}
+{"cc":"be","lang":"nl","street":"Drève de l'Aérodrome","own":"Vliegvelddreef","hn":"3","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2893014,50.871531]}
+{"cc":"be","lang":"nl","street":"Rue du Progrès","own":"Vooruitgangstraat","hn":"369","city":"Schaerbeek - Schaarbeek","at":[4.3638101,50.8679437]}
+{"cc":"be","lang":"nl","street":"Avenue du Haut-Champ","own":"Hoogveldlaan","hn":"12","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.3024668,50.8585178]}
+{"cc":"be","lang":"nl","street":"Rue Georges Simpson","own":"Georges Simpsonstraat","hn":"15","city":"Ganshoren","at":[4.3191611,50.8706454]}
+{"cc":"be","lang":"nl","street":"Rempart Saint-Joseph","own":"Sint Jozefvest","hn":"9","city":"Enghien - Edingen","at":[4.0369202,50.6962827]}
+{"cc":"be","lang":"nl","street":"Rue Alphonse De Witte","own":"Alphonse De Wittestraat","hn":"12","city":"Ixelles - Elsene","at":[4.3731392,50.8264511]}
+{"cc":"be","lang":"nl","street":"Avenue du Maelbeek","own":"Maalbeeklaan","hn":"58","city":"Ixelles - Elsene","at":[4.378873,50.8354491]}
+{"cc":"be","lang":"nl","street":"Avenue de la Licorne","own":"Eenhoornlaan","hn":"35","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4160442,50.8530074]}
+{"cc":"be","lang":"nl","street":"Place du Home","own":"Homeplein","hn":"9","city":"Ganshoren","at":[4.3183792,50.8774844]}
+{"cc":"be","lang":"nl","street":"Avenue Marie-Clotilde","own":"Marie-Clotildelaan","hn":"16","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.3978642,50.8072636]}
+{"cc":"be","lang":"nl","street":"Rue du Dobbelenberg","own":"Dobbelenbergstraat","hn":"107","city":"Bruxelles - Brussel","at":[4.4170444,50.9042447]}
+{"cc":"be","lang":"nl","street":"Chaussée de Lille","own":"Rijselsteenweg","hn":"178","city":"Mouscron","at":[3.1878579,50.7528577]}
+{"cc":"be","lang":"nl","street":"Rue René Henry","own":"René Henrystraat","hn":"60","city":"Anderlecht","at":[4.2947803,50.8353541]}
+{"cc":"be","lang":"nl","street":"Rue Hugo Verriest","own":"Hugo Verrieststraat","hn":"53","city":"Evere","at":[4.4165405,50.856709]}
+{"cc":"be","lang":"nl","street":"Rue des Paroissiens","own":"Parochiaansstraat","hn":"23","city":"Bruxelles - Brussel","at":[4.3594819,50.8469111]}
+{"cc":"be","lang":"nl","street":"Avenue du Val d'Or","own":"Gouddallaan","hn":"127","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4237044,50.8397565]}
+{"cc":"be","lang":"nl","street":"Avenue Jean Van Horenbeeck","own":"Jean Van Horenbeecklaan","hn":"76","city":"Auderghem - Oudergem","at":[4.4355432,50.8075604]}
+{"cc":"be","lang":"nl","street":"Rue Jean-Baptiste Dusollier","own":"Jean-Baptiste Dusollierstraat","hn":"88","city":"Mouscron - Moeskroen","at":[3.2374983,50.7202971]}
+{"cc":"be","lang":"nl","street":"Rue Émile Feron","own":"Émile Feronstraat","hn":"37","city":"Saint-Gilles - Sint-Gillis","at":[4.3392423,50.8331866]}
+{"cc":"be","lang":"nl","street":"Avenue Hof ten Berg","own":"Hof ten Berglaan","hn":"137","city":"Zaventem","at":[4.4362237,50.8586988]}
+{"cc":"be","lang":"nl","street":"Clos Albert Crommelynck","own":"Albert Crommelynckgaarde","hn":"14","city":"Auderghem - Oudergem","at":[4.4290096,50.8227108]}
+{"cc":"be","lang":"nl","street":"Quai aux Quilles","own":"Kegelkaai","hn":"7","city":"Ronse - Renaix","at":[3.5978314,50.7498955]}
+{"cc":"be","lang":"nl","street":"Impasse de la Barbe","own":"Baardgang","hn":"10","city":"Bruxelles - Brussel","at":[4.3453676,50.8456431]}
+{"cc":"be","lang":"nl","street":"Rue des Bassins","own":"Kommenstraat","hn":"18","city":"Anderlecht","at":[4.3228365,50.8354919]}
+{"cc":"be","lang":"nl","street":"Avenue des Aubépines","own":"Doornenlaan","hn":"2","city":"Wezembeek","at":[4.5052397,50.8469441]}
+{"cc":"be","lang":"nl","street":"Rue de l'Émancipation","own":"Emancipatiestraat","hn":"15","city":"Bruxelles - Brussel","at":[4.3406483,50.8805129]}
+{"cc":"be","lang":"nl","street":"Esplanade de l'Europe","own":"Europaesplanade","hn":"21","city":"Saint-Gilles - Sint-Gillis","at":[4.3388738,50.838556]}
+{"cc":"be","lang":"nl","street":"Rue des Spirées","own":"Spireastraat","hn":"7","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.42285,50.8086566]}
+{"cc":"be","lang":"nl","street":"Rue du Mont Saint-Alban","own":"Sint-Albaansbergstraat","hn":"16","city":"Bruxelles - Brussel","at":[4.3472432,50.8826574]}
+{"cc":"be","lang":"nl","street":"Rue Cervantès","own":"Cervantesstraat","hn":"7","city":"Forest - Vorst","at":[4.3370323,50.8182121]}
+{"cc":"be","lang":"nl","street":"Rue de l'Intendant","own":"Opzichterstraat","hn":"99","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3415162,50.8614518]}
+{"cc":"be","lang":"nl","street":"Avenue Michel-Ange","own":"Michel Angelolaan","hn":"58","city":"Bruxelles - Brussel","at":[4.3863639,50.8447583]}
+{"cc":"be","lang":"nl","street":"Avenue Charles Schaller","own":"Charles Schallerlaan","hn":"14","city":"Auderghem - Oudergem","at":[4.4374358,50.809028]}
+{"cc":"be","lang":"nl","street":"Rue Frédéric Mohrfeld","own":"Frédéric Mohrfeldstraat","hn":"27","city":"Jette","at":[4.3233748,50.8838614]}
+{"cc":"be","lang":"nl","street":"Rue du Petit Pont","own":"Kleine Brugstraat","hn":"75","city":"Mouscron - Moeskroen","at":[3.2321043,50.7497102]}
+{"cc":"be","lang":"nl","street":"Boulevard Belgica","own":"Belgicalaan","hn":"42","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3370724,50.8666742]}
+{"cc":"be","lang":"nl","street":"Rue Alexandre De Craene","own":"Alexandre De Craenestraat","hn":"36","city":"Schaerbeek - Schaarbeek","at":[4.3940441,50.8672797]}
+{"cc":"be","lang":"nl","street":"Avenue des Hirondelles","own":"Zwaluwenlaan","hn":"11","city":"Kraainem","at":[4.4687164,50.8592818]}
+{"cc":"be","lang":"nl","street":"Avenue des Lucanes","own":"Schallebijterslaan","hn":"32","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4039566,50.7979066]}
+{"cc":"be","lang":"nl","street":"Place du Repos","own":"Rustplein","hn":"1","city":"Anderlecht","at":[4.3117244,50.8397675]}
+{"cc":"be","lang":"nl","street":"Rue Joseph Plateau","own":"Joseph Plateaustraat","hn":"2","city":"Bruxelles - Brussel","at":[4.3492686,50.8505612]}
+{"cc":"be","lang":"nl","street":"Boulevard du Roi Albert II","own":"Koning Albert II-laan","hn":"8","city":"Bruxelles - Brussel","at":[4.3557209,50.8579829]}
+{"cc":"be","lang":"nl","street":"Avenue Antoine de Saint-Exupéry","own":"Antoine de Saint-Exupérylaan","hn":"19","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4462876,50.8370943]}
+{"cc":"be","lang":"nl","street":"Rue de Moortebeek","own":"Moortebeekstraat","hn":"114","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.2866881,50.8477088]}
+{"cc":"be","lang":"nl","street":"Avenue du Globe","own":"Globelaan","hn":"237","city":"Uccle - Ukkel","at":[4.3273257,50.8047907]}
+{"cc":"be","lang":"nl","street":"Avenue de Barry","own":"Barrylaan","hn":"30","city":"Mouscron - Moeskroen","at":[3.2190011,50.7372235]}
+{"cc":"be","lang":"nl","street":"Rue du Klesper","own":"Klesperstraat","hn":"5","city":"Bruxelles - Brussel","at":[4.4153856,50.8943132]}
+{"cc":"be","lang":"nl","street":"Rue Christine","own":"Kristinastraat","hn":"6B","city":"Bruxelles - Brussel","at":[4.3511922,50.8394409]}
+{"cc":"be","lang":"nl","street":"Rue de l'Agronome","own":"Agronoomstraat","hn":"106","city":"Anderlecht","at":[4.2912901,50.8399959]}
+{"cc":"be","lang":"nl","street":"Drève Pittoresque","own":"Schilderachtige Dreef","hn":"70","city":"Uccle - Ukkel","at":[4.3745435,50.7706441]}
+{"cc":"be","lang":"nl","street":"Boulevard des Anglais","own":"Engelsenlaan","hn":"34","city":"Ronse - Renaix","at":[3.5895997,50.7448581]}
+{"cc":"be","lang":"nl","street":"Rue Jean Vandeuren","own":"Jean Vandeurenstraat","hn":"8","city":"Ixelles - Elsene","at":[4.3900225,50.8122503]}
+{"cc":"be","lang":"nl","street":"Place Fossés Saffre","own":"Fossés Saffreplein","hn":"4","city":"Mouscron - Moeskroen","at":[3.2280394,50.7492711]}
+{"cc":"be","lang":"nl","street":"Champ des Étoiles","own":"Sterrenveld","hn":"8","city":"Wezembeek","at":[4.5035229,50.8466816]}
+{"cc":"be","lang":"nl","street":"Clos de l'Esplanade","own":"Pleinhoekje","hn":"9","city":"Wezembeek","at":[4.477043,50.8409415]}
+{"cc":"be","lang":"nl","street":"Rue d'Huart","own":"d'Huartstraat","hn":"30","city":"Forest - Vorst","at":[4.3256573,50.8107188]}
+{"cc":"be","lang":"nl","street":"Avenue Ernest Cambier","own":"Ernest Cambierlaan","hn":"95","city":"Schaerbeek - Schaarbeek","at":[4.3948985,50.8569856]}
+{"cc":"be","lang":"nl","street":"Avenue de la Cité Modèle","own":"Modelwijklaan","hn":"23","city":"Bruxelles - Brussel","at":[4.3241126,50.8957742]}
+{"cc":"be","lang":"nl","street":"Place Docteur Schweitzer","own":"Dokter Schweitzerplein","hn":"20","city":"Berchem-Sainte-Agathe - Sint-Agatha-Berchem","at":[4.2975529,50.8640993]}
+{"cc":"be","lang":"nl","street":"Rue des Maraichers","own":"Boerkozenstraat","hn":"2","city":"Anderlecht","at":[4.3006511,50.8398238]}
+{"cc":"be","lang":"nl","street":"Rue Adolphe Roobaert","own":"Adolphe Roobaertstraat","hn":"6","city":"Ganshoren","at":[4.302734,50.8761465]}
+{"cc":"be","lang":"nl","street":"Avenue ter Meeren","own":"ter Meerenlaan","hn":"9","city":"Wezembeek-Oppem","at":[4.5020353,50.8460154]}
+{"cc":"be","lang":"nl","street":"Avenue du Furet","own":"Fretlaan","hn":"11","city":"Uccle - Ukkel","at":[4.3481153,50.7795098]}
+{"cc":"be","lang":"nl","street":"Rue des Prêtres","own":"Priestersstraat","hn":"9","city":"Ronse","at":[3.6014644,50.7487589]}
+{"cc":"be","lang":"nl","street":"Rue de Trèves","own":"Trierstraat","hn":"118","city":"Bruxelles - Brussel","at":[4.3753972,50.8434507]}
+{"cc":"be","lang":"nl","street":"Rue Léon Cuissez","own":"Léon Cuissezstraat","hn":"13","city":"Ixelles - Elsene","at":[4.3793588,50.823093]}
+{"cc":"be","lang":"nl","street":"Drève des Taxus","own":"Taxusdreef","hn":"2","city":"Wezembeek-Oppem","at":[4.4876229,50.8426607]}
+{"cc":"be","lang":"nl","street":"Avenue des Mûres","own":"Braambeziënlaan","hn":"25","city":"Uccle - Ukkel","at":[4.3371311,50.7745216]}
+{"cc":"be","lang":"nl","street":"Place Guy d'Arezzo","own":"Guido van Arezzoplein","hn":"14","city":"Uccle - Ukkel","at":[4.3612048,50.8153859]}
+{"cc":"be","lang":"nl","street":"Cantersteen","own":"Kantersteen","hn":"9","city":"Bruxelles - Brussel","at":[4.3578713,50.8453509]}
+{"cc":"be","lang":"nl","street":"Rue de Veeweyde","own":"Veeweidestraat","hn":"82","city":"Anderlecht","at":[4.3055344,50.8311966]}
+{"cc":"be","lang":"nl","street":"Avenue de la Chevalerie","own":"Ridderschapslaan","hn":"16","city":"Bruxelles - Brussel","at":[4.3956527,50.8429896]}
+{"cc":"be","lang":"nl","street":"Rue d'Argile","own":"Potaardestraat","hn":"76","city":"Kraainem","at":[4.4699879,50.8395989]}
+{"cc":"be","lang":"nl","street":"Rue du Trieu","own":"Trieustraat","hn":"96","city":"Mouscron - Moeskroen","at":[3.3144005,50.7227096]}
+{"cc":"be","lang":"nl","street":"Avenue Nadine Pollet-Sengier","own":"Nadine Pollet-Sengierlaan","hn":"8","city":"Mouscron - Moeskroen","at":[3.2460434,50.7380154]}
+{"cc":"be","lang":"nl","street":"Rue Jules Besme","own":"Jules Besmestraat","hn":"61","city":"Koekelberg","at":[4.3227639,50.8628738]}
+{"cc":"be","lang":"nl","street":"Rue des Scilles","own":"Scillastraat","hn":"1","city":"Watermael-Boitsfort - Watermaal-Bosvoorde","at":[4.4195206,50.8086054]}
+{"cc":"be","lang":"nl","street":"Avenue des Hirondelles","own":"Zwaluwenlaan","hn":"15","city":"Wemmel","at":[4.3122991,50.9212292]}
+{"cc":"be","lang":"nl","street":"Rue Gray","own":"Graystraat","hn":"215","city":"Ixelles - Elsene","at":[4.3756784,50.8292343]}
+{"cc":"be","lang":"nl","street":"Avenue de Laeken","own":"Lakense Laan","hn":"43","city":"Jette","at":[4.3226039,50.8709516]}
+{"cc":"be","lang":"nl","street":"Rue du Frontispice","own":"Frontispiesstraat","hn":"20","city":"Bruxelles - Brussel","at":[4.3524904,50.859442]}
+{"cc":"be","lang":"nl","street":"Rue Jacques Vandervleet","own":"Jacques Vandervleetstraat","hn":"25","city":"Jette","at":[4.335267,50.8722617]}
+{"cc":"be","lang":"nl","street":"Clos George Wesche","own":"George Wescheerf","hn":"10","city":"Mouscron - Moeskroen","at":[3.3223767,50.7338731]}
+{"cc":"be","lang":"nl","street":"Rue d'Aragon","own":"Aragonstraat","hn":"6","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4353497,50.8560265]}
+{"cc":"be","lang":"nl","street":"Avenue Jonet","own":"Jonetlaan","hn":"9","city":"Sint-Genesius-Rode","at":[4.3795932,50.7629909]}
+{"cc":"be","lang":"nl","street":"Rue Fénelon","own":"Fenelonstraat","hn":"9","city":"Anderlecht","at":[4.2858224,50.8437702]}
+{"cc":"be","lang":"nl","street":"Rue Antoine Labarre","own":"Antoine Labarrestraat","hn":"15","city":"Ixelles - Elsene","at":[4.3748623,50.8248409]}
+{"cc":"be","lang":"nl","street":"Place du Congrès","own":"Congresplein","hn":"2","city":"Bruxelles - Brussel","at":[4.36384,50.8504566]}
+{"cc":"be","lang":"nl","street":"Avenue Jupiter","own":"Jupiterlaan","hn":"15","city":"Forest - Vorst","at":[4.3340976,50.8159418]}
+{"cc":"be","lang":"nl","street":"Drève des Marguerites","own":"Margrietendreef","hn":"21","city":"Enghien - Edingen","at":[4.0969736,50.7036959]}
+{"cc":"be","lang":"nl","street":"Rue Roger Salengro","own":"Roger Salengrostraat","hn":"22","city":"Mouscron - Moeskroen","at":[3.208992,50.746365]}
+{"cc":"be","lang":"nl","street":"Stationsstraat van Woluwe","own":"Stationsstraat van Woluwe / Stationstraat van Woluwe","hn":"136","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4380799,50.8367113]}
+{"cc":"be","lang":"nl","street":"Rue Polydore Moerman","own":"Polydore Moermanstraat","hn":"31","city":"Anderlecht","at":[4.2979272,50.8367526]}
+{"cc":"be","lang":"nl","street":"Boulevard Industriel","own":"Industrielaan","hn":"28","city":"Anderlecht","at":[4.3129592,50.8255731]}
+{"cc":"be","lang":"nl","street":"Rue de l'Agriculture","own":"Landbouwstraat","hn":"125","city":"Mouscron - Moeskroen","at":[3.2062074,50.7479958]}
+{"cc":"be","lang":"nl","street":"Rue du Taciturne","own":"Willem de Zwijgerstraat","hn":"43","city":"Bruxelles - Brussel","at":[4.3793951,50.8454703]}
+{"cc":"be","lang":"nl","street":"Rue Van Soust","own":"Van Souststraat","hn":"105","city":"Anderlecht","at":[4.3098216,50.8471119]}
+{"cc":"be","lang":"nl","street":"Rue de Robiano","own":"de Robianostraat","hn":"29","city":"Schaerbeek - Schaarbeek","at":[4.37313,50.8610411]}
+{"cc":"be","lang":"nl","street":"Rue des Moucherons","own":"Muggenstraat","hn":"10","city":"Bruxelles - Brussel","at":[4.3454957,50.8447215]}
+{"cc":"be","lang":"nl","street":"Rue de l'Yser","own":"IJzerstraat","hn":"1B","city":"Enghien - Edingen","at":[4.0377048,50.6952038]}
+{"cc":"be","lang":"nl","street":"Square Robert Goldschmidt","own":"Robert Goldschmidtsquare","hn":"17","city":"Ixelles - Elsene","at":[4.3871966,50.8139236]}
+{"cc":"be","lang":"nl","street":"Rue de l'Église","own":"Kerkstraat","hn":"17","city":"Le Bizet","at":[2.8889595,50.7057442]}
+{"cc":"be","lang":"nl","street":"Rue Faider","own":"Faiderstraat","hn":"89","city":"Ixelles - Elsene","at":[4.3596073,50.8268078]}
+{"cc":"be","lang":"nl","street":"Rue du Soleil Couchant","own":"Zonsondergangstraat","hn":"4","city":"Mouscron - Moeskroen","at":[3.2285305,50.7200072]}
+{"cc":"be","lang":"nl","street":"Avenue du Val d'Or","own":"Gouddallaan","hn":"125","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.4237484,50.8396428]}
+{"cc":"be","lang":"nl","street":"Avenue Jacques Georgin","own":"Jacques Georginlaan","hn":"18","city":"Schaerbeek - Schaarbeek","at":[4.4109248,50.8557376]}
+{"cc":"be","lang":"nl","street":"Rue des Sabotiers","own":"Klompenmakersstraat","hn":"11","city":"Mouscron - Moeskroen","at":[3.2302884,50.7246546]}
+{"cc":"be","lang":"nl","street":"Rue Bruyn","own":"Bruynstraat","hn":"66","city":"Bruxelles - Brussel","at":[4.3863502,50.9021761]}
+{"cc":"be","lang":"nl","street":"Rue des Cottages","own":"Landhuisjesstraat","hn":"156","city":"Uccle - Ukkel","at":[4.3455914,50.8116062]}
+{"cc":"be","lang":"nl","street":"Rue de la Pastorale","own":"Herdersliedstraat","hn":"14","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3036006,50.8483365]}
+{"cc":"be","lang":"nl","street":"Rue de Rome","own":"Romestraat","hn":"12","city":"Saint-Gilles - Sint-Gillis","at":[4.3451664,50.8298314]}
+{"cc":"be","lang":"nl","street":"Avenue d'Uccle","own":"Ukkelse laan","hn":"40","city":"Forest - Vorst","at":[4.3257516,50.8129152]}
+{"cc":"be","lang":"nl","street":"Rue de la Bourse","own":"Beursstraat","hn":"42","city":"Bruxelles - Brussel","at":[4.3511915,50.8480579]}
+{"cc":"be","lang":"nl","street":"Rue Daniel Van Damme","own":"Daniel Van Dammestraat","hn":"8","city":"Anderlecht","at":[4.2889884,50.8231082]}
+{"cc":"be","lang":"nl","street":"Bois","own":"Ten Bosse","hn":"70","city":"Flobecq","at":[3.7418019,50.7624637]}
+{"cc":"be","lang":"nl","street":"Rue Saint-Michel","own":"Sint-Michielsstraat","hn":"25","city":"Bruxelles - Brussel","at":[4.3548774,50.8522158]}
+{"cc":"be","lang":"nl","street":"Rue Van Aa","own":"Van Aastraat","hn":"34","city":"Ixelles - Elsene","at":[4.3696155,50.833267]}
+{"cc":"be","lang":"nl","street":"Place du Lotus","own":"Lotusplein","hn":"3","city":"Bruxelles - Brussel","at":[4.3314518,50.9000059]}
+{"cc":"be","lang":"nl","street":"Drève de Rabéques","own":"Rabecquesdreef","hn":"1","city":"Le Bizet","at":[2.8907055,50.7123181]}
+{"cc":"be","lang":"nl","street":"Avenue des Héliotropes","own":"Heliotropenlaan","hn":"31","city":"Schaerbeek - Schaarbeek","at":[4.3892931,50.8640668]}
+{"cc":"be","lang":"nl","street":"Avenue Jean-François Debecker","own":"Jean-François Debeckerlaan","hn":"23","city":"Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe","at":[4.440523,50.8446933]}
+{"cc":"be","lang":"nl","street":"Avenue de Wezembeek","own":"Wezembeeklaan","hn":"13","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4617395,50.8484359]}
+{"cc":"be","lang":"nl","street":"Rue Courte","own":"Kortestraat","hn":"1","city":"Mouscron - Moeskroen","at":[3.2360682,50.7425964]}
+{"cc":"be","lang":"nl","street":"Avenue Georges Leclercq","own":"Georges Leclercqlaan","hn":"11","city":"Ganshoren","at":[4.3175882,50.8732054]}
+{"cc":"be","lang":"nl","street":"Rue Pierre Ouvrard","own":"Pierre Ouvrardstraat","hn":"7","city":"Flobecq - Vloesberg","at":[3.7396063,50.7375796]}
+{"cc":"be","lang":"nl","street":"Place de la Justice","own":"Gerechtsplein","hn":"22","city":"Bruxelles - Brussel","at":[4.3544159,50.8439693]}
+{"cc":"be","lang":"nl","street":"Chemin de la Meute","own":"Jachtkoppelweg","hn":"2","city":"Bruxelles - Brussel","at":[4.3769967,50.8092407]}
+{"cc":"be","lang":"nl","street":"Drève des Vendanges","own":"Wijnoogstdreef","hn":"31","city":"Forest - Vorst","at":[4.3216149,50.806804]}
+{"cc":"be","lang":"nl","street":"Avenue Hugo Van der Goes","own":"Hugo Van der Goeslaan","hn":"69","city":"Auderghem - Oudergem","at":[4.4402895,50.8091834]}
+{"cc":"be","lang":"nl","street":"Rue du Duc","own":"Hertogstraat","hn":"36","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4140342,50.8374008]}
+{"cc":"be","lang":"nl","street":"Willem Bernardstraat","own":"W. Bernardstraat","hn":"2","city":"Wemmel","at":[4.3047532,50.9048742]}
+{"cc":"be","lang":"nl","street":"Rue de la Réforme","own":"Hervormingsstraat","hn":"46","city":"Ixelles - Elsene","at":[4.3573008,50.8201819]}
+{"cc":"be","lang":"nl","street":"Avenue Carton de Wiart","own":"Carton de Wiartlaan","hn":"14","city":"Jette","at":[4.3342258,50.8677257]}
+{"cc":"be","lang":"nl","street":"Venelle Mozart","own":"Mozartsteeg","hn":"19","city":"Ganshoren","at":[4.2992105,50.8761371]}
+{"cc":"be","lang":"nl","street":"Rue de la Station","own":"Stationstraat","hn":"47","city":"Enghien - Edingen","at":[4.0456646,50.6962609]}
+{"cc":"be","lang":"nl","street":"Grand-Place","own":"Grote Markt","hn":"7","city":"Mouscron - Moeskroen","at":[3.2140696,50.7438618]}
+{"cc":"be","lang":"nl","street":"Clos du Parc","own":"Parkgaard","hn":"14","city":"Enghien - Edingen","at":[4.0542769,50.6908155]}
+{"cc":"be","lang":"nl","street":"Chemin Onze","own":"Weg Elf","hn":"9","city":"Comines","at":[3.0066191,50.7997721]}
+{"cc":"be","lang":"nl","street":"Chaussée de Tervueren","own":"Tervuursesteenweg","hn":"113A","city":"Auderghem - Oudergem","at":[4.4351044,50.8161782]}
+{"cc":"be","lang":"nl","street":"Avenue des Archères","own":"Boogschutterinnenlaan","hn":"15","city":"Uccle - Ukkel","at":[4.3500167,50.8002202]}
+{"cc":"be","lang":"nl","street":"Avenue du Pré Fleuri","own":"Bloemweidelaan","hn":"3","city":"Kraainem","at":[4.4700429,50.848609]}
+{"cc":"be","lang":"nl","street":"Place Bizet","own":"Bizetplein","hn":"29","city":"Anderlecht","at":[4.298467,50.8249689]}
+{"cc":"be","lang":"nl","street":"Rue Jean Lagey","own":"Jean Lageystraat","hn":"9","city":"Anderlecht","at":[4.2797265,50.8366443]}
+{"cc":"be","lang":"nl","street":"Rue du Trophée","own":"Tropeestraat","hn":"1","city":"Anderlecht","at":[4.2975764,50.8356603]}
+{"cc":"be","lang":"nl","street":"Rue Léon Fourez","own":"Léon Fourezstraat","hn":"9","city":"Koekelberg","at":[4.3317704,50.863445]}
+{"cc":"be","lang":"nl","street":"Chemin de la Poterie","own":"Poterieweg","hn":"3","city":"Warneton","at":[2.933497,50.7513555]}
+{"cc":"be","lang":"nl","street":"Avenue des Faisans","own":"Fazantenlaan","hn":"18","city":"Kraainem","at":[4.4757709,50.8300391]}
+{"cc":"be","lang":"nl","street":"Avenue de l'Aigle","own":"Arendlaan","hn":"24","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4183256,50.8257441]}
+{"cc":"be","lang":"nl","street":"Avenue Victor Olivier","own":"Victor Olivierlaan","hn":"6","city":"Anderlecht","at":[4.3119529,50.8305985]}
+{"cc":"be","lang":"nl","street":"Impasse des Cadeaux","own":"Geschenkengang","hn":"4","city":"Bruxelles - Brussel","at":[4.3521806,50.8484293]}
+{"cc":"be","lang":"nl","street":"Rue Audrey Hepburn","own":"Audrey Hepburnstraat","hn":"5","city":"Jette","at":[4.3140224,50.8904332]}
+{"cc":"be","lang":"nl","street":"Square de l'Accueil","own":"Onthaalsquare","hn":"1","city":"Evere","at":[4.3962359,50.8713087]}
+{"cc":"be","lang":"nl","street":"Chaussée de Gand","own":"Gentsesteenweg","hn":"1028","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3040389,50.8609364]}
+{"cc":"be","lang":"nl","street":"Avenue de Gomrée","own":"de Gomréelaan","hn":"2","city":"Woluwe-Saint-Pierre - Sint-Pieters-Woluwe","at":[4.4472742,50.8275403]}
+{"cc":"be","lang":"nl","street":"Avenue Jacques Pastur","own":"Jacques Pasturlaan","hn":"86","city":"Uccle - Ukkel","at":[4.3691969,50.7864188]}
+{"cc":"be","lang":"nl","street":"Clos Monique Rifflet","own":"Monique Riffletgaarde","hn":"10","city":"Uccle - Ukkel","at":[4.3404161,50.7915554]}
+{"cc":"be","lang":"nl","street":"Galerie des Princes","own":"Prinsengalerij","hn":"5","city":"Bruxelles - Brussel","at":[4.3547212,50.8482574]}
+{"cc":"be","lang":"nl","street":"Place de l'Altitude Cent","own":"Hoogte Honderdplein","hn":"8","city":"Forest - Vorst","at":[4.3376073,50.816866]}
+{"cc":"be","lang":"nl","street":"Rue d'Irlande","own":"Ierlandstraat","hn":"63","city":"Saint-Gilles - Sint-Gillis","at":[4.3524238,50.8254699]}
+{"cc":"be","lang":"nl","street":"Rue de la Munque","own":"Munquestraat","hn":"7","city":"Ploegsteert","at":[2.8796787,50.7352145]}
+{"cc":"be","lang":"nl","street":"Rue de Russie","own":"Ruslandstraat","hn":"41","city":"Saint-Gilles - Sint-Gillis","at":[4.3411955,50.8353413]}
+{"cc":"be","lang":"nl","street":"Rue de la Douane","own":"Douanestraat","hn":"10","city":"Mouscron - Moeskroen","at":[3.1851139,50.7512568]}
+{"cc":"be","lang":"nl","street":"Avenue Neerhof","own":"Neerhoflaan","hn":"101","city":"Wemmel","at":[4.30836,50.9222047]}
+{"cc":"be","lang":"nl","street":"Clos E. Coppens","own":"E. Coppens oord","hn":"3","city":"Kraainem","at":[4.4688936,50.8492317]}
+{"cc":"be","lang":"nl","street":"Rue du Comptoir","own":"Handelskantoorstraat","hn":"12","city":"Koekelberg","at":[4.3138953,50.8647398]}
+{"cc":"be","lang":"nl","street":"Chemin du Moulin Rose","own":"Roze Molenweg","hn":"20A","city":"Uccle - Ukkel","at":[4.3421083,50.7745654]}
+{"cc":"be","lang":"nl","street":"Rue du Bateau","own":"Schipstraat","hn":"3","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3272488,50.8449342]}
+{"cc":"be","lang":"nl","street":"Avenue du Pré Fleuri","own":"Bloemweidelaan","hn":"35","city":"Kraainem","at":[4.469601,50.8494446]}
+{"cc":"be","lang":"de","street":"Place de la Gare","own":"Bahnhofplatz","hn":"7","city":"Welkenraedt","at":[5.9744709,50.6604445]}
+{"cc":"be","lang":"de","street":"Rue Reine Astrid","own":"Königin Astrid Straße","hn":"19","city":"Lontzen","at":[5.9890819,50.6592213]}
+{"cc":"be","lang":"de","street":"Rue Mitoyenne","own":"Neutralstraße","hn":"897","city":"Welkenraedt","at":[5.9974209,50.650897]}
+{"cc":"be","lang":"de","street":"Rue Mitoyenne","own":"Neutralstraße","hn":"287","city":"Lontzen","at":[5.9727531,50.6686316]}
+{"cc":"be","lang":"de","street":"Place de la Gare","own":"Bahnhofplatz","hn":"1","city":"Welkenraedt","at":[5.9742992,50.6603426]}
+{"cc":"be","lang":"de","street":"Rue Hof","own":"Hof","hn":"41","city":"Kelmis - La Calamine","at":[5.9971117,50.7093088]}
+{"cc":"be","lang":"de","street":"Rue Hof","own":"Hof","hn":"76","city":"Plombières","at":[5.9960855,50.7105885]}
+{"cc":"be","lang":"de","street":"Rue du Ruisseau","own":"Bachstraße","hn":"7","city":"Plombières - Kelmis","at":[5.9990039,50.7184721]}
+{"cc":"be","lang":"de","street":"Taborastraat","own":"Taborgasse","hn":"2","city":"Bruxelles - Brussel","at":[4.3517697,50.8481658]}
+{"cc":"be","lang":"de","street":"Rue Hof","own":"Hof","hn":"80","city":"Plombières","at":[5.9971592,50.7105619]}
+{"cc":"be","lang":"de","street":"Steenstraat","own":"Steingasse","hn":"37","city":"Bruxelles - Brussel","at":[4.3503623,50.8470966]}
+{"cc":"be","lang":"de","street":"Rue d'Aix","own":"Aachener Straße","hn":"12","city":"Moresnet-Chapelle","at":[5.9988198,50.7302883]}
+{"cc":"be","lang":"de","street":"Rue d'Aix","own":"Aachener Straße","hn":"22","city":"Moresnet-Chapelle","at":[5.9993588,50.7305367]}
+{"cc":"be","lang":"de","street":"Rue Mitoyenne","own":"Neutralstraße","hn":"291","city":"Welkenraedt","at":[5.9726247,50.6690532]}
+{"cc":"be","lang":"de","street":"Rue Hof","own":"Hof","hn":"45","city":"Kelmis - La Calamine","at":[5.9971742,50.7096735]}
+{"cc":"be","lang":"de","street":"Rue de Namur","own":"Namener Straße","hn":"17","city":"Bruxelles - Brussel","at":[4.3596532,50.8406955]}
+{"cc":"be","lang":"de","street":"Taborastraat","own":"Taborgasse","hn":"12","city":"Bruxelles - Brussel","at":[4.3515379,50.8480751]}
+{"cc":"be","lang":"de","street":"Rue des Princes","own":"Prinzenstraße","hn":"12","city":"Bruxelles - Brussel","at":[4.3544151,50.8498711]}
+{"cc":"be","lang":"de","street":"Rue du Baudet","own":"Eselgasse","hn":"9","city":"Bruxelles - Brussel","at":[4.3599491,50.8398382]}
+{"cc":"be","lang":"de","street":"Place du Vingt Août","own":"Platz des 20. August","hn":"20","city":"Liège","at":[5.5749989,50.6405403]}
+{"cc":"be","lang":"de","street":"Rue Bau","own":"Bauweg","hn":"63","city":"Kelmis - La Calamine","at":[6.0042481,50.722598]}
+{"cc":"be","lang":"de","street":"Hauseter Straße","own":"Hauseterstrasse","hn":"1","city":"Kelmis - Hergenrath","at":[6.0436042,50.709522]}
+{"cc":"be","lang":"de","street":"Marktplatz","own":"Klosterstraße","hn":"20","city":"Eupen","at":[6.0319472,50.6306746]}
+{"cc":"be","lang":"de","street":"Rue Bau","own":"Bauweg","hn":"67","city":"Kelmis - La Calamine","at":[6.0043871,50.7228969]}
+{"cc":"be","lang":"de","street":"Kiekenmarkt","own":"Hühnermarkt","hn":"63","city":"Bruxelles - Brussel","at":[4.3514902,50.8483415]}
+{"cc":"be","lang":"de","street":"Rue de Liège","own":"Lütticher Straße","hn":"194","city":"Kelmis / La Calamine","at":[6.0151004,50.7153289]}
+{"cc":"be","lang":"de","street":"Hauseter Straße","own":"Hauseterstrasse","hn":"17","city":"Kelmis","at":[6.0471508,50.7097781]}
+{"cc":"be","lang":"de","street":"Rue du Meiboom","own":"Maibaumgasse","hn":"36","city":"Bruxelles - Brussel","at":[4.3614701,50.8523106]}
+{"cc":"be","lang":"de","street":"Rue du Château","own":"Schlossstraße","hn":"32","city":"Lontzen","at":[6.0094435,50.6797681]}
+{"cc":"be","lang":"de","street":"Rue de la garé","own":"Bahnhofstraße","hn":"47a","city":"Kelmis - Hergenrath","at":[6.040406,50.7077715]}
+{"cc":"be","lang":"de","street":"Rue du Sapin","own":"Tannenbaumstraße","hn":"5","city":"Kelmis / La Calamine","at":[6.0105583,50.7179881]}
+{"cc":"be","lang":"de","street":"Rue de Hauset","own":"Hauseterstrasse","hn":"5","city":"Kelmis - Hergenrath","at":[6.0450658,50.7097246]}
+{"cc":"be","lang":"de","street":"Rue de Hauset","own":"Hauseterstrasse","hn":"6","city":"Kelmis - La Calamine","at":[6.0464922,50.7092835]}
+{"cc":"be","lang":"de","street":"Rue Royale","own":"Königstraße","hn":"66","city":"Bruxelles - Brussel","at":[4.3620121,50.8463672]}
+{"cc":"be","lang":"de","street":"Marktplatz","own":"Klosterstraße","hn":"16","city":"Eupen","at":[6.0318126,50.630819]}
+{"cc":"be","lang":"de","street":"Rue Driesch","own":"Driesch","hn":"30","city":"La Calamine","at":[6.0031293,50.7143368]}
+{"cc":"be","lang":"de","street":"Rue du Marais","own":"Bruchgasse","hn":"13","city":"Bruxelles - Brussel","at":[4.3580391,50.8506915]}
+{"cc":"be","lang":"de","street":"Wiertzstraat","own":"Wiertzstraße","hn":"77","city":"Bruxelles - Brussel","at":[4.3770218,50.8396306]}
+{"cc":"be","lang":"de","street":"Diamantstraat","own":"Diamantstraße","hn":"28","city":"Bree","at":[5.5989428,51.1519484]}
+{"cc":"be","lang":"de","street":"Sint-Annastraat","own":"Annengasse","hn":"36","city":"Bruxelles - Brussel","at":[4.3554322,50.8412246]}
+{"cc":"be","lang":"de","street":"Prinsenhof","own":"Prinzenhof","hn":"2","city":"Gent","at":[3.7184465,51.0578358]}
+{"cc":"be","lang":"de","street":"Rue du Temple","own":"Tempelgasse","hn":"13","city":"Bruxelles - Brussel","at":[4.3518241,50.8395804]}
+{"cc":"be","lang":"de","street":"Rue de Liège","own":"Lütticher Straße","hn":"192","city":"Kelmis / La Calamine","at":[6.0151728,50.7153759]}
+{"cc":"be","lang":"de","street":"Rue du Ruisseau","own":"Bachstraße","hn":"50","city":"Plombières","at":[6.0003687,50.7176458]}
+{"cc":"be","lang":"de","street":"Rue Mitoyenne","own":"Neutralstraße","hn":"897","city":"Welkenraedt — Lontzen","at":[5.996447,50.650233]}
+{"cc":"be","lang":"de","street":"Rue Mitoyenne","own":"Neutralstraße","hn":"296","city":"Lontzen","at":[5.973357,50.6688699]}
+{"cc":"be","lang":"de","street":"Rue de Liège","own":"Lütticher Straße","hn":"317","city":"Kelmis","at":[5.9966403,50.7079063]}
+{"cc":"be","lang":"de","street":"Rue de Liège","own":"Lütticher Straße","hn":"266","city":"Kelmis","at":[6.0100143,50.7129394]}
+{"cc":"be","lang":"de","street":"Rue de Herbesthal","own":"Herbesthaler Straße","hn":"305","city":"Eupen","at":[6.0068184,50.6458652]}
+{"cc":"be","lang":"de","street":"Rue Bau","own":"Bauweg","hn":"13C","city":"Kelmis","at":[6.0038625,50.7147688]}
+{"cc":"be","lang":"de","street":"Rue Montagne de l'Oratoire","own":"Oratorienberg","hn":"20","city":"Bruxelles - Brussel","at":[4.3616969,50.8492931]}
+{"cc":"be","lang":"de","street":"Rue du Textile","own":"Textilstraße","hn":"26","city":"Eupen","at":[6.0207573,50.6447772]}
+{"cc":"be","lang":"de","street":"Koning Boudewijnpromenade","own":"König-Baudouin-Promenade","hn":"10","city":"Oostende","at":[2.903903,51.2268878]}
+{"cc":"be","lang":"de","street":"Rodepoort","own":"Rotentor","hn":"2A","city":"Bruxelles - Brussel","at":[4.350973,50.8392547]}
+{"cc":"be","lang":"de","street":"Rue d'Aix","own":"Aachener Straße","hn":"36","city":"Plombières - Moresnet-Chapelle","at":[5.9999065,50.7308274]}
+{"cc":"be","lang":"de","street":"Rue du Musée","own":"Museumstraße","hn":"8","city":"Bruxelles - Brussel","at":[4.357713,50.8427918]}
+{"cc":"be","lang":"de","street":"Rue de Redange","own":"Redinger Straße","hn":"35","city":"Arlon","at":[5.8202641,49.6912698]}
+{"cc":"be","lang":"de","street":"Place de l'Albertine","own":"Albertinaplatz","hn":"4","city":"Bruxelles - Brussel","at":[4.3552908,50.8442584]}
+{"cc":"be","lang":"de","street":"Leuvenseplein","own":"Löwener Platz","hn":"2","city":"Bruxelles - Brussel","at":[4.3622721,50.8478162]}
+{"cc":"be","lang":"de","street":"Karmelietenstraat","own":"Karmelitergasse","hn":"9A","city":"Bruxelles - Brussel","at":[4.3591329,50.840502]}
+{"cc":"be","lang":"de","street":"Grand-Rue","own":"Große Straße","hn":"76","city":"Arlon","at":[5.816022,49.6833306]}
+{"cc":"be","lang":"de","street":"Grand-Rue","own":"Große Straße","hn":"55","city":"Arlon","at":[5.8159365,49.6831504]}
+{"cc":"be","lang":"de","street":"Avenue de Longwy","own":"Langicher Allee","hn":"332","city":"Arlon","at":[5.8244174,49.6719755]}
+{"cc":"be","lang":"de","street":"Avenue de Longwy","own":"Langicher Allee","hn":"330","city":"Arlon","at":[5.8244147,49.6720459]}
+{"cc":"be","lang":"de","street":"Place Louise","own":"Louisenplatz","hn":"1","city":"Bruxelles - Brussel","at":[4.3557963,50.8354782]}
+{"cc":"be","lang":"de","street":"Koning Boudewijnpromenade","own":"König-Baudouin-Promenade","hn":"20","city":"Oostende","at":[2.9007154,51.2254815]}
+{"cc":"be","lang":"de","street":"Rue Sainte-Anne","own":"Annengasse","hn":"11","city":"Bruxelles - Brussel","at":[4.3553083,50.8413245]}
+{"cc":"be","lang":"de","street":"Rue Paul Reuter","own":"Paul-Reuter-Straße","hn":"1","city":"Arlon","at":[5.8169079,49.6831349]}
+{"cc":"be","lang":"de","street":"Rue du Marché-au-Beurre","own":"Buttermarkt","hn":"3","city":"Arlon","at":[5.8150546,49.6835077]}
+{"cc":"be","lang":"de","street":"Koninginnestraat","own":"Königinstraße","hn":"23","city":"Bruxelles - Brussel","at":[4.3540628,50.8492648]}
+{"cc":"be","lang":"de","street":"Veemarkt","own":"Viehmarkt","hn":"38","city":"Mechelen","at":[4.4847305,51.0288126]}
+{"cc":"be","lang":"de","street":"Rue du Musée","own":"Museumstraße","hn":"45","city":"Arlon","at":[5.8134361,49.6859252]}
+{"cc":"be","lang":"de","street":"Rue du Chevreuil","own":"Rehbockgasse","hn":"1","city":"Bruxelles - Brussel","at":[4.3451085,50.8378805]}
+{"cc":"be","lang":"de","street":"Heuvelstraat","own":"Hügelgasse","hn":"4","city":"Bruxelles - Brussel","at":[4.3538548,50.8467342]}
+{"cc":"be","lang":"de","street":"Rue de la Caserne","own":"Kasernenstraße","hn":"67","city":"Arlon","at":[5.8177655,49.6851636]}
+{"cc":"be","lang":"de","street":"Rue du Musée","own":"Museumstraße","hn":"29","city":"Arlon","at":[5.812838,49.6855944]}
+{"cc":"be","lang":"de","street":"Place du Lieutenant Callemeyn","own":"Lieutenant Callemeyn Platz","hn":"5","city":"Arlon","at":[5.8210402,49.6891304]}
+{"cc":"be","lang":"de","street":"Rue Joseph Netzer","own":"Joseph-Netzer strasse","hn":"1","city":"Arlon","at":[5.8129296,49.6824417]}
+{"cc":"be","lang":"de","street":"Avenue Victor Tesch","own":"Victor-Tesch-Allee","hn":"34","city":"Arlon","at":[5.8135199,49.6812784]}
+{"cc":"be","lang":"de","street":"Steenstraat","own":"Steingasse","hn":"15","city":"Bruxelles - Brussel","at":[4.3495103,50.8473108]}
+{"cc":"be","lang":"de","street":"Rue de la Madeleine","own":"Magdalenengasse","hn":"63","city":"Bruxelles - Brussel","at":[4.355447,50.8446501]}
+{"cc":"be","lang":"de","street":"Wellingtonstraat","own":"Wellingtonstraße","hn":"15","city":"Oostende","at":[2.906961,51.2261107]}
+{"cc":"be","lang":"de","street":"Impasse du Cheval","own":"Pferdegäßchen","hn":"9","city":"Bruxelles - Brussel","at":[4.3540654,50.8515587]}
+{"cc":"be","lang":"de","street":"Rue des Faubourgs","own":"Vorstadt","hn":"19","city":"Arlon","at":[5.8116958,49.6843921]}
+{"cc":"be","lang":"de","street":"Kuipersstraat","own":"Böttchergasse","hn":"1","city":"Bruxelles - Brussel","at":[4.3464415,50.8359472]}
+{"cc":"be","lang":"de","street":"Rue de Bastogne","own":"Bastnacher Straße","hn":"20","city":"Arlon","at":[5.8100658,49.687011]}
+{"cc":"be","lang":"de","street":"Marché-aux-Légumes","own":"Krautmarkt","hn":"11","city":"Arlon","at":[5.8131701,49.6838143]}
+{"cc":"be","lang":"de","street":"Marché-aux-Légumes","own":"Krautmarkt","hn":"13","city":"Arlon","at":[5.8132873,49.6838253]}
+{"cc":"be","lang":"de","street":"Rue Saint-Nicolas","own":"Rue de la Schlaus","hn":"5","city":"Autelhaut","at":[5.8423953,49.6506917]}
+{"cc":"be","lang":"de","street":"Rue de Diekirch","own":"Diekircher Straße","hn":"12","city":"Arlon","at":[5.8122673,49.6845539]}
+{"cc":"be","lang":"de","street":"Place du Docteur Hollenfeltz","own":"Krautmarkt","hn":"2","city":"Arlon","at":[5.8135653,49.6840838]}
+{"cc":"be","lang":"de","street":"Place du Docteur Hollenfeltz","own":"Krautmarkt","hn":"3","city":"Arlon","at":[5.8135773,49.6840469]}
+{"cc":"be","lang":"de","street":"Zilverstraat","own":"Silbergasse","hn":"6","city":"Bruxelles - Brussel","at":[4.3554365,50.8504174]}
+{"cc":"be","lang":"de","street":"Rue de la Porte Neuve","own":"Neutorgasse","hn":"14","city":"Arlon","at":[5.814354,49.6847547]}
+{"cc":"be","lang":"de","street":"Zilverstraat","own":"Silbergasse","hn":"4","city":"Bruxelles - Brussel","at":[4.3554088,50.8503859]}
+{"cc":"be","lang":"de","street":"Rue du Palais de Justice","own":"Vorstadt","hn":"14","city":"Arlon","at":[5.8130737,49.6835456]}
+{"cc":"be","lang":"de","street":"Rue des Capucins","own":"Kapuzinergasse","hn":"17","city":"Arlon","at":[5.8146737,49.684158]}
+{"cc":"be","lang":"de","street":"Rue de la Caserne","own":"Kasernenstraße","hn":"9","city":"Arlon","at":[5.8150697,49.6857139]}
+{"cc":"be","lang":"de","street":"Rue du Meiboom","own":"Maibaumgasse","hn":"24","city":"Bruxelles - Brussel","at":[4.3610037,50.8516815]}
+{"cc":"be","lang":"de","street":"Leuvenseplein","own":"Löwener Platz","hn":"4","city":"Bruxelles - Brussel","at":[4.3622751,50.8478616]}
+{"cc":"be","lang":"de","street":"Rue Saint-Nicolas","own":"Rue de la Schlaus","hn":"13","city":"Autelhaut","at":[5.8433475,49.651056]}
+{"cc":"be","lang":"de","street":"Rue Scheuer","own":"Scheuerstraße","hn":"93","city":"Arlon","at":[5.8069563,49.6887376]}
+{"cc":"be","lang":"de","street":"Rue Scheuer","own":"Scheuerstraße","hn":"95","city":"Arlon","at":[5.8069548,49.6887953]}
+{"cc":"be","lang":"de","street":"Avenue de Mersch","own":"Merscher Avenue","hn":"11","city":"Arlon","at":[5.825523,49.6852946]}
+{"cc":"be","lang":"de","street":"Rue des Thermes Romains","own":"Römerbadgasse","hn":"75","city":"Arlon","at":[5.8173548,49.6813352]}
+{"cc":"be","lang":"de","street":"Place du Lieutenant Callemeyn","own":"Lieutenant Callemeyn Platz","hn":"3","city":"Arlon","at":[5.821315,49.6898372]}
+{"cc":"be","lang":"de","street":"Avenue de Luxembourg","own":"Luxemburger Straße","hn":"124","city":"Arlon","at":[5.8263094,49.6727565]}
+{"cc":"be","lang":"de","street":"Avenue de Luxembourg","own":"Luxemburger Straße","hn":"126","city":"Arlon","at":[5.8263991,49.6727262]}
+{"cc":"be","lang":"de","street":"Avenue Victor Tesch","own":"Victor-Tesch-Allee","hn":"80","city":"Arlon","at":[5.8171728,49.6817968]}
+{"cc":"be","lang":"de","street":"Rue de Bitburg","own":"Bitburger Straße","hn":"27","city":"Arlon","at":[5.8045795,49.6942325]}
+{"cc":"be","lang":"de","street":"Edmond Laponstraat","own":"Edmond-Lapon-Straße","hn":"1","city":"Oostende","at":[2.9089616,51.2252107]}
+{"cc":"be","lang":"de","street":"Rue de Sesselich","own":"Sesselicher Straße","hn":"2","city":"Arlon","at":[5.8114186,49.6774722]}
+{"cc":"be","lang":"de","street":"Route d'Arlon","own":"Arelerstraße","hn":"12","city":"Martelange","at":[5.7424408,49.8320491]}
+{"cc":"be","lang":"de","street":"Rue des Brodeurs","own":"Stickergasse","hn":"3","city":"Bruxelles - Brussel","at":[4.345795,50.8360046]}
+{"cc":"be","lang":"de","street":"Route de Luxembourg","own":"Luxemburger Straße","hn":"151","city":"Arlon","at":[5.8290098,49.6694289]}
+{"cc":"be","lang":"de","street":"Outrewarche","own":"In der Spinnerei","hn":"75","city":"Robertville","at":[6.1417774,50.4484274]}
+{"cc":"be","lang":"de","street":"Place de la Bourse","own":"Börsenplatz","hn":"1","city":"Bruxelles - Brussel","at":[4.3489514,50.8482933]}
+{"cc":"be","lang":"de","street":"Rue Mon Antône","own":"Antönchen","hn":"80","city":"Faymonville","at":[6.1569403,50.4119811]}
+{"cc":"be","lang":"de","street":"Route de Saint-Vith","own":"Bochholz","hn":"136","city":"Beho","at":[6.0032014,50.2226242]}
+{"cc":"be","lang":"de","street":"Rue Saint-Laurent","own":"Lorenzgasse","hn":"2","city":"Bruxelles - Brussel","at":[4.3591447,50.8500989]}
+{"cc":"be","lang":"de","street":"Koninginnegalerij","own":"Königinnengalerie","hn":"3","city":"Bruxelles - Brussel","at":[4.3544308,50.8469668]}
+{"cc":"be","lang":"de","street":"Champagne","own":"Gringertz","hn":"11","city":"Waimes","at":[6.1409635,50.4374006]}
+{"cc":"be","lang":"de","street":"Rue Mon Antône","own":"Antönchen","hn":"79A","city":"Faymonville","at":[6.1567782,50.4123928]}
+{"cc":"be","lang":"de","street":"Champagne","own":"Gringertz","hn":"7","city":"Waimes","at":[6.1402758,50.4368483]}
+{"cc":"be","lang":"de","street":"Beho","own":"Bochholz","hn":"144","city":"Beho","at":[6.0041322,50.2230141]}
+{"cc":"be","lang":"de","street":"Beursplein","own":"Börsenplatz","hn":"2","city":"Bruxelles - Brussel","at":[4.3489783,50.8483203]}
+{"cc":"be","lang":"de","street":"Rue de l'Or","own":"Goldengasse","hn":"264B","city":"Nothomb","at":[5.7896869,49.7715271]}
+{"cc":"be","lang":"de","street":"Voie de la Liberté","own":"Freiheitsweg","hn":"53","city":"Attert","at":[5.789497,49.7467538]}
+{"cc":"be","lang":"de","street":"Voie de la Liberté","own":"Freiheitsweg","hn":"60","city":"Attert","at":[5.7899923,49.7472208]}
+{"cc":"be","lang":"de","street":"Voie de Post","own":"Passerweg","hn":"87","city":"Nothomb","at":[5.7861937,49.7683685]}
+{"cc":"be","lang":"de","street":"Rue de Viville","own":"Altenhofener Straße","hn":"198","city":"Metzert","at":[5.7914429,49.7211654]}
+{"cc":"be","lang":"de","street":"Korte Beenhouwersstraat","own":"Kleine Fleischergasse","hn":"7","city":"Bruxelles - Brussel","at":[4.3533777,50.8475392]}
+{"cc":"be","lang":"de","street":"Rue du Wäschbour","own":"Wäschburerweg","hn":"31","city":"Arlon","at":[5.8082451,49.6937301]}
+{"cc":"be","lang":"de","street":"Bruidsstraat","own":"Brautgasse","hn":"33","city":"Bruxelles - Brussel","at":[4.3546465,50.8534703]}
+{"cc":"be","lang":"de","street":"Wolvengracht","own":"Wolfsgraben","hn":"34A","city":"Bruxelles - Brussel","at":[4.3548422,50.8502469]}
+{"cc":"be","lang":"de","street":"Rue du Wäschbour","own":"Wäschburerweg","hn":"23","city":"Arlon","at":[5.8087379,49.6932834]}
+{"cc":"be","lang":"de","street":"Petite rue au Beurre","own":"Kleine Buttergasse","hn":"1","city":"Bruxelles - Brussel","at":[4.3519862,50.8480105]}
+{"cc":"be","lang":"de","street":"Rue de Frassem","own":"Frassemer Straße","hn":"37","city":"Arlon","at":[5.8170105,49.6867764]}
+{"cc":"be","lang":"de","street":"Peterseliestraat","own":"Petersiliengasse","hn":"2","city":"Bruxelles - Brussel","at":[4.3567263,50.8516007]}
+{"cc":"be","lang":"de","street":"Grand-Place","own":"Großer Markt","hn":"3","city":"Bruxelles - Brussel","at":[4.3519818,50.8470588]}
+{"cc":"be","lang":"de","street":"Rue de la Poste","own":"Postgasse","hn":"17","city":"Arlon","at":[5.8146077,49.6828515]}
+{"cc":"be","lang":"de","street":"Rue Saint-Jean","own":"Johannesgasse","hn":"42","city":"Arlon","at":[5.8186381,49.6836086]}
+{"cc":"be","lang":"de","street":"Route de Warnach","own":"Warnacher Straße","hn":"18","city":"Tintange","at":[5.7487133,49.8769597]}
+{"cc":"be","lang":"de","street":"Route de Warnach","own":"Warnacher Straße","hn":"20","city":"Tintange","at":[5.7490822,49.8771245]}
+{"cc":"be","lang":"de","street":"Rue de la Fontaine","own":"Brunnenweg","hn":"271","city":"Attert","at":[5.785938,49.7505845]}
+{"cc":"be","lang":"de","street":"Cherain","own":"Keren","hn":"6B","city":"Cherain","at":[5.8688694,50.1810107]}
+{"cc":"be","lang":"de","street":"Montleban","own":"Mauer","hn":"27","city":"Montleban","at":[5.8351419,50.1887886]}
+{"cc":"be","lang":"de","street":"Montleban","own":"Mauer","hn":"31b","city":"Montleban","at":[5.8338058,50.190549]}
+{"cc":"be","lang":"de","street":"Rue Paul Reuter","own":"Paul-Reuter-Straße","hn":"51","city":"Arlon","at":[5.8184694,49.6838254]}
+{"cc":"be","lang":"de","street":"Rue de la Fontaine","own":"Brunnenweg","hn":"290","city":"Attert","at":[5.7826797,49.7497877]}
+{"cc":"be","lang":"de","street":"Rue de l'Or","own":"Goldengasse","hn":"264A","city":"Nothomb","at":[5.7895993,49.7716573]}
+{"cc":"be","lang":"de","street":"Rue du Vingt-Cinq Août","own":"Straße des 25. August","hn":"10","city":"Arlon","at":[5.8120166,49.6837062]}
+{"cc":"be","lang":"de","street":"Rue de Viville","own":"Altenhofener Straße","hn":"190","city":"Metzert","at":[5.7913457,49.7221619]}
+{"cc":"be","lang":"de","street":"Cherain","own":"Keren","hn":"4b","city":"Cherain","at":[5.8694404,50.1811937]}
+{"cc":"be","lang":"de","street":"Rue de la Synagogue","own":"Synagogengasse","hn":"24","city":"Arlon","at":[5.818716,49.6825351]}
+{"cc":"be","lang":"de","street":"Rue de Frassem","own":"Frassemer Straße","hn":"41","city":"Arlon","at":[5.8171015,49.6868876]}
+{"cc":"be","lang":"de","street":"Leopoldstraat","own":"Leopoldstraße","hn":"6","city":"Bruxelles - Brussel","at":[4.3549495,50.8497662]}
+{"cc":"be","lang":"de","street":"Voie de Post","own":"Passerweg","hn":"84","city":"Nothomb","at":[5.7858957,49.7687354]}
+{"cc":"be","lang":"de","street":"Rue de Viville","own":"Altenhofener Straße","hn":"187","city":"Attert","at":[5.7918219,49.7222752]}
+{"cc":"be","lang":"de","street":"Bergstraat","own":"Berggasse","hn":"66","city":"Bruxelles - Brussel","at":[4.356705,50.8476067]}
+{"cc":"be","lang":"de","street":"Rue de Seymerich","own":"Seymericher Straße","hn":"33","city":"Arlon","at":[5.8182663,49.6856317]}
+{"cc":"be","lang":"de","street":"Place de la Nation","own":"Platz der Nation","hn":"4","city":"Bruxelles - Brussel","at":[4.3651146,50.8467287]}
+{"cc":"be","lang":"de","street":"Ruelle des Jardins","own":"Gärtengasse","hn":"8","city":"Arlon","at":[5.8171717,49.6819308]}
+{"cc":"be","lang":"de","street":"Rue des Charpentiers","own":"Zimmermannsgasse","hn":"6","city":"Bruxelles - Brussel","at":[4.3466405,50.8355787]}
+{"cc":"be","lang":"de","street":"Rue du Vingt-Cinq Août","own":"Straße des 25. August","hn":"4","city":"Arlon","at":[5.8118248,49.6839492]}
+{"cc":"be","lang":"de","street":"Rue de Louvain","own":"Löwener Straße","hn":"20","city":"Bruxelles - Brussel","at":[4.3640472,50.8476163]}
+{"cc":"be","lang":"de","street":"Rue de la Grand-Place","own":"Marktgasse","hn":"2","city":"Arlon","at":[5.8144017,49.6842609]}
+{"cc":"be","lang":"de","street":"Rue Montagne de l'Oratoire","own":"Oratorienberg","hn":"1","city":"Bruxelles - Brussel","at":[4.3617715,50.8489399]}
+{"cc":"be","lang":"de","street":"Bovigny","own":"Bowies","hn":"59","city":"Gouvy","at":[5.9174273,50.2245957]}
+{"cc":"be","lang":"de","street":"Beho","own":"Bochholz","hn":"109","city":"Beho","at":[5.9726596,50.2205457]}
+{"cc":"be","lang":"de","street":"Grote Markt","own":"Großer Marktplatz","hn":"43","city":"Lier","at":[4.5688863,51.1317099]}
+{"cc":"be","lang":"de","street":"Edmond Laponstraat","own":"Edmond-Lapon-Straße","hn":"2","city":"Oostende","at":[2.9089978,51.2249966]}
+{"cc":"be","lang":"de","street":"Rue des Chapeliers","own":"Hutmachergasse","hn":"23","city":"Bruxelles - Brussel","at":[4.3523067,50.8455927]}
+{"cc":"be","lang":"de","street":"Begijnhof","own":"Beginenhof","hn":"24","city":"Hoogstraten","at":[4.7639047,51.4033443]}
+{"cc":"be","lang":"de","street":"Rue du Nord","own":"Nordstraße","hn":"34","city":"Bruxelles - Brussel","at":[4.367896,50.8494572]}
+{"cc":"be","lang":"de","street":"Begijnhof","own":"Beginenhof","hn":"9","city":"Overijse","at":[4.5372538,50.7704055]}
+{"cc":"be","lang":"de","street":"Begijnhof","own":"Beginenhof","hn":"1","city":"Aarschot","at":[4.8308252,50.985845]}
+{"cc":"be","lang":"de","street":"Begijnhof","own":"Beginenhof","hn":"17","city":"Overijse","at":[4.5351566,50.7699563]}
+{"cc":"be","lang":"de","street":"Borduurdersstraat","own":"Stickergasse","hn":"11","city":"Bruxelles - Brussel","at":[4.3453173,50.8356106]}
+{"cc":"be","lang":"de","street":"Koppelkist","own":"Flachsmarkt","hn":"1","city":"Tongeren","at":[5.4648371,50.7803202]}
+{"cc":"be","lang":"de","street":"Begijnhof","own":"Beginenhof","hn":"15","city":"Arendonk","at":[5.0914725,51.3229088]}
+{"cc":"be","lang":"de","street":"Begijnhof","own":"Beginenhof","hn":"7-9","city":"Arendonk","at":[5.0913768,51.3224283]}
+{"cc":"be","lang":"de","street":"Rue de la Chancellerie","own":"Kanzleigasse","hn":"11","city":"Bruxelles - Brussel","at":[4.3609495,50.8461991]}
+{"cc":"be","lang":"de","street":"Boomstraat","own":"Baumgasse","hn":"8","city":"Bruxelles - Brussel","at":[4.3540025,50.8389849]}
+{"cc":"be","lang":"de","street":"Rue de la Croix de Fer","own":"Eisernkreuzstraße","hn":"49","city":"Bruxelles - Brussel","at":[4.3647618,50.8480264]}
+{"cc":"be","lang":"de","street":"IJzerenkruisstraat","own":"Eisernkreuzstraße","hn":"50","city":"Bruxelles - Brussel","at":[4.3655096,50.8482988]}
+{"cc":"be","lang":"de","street":"Kaasmarkt","own":"Käsemarkt","hn":"14","city":"Bruxelles - Brussel","at":[4.3531322,50.8458057]}
+{"cc":"be","lang":"de","street":"Korte Boterstraat","own":"Kleine Buttergasse","hn":"12","city":"Bruxelles - Brussel","at":[4.3517931,50.8477577]}
+{"cc":"be","lang":"de","street":"Rue des Brasseurs","own":"Brauergasse","hn":"2","city":"Bruxelles - Brussel","at":[4.3520254,50.8460751]}
+{"cc":"be","lang":"de","street":"Rue de la Porte Rouge","own":"Rotentor","hn":"8","city":"Bruxelles - Brussel","at":[4.3511423,50.8391662]}
+{"cc":"be","lang":"de","street":"Museumstraat","own":"Museumstraße","hn":"9","city":"Bruxelles - Brussel","at":[4.3583536,50.842232]}
+{"cc":"be","lang":"de","street":"Rue Thérésienne","own":"Theresiengasse","hn":"14","city":"Bruxelles - Brussel","at":[4.3614588,50.8400195]}
+{"cc":"be","lang":"de","street":"Place de la Monnaie","own":"Münzplatz","hn":"10","city":"Bruxelles - Brussel","at":[4.3527594,50.8498325]}
+{"cc":"be","lang":"de","street":"Rue des Brasseurs","own":"Brauergasse","hn":"3","city":"Bruxelles - Brussel","at":[4.3519074,50.8459734]}
+{"cc":"be","lang":"de","street":"Rue du Marché aux Herbes","own":"Kräutermarkt","hn":"53","city":"Bruxelles - Brussel","at":[4.3528066,50.8473941]}
+{"cc":"be","lang":"de","street":"Louizalaan","own":"Louisenallee","hn":"9","city":"Bruxelles - Brussel","at":[4.35575,50.8349945]}
+{"cc":"be","lang":"de","street":"Kolenmarkt","own":"Kohlenmarkt","hn":"69","city":"Bruxelles - Brussel","at":[4.3483542,50.8459683]}
+{"cc":"be","lang":"de","street":"Kolenmarkt","own":"Kohlenmarkt","hn":"75","city":"Bruxelles - Brussel","at":[4.3482744,50.8458888]}
+{"cc":"be","lang":"de","street":"Rue Saint-Ghislain","own":"Gislenusgasse","hn":"30","city":"Bruxelles - Brussel","at":[4.3472401,50.83937]}
+{"cc":"be","lang":"de","street":"Sint-Gisleinsstraat","own":"Gislenusgasse","hn":"28","city":"Bruxelles - Brussel","at":[4.3472001,50.839364]}
+{"cc":"be","lang":"de","street":"Rue Ducale","own":"Herzogstraße","hn":"37","city":"Bruxelles - Brussel","at":[4.3665429,50.8452125]}
+{"cc":"be","lang":"de","street":"Boterstraat","own":"Buttergasse","hn":"51","city":"Bruxelles - Brussel","at":[4.3520298,50.8472611]}
+{"cc":"be","lang":"de","street":"Beenhouwersstraat","own":"Fleischergasse","hn":"62","city":"Bruxelles - Brussel","at":[4.3556516,50.8475903]}
+{"cc":"be","lang":"de","street":"Huidevettersstraat","own":"Gerbergasse","hn":"130","city":"Bruxelles - Brussel","at":[4.3445669,50.8377417]}
+{"cc":"be","lang":"de","street":"Rue de Laeken","own":"Lakener Straße","hn":"118","city":"Bruxelles - Brussel","at":[4.3520399,50.8547513]}
+{"cc":"be","lang":"de","street":"Lakensestraat","own":"Lakener Straße","hn":"120","city":"Bruxelles - Brussel","at":[4.3520513,50.8548024]}
+{"cc":"be","lang":"de","street":"Avenue Louise","own":"Louisenallee","hn":"213","city":"Bruxelles - Brussel","at":[4.364439,50.8261699]}
+{"cc":"be","lang":"de","street":"Kernstraat","own":"Kerngasse","hn":"40","city":"Bruxelles - Brussel","at":[4.3601605,50.8391356]}
+{"cc":"be","lang":"de","street":"Zeehondstraat","own":"Seehundgasse","hn":"20","city":"Bruxelles - Brussel","at":[4.3472036,50.8517489]}
+{"cc":"be","lang":"de","street":"Kernstraat","own":"Kerngasse","hn":"30","city":"Bruxelles - Brussel","at":[4.3599284,50.839471]}
+{"cc":"be","lang":"de","street":"Wolstraat","own":"Wollgasse","hn":"36","city":"Bruxelles - Brussel","at":[4.3554963,50.8379545]}
+{"cc":"be","lang":"de","street":"Kleine Zavel","own":"Kleiner Sand","hn":"16","city":"Bruxelles - Brussel","at":[4.356112,50.8393545]}
+{"cc":"be","lang":"de","street":"Rue Saint-Laurent","own":"Lorenzgasse","hn":"36","city":"Bruxelles - Brussel","at":[4.3600687,50.8506078]}
+{"cc":"be","lang":"de","street":"Rue du Congrès","own":"Kongreßstraße","hn":"43","city":"Bruxelles - Brussel","at":[4.3670841,50.8492365]}
+{"cc":"be","lang":"de","street":"Congresstraat","own":"Kongreßstraße","hn":"30","city":"Bruxelles - Brussel","at":[4.3667909,50.8494697]}
+{"cc":"be","lang":"de","street":"Hallepoortlaan","own":"Hallesches Tor","hn":"25","city":"Saint-Gilles - Sint-Gillis","at":[4.3423785,50.8333451]}
+{"cc":"be","lang":"de","street":"Groot Eiland","own":"Große Insel","hn":"16","city":"Bruxelles - Brussel","at":[4.3471178,50.8472882]}
+{"cc":"be","lang":"de","street":"Nieuwbrug","own":"Neue Brücke","hn":"39","city":"Bruxelles - Brussel","at":[4.3548738,50.8535418]}
+{"cc":"be","lang":"de","street":"Rue du Marché aux Herbes","own":"Kräutermarkt","hn":"63","city":"Bruxelles - Brussel","at":[4.3531527,50.8471372]}
+{"cc":"be","lang":"de","street":"Rue de la Grande Île","own":"Große Insel","hn":"72","city":"Bruxelles - Brussel","at":[4.3463496,50.8458257]}
+{"cc":"be","lang":"de","street":"Sint-Michielsstraat","own":"Michaelsgasse","hn":"29","city":"Bruxelles - Brussel","at":[4.3549966,50.8521701]}
+{"cc":"be","lang":"de","street":"Broekstraat","own":"Bruchgasse","hn":"31","city":"Bruxelles - Brussel","at":[4.358333,50.8509439]}
+{"cc":"be","lang":"de","street":"Nieuwbrug","own":"Neue Brücke","hn":"56","city":"Bruxelles - Brussel","at":[4.3552567,50.853605]}
+{"cc":"be","lang":"de","street":"Rue de la Roue","own":"Radgasse","hn":"27","city":"Bruxelles - Brussel","at":[4.3459871,50.841647]}
+{"cc":"be","lang":"de","street":"Radstraat","own":"Radgasse","hn":"16","city":"Bruxelles - Brussel","at":[4.3461616,50.8418374]}
+{"cc":"be","lang":"de","street":"Veemarkt","own":"Viehmarkt","hn":"34","city":"Mechelen","at":[4.4845925,51.0287975]}
+{"cc":"be","lang":"de","street":"Galerie Ravenstein","own":"Ravensteingalerie","hn":"25","city":"Bruxelles - Brussel","at":[4.3580222,50.8449033]}
+{"cc":"be","lang":"de","street":"Galerie Ravenstein","own":"Ravensteingalerie","hn":"29","city":"Bruxelles - Brussel","at":[4.3581059,50.8448581]}
+{"cc":"be","lang":"de","street":"Rue de Flandre","own":"Flämische Straße","hn":"188","city":"Bruxelles - Brussel","at":[4.3424224,50.8530112]}
+{"cc":"be","lang":"de","street":"Vlaamsesteenweg","own":"Flämische Straße","hn":"41","city":"Bruxelles - Brussel","at":[4.3466568,50.8515115]}
+{"cc":"be","lang":"de","street":"Martelaarsplein","own":"Märtyrerplatz","hn":"23","city":"Bruxelles - Brussel","at":[4.3561892,50.8519571]}
+{"cc":"be","lang":"de","street":"Rue Léopold","own":"Leopoldstraße","hn":"7","city":"Bruxelles - Brussel","at":[4.3545664,50.8491863]}
+{"cc":"be","lang":"de","street":"Borgval","own":"Burgwall","hn":"5","city":"Bruxelles - Brussel","at":[4.3484486,50.8476335]}
+{"cc":"be","lang":"de","street":"Borgval","own":"Burgwall","hn":"16","city":"Bruxelles - Brussel","at":[4.3476844,50.8477433]}
+{"cc":"be","lang":"de","street":"Rue du Vieux Marché aux Grains","own":"Alter Kornmarkt","hn":"51","city":"Bruxelles - Brussel","at":[4.3455373,50.8491617]}
+{"cc":"be","lang":"de","street":"Rue des Sables","own":"Sandgasse","hn":"14","city":"Bruxelles - Brussel","at":[4.3594021,50.8512414]}
+{"cc":"be","lang":"de","street":"Rue Christine","own":"Christinengasse","hn":"6C","city":"Bruxelles - Brussel","at":[4.3512405,50.8394198]}
+{"cc":"be","lang":"de","street":"Zeehondstraat","own":"Seehundgasse","hn":"1","city":"Bruxelles - Brussel","at":[4.3469379,50.8514657]}
+{"cc":"be","lang":"de","street":"Tempelstraat","own":"Tempelgasse","hn":"6","city":"Bruxelles - Brussel","at":[4.3513498,50.8398811]}
+{"cc":"be","lang":"de","street":"Rue de la Blanchisserie","own":"Bleichergasse","hn":"27","city":"Bruxelles - Brussel","at":[4.358656,50.8532755]}
+{"cc":"be","lang":"de","street":"Mont des Arts","own":"Kunstberg","hn":"12","city":"Bruxelles - Brussel","at":[4.3576232,50.8443201]}
+{"cc":"be","lang":"de","street":"Karmelietenstraat","own":"Karmelitergasse","hn":"9","city":"Bruxelles - Brussel","at":[4.3591918,50.8405081]}
+{"cc":"be","lang":"de","street":"Rue du Cyprès","own":"Zypressengasse","hn":"5","city":"Bruxelles - Brussel","at":[4.3503068,50.8520897]}
+{"cc":"be","lang":"de","street":"Zaterdagplein","own":"Samstagsberg","hn":"22","city":"Bruxelles - Brussel","at":[4.3500561,50.851315]}
+{"cc":"be","lang":"de","street":"Grote Markt","own":"Großer Marktplatz","hn":"38","city":"Mechelen","at":[4.4797597,51.0278257]}
+{"cc":"be","lang":"de","street":"Bergstraat","own":"Berggasse","hn":"38","city":"Bruxelles - Brussel","at":[4.3556773,50.847116]}
+{"cc":"be","lang":"de","street":"Zwarte Lievevrouwstraat","own":"Schwarzfrauengasse","hn":"16","city":"Bruxelles - Brussel","at":[4.3492602,50.8500962]}
+{"cc":"be","lang":"de","street":"Rue des Orfèvres","own":"Goldschmiedegasse","hn":"3","city":"Bruxelles - Brussel","at":[4.3455609,50.8360972]}
+{"cc":"be","lang":"de","street":"Rue Sainte-Catherine","own":"Katharinengasse","hn":"22","city":"Bruxelles - Brussel","at":[4.3479569,50.8497783]}
+{"cc":"be","lang":"de","street":"Rue Sainte-Catherine","own":"Katharinengasse","hn":"33","city":"Bruxelles - Brussel","at":[4.3479064,50.850103]}
+{"cc":"be","lang":"de","street":"Rue du Béguinage","own":"Beginenhofgasse","hn":"7","city":"Bruxelles - Brussel","at":[4.3495126,50.8529922]}
+{"cc":"be","lang":"de","street":"Grand-Place","own":"Großer Markt","hn":"38","city":"Bruxelles - Brussel","at":[4.3523755,50.8472514]}
+{"cc":"be","lang":"de","street":"Kapucijnenstraat","own":"Kapuzinergasse","hn":"30","city":"Bruxelles - Brussel","at":[4.3468872,50.8384233]}
+{"cc":"be","lang":"de","street":"Rue des Harengs","own":"Heringsgasse","hn":"2","city":"Bruxelles - Brussel","at":[4.3533443,50.8470888]}
+{"cc":"be","lang":"de","street":"Rue du Cyprès","own":"Zypressengasse","hn":"9","city":"Bruxelles - Brussel","at":[4.3502086,50.8522189]}
+{"cc":"be","lang":"de","street":"Place du Béguinage","own":"Beginenhof","hn":"6","city":"Bruxelles - Brussel","at":[4.3497369,50.8523459]}
+{"cc":"be","lang":"de","street":"Begijnhofstraat","own":"Beginenhofgasse","hn":"12","city":"Bruxelles - Brussel","at":[4.3493748,50.8529015]}
+{"cc":"be","lang":"de","street":"Rue d'Anderlecht","own":"Anderlechter Straße","hn":"159","city":"Bruxelles - Brussel","at":[4.3405024,50.8454449]}
+{"cc":"be","lang":"de","street":"Anderlechtsesteenweg","own":"Anderlechter Straße","hn":"162A","city":"Bruxelles - Brussel","at":[4.3404119,50.8451376]}
+{"cc":"be","lang":"de","street":"Rue Royale","own":"Königstraße","hn":"10","city":"Bruxelles - Brussel","at":[4.360367,50.8432993]}
+{"cc":"be","lang":"de","street":"Rue des Hirondelles","own":"Schwalbengasse","hn":"18","city":"Bruxelles - Brussel","at":[4.3513426,50.8523231]}
+{"cc":"be","lang":"de","street":"Rue Belliard","own":"Belliardstraße","hn":"133","city":"Bruxelles - Brussel","at":[4.3786424,50.839861]}
+{"cc":"be","lang":"de","street":"Stoelenmakersstraat","own":"Tischlergasse","hn":"11","city":"Bruxelles - Brussel","at":[4.3455391,50.8354988]}
+{"cc":"be","lang":"de","street":"Kuipersstraat","own":"Böttchergasse","hn":"3","city":"Bruxelles - Brussel","at":[4.3462814,50.8358151]}
+{"cc":"be","lang":"de","street":"Mechelsestraat","own":"Mechelner Straße","hn":"44","city":"Bruxelles - Brussel","at":[4.356892,50.8542321]}
+{"cc":"be","lang":"de","street":"Rue Saint-Pierre","own":"Petersgasse","hn":"27","city":"Bruxelles - Brussel","at":[4.3553799,50.8544774]}
+{"cc":"be","lang":"de","street":"Goudsmedenstraat","own":"Goldschmiedegasse","hn":"9","city":"Bruxelles - Brussel","at":[4.345095,50.8357163]}
+{"cc":"be","lang":"de","street":"Sint-Goriksplein","own":"St. Gaugerichplatz","hn":"19","city":"Bruxelles - Brussel","at":[4.3468197,50.8478588]}
+{"cc":"be","lang":"de","street":"Sint-Goriksplein","own":"St. Gaugerichplatz","hn":"25B","city":"Bruxelles - Brussel","at":[4.3472499,50.8477146]}
+{"cc":"be","lang":"de","street":"Rue du Fossé aux Loups","own":"Wolfsgraben","hn":"36A","city":"Bruxelles - Brussel","at":[4.3549916,50.850196]}
+{"cc":"be","lang":"de","street":"Sinter-Goedeleplein","own":"St. Gudulaplatz","hn":"23","city":"Bruxelles - Brussel","at":[4.3607374,50.8474128]}
+{"cc":"be","lang":"de","street":"Schoenmarkt","own":"Schustermarkt","hn":"1","city":"Mechelen","at":[4.4797216,51.027783]}
+{"cc":"be","lang":"de","street":"Schoenmarkt","own":"Schustermarkt","hn":"4","city":"Mechelen","at":[4.4797812,51.0275951]}
+{"cc":"be","lang":"de","street":"Steenweg","own":"Steinweg","hn":"46","city":"Mechelen","at":[4.4790195,51.0276261]}
+{"cc":"be","lang":"de","street":"Rue du Colombier","own":"Taubenschlaggasse","hn":"8","city":"Bruxelles - Brussel","at":[4.3549891,50.8525408]}
+{"cc":"be","lang":"de","street":"Rue des Renards","own":"Fuchsgasse","hn":"3","city":"Bruxelles - Brussel","at":[4.3473969,50.8370419]}
+{"cc":"be","lang":"de","street":"Place Louise","own":"Louisenplatz","hn":"8","city":"Saint-Gilles - Sint-Gillis","at":[4.3551339,50.8352594]}
+{"cc":"be","lang":"de","street":"Zuidstraat","own":"Südstraße","hn":"55","city":"Bruxelles - Brussel","at":[4.349643,50.846178]}
+{"cc":"be","lang":"de","street":"Rue du Midi","own":"Südstraße","hn":"23","city":"Bruxelles - Brussel","at":[4.3501762,50.8469299]}
+{"cc":"be","lang":"de","street":"Rue du Miroir","own":"Spiegelgasse","hn":"31","city":"Bruxelles - Brussel","at":[4.3481331,50.8397088]}
+{"cc":"be","lang":"de","street":"Spiegelstraat","own":"Spiegelgasse","hn":"33","city":"Bruxelles - Brussel","at":[4.3481564,50.8396959]}
+{"cc":"be","lang":"de","street":"Rue de la Fontaine","own":"Brunnengasse","hn":"17","city":"Bruxelles - Brussel","at":[4.3428235,50.8401439]}
+{"cc":"be","lang":"de","street":"Galerie de la Reine","own":"Königinnengalerie","hn":"21","city":"Bruxelles - Brussel","at":[4.3547793,50.8474276]}
+{"cc":"be","lang":"de","street":"Bloemenstraat","own":"Blumengasse","hn":"20","city":"Bruxelles - Brussel","at":[4.3525427,50.8529657]}
+{"cc":"be","lang":"de","street":"Koolstraat","own":"Kohlgasse","hn":"27","city":"Bruxelles - Brussel","at":[4.3572824,50.852043]}
+{"cc":"be","lang":"de","street":"Bloemenstraat","own":"Blumengasse","hn":"3","city":"Bruxelles - Brussel","at":[4.3522953,50.8525229]}
+{"cc":"be","lang":"de","street":"Rue des Hirondelles","own":"Schwalbengasse","hn":"14","city":"Bruxelles - Brussel","at":[4.3514622,50.8522972]}
+{"cc":"be","lang":"de","street":"Peterseliestraat","own":"Petersiliengasse","hn":"8","city":"Bruxelles - Brussel","at":[4.3571601,50.8512554]}
+{"cc":"be","lang":"de","street":"Rue aux Choux","own":"Kohlgasse","hn":"45","city":"Bruxelles - Brussel","at":[4.3580202,50.8520606]}
+{"cc":"be","lang":"de","street":"Gemeenteplein","own":"Gemeindeplatz","hn":"15","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3383717,50.8549764]}
+{"cc":"be","lang":"de","street":"Place Communale","own":"Gemeindeplatz","hn":"20","city":"Molenbeek-Saint-Jean - Sint-Jans-Molenbeek","at":[4.3390381,50.8545958]}
+{"cc":"be","lang":"de","street":"Paardgang","own":"Pferdegäßchen","hn":"17","city":"Bruxelles - Brussel","at":[4.3535966,50.8510562]}
+{"cc":"be","lang":"de","street":"Slachthuisstraat","own":"Schlachthausgasse","hn":"2B","city":"Bruxelles - Brussel","at":[4.3386703,50.847741]}
+{"cc":"be","lang":"de","street":"Ursulinenstraat","own":"Ursulinengasse","hn":"15","city":"Bruxelles - Brussel","at":[4.3471118,50.8411299]}
+{"cc":"be","lang":"de","street":"Rue des Ursulines","own":"Ursulinengasse","hn":"13","city":"Bruxelles - Brussel","at":[4.3470115,50.8411104]}
+{"cc":"be","lang":"de","street":"Kleine Zavel","own":"Kleiner Sand","hn":"13","city":"Bruxelles - Brussel","at":[4.3562777,50.8392006]}
+{"cc":"be","lang":"de","street":"Nieuwstraat","own":"Neugasse","hn":"152","city":"Bruxelles - Brussel","at":[4.3580366,50.8548937]}
+{"cc":"be","lang":"de","street":"Nieuwstraat","own":"Neugasse","hn":"154","city":"Bruxelles - Brussel","at":[4.3580922,50.8549541]}
+{"cc":"be","lang":"de","street":"Rue du Colombier","own":"Taubenschlaggasse","hn":"5","city":"Bruxelles - Brussel","at":[4.3552599,50.8525332]}
+{"cc":"be","lang":"de","street":"Prinsenstraat","own":"Prinzenstraße","hn":"16","city":"Bruxelles - Brussel","at":[4.354654,50.8497975]}
