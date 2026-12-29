@@ -239,6 +239,7 @@ class FakeHttp(private val context: Context) : Http {
                 if (noReach) return HttpResponse(404, "")
                 val asked = query.toMap()
                 reachQueries += asked
+                onReachRequest()
                 if (nothingLeaves) return HttpResponse(200, """{"features":[],"none":"no-departures"}""")
                 val steps = asked.getValue("contours").split(",").map(String::toInt).sortedDescending().joinToString(",") { min ->
                     val (w, e, s, n) = listOf(6.94 - min * 0.002, 6.94 + min * 0.002, 50.94 - min * 0.001, 50.94 + min * 0.001)
@@ -409,6 +410,9 @@ class FakeHttp(private val context: Context) : Http {
     val reachQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     @Volatile
+    var onReachRequest: suspend () -> Unit = {}
+
+    @Volatile
     var noTransitRoute = false
 
     /** A server from before the area by public transport. */
@@ -542,6 +546,7 @@ class FakeHttp(private val context: Context) : Http {
             }
             "/api/route/isochrone" -> {
                 isochroneMinutes += org.json.JSONObject(body).getJSONArray("contours").getJSONObject(0).getInt("time")
+                onReachRequest()
                 HttpResponse(200, fixture("isochrone.json"))
             }
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")

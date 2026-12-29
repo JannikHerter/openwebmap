@@ -3947,8 +3947,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadReach() {
         val reach = _ui.value.reach ?: return
         reachJob?.cancel()
+        setSketch("reach", emptyList())
         val leaving = leavingFrom(reach.time, System.currentTimeMillis())
-        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING, leaving = leaving, refusal = null)) }
+        _ui.update {
+            it.copy(reach = it.reach?.copy(load = Load.LOADING, leaving = leaving, refusal = null, area = emptyList(), transitArea = null))
+        }
         if (reach.transit) {
             loadTransitReach(reach, leaving)
             return
@@ -3960,10 +3963,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setSketch("reach", emptyList())
-                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
+                ensureActive()
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR)) }
                 return@launch
             }
+            ensureActive()
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
             setSketch("reach", area.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE) })
             _camera.trySend(CameraCommand.Fit(bboxOf(area.flatMap { it.first() } + reach.place.lngLat)))
@@ -3982,8 +3986,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 val refusal = (e as? TransitException)?.let { if (it.busy) R.string.transitBusy else if (it.noRoute) R.string.reachNoTransit else null }
-                setSketch("reach", emptyList())
-                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, transitArea = null, refusal = refusal)) }
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, refusal = refusal)) }
                 return@launch
             }
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, transitArea = area)) }
