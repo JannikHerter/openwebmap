@@ -146,6 +146,13 @@ test("search finds a town and outlines it on the map until its card closes", {
     expect(await missing()).toEqual([]);
   }
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Gundremmingen");
+  // A contrast theme removes the background tint. The pointer can be over another option.
+  await page.emulateMedia({ forcedColors: "active" });
+  const other = page.getByRole("option", { selected: false }).first();
+  await other.hover();
+  await expect(other).toHaveCSS("outline-style", "dashed");
+  await expect(page.getByRole("option", { selected: true })).toHaveCSS("outline-style", "solid");
+  await page.emulateMedia({ forcedColors: "none" });
   await page.getByRole("option").filter({ hasText: "Gundremmingen" }).first().click();
   const card = page.getByRole("article", { name: /Gundremmingen/ });
   await expect(card).toBeVisible();
