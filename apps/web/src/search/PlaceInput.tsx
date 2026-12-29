@@ -716,7 +716,9 @@ export function PlaceInput({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          aria-activedescendant={
+            open && active >= 0 && active <= lastIndex ? `${listId}-${active}` : undefined
+          }
           placeholder={placeholder}
           value={nearbyQuery ?? text}
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
