@@ -45,7 +45,7 @@ use crate::postcodes::{Key, Place, Stated, Sum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
 const AHEAD: usize = 64;
 const TOGETHER: usize = 8;
@@ -1241,7 +1241,7 @@ mod tests {
     use owm_living::store::compare;
 
     // (names that differ: a change that is missed has to be seen)
-    const NODES: [&[(&str, &str)]; 11] = [
+    const NODES: [&[(&str, &str)]; 12] = [
         &[("addr:housenumber", "7"), ("addr:street", "Weg"), ("addr:postcode", "4790")],
         &[("addr:housenumber", "8"), ("addr:street", "Gasse"), ("addr:postcode", "4791"), ("shop", "bakery")],
         &[("addr:housenumber", "9")],
@@ -1252,6 +1252,7 @@ mod tests {
         &[("place", "hamlet"), ("name", "Weiler")],
         &[("amenity", "restaurant"), ("name", "Zur Post")],
         &[("addr:housenumber", "11"), ("addr:street", "Weg")],
+        &[("addr:street", "Weg")],
         &[],
     ];
     const WAYS: [&[(&str, &str)]; 9] = [
@@ -1950,13 +1951,16 @@ mod tests {
             ("name", "Den Haag"),
             ("official_name", "'s-Gravenhage"),
         ];
-        // (as it is on the map: in a language that the records leave out)
-        let city = [("place", "city"), ("name", "Den Haag"), ("name:vo", "'s-Gravenhage")];
-        let corners = [(11, -90_000, -90_000), (12, 90_000, -90_000), (13, 90_000, 90_000), (14, -90_000, 90_000)];
-        let ring = Way { id: 1, version: 1, tags: tags(&[]), nodes: [11, 12, 13, 14, 11].map(|n| (n, None)).into() };
+        // (in a language that the search doesn't read there)
+        let city = [("place", "city"), ("name", "Den Haag"), ("name:ru", "'s-Gravenhage")];
+        let corners =
+            [(11, -90_000, -90_000), (12, 90_000, -90_000), (13, 90_000, 90_000), (14, -90_000, 90_000)];
+        let ring =
+            Way { id: 1, version: 1, tags: tags(&[]), nodes: [11, 12, 13, 14, 11].map(|n| (n, None)).into() };
         let members = vec![Member { object: ObjId { kind: Kind::Way, id: 1 }, role: "outer".into() }];
         let border = Relation { id: 1, version: 1, tags: tags(&border), members };
-        let all = [Osm::Way(ring), Osm::Relation(border), node(3, 0, 0, tags(&city)), house("'s-Gravenhage")].into_iter();
+        let all = [Osm::Way(ring), Osm::Relation(border), node(3, 0, 0, tags(&city)), house("'s-Gravenhage")]
+            .into_iter();
         let all = all.chain(corners.map(|(id, x, y)| node(id, x, y, tags(&[]))));
         let mut state: BTreeMap<_, _> = all.map(|o| (o.id(), o)).collect();
         let settings = Settings { home: "nl" };
@@ -1969,7 +1973,8 @@ mod tests {
             let mut lines = lines.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
             lines.find(|l| dump::id(&l["content"][0]) == "N2").unwrap()["content"][0]["address"].clone()
         };
-        let both = json!({"street": "Laan", "city": "Den Haag", "other": ["Den Haag", "'s-Gravenhage"]});
+        let names = ["Den Haag", "'s-Gravenhage"];
+        let both = json!({"street": "Laan", "city": names[0], "city:ru": names[1], "other": names});
         assert_eq!(address(&store), both);
         for town in ["Den Haag", "'s-Gravenhage"] {
             let one = house(town);
@@ -2163,12 +2168,25 @@ mod tests {
     #[test]
     fn a_postcode_that_only_an_area_has_is_there() {
         let dir = folder("area".into());
-        let state = Random(1).areas().into_iter().map(|o| (o.id(), o)).collect();
-        let mut out = vec![];
-        export(&built(&state, &dir, &Settings { home: "lu" }), "", &mut out).unwrap();
-        let out = String::from_utf8(out).unwrap();
-        let mut lines = out.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
-        let line = lines.find(|l| dump::id(&l["content"][0]) == "lu 4799").expect("no record for 4799");
+        // and with something in the area that says a street, and a postcode or not
+        let record = |more: Option<&[(&str, &str)]>| {
+            let mut state: BTreeMap<_, _> = Random(1).areas().into_iter().map(|o| (o.id(), o)).collect();
+            if let Some(tags) = more {
+                let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+                let pos = Pos { lon: 61_500_000, lat: 496_020_000 };
+                let one = Osm::Node(Node { id: 1, version: 1, pos, tags });
+                state.insert(one.id(), one);
+            }
+            let mut out = vec![];
+            export(&built(&state, &dir, &Settings { home: "lu" }), "", &mut out).unwrap();
+            let out = String::from_utf8(out).unwrap();
+            let mut lines = out.lines().skip(2).map(|l| serde_json::from_str::<Value>(l).unwrap());
+            lines.find(|l| dump::id(&l["content"][0]) == "lu 4799").expect("no record for 4799")
+        };
+        let line = record(None);
+        let counted = record(Some(&[("addr:street", "Weg")]));
+        assert_ne!(counted["content"][0]["centroid"], line["content"][0]["centroid"]);
+        assert_eq!(counted, record(Some(&[("addr:street", "Weg"), ("addr:postcode", "4799")])));
         let bbox: Vec<f64> = serde_json::from_value(line["content"][0]["bbox"].clone()).unwrap();
         let [west, north, east, south] = bbox[..] else { panic!("{bbox:?}") };
         assert!((0.2..0.4).contains(&(east - west)) && (0.02..0.07).contains(&(north - south)), "{bbox:?}");

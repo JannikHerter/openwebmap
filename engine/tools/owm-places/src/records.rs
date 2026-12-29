@@ -128,13 +128,21 @@ impl Parts {
         }
     }
 
-    /// The town that it names itself, if it isn't called that here in any language: "'s-Gravenhage" for "Den Haag". A letter
-    /// to it says so, and the search has to find it with that.
+    /// The town that it names itself, if it isn't called that here: "'s-Gravenhage" for "Den Haag". A letter to it says so,
+    /// and the search has to find it with that. A name in some language isn't enough: the search leaves out most of them.
     pub fn calls_itself_in(&mut self, town: &str) {
         let places = self.parts.iter().filter(|(field, _)| **field != "street");
-        let there = || places.clone().flat_map(|(_, names)| names.values()).chain(self.context.values().flatten());
+        let there = || {
+            places
+                .clone()
+                .filter_map(|(_, names)| names.get(""))
+                .chain(self.context.get("").into_iter().flatten())
+        };
         let its = names::key(town);
-        if !its.is_empty() && !there().any(|name| name == town) && !there().any(|name| names::key(name) == its) {
+        if !its.is_empty()
+            && !there().any(|name| name == town)
+            && !there().any(|name| names::key(name) == its)
+        {
             self.also("", town.trim());
         }
     }
@@ -306,7 +314,9 @@ mod tests {
         assert_eq!(other(" 's-Gravenhage"), Some(json!("'s-Gravenhage")));
         assert_eq!(other("Voorburg"), Some(json!("Voorburg")));
         // it is called that already
-        assert_eq!([other("Den Haag"), other("DEN HAAG"), other("Haag"), other(" ")], [None, None, None, None]);
+        assert_eq!([other("Den Haag"), other("DEN HAAG"), other(" ")], [None, None, None]);
+        // only in one language, which the search may not read
+        assert_eq!(other("Haag"), Some(json!("Haag")));
     }
 
     #[test]
