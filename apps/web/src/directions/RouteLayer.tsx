@@ -12,7 +12,7 @@ import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
 import { isMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { fitTrip, fitWhenTaller, useTripRefit } from "../ui/layout.ts";
+import { fitTrip, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { missedStops, stopsToReach } from "./missedStops.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
@@ -317,6 +317,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     view === "navigating" ? TRAFFIC_REFRESH_MS : undefined,
   );
   const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
+  const noRoute = routeStatus === "no-route" || routeStatus === "too-far";
 
   /** Fits the map to the current routes, keeping them clear of the panel / bottom sheet. */
   const fit = useCallback(
@@ -324,23 +325,25 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       const b = fittedBounds.current;
       // Sheet resizes and late alternatives must leave the camera on the previewed turn.
       if (!map || !b || document.querySelector(".turn-preview")) return;
-      fitTrip(map, b, { duration });
+      fitTrip(map, b, noRoute ? { margin: 60, duration, maxZoom: 14 } : { duration });
     },
-    [map],
+    [map, noRoute],
   );
 
-  // no route: still show where the trip goes, so the user sees what was asked for
+  // With no route, keep just the requested endpoints in view as the sheet and satellite
+  // note settle. Drop them when the user changes the trip.
   const ends = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
   const endsKey = JSON.stringify(ends);
   useEffect(() => {
-    if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
-    // not back to the route before when the sheet changes (useTripRefit)
+    if (!map || !noRoute) return;
     fittedFor.current = undefined;
-    fittedBounds.current = undefined;
     const pts = JSON.parse(endsKey) as LngLat[];
-    if (pts.length < 2) return;
-    fitWhenTaller(map, () => fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 }));
-  }, [map, routeStatus, endsKey]);
+    fittedBounds.current = pts.length >= 2 ? bboxOf(pts) : undefined;
+    fit(600);
+    return () => {
+      fittedBounds.current = undefined;
+    };
+  }, [map, noRoute, endsKey, fit]);
 
   useEffect(() => {
     if (!map || !active) return;

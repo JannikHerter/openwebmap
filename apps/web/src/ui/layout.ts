@@ -4,6 +4,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -22,6 +23,9 @@ const buttonsPx = (n: number) => n * 42 + (n - 1) * 6;
 
 /** The directions sheet's usual max-height on phones (styles.css, .directions-panel). */
 const SHEET_USUAL = 0.55;
+/** The destination pin extends 40 px above its coordinate. Leave a small gap too. */
+const PIN_TOP = 48;
+const START_SIZE = 18; // .marker.start
 
 /** Use the CSS viewport width: innerWidth rounds fractional pixels at the sheet breakpoint. */
 export const desktopQuery = () => window.matchMedia("(min-width: 768px)");
@@ -92,7 +96,7 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
         : { right: extra + 50, left: (rect ? rect.right : 0) + extra }),
     };
   }
-  const top = Math.max(80, chipsBottom + 16);
+  let top = Math.max(80, chipsBottom + 16);
   if (!rect) return { top, bottom: extra, left: 24, right: 24 };
   // an opened Options/Trip tools card makes the directions sheet tall for a while: the map
   // keeps the view it has above the sheet's usual height (max-height in styles.css), it
@@ -106,9 +110,18 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
   const home = document.querySelector(".panel")?.classList.contains("home-panel") ?? false;
   const atTop = rect.top < vh / 3 && (rect.bottom < vh / 2 || home);
   if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
-  // The scale sits on the sheet. Keep its clearance relative to the usual
-  // sheet height even while the user has opened a taller card.
-  const gap = Math.max(16, aboveScale - (vh - rect.top));
+  // The scale and satellite credit sit on the sheet. Keep their clearance relative to
+  // the usual sheet height even while the user has opened a taller card.
+  let gap = Math.max(16, aboveScale - (vh - rect.top));
+  const credit = trip ? document.querySelector(".imagery-credit")?.getBoundingClientRect() : null;
+  if (credit?.height) {
+    // Move the trip up before zooming out. In a short landscape window leave at least
+    // the start dot's height to fit into: MapLibre refuses a fit with no room left.
+    const height = Math.max(START_SIZE, sheetTop - top - gap);
+    const minTop = Math.max(PIN_TOP + safeAreaTop(), chipsBottom + 16);
+    gap = Math.max(gap, Math.min(rect.top - credit.top + 12, sheetTop - minTop - START_SIZE));
+    top = Math.max(minTop, sheetTop - gap - height);
+  }
   // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
   const side = trip ? 72 : 60;
   return {
@@ -189,11 +202,10 @@ export function fitTrip(
   { margin, ...options }: { duration: number; margin?: number; maxZoom?: number },
 ) {
   const padding = mapPadding(margin, true);
-  // The destination pin extends 40px above its coordinate. Leave a small gap too.
-  padding.top = Math.max(padding.top ?? 0, 48);
+  padding.top = Math.max(padding.top ?? 0, PIN_TOP);
   if (Object.values(map.getPadding()).some(Boolean))
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(bounds, { ...options, padding });
+  map.fitBounds(bounds, { ...options, padding }, { tripBottom: padding.bottom });
 }
 
 /** The status bar's height on a phone with a notch (the page uses viewport-fit=cover). */
@@ -211,7 +223,18 @@ function safeAreaTop(): number {
 // The four map overlays share the same sheet and attribution. Measure them once per
 // change and retire the observers when their last subscriber leaves.
 const sheetListeners = new Set<() => void>();
+const creditListeners = new Set<() => void>();
 let stopObserving: (() => void) | undefined;
+
+/** The satellite note appears after a lookup and may wrap differently after a move. */
+export function observeImageryCredit(el: HTMLDivElement | null) {
+  if (!el) return;
+  const resize = new ResizeObserver(() => {
+    if (isMobile()) for (const listener of creditListeners) listener();
+  });
+  resize.observe(el);
+  return () => resize.disconnect();
+}
 
 /**
  * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` and that of
@@ -273,6 +296,26 @@ export function useTripRefit(
     }, 150);
   }, [fit, bounds]);
   useSheetHeight(onSheetChange);
+
+  // Listen before the route's first fit. Only a taller note can correct that fit:
+  // zooming out can itself change publishers, and a pan or zoom belongs to the user.
+  useLayoutEffect(() => {
+    if (!map || view !== "directions") return;
+    let bottom: number | undefined;
+    const moved = (e: { type: string; tripBottom?: number }) => {
+      bottom = e.tripBottom;
+    };
+    const onCredit = () => {
+      if (bottom === undefined || !bounds.current || questionOpen()) return;
+      if ((mapPadding(undefined, true).bottom ?? 0) > bottom) fit(300);
+    };
+    map.on("movestart", moved);
+    creditListeners.add(onCredit);
+    return () => {
+      map.off("movestart", moved);
+      creditListeners.delete(onCredit);
+    };
+  }, [map, view, bounds, fit]);
 }
 
 function observeSheet() {
