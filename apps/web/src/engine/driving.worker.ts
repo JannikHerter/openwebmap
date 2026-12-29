@@ -17,6 +17,8 @@ export type Times = (number | null)[];
 const STORE = 24 << 20;
 /** The live file is made anew all the time. It counts for ten minutes. */
 const LIVE_MS = 2 * 60_000;
+/** Longer than that no question waits for it. */
+const LIVE_PATIENCE_MS = 10_000;
 
 const withEngine = openedEngine(routeUrl, ["graph", "hierarchy.car"], STORE);
 /** when an engine got its live file, and whether it has it already */
@@ -25,7 +27,8 @@ const refreshed = new WeakMap<EngineHost, { at: number; done: Promise<void> }>()
 /** Everyday times are better than none: without the live file it goes on. */
 async function loadLive(host: EngineHost, url: URL) {
   try {
-    const file = await (await get(url, { cache: "no-cache" })).arrayBuffer();
+    const signal = AbortSignal.timeout(LIVE_PATIENCE_MS);
+    const file = await (await get(url, { cache: "no-cache", signal })).arrayBuffer();
     await host.ask("route.live", new Uint8Array(file));
   } catch {}
 }

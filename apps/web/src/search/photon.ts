@@ -5,7 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
-import { geocode } from "./geocoder.ts";
+import { geocode, searchesHere } from "./geocoder.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -1048,14 +1048,22 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Late ones from the server are kept for the next search. On this device they would compute on, next
+  // to the searches for the next letters.
+  const late = new AbortController();
+  const signal = searchesHere()
+    ? AbortSignal.any([late.signal, ...(opts.signal ? [opts.signal] : [])])
+    : opts.signal;
   const deadline = new Promise<Place[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS);
+    timer = setTimeout(() => {
+      resolve([]);
+      late.abort();
+    }, OPTIONAL_DEADLINE_MS);
   });
   const optional = async (url: string | undefined): Promise<Place[]> => {
     if (!url) return [];
     // Turkish and Arabic already search in the local language (lang=default).
-    const request =
-      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand);
+    const request = url === urls.local ? nearby : recentAnswer(url, signal, url === urls.brand);
     try {
       return await Promise.race([request.then((answer) => answer.places), deadline]);
     } catch (err) {
@@ -1069,7 +1077,10 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     optional(urls.native),
     optional(urls.airports),
     optional(urls.brand),
-  ]).finally(() => clearTimeout(timer));
+  ]).finally(() => {
+    clearTimeout(timer);
+    late.abort();
+  });
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
   // no chain when a city of that name is what the search found first ("Essen" the city,

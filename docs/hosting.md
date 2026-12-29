@@ -1045,8 +1045,9 @@ python3 -I scripts/data/publish-packs.py data/tiles/.engine back
 ```
 
 The first one checks the packs as a whole, moves them in and switches to the new release at the very end; datasets that aren't
-named stay as they are. It needs the packs on the same disk, and about 15 s for all of Europe's roads _(estimate from Belgium's)_. The release before stays, so that `back` can
-return to it, and so does one that was in service in the last 24 hours. Before a new release there must be room for its packs next to
+named stay as they are. It needs the packs on the same disk, and about 15 s for all of Europe's roads _(estimate from Belgium's)_. In a search file it can't check every block: the app does that when
+it loads one. The release before stays, so that `back` can
+return to it (it reads the whole search file first, to be sure it is the same), and so does one that was in service in the last 24 hours. Before a new release there must be room for its packs next to
 all of these. Packs that didn't change are there once.
 
 ### Limits per client

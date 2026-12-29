@@ -33,9 +33,9 @@ async function read<T extends { format: number }>(url: URL, init?: RequestInit):
  * The files of the release that is in service. All paths are relative to `current.json`. Rejects when the
  * release lacks one of the datasets: a server may have only some.
  */
-export async function readRelease(current: URL, wanted: readonly string[]) {
-  const { manifest, live } = await read<Current>(current, { cache: "no-cache" });
-  const { datasets } = await read<Manifest>(new URL(manifest, current));
+export async function readRelease(current: URL, wanted: readonly string[], signal?: AbortSignal) {
+  const { manifest, live } = await read<Current>(current, { cache: "no-cache", signal });
+  const { datasets } = await read<Manifest>(new URL(manifest, current), { signal });
   return {
     datasets: wanted.map((name): [string, PackFile[]] => {
       const stack = datasets[name];

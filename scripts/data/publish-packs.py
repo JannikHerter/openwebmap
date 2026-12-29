@@ -15,6 +15,9 @@ The folder is data/tiles/.engine, where the gateway looks (infra/caddy/Caddyfile
                                   a dataset is a stack of packs, the newest first (one so far)
   packs/<dataset>-<id>.pack       releases share the packs that didn't change
 
+Damage that a pack brings along is found in its root and in all blocks whose place the root says. In a search file
+some blocks (Linked) are only checked by the app that loads one, so compare such a file with its build first.
+
 Order: check every pack as a whole, link them in, write the release, switch current.json by a rename. Whoever reads
 sees the old release or the new one, and after a cut the same call works again. Then what is older goes: a release
 stays while it is the one in service or the one before that, and for KEEP_HOURS (24) after it left service (the time
@@ -154,8 +157,7 @@ class Pack:
         if kinds <= {DENSE, KEYED}:
             self.id = f"{fnv128(table):032x}"
         else:
-            # (None: too long for `back`, whoever needs it reads the whole file)
-            self.id = hashlib.sha256(view).hexdigest()[:32] if whole else None
+            self.id = hashlib.sha256(view).hexdigest()[:32]
 
     def check_sheets(self, view, name, count, at):
         if at + count * SHEET > self.root:
@@ -395,7 +397,7 @@ def back(folder):
     for stack in read_json(folder.path(before))["datasets"].values():
         for entry in stack:
             pack = Pack(folder.path(entry["file"]))
-            if (pack.id or entry["id"], pack.len, pack.root) != (entry["id"], entry["len"], entry["root"]):
+            if (pack.id, pack.len, pack.root) != (entry["id"], entry["len"], entry["root"]):
                 raise Refused(f"{entry['file']} isn't the pack that {before} names")
     folder.switch(before, current)
     log(f"{before} is in service again, instead of {current}")

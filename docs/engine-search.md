@@ -21,9 +21,10 @@ localStorage["owm:searchFiles"] = '"/data/current.json"';
 
 `current.json` names the release in service and that one its files ([hosting](hosting.md#the-engines-packs)). The app brings the module itself (`search.wasm`, from `engine/build.sh`).
 A worker searches (`apps/web/src/engine/deviceSearch.worker.ts`); it, the module and the file's table of contents are loaded once the map is there. `src/search/geocoder.ts` decides who
-answers: what the files can't answer or what fails, the server does.
+answers: what the files can't answer or what fails, the server does. It is also asked when the device has no answer after 8 s, and after a failure it answers alone for a minute.
+The search box that is there before the app is (`src/first/search.ts`) still asks the server. After a change of the setting, reload the page.
 
-While someone types, only the oldest search goes on next to the newest one. Between them they would compute one after the other.
+While someone types, only the oldest search goes on next to the newest one. Between them they would compute one after the other. A search that is given up stops at its next step.
 
 For a development server: build a file, then publish it into the folder's `.engine` (that takes it away from where it is).
 
