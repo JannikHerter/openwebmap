@@ -10,7 +10,7 @@ use crate::evidence::{
 use crate::geo::{
     Bounds, Spot, covers, distance2, inside, is_left, length, lines_distance2, metres_per_unit, units,
 };
-use crate::names::{abbreviates, alike, extends, key, numbered, titled};
+use crate::names::{abbreviates, alike, extends, key, numbered, one_word_more, titled};
 use crate::reach::{ALONG, CITY, FAR, SEAT};
 use crate::thing::{Id, Shape, Tags, Thing, area_postcode, uses};
 
@@ -543,7 +543,14 @@ impl<'a> Case<'a> {
         });
         let road = road.or_else(|| {
             let near = self.e.roads_near(self.at, STEPS[1]);
-            near.into_iter().find(|(_, r)| alike(name, self.e.words.text(r.name))).map(|(_, r)| r.id)
+            let text = |r: &Road| self.e.words.text(r.name);
+            if let Some((_, r)) = near.iter().find(|(_, r)| alike(name, text(r))) {
+                return Some(r.id);
+            }
+            // (if several have the name and a word more, it doesn't say which)
+            let mut longer = near.iter().filter(|(_, r)| one_word_more(name, text(r)));
+            let (_, first) = longer.next()?;
+            longer.all(|(_, r)| key(text(r)) == key(text(first))).then_some(first.id)
         });
         Street { name: name.to_string(), road }
     }
@@ -663,7 +670,10 @@ impl<'a> Case<'a> {
         if self.custom == Town::Post {
             // ("Aarhus C" is on no map)
             let says = |w: &Witness| country::postcode(&self.country, self.e.words.text(w.postcode?));
-            let same = |w: &Witness| postcode.is_none_or(|p| says(w).is_some_and(|s| s == p));
+            let office = postcode.map(|p| country::post_office(&self.country, p));
+            let same = |w: &Witness| {
+                office.is_none_or(|o| says(w).is_some_and(|s| country::post_office(&self.country, &s) == o))
+            };
             // (a house that names none may be on either side)
             let silent = |w: &Witness| w.postcode.is_none();
             let (on, names) = (on(street), |w: &Witness| !w.village_only);
@@ -766,8 +776,9 @@ impl<'a> Case<'a> {
             }
             None => {
                 let village = |s: &Settlement| s.size <= Size::Village && ring(s);
-                let section =
-                    self.section.and_then(|a| self.seat(a)).map(|s| (Named::Object(s.id), "section"));
+                // (a city's district is no town: Estonia's level 9 has villages and Tallinn's districts)
+                let section = self.section.and_then(|a| self.seat(a)).filter(|s| s.size <= Size::Hamlet);
+                let section = section.map(|s| (Named::Object(s.id), "section"));
                 let nearest =
                     || Some((Named::Object(self.nearest_settlement(village)?.id), "nearest settlement"));
                 let municipality = || Some((Named::Object(self.municipality?.id), "municipality"));

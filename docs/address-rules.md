@@ -72,7 +72,7 @@ here, only those in the same country, or without its border in the state or prov
 
 Where no border is a municipality, the smallest larger one with a city or town of its name in it is: Berlin and Prague are states, Trier is a
 county. Source: wiki ([table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level): in Germany level 6 is "Landkreis /
-kreisfreie Stadt"). The city's middle can be 40 km away: **assumed**, enough for Berlin, which is 45 km wide.
+kreisfreie Stadt"). In Slovakia the table has a level for Bratislava and Košice alone, 5, larger than their own districts (6): that is a municipality too. The city's middle can be 40 km away: **assumed**, enough for Berlin, which is 45 km wide.
 
 ### Postcode
 
@@ -85,6 +85,8 @@ street say (where houses have a hamlet and no street: in the same hamlet), the r
 | the same street before all neighbours | register | LU: at a corner two streets often have two postcodes |
 | 5 are asked | experiment | LU, streets with 1, 3, **5**, 9: 97.4, 97.7, **97.8**, 97.8 %; POIs 92.8, 92.7, **92.6**, 92.3 % |
 | a near one counts more: 1 ÷ (metres + 10) | assumed | |
+| nobody farther than 500 m is asked | experiment | Around Split 3 % of the houses and 11 % of the streets have no postcode then. A house of the same settlement up to 1 km away is right for 82 %, up to 2 km for 64 %, up to 5 km for 21 % of the houses, though nearly every settlement there has one postcode: in OSM some state another one than the register. And with 1 km an edited house would be felt in four times the area, everywhere. In the 26 regions nearly every house has a postcode |
+| a house or road that then has none gets its town's, if at least 9 of 10 objects of the town that state one state the same (`postcodes::fill`) | experiment | In Croatia every fifth house has nobody near who says it. Around Split, held back: houses 66.0 → 76.3 %, roads 53.9 → 66.7 %; filled in are 282 houses, 76 % of them right (from neighbours: 82 %). If at least 3 have to state one, it gets worse (houses 67.5 %), with 7 of 10 as with 9. With whatever comes most often it is the same for houses, but fewer of the new ones are right (72 %). No change in Namur, Tirol, Vysočina and Cottbus |
 | a text that can't be a postcode of the country is no postcode | wiki, [Key:addr:postcode](https://wiki.openstreetmap.org/wiki/Key:addr:postcode) | shapes per country: see below |
 
 ### Town
@@ -97,11 +99,16 @@ the municipality (`address-lab towns`):
 |---|---|---|---|---|---|---|---|---|
 | 99.7 % | 91.4 % | 99.8 % | 98.1 % | 95 % of 20 | 88 % of 17 | 80.7 % | 21.3 % | 11.3 % |
 
-So the municipality is the town, except in Belgium and Luxembourg (`country::town`), and in the Netherlands, whose borders of level 10 are the
-"woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet). There: what most of the 5 nearest witnesses on the
-same street say, what most of the 5 nearest say, the section, the nearest village in the same municipality, the municipality.
+Croatia is in between: around Samobor and Zagreb 40 %, around Split 55 % (the border "Grad Samobor" counts as Samobor). Which units an address has there says the
+[ordinance on the register of spatial units](https://narodne-novine.nn.hr/clanci/sluzbeni/2025_11_137_2058.html) (NN 137/2025): the post office's area, the settlement
+(naselje, level 8), the street and the building. Not the municipality. The register has the settlement too.
 
-In Denmark, Slovenia, Switzerland and Liechtenstein the town is that of the post office, which belongs to the postcode. It is no
+So the municipality is the town, except in Belgium, Luxembourg and Croatia (`country::town`), in the Netherlands, whose borders of level 10 are the
+"woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet), and in the
+[countries below](#the-town-in-countries-without-a-measurement). There: what most of the 5 nearest witnesses on the
+same street say, what most of the 5 nearest say, the section (not a city's district, which is a suburb or quarter on the map), the nearest village in the same municipality, the municipality.
+
+In Denmark, Slovenia, Switzerland and Liechtenstein, and in others [below](#the-town-in-countries-without-a-measurement), the town is that of the post office, which belongs to the postcode. It is no
 municipality, often in another one, and the village isn't it. Sources: [Da:Adresser](https://wiki.openstreetmap.org/wiki/Da:Adresser)
 ("By (Postdistrikt): Postnummerets navn"), [Slovenia's import](https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import)
 ("postal area name", the village beside it as `addr:village` or `addr:place`), and swisstopo's
@@ -124,6 +131,34 @@ post doesn't care for municipalities. `addr:village` is never the town there, bu
 | "Blankenburg" with the `name:suffix` "(Harz)" is also called "Blankenburg (Harz)" (`Tags::full_name`), as a second name beside `name`. Only places, not roads. Not with a `name:prefix`, which says what a place is ("Stadt", "Ortsteil") | register. The wiki ([Key:name:prefix](https://wiki.openstreetmap.org/wiki/Key:name:prefix)) treats both alike: a map should show them with the name of a place, most other applications should ignore them | Harz, municipality right: houses 94.1 → 99.99 %, roads 82.1 → 99.95 %. 8 of Sachsen-Anhalt's municipalities have one, and "Bernau" + "bei Berlin" |
 | there, the municipality's name with a title before it ("Hansestadt Kyritz") means the municipality, if no place has the whole name | data | 3,409 houses in Kyritz, 256 in Havelberg |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
+
+#### The town in countries without a measurement
+
+For these only documents about writing an address were read, and no map: they are the test of how well the rules do in a country nobody has looked at.
+"Sheet" is the country's page in the Universal Postal Union's [collection](https://www.upu.int/en/postal-solutions/programmes-services/addressing-solutions).
+
+| Country | Town | What the source says |
+|---|---|---|
+| Bulgaria | village | sheet: "3264 s. Mechka", postcode and village (selo) |
+| Estonia | village | [Et:Key:addr:*](https://wiki.openstreetmap.org/wiki/Et:Key:addr:*): `addr:city` is the settlement (küla, alevik), and a city's district (linnaosa) isn't one. Sheet: the village has a line of its own |
+| Latvia | village | [Ordinance 455/2021](https://likumi.lv/ta/id/324387), 37 to 41: city or village, then parish, then municipality. Outside of villages only the parish |
+| Lithuania | village | sheet: "Ariogala" or "Galinių k.", below it the municipality |
+| Moldova | village | the state's [guide](https://asp.gov.md/sites/default/files/documents/servicii/bunuri-imobile/Address_System_Guide_RO_actualizat.pdf), chapter 6: postcode and locality, then the municipality |
+| North Macedonia, Serbia | village | sheets: the locality, below it the postcode and the post office. As in Croatia |
+| Poland | village | sheet: "05-470 Rudzienko". [Pl:Key:addr:*](https://wiki.openstreetmap.org/wiki/Pl:Key:addr:*): since 2011 the village follows the postcode, whether it has a post office or not |
+| Ukraine | village | [Uk:Адреси](https://wiki.openstreetmap.org/wiki/Uk:Адреси): `addr:city` is the settlement (населений пункт) |
+| Finland | post office's | sheet: "postcode and post office" |
+| Iceland | post office's | every postcode has a name (Heiti) in the post's [list](https://wiki.openstreetmap.org/wiki/Iceland_postal_code_database) |
+| Ireland | post office's | sheet: "name of locality (post town)", a smaller locality on the line above |
+| Norway | post office's | [address import](https://wiki.openstreetmap.org/wiki/Import/Catalogue/Address_import_for_Norway): `addr:city` is the "poststed" |
+| Portugal | post office's | sheet: "Algueirão / 2725-079 Mem Martins", the smaller locality on the line above |
+| Sweden | post office's | Lantmäteriet's [handbook](https://lantmateriet.se/globalassets/om-lantmateriet/var-samverkan-med-andra/byggnad-adress-lagenhet/handbok_belagenhetsadress.pdf): PostNord gives each address its postcode and "postort" |
+| United Kingdom | post office's | sheet and [wiki](https://wiki.openstreetmap.org/wiki/Addresses_in_the_United_Kingdom): the "post town" |
+
+Nothing that decides it was found for Albania, Bosnia and Herzegovina, Greece, Kosovo, Montenegro, Romania and Spain. There the municipality stays the town (**assumed**).
+
+In Ireland, Portugal and the United Kingdom a postcode is that of a street or a single house, so hardly a neighbour has the same. Only the part that
+stands for the post office is compared (`country::post_office`): "T37" of T37 F8HK, "2725" of 2725-079, "OX14" of OX14 4PG. Source: the sheets ("routing key", "mail delivery centre", "postal district").
 
 ### Houses along a line
 
@@ -254,12 +289,21 @@ How often that isn't enough: `address-lab spelled` lists the houses whose `addr:
 - 85 % of their pairs of letters are the same. Data: of the pairs above 0.85 in the list nearly all are one street ("Rue Capitaine
   Fernémont", "Rue du Capitaine Fernémont"), below 0.8 many aren't ("Lindengasse", "Liniengasse").
 
+If no road is probably the same, the one within 200 m whose name is the written one with **one word more** at its beginning or end: "Rizzijeva" is "Rizzijeva ulica" (ulica: street), and
+"Hauptstraße" can be "Frauendorfer Hauptstraße". Not if roads of two names are, and not if the word is a number. Experiment: around Pula, where houses often leave the word out, the street of houses is
+right for 82.6 instead of 76.6 %. There 157 of the new links lead to a road whose name isn't exactly the register's; those looked at are the right road in a shorter spelling. In
+Tirol 10 and around Cottbus 2 do, and nothing is gained; around Split 0.02 points are. In Namur and Vysočina it changes nothing.
+
 It only finds the road (for its name in other languages); using it to choose streets for objects without an address made that 0.1 to 0.3 points worse.
 
 ### The list of postcodes
 
 `postcodes.rs`: each postcode at the middle of the houses that state it or are in an area with it. Counted in whole numbers, so pieces and edits add up to the same
 list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
+
+The list also says which postcode a town has, for those of its houses that nobody near can tell ([above](#postcode)). A town can be large, so
+such an answer depends on more than what is near, and isn't one of `Evidence::ask`: whoever keeps the answers fills it in at the end, and again for a town whose
+postcode has changed after an edit. What was filled in isn't counted in the list.
 
 An area with a postcode of its own ([boundary=postal_code](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code)) counts like one
 more house, at its middle. Mappers leave the postcode out at the houses where such an area says it: in Brussels no house states 1080 or
@@ -548,3 +592,20 @@ buildings without a name or an address.
 
 What the rules can't know: in Finistère's countryside a house's number is its distance along a road ("Route de Quimper 2400"), and where OSM
 has no address nobody can guess the road.
+
+### Croatia and Slovakia
+
+Two countries added on 29 December 2026 (OSM of 27 December, the dump of 20 December), against their registers. Two thirds of their maps were looked at for three rules: the settlement is the town in
+Croatia, a house can have its [town's postcode](#the-list-of-postcodes), and level 5 is Bratislava's and Košice's. Only the third that nobody looked at, 82,527 and 551,032 houses, dump → ours:
+
+| | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|---|
+| Croatia | 60.8 → 69.8 | 6.7 → 11.6 | 90.5 → 94.0 | 93.9 → 95.2 | 73.2 → 73.6 | 65.1 → 74.5 | 67.4 → 92.0 | 61.5 → 94.0 |
+| Slovakia | 58.2 → 93.3 | 22.3 → 73.7 | 91.7 → 98.9 | 98.8 → 99.2 | 99.2 → 99.5 | 89.0 → 98.9 | 99.99 → 99.99 | 95.6 → 99.6 |
+
+The dump is better in 1 of 33 numbers, the town shown for Slovakia's houses, by less than 0.01. In the other two thirds of the maps it is better in the street of Croatia's houses (95.21 → 95.03).
+
+What the three rules changed there: the town shown for Croatia's houses 31.6 → 92.0 % and for its roads 0.1 → 98.7 %; the postcode of its houses 65.6 → 73.6 % and of its roads 65.0 → 74.5 %; the town
+shown for Slovakia's POIs 92.3 → 99.9 % and for its roads 91.5 → 99.7 %. On the whole maps, 87 % of the postcodes that houses in Croatia have from their town are right, and 97 % in Slovakia.
+
+Croatia's postcodes stay low: of those that houses state themselves in OSM, the register has the same for 91 %.

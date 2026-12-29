@@ -259,6 +259,10 @@ fn the_village_or_the_municipality_is_the_town() {
     let in_luxembourg = ask("lu", &town, &[], &shop);
     assert_eq!(in_luxembourg.town.unwrap().0, village);
     assert!(in_luxembourg.parts.contains(&(Role::Municipality, border.clone())));
+    // (and in Croatia, where the municipality is called "Grad Samobor", and where only documents were read)
+    for country in ["hr", "md", "rs"] {
+        assert_eq!(ask(country, &town, &[], &shop).town.unwrap().0, village, "{country}");
+    }
     let in_austria = ask("at", &town, &[], &shop);
     assert_eq!(in_austria.town.unwrap().0, border);
     assert!(in_austria.parts.contains(&(Role::Suburb, village)));
@@ -467,9 +471,14 @@ fn the_posts_town_is_that_of_the_same_postcode_however_it_is_written() {
         ("ch", "8400", "CH-8400"),
         ("li", "9493", "FL-9493"),
         ("si", "3305", "SI-3305"),
+        // (where nearly every house has its own, one of the same post office counts)
+        ("gb", "OX14 4PG", "OX14 2AB"),
+        ("ie", "T37 F8HK", "T37 A123"),
+        ("pt", "2725-079", "2725-001"),
     ] {
         assert_eq!(town(country, code, written, &[]), post, "{country}");
     }
+    assert_eq!(town("gb", "OX14 4PG", "OX1 2AB", &[]), Named::Object(village.id));
     // a house with another postcode says nothing, whether somebody far away has this one or not
     let far = point(3, (400_000.0, 0.0), "addr:housenumber=1, addr:postcode=8000, addr:city=Aarhus");
     assert_eq!(town("dk", "8000", "9000", &[]), Named::Object(village.id));
@@ -698,6 +707,64 @@ fn a_section_is_the_town_of_an_address_only_if_it_is_a_place() {
     };
     assert_eq!(ask_in("place=hamlet, name=Ort"), Named::Object(Id::Node(1)));
     assert_eq!(ask_in("place=suburb, name=Ort"), Named::Object(Id::Relation(1)));
+}
+
+#[test]
+fn where_the_village_is_the_town_a_citys_district_is_not() {
+    let border = |id, half: f64, what: &str| {
+        let what = format!("boundary=administrative, {what}");
+        area(Id::Relation(id), (-half, -half), (half, half), &what)
+    };
+    let town_of = |place: &str| {
+        let things = [
+            border(1, 5000.0, "admin_level=7, name=Stadt"),
+            border(2, 900.0, "admin_level=9, name=Ort"),
+            point(1, (0.0, 0.0), &format!("place={place}, name=Ort")),
+        ];
+        ask("ee", &things, &[], &point(9, (10.0, 0.0), "shop=bakery")).town.unwrap().0
+    };
+    assert_eq!(town_of("village"), Named::Object(Id::Node(1)));
+    assert_eq!(town_of("suburb"), Named::Object(Id::Relation(1)));
+}
+
+#[test]
+fn a_road_with_one_word_more_is_the_written_one_if_no_other_is() {
+    let house = point(9, (0.0, 8.0), "addr:housenumber=1, addr:street=Rizzijeva");
+    let ulica = road(1, (-90.0, 90.0), 0.0, "highway=residential, name=Rizzijeva ulica");
+    let link = |more: &[Thing]| {
+        let things = [&[house.clone(), ulica.clone()], more].concat();
+        let street = ask("hr", &things, &[], &house).street.unwrap().0;
+        assert_eq!(street.name, "Rizzijeva");
+        street.road
+    };
+    assert_eq!(link(&[]), Some(Id::Way(1)));
+    // (another piece of it)
+    assert_eq!(
+        link(&[road(2, (90.0, 150.0), 0.0, "highway=residential, name=Rizzijeva ulica")]),
+        Some(Id::Way(1))
+    );
+    assert_eq!(link(&[road(2, (-90.0, 90.0), 60.0, "highway=residential, name=Mala Rizzijeva")]), None);
+    // (150 m away, but called as written)
+    let same = road(2, (-90.0, 90.0), 150.0, "highway=residential, name=Rizzijeva");
+    assert_eq!(link(&[same]), Some(Id::Way(2)));
+}
+
+#[test]
+fn bratislava_and_kosice_have_a_level_of_their_own() {
+    let border = |id, half: f64, what: &str| {
+        let what = format!("boundary=administrative, {what}");
+        area(Id::Relation(id), (-half, -half), (half, half), &what)
+    };
+    let things = [
+        border(1, 9000.0, "admin_level=5, name=Mesto"),
+        border(2, 5000.0, "admin_level=6, name=okres Mesto II"),
+        border(3, 900.0, "admin_level=9, name=Mesto-Barca"),
+        point(1, (0.0, 0.0), "place=suburb, name=Barca"),
+    ];
+    let answer = ask("sk", &things, &[], &point(9, (10.0, 0.0), "shop=bakery"));
+    assert_eq!(answer.town.unwrap().0, Named::Object(Id::Relation(1)));
+    let district = ask("sk", &things, &[], &things[1]);
+    assert_eq!(district.kind, Kind::County);
 }
 
 #[test]
