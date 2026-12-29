@@ -128,13 +128,23 @@ jobs:
       - name: Trucks have lower bounds of their own, and a graph without them still works
         if: env.COUNTRY == 'luxembourg'
         run: |
+          # (valhalla-limits.sh sets this on a server, at the graph's swap)
+          python3 -I - data/valhalla-next/valhalla.json <<'PY'
+          import json, sys
+          c = json.load(open(sys.argv[1]))
+          c["thor"]["lower_bounds"] = {"directory": "/custom_files/lower-bounds"}
+          json.dump(c, open(sys.argv[1], "w"))
+          PY
+          docker restart router
           cp -r data/valhalla-next without
           rm without/lower-bounds/truck.bounds
           docker run -d --name without --user "$(id -u):$(id -g)" -p 127.0.0.1:8003:8002 -v "$PWD/without:/custom_files" \
             -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
             "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
           scripts/dev/wait-http.sh http://127.0.0.1:8003/status --timeout 300 || { docker logs without; exit 1; }
-          node scripts/ci/truck-bounds.ts http://127.0.0.1:8002 http://127.0.0.1:8003 50.0547,6.0303 49.4958,5.9806
+          node scripts/ci/truck-bounds.ts http://127.0.0.1:8002 http://127.0.0.1:8003 \
+            50.0547,6.0303 49.4958,5.9806 49.9660,5.9320 49.8120,6.4180 50.1210,6.0010 49.4810,6.0870
           docker logs router 2>&1 | grep "Lower bounds .*/truck.bounds: .* vertices"
           docker logs without 2>&1 | grep "No lower bounds, .*/truck.bounds"
           docker logs without 2>&1 | grep "Lower bounds .*/road.bounds: .* vertices"

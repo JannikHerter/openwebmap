@@ -52,7 +52,7 @@ Options looked at:
   | The new graph, shared file | 171 % | 118 % | 115 % |
   | The new graph, file of their own | 77 % | 94 % | 90 % |
 
-  63 of the 78 routes cost the same with either file, the others up to 1.3 % less with their own (one 0.02 % more). It takes 3.9 GB of disk and
+  63 of the 78 routes cost the same with either file (to 0.01 %), the others up to 1.3 % less with their own (one 0.02 % more). It takes 3.9 GB of disk and
   12 min of build on 4 cores. Trucks are still in the cars' file: where theirs is missing, a request takes the next one that fits.
 - **A request uses a file if none of its options makes a road cheaper** than in the file's profile (`NothingCheaper`):
   avoiding motorways, tolls or ferries, a truck's size, excluded places all fit. For a rider who is faster than the
@@ -125,7 +125,7 @@ Options looked at:
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
 - Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, 21.2 GB
-  for the 48 countries of wave 2 next to 31.5. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
+  for the 48 countries of wave 2 next to 31.5 (3.9 more for trucks since, with 51). Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
 - A graph build takes longer: 18–23 min more for France on four cores.
 - Upgrading Valhalla takes longer than changing a number: the patch has to apply to the new release. The image's
   build fails if it doesn't. `valhalla_build_lower_bounds --check` compares the bounds with the graph they
