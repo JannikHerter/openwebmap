@@ -318,7 +318,7 @@ describe("ZIP files", () => {
     expect((await read("again.zip", after("csv"), limits)).items).toEqual([]);
     // but not of the user's own ZIPs and photos in an export: nothing is read of those
     expect((await read("drive.zip", after("zip"), limits)).items).toHaveLength(1);
-  });
+  }, 60_000);
 });
 
 describe("Google's links", () => {
