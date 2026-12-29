@@ -116,30 +116,32 @@ const nextCity = () => {
   return city;
 };
 
+type BenchWindow = typeof window & {
+  __owmMap?: unknown;
+  __bench: {
+    longTasks: Array<{ start: number; duration: number }>;
+    events: Array<{ name: string; start: number; duration: number; delay: number }>;
+    frames: number[] | null;
+    firstCombobox?: number;
+    firstIdle?: number;
+    keys: number[];
+    map(): unknown;
+  };
+};
+
 /**
  * Runs in the page before the app: records long tasks, input events (Event Timing, as INP
  * measures them) and frames, and finds the map instance.
  */
 function instrument({ searchBox }: { searchBox: string }) {
-  type W = typeof window & {
-    __bench: {
-      longTasks: Array<{ start: number; duration: number }>;
-      events: Array<{ name: string; start: number; duration: number; delay: number }>;
-      frames: number[] | null;
-      firstCombobox?: number;
-      firstIdle?: number;
-      keys: number[];
-      map(): unknown;
-    };
-  };
-  const w = window as W;
-  const bench: W["__bench"] = {
+  const w = window as BenchWindow;
+  const bench: BenchWindow["__bench"] = {
     longTasks: [],
     events: [],
     frames: null,
     keys: [],
     map() {
-      const own = (window as unknown as { __owmMap?: unknown }).__owmMap;
+      const own = (window as BenchWindow).__owmMap;
       if (own) return own;
       // the MapContext.Provider above the map's container holds the instance as its value
       const el = document.querySelector(".map") as (Element & Record<string, unknown>) | null;
@@ -272,7 +274,7 @@ async function untilIdle(page: Page, since: number, timeout = 30_000): Promise<n
   return page.evaluate(
     ({ since, timeout }) =>
       new Promise<number>((resolve) => {
-        const bench = (window as unknown as { __bench: { map(): unknown } }).__bench;
+        const bench = (window as BenchWindow).__bench;
         const map = bench.map() as {
           loaded(): boolean;
           areTilesLoaded(): boolean;
@@ -296,7 +298,7 @@ async function untilIdle(page: Page, since: number, timeout = 30_000): Promise<n
 
 const now = (page: Page) => page.evaluate(() => performance.now());
 
-type ClickTimer = { __benchClick: number; __benchVisible: Promise<number> };
+type ClickTimer = typeof window & { __benchClick: number; __benchVisible: Promise<number> };
 
 /** Start watching at the click itself. Its first frame can precede Playwright returning. */
 async function afterClick(
@@ -304,7 +306,7 @@ async function afterClick(
   selector = 'article, [role="article"]',
 ): Promise<() => Promise<number>> {
   await page.evaluate((selector) => {
-    const w = window as unknown as ClickTimer;
+    const w = window as ClickTimer;
     w.__benchVisible = new Promise((resolve) => {
       let frame = 0;
       const timer = setTimeout(() => {
@@ -327,15 +329,13 @@ async function afterClick(
       );
     });
   }, selector);
-  return () => page.evaluate(() => (window as unknown as ClickTimer).__benchVisible);
+  return () => page.evaluate(() => (window as ClickTimer).__benchVisible);
 }
 
 async function mapReady(page: Page) {
   await page.waitForFunction(
     () => {
-      const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as
-        | { loaded(): boolean }
-        | undefined;
+      const map = (window as BenchWindow).__bench.map() as { loaded(): boolean } | undefined;
       return map?.loaded();
     },
     undefined,
@@ -345,7 +345,7 @@ async function mapReady(page: Page) {
 
 async function jumpTo(page: Page, view: object) {
   await page.evaluate((view) => {
-    const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
+    const map = (window as BenchWindow).__bench.map() as {
       jumpTo(v: object): void;
     };
     map.jumpTo(view);
@@ -355,11 +355,7 @@ async function jumpTo(page: Page, view: object) {
 /** Starts recording frames and clears the event lists. */
 async function startFrames(page: Page) {
   await page.evaluate(() => {
-    const b = (
-      window as unknown as {
-        __bench: { frames: number[] | null; longTasks: unknown[]; events: unknown[] };
-      }
-    ).__bench;
+    const b = (window as BenchWindow).__bench;
     b.frames = [];
     b.longTasks.length = 0;
     b.events.length = 0;
@@ -369,15 +365,7 @@ async function startFrames(page: Page) {
 /** Frame stats since startFrames (up to `until`, a performance.now() time), and long tasks. */
 async function stopFrames(page: Page, until?: number) {
   return page.evaluate((until) => {
-    const b = (
-      window as unknown as {
-        __bench: {
-          frames: number[] | null;
-          longTasks: Array<{ start: number; duration: number }>;
-          events: Array<{ name: string; duration: number }>;
-        };
-      }
-    ).__bench;
+    const b = (window as BenchWindow).__bench;
     const stamps = (b.frames ?? []).filter((t) => until === undefined || t <= until);
     b.frames = null;
     const gaps = stamps
@@ -434,15 +422,7 @@ async function benchLoad() {
         await mapReady(page);
         await untilIdle(page, 0, 30_000);
         const { origin, ...m } = await page.evaluate(() => {
-          const b = (
-            window as unknown as {
-              __bench: {
-                firstCombobox?: number;
-                firstIdle?: number;
-                longTasks: Array<{ duration: number; start: number }>;
-              };
-            }
-          ).__bench;
+          const b = (window as BenchWindow).__bench;
           const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
           const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
           const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
@@ -616,7 +596,7 @@ async function benchZoom(kind: "zoom" | "button") {
       const settle = await untilIdle(page, t0);
       const zoom = await page.evaluate(() =>
         (
-          (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
+          (window as BenchWindow).__bench.map() as {
             getZoom(): number;
           }
         ).getZoom(),
@@ -691,7 +671,7 @@ async function benchRoute() {
       await here.click();
       const summaryMs = await summary();
       if (summaryMs < 0) throw new Error(`No driving route at ${target}`);
-      const clicked = await page.evaluate(() => (window as unknown as ClickTimer).__benchClick);
+      const clicked = await page.evaluate(() => (window as ClickTimer).__benchClick);
       const toSharpMs = await untilIdle(page, clicked);
       // A late comparison can start another report lookup after the map is sharp.
       // Let the page apply each batch of responses before counting the final calls.
@@ -725,7 +705,7 @@ async function benchSearch() {
       // what an empty box lists (recent and saved places) isn't a suggestion for the query
       const before = await page.getByRole("option").allTextContents();
       await page.evaluate(() => {
-        (window as unknown as { __bench: { keys: number[] } }).__bench.keys.length = 0;
+        (window as BenchWindow).__bench.keys.length = 0;
       });
       await startFrames(page);
       // records when the first suggestion and the expected one appear
@@ -762,9 +742,7 @@ async function benchSearch() {
         await page.waitForTimeout(110);
       }
       const seen = await watcher;
-      const keys = await page.evaluate(
-        () => (window as unknown as { __bench: { keys: number[] } }).__bench.keys,
-      );
+      const keys = await page.evaluate(() => (window as BenchWindow).__bench.keys);
       const firstKey = keys[0] ?? 0;
       const lastKey = keys[keys.length - 1] ?? 0;
       const typing = await stopFrames(page);
@@ -804,7 +782,7 @@ async function benchClick() {
       // All tiles can be loaded a few frames before any labels have been placed.
       // Wait for MapLibre's idle event before looking for a place to click.
       const spot = await page.evaluate(async () => {
-        const map = (window as unknown as { __bench: { map(): unknown } }).__bench.map() as {
+        const map = (window as BenchWindow).__bench.map() as {
           getLayer(id: string): unknown;
           queryRenderedFeatures(o: object): Array<{
             geometry: { type: string; coordinates: [number, number] };

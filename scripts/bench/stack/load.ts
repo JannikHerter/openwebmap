@@ -160,7 +160,8 @@ async function build() {
   const pools: Record<string, Arrival[]> = {};
   const match: Arrival[] = [];
   const add = (name: string, a: Arrival) => {
-    pools[name] = [...(pools[name] ?? []), a];
+    pools[name] ??= [];
+    pools[name].push(a);
   };
   let noRoute = 0;
   const trips = await parallel(indices, 6, async (i) => {

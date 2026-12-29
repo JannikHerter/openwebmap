@@ -11,7 +11,7 @@ import {
   encodePolyline,
   type LngLat,
   MIX,
-  percentile,
+  ranked,
   rng,
 } from "../valhalla-requests.ts";
 
@@ -77,9 +77,13 @@ describe("request set", () => {
   it("draws the same trips for the same seed", () => {
     const a = rng(7);
     const b = rng(7);
-    expect(Array.from({ length: 5 }, () => carTrip(a))).toEqual(
-      Array.from({ length: 5 }, () => carTrip(b)),
-    );
+    const trips = Array.from({ length: 5 }, () => carTrip(a));
+    expect(trips).toEqual(Array.from({ length: 5 }, () => carTrip(b)));
+    // A changed generator would still agree with itself, but shift the benchmark.
+    expect(trips[0]).toEqual([
+      [13.404206, 52.523308],
+      [12.381376, 51.318609],
+    ]);
   });
 
   it("cuts long shapes into pieces that share their ends", () => {
@@ -119,8 +123,9 @@ describe("request set", () => {
 
   it("takes nearest-rank percentiles", () => {
     const xs = Array.from({ length: 100 }, (_, i) => 100 - i);
-    expect(percentile(xs, 50)).toBe(50);
-    expect(percentile(xs, 95)).toBe(95);
-    expect(percentile([], 50)).toBeNaN();
+    const p = ranked(xs);
+    expect(p(50)).toBe(50);
+    expect(p(95)).toBe(95);
+    expect(ranked([])(50)).toBeNaN();
   });
 });

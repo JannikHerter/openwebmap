@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SOURCES_PARAM } from "../../../apps/web/src/charging/sources.ts";
 import { type Answer, address, importing, isLive, merge, table, target } from "../waits.ts";
 import { questions, travelDay } from "../waits-questions.ts";
 
@@ -18,6 +19,15 @@ describe("waits", () => {
     expect(address(own, of("transit"))).toMatch(/^http:\/\/localhost:2\/api\/v6\//);
     expect(address(own, of("route"))).toBeUndefined();
     expect(() => target("new=serach=http://localhost:1")).toThrow("serach");
+  });
+
+  it("asks for the chargers and fuel currencies the app shows, under new comparison ids", () => {
+    const charging = set.find((q) => q.kind === "charging");
+    const fuel = set.find((q) => q.kind === "fuel prices");
+    expect(charging?.path).toContain(`&sources=${SOURCES_PARAM}`);
+    expect(fuel?.path).toContain("&credits=1&currencies=1");
+    expect(charging?.id).toMatch(/\(v2\)$/);
+    expect(fuel?.id).toMatch(/\(v2\)$/);
   });
 
   it("has questions with names of their own, and fewer for a small setup", () => {

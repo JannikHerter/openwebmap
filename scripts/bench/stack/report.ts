@@ -1,5 +1,5 @@
 // Numbers and Markdown of the serving load test (load.ts).
-import { percentile } from "../valhalla-requests.ts";
+import { ranked } from "../valhalla-requests.ts";
 import type { PhaseUsage } from "./cgroups.ts";
 
 export interface PhaseResult {
@@ -28,15 +28,16 @@ export type Summary = Omit<PhaseResult, "answers"> & { latency: Record<string, L
 /** Failed ones count with the time they took (a timeout: 45 s), not as fast answers left out. */
 export function summarize({ answers, ...rest }: PhaseResult): Summary {
   const latency: Record<string, Latency> = {};
-  for (const kind of [...new Set(answers.map((a) => a.kind))].sort()) {
-    const of = answers.filter((a) => a.kind === kind);
-    const ms = of.map((a) => a.ms);
+  const grouped = Map.groupBy(answers, (a) => a.kind);
+  for (const kind of [...grouped.keys()].sort()) {
+    const of = grouped.get(kind) ?? [];
+    const p = ranked(of.map((a) => a.ms));
     latency[kind] = {
       n: of.length,
       failed: of.filter((a) => !a.ok).length,
-      p50: percentile(ms, 50),
-      p95: percentile(ms, 95),
-      p99: percentile(ms, 99),
+      p50: p(50),
+      p95: p(95),
+      p99: p(99),
     };
   }
   return { ...rest, latency };

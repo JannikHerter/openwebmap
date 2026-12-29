@@ -4,6 +4,7 @@
 // wait at least this long.
 import { roundRequests } from "../../apps/geocoder/eval/bench.ts";
 import { queryString } from "../../apps/geocoder/eval/common.ts";
+import { SOURCES_PARAM } from "../../apps/web/src/charging/sources.ts";
 import { EUROPE } from "./stack/places.ts";
 import { bikeRoute, CAR_COSTING, type LngLat, walkRoute } from "./valhalla-requests.ts";
 
@@ -349,13 +350,20 @@ export function questions(seven: boolean, time: string): Question[] {
     const wide = [c.at[0] - 0.15, c.at[1] - 0.1, c.at[0] + 0.15, c.at[1] + 0.1].map((x) =>
       x.toFixed(4),
     );
+    // Reports match questions by id. Do not compare these with the old, smaller replies.
+    const current = `${c.name} (v2)`;
     put(
       "charging",
       "places",
-      c.name,
-      `/api/places/v1/charging?bbox=${wide}&sources=ndw,chargy,ocpdb,bnetza,bfe,ecomovement`,
+      current,
+      `/api/places/v1/charging?bbox=${wide}&sources=${SOURCES_PARAM}`,
     );
-    put("fuel prices", "places", c.name, `/api/places/v1/fuel?bbox=${wide}&credits=1`);
+    put(
+      "fuel prices",
+      "places",
+      current,
+      `/api/places/v1/fuel?bbox=${wide}&credits=1&currencies=1`,
+    );
     put(
       "traffic reports",
       "traffic",
