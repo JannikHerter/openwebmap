@@ -12,6 +12,7 @@ import {
   goBack,
   openApp,
   option,
+  press,
   screen,
   tick,
   waitFor,
@@ -234,6 +235,7 @@ test.each(["allow", "deny"] as const)(
 );
 
 const searchBox = () => box("Search places and addresses");
+const waiting = () => screen.queryByText("Waiting for your location…");
 
 async function pizzaNearMe() {
   const reply = holdLocation();
@@ -242,10 +244,48 @@ async function pizzaNearMe() {
   return reply;
 }
 
+test.each(["Cancel", "Escape"])("%s stops a visible near me search", async (action) => {
+  const { $ } = await openApp("/", NOW);
+  const reply = await pizzaNearMe();
+  await tick(250); // past the search box's delayed blur
+  expect(searchBox().value).toBe("pizza near me");
+  expect(waiting()?.getAttribute("role")).toBe("status");
+  if (action === "Cancel") await click(button("Cancel"));
+  else await press("Escape");
+  expect(waiting()).toBeNull();
+  await reply("allow");
+  expect($(".home-panel")).not.toBeNull();
+});
+
+test("returning to the query cancels the wait and a late fix leaves a retry alone", async () => {
+  const { $, asked } = await openApp("/#map=14/50.9413/6.9583");
+  const first = await pizzaNearMe();
+  await click(searchBox());
+  expect(waiting()).toBeNull();
+  expect(searchBox().value).toBe("pizza near me");
+  const retry = holdLocation();
+  // A browser would send the same Enter to the newly focused Cancel button.
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => void searchBox().dispatchEvent(enter));
+  expect(enter.defaultPrevented).toBe(true);
+  await first("allow");
+  expect($(".home-panel")).not.toBeNull();
+  expect(waiting()).not.toBeNull();
+  await retry("deny");
+  expect(waiting()).toBeNull();
+  // With no location the list still opens, around the map in Cologne.
+  await waitFor(() => {
+    const area = asked("/api/search/reverse").find((u) => u.searchParams.has("osm_tag"));
+    expect(area?.searchParams.get("lon")).toBe("6.958300");
+    expect(area?.searchParams.get("lat")).toBe("50.941300");
+  });
+});
+
 test("a new search supersedes a pending near me search while typing", async () => {
   const { $ } = await openApp("/");
   const reply = await pizzaNearMe();
   await fill(searchBox(), "Ber");
+  expect(waiting()).toBeNull();
   await reply("allow");
   expect($(".home-panel")).not.toBeNull();
   expect(searchBox().value).toBe("Ber");

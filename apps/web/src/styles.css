@@ -540,6 +540,14 @@ details[open] > summary:not(.plain)::after {
   text-overflow: ellipsis;
 }
 
+.nearby-wait {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 10px 6px;
+}
+
 .leg-duration {
   color: var(--accent);
   font-size: 0.8rem;
@@ -3251,8 +3259,8 @@ details[open] > summary:not(.plain)::after {
     margin: 0;
   }
 
-  /* while typing, the results take that space */
-  .panel:not(.home-panel):has(.search-bar:focus-within) .search-chips {
+  /* The search results or the pending location take that space. */
+  .panel:not(.home-panel):has(.search-bar:focus-within, .nearby-wait) .search-chips {
     display: none;
   }
 
