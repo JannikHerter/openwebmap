@@ -1,0 +1,122 @@
+# Great Britain with the shorter bounds against today's live version, as people wait for it: three runners ask the 330 questions with live data (one client, then four; MOTIS at 3 GB),
+# today's version twice as the control; and the whole stack's load test up to five times the busiest minute (as gb-load.yml).
+name: Trial - response times with Great Britain
+on:
+  push:
+    branches: [t3/gb-timetable-trial]
+    paths: [.github/workflows/gb-latency.yml]
+permissions: { contents: read, actions: read, packages: read }
+concurrency: { group: gb-latency, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52471413447", IMAGE_RUN: "52557843874", IMAGE_NAME: "image-far", MOTIS_SHA: "1531f57855a6c4c11877f64666f2098f4cead7a08205479d30f36abe38c318d2", BEST: "to be chosen" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 4, minutes: 80 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { turn: 1, slot: 0, servers: "now-x now-ctl gb-best now-best" }
+          - { turn: 2, slot: 1, servers: "now-ctl gb-best now-best now-x" }
+          - { turn: 3, slot: 2, servers: "gb-best now-best now-x now-ctl" }
+    env: { PART: peak, SERVERS: "${{ matrix.servers }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Timetables and image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl" "$W/rt"; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n "$IMAGE_NAME" -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; rm "$W/dl/image.tar.zst"
+          docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | tee "$W/logs/image.txt"; grep -q "^$MOTIS_SHA " "$W/logs/image.txt"
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          for x in $(tr ' ' '\n' <<<"$SERVERS" | sed 's/-.*//' | sort -u); do gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/$x.tar.zst"; rm "$W/dl/$x.tar.zst"; ls -l "$W/$x/tt_bounds.bin"; done
+          if [[ $PART == peak ]]; then gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n tt-rt -D "$W/dl"; tar -C "$W" --zstd -xf "$W/dl/rt.tar.zst"; ls "$W/rt" | wc -l; fi
+          sudo apt-get install -y -qq python3-yaml >/dev/null 2>&1 || true; lscpu | grep Model; df -h / | tail -1
+      - name: Ask
+        run: |
+          [[ $BEST == OWM_* ]]
+          python3 - "$W" "$PART" $SERVERS <<'P'
+          import os, re, shutil, sys, yaml
+          w, part = sys.argv[1:3]
+          for t in sorted({s.split("-")[0] for s in sys.argv[3:]}):
+              f = f"{w}/{t}/config.yml"; c = yaml.safe_load(open(f)); c.pop("gbfs", None); n = 0; os.makedirs(f"{w}/{t}/dump_rt", exist_ok=True)
+              c["timetable"]["datasets"] = {("no" if k is False else k): v for k, v in c["timetable"]["datasets"].items()}   # (YAML reads Norway as false)
+              for name, d in c["timetable"]["datasets"].items():
+                  if part != "peak": d["rt"] = [x for x in d.get("rt") or [] if part == "live" and os.path.exists(f"{w}/rt/" + x["url"].rsplit("/", 1)[1])]
+                  if not d.get("rt"): d.pop("rt", None)
+                  for x in d.get("rt", []) if part == "live" else (): shutil.copy(f"{w}/rt/" + x["url"].rsplit("/", 1)[1], f"{w}/{t}/dump_rt/{name}-" + re.sub(r"[^0-9a-zA-Z]", "_", x["url"]))
+                  n += len(d.get("rt", []))
+              if part == "live": c["timetable"]["canned_rt"] = True
+              yaml.safe_dump(c, open(f, "w"), sort_keys=False); print(t, len(c["timetable"]["datasets"]), "files,", n, "live feeds")
+          P
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; args=(); mem=(); port=18200
+          # the machine's day is the live data's
+          sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s "@$(($(find "$W/rt" -type f -printf '%T@\n' | sort -n | tail -1 | cut -d. -f1) + 60))"
+          python3 -I trial/rt.py serve "$W/rt" 8096 &
+          for n in $SERVERS; do
+            p=$((++port)); e=(); if [[ $n == *-best ]]; then for x in $BEST; do e+=(-e "$x"); done; fi
+            docker run -d --name "$n" --cpus 3 --memory 3g --memory-swap 3g --add-host transit:host-gateway "${e[@]}" -v "$W/${n%%-*}:/data" -w /data -p "127.0.0.1:$p:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$n"
+            echo "$n: ${e[*]} $(docker logs "$n" 2>&1 | grep -i tt_bounds || echo 'no word about tt_bounds')" | tee -a "$W/logs/bounds.txt"
+            c="/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$n").scope"; args+=("$n=$p=$c"); mem+=("$n=$c"); done
+          for x in $SERVERS; do timeout 600 bash -c "until docker logs $x 2>&1 | grep -c 'rt update. finished' >/dev/null; do sleep 2; done" || true; echo "$x: $(docker logs "$x" 2>&1 | grep "update stats" | grep -c "total_entities=[1-9]" || true) messages with something in them"; done | tee "$W/logs/rt.txt"
+          python3 -I trial/mem.py "$W/logs/mem.txt" "${mem[@]}" & sampler=$!
+          cat trial/q40slow.txt trial/q-dear.txt | python3 -I trial/dates.py >q; MARKS=1 TODAY=1 python3 -I trial/europe.py "$W/logs" q 60 "${args[@]}" 2>&1 | tee "$W/logs/peak.txt"; kill $sampler || true
+          for x in $SERVERS; do awk -v n="$x" '$2==n {if ($3>a) a=$3; if ($4>f) f=$4; if ($3+$4>s) s=$3+$4; r=$5; d=$6; o=$7} END {print n ": own memory up to " a " MiB, timetable in the cache up to " f ", both at once up to " s ", read again " r ", read from disk " d " MiB, killed " o}' "$W/logs/mem.txt"; done | tee "$W/logs/peak-summary.txt"
+          for x in $SERVERS; do echo "$x: $(docker logs "$x" 2>&1 | grep -cE 'PONG EXCEPTION|page search failed' || true) times no way back found"; done | tee "$W/logs/servers.txt"
+      - if: always()
+        run: if [[ -f $W/clock ]]; then read -r t u <"$W/clock"; sudo date -u -s "@$((t + $(cut -d. -f1 /proc/uptime) - u))"; fi
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "latency-${{ matrix.turn }}", path: "${{ env.W }}/logs", retention-days: 5, if-no-files-found: error }
+  load:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[3] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWM_IMAGES: ghcr.io/jannikherter/openwebmap
+      VALHALLA_MEMORY: 8.5g
+      MOTIS_MEMORY: 3g
+      MAP: data-europe51-20261226
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 100 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Room and images
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/share/miniconda /opt/microsoft /opt/google
+          docker image prune -af >/dev/null; sudo swapoff -a; sudo rm -f /swapfile /mnt/swapfile; sudo apt-get install -y -qq fio >/dev/null || true
+          gh run download "$IMAGE_RUN" -n "$IMAGE_NAME" -D dl; zstd -dc dl/image.tar.zst | docker load -q; rm -r dl
+          docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | grep "^$MOTIS_SHA "; [[ $BEST == OWM_* ]]
+          printf 'FROM %s\nENV %s\n' "$MOTIS_IMAGE" "$BEST" | docker build -q -t localhost/openwebmap-motis:best -; docker inspect -f '{{.Config.Env}}' localhost/openwebmap-motis:best
+          for c in $(git rev-list --first-parent HEAD); do if docker manifest inspect "$OWM_IMAGES/valhalla:$c" >/dev/null 2>&1; then echo "OWM_VERSION=$c" | tee -a "$GITHUB_ENV"; break; fi; done
+          source "$GITHUB_ENV"; for s in valhalla geocoder transit traffic places gateway; do docker pull -q "$OWM_IMAGES/$s:$OWM_VERSION"; done; df -h / | tail -1
+      - name: Graph and search index
+        run: |
+          gh release download "$MAP" -p generation.json -D "$RUNNER_TEMP"
+          python3 -c 'import json,sys; p=sys.argv[1]; g=json.load(open(p)); g["url"]="https://github.com/JannikHerter/openwebmap/releases/download/"+g["generation"]; json.dump(g,open(p,"w"))' "$RUNNER_TEMP/generation.json"
+          for part in routing search; do python3 -I scripts/data/region-release.py fetch "$RUNNER_TEMP/generation.json" $part "$RUNNER_TEMP/part-$part"; scripts/bench/stack/run.sh data "$RUNNER_TEMP/part-$part"; df -h / | tail -1; done
+          rm -f data/valhalla/lower-bounds/bicycle*
+      - name: Load
+        run: |
+          tt() { sudo rm -rf data/transit "$RUNNER_TEMP/tt"; gh run download "$TT_RUN" -n "tt-$1" -D "$RUNNER_TEMP/tt"; scripts/bench/stack/run.sh data "$RUNNER_TEMP/tt"; df -h / | tail -1; }
+          export COUNTRIES="all; de fr es it pl nl ch at se cz" SECONDS_PER_RATE=90
+          tt now; TITLE="Today's timetable" scripts/bench/stack/run.sh test out/before
+          export SETS_DIR="$PWD/out/before"
+          tt gb; export MOTIS_IMAGE=localhost/openwebmap-motis:best; TITLE="With Great Britain and the shorter bounds" scripts/bench/stack/run.sh test out
+          # the live data this test leaves out takes about 240 MiB more in MOTIS (run 52321239090): held outside of it, and missing in it
+          mkdir -p out/tight; cp -r out/before out/tight/before
+          COUNTRIES=all MOTIS_MEMORY=2832m NODE_MEMORY_MB=1547 TITLE="With Great Britain, and room for live data taken away" scripts/bench/stack/run.sh test out/tight
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: load, path: out, retention-days: 14 }
